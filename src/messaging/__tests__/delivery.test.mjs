@@ -74,6 +74,11 @@ describe('notifications', () => {
     await deliverInbox(deps);
     const after = await services.webChat.list(owner.id);
     assert.equal(after.length, 1);
+    assert.equal(after[0]?.kind, 'notice');
+    const chat = await services.webChat.list(owner.id, {
+      view: 'conversation',
+    });
+    assert.deepEqual(chat, []);
   });
   it('mentions only the named people, never everyone', async () => {
     h = await createHarness();

@@ -26,6 +26,7 @@ import {
   toggleChat,
   WIDTH_KEY,
 } from '../../lib/chat.mjs';
+import { inConversation } from '../../lib/conversation.mjs';
 import { classes, html } from '../../lib/html.mjs';
 import { connection } from '../../lib/live.mjs';
 import { readMore } from '../../lib/paging.mjs';
@@ -239,11 +240,10 @@ const ChatState = ({ loading, error, offline, empty, canAttach, onRetry }) => {
  * @param {ChatPanelProps} props - Thread
  * @returns Top sentinel state
  */
-const useHistory = (list, props) => {
-  const { messages } = props;
+const useHistory = (list, { history, messages }) => {
   const [resume, setResume] = useState(/** @type {string|null} */ (''));
   const next =
-    props.history && resume !== null && messages.length
+    history && resume !== null && messages.length
       ? resume || String(messages[0]?.id)
       : null;
   const paging = usePrepend(list, 'chat', next, async (id, signal, pages) => {
@@ -274,7 +274,7 @@ const useHistory = (list, props) => {
       },
     };
   });
-  return props.history && messages.length ? paging : null;
+  return history && messages.length ? paging : null;
 };
 
 /**
@@ -285,12 +285,13 @@ const useHistory = (list, props) => {
  * @returns {Markup} The panel's body
  */
 export const ChatPanel = props => {
-  const { messages, uploadSrc = uploadUrl, canAttach = true } = props;
+  const messages = props.messages.filter(inConversation);
+  const { uploadSrc = uploadUrl, canAttach = true } = props;
   const list = useRef(/** @type {HTMLDivElement | null} */ (null));
   const adder = useRef(/** @type {((files: File[]) => void) | null} */ (null));
   const drop = useDropZone(adder);
 
-  const paging = useHistory(list, props);
+  const paging = useHistory(list, { ...props, messages });
   useStickToBottom(list, messages.length + (awaitingAnswer(messages) ? 1 : 0));
 
   return html`<div

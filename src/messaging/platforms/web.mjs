@@ -56,7 +56,6 @@ const webKind = kind => {
     case 'approval':
       return kind;
     case undefined:
-    case 'info':
       return 'text';
     default:
       return 'notice';

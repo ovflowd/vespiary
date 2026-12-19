@@ -201,3 +201,10 @@ it('scans a MiB of repeated header prefixes in under 100 ms', () => {
   assert.ok(elapsed < 100, elapsed.toString());
   assert.ok(result.length < input.length);
 });
+
+it('preserves token placeholders in prose while masking assigned credentials', () => {
+  const title = 'Native CI assertion diffs _(token=...)_';
+  assert.equal(scrubText(title), title);
+  assert.equal(scrubText('token=ghp_example123'), 'token=[redacted]');
+  assert.equal(scrubText('token=...abc'), 'token=[redacted]');
+});

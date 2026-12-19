@@ -88,17 +88,35 @@ const append = async ({ store, clock }, input) => {
 
 /** @typedef {ServiceDeps & {people: import('./types.d.ts').Services['people']}} ChatDeps */
 
+/** @typedef {'all'|'conversation'|'notifications'} View */
+
+// Earlier versions stored inbox digests as ordinary, unlinked text.
+const conversation = `(
+  (kind = 'text' AND (direction = 'in' OR request_id IS NOT NULL OR
+    NOT (text LIKE 'warning · % · %' OR text LIKE 'critical · % · %' OR text LIKE 'info · % · %')))
+  OR (kind = 'progress' AND request_id IS NOT NULL AND request_id <> '')
+)`;
+
 /**
  * Apply the same current rights before pagination and before counting.
  * @param {ChatDeps} deps - Services
  * @param {string} personId - Thread owner
+ * @param {View} view - Part of the stored history to read
  * @returns {Promise<{sql:string, params:string[]}>} Visible rows
  */
-const visibility = async ({ people }, personId) => {
+const visibility = async ({ people }, personId, view) => {
   const person = await people.get(personId, { idOnly: true });
   const { projects, actions } = effectivePermissions(person);
   const conditions = ['person_id = ?'];
   const params = [personId];
+  if (view === 'conversation') {
+    conditions.push(conversation);
+  } else if (view === 'notifications') {
+    // The inbox already derives approval cards from current pending decisions.
+    conditions.push(
+      `direction = 'out' AND kind <> 'approval' AND NOT ${conversation}`
+    );
+  }
   if (
     !listensTo(person, { chatKind: 'dm', channelId: 'web' }) ||
     !actions.some(action => action === 'ask' || action === 'request')
@@ -138,13 +156,13 @@ const visibility = async ({ people }, personId) => {
  *
  * @param {ChatDeps} deps - The store
  * @param {string} personId - Whose thread
- * @param {{ after?: number, before?:number, limit?: number }} [page] - Where to start, and
+ * @param {{ after?: number, before?:number, limit?: number, view?:View }} [page] - Where to start, and
  * how many
  * @returns {Promise<WebChatMessage[]>} The messages
  */
 const list = async (deps, personId, page = {}) => {
   const { store } = deps;
-  const { sql, params } = await visibility(deps, personId);
+  const { sql, params } = await visibility(deps, personId, page.view ?? 'all');
   const limit = Math.min(page.limit ?? PAGE_LIMIT, PAGE_LIMIT);
 
   if (page.after !== undefined) {
@@ -173,12 +191,13 @@ const list = async (deps, personId, page = {}) => {
  *
  * @param {ChatDeps} deps - The store
  * @param {string} personId - Whose thread
+ * @param {View} [view] - Part of the stored history to count
  * @returns {Promise<{ readId: number, unread: number }>} The last message
  * read, and the answers since
  */
-const readState = async (deps, personId) => {
+const readState = async (deps, personId, view = 'all') => {
   const { store } = deps;
-  const { sql, params } = await visibility(deps, personId);
+  const { sql, params } = await visibility(deps, personId, view);
   const read = await store.get(
     'SELECT read_id FROM web_chat_reads WHERE person_id = ?',
     [personId]

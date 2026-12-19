@@ -237,9 +237,9 @@ describe('progress reporter', () => {
       fromLabel: 'Carol via WhatsApp',
     });
     await h.services.requests.post({
-      text: 'from the web',
+      text: 'Native CI assertion diffs _(token=...)_',
       source: 'web',
-      fromLabel: 'Alice',
+      fromLabel: 'token:orchestrator',
     });
     h.clock.advance(31 * 60_000);
     await h.hub.progress.checkUnanswered();
@@ -251,7 +251,10 @@ describe('progress reporter', () => {
     h.clock.advance(31 * 60_000);
     await h.hub.progress.checkUnanswered();
     await h.hub.drainOutbox();
-    assert.match(groups(h)[1]?.text ?? '', /from the web/);
+    assert.match(
+      groups(h)[1]?.text ?? '',
+      /Native CI assertion diffs _\(token=\.\.\.\)_ _\(via orchestrator\)_/
+    );
     assert.doesNotMatch(groups(h)[1]?.text ?? '', /help me/);
   });
 });

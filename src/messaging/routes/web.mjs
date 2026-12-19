@@ -156,8 +156,11 @@ const listMessages = async (ctx, request) => {
 
   webPlatform(ctx);
 
-  const messages = await ctx.services.webChat.list(person.id, query);
-  const read = await ctx.services.webChat.readState(person.id);
+  const messages = await ctx.services.webChat.list(person.id, {
+    ...query,
+    view: 'conversation',
+  });
+  const read = await ctx.services.webChat.readState(person.id, 'conversation');
 
   return { messages, ...read };
 };
@@ -246,7 +249,7 @@ const markRead = async (ctx, request) => {
   webPlatform(ctx);
   await ctx.services.webChat.markRead(person.id, messageId);
 
-  return ctx.services.webChat.readState(person.id);
+  return ctx.services.webChat.readState(person.id, 'conversation');
 };
 
 /**

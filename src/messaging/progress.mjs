@@ -173,7 +173,7 @@ const waitingRequests = async ({ services, clock }, announced) => {
     )
     .map(request => ({
       id: request.id,
-      line: `- ${short(request.id)} ${truncate(request.title, REQUEST_TITLE_CHARS)} _(${request.fromLabel})_`,
+      line: `- ${short(request.id)} ${truncate(request.title, REQUEST_TITLE_CHARS)} _(${request.fromLabel.replace(/^token:/, 'via ')})_`,
     }));
 };
 

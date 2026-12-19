@@ -262,7 +262,7 @@ export const CHAT_OPERATIONS = [
     id: 'listWebChatMessages',
     tag: 'Chat',
     summary: 'Read your dashboard chat',
-    description: `The newest messages, those before \`before\`, or those after \`after\`, oldest first, with the last one read and how many answers came since. ${WEB_LIVE}`,
+    description: `Only conversation messages and request-linked progress appear here. Alerts and reminders are in the notification center. Returns the newest messages, those before \`before\`, or those after \`after\`, oldest first, with the last one read and how many answers came since. ${WEB_LIVE}`,
     ...WEB_CALLER,
     query: webMessagesQuery,
   },

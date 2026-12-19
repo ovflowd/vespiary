@@ -190,6 +190,66 @@ describe('dashboard chat', () => {
       );
     }
   });
+  it('pages and counts dialogue separately from stored notices', async () => {
+    const owner = await signIn('Dialogue', { roles: ['owner'] });
+    const personId = owner.id;
+    const baseline = await send(owner.headers, 'GET', '/api/v1/notifications');
+    const reply = await d.services.webChat.append({
+      personId,
+      direction: 'out',
+      kind: 'text',
+      text: 'Ready',
+    });
+    const progress = await d.services.webChat.append({
+      personId,
+      direction: 'out',
+      kind: 'progress',
+      requestId: 'r_demo',
+      text: 'Checking',
+    });
+    for (const [kind, text] of /** @type {const} */ ([
+      ['notice', 'Alert: job'],
+      ['progress', '3 updates'],
+      [
+        'text',
+        'warning · Native CI assertion diffs _(token=...)_ · Waiting for a reply',
+      ],
+    ])) {
+      await d.services.webChat.append({
+        personId,
+        direction: 'out',
+        kind,
+        text,
+      });
+    }
+    const newest = await send(owner.headers, 'GET', '/messages?limit=1');
+    assert.deepEqual(newest.body.messages, [progress]);
+    assert.equal(newest.body.unread, 2);
+    const older = await send(
+      owner.headers,
+      'GET',
+      `/messages?before=${progress.id}&limit=1`
+    );
+    assert.deepEqual(older.body.messages, [reply]);
+    const marked = await send(owner.headers, 'POST', '/read', {
+      json: { messageId: progress.id },
+    });
+    assert.equal(marked.body.unread, 0);
+    const inbox = await send(owner.headers, 'GET', '/api/v1/notifications');
+    assert.equal(inbox.body.count, baseline.body.count + 3);
+    assert.deepEqual(
+      inbox.body.items
+        .filter((/** @type {any} */ row) => row.kind === 'notice')
+        .map((/** @type {any} */ row) => row.title)
+        .toSorted(),
+      [
+        '3 updates',
+        'Alert: job',
+        'warning · Native CI assertion diffs _(token=...)_ · Waiting for a reply',
+      ]
+    );
+  });
+
   it('removes owner and approval notices from history and unread after revocation', async () => {
     const owner = await signIn('Former', { roles: ['owner'] });
     const hub = module.hub();
@@ -203,8 +263,10 @@ describe('dashboard chat', () => {
     await hub.progress.idle();
     await hub.drainOutbox();
     const initial = await send(owner.headers, 'GET', '/messages');
-    assert.ok(initial.body.unread >= 2);
-    assert.equal(initial.body.messages.at(-1).text, '');
+    assert.equal(initial.body.unread, 0);
+    assert.deepEqual(initial.body.messages, []);
+    const stored = await d.services.webChat.list(owner.id);
+    assert.ok(stored.length >= 2);
     await d.services.people.update(owner.id, { roles: ['member'] });
     const remaining = await d.services.webChat.list(owner.id);
     assert.deepEqual(remaining, []);
@@ -229,8 +291,8 @@ describe('dashboard chat', () => {
     await d.services.approvals.create(input);
     await hub.progress.idle();
     await hub.drainOutbox();
-    const initial = await send(reviewer.headers, 'GET', '/messages');
-    assert.equal(initial.body.unread, 1);
+    const initial = await d.services.webChat.readState(reviewer.id);
+    assert.equal(initial.unread, 1);
     await d.services.approvals.create(input);
     await hub.progress.idle();
     await d.services.people.update(reviewer.id, {
@@ -241,8 +303,8 @@ describe('dashboard chat', () => {
     assert.equal(restricted.body.unread, 0);
     assert.deepEqual(restricted.body.messages, []);
     await d.services.people.update(reviewer.id, { permissions: null });
-    const restored = await send(reviewer.headers, 'GET', '/messages');
-    assert.equal(restored.body.unread, 1);
+    const restored = await d.services.webChat.readState(reviewer.id);
+    assert.equal(restored.unread, 1);
   });
   it('routes notices by person, counts unread and attaches live approval refs', async () => {
     const reviewer = await signIn('Reviewer', { roles: ['approver'] });
@@ -276,9 +338,12 @@ describe('dashboard chat', () => {
     await hub.progress.idle();
     await hub.drainOutbox();
     const read = await send(reviewer.headers, 'GET', '/messages');
-    assert.equal(read.body.unread, 2);
-    assert.match(read.body.messages[0].text, /Low disk/);
-    const card = read.body.messages[1];
+    assert.equal(read.body.unread, 0);
+    assert.deepEqual(read.body.messages, []);
+    const stored = await d.services.webChat.list(reviewer.id);
+    assert.match(stored[0]?.text ?? '', /Low disk/);
+    const card = stored[1];
+    assert.ok(card);
     assert.deepEqual(card.parts, [{ type: 'approval', ref: approval.ref }]);
     const marked = await send(reviewer.headers, 'POST', '/read', {
       json: { messageId: card.id },

@@ -402,7 +402,11 @@ const cleanText = (text, max, forms, limit) => {
     .replaceAll(TOKEN_HEADER, (match, label, value) =>
       /^[a-z]{8,15}$/.test(value) ? match : `${label} [redacted]`
     )
-    .replaceAll(SECRET_ASSIGNMENT, '$1=[redacted]');
+    .replaceAll(SECRET_ASSIGNMENT, (match, name) =>
+      /^token=(?:\.\.\.|…)(?:\)_?)?$/i.test(match)
+        ? match
+        : `${name}=[redacted]`
+    );
 
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 };

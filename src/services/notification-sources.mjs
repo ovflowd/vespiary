@@ -8,7 +8,7 @@ import { storeFilesProblem } from '#store/files-watch.mjs';
 import { getReport } from '#updates/state.mjs';
 
 /** @import {Services} from './types.d.ts' */
-/** @typedef {{projectIds:string[]|null,personId?:string,owner:string,admin:boolean}} Scope */
+/** @typedef {{projectIds:string[]|null,recipientId?:string,personId?:string,owner:string,admin:boolean}} Scope */
 /** @typedef {{key:string,kind:string,title:string,detail:string,at:number,path:string,severity:string,ref?:string,update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
 const hour = 3600000;
 /**
@@ -25,8 +25,8 @@ export const item = (
 ) => ({
   key: createHash('sha256').update(`${kind}:${id}`).digest('hex').slice(0, 32),
   kind,
-  title: scrubText(title, 120),
-  detail: scrubText(detail, 200),
+  title: scrubText(title, kind === 'notice' ? Infinity : 200),
+  detail: scrubText(detail, kind === 'notice' ? Infinity : 200),
   at,
   path,
   severity,
@@ -289,5 +289,41 @@ export const storeNotices = async (s, scope, now, rows) => {
         ])
       );
     }
+  }
+};
+
+/**
+ * Include personal deliveries only in the dashboard, so a digest cannot
+ * trigger another digest. Use the same work bound as other inbox sources.
+ * @param {Services} s - Live sources
+ * @param {Scope} scope - Caller
+ * @param {Item[]} rows - Destination
+ */
+export const webNotices = async (s, { recipientId }, rows) => {
+  if (!recipientId) {
+    return;
+  }
+  let before;
+  for (let page = 0; page < 50; page++) {
+    const notices = await s.webChat.list(recipientId, {
+      view: 'notifications',
+      before,
+      limit: 200,
+    });
+    for (const notice of notices) {
+      const [title, ...body] = notice.text.split('\n');
+      rows.push(
+        item('notice', String(notice.id), [
+          title || 'Notification',
+          body.join('\n').trim(),
+          notice.createdAt,
+          '/',
+        ])
+      );
+    }
+    if (notices.length < 200) {
+      break;
+    }
+    before = notices[0]?.id;
   }
 };
