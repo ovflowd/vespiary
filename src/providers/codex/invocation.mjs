@@ -51,7 +51,8 @@ export const codexCanCommit = settings =>
  * @returns {string[]} The sandbox flags
  */
 const sandboxFlags = opts => {
-  const sandbox = opts.mode === 'ro' ? 'read-only' : opts.settings.sandbox;
+  const policy = opts.mode === 'ro' ? 'read-only' : opts.settings.sandbox;
+  const sandbox = opts.reviewExport ? 'workspace-write' : policy;
   const args = [CODEX_FLAGS.sandbox, sandbox, CODEX_FLAGS.cd, opts.cwd];
   if (sandbox !== 'workspace-write') {
     return args;

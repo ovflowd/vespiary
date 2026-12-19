@@ -233,6 +233,10 @@ export interface BuildOptions {
   filesDir?: string;
   /** Extra writable directories (shared git dir, scratch) */
   writableRoots?: string[];
+  /** Runs inside a disposable, write-confined Git export. */
+  reviewExport?: boolean;
+  /** Checkout to inspect before a review export exists. */
+  instructionCwd?: string;
   account?: AccountCredential | null;
   detected?: DetectResult | null;
   /**

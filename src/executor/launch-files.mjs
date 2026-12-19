@@ -15,7 +15,9 @@ import {
 import { chmodNoFollow } from './files.mjs';
 import { gitConfigEnv } from './git.mjs';
 import { withUserRuntimeDir } from './launcher.mjs';
+import { parentReview, reviewCwd } from './review-export.mjs';
 import { checkInstallTree, REVIEW_ARGS } from './review-install.mjs';
+import { attemptScratch } from './review-scratch.mjs';
 import { saveState } from './state.mjs';
 
 /** @import { Invocation } from '#providers/types.d.ts' */
@@ -91,7 +93,7 @@ export const setupSpec = async (runtime, { job, project, workspace }) => {
   const marker = await readTextFile(
     join(runtime.paths.job(jobId).dir, SETUP_MARKER)
   );
-  if (!workspace.created && marker === command) {
+  if (!parentReview(job) && !workspace.created && marker === command) {
     return null;
   }
 
@@ -118,7 +120,9 @@ export const setupSpec = async (runtime, { job, project, workspace }) => {
  */
 export const writeLaunchSpec = async (runtime, item, input) => {
   const { job, attempt, model } = item.state;
-  const { invocation } = input;
+  const { invocation, workspace } = input;
+  const review = parentReview(job) && workspace.isGit;
+  const files = runtime.paths.job(job.id);
   /** @type {LaunchSpec} */
   const spec = {
     version: 1,
@@ -129,7 +133,16 @@ export const writeLaunchSpec = async (runtime, item, input) => {
     model,
     command: invocation.command,
     args: invocation.args,
-    cwd: input.workspace.cwd,
+    cwd: review
+      ? reviewCwd(workspace, attemptScratch(files.scratch, attempt))
+      : workspace.cwd,
+    review: review
+      ? {
+          root: workspace.root,
+          commit: workspace.baseCommit ?? '',
+          account: Boolean(item.state.lentLogin),
+        }
+      : undefined,
     stdin: invocation.stdin,
     // The executor enforces the timeout while it runs; the wrapper's own limit
     // only matters while it is down.
@@ -195,7 +208,7 @@ const providerConfigCount = env => {
  * @returns {Promise<Record<string, string>>} The environment
  */
 export const agentEnv = async (runtime, input) => {
-  const scratch = runtime.paths.job(input.jobId).scratch;
+  const scratch = input.scratch ?? runtime.paths.job(input.jobId).scratch;
   const minimal = minimalEnv(runtime.baseEnv);
   /** @type {Record<string, string>} */
   let base;
@@ -229,8 +242,15 @@ export const agentEnv = async (runtime, input) => {
     VESPIARY_JOB_ID: input.jobId,
     VESPIARY_PROJECT: input.project.name,
     ...access,
-    ...input.tools,
+    ...(!input.reviewExport && input.tools),
     ...input.invocation.env,
     ...gitConfigEnv(gitConfig, providerConfigCount(input.invocation.env)),
+    ...(input.reviewExport && {
+      TMPDIR: scratch,
+      TMP: scratch,
+      TEMP: scratch,
+      GIT_OPTIONAL_LOCKS: '0',
+      npm_config_cache: join(scratch, '.npm'),
+    }),
   };
 };

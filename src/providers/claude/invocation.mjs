@@ -133,7 +133,9 @@ const jobIsolationFlags = opts => [
   ...PROJECT_MEMORY_FILES.flatMap(file => {
     const path = join(opts.cwd, file);
 
-    return existsSync(path) ? [CLAUDE_FLAGS.appendSystemPromptFile, path] : [];
+    return existsSync(join(opts.instructionCwd ?? opts.cwd, file))
+      ? [CLAUDE_FLAGS.appendSystemPromptFile, path]
+      : [];
   }),
 ];
 

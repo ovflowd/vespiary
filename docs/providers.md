@@ -19,6 +19,15 @@ CLI's tools, sandbox and session handling, and the vendor's terms apply.
 providers don't have it: only their sandbox and their own approval prompts stand between an agent
 and a destructive command.
 
+Read-only reviews of a parent Git job require Linux bubblewrap. Run `vespiary doctor`
+to check namespace support. Providers run in a writable export of the parent commit.
+The checkout and host files outside scratch are mounted read-only. Codex uses
+`workspace-write` with scratch as its only extra writable root. Claude receives
+`CLAUDE.md` and `.claude/CLAUDE.md` from the export when present. Node logins keep
+their existing home on non-isolated nodes. Managed accounts use a private copy of
+their login files in scratch. Temporary files and the npm cache stay in scratch.
+See [review dependencies](design/project-sources.md) for the opt-in install.
+
 Pick a provider per role, and a model with `provider:model`:
 
 ```sh

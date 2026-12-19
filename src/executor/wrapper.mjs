@@ -24,7 +24,11 @@ import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
 import { createOutputCollector } from './output-collector.mjs';
 import { processStartTime } from './proc.mjs';
 import { wrapperFailure } from './resource-events.mjs';
+import { stageReviewAccount } from './review-account.mjs';
+import { exportReview } from './review-export.mjs';
 import { reviewInvocation } from './review-install.mjs';
+import { attemptScratch, clearReviews } from './review-scratch.mjs';
+import { restrictWrites } from './sandbox-probe.mjs';
 import { launchSpecSchema } from './schemas.mjs';
 import { createSupervisor } from './supervisor.mjs';
 
@@ -136,8 +140,14 @@ const runSetup = async (run, supervisor) => {
     invocation = await reviewInvocation(
       run.spec.cwd,
       run.files.scratch,
-      run.env.PATH ?? ''
+      run.env.PATH ?? '',
+      Boolean(run.spec.review)
     );
+  }
+  if (run.spec.review) {
+    const { command, args } = invocation;
+    invocation.args = restrictWrites([run.files.scratch], [command, ...args]);
+    invocation.command = 'bwrap';
   }
   const timer = setTimeout(() => {
     timedOut = `setup command timed out after ${Math.round(setup.timeoutMs / MINUTE_MS)} min`;
@@ -211,9 +221,11 @@ const runAgent = async (run, supervisor, io) => {
     () => supervisor.stop('timeout'),
     run.spec.timeoutMs
   );
+  const { review, command, args } = run.spec;
+  const roots = [run.files.scratch];
   const exit = await supervisor.run(
-    run.spec.command,
-    run.spec.args,
+    review ? 'bwrap' : command,
+    review ? restrictWrites(roots, [command, ...args]) : args,
     {
       cwd: run.spec.cwd,
       env: run.env,
@@ -274,8 +286,20 @@ const runChildren = async (run, collector) => {
     })
   );
   let setupError = null;
-  if (spec.setup) {
-    setupError = await runSetup(run, supervisor);
+  let saveLogin;
+  try {
+    if (spec.review) {
+      await clearReviews(files.dir);
+      await exportReview(run);
+    }
+    if (spec.setup) {
+      setupError = await runSetup(run, supervisor);
+    }
+    if (!setupError && spec.review?.account) {
+      saveLogin = await stageReviewAccount(run);
+    }
+  } catch (error) {
+    setupError = String(error);
   }
 
   /** @type {ChildExit} */
@@ -289,6 +313,7 @@ const runChildren = async (run, collector) => {
     });
   }
 
+  await saveLogin?.().catch(() => {});
   return { exit, setupError, reason: supervisor.reason };
 };
 
@@ -344,6 +369,9 @@ const startRun = async options => {
   const files = createPaths(options.home).job(options.jobId);
   const raw = await readJson(join(files.dir, LAUNCH_FILE), null);
   const spec = launchSpecSchema.parse(raw);
+  if (spec.review) {
+    files.scratch = attemptScratch(files.scratch, spec.attempt);
+  }
   if (spec.shared) {
     process.umask(0o007);
   }
@@ -384,7 +412,7 @@ export const runExecWrapper = async options => {
   const resourceError = await wrapperFailure(run.spec);
   // Run as the agent user, whatever the agent left in scratch may be closed to
   // the daemon that removes it later.
-  if (run.spec.shared) {
+  if (run.spec.shared && !run.spec.review) {
     await clearScratch(files.scratch);
   }
 
@@ -410,7 +438,12 @@ export const runExecWrapper = async options => {
     startedAt,
     finishedAt: Date.now(),
   };
-  await writeJsonAtomic(files.status, status, { mode });
-
+  try {
+    if (run.spec.review) {
+      await clearReviews(files.dir, run.spec.attempt);
+    }
+  } finally {
+    await writeJsonAtomic(files.status, status, { mode });
+  }
   return ended.exit.code ?? 1;
 };

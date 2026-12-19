@@ -24,6 +24,13 @@ export const launchSpecSchema = z.strictObject({
   command: z.string().min(1),
   args: z.array(z.string()),
   cwd: z.string().min(1),
+  review: z
+    .strictObject({
+      root: z.string().min(1),
+      commit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
+      account: z.boolean(),
+    })
+    .optional(),
   stdin: z.enum(['prompt', 'ignore']),
   timeoutMs: z.number().int().positive(),
   cancelGraceMs: z.number().int().positive().default(DEFAULT_CANCEL_GRACE_MS),
@@ -88,6 +95,11 @@ export const jobStatusSchema = z.object({
 /** What the daemon asks the agent launcher over its socket. */
 export const agentRequestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('probe') }),
+  z.strictObject({
+    op: z.literal('clearReviews'),
+    jobId: z.string().min(1).max(128),
+    attempt: z.string().optional(),
+  }),
   // `vespiary doctor`: runs bubblewrap as the agent user, in the agent unit's
   // sandbox, where Codex runs it.
   z.strictObject({ op: z.literal('sandbox') }),

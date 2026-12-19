@@ -131,6 +131,19 @@ describe('claude', () => {
       join(cwd, 'CLAUDE.md'),
       join(cwd, '.claude', 'CLAUDE.md'),
     ]);
+    const target = join(cwd, 'future-export');
+    const review = adapter.buildExec(
+      buildOptions({
+        settings,
+        cwd: target,
+        instructionCwd: cwd,
+        reviewExport: true,
+      })
+    );
+    for (const file of appended) {
+      const index = review.args.indexOf(file.replace(cwd, target));
+      assert.equal(review.args[index - 1], '--append-system-prompt-file');
+    }
   });
 
   it('leaves the orchestrator its own CLAUDE.md as project memory', () => {

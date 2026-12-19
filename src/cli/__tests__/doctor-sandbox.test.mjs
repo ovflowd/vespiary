@@ -105,7 +105,7 @@ describe('doctor: Codex sandbox', () => {
     assert.doesNotMatch(check.detail, /apparmor/);
   });
 
-  it('warns about a missing bwrap only when Codex fills a role', async () => {
+  it('warns about a missing bwrap even without Codex for parent reviews', async () => {
     const used = await sandboxCheck({
       config: config(null),
       settings: codex,
@@ -120,7 +120,7 @@ describe('doctor: Codex sandbox', () => {
       env: { PATH: path.none },
       platform: 'linux',
     });
-    assert.equal(unused.status, 'skip');
+    assert.equal(unused.status, 'warn');
   });
 
   it('asks the agent launcher when jobs run as the agent user', async t => {
