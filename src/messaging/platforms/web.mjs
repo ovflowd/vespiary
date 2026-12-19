@@ -56,7 +56,6 @@ const webKind = kind => {
     case 'approval':
       return kind;
     case undefined:
-    case 'info':
       return 'text';
     default:
       return 'notice';
@@ -157,6 +156,7 @@ export class WebPlatform extends PlatformBase {
       requiredRoles: message.requiredRoles,
       ownerOnly: message.ownerOnly,
       projectId: message.projectId,
+      requiredProjects: message.requiredProjects ?? [],
       approvalId: message.approvalId,
       parts: partsOf(message),
       requestId: message.requestId ?? null,
@@ -164,7 +164,7 @@ export class WebPlatform extends PlatformBase {
     const messageId = String(stored.id);
 
     this.remember(messageId);
-    this.#announce(message.to, stored.id);
+    this.announce(message.to, stored.id);
 
     return { messageId };
   }
@@ -187,7 +187,7 @@ export class WebPlatform extends PlatformBase {
     const marked = await this.#chat.markReceived(personId, id);
 
     if (marked) {
-      this.#announce(personId, id);
+      this.announce(personId, id);
     }
 
     return true;
@@ -224,18 +224,18 @@ export class WebPlatform extends PlatformBase {
     this.emit('message', message);
 
     if (personId) {
-      this.#announce(personId, Number(message.messageId));
+      this.announce(personId, Number(message.messageId));
     }
   }
 
   /**
-   * Tells a person's open panels that a message is new or changed.
+   * Refresh a person's panels without storing a rendered copy of their inbox.
    *
    * @param {string} personId - The person
-   * @param {number} messageId - The message
+   * @param {number} [messageId] - The changed message, absent for inbox delivery
    * @returns {void}
    */
-  #announce(personId, messageId) {
+  announce(personId, messageId) {
     this.#events.emit(WEB_CHAT_EVENT, {
       id: /** @type {any} */ (undefined),
       at: this.#clock.now(),
@@ -243,7 +243,7 @@ export class WebPlatform extends PlatformBase {
       nodeId: '',
       subjectKind: null,
       subjectId: null,
-      data: { personId, messageId },
+      data: messageId === undefined ? { personId } : { personId, messageId },
     });
   }
 }

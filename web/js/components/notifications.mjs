@@ -362,6 +362,7 @@ const Delivery = ({ delivery, unconfirmedChats = [], reload }) => {
 export const Notifications = () => {
   const { data, error, reload } = useResource(load, [open.value], {
     events: [
+      'webchat.message',
       'approval.*',
       'job.*',
       'request.*',

@@ -8,6 +8,7 @@ import {
   fleet,
   accountNotices,
   storeNotices,
+  webNotices,
   alertNotices,
   termsNotices,
 } from './notification-sources.mjs';
@@ -136,6 +137,7 @@ const derive = async (s, scope, now) => {
     await accountNotices(s, now, rows);
     await storeNotices(s, scope, now, rows);
   }
+  await webNotices(s, scope, rows);
   return rows.toSorted((a, b) => b.at - a.at || a.key.localeCompare(b.key));
 };
 

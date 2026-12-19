@@ -6,8 +6,11 @@ import { readableProjects } from '#services/read-scope.mjs';
 import { identityOn } from './model.mjs';
 import { dmOn } from './notifier.mjs';
 import { internalNotifySchema } from './outbox.mjs';
+import { WebPlatform } from './platforms/web.mjs';
+import { canUseWebChat } from './web-chat.mjs';
 
-/** @import {HubDeps} from './types.d.ts' */
+/** @import {ChannelRuntime, HubDeps} from './types.d.ts' */
+/** @import {Item} from '#services/notification-sources.mjs' */
 /** @import {Person} from '#services/types.d.ts' */
 
 /**
@@ -123,6 +126,36 @@ const recipient = async (services, personId) => {
 };
 
 /**
+ * Web sessions fetch the current inbox on refresh. A stored digest cannot
+ * recheck the project and role restrictions of its individual items.
+ * @param {HubDeps} deps - Messaging
+ * @param {ChannelRuntime} runtime - Recipient's channel
+ * @param {Person} person - Current recipient
+ * @param {Item[]} pending - New items
+ * @returns {Promise<boolean>} Whether delivery succeeded
+ */
+const sendDigest = async (deps, runtime, person, pending) => {
+  if (String(runtime.config.platform) === 'web') {
+    if (!(runtime.platform instanceof WebPlatform) || !canUseWebChat(person)) {
+      return false;
+    }
+    runtime.platform.announce(person.id);
+    runtime.stats.sent += 1;
+    return true;
+  }
+  const text = pending
+    .map(row => [row.severity, row.title, row.detail].join(' · '))
+    .join('\n');
+  const sent = await dmOn(
+    deps,
+    runtime,
+    person,
+    internalNotifySchema.parse({ kind: 'info', text, dm: true })
+  );
+  return sent === 'sent';
+};
+
+/**
  * Send at most one digest per platform per minute, privately. Recheck
  * visibility before each send so queued items cannot survive a role change.
  * @param {HubDeps} deps - Leader messaging
@@ -171,16 +204,8 @@ const deliverPerson = async (deps, personId) => {
     if (!pending.length) {
       continue;
     }
-    const text = pending
-      .map(row => [row.severity, row.title, row.detail].join(' · '))
-      .join('\n');
-    const sent = await dmOn(
-      deps,
-      runtime,
-      person,
-      internalNotifySchema.parse({ kind: 'info', text, dm: true })
-    );
-    if (sent === 'sent') {
+    const sent = await sendDigest(deps, runtime, person, pending);
+    if (sent) {
       const keys = [...seen, ...pending.map(row => row.key)].slice(-1000);
       await services.kv.set('notification-sent', id, keys);
     }

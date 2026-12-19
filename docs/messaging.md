@@ -191,11 +191,10 @@ request, and the answer comes back to the thread, with a link to the request. We
 approval decisions. The thread has no separate conversations: the orchestrator gets
 the last answer it sent as context, as in any direct message.
 
-Notifications addressed to you appear in this thread. Owners also receive instance-wide updates,
-including job failures and alerts. Replies to requests you posted on the dashboard come here too.
-The chat button counts unread messages. Decisions require `approve` for the project. Requesters
-cannot approve or deny their own requests on any channel. Follow the link on the approval
-card to review and decide on the Approvals page.
+The thread shows your messages, replies to your dashboard requests and collapsed progress
+linked to a request. The chat button counts unread answers. Open the sidebar bell for alerts,
+reminders, job updates and approval requests. Decisions require `approve` for the project.
+Requesters cannot approve or deny their own requests on any channel.
 
 Owners and approvers can attach files (Attach, a drop or a pasted image). Each is checked like any
 chat attachment, against `messaging.attachments.types` and `maxBytes`, and stored once, under

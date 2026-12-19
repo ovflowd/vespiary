@@ -223,6 +223,7 @@ const inbox = async (ctx, request) => {
     ctx.services,
     {
       projectIds,
+      recipientId: auth.personId ?? undefined,
       personId: requestPosterOf(auth),
       owner: auth.personId
         ? `person:${auth.personId}`

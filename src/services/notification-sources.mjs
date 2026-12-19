@@ -11,7 +11,7 @@ import { TERMS } from '#web/lib/terms.mjs';
 import { pendingReviews } from './terms.mjs';
 
 /** @import {Services} from './types.d.ts' */
-/** @typedef {{projectIds:string[]|null,personId?:string,owner:string,admin:boolean,mayReview?:boolean}} Scope */
+/** @typedef {{projectIds:string[]|null,recipientId?:string,personId?:string,owner:string,admin:boolean,mayReview?:boolean}} Scope */
 /** @typedef {{key:string,kind:string,title:string,detail:string,at:number,path:string,severity:string,account?:Pick<import('./models.d.ts').Account,'authKind'|'provider'|'lastErrorClass'|'cooldownUntil'>,ref?:string,projectId?:string,review?:{id:string,kind:string,name:string,version:string},update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
 const hour = 3600000;
 /**
@@ -28,8 +28,8 @@ export const item = (
 ) => ({
   key: createHash('sha256').update(`${kind}:${id}`).digest('hex').slice(0, 32),
   kind,
-  title: scrubText(title, 120),
-  detail: scrubText(detail, 200),
+  title: scrubText(title, kind === 'notice' ? Infinity : 200),
+  detail: scrubText(detail, kind === 'notice' ? Infinity : 200),
   at,
   path,
   severity,
@@ -323,5 +323,42 @@ export const termsNotices = async (services, now, rows) => {
     ]);
     notice.review = { ...review, name: scrubText(name, 120) };
     rows.push(notice);
+  }
+};
+
+/**
+ * Include personal deliveries only in the dashboard, so a digest cannot
+ * trigger another digest. Use the same work bound as other inbox sources.
+ * @param {Services} s - Live sources
+ * @param {Scope} scope - Caller
+ * @param {Item[]} rows - Destination
+ */
+export const webNotices = async (s, { recipientId }, rows) => {
+  if (!recipientId) {
+    return;
+  }
+  let before;
+  for (let page = 0; page < 50; page++) {
+    const notices = await s.webChat.list(recipientId, {
+      view: 'notifications',
+      before,
+      limit: 200,
+    });
+    for (const notice of notices) {
+      const [title, ...body] = notice.text.split('\n');
+      rows.push(
+        item('notice', String(notice.id), [
+          title || 'Notification',
+          body.join('\n').trim(),
+          notice.createdAt,
+          '/',
+          title?.startsWith('ℹ️ **') ? 'info' : 'warning',
+        ])
+      );
+    }
+    if (notices.length < 200) {
+      break;
+    }
+    before = notices[0]?.id;
   }
 };

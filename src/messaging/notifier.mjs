@@ -279,6 +279,8 @@ const deliverToPreferrers = async (deps, delivery) => {
 const deliverWeb = async (deps, delivery, runtime) => {
   const { message, people, done, result } = delivery;
   if (
+    // The bell reads these events by ID with their original severity.
+    message.alertEventId !== undefined ||
     Object.keys(message.replyTo).length ||
     (message.kind === 'approval' && !people.length)
   ) {

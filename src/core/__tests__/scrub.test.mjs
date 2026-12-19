@@ -239,3 +239,10 @@ it('rejects a quadratic scan of repeated prefixes', t => {
     /quadratic: larger input cost/
   );
 });
+
+it('preserves token placeholders in prose while masking assigned credentials', () => {
+  const title = 'Native CI assertion diffs _(token=...)_';
+  assert.equal(scrubText(title), title);
+  assert.equal(scrubText('token=ghp_example123'), 'token=[redacted]');
+  assert.equal(scrubText('token=...abc'), 'token=[redacted]');
+});

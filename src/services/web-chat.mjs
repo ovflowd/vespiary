@@ -66,8 +66,8 @@ const uploadOf = row => ({
 const append = async ({ store, clock }, input) => {
   const row = await store.get(
     `INSERT INTO web_chat_messages
-       (person_id, direction, kind, text, parts, request_id, created_at, owner_only, approval_id, project_id, required_roles)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+       (person_id, direction, kind, text, parts, request_id, created_at, owner_only, approval_id, project_id, required_roles, required_projects)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
     [
       input.personId,
       input.direction,
@@ -80,6 +80,7 @@ const append = async ({ store, clock }, input) => {
       input.approvalId ?? null,
       input.projectId ?? null,
       input.requiredRoles ? toJson(input.requiredRoles) : null,
+      input.requiredProjects ? toJson(input.requiredProjects) : null,
     ]
   );
 
@@ -88,17 +89,54 @@ const append = async ({ store, clock }, input) => {
 
 /** @typedef {ServiceDeps & {people: import('./types.d.ts').Services['people']}} ChatDeps */
 
+/** @typedef {'all'|'conversation'|'notifications'} View */
+
+// Old digests have no per-item access metadata. Keep the rows but never
+// replay them, whether the adapter stored them as text or as notices.
+const legacy = `required_projects IS NULL AND direction = 'out'
+  AND (request_id IS NULL OR request_id = '')`;
+const digest = `(${legacy}
+  AND kind IN ('text', 'notice')
+  AND (text LIKE 'warning · %' OR text LIKE 'critical · %' OR text LIKE 'info · %'))`;
+
+// Old job answers lack a trustworthy project list. Only unrestricted
+// readers can see them, even if a short job ID now resolves elsewhere.
+const legacyJobReply = `(${legacy} AND kind = 'text' AND project_id IS NULL AND (
+  text LIKE '**%** %State %, priority %, attempt %'
+  OR text LIKE '**Queue** (%)%' OR text LIKE '**Running** (%)%'
+  OR text LIKE 'Cancelled \`%\` %' OR text LIKE 'Parked \`%\`.'
+  OR text LIKE 'Resumed \`%\`.' OR text LIKE 'Moved \`%\` %'
+  OR text LIKE '\`%\` now has priority %' OR text LIKE 'This cancels % queued job(s)%'
+  OR text LIKE 'You may not change jobs of %'
+))`;
+
+// The previous adapter used text for both titled info notices and command replies.
+const conversation = `(
+  (kind = 'text' AND (direction = 'in' OR (request_id IS NOT NULL AND request_id <> '') OR
+    text NOT LIKE 'ℹ️ **%**%'))
+  OR (kind = 'progress' AND request_id IS NOT NULL AND request_id <> '')
+)`;
+
 /**
  * Apply the same current rights before pagination and before counting.
  * @param {ChatDeps} deps - Services
  * @param {string} personId - Thread owner
+ * @param {View} view - Part of the stored history to read
  * @returns {Promise<{sql:string, params:string[]}>} Visible rows
  */
-const visibility = async ({ people }, personId) => {
+const visibility = async ({ people, store }, personId, view) => {
   const person = await people.get(personId, { idOnly: true });
   const { projects, actions } = effectivePermissions(person);
-  const conditions = ['person_id = ?'];
+  const conditions = ['person_id = ?', `NOT ${digest}`];
   const params = [personId];
+  if (view === 'conversation') {
+    conditions.push(conversation);
+  } else if (view === 'notifications') {
+    // The inbox already derives approval cards from current pending decisions.
+    conditions.push(
+      `direction = 'out' AND kind <> 'approval' AND NOT ${conversation}`
+    );
+  }
   if (
     !listensTo(person, { chatKind: 'dm', channelId: 'web' }) ||
     !actions.some(action => action === 'ask' || action === 'request')
@@ -120,14 +158,19 @@ const visibility = async ({ people }, personId) => {
     "(kind <> 'approval' OR EXISTS (SELECT 1 FROM approvals a WHERE a.id = web_chat_messages.approval_id))"
   );
   if (projects) {
-    let allowed = '1=0';
-    if (projects.length) {
-      allowed = `project_id IN (SELECT id FROM projects WHERE id IN ${sqlList(projects)} OR name IN ${sqlList(projects)})`;
-      params.push(...projects, ...projects);
-    }
+    const required =
+      store.driver === 'postgres'
+        ? 'jsonb_array_elements_text(required_projects) AS needed(value)'
+        : 'json_each(required_projects)';
+    const allowed = projects.length
+      ? `SELECT id FROM projects WHERE id IN ${sqlList(projects)} OR name IN ${sqlList(projects)}`
+      : 'SELECT id FROM projects WHERE 1=0';
     conditions.push(
-      `((project_id IS NULL AND kind <> 'approval') OR ${allowed})`
+      `NOT ${legacyJobReply}`,
+      `((project_id IS NULL AND kind <> 'approval') OR project_id IN (${allowed}))`,
+      `NOT EXISTS (SELECT 1 FROM ${required} WHERE value NOT IN (${allowed}))`
     );
+    params.push(...projects, ...projects, ...projects, ...projects);
   }
   return { sql: conditions.join(' AND '), params };
 };
@@ -138,13 +181,13 @@ const visibility = async ({ people }, personId) => {
  *
  * @param {ChatDeps} deps - The store
  * @param {string} personId - Whose thread
- * @param {{ after?: number, before?:number, limit?: number }} [page] - Where to start, and
+ * @param {{ after?: number, before?:number, limit?: number, view?:View }} [page] - Where to start, and
  * how many
  * @returns {Promise<WebChatMessage[]>} The messages
  */
 const list = async (deps, personId, page = {}) => {
   const { store } = deps;
-  const { sql, params } = await visibility(deps, personId);
+  const { sql, params } = await visibility(deps, personId, page.view ?? 'all');
   const limit = Math.min(page.limit ?? PAGE_LIMIT, PAGE_LIMIT);
 
   if (page.after !== undefined) {
@@ -173,12 +216,13 @@ const list = async (deps, personId, page = {}) => {
  *
  * @param {ChatDeps} deps - The store
  * @param {string} personId - Whose thread
+ * @param {View} [view] - Part of the stored history to count
  * @returns {Promise<{ readId: number, unread: number }>} The last message
  * read, and the answers since
  */
-const readState = async (deps, personId) => {
+const readState = async (deps, personId, view = 'all') => {
   const { store } = deps;
-  const { sql, params } = await visibility(deps, personId);
+  const { sql, params } = await visibility(deps, personId, view);
   const read = await store.get(
     'SELECT read_id FROM web_chat_reads WHERE person_id = ?',
     [personId]

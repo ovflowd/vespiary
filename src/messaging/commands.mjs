@@ -97,6 +97,10 @@ const COMMANDS = {
         return 'The queue is empty.';
       }
 
+      // Even jobs beyond the displayed page contribute to the total.
+      ctx.visibility.requiredProjects = [
+        ...new Set(queued.map(job => job.projectId)),
+      ];
       const more =
         queued.length > CHAT_LIST_LIMIT
           ? [`_... and ${queued.length - CHAT_LIST_LIMIT} more_`]
@@ -131,6 +135,9 @@ const COMMANDS = {
       });
       const running = active.filter(visible).slice(0, CHAT_LIST_LIMIT);
       const finished = done.filter(visible).slice(0, RECENTLY_FINISHED);
+      ctx.visibility.requiredProjects = [
+        ...new Set([...running, ...finished].map(job => job.projectId)),
+      ];
 
       return [
         `**Running** (${running.length})`,
@@ -161,6 +168,7 @@ const COMMANDS = {
       if (!visible(job)) {
         throw new CommandError(`No job \`${id}\`.`);
       }
+      ctx.visibility.projectId = job.projectId;
       const optional = [
         job.branch ? `Branch \`${job.branch}\`` : null,
         job.error ? `Error: ${truncate(job.error, 300)}` : null,
@@ -204,12 +212,14 @@ const answerFor = error => {
  * Runs a chat command for a known person. Refusals and usage errors come back
  * as text; anything unexpected throws.
  *
- * @param {CommandContext} ctx - Who runs it, where
+ * @param {Omit<CommandContext, 'visibility'>} ctx - Who runs it, where
  * @param {Command} command - The parsed command
+ * @param {CommandContext['visibility']} [visibility] - Filled with the access
+ * needed to read the answer later
  * @returns {Promise<string | null>} The answer, or null when `name` is not a
  * chat command
  */
-export const dispatchChatCommand = async (ctx, command) => {
+export const dispatchChatCommand = async (ctx, command, visibility = {}) => {
   const spec = Object.hasOwn(COMMANDS, command.name)
     ? COMMANDS[command.name]
     : undefined;
@@ -223,7 +233,10 @@ export const dispatchChatCommand = async (ctx, command) => {
   }
 
   try {
-    return await spec.run(ctx, command.args, command.rest);
+    if (spec.roles && !spec.permission) {
+      visibility.requiredRoles = [...spec.roles];
+    }
+    return await spec.run({ ...ctx, visibility }, command.args, command.rest);
   } catch (error) {
     return answerFor(error);
   }

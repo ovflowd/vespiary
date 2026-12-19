@@ -155,6 +155,7 @@ const runCommand = async (deps, inbound, command) => {
     return;
   }
 
+  const visibility = {};
   const output = await dispatchChatCommand(
     {
       services: deps.services,
@@ -163,14 +164,16 @@ const runCommand = async (deps, inbound, command) => {
       channelId: runtime.id,
       now: deps.clock.now(),
     },
-    command
+    command,
+    visibility
   );
 
   await replyTo(
     deps,
     inbound,
     output ??
-      `Unknown command \`/${command.name}\`. Send \`/help\` for the list.`
+      `Unknown command \`/${command.name}\`. Send \`/help\` for the list.`,
+    { visibility }
   );
   runtime.stats.commands += 1;
   await recordInbound(deps, inbound, { handledAs: 'command', person });
