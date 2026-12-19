@@ -14,6 +14,18 @@ it('strips multiline credentials through the last @ even with a bad port', () =>
   }
 });
 
+it('strips long userinfo through the last @ beyond the old window', () => {
+  for (const login of [
+    `${'a'.repeat(505)}@org:dummy`,
+    `user:p@${'x'.repeat(1024)}`,
+  ]) {
+    assert.equal(
+      redactUrl(`https://${login}@host:bad/r`),
+      'https://host:bad/r'
+    );
+  }
+});
+
 it('leaves @ in paths, queries and fragments alone', () => {
   for (const suffix of ['/repo@ref', '?to=a@b', '#a@b']) {
     const url = `https://host${suffix}`;
@@ -21,11 +33,13 @@ it('leaves @ in paths, queries and fragments alone', () => {
   }
 });
 
-it('scans 1 MiB of repeated schemes in under 50 ms', () => {
-  const input = 'https://a'.repeat(Math.ceil(2 ** 20 / 9)).slice(0, 2 ** 20);
+it('scans 1 MiB of repeated schemes and @ signs in under 50 ms', () => {
+  const tail = 'https://a'.repeat(2 ** 16);
+  const expected = `https://host:bad/${tail}`;
+  const input = `https://${'@'.repeat(2 ** 20 - expected.length)}host:bad/${tail}`;
   const start = performance.now();
   const result = redactUrl(input);
   const elapsed = performance.now() - start;
-  assert.equal(result, input);
+  assert.equal(result, expected);
   assert.ok(elapsed < 50, `redaction took ${elapsed} ms`);
 });
