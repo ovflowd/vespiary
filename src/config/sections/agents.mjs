@@ -11,6 +11,7 @@ import {
   positiveInt,
   providerId,
 } from '../fields.mjs';
+import { isPlainObject } from '../utils.mjs';
 
 /** The id of the orchestrator configured by the section's own fields. */
 export const MAIN_ORCHESTRATOR = 'main';
@@ -166,6 +167,17 @@ const localCommon = {
   maxConcurrentJobs: positiveInt.max(MAX_CONCURRENT_JOBS).default(1),
 };
 
+/**
+ * Whether an argument bypasses Grok's command rules.
+ *
+ * @param {string} arg - One CLI argument
+ * @returns {boolean} True for a legacy approval override
+ */
+const isGrokOverride = arg =>
+  /^--always-approve(?:=|$)|^(?:--permission-mode=)?bypassPermissions$/.test(
+    arg
+  );
+
 export const providersSchema = z
   .strictObject({
     claude: z
@@ -217,12 +229,7 @@ export const providersSchema = z
           .max(128)
           .default([]),
         extraArgs: extraArgs.refine(
-          args =>
-            !args.some(arg =>
-              /^--always-approve(?:=|$)|^(?:--permission-mode=)?bypassPermissions$/.test(
-                arg
-              )
-            ),
+          args => !args.some(isGrokOverride),
           'Use allowRules to approve specific commands'
         ),
         via: z.enum(['auto', 'cli', 'opencode']).default('auto'),
@@ -258,3 +265,32 @@ export const providersSchema = z
       .prefault({}),
   })
   .prefault({});
+
+let warnedGrokOverride = false;
+
+/** Strip obsolete approvals only from stored rows, before section validation. */
+export const storedProviders = z.preprocess(value => {
+  if (!isPlainObject(value) || !isPlainObject(value.grok)) {
+    return value;
+  }
+  const args = value.grok.extraArgs;
+  if (!Array.isArray(args) || !args.every(arg => typeof arg === 'string')) {
+    return value;
+  }
+  const filtered = args.filter(
+    (arg, i) =>
+      !isGrokOverride(arg) &&
+      !(arg === '--permission-mode' && args[i + 1] === 'bypassPermissions')
+  );
+  if (filtered.length === args.length) {
+    return value;
+  }
+
+  if (!warnedGrokOverride) {
+    warnedGrokOverride = true;
+    process.emitWarning(
+      'Ignoring legacy approval overrides in providers.grok.extraArgs. Use providers.grok.allowRules to approve specific commands.'
+    );
+  }
+  return { ...value, grok: { ...value.grok, extraArgs: filtered } };
+}, providersSchema);

@@ -619,6 +619,9 @@ Each release's notes are its section of this file (see
   denial now stops retries and names the command. Manage rules in **Settings → Agents →
   Grok → Allowed commands**. The Providers section is now called Agents.
 
+- Upgrades now ignore legacy Grok approval overrides and warn you to use allowed
+  commands. Other Grok arguments and provider settings stay intact.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

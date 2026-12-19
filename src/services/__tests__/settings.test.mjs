@@ -4,6 +4,37 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
+it('keeps Codex settings when clearing legacy Grok approvals after upgrade', async ctx => {
+  await using t = await createTestServices();
+  const { settings } = t.services;
+  const codex = { enabled: false, command: '/opt/custom-codex' };
+  const grok = { extraArgs: ['--always-approve'] };
+  await t.store.run(
+    'INSERT INTO settings (key, value, version, updated_at) VALUES (?, ?, ?, ?)',
+    ['providers', JSON.stringify({ codex, grok }), 1, 1]
+  );
+  const warn = ctx.mock.method(process, 'emitWarning', () => {});
+  const loaded = await settings.entry('providers');
+  await settings.update(
+    'providers',
+    { grok: { extraArgs: [] } },
+    { expectedVersion: 1 }
+  );
+  settings.invalidate();
+  const saved = await settings.entry('providers');
+  assert.equal(saved.version, 2);
+  for (const { value } of [loaded, saved]) {
+    assert.equal(value.codex.enabled, false);
+    assert.equal(value.codex.command, codex.command);
+    assert.deepEqual(value.grok.extraArgs, []);
+  }
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(String(warn.mock.calls[0]?.arguments[0]), /grok\.allowRules/);
+  await assert.rejects(settings.update('providers', { grok }), {
+    code: 'E_INVALID',
+  });
+});
+
 for (const driver of DRIVERS) {
   describe(`settings service (${driver})`, () => {
     /** @type {Awaited<ReturnType<typeof createTestServices>>} */
@@ -22,6 +53,37 @@ for (const driver of DRIVERS) {
       await assert.rejects(t.services.settings.entry('nope'), {
         code: 'E_INVALID',
       });
+    });
+
+    it('drops only legacy Grok approvals, including split permission modes', async () => {
+      const extraArgs = [
+        '--verbose',
+        '--permission-mode',
+        'bypassPermissions',
+        '--always-approve=true',
+        '--permission-mode=bypassPermissions',
+        '--permission-mode',
+        'dontAsk',
+      ];
+      const grok = { command: 'custom-grok', extraArgs };
+      await t.store.run(
+        'INSERT INTO settings (key, value, version, updated_at) VALUES (?, ?, ?, ?)',
+        ['providers', JSON.stringify({ grok }), 1, 1]
+      );
+      const { settings } = t.services;
+      await settings.update('providers', { codex: { enabled: false } });
+      settings.invalidate();
+      const saved = await settings.get('providers');
+      assert.equal(saved.grok.command, grok.command);
+      assert.deepEqual(saved.grok.extraArgs, [
+        '--verbose',
+        '--permission-mode',
+        'dontAsk',
+      ]);
+      await assert.rejects(
+        settings.update('providers', { grok }, { replace: true }),
+        { code: 'E_INVALID' }
+      );
     });
 
     it('merge-patches, validates and bumps the version', async () => {

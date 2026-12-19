@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { storedProviders } from '#config/sections/agents.mjs';
 import { storedMergeQueue } from '#config/sections/merge-queue.mjs';
 import {
   assertSection,
@@ -35,6 +36,12 @@ import { bindOperations, fromJson, toJson } from './utils.mjs';
  * } from './types.d.ts'
  */
 
+const storedSchemas = {
+  ...SECTION_SCHEMAS,
+  mergeQueue: storedMergeQueue,
+  providers: storedProviders,
+};
+
 /**
  * The secret refs a section's value points to.
  *
@@ -61,8 +68,7 @@ const collectRefs = (section, value) =>
  * @returns {Promise<SettingsEntry>} The section's entry
  */
 const read = async ({ store }, section, replace = false) => {
-  const schema =
-    section === 'mergeQueue' ? storedMergeQueue : SECTION_SCHEMAS[section];
+  const schema = storedSchemas[section];
   const row = await store.get('SELECT * FROM settings WHERE key = ?', [
     section,
   ]);
