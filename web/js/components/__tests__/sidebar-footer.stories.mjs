@@ -5,6 +5,8 @@ import { connection } from '../../lib/live.mjs';
 import { authState } from '../../lib/session.mjs';
 import { status } from '../../lib/status.mjs';
 import { initials, SidebarFooter } from '../layout.mjs';
+import { notificationTotals } from '../notifications.mjs';
+import styles from './sidebar-footer.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 /** @import { ConnectionState } from '../../types.d.ts' */
@@ -12,19 +14,23 @@ import { initials, SidebarFooter } from '../layout.mjs';
 /**
  * Sets what the footer reads for a story, and puts it back after.
  *
- * @param {{ state?: ConnectionState, node?: object | null,
+ * @param {{ state?: ConnectionState, node?: object | null, count?: number,
  * person?: { id: string, name: string } | null }} values - The stream's
  * state, this node, and who is signed in
  * @returns {() => void} Puts everything back
  */
-const given = ({ state = 'open', node = null, person }) => {
+const given = ({ state = 'open', node = null, count = 0, person }) => {
   const before = {
+    totals: notificationTotals.value,
     state: connection.value,
     status: status.value,
     auth: authState.value,
   };
+  notificationTotals.value = { count, critical: 0 };
   connection.value = state;
-  status.value = /** @type {any} */ (node ? { node } : null);
+  status.value = /** @type {any} */ (
+    node ? { node, chat: { enabled: true } } : null
+  );
 
   if (person !== undefined && authState.value?.user) {
     authState.value = {
@@ -34,6 +40,7 @@ const given = ({ state = 'open', node = null, person }) => {
   }
 
   return () => {
+    notificationTotals.value = before.totals;
     connection.value = before.state;
     status.value = before.status;
     authState.value = before.auth;
@@ -52,9 +59,7 @@ export default {
   title: 'Navigation/SidebarFooter',
   component: SidebarFooter,
   render: () =>
-    html`<div
-      style="width: 15rem; padding: 1rem 0.75rem; background: var(--surface); border: 1px solid var(--border); display: flex; flex-direction: column"
-    >
+    html`<div class=${styles.footer}>
       <${SidebarFooter} />
     </div>`,
 };
@@ -79,12 +84,70 @@ export const Leader = {
       'https://github.com/ovflowd/vespiary/releases/tag/v0.3.0-rc.3'
     );
     await expect(canvas.getByText('CW')).toBeVisible();
+    const name = canvas.getByText('Claudio Wunder');
+    await expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+    const bell = canvas.getByRole('button', { name: /Notifications/ });
+    await expect(bell.getBoundingClientRect().top).toBeGreaterThan(
+      name.getBoundingClientRect().bottom
+    );
+    await expect(canvas.getByRole('button', { name: 'Chat' })).toBeVisible();
     await expect(
       canvas.getByRole('button', { name: 'Change theme' })
     ).toBeVisible();
     await expect(
       canvas.getByRole('button', { name: 'Sign out' })
     ).toBeVisible();
+  },
+};
+
+const longName = 'Alexandra Catherine Montgomery-Wellington';
+
+/** @type {StoryObj<typeof SidebarFooter>} */
+export const LongName = {
+  beforeEach: () =>
+    given({ node: LEADER, count: 126, person: { id: 'p_1', name: longName } }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const name = canvas.getByText(longName);
+    await expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    await expect(
+      canvas.getByRole('button', { name: longName })
+    ).toHaveAccessibleDescription(`${longName} · Passkey: story`);
+    const actions = canvasElement.querySelectorAll('.footer-actions button');
+    await expect(actions).toHaveLength(4);
+    for (const action of actions) {
+      await expect(action).toHaveAttribute('title');
+      await expect(action).toHaveAttribute('aria-label');
+    }
+    const bell = canvas.getByRole('button', {
+      name: 'Notifications, 126 need action',
+    });
+    await expect(bell).toHaveTextContent('126');
+    const chat = canvas.getByRole('button', { name: 'Chat' });
+    await expect(
+      canvas.getByText('126').getBoundingClientRect().right
+    ).toBeLessThanOrEqual(chat.getBoundingClientRect().left);
+    await expect(bell.getBoundingClientRect().top).toBe(
+      chat.getBoundingClientRect().top
+    );
+  },
+};
+
+/** @type {StoryObj<typeof SidebarFooter>} */
+export const Icons = {
+  beforeEach: LongName.beforeEach,
+  render: () =>
+    html`<div class=${`${styles.footer} ${styles.icons}`}>
+      <${SidebarFooter} />
+    </div>`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const bell = canvas.getByRole('button', { name: /Notifications/ });
+    const chat = canvas.getByRole('button', { name: 'Chat' });
+    await expect(chat.getBoundingClientRect().top).toBeGreaterThan(
+      bell.getBoundingClientRect().bottom
+    );
+    await expect(canvas.getByText('AM')).toBeVisible();
   },
 };
 
