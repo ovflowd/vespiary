@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
-import { startTestDaemon } from '#test/daemon.mjs';
+import { ownerPost, startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { createMessagingModule } from '../index.mjs';
@@ -159,6 +159,32 @@ describe('messaging routes', () => {
     assert.equal(groups.body.groups[0].id, '-100123');
     const members = await call('/channels/telegram/members');
     assert.deepEqual(members.body, { members: [] });
+  });
+
+  it('lets an owner approve their agent token’s requests in chat', async () => {
+    const owner = await d.services.people.create({
+      name: 'Owner',
+      roles: ['owner'],
+      identities: { telegram: ['42'] },
+    });
+    const post = await ownerPost(d, owner.id);
+    const issued = await post('/tokens', { role: 'agent', label: 'worker' });
+    assert.equal(issued.status, 201);
+    const asked = await d.httpFetch('/api/v1/approvals', {
+      token: issued.body.token,
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'deploy', summary: 'Deploy' }),
+    });
+    assert.equal(asked.status, 201);
+    const { ref } = await asked.json();
+    const platform = platforms.get('telegram');
+    assert.ok(platform);
+    platform.memory.receive({ from: '42', text: `yes ${ref}` });
+    await waitUntil(async () => {
+      const current = await d.services.approvals.get(ref);
+      return current.state === 'approved';
+    });
   });
 
   it("looks up the names behind a person's identities with the connected bots", async () => {

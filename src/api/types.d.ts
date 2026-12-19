@@ -21,6 +21,7 @@ export interface Auth {
   via: 'socket' | 'token' | 'web';
   tokenId?: string;
   principal?: string;
+  ownerId?: string | null;
   /** The token scope, e.g. `job:<id>`. */
   scope?: string | null;
   sessionHash?: string;

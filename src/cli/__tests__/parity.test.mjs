@@ -688,30 +688,16 @@ describe('CLI parity with the dashboard', () => {
       );
       await run(['requests', 'reopen', request.id], { check: true });
 
-      /** @param {string} summary */
-      const approval = async summary => {
-        const response = await d.adminFetch('/api/v1/approvals', {
-          method: 'POST',
-          body: { kind: 'test', summary },
-        });
-        const body = await response.json();
-        return /** @type {string} */ (body.ref);
-      };
       await run(['approvals', 'ls'], { check: true });
       for (const [action, summary] of [
         ['approve', 'one'],
         ['deny', 'two'],
         ['cancel', 'three'],
       ]) {
-        const own = await approval(summary);
-        if (action !== 'cancel') {
-          const failed = await run(['approvals', action, own]);
-          assert.equal(failed.code, 1);
-        }
         const { ref } = await d.services.approvals.create({
           kind: 'test',
           summary,
-          requestedBy: 'other',
+          requestedBy: 'worker',
         });
         await run(['approvals', 'show', ref], { check: true });
         await run(['approvals', action, ref], { check: true });

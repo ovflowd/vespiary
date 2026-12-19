@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { MINUTE_MS } from '#core/constants.mjs';
 import { createApprovalSchema } from '#services/approval-input.mjs';
 import { idCursor } from '#services/utils.mjs';
 
@@ -18,7 +19,13 @@ import { audit, authOf, mountRoutes, validate } from '../helpers.mjs';
 /** @import { PersonPermissions } from '#services/types.d.ts' */
 /** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
 
+const STEP_UP_MAX_AGE_MS = 5 * MINUTE_MS;
+
 export const refParams = z.strictObject({ ref: z.string().min(1).max(100) });
+
+export const decisionBody = z.strictObject({
+  confirm: z.string().min(1).max(100).optional(),
+});
 
 export const createBody = createApprovalSchema.omit({
   requesterId: true,
@@ -149,20 +156,42 @@ const decide = action =>
     const { ref } = validate(refParams, request.params, 'params');
     const auth = authOf(request);
 
-    await visibleApproval(ctx.services, auth, ref);
+    const pending = await visibleApproval(ctx.services, auth, ref);
+    const { confirm } = validate(decisionBody, request.body ?? {}, 'body');
+    const now = ctx.clock.now();
+    const passkey =
+      action === 'approve' &&
+      auth.via === 'web' &&
+      auth.credentialId &&
+      auth.personId &&
+      auth.authenticatedAt !== undefined &&
+      auth.authenticatedAt > pending.createdAt &&
+      auth.authenticatedAt <= now &&
+      now - auth.authenticatedAt <= STEP_UP_MAX_AGE_MS &&
+      confirm === pending.ref;
 
-    const approval = await ctx.services.approvals.decide(ref, {
-      approve: action === 'approve',
-      by: auth.actor,
-      principal: auth.personId ?? auth.principal ?? auth.actor,
-      via: auth.via,
-      ...deciderOf(auth),
-    });
+    const { selfDecision, ...approval } = await ctx.services.approvals.decide(
+      pending.id,
+      {
+        passkeyConfirmed: Boolean(passkey),
+        approve: action === 'approve',
+        by: auth.actor,
+        principal: auth.personId ?? auth.principal ?? auth.actor,
+        via: auth.via,
+        ...deciderOf(auth),
+      }
+    );
 
     await audit(ctx.services, request, {
       action: `approval.${action}`,
       target: approval.ref,
-      data: { kind: approval.kind },
+      data: {
+        kind: approval.kind,
+        ...(selfDecision && {
+          selfDecision,
+          selfApproved: true,
+        }),
+      },
     });
 
     return approval;

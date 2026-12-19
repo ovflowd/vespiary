@@ -2,6 +2,7 @@ import { idParams } from '#api/helpers.mjs';
 import {
   createBody as approvalBody,
   listQuery as approvalsQuery,
+  decisionBody,
   refParams,
   waitQuery,
 } from '#api/routes/approvals.mjs';
@@ -28,7 +29,11 @@ const decision = (action, summary) => ({
   roles: ADMIN,
   ...(action === 'cancel' ? {} : { action: 'approve' }),
   params: refParams,
-  body: 'none',
+  body: action === 'cancel' ? 'none' : decisionBody,
+  ...(action !== 'cancel' && {
+    description:
+      'Only an owner in a passkey session can decide their own dashboard request for a system or Node.js upgrade, repeating the approval reference in `confirm`. Bearer tokens and the CLI socket cannot decide their own requests.',
+  }),
 });
 
 /** @type {Operation[]} */

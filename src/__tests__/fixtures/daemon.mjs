@@ -3,6 +3,7 @@ import { mkdtempDisposable } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { socketFetch } from '#core/socket-fetch.mjs';
@@ -135,4 +136,41 @@ export const approve = async (d, ref) => {
     via: 'test',
     roles: ['owner'],
   });
+};
+
+/**
+ * Starts a dashboard session for an owner and returns a POST helper.
+ *
+ * @param {TestDaemon} d - The running daemon
+ * @param {string} personId - The owner's id
+ * @returns {Promise<(path: string, body?: unknown) => Promise<{status: number, body: any}>>} Session requests
+ */
+export const ownerPost = async (d, personId) => {
+  const credentialId = `cred-${personId}`;
+  const existing = await d.services.webSessions.getCredential(credentialId);
+  if (!existing) {
+    await d.services.webSessions.addCredential({
+      id: credentialId,
+      userLabel: 'Laptop',
+      personId,
+      publicKey: new Uint8Array([1]),
+    });
+  }
+  const session = await d.services.webSessions.create({
+    credentialId,
+    ttlMs: 3600000,
+  });
+  return async (path, body) => {
+    const response = await d.httpFetch(`/api/v1${path}`, {
+      method: 'POST',
+      headers: {
+        cookie: `${SESSION_COOKIE_INSECURE}=${session.sessionId}`,
+        origin: new URL(d.url).origin,
+        ...(body !== undefined && { 'content-type': 'application/json' }),
+      },
+      body: JSON.stringify(body),
+    });
+    const data = await response.json();
+    return { status: response.status, body: data };
+  };
 };

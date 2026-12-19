@@ -559,6 +559,10 @@ Each release's notes are its section of this file (see
 
 - Notifications now reach the built-in dashboard chat. The chat button counts unread messages,
   and you can approve or deny requests in the thread.
+- Owners and approvers can again decide requests from their own tokens and OAuth clients.
+  Admin tokens and the local CLI cannot decide their own requests. Owners can approve their
+  own dashboard upgrade requests after signing in again with a passkey. These self-approvals
+  are audited. Use Withdraw to cancel your own request.
 
 ## 0.3.0-rc.3 (2026-12-18)
 
