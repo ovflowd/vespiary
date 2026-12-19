@@ -245,6 +245,9 @@ For `projects repos`, pass the last repository path to `--after` and the returne
 `vespiary audit --search deploy --since 2026-12-01 --until 2026-12-07` matches actor, action
 or target across both UTC dates and the days between them. Use `--actor` and `--action` for
 exact matches. Pass the last entry's ID to `--before` to read older entries.
+Use `--follow <id>` to stream matching entries after that ID, oldest first, or
+`--follow 0` to start at the oldest retained entry. Stop with Ctrl-C or set `--limit`.
+With `--json`, each streamed line includes the ID to resume from.
 
 ## Logs
 

@@ -1,11 +1,14 @@
 import { z } from 'zod';
 
+import { every } from '#core/schedule.mjs';
 import { idCursor } from '#services/utils.mjs';
 
 import { requireAdmin } from '../auth/guard.mjs';
-import { mountRoutes, validate } from '../helpers.mjs';
+import { accessHolds } from '../auth/scope.mjs';
+import { authOf, mountRoutes, validate } from '../helpers.mjs';
+import { openSse } from '../sse.mjs';
 
-/** @import { FastifyInstance, FastifyRequest } from 'fastify' */
+/** @import { FastifyReply, FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
 export const listQuery = z.object({
@@ -30,8 +33,68 @@ const listAudit = async (ctx, request) => {
   return ctx.services.audit.page(query);
 };
 
+export const auditStreamQuery = listQuery
+  .omit({ before: true, limit: true })
+  .extend({
+    after: idCursor.optional(),
+  });
+
+/**
+ * Follow committed rows across daemon instances. Only advance past unmatched
+ * rows up to a watermark read before the filtered query.
+ * @param {RouteContext} ctx - Services and stream registry
+ * @param {FastifyRequest} request - Filters and resume header
+ * @param {FastifyReply} reply - SSE transport
+ * @returns {Promise<void>}
+ */
+const streamAudit = async (ctx, request, reply) => {
+  const query = validate(auditStreamQuery, request.query, 'query');
+  const last = request.headers['last-event-id'];
+  const cursor = last ? validate(idCursor, last, 'header') : query.after;
+  const holds = await accessHolds(ctx.services, authOf(request));
+  const { audit } = ctx.services;
+  let after = await audit.resumePosition(cursor);
+  const stream = openSse(request, reply, { streams: ctx.streams });
+
+  /** Drain a burst without overlapping database reads. */
+  const poll = async () => {
+    const allowed = await holds();
+    if (!allowed) {
+      stream.close();
+      return;
+    }
+    const latest = await audit.latestPosition();
+    const limit = 100;
+    while (after < latest && stream.ready()) {
+      const batch = await audit.published(
+        query,
+        { after, through: latest },
+        limit
+      );
+      for (const { entry, position } of batch) {
+        if (!stream.ready()) {
+          return;
+        }
+        stream.send({ id: entry.id, event: 'audit', data: entry });
+        after = position;
+      }
+      if (batch.length < limit) {
+        after = latest;
+      }
+    }
+  };
+  const timer = every(1000, poll, () => stream.close());
+  stream.onClose(() => clearInterval(timer));
+};
+
 /** @type {RouteSpec[]} */
 const ROUTES = [
+  {
+    method: 'GET',
+    url: '/audit/stream',
+    preHandler: requireAdmin(),
+    handler: streamAudit,
+  },
   {
     method: 'GET',
     url: '/audit',

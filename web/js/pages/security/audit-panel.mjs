@@ -14,10 +14,11 @@ import {
   Time,
 } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { dateTime } from '../../lib/format.mjs';
+import { dateTime, plural } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { location, setQuery } from '../../lib/router.mjs';
+import { AUDIT_LIMIT, useAuditLive } from './audit-live.mjs';
 import {
   actorId,
   targetId,
@@ -28,9 +29,6 @@ import {
 } from './names.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
-
-/** Audit entries per page. */
-const AUDIT_LIMIT = '50';
 
 /**
  * What the details of an entry say before its data: who did it, through
@@ -135,8 +133,10 @@ const AuditFilters = ({ filters }) => {
     );
   return html`<${FilterBar} label="Audit log filters" onSubmit=${apply}>
     ${FIELDS.map(({ name, label, type, placeholder }) => html`<${TextField} label=${label} type=${type} placeholder=${placeholder} value=${draft[name]} onInput=${(/** @type {string} */ text) => setDraft({ ...draft, [name]: text })} />`)}
-    <button type="submit"><${Icon} name="filter" />Filter</button>
-    ${Object.values(filters).some(Boolean) ? html`<button type="button" class="ghost" onClick=${() => setQuery(Object.fromEntries(FIELDS.map(({ name }) => [name, null])))}><${Icon} name="close" />Clear</button>` : null}
+    <button type="submit" class="primary">
+      <${Icon} name="filter" />Filter
+    </button>
+    ${Object.values(filters).some(Boolean) ? html`<button type="button" onClick=${() => setQuery(Object.fromEntries(FIELDS.map(({ name }) => [name, null])))}><${Icon} name="close" />Clear</button>` : null}
   <//>`;
 };
 
@@ -145,6 +145,7 @@ const AuditFilters = ({ filters }) => {
  * @returns {Markup} The panel
  */
 export const AuditPanel = () => {
+  const [revision, reset] = useState(0);
   const { query } = location.value;
   const filters = Object.fromEntries(
     FIELDS.map(({ name }) => [name, query.get(name) ?? ''])
@@ -152,6 +153,25 @@ export const AuditPanel = () => {
   const key = new URLSearchParams(
     Object.entries(filters).filter(([, value]) => value)
   ).toString();
+  return html`<div class="stack">
+    <${AuditFilters} key=${key} filters=${filters} />
+    <${AuditHistory}
+      key=${[key, revision].join(':')}
+      query=${key}
+      restart=${() => {
+        window.scrollTo({ top: 0 });
+        reset(revision + 1);
+      }}
+    />
+  </div>`;
+};
+
+/**
+ * A fresh snapshot and cursor for each applied query or explicit reload.
+ * @param {{query:string,restart:()=>void}} props - Applied filters and reset
+ * @returns {Markup} Audit records and controls
+ */
+const AuditHistory = ({ query: key, restart }) => {
   /**
    * Reads a page using the last visible id.
    * @param {string} before - Cursor, empty initially
@@ -160,7 +180,7 @@ export const AuditPanel = () => {
    */
   const read = async (before, signal) => {
     const params = new URLSearchParams(key);
-    params.set('limit', AUDIT_LIMIT);
+    params.set('limit', String(AUDIT_LIMIT));
     if (before) {
       params.set('before', before);
     }
@@ -168,7 +188,14 @@ export const AuditPanel = () => {
     return { items: entries, next };
   };
   const audit = useResource(signal => read('', signal), [key]);
-  const { items, paging } = useOlderPages(key, audit.data, read);
+  const live = useAuditLive(key, audit.data);
+  const { items, paging, hasOlder } = useOlderPages(key, live.head, read);
+  const older = hasOlder || paging.busy;
+  live.older.current = older;
+  const status = live.open ? 'LIVE' : 'Connecting…';
+  const waiting = older
+    ? 'New entries: reload'
+    : plural(live.count, 'new entry', 'new entries');
   const empty = audit.error
     ? null
     : html`<${Card}
@@ -176,7 +203,25 @@ export const AuditPanel = () => {
           title=${key ? 'No matching audit entries' : 'No audit entries yet'}
       /><//>`;
   return html`<div class="stack">
-    <${AuditFilters} key=${key} filters=${filters} />
+    <div class="row">
+      <span class=${live.open && !live.paused ? 'badge ok' : 'badge'}
+        >${live.paused ? 'Paused' : status}</span
+      >
+      <button
+        type="button"
+        class="small"
+        onClick=${() => {
+          if (live.paused && !older && window.scrollY <= 120) {
+            live.reveal();
+          } else {
+            live.setPaused(!live.paused);
+          }
+        }}
+      >
+        ${live.paused ? 'Resume' : 'Pause'}
+      </button>
+    </div>
+    ${live.count ? html`<button type="button" class="small logs-new" onClick=${older ? restart : live.reveal}><${Icon} name="up" />${waiting}</button>` : null}
     <${ErrorNotice} error=${audit.error} retry=${audit.reload} />
     ${audit.loading || items.length ? html`<${AuditTable} entries=${items} busy=${audit.loading} paging=${audit.loading ? null : paging} />` : empty}
   </div>`;
@@ -206,6 +251,6 @@ export const AuditTable = ({ entries, busy, paging }) => {
     caption="Audit log"
     columns=${['When', 'Who', 'Action', 'Target', 'Data']}
   >
-    ${entries.map(entry => html`<${AuditRow} entry=${entry} names=${names} />`)}
+    ${entries.map(entry => html`<${AuditRow} key=${entry.id} entry=${entry} names=${names} />`)}
   <//>`;
 };

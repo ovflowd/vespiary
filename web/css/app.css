@@ -13,6 +13,7 @@
   --radius-sm: 6px;
   --gap: 1rem;
   --sidebar: 15rem;
+  --control-height: 2.4rem;
   /* A small button's height, and an icon-only one's width. */
   --control-sm: 1.9rem;
 
@@ -650,7 +651,20 @@ form.row {
 /* A filter row: Fields with their labels above, so the trailing count lines
    up with the controls, not the labels. */
 .row.filters {
-  align-items: flex-end;
+  align-items: end;
+}
+.row.filters > .field {
+  flex: 1 1 10rem;
+  max-width: 16rem;
+}
+.row.filters :is(input:not([type='checkbox'], [type='radio']), select),
+.row.filters > button {
+  height: var(--control-height);
+  min-height: var(--control-height);
+  padding-block: 0;
+}
+.row.filters input[type='date'] {
+  appearance: none;
 }
 .row.filters > .field:has(.search-input) {
   flex: 1 1 14rem;

@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { after, before, describe, it } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { cli } from '#cli/__tests__/fixtures/cli.mjs';
+import { createServices } from '#services/index.mjs';
+import { openStore } from '#store/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { transcriptRows } from '#web/lib/transcript.mjs';
 
@@ -71,6 +74,127 @@ async function readEvents(response, count, received) {
 }
 
 describe('SSE events', () => {
+  it(
+    'resumes filtered audit records after the last delivered ID',
+    { timeout: 15000 },
+    async () => {
+      const { audit } = d.services;
+      const entry = {
+        actor: 'tester',
+        action: 'fixture.live',
+        target: 'matched_1',
+        via: 'socket',
+      };
+      const initial = await audit.record(entry);
+      const last = await audit.record(entry);
+      const day = new Date().toISOString().slice(0, 10);
+      const response = await d.adminFetch(
+        `/api/v1/audit/stream?after=${initial}&action=fixture.live&actor=tester&search=MATCHED_1&since=${day}&until=${day}`,
+        { headers: { 'last-event-id': last } }
+      );
+      assert.equal(response.status, 200);
+      const frames = readEvents(response, 2);
+      await audit.record({ ...entry, actor: 'other' });
+      await audit.record({ ...entry, action: 'other' });
+      await audit.record({ ...entry, target: 'matchedX1' });
+      const first = await audit.record(entry);
+      const second = await audit.record(entry);
+      const received = await frames;
+      assert.deepEqual(
+        received.map(frame => [frame.event, frame.id, frame.data.id]),
+        [
+          ['audit', first, first],
+          ['audit', second, second],
+        ]
+      );
+    }
+  );
+
+  it(
+    'delivers a smaller audit ID committed after a live match and replays it on reconnect',
+    { timeout: 15000 },
+    async () => {
+      const { audit } = d.services;
+      const { ctx } = d.daemon;
+      const store = openStore({ driver: 'sqlite', url: ctx.config.store.url });
+      await using resources = new AsyncDisposableStack();
+      resources.defer(() => store.close());
+      const release = Promise.withResolvers();
+      const writer = createServices({
+        ...ctx,
+        store: {
+          ...store,
+          async run(sql, params) {
+            await release.promise;
+            return store.run(sql, params);
+          },
+        },
+      });
+      const entry = { actor: 'tester', action: 'fixture.late', via: 'socket' };
+      const pending = writer.audit.record({ ...entry, target: 'A' });
+      const url = '/api/v1/audit/stream?action=fixture.late';
+      const response = await d.adminFetch(url);
+      const delivered = Promise.withResolvers();
+      const live = readEvents(response, 3, () => delivered.resolve(undefined));
+      const printed = Promise.withResolvers();
+      /** @type {string[]} */
+      const output = [];
+      const following = cli(
+        [
+          'audit',
+          '--follow',
+          '0',
+          '--action',
+          entry.action,
+          '--limit',
+          '2',
+          '--json',
+        ],
+        {
+          env: { VESPIARY_SOCKET: d.socket },
+          onStdout: line => {
+            output.push(JSON.parse(line).id);
+            printed.resolve(undefined);
+          },
+        }
+      );
+      const b = await audit.record({ ...entry, target: 'B' });
+      await Promise.all([delivered.promise, printed.promise]);
+      release.resolve(undefined);
+      const a = await pending;
+      assert.ok(a < b);
+      await delay(2100);
+      const beforeC = [...output];
+      const c = await audit.record({ ...entry, target: 'C' });
+      const reconnect = await d.adminFetch(url, {
+        headers: { 'last-event-id': b },
+      });
+      const replay = readEvents(reconnect, 2);
+      const result = await following;
+      assert.equal(result.code, 0, result.stderr);
+      assert.deepEqual(beforeC, [b, a]);
+      const [frames, resumed] = await Promise.all([live, replay]);
+      assert.deepEqual(
+        frames.map(frame => frame.id),
+        [b, a, c]
+      );
+      assert.deepEqual(
+        resumed.map(frame => frame.id),
+        [a, c]
+      );
+      const page = await audit.page({ action: entry.action, limit: 3 });
+      assert.deepEqual(
+        page.entries.map(row => row.id),
+        [c, a, b]
+      );
+      const older = await audit.page({ action: entry.action, before: a });
+      assert.deepEqual(
+        older.entries.map(row => row.id),
+        [b]
+      );
+    }
+  );
+
   it('replays from the events table after `since`, then streams live events', async () => {
     await d.services.eventsLog.append('alert', {
       data: { level: 'info', kind: 'test', text: 'one' },
