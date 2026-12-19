@@ -1,3 +1,5 @@
+import { redactUserinfo } from './url.mjs';
+
 /**
  * Shared scrubber API. Pass known credentials as trailing arguments.
  * scrubText(text, max = 300, ...secrets) masks before clipping.
@@ -376,7 +378,9 @@ export const maskDiagnosticBlocks = text =>
  * @returns {string} Clean diagnostic
  */
 const cleanText = (text, max, forms) => {
-  const clean = maskDiagnosticBlocks(maskSecrets(text, forms) ?? text)
+  const clean = redactUserinfo(
+    maskDiagnosticBlocks(maskSecrets(text, forms) ?? text)
+  )
     .replaceAll(/\b((?:__Host-)?vsp_session)\s*=\s*[^;\s]+/gi, '$1=[redacted]')
     .replaceAll(URL_USERINFO, '$1')
     .replaceAll(URL_QUERY, '$1')

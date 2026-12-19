@@ -143,6 +143,7 @@ export interface GrantSigning {
 export interface GitGrant {
   /** Current project from the primary, including for a satellite push. */
   pushProject?: PushProject;
+  branchRules?: string[];
   identity: { name: string; email: string } | null;
   signing: GrantSigning | null;
   transport: Transport | null;

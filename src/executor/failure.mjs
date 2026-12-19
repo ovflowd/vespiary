@@ -1,5 +1,6 @@
 import { readTail } from '#core/fs.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { redactUserinfo } from '#core/url.mjs';
 
 import { FAILURE_TAIL, STDERR_TAIL } from './constants.mjs';
 
@@ -13,7 +14,7 @@ import { FAILURE_TAIL, STDERR_TAIL } from './constants.mjs';
  * characters
  */
 const shortTail = stderrTail =>
-  stderrTail
+  redactUserinfo(stderrTail)
     .trim()
     .split('\n')
     .slice(-FAILURE_TAIL.lines)
@@ -43,7 +44,7 @@ const describeExit = (status, tail) => {
   }
 
   if (status.error) {
-    parts.push(status.error);
+    parts.push(redactUserinfo(status.error));
   }
 
   if (tail) {

@@ -6,6 +6,7 @@ import { newApprovalRef, newId, normalizeApprovalRef } from '#core/ids.mjs';
 
 import { approvalConditions } from './approval-query.mjs';
 import {
+  EXPERIMENTAL_LAND,
   APPROVAL_LONG_REF_LENGTH,
   APPROVAL_POLL_MS,
   APPROVAL_REF_ATTEMPTS,
@@ -129,7 +130,7 @@ const uniqueRef = async ({ store }) => {
  * Expires a pending approval.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
- * @param {Row} row - The approval's row
+ * @param {Row | Approval} row - The approval's row
  * @returns {Promise<boolean>} Whether this call expired it
  */
 const expireRow = async ({ store, tx, clock }, row) => {
@@ -187,6 +188,9 @@ const create = async (deps, input, origin = {}) => {
     throw invalid(`approval kind ${data.kind} is reserved for Vespiary itself`);
   }
 
+  if (data.kind === 'land' && !EXPERIMENTAL_LAND) {
+    throw forbidden('Experimental Land is disabled');
+  }
   await assertJobExists(deps, data.jobId);
 
   const messaging = await settings.get('messaging');
@@ -331,6 +335,9 @@ const projectOf = async ({ store }, approval) => {
  * @returns {Promise<void>}
  */
 const assertMayDecide = async (deps, approval, decision) => {
+  if (approval.kind === 'land' && decision.approve && !EXPERIMENTAL_LAND) {
+    throw forbidden('Land approval is unavailable');
+  }
   const decider = {
     roles: decision.roles,
     permissions: decision.permissions ?? null,
@@ -369,16 +376,13 @@ const decide = async (deps, ref, decision) => {
     const approval = await get(deps, ref);
 
     await assertMayDecide(deps, approval, decision);
-    const row = await deps.store.get('SELECT * FROM approvals WHERE id = ?', [
-      approval.id,
-    ]);
 
     if (approval.state !== 'pending') {
       throw conflict(`approval ${approval.ref} is already ${approval.state}`);
     }
 
     if (approval.expiresAt <= deps.clock.now()) {
-      await expireRow(deps, /** @type {Row} */ (row));
+      await expireRow(deps, approval);
 
       return { expired: approval.ref };
     }

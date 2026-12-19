@@ -315,7 +315,12 @@ const summarize = (found, { now, served }) => {
       : null,
   ];
 
-  return { status, at: now, detail: parts.filter(Boolean).join(', '), ...rest };
+  return {
+    status,
+    at: now,
+    detail: scrubText(parts.filter(Boolean).join(', ')),
+    ...rest,
+  };
 };
 
 /**
@@ -395,7 +400,7 @@ export const checkProfile = async (deps, id) => {
           ? {
               status: 'warn',
               at: now,
-              detail: `can't check now: ${error.message}`,
+              detail: `can't check now: ${scrubError(error)}`,
             }
           : { status: 'fail', at: now, detail: scrubError(error) };
     }

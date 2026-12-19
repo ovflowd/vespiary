@@ -15,6 +15,7 @@ import {
   QUEUE_LIST_LIMIT,
   QUEUE_STATES,
 } from '../constants.mjs';
+import { checkRequestedBranch } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
 import { checkJobs } from '../job-set.mjs';
 import {
@@ -103,6 +104,7 @@ export const enqueue = async (deps, input, actor) => {
   const { store, tx, clock } = deps;
   const data = parseInput(enqueueSchema, input, 'job');
   const project = await deps.projects.get(data.project);
+  await checkRequestedBranch(project, data.branch, deps.settings);
   const swarm = await deps.settings.get('swarm');
   const id = newId(ID_PREFIX.job);
   const kindProvider =
@@ -148,17 +150,13 @@ export const enqueue = async (deps, input, actor) => {
         toJson(initialMetadata(data.metadata)),
       ]
     );
-    await tx.append(
-      'job.queued',
-      { kind: 'job', id },
-      {
-        jobId: id,
-        projectId: project.id,
-        title: data.title,
-        priority: data.priority,
-        by: actor.by,
-      }
-    );
+    await tx.append('job.queued', jobSubject({ id }), {
+      jobId: id,
+      projectId: project.id,
+      title: data.title,
+      priority: data.priority,
+      by: actor.by,
+    });
   });
 
   return reload(deps, id);

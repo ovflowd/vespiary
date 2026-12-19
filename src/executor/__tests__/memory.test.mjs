@@ -39,6 +39,13 @@ const hierarchy = async (t, groups = '0::/parent/job') => {
 };
 
 describe('cgroup memory admission', () => {
+  it('admits an oversized job only when idle even with all memory available', () => {
+    const memory = { total: 6 * gib, available: 6 * gib };
+    const budget = 6 * gib;
+    assert.equal(memorySlots(memory, budget, 0, true), 1);
+    assert.equal(memorySlots(memory, budget, 0, false), 0);
+  });
+
   it('warns when the installed reservation exceeds usable memory', () => {
     const limits = limitsSchema.parse({ memoryMax: '2G' });
     assert.equal(budgetWarning(4 * gib, limits), null);

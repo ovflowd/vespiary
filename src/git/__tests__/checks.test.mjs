@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { scrubRecord, scrubText } from '#core/scrub.mjs';
@@ -321,6 +323,64 @@ describe('git account tests', () => {
       { form, method: 'POST' }
     );
     assert.equal(response.body.error_description, '[redacted]');
+  });
+
+  it(
+    'scrubs raw Git stderr before storing a repository probe',
+    { skip: process.platform === 'win32' },
+    async () => {
+      await using t = await createTestServices();
+      await t.services.projects.create({
+        name: 'demo',
+        sourceKind: 'git',
+        source: 'https://example.org/org/repo.git',
+      });
+      await t.services.git.createAccount({
+        label: 'generic',
+        host: 'example.org',
+        hostType: 'generic',
+        method: 'token',
+        username: 'test',
+        secret: 'test',
+        isDefault: true,
+      });
+      const deps = depsOf(t, createFakeHost({}));
+      const git = join(t.paths.home, 'fake-git');
+      await writeFile(
+        git,
+        "#!/bin/sh\necho 'fatal: https://user:hide_this@example.org/org/repo token=hide_this' >&2\nexit 1\n",
+        { mode: 0o700 }
+      );
+      deps.host.git = git;
+      const check = await testAccount(deps, 'generic');
+      const stored = await t.services.git.getAccount('generic');
+      assert.match(check.repos?.[0]?.detail ?? '', /fatal/);
+      assert.doesNotMatch(
+        JSON.stringify([check, stored.lastCheck]),
+        /hide_this/
+      );
+    }
+  );
+
+  it('scrubs thrown account diagnostics before storage and display', async () => {
+    await using t = await createTestServices();
+    await t.services.git.createAccount({
+      label: 'broken',
+      host: 'github.com',
+      hostType: 'github',
+      method: 'token',
+      secret: 'test',
+    });
+    const deps = depsOf(t, createFakeHost({}));
+    deps.host.fetch = async () => {
+      throw new Error(
+        'https://user:hide_this@host.invalid/repo token=hide_this'
+      );
+    };
+    const check = await testAccount(deps, 'broken');
+    assert.equal(check.status, 'fail');
+    const stored = await t.services.git.getAccount('broken');
+    assert.doesNotMatch(JSON.stringify([check, stored.lastCheck]), /hide_this/);
   });
 
   it('reports who a token is, its expiry, and the permissions it lacks per repository', async () => {

@@ -1,6 +1,5 @@
 import { isVespiaryError } from '#core/errors.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
-import { prepareTransport } from '#git/transport.mjs';
 import {
   MODEL_REJECTION,
   cooldownUntil,
@@ -12,46 +11,24 @@ import { returnLogin } from './account-lending.mjs';
 import { cleanup } from './cleanup.mjs';
 import { RATE_LIMIT_NOTE_CHARS, SUMMARY_CHARS } from './constants.mjs';
 import { describeFailure, failureLog } from './failure.mjs';
-import { commitAccess, grantSigningConfig } from './git-access.mjs';
 import { readStatus } from './job-files.mjs';
 import { reap } from './reap.mjs';
 import { causedExit, wrapperOom } from './resource-events.mjs';
 import { bestEffort } from './runtime.mjs';
+import { alert, commitAndPush, reportBranchError } from './save-branch.mjs';
 import { settle } from './settle.mjs';
 import { proposeSourceWrite } from './sources.mjs';
 import { saveState } from './state.mjs';
 
 /** @import { UsageLimit } from '#providers/types.d.ts' */
-/** @import { Settings } from '#config/types.d.ts' */
+
 /**
  * @import {
  *   ExecutorRuntime,
- *   FinalizeResult,
  *   JobStatus,
  *   TrackedJob,
- *   Workspace,
  * } from './types.d.ts'
  */
-/** @typedef {Settings['executor']} ExecutorSettings */
-
-/**
- * Raises a warning alert about a job on the events log.
- *
- * @param {ExecutorRuntime} runtime - The executor runtime
- * @param {string} jobId - The job
- * @param {string} text - The alert
- * @returns {Promise<void>}
- */
-const alert = async (runtime, jobId, text) => {
-  try {
-    await runtime.ctx.services.eventsLog.append('alert', {
-      subject: { kind: 'job', id: jobId },
-      data: { level: 'warn', kind: 'job', jobId, text },
-    });
-  } catch (error) {
-    runtime.log.warn({ err: scrubError(error) }, 'could not raise alert');
-  }
-};
 
 /**
  * Records the job's usage once: a restart that finishes the job again must not
@@ -152,47 +129,6 @@ const afterExit = async (runtime, item, status) => {
 };
 
 /**
- * Commits as the job's git profile (else `executor.gitUser`) and pushes with
- * its account, from a grant asked for now: a short-lived token minted at
- * the start may have expired while the agent ran.
- *
- * @param {ExecutorRuntime} runtime - The executor runtime
- * @param {TrackedJob} item - The job
- * @param {ExecutorSettings} settings - The `executor` settings
- * @returns {Promise<FinalizeResult>} What was committed and pushed
- */
-const commitAndPush = async (runtime, item, settings) => {
-  const { workspace, job, push } = item.state;
-  const grant = await runtime.git.grant(item, 'push');
-  const signing = await grantSigningConfig(runtime, grant, settings.signing);
-  const held = grant.signing?.kind === 'ssh' || grant.signing?.kind === 'gpg';
-  const access = await commitAccess(runtime, item, held);
-  const transport = await prepareTransport(runtime.paths.home, grant.transport);
-  try {
-    const result = await runtime.workspaces.finalize({
-      workspace: /** @type {Workspace} */ (workspace),
-      project: grant.pushProject,
-      account: grant.transport,
-      job,
-      push,
-      gitUser: grant.identity ?? settings.gitUser,
-      signing,
-      commitEnv: access.env,
-      pushEnv: { ...runtime.gitEnvironment, ...transport.env },
-    });
-
-    return result;
-  } finally {
-    await transport.dispose();
-    await bestEffort(
-      runtime,
-      { what: 'revoke the commit token', jobId: item.id },
-      access.revoke
-    );
-  }
-};
-
-/**
  * Revokes the git tokens minted for the job before its lease goes: a
  * satellite's call is fenced by it. They expire on their own otherwise.
  *
@@ -215,7 +151,7 @@ const releaseGit = async (runtime, item) => {
  * @param {TrackedJob} item - The job
  * @param {Record<string, unknown>} metadata - The job's result metadata,
  * changed in place
- * @returns {Promise<void>}
+ * @returns {Promise<string | undefined>} Fatal security failure, if any
  */
 const saveBranch = async (runtime, item, metadata) => {
   const { workspace, job } = item.state;
@@ -247,7 +183,7 @@ const saveBranch = async (runtime, item, metadata) => {
       commits: 0,
       committed: false,
       pushed: false,
-      error: `no git credentials for this job: ${/** @type {Error} */ (error).message}`,
+      error: `no git credentials for this job: ${scrubText(/** @type {Error} */ (error).message)}`,
     };
   }
   const gitError = git.error
@@ -270,10 +206,7 @@ const saveBranch = async (runtime, item, metadata) => {
   // run must overwrite the error an earlier one left.
   metadata.gitError = gitError;
 
-  if (gitError) {
-    const text = `Job ${item.id} finished, but its branch was not saved: ${gitError}`;
-    await alert(runtime, item.id, text);
-  }
+  return reportBranchError(runtime, item, gitError, git.securityAlert);
 };
 
 /**
@@ -287,7 +220,19 @@ const saveBranch = async (runtime, item, metadata) => {
  * start does it)
  */
 const succeed = async (runtime, item, { status, metadata }) => {
-  await saveBranch(runtime, item, metadata);
+  item.state.model = status.usage.at(-1)?.model ?? item.state.model;
+  metadata.model = item.state.model;
+  const error = await saveBranch(runtime, item, metadata);
+  if (error) {
+    await releaseGit(runtime, item);
+    return settle(runtime, item, () =>
+      runtime.queue.fail(item.id, item.token, {
+        error,
+        retryable: false,
+        exitCode: 0,
+      })
+    );
+  }
   await proposeSourceWrite(runtime, item, metadata);
   await releaseGit(runtime, item);
   const result = status.resultText;

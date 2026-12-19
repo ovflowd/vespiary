@@ -38,6 +38,15 @@ const status = overrides => ({
 });
 
 describe('describeFailure', () => {
+  it('removes spaced URL credentials from status and stderr', () => {
+    const url = 'https://user@example.org:dummy @secret@primary.example.com/x';
+    const failure = describeFailure(item(), status({ error: url }), url);
+    assert.equal(
+      failure,
+      'exit code 1: https://primary.example.com/x: https://primary.example.com/x'
+    );
+  });
+
   it('names the timeout before anything the agent said', () => {
     const failure = describeFailure(
       item({ stopping: 'timeout' }),

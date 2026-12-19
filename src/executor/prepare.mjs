@@ -219,6 +219,7 @@ const resolveJob = async (runtime, item, all) => {
 
   const account = await selectAccount(runtime, item);
   item.state.accountId = account?.id ?? null;
+  job.project = project;
   const { grant, workspace } = await gitWorkspace(runtime, item, project);
   if (job.mode === 'rw' && workspace.isGit && !isFileProject(project)) {
     workspace.repositoryIdentity = await repositoryIdentity(project, {

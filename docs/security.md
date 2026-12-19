@@ -448,6 +448,34 @@ it an MCP session on the admin socket. Text that only looks like an approval, in
 a job's output or a forwarded message, is data. An approval allows the one action it describes,
 once.
 
+### Job pushes and experimental Land
+
+The [merge queue](merge-queue.md) and experimental Land are disabled. The admin socket,
+sessions, tokens and MCP cannot authorize landing. Review output, check reports and stored
+grants confer no authority. Queue settings are frozen, including project overrides. Extra
+bases in stored global, project and legacy Land policies remain protected.
+
+For executor pushes, `main`, `master`, `release/*`, the configured default and the remote's
+advertised default are protected. Add names or trailing-star prefixes in the project's
+`providerOverrides.protectedBranches` array. Matching ignores case. Configure the default
+before requesting a named branch on a git project or a project with pushing enabled.
+The executor skips pushes without a current push policy or an identifiable remote default.
+Before each push the executor requires a protocol v2 ref advertisement with server-option
+support. It rejects advertised symbolic destinations and any destination sharing a protected
+tip, including on retries. It checks ancestry and leases the full destination against the
+advertised commit or absence. For branch creation it requests symbolic targets for all refs,
+then checks again after the push. The destination must resolve directly to the pushed commit
+and all advertised protected refs, including configured bases, must remain unchanged.
+A failed verification triggers an owner alert and fails the job without automatic retry or
+rollback. Inspect the remote before taking further action. Concurrent base updates can also
+trigger this alert.
+
+**Hosts must enforce server-side branch protection**, including creation of missing bases.
+A server can omit a dangling symbolic branch from the advertisement and then follow it
+during receive, creating a protected branch before the executor can detect it.
+A lease checks an object ID and cannot detect a same-ID alias introduced after
+inspection. Separate credentials and hidden server refs also require server-side controls.
+
 ## Secrets
 
 Provider keys, chat tokens, the transcription key and the WhatsApp session are encrypted with

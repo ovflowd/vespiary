@@ -1,4 +1,5 @@
 import { conflict, notFound } from '#core/errors.mjs';
+import { branchRules } from '#services/job-branch.mjs';
 
 import { APP_TOOLS_PERMISSIONS, MINTED_NAMESPACE } from './constants.mjs';
 import {
@@ -36,7 +37,7 @@ import { checkTransportExpiry } from './transport.mjs';
 
 /**
  * @typedef {object} GrantDeps
- * @property {Pick<Services, 'git' | 'secrets' | 'kv' | 'projects' | 'audit'>}
+ * @property {Pick<Services, 'git' | 'secrets' | 'kv' | 'projects' | 'audit' | 'settings'>}
  * services - Accounts, secrets, minted tokens and the audit log
  * @property {HostDeps} host - fetch, the clock and binaries
  * @property {Pick<Logger, 'warn'>} log - Where revocation failures go
@@ -318,17 +319,19 @@ export const buildGrant = async (deps, { jobId, projectId, purpose, mode }) => {
   /** @type {GitGrant} */
   const grant = {
     ...profileGrant(profile),
-    ...(purpose === 'push' && {
-      pushProject: {
-        sourceKind: project.sourceKind,
-        source: project.source,
-        defaultBranch: project.defaultBranch,
-      },
-    }),
     transport: null,
     tools: null,
     notes: [],
   };
+  if (purpose === 'push') {
+    const policy = await deps.services.settings.get('mergeQueue');
+    grant.pushProject = {
+      sourceKind: project.sourceKind,
+      source: project.source,
+      defaultBranch: project.defaultBranch,
+    };
+    grant.branchRules = branchRules(project, policy.baseBranches);
+  }
   if (!account) {
     return grant;
   }

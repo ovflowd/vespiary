@@ -12,6 +12,7 @@ the reference lists every command, setting and route.
 
 ## Guides
 
+- [Merge queue](merge-queue.md) status and protected branch safeguards
 - [Dashboard](dashboard.md): the pages, the first sign-in with a passkey, and reaching it remotely
 - [Providers](providers.md): the agent CLIs that can be the orchestrator or the swarm, and their
   [accounts](providers.md#accounts)

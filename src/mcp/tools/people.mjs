@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { invalid } from '#core/errors.mjs';
+import { redactUrl } from '#core/url.mjs';
 import { PERSON_ROLES } from '#services/constants.mjs';
 
 import {
@@ -18,26 +19,6 @@ const NOTIFY_KINDS = /** @type {const} */ ([
   'alert',
   'progress',
 ]);
-
-/**
- * Git sources may embed credentials (`https://user:token@host/...`);
- * listings never show them.
- *
- * @param {string} source - A git URL or local path
- * @returns {string} The source without credentials
- */
-const redactSource = source => {
-  const url = URL.parse(source);
-
-  if (!url || (!url.username && !url.password)) {
-    return source;
-  }
-
-  url.username = '';
-  url.password = '';
-
-  return url.href;
-};
 
 export const peopleTools = [
   defineTool({
@@ -61,7 +42,7 @@ export const peopleTools = [
         id: project.id,
         name: project.name,
         sourceKind: project.sourceKind,
-        source: redactSource(project.source),
+        source: redactUrl(project.source),
         defaultBranch: project.defaultBranch,
         pushBranches: project.pushBranches,
         labels: project.labels,

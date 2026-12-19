@@ -173,7 +173,7 @@ const Facts = ({ approval, facts }) => {
 const Decisions = ({ approval, onDecide, denied, withdraw = true }) =>
   html`<div class="row between approval-actions">
     ${
-      withdraw
+      withdraw && approval.kind !== 'land'
         ? html`<${ActionButton}
             class="small ghost"
             label=${`Withdraw ${approval.ref}`}
@@ -190,13 +190,19 @@ const Decisions = ({ approval, onDecide, denied, withdraw = true }) =>
         denied=${denied}
         ><${Icon} name="close" />Deny<//
       >
-      <${ActionButton}
-        class="primary"
-        label=${`Approve ${approval.ref}`}
-        onClick=${() => onDecide('approve')}
-        denied=${denied}
-        ><${Icon} name="check" />Approve<//
-      >
+      ${
+        approval.kind === 'land'
+          ? null
+          : html`
+              <${ActionButton}
+                class="primary"
+                label=${`Approve ${approval.ref}`}
+                onClick=${() => onDecide('approve')}
+                denied=${denied}
+                ><${Icon} name="check" />Approve<//
+              >
+            `
+      }
     </div>
   </div>`;
 
@@ -237,6 +243,7 @@ export const ApprovalCard = ({
   useTick(DEADLINE_TICK_MS);
   const pending = approval.state === 'pending';
   const open = pending && approval.expiresAt > Date.now();
+  const disabled = pending && approval.kind === 'land';
   const effect = approvalEffect(approval, facts);
 
   return html`<${ItemCard}
@@ -251,8 +258,9 @@ export const ApprovalCard = ({
     <div class="approval-body">
       <${Asked} approval=${approval} write=${facts.write} />
       <div class="stack">
+        ${disabled ? html`<p>Land is disabled</p>` : null}
         ${
-          open
+          open && !disabled
             ? html`<${Notice} tone=${effect.tone} title="If you approve">
                 <p>${effect.text}</p>
               <//>`

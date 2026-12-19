@@ -2,21 +2,29 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 
 import { unavailable, VespiaryError } from '#core/errors.mjs';
 import { pathExists, readJson } from '#core/fs.mjs';
-import {
-  createExecutorHarness,
-  createSourceRepo,
-  isAlive,
-  waitForState,
-} from '#test/executor.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import * as limits from '../limits.mjs';
 import { stateDir, stateFile } from '../state.mjs';
 
 /** @import { PidInfo } from '../types.d.ts' */
+
+// The replacement lease needs room while the first attempt still holds its
+// reservation. Pin the reading before the harness imports the leasing loop.
+const total = 16 * 2 ** 30;
+mock.module('../limits.mjs', {
+  namedExports: {
+    ...limits,
+    hostMemory: async () => ({ total, available: total }),
+  },
+});
+
+const { createExecutorHarness, createSourceRepo, isAlive, waitForState } =
+  await import('#test/executor.mjs');
 
 const LEASE_TTL_MS = 60_000;
 
