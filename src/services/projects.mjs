@@ -12,7 +12,7 @@ import { FILE_REMOTE_KINDS } from '#sources/constants.mjs';
 import { rootProblem } from '#sources/names.mjs';
 
 import { SOURCE_WRITE_KIND } from './constants.mjs';
-import { overrides } from './merge-policy.mjs';
+import { overrides, storedOverrides } from './merge-policy.mjs';
 import { credentialProjects, gitSource } from './project-source.mjs';
 import { pushDefault } from './push-default.mjs';
 import {
@@ -149,7 +149,7 @@ const toProject = row => ({
   reviewInstall: fromFlag(row.review_install),
   pushBranches: fromFlag(row.push_branches),
   labels: fromJson(row.labels, []),
-  providerOverrides: fromJson(row.provider_overrides, {}),
+  providerOverrides: storedOverrides(row.provider_overrides),
   remoteId: row.remote_id ?? null,
   sync: fromJson(row.sync, {}),
   createdAt: Number(row.created_at),

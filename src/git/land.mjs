@@ -2,15 +2,16 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { conflict } from '#core/errors.mjs';
+import { runCommand } from '#core/process.mjs';
 import { git, gitEnvironmentFrom } from '#executor/git.mjs';
 import { assertJobBranch } from '#services/job-branch.mjs';
 
 import { fastForward } from './fast-forward.mjs';
 import { buildGrant, releaseGrants } from './grant.mjs';
 import { hostDeps } from './host-deps.mjs';
-import { readLane, reviewed } from './merge.mjs';
 import { assertLease, leaseKey } from './queue-lease.mjs';
 import { policyFor } from './queue-policy.mjs';
+import { readLane, reviewed } from './queue-state.mjs';
 import { requiredCI } from './required-ci.mjs';
 import { prepareTransport } from './transport.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -156,17 +157,27 @@ export async function remote(ctx, project, lane, entry) {
       return resolved;
     }
   }
-  const latest = await current().catch(() => null);
-  if (latest !== head) {
-    throw new UnknownSwap();
-  }
+  await confirmTip(current, head);
   await cleanupBranch(ctx, { grant, options }, lane, {
     source,
     branch,
     head,
     id: entry.integration ?? entry.id,
   });
-  return latest;
+  // A grant or scratch cleanup failure cannot reverse a confirmed update.
+  await cleanup.disposeAsync().catch(error => {
+    ctx.log.warn({ err: error }, 'Cleanup failed after landing');
+  });
+  return head;
+}
+
+/** @param {()=>Promise<string>} current - Read back the base
+ * @param {string} head - Approved candidate */
+async function confirmTip(current, head) {
+  const latest = await current().catch(() => null);
+  if (latest !== head) {
+    throw new UnknownSwap();
+  }
 }
 
 /** Never resend an update after losing its outcome. */
@@ -288,4 +299,55 @@ export async function reconcile(current, expected, head, error) {
  * @param {string} id - Executor job */
 function isIntegrationBranch(branch, id) {
   return branch === `vespiary/${id}` || branch === `vespiary-${id}`;
+}
+
+/** Read only the protected branch. The integration branch may already be gone.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Project} project - Pinned remote
+ * @param {Lane} lane - Protected branch
+ * @param {Entry} entry - Ambiguous landing */
+export async function containsCandidate(ctx, project, lane, entry) {
+  await using cleanup = new AsyncDisposableStack();
+  const { options } = await access(ctx, project, cleanup, entry);
+  const { source } = project;
+  const candidate = entry.candidate;
+  if (!candidate) {
+    throw conflict('Missing candidate');
+  }
+  const tip = await readBase(source, lane.base, options);
+  if (tip === candidate) {
+    return true;
+  }
+  await git(['init', '--bare', '--quiet'], options);
+  await git(
+    ['fetch', '--no-tags', '--', source, `refs/heads/${lane.base}`],
+    options
+  );
+  const shallow = await git(['rev-parse', '--is-shallow-repository'], options);
+  if (shallow.trim() !== 'false') {
+    throw conflict('Incomplete history');
+  }
+  const fetched = await git(['rev-parse', 'FETCH_HEAD'], options);
+  if (fetched.trim() !== tip) {
+    throw conflict('Base moved during reconciliation');
+  }
+  const probe = await runCommand(
+    'git',
+    ['cat-file', '--batch-check=%(objecttype)'],
+    { ...options, input: `${candidate}\n` }
+  );
+  if (probe.code !== 0) {
+    throw conflict('Cannot inspect candidate');
+  }
+  if (probe.stdout.trim() === `${candidate} missing`) {
+    return false;
+  }
+  if (probe.stdout.trim() !== 'commit') {
+    throw conflict('Invalid candidate');
+  }
+  const outsideBase = await git(
+    ['rev-list', '--count', candidate, '--not', tip],
+    options
+  );
+  return outsideBase.trim() === '0';
 }

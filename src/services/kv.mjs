@@ -188,6 +188,8 @@ const clear = async ({ store }, namespace) => {
  * @returns The kv service
  */
 export const createKvService = deps => ({
+  /** Group related writes in one store transaction. */
+  transaction: deps.tx.run.bind(deps.tx),
   ...bindOperations(deps, {
     get: getValue,
     delete: deleteKey,

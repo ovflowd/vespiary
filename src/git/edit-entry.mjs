@@ -30,17 +30,7 @@ export function edit(entries, input, actor) {
     action === 'retry' &&
     ['failed', 'removed'].includes(entry.state)
   ) {
-    entries[index] = {
-      id,
-      author: entry.author,
-      requester: entry.requester,
-      reviewedAt: entry.reviewedAt,
-      review: entry.review,
-      head: entry.head,
-      priority: entry.priority,
-      depends: entry.depends,
-      state: 'waiting',
-    };
+    entries[index] = waitingEntry(entry);
   } else {
     reorder(entries, index, input);
   }
@@ -66,4 +56,20 @@ function reorder(entries, index, input) {
   } else {
     throw conflict('Action no longer available');
   }
+}
+
+/** Drop prior checks and decisions while retaining dependency edges.
+ * @param {Entry} entry - Previous attempt */
+export function waitingEntry(entry) {
+  return {
+    id: entry.id,
+    author: entry.author,
+    requester: entry.requester,
+    reviewedAt: entry.reviewedAt,
+    review: entry.review,
+    head: entry.head,
+    priority: entry.priority,
+    depends: entry.depends,
+    state: 'waiting',
+  };
 }

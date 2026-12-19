@@ -28,7 +28,7 @@ export const MERGE_ROUTES = [
     handler: async (ctx, request) => {
       const auth = authOf(request);
       const input = validate(controls, request.body, 'body');
-      if (['approve', 'grant'].includes(input.action)) {
+      if (['approve', 'grant', 'reconcile'].includes(input.action)) {
         await consumePasskey(ctx, auth);
       }
       const actor = auth.personId ? `person:${auth.personId}` : auth.actor;
@@ -39,11 +39,12 @@ export const MERGE_ROUTES = [
 ];
 /** Limit each fresh owner sign-in to one landing authorization, including
  * concurrent decisions on different nodes.
- * @param {import('../types.d.ts').RouteContext} ctx - Daemon
+ * @param {import('#src/types.d.ts').ModuleContext} ctx - Daemon
  * @param {import('../types.d.ts').Auth} auth - Request identity */
-async function consumePasskey(ctx, auth) {
+export async function consumePasskey(ctx, auth) {
   const { authenticatedAt, personId } = auth;
   if (
+    auth.role !== 'admin' ||
     auth.via !== 'web' ||
     !auth.credentialId ||
     !personId ||

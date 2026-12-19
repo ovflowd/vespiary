@@ -99,6 +99,28 @@ work again, or use `vespiary merge-queue retry j_first` after a transient failur
 After a lost response the leader reads the base again. An unreadable or inconclusive
 outcome, a mismatch after a successful write, or an interrupted landing pauses the
 queue with **unknown: verify**. Check the host's ref history and audit log for the
-candidate before proceeding. If already landed, remove the entry and resume. Otherwise
-confirm there is no outstanding write, remove the entry, add the reviewed job again
-and resume. Removal keeps the jobs and logs.
+candidate and confirm no write is still in flight. In **Queue**, sign in with a
+fresh owner passkey when prompted and choose the outcome.
+
+- **Mark as landed** verifies that the protected branch contains the candidate,
+  even if the branch has advanced. This satisfies jobs that depend on the entry.
+- **Mark as not landed** verifies that the candidate is absent and requeues the
+  work for fresh integration, checks and approval.
+
+If the host is unavailable or contradicts the selected outcome, the entry stays
+unresolved. After reconciliation, resume the queue. Use **Remove** only to abandon
+work that did not land. Removal leaves its dependents blocked.
+
+The same decision is available through `POST /merge-queue` and MCP
+`merge_queue_manage` with action `reconcile`, the job ID, base, candidate SHA and
+outcome (`landed` or `not-landed`). The CLI takes the fresh passkey session ID
+from a secret input. Use the dashboard origin and omit any API token.
+
+```sh
+vespiary merge-queue reconcile j_first landed --base main --candidate "$SHA" \
+  --url https://vespiary.example.org --session -
+```
+
+The queue stores confirmed landings with both commits and a pending audit record.
+The leader retries audit delivery independently of dependent jobs. Reconciliation
+records the operator and the original approver.

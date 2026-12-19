@@ -3,14 +3,20 @@ import { z } from 'zod';
 import { baseBranch } from '#config/sections/merge-queue.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 
-import { edit } from './edit-entry.mjs';
-import { digest, policyFor, laneFor, commitRoot } from './queue-policy.mjs';
+import { edit, waitingEntry } from './edit-entry.mjs';
+import { containsCandidate } from './land.mjs';
+import { saveOutcome, deliver } from './queue-audit.mjs';
+import { policyFor, commitRoot } from './queue-policy.mjs';
+import { readLane, saveLane, reviewed } from './queue-state.mjs';
 /** @import {Project, Job} from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /**
  * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,retries?:number,fix?:string}} Entry
  * @typedef {{project:string,name:string,base:string,key:string,paused:boolean,automatic?:boolean,entries:Entry[],grant?:{actor:string,until:number,since:number}}} Lane
  */
+export { readLane, saveLane, reviewed };
+
+const publicActions = new Set(['add', 'up', 'down', 'priority', 'remove']);
 export const controls = z.strictObject({
   action: z.enum([
     'add',
@@ -20,6 +26,7 @@ export const controls = z.strictObject({
     'approve',
     'remove',
     'retry',
+    'reconcile',
     'pause',
     'resume',
     'grant',
@@ -28,6 +35,7 @@ export const controls = z.strictObject({
     'manual',
     'fix',
   ]),
+  outcome: z.enum(['landed', 'not-landed']).optional(),
   id: z.string().min(1).max(100),
   base: baseBranch.optional(),
   priority: z.number().int().min(-1000).max(1000).optional(),
@@ -42,43 +50,6 @@ export const controls = z.strictObject({
     .regex(/^[a-f0-9]{40}$/)
     .optional(),
 });
-const ns = 'merge.queue';
-/** @param {ModuleContext} ctx - Daemon
- * @param {Project} p - Project
- * @param {string} [target] - Requested branch
- * @returns {Promise<Lane>} Current queue
- */
-export async function readLane(ctx, p, target) {
-  const { key, base } = await laneFor(ctx, p, target);
-  const lane = await ctx.services.kv.get(ns, key);
-  return (
-    lane ?? {
-      project: p.id,
-      name: p.name,
-      base,
-      key,
-      paused: false,
-      entries: [],
-    }
-  );
-}
-/** @param {ModuleContext} ctx - Daemon
- * @param {Lane} old - Snapshot
- * @param {Lane} next - Updated copy */
-export async function saveLane(ctx, old, next) {
-  const { kv } = ctx.services;
-  const stored = await kv.get(ns, old.key);
-  if (
-    (stored && JSON.stringify(old) !== JSON.stringify(stored)) ||
-    (!stored && old.entries.length)
-  ) {
-    throw conflict('Queue changed');
-  }
-  const saved = await kv.compareAndSet(ns, old.key, stored, next);
-  if (!saved) {
-    throw conflict('Queue changed');
-  }
-}
 /** @param {ModuleContext} ctx - Daemon */
 export async function lanes(ctx) {
   const projects = await ctx.services.projects.list();
@@ -102,51 +73,6 @@ export async function lanes(ctx) {
     }
   }
   return out;
-}
-/** @param {Project} p - Target
- * @param {Job} job - Source job */
-function workHead(p, job) {
-  const m = job.metadata;
-  if (
-    job.projectId !== p.id ||
-    job.kind !== 'agent' ||
-    job.state !== 'succeeded' ||
-    m.pushed !== true ||
-    !z
-      .string()
-      .regex(/^[a-f0-9]{40}$/)
-      .safeParse(m.commit).success ||
-    m.mergeSource !== digest(p.source)
-  ) {
-    throw conflict('Expected pushed work from this remote');
-  }
-  return m;
-}
-/** @param {ModuleContext} ctx - Daemon
- * @param {Project} p - Project
- * @param {Job} job - Latest work */
-export async function reviewed(ctx, p, job) {
-  const m = workHead(p, job);
-  const latest = await ctx.services.jobs.latestRound(job);
-  if (latest.id !== job.id) {
-    throw conflict('Superseded by another fix round');
-  }
-  const review = await ctx.services.jobs.latestReview(job.id);
-  const summary = review?.resultSummary ?? '';
-  if (
-    !review ||
-    review.projectId !== p.id ||
-    review.state !== 'succeeded' ||
-    review.mode !== 'ro' ||
-    review.metadata.reviewBlocked === true ||
-    review.metadata.baseCommit !== m.commit ||
-    review.metadata.mergeSource !== m.mergeSource ||
-    !/^APPROVED(?:\r?\n|$)/.test(summary) ||
-    /^BLOCKER\b/im.test(summary)
-  ) {
-    throw conflict('Latest review must approve this exact head');
-  }
-  return review;
 }
 /** @param {Lane} lane - Current queue */
 export function nextEntry(lane) {
@@ -241,7 +167,7 @@ async function fix(ctx, lane, job, actor) {
  * @param {boolean} owner - Owner session or local socket */
 export async function control(ctx, input, actor, owner) {
   const { action } = input;
-  if (!['add', 'up', 'down', 'priority', 'remove'].includes(action) && !owner) {
+  if (!allowed(action, owner)) {
     throw forbidden('Owner approval required');
   }
   const { projects, audit } = ctx.services;
@@ -249,12 +175,15 @@ export async function control(ctx, input, actor, owner) {
   const id = job?.id ?? input.id;
   const p = await projects.get(job?.projectId ?? id);
   const old = await readLane(ctx, p, input.base);
-  const lane = structuredClone(old);
-  const entries = lane.entries;
-  if (entries.some(e => e.inFlight)) {
+  if (old.entries.some(e => e.inFlight)) {
     throw conflict('Landing in progress');
   }
 
+  if (action === 'reconcile') {
+    return resolveOutcome(ctx, p, old, { input, actor });
+  }
+  const lane = structuredClone(old);
+  const entries = lane.entries;
   if (!job) {
     const policy = await policyFor(ctx, p);
     if (action === 'grant' && policy.approvalMode !== 'standing') {
@@ -307,7 +236,7 @@ function replaceReview(entries, id, review) {
   }
   if (
     existing.review === review ||
-    ['removed', 'landed', 'landing'].includes(existing.state)
+    ['removed', 'landed', 'landing', 'unknown: verify'].includes(existing.state)
   ) {
     throw conflict('Already queued');
   }
@@ -387,4 +316,40 @@ function sortEntries(entries) {
     }
     return Number(a.state === 'waiting') - Number(b.state === 'waiting');
   });
+}
+
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Project} p - Target project
+ * @param {Lane} old - Snapshot before verification
+ * @param {{input:z.infer<typeof controls>,actor:string}} decision - Owner decision */
+async function resolveOutcome(ctx, p, old, { input, actor }) {
+  const lane = structuredClone(old);
+  const entry = lane.entries.find(e => e.id === input.id);
+  if (
+    entry?.state !== 'unknown: verify' ||
+    !input.outcome ||
+    !input.candidate ||
+    entry.candidate !== input.candidate
+  ) {
+    throw conflict('Expected an ambiguous landing and its exact candidate');
+  }
+  const landed = await containsCandidate(ctx, p, lane, entry);
+  if (landed !== (input.outcome === 'landed')) {
+    throw conflict('Remote history contradicts the selected outcome');
+  }
+  if (landed) {
+    entry.state = 'landed';
+    delete entry.reason;
+  } else {
+    lane.entries[lane.entries.indexOf(entry)] = waitingEntry(entry);
+    sortEntries(lane.entries);
+  }
+  const key = await saveOutcome(ctx, old, lane, { entry, operator: actor });
+  await deliver(ctx, key);
+}
+
+/** @param {string} action - Requested operation
+ * @param {boolean} owner - Privileged caller */
+function allowed(action, owner) {
+  return owner || publicActions.has(action);
 }

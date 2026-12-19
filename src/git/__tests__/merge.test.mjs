@@ -90,6 +90,7 @@ for (const scenario of [
   'failure',
   'diverge',
   'unknown',
+  'uncertain',
 ]) {
   it(`gates a real fast-forward: ${scenario}`, async () => {
     const move = scenario === 'move';
@@ -113,6 +114,7 @@ for (const scenario of [
       providerOverrides: {
         land: {
           enabled: true,
+          queueFixOnFailure: ['land', 'uncertain'].includes(scenario),
           requireSignature: false,
           checks: [['npm', 'test']],
         },
@@ -182,41 +184,123 @@ for (const scenario of [
     );
     await control(ctx, approve, 'owner', true);
     await tick(ctx);
-    if (scenario === 'delete') {
-      await run('branch', '-D', 'topic');
+    const dependent = await queue.enqueue(input, { by: 'test' });
+    await finish('Done', { commit: moved, pushed: true });
+    await queue.enqueue(
+      { ...input, parentId: dependent.id, kind: 'review', mode: 'ro' },
+      { by: 'test' }
+    );
+    await finish('APPROVED', { baseCommit: moved });
+    await control(
+      ctx,
+      { action: 'add', id: dependent.id, depends: [id] },
+      'test',
+      false
+    );
+    const { audit, kv } = t.services;
+    const record = audit.record;
+    if (scenario === 'land') {
+      audit.record = async entry => {
+        await record(entry);
+        throw new Error('audit unavailable');
+      };
     }
-    if (scenario === 'rewrite') {
-      await run('branch', '-f', 'topic', moved);
+    const set = kv.set;
+    if (scenario === 'uncertain') {
+      kv.set = async (...args) => {
+        if (args[0] === 'merge.audit') {
+          throw new Error('write failed');
+        }
+        await set(...args);
+      };
     }
-    if (scenario === 'diverge') {
-      await run('branch', '-f', 'main', moved);
-    }
-    if (['move', 'unknown'].includes(scenario)) {
-      await writeFile(
-        join(
-          t.paths.home,
-          'remote.git',
-          'hooks',
-          move ? 'pre-receive' : 'post-receive'
-        ),
-        `#!/bin/sh
+    /** Simulate concurrent changes to the remote. */
+    async function changeRemote() {
+      if (scenario === 'delete') {
+        await run('branch', '-D', 'topic');
+      }
+      if (scenario === 'rewrite') {
+        await run('branch', '-f', 'topic', moved);
+      }
+      if (scenario === 'diverge') {
+        await run('branch', '-f', 'main', moved);
+      }
+      if (['move', 'unknown'].includes(scenario)) {
+        await writeFile(
+          join(
+            t.paths.home,
+            'remote.git',
+            'hooks',
+            move ? 'pre-receive' : 'post-receive'
+          ),
+          `#!/bin/sh
 echo ${moved} >refs/heads/main
 `,
-        { mode: 0o700 }
-      );
+          { mode: 0o700 }
+        );
+      }
     }
+    await changeRemote();
     await Promise.all([
       processProject(ctx, p, 'main'),
       processProject(ctx, p, 'main'),
     ]);
     const final = await readLane(ctx, p);
-    if (scenario === 'unknown') {
+    if (['unknown', 'uncertain'].includes(scenario)) {
+      await verifyOutcome();
+      return;
+    }
+    /** Check recovery against the actual remote history. */
+    async function verifyOutcome() {
+      kv.set = set;
       assert.equal(final.entries[0].state, 'unknown: verify');
       assert.equal(final.paused, true);
       await tick(ctx);
       const unchanged = await readLane(ctx, p);
       assert.deepEqual(unchanged, final);
-      return;
+      assert.equal(final.entries[0].fix, undefined);
+      const decision = {
+        action: /** @type {const} */ ('reconcile'),
+        id,
+        candidate: head,
+        outcome: /** @type {const} */ ('landed'),
+      };
+      await assert.rejects(control(ctx, decision, 'agent', false));
+      if (scenario === 'unknown') {
+        await assert.rejects(
+          control(ctx, decision, 'owner', true),
+          /contradicts/
+        );
+        await control(
+          ctx,
+          { ...decision, outcome: 'not-landed' },
+          'owner',
+          true
+        );
+      } else {
+        const tree = await run('rev-parse', `${head}^{tree}`);
+        const later = await run('commit-tree', tree, '-p', head, '-m', 'later');
+        await run('branch', '-f', 'main', later);
+        await control(ctx, decision, 'operator', true);
+        const events = await audit.list({ action: 'merge.landed' });
+        assert.equal(events.length, 1);
+        assert.equal(events[0].actor, 'operator');
+        assert.equal(events[0].data.approver, 'owner');
+      }
+      await control(ctx, { action: 'resume', id: p.id }, 'owner', true);
+      const recovered = await readLane(ctx, p);
+      assert.equal(
+        nextEntry(recovered)?.id,
+        scenario === 'unknown' ? id : dependent.id
+      );
+      if (scenario === 'uncertain') {
+        await tick(ctx);
+        const advanced = await readLane(ctx, p);
+        assert.equal(
+          advanced.entries.find(e => e.id === dependent.id)?.state,
+          'rebasing'
+        );
+      }
     }
     assert.equal(
       final.entries[0].state,
@@ -226,6 +310,17 @@ echo ${moved} >refs/heads/main
     const sha = await run('rev-parse', 'main');
     if (scenario === 'land') {
       assert.equal(sha, head);
+      assert.equal(final.entries[0].fix, undefined);
+      assert.equal(nextEntry(final)?.id, dependent.id);
+      audit.record = record;
+      const pendingAudits = await kv.keys('merge.audit');
+      assert.equal(pendingAudits.length, 1);
+      await tick(ctx);
+      await tick(ctx);
+      const delivered = await audit.list({ action: 'merge.landed' });
+      assert.equal(delivered.length, 1);
+      const drained = await kv.keys('merge.audit');
+      assert.deepEqual(drained, []);
       return;
     }
     assert.equal(sha, move || scenario === 'diverge' ? moved : base);

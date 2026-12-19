@@ -1,7 +1,12 @@
 import { InvalidArgumentError } from 'commander';
 
+import { SESSION_COOKIE, SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
+import { invalid } from '#core/errors.mjs';
+
 import { enc, intArg } from '../arguments.mjs';
+import { LOOPBACK_URL_HOSTS } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
+import { readSecret } from '../input.mjs';
 /** @import {Command} from 'commander' */
 /** @import {Io} from '../types.d.ts' */
 /**
@@ -18,6 +23,7 @@ export const registerMerge = (io, program) => {
       'manage reviewed work (approve or grant with a passkey on the dashboard)'
     );
   registerPolicy(io, merge);
+  registerReconcile(io, merge);
   for (const action of MERGE_ACTIONS) {
     const cmd = merge.command(action).description(`${action} merge queue`);
     if (action !== 'ls') {
@@ -108,3 +114,53 @@ const MERGE_ACTIONS = [
   'manual',
   'fix',
 ];
+
+/** @param {Io} io - Streams
+ * @param {Command} merge - Queue command */
+function registerReconcile(io, merge) {
+  const cmd = merge
+    .command('reconcile')
+    .argument('<id>', 'reviewed job ID')
+    .argument('<outcome>', 'landed or not-landed')
+    .description('verify landed or not-landed against the host')
+    .requiredOption('--candidate <sha>', 'tested commit')
+    .requiredOption(
+      '--session <source>',
+      'fresh owner passkey session ID from -, @file or env:NAME'
+    )
+    .option('--base <branch>', 'configured target branch');
+  bind(io, clientOptions(cmd), async (ctx, id, outcome) => {
+    const client = await ctx.client();
+    const { target } = client;
+    if (target.kind !== 'http' || target.token) {
+      throw invalid('Use --url with a fresh passkey session and no API token');
+    }
+    const url = new URL(target.url);
+    const secure = url.protocol === 'https:';
+    if (!secure && !LOOPBACK_URL_HOSTS.has(url.hostname)) {
+      throw invalid('Use HTTPS for remote passkey sessions');
+    }
+    const session = await readSecret({
+      io,
+      out: ctx.out,
+      flag: '--session',
+      value: ctx.opts.session,
+      label: 'passkey session',
+    });
+    const cookie = `${
+      secure ? SESSION_COOKIE : SESSION_COOKIE_INSECURE
+    }=${encodeURIComponent(session)}`;
+    const result = await client.post(
+      '/merge-queue',
+      {
+        id,
+        action: 'reconcile',
+        outcome,
+        candidate: ctx.opts.candidate,
+        base: ctx.opts.base,
+      },
+      { headers: { cookie, origin: url.origin } }
+    );
+    ctx.out.result(result, () => ctx.out.line('Merge queue reconciled'));
+  });
+}

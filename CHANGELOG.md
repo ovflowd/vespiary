@@ -505,6 +505,10 @@ Each release's notes are its section of this file (see
 - The merge queue integrates reviewed jobs, compares checks with the base and asks for
   passkey approval of the tested commits. A moved base triggers fresh integration.
 
+- Upgrades preserve protected bases and reset legacy merge queue group sizes to one.
+  Confirmed landings survive audit outages. Owners can reconcile uncertain landings
+  in Queue to unblock dependent jobs.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

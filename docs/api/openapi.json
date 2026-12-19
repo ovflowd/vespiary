@@ -1654,7 +1654,7 @@
           "Jobs"
         ],
         "summary": "Manage reviewed work and landing grants",
-        "description": "Roles: `admin`.\n\nUse the project ID for automatic, manual, pause, resume, grant and revoke. Other actions take the reviewed job ID. Only a fresh owner passkey session can grant or approve. Approval requires the exact candidate and expected base commit IDs.",
+        "description": "Roles: `admin`.\n\nUse the project ID for automatic, manual, pause, resume, grant and revoke. Other actions take the reviewed job ID. Only a fresh owner passkey session can grant, approve or reconcile. Reconcile requires the candidate SHA and outcome (landed or not-landed). Approval requires the exact candidate and expected base commit IDs.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1672,6 +1672,7 @@
                       "approve",
                       "remove",
                       "retry",
+                      "reconcile",
                       "pause",
                       "resume",
                       "grant",
@@ -1679,6 +1680,13 @@
                       "automatic",
                       "manual",
                       "fix"
+                    ]
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "landed",
+                      "not-landed"
                     ]
                   },
                   "id": {

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { landPolicy } from '#config/sections/merge-queue.mjs';
+import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
 
 import { toJob } from './job-model.mjs';
 import { setValue } from './kv.mjs';
@@ -77,4 +77,15 @@ export async function enrollReview(deps, row, result, now) {
       value: { project: row.project_id, id: row.parent_id },
     });
   }
+}
+
+/** @param {unknown} raw - Sparse project overrides */
+export function storedOverrides(raw) {
+  const value = fromJson(raw, {});
+  for (const key of ['mergeQueue', 'land']) {
+    if (value[key]) {
+      value[key] = storedPolicy(value[key]);
+    }
+  }
+  return value;
 }

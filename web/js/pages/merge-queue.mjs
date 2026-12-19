@@ -31,7 +31,7 @@ export function MergeList({ resource, approvals = false }) {
   const command = (action, id, label, extra = {}) =>
     html`<${ActionButton}
       onClick=${async () => {
-        if (['approve', 'grant'].includes(action)) {
+        if (['approve', 'grant', 'reconcile'].includes(action)) {
           await signIn();
         }
         await api.post('/merge-queue', { action, id, ...extra });
@@ -132,6 +132,7 @@ function entryRow(e, button) {
     <div class="merge-links">
       ${e.state === 'waiting' && html`${button('up', e.id, 'Move up')} ${button('down', e.id, 'Move down')} ${button('priority', e.id, 'Raise priority', { priority: e.priority + 1 })}`}
       ${e.state === 'failed' && failureActions(e, button)}
+      ${recoveryActions(e, button)}
       ${e.state === 'needs decision' && button('approve', e.id, 'Approve Land', { candidate: e.candidate, expected: e.base })}
       ${!['landed', 'landing'].includes(e.state) && button('remove', e.id, 'Remove')}
     </div>
@@ -153,4 +154,14 @@ function failureActions(e, button) {
 /** @param {any} e - Approval state */
 function entryState(e) {
   return e.state === 'needs decision' ? 'Needs approval' : e.state;
+}
+
+/** @param {any} e - Queue entry
+ * @param {(action:string,id:string,label:string,extra?:object)=>any} button - Command control */
+function recoveryActions(e, button) {
+  if (e.state !== 'unknown: verify') {
+    return null;
+  }
+  return html`${button('reconcile', e.id, 'Mark as landed', { candidate: e.candidate, outcome: 'landed' })}
+  ${button('reconcile', e.id, 'Mark as not landed', { candidate: e.candidate, outcome: 'not-landed' })}`;
 }

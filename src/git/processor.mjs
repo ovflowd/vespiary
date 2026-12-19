@@ -4,6 +4,7 @@ import { scrubText } from '#core/scrub.mjs';
 import { compare, validateIntegration } from './evidence.mjs';
 import { UnknownSwap, approver, remote, ciReady } from './land.mjs';
 import { control, nextEntry, readLane, reviewed, saveLane } from './merge.mjs';
+import { saveOutcome, deliver } from './queue-audit.mjs';
 import { leaseKey, leased } from './queue-lease.mjs';
 import { policyFor } from './queue-policy.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -46,22 +47,6 @@ async function land(ctx, p, lane, e) {
   if (sha !== e.candidate) {
     return requeue(ctx, p, lane, e);
   }
-  await ctx.services.audit.record({
-    actor: e.actor ?? 'unknown',
-    via: 'merge-queue',
-    action: 'merge.landed',
-    target: e.id,
-    data: {
-      checks: e.checks,
-      results: e.results,
-      baseline: e.baseline,
-      review: e.review,
-      old: e.base,
-      new: sha,
-      base: lane.base,
-      project: p.id,
-    },
-  });
   e.state = 'landed';
 }
 /** @param {ModuleContext} ctx - Leader
@@ -225,7 +210,25 @@ async function processLane(ctx, p, { base, id }) {
   if (JSON.stringify(old) === JSON.stringify(lane)) {
     return;
   }
-  await saveLane(ctx, old, lane);
+  if (entry.state === 'landed') {
+    let key;
+    try {
+      key = await saveOutcome(ctx, old, lane, { entry });
+    } catch (error) {
+      // A lost commit acknowledgement must never overwrite a committed landing.
+      ctx.log.warn({ err: error }, 'Uncertain landing commit');
+      entry.state = 'unknown: verify';
+      delete entry.approved;
+      entry.reason = new UnknownSwap().message;
+      lane.paused = true;
+      await saveLane(ctx, old, lane);
+    }
+    if (key) {
+      await deliver(ctx, key);
+    }
+  } else {
+    await saveLane(ctx, old, lane);
+  }
   await notify(ctx, p, lane, entry);
 }
 /** @param {ModuleContext} ctx - Daemon
@@ -265,6 +268,7 @@ async function drain(ctx) {
   if (!ctx.isLeader()) {
     return;
   }
+  await deliver(ctx);
   const projects = await ctx.services.projects.list();
   await discover(ctx);
   for (const p of projects) {

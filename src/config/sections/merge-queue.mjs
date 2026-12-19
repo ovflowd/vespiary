@@ -39,3 +39,27 @@ export const landPolicy = z.strictObject({
   queueFixOnFailure: z.boolean().default(false),
 });
 export const mergeQueueSchema = landPolicy.prefault({});
+
+export const serialWarning =
+  'Legacy merge queue speculativeGroupSize reduced to 1. Protected bases are unchanged.';
+let warned = false;
+
+/** Report the upgrade once even when several stored policies need repair. */
+export function warnSerialQueue() {
+  if (!warned) {
+    warned = true;
+    process.emitWarning(serialWarning);
+  }
+}
+
+/** Preserve sparse overrides and reject unrelated invalid fields at validation.
+ * @param {any} value - Stored policy */
+export function storedPolicy(value) {
+  const size = value?.speculativeGroupSize;
+  if (Number.isInteger(size) && size > 1) {
+    warnSerialQueue();
+    return { ...value, speculativeGroupSize: 1 };
+  }
+  return value;
+}
+export const storedMergeQueue = z.preprocess(storedPolicy, mergeQueueSchema);

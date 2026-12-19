@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { jobFor } from '#api/auth/guard.mjs';
+import { consumePasskey } from '#api/routes/merge-queue.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { invalid } from '#core/errors.mjs';
 import { controls, control, lanes } from '#git/merge.mjs';
@@ -38,7 +39,7 @@ export const mergeTools = [
     name: 'merge_queue_manage',
     title: 'Manage a merge queue',
     description:
-      'Pause or resume a project queue, retry a failed job or revoke a standing grant. Cannot approve.',
+      'Pause or resume a project queue, retry a failed job or revoke a standing grant. Reconcile an unknown landing with its candidate SHA and outcome using a fresh owner passkey session. Cannot approve.',
     access: 'admin',
     confirm: 'ask',
     annotations: { destructiveHint: true, openWorldHint: false },
@@ -46,7 +47,9 @@ export const mergeTools = [
       ...confirmInput,
       id: jobId,
       base: controls.shape.base,
-      action: z.enum(['pause', 'resume', 'retry', 'revoke']),
+      action: z.enum(['pause', 'resume', 'retry', 'revoke', 'reconcile']),
+      candidate: controls.shape.candidate,
+      outcome: controls.shape.outcome,
     }),
     /** @param args - Requested operation
      * @param call - Authenticated caller */
@@ -55,13 +58,26 @@ export const mergeTools = [
       return confirmThen(call, {
         tool: 'merge_queue_manage',
         target: command.id,
-        summary: `${command.action} merge queue for ${command.id}`,
+        summary:
+          command.action === 'reconcile'
+            ? `Mark ${command.id} (${command.candidate}) as ${command.outcome} on ${command.base ?? 'the default base'}`
+            : `${command.action} merge queue for ${command.id}`,
         args: command,
         waitSec: wait_sec,
         ref: approval_ref,
         /** Run only the confirmed queue operation. */
         async act() {
-          await control(call.ctx, command, call.actor.by, true);
+          if (command.action === 'reconcile') {
+            await consumePasskey(call.ctx, call.auth);
+          }
+          await control(
+            call.ctx,
+            command,
+            command.action === 'reconcile'
+              ? `person:${call.auth.personId}`
+              : call.actor.by,
+            true
+          );
           return result('Merge queue updated');
         },
       });

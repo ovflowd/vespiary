@@ -1,3 +1,4 @@
+import { serialWarning } from '#config/sections/merge-queue.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { DEFAULT_GIT_EMAIL } from '#executor/constants.mjs';
 
@@ -134,7 +135,7 @@ const fallbackCheck = executor => {
  * What `vespiary doctor` reports about git, from the stored checks: no
  * request reaches a host.
  *
- * @param {Pick<Services, 'git' | 'settings' | 'secrets' | 'projects'>} services - Profiles, accounts
+ * @param {Pick<Services, 'git' | 'settings' | 'secrets' | 'projects' | 'kv'>} services - Profiles, accounts
  * and the executor settings
  * @param {number} now - The time
  * @returns {Promise<DoctorCheck[]>} The checks
@@ -144,6 +145,15 @@ export const doctorChecks = async (services, now) => {
   const profiles = await services.git.listProfiles();
   /** @type {DoctorCheck[]} */
   const checks = [];
+  const reduced = await services.kv.get('doctor', 'serialQueue');
+  if (reduced) {
+    checks.push({
+      id: 'merge-queue',
+      label: 'Merge queue upgrade',
+      status: 'warn',
+      detail: serialWarning,
+    });
+  }
   if (!profiles.some(profile => profile.isDefault)) {
     const executor = await services.settings.get('executor');
     checks.push(fallbackCheck(executor));
