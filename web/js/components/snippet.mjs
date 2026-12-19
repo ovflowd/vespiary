@@ -7,11 +7,11 @@ import { CopyButton } from './buttons.mjs';
  * A block of text to copy as it is, lines and indentation kept: a config
  * snippet or a script. One-line values use `CopyValue`.
  *
- * @param {{ text: string, label?: string, caption?: string, filename?: string }} props - The
+ * @param {{ text: string, label?: string, caption?: string, filename?: string, compact?: boolean }} props - The
  * text, the copy button's label, and what the text is, for screen readers, or a visible filename
  * @returns {Markup} The block with its copy button
  */
-export const Snippet = ({ text, label = 'Copy', caption, filename }) =>
+export const Snippet = ({ text, label = 'Copy', caption, filename, compact }) =>
   html`<figure class=${classes('snippet', filename && 'snippet-file')}>
     ${
       filename
@@ -23,5 +23,5 @@ export const Snippet = ({ text, label = 'Copy', caption, filename }) =>
     }
     ${!filename && caption ? html`<figcaption class="sr-only">${caption}</figcaption>` : null}
     <pre tabindex=${filename ? 0 : undefined}><code>${text}</code></pre>
-    ${filename ? null : html`<${CopyButton} text=${text} label=${label} />`}
+    ${filename ? null : html`<${CopyButton} text=${text} label=${label} compact=${compact} />`}
   </figure>`;

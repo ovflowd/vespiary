@@ -272,13 +272,22 @@ it('keeps the b0aa5f2 logger masks and surrounding text', () => {
     '://host?q=123 ://user@host just words',
     'https://user:pass@host/path?q=123#fragment ssh+git://host#tag',
     '/bot1234:abc_def Bearer opaque123 Basic abc== token gh123456',
-    'PASSWORD=hidden; api_key=test,credential=abc&keep',
+    'PASSWORD=hidden api_key=test credential=abc',
     'ghp_abc github_pat_abc xoxb-abc xapp-abc eyJabc.def.ghi',
     'eyJabc-sk-1234567890123456',
   ]) {
     assert.equal(redactText(input), legacy(input));
     assert.equal(scrubText(input), scrubDiagnostic(legacy(input)));
   }
+});
+
+it('extends the legacy assignment mask through punctuation up to whitespace', () => {
+  const input = 'PASSWORD=hidden; api_key=test,credential=abc&keep';
+  assert.equal(
+    legacy(input),
+    'PASSWORD=[redacted]; api_key=[redacted],credential=[redacted]&keep'
+  );
+  assert.equal(redactText(input), 'PASSWORD=[redacted] api_key=[redacted]');
 });
 
 it('unions overlapping known token and JWT spans', () => {
@@ -306,8 +315,8 @@ it('masks quoted assignments and split authorization in both fallback renderers'
     'PASSWORD=[redacted]\nAuthorization: [redacted]'
   );
   for (const text of [output, JSON.stringify(rows)]) {
-    assert.doesNotMatch(text, /private|opaque123|sk-123/);
-    assert.equal(text.match(/\[redacted\]/gu)?.length, 4);
+    assert.doesNotMatch(text, /private|Bearer|opaque123|sk-123/);
+    assert.equal(text.match(/\[redacted\]/gu)?.length, 5);
   }
 });
 
