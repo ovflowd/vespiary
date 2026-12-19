@@ -480,8 +480,7 @@ Each release's notes are its section of this file (see
 - Long dashboard lists load as you scroll and show skeleton rows while loading. Scroll up in
   web chat and job logs for older entries. Search the audit log by actor, action or target and
   filter by UTC date in Security, the CLI and MCP.
-- Jobs can supply commit messages and project trailers. Pushes protect base branches, and
-  protected-branch landing and merge queue controls remain disabled.
+- Jobs can supply commit messages and project trailers. Job pushes protect base branches.
 - `vespiary doctor` now checks that the orchestrator gate hook starts, even on services with
   a restricted `PATH`.
 - A push that changes a protected branch still fails the job and alerts the owner if Git
@@ -520,6 +519,12 @@ Each release's notes are its section of this file (see
 
 - Tunnel now has its own sidebar page with a connected count, compact status tiles, traffic
   bars and recent connections. Run `vespiary nodes tunnel` for the same overview.
+
+- The merge queue integrates reviewed jobs, compares checks with the base and asks for
+  passkey approval of the tested commits. A moved base triggers fresh integration.
+  Upgrades preserve protected bases and reset legacy group sizes to one. Confirmed
+  landings survive audit outages. Owners can reconcile uncertain landings in Queue
+  to unblock dependent jobs.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

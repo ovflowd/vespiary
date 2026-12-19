@@ -125,7 +125,17 @@ const commitLeftovers = async (context, input, options) => {
   }
 
   await context.run(['add', '-A'], options);
-  const message = await commitMessage(input);
+  const message = await commitMessage(
+    input.job.createdBy === 'merge-queue' &&
+      typeof input.job.metadata.mergeMessage === 'string'
+      ? {
+          ...input,
+          messagePath: undefined,
+          job: { ...input.job, title: input.job.metadata.mergeMessage },
+        }
+      : input
+  );
+
   const identity = configArgs([
     ['user.name', input.gitUser.name],
     ['user.email', input.gitUser.email ?? DEFAULT_GIT_EMAIL],
@@ -214,10 +224,10 @@ export const finalizeWorkspace = async (context, input) => {
     if (input.branchRules) {
       assertJobBranch(workspace.branch, input.branchRules);
     }
-    result.committed = await commitLeftovers(context, input, options);
+    result.committed = await integrate(context, input, options);
     const head = await context.run(['rev-parse', 'HEAD'], options);
     result.commit = head.trim();
-
+    result.subjectBody = await subjectBody(context, options, result.committed);
     if (workspace.baseCommit) {
       const ahead = await context.run(
         ['rev-list', '--count', `${workspace.baseCommit}..HEAD`],
@@ -254,3 +264,54 @@ export const finalizeWorkspace = async (context, input) => {
 
   return result;
 };
+/** Replay a reviewed linear range or make a two-parent commit, using executor signing.
+ * @param {WorkspaceContext} context - Worktree Git access
+ * @param {FinalizeInput} input - Commit identity and job
+ * @param {GitOptions} options - Worktree options */
+async function integrate(context, input, options) {
+  const { mergeMethod, mergeHead } = input.job.metadata ?? {};
+  if (
+    input.job.createdBy !== 'merge-queue' ||
+    !['rebase', 'keep'].includes(String(mergeMethod))
+  ) {
+    return commitLeftovers(context, input, options);
+  }
+  const head = z
+    .string()
+    .regex(/^[a-f0-9]{40}$/)
+    .parse(mergeHead);
+  const status = await context.run(['status', '--porcelain'], options);
+  if (status.trim()) {
+    throw new Error('Integration requires a clean checkout');
+  }
+  const args =
+    mergeMethod === 'keep'
+      ? ['merge', '--no-ff', '--no-edit', head]
+      : ['cherry-pick', `HEAD..${head}`];
+  await context.run(
+    [
+      ...configArgs([
+        ['user.name', input.gitUser.name],
+        ['user.email', input.gitUser.email ?? DEFAULT_GIT_EMAIL],
+        ...(input.signing ?? []),
+      ]),
+      ...args,
+    ],
+    {
+      ...options,
+      env: { ...options.env, ...input.commitEnv },
+      timeoutMs: GIT_TIMEOUTS.commit,
+    }
+  );
+  return true;
+}
+
+/** @param {WorkspaceContext} context - Git runners
+ * @param {GitOptions} options - Checkout
+ * @param {boolean} committed - Executor made a commit */
+async function subjectBody(context, options, committed) {
+  if (committed) {
+    const body = await context.run(['log', '-1', '--format=%B'], options);
+    return body.split('\n\nVespiary-Job:')[0].trim();
+  }
+}

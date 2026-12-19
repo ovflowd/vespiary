@@ -96,17 +96,24 @@ export const toLeasedJob = row => ({
  * @param {import('./types.d.ts').JobResult} result - Executor outcome */
 export function completionOutcome(row, result) {
   const metadata = { ...fromJson(row.metadata, {}), ...result.metadata };
-  for (const key of ['commit', 'pushed', 'committed']) {
-    metadata[key] = result.metadata?.[key];
-  }
+
   for (const key of [
+    'commit',
+    'pushed',
+    'committed',
+    'baseCommit',
     'mergeSource',
     'mergeBranch',
     'mergeReport',
-    'reviewBlocked',
     'subjectBody',
   ]) {
-    delete metadata[key];
+    metadata[key] = result.metadata?.[key];
+  }
+
+  if (row.kind === 'review') {
+    metadata.reviewBlocked = /^BLOCKER\b/im.test(
+      result.resultText ?? result.resultSummary ?? ''
+    );
   }
   return branchOutcome(metadata);
 }

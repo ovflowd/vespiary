@@ -5,6 +5,7 @@ import { conflict, invalid } from '#core/errors.mjs';
 import { ago } from '#core/time.mjs';
 
 import { MAX_OUTPUT_CHARS, MAX_RESULT_CHARS } from '../constants.mjs';
+import { mergeTools } from './merge-queue.mjs';
 import {
   clip,
   clipStart,
@@ -17,6 +18,7 @@ import {
 const jobId = z.string().min(1).max(100);
 
 export const jobTools = [
+  ...mergeTools,
   defineTool({
     name: 'job_get',
     title: 'Job details',

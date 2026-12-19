@@ -13,6 +13,7 @@ import {
 } from '../constants.mjs';
 import { completionOutcome, toLeasedJob } from '../job-model.mjs';
 import { getValue, setValue } from '../kv.mjs';
+import { enrollReview } from '../merge-policy.mjs';
 import { runsProviderJobs } from '../nodes.mjs';
 import { fromJson, sqlList, toJson } from '../utils.mjs';
 import { applyFailure } from './failure.mjs';
@@ -254,7 +255,7 @@ const findCandidates = (
 
   return store.all(
     `SELECT * FROM jobs
-     WHERE state = 'queued' AND COALESCE(created_by, '') <> 'merge-queue' ${routing ? '' : 'AND (available_at IS NULL OR available_at <= ?)'}
+     WHERE state = 'queued' ${routing ? '' : 'AND (available_at IS NULL OR available_at <= ?)'}
        AND (node_affinity IS NULL OR node_affinity = ?)
        AND ${LABELS_FIT[store.driver]}
        ${projectFilter}
@@ -480,6 +481,7 @@ export const complete = async (deps, id, token, result = {}) => {
 
     const now = clock.now();
     const { metadata, pushError, pushSkipped } = completionOutcome(row, result);
+    await enrollReview(deps, row, result, now);
     await store.run(
       `UPDATE jobs SET state = 'succeeded', exit_code = ?, result_summary = ?, error = NULL, finished_at = ?,
          updated_at = ?, lease_token = NULL, lease_expires_at = NULL, metadata = ?

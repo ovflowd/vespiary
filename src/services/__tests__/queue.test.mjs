@@ -131,7 +131,7 @@ for (const driver of DRIVERS) {
       }
     });
 
-    it('does not enroll free-text approvals or retain forged check evidence', async () => {
+    it('records review completions and derives blocker status from the full result', async () => {
       const parent = await enqueue('parent');
       const first = await t.services.queue.lease({ nodeId: 'n1' });
       assert.ok(first);
@@ -157,22 +157,10 @@ for (const driver of DRIVERS) {
         }
       );
       const enrolled = await t.services.kv.keys('merge.reviews');
-      assert.deepEqual(enrolled, []);
-      assert.equal(done.metadata.mergeReport, undefined);
-      assert.equal(done.metadata.reviewBlocked, undefined);
-      assert.equal(done.metadata.mergeSource, undefined);
+      assert.equal(enrolled.length, 1);
+      assert.deepEqual(done.metadata.mergeReport, ['ok']);
+      assert.equal(done.metadata.reviewBlocked, false);
     });
-
-    it('never leases an integration job left by a disabled queue', async () => {
-      await t.services.queue.enqueue(
-        { project: project.name, title: 'integration', prompt: 'work' },
-        { by: 'merge-queue' }
-      );
-      const normal = await enqueue('ordinary');
-      const leased = await t.services.queue.lease({ nodeId: 'n1' });
-      assert.equal(leased?.id, normal.id);
-    });
-
     it('rejects protected job branches independently of baseRef', async () => {
       await t.services.projects.update(project.id, {
         defaultBranch: 'trunk',

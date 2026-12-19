@@ -1,6 +1,7 @@
 import { idParams, samplesQuery } from '#api/helpers.mjs';
 import { recoverySchema } from '#api/routes/job-push.mjs';
 import { listQuery, tailQuery } from '#api/routes/jobs.mjs';
+import { controls } from '#git/merge.mjs';
 import { removeSchema } from '#services/jobs.mjs';
 
 import { V1 } from '../constants.mjs';
@@ -53,6 +54,27 @@ export const JOB_OPERATIONS = [
     sessionOnly: true,
     params: idParams,
   },
+  {
+    method: 'GET',
+    path: `${V1}/merge-queue`,
+    id: 'listMergeQueue',
+    tag: 'Jobs',
+    summary: 'List merge queues and standing approvals',
+    description: 'One queue per configured project and base branch.',
+    roles: ADMIN,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/merge-queue`,
+    id: 'changeMergeQueue',
+    tag: 'Jobs',
+    summary: 'Manage reviewed work and landing grants',
+    description:
+      'Use the project ID for automatic, manual, pause, resume, grant and revoke. Other actions take the reviewed job ID. Only a fresh owner passkey session can grant, approve or reconcile. Reconcile requires the candidate SHA and outcome (landed or not-landed). Approval requires the exact candidate and expected base commit IDs.',
+    roles: ADMIN,
+    body: controls,
+  },
+
   {
     method: 'GET',
     path: `${V1}/jobs`,

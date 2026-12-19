@@ -194,7 +194,7 @@ const enqueue = async (ctx, request, reply) => {
     ctx.services,
     auth,
     /** @type {any} */ (body),
-    actorOf(request)
+    auth.personId ? { by: `person:${auth.personId}` } : actorOf(request)
   );
 
   await audit(ctx.services, request, {

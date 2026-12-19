@@ -2,11 +2,14 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { CLI_REFRESH_MS } from '#git/cli-tokens.mjs';
+import { doctorChecks } from '#git/doctor.mjs';
 import { buildGrant } from '#git/grant.mjs';
 import { createGitModule } from '#git/index.mjs';
+import { backfill } from '#store/migrations/018_serial_queue.mjs';
 import { createTestServices } from '#test/services.mjs';
+import { DRIVERS } from '#test/stores.mjs';
 
-it('starts no landing worker even with a stored automatic grant', async test => {
+it('starts one landing worker even with a stored automatic grant', async test => {
   await using t = await createTestServices();
   await t.services.kv.set('merge.queue', 'legacy', {
     automatic: true,
@@ -25,14 +28,14 @@ it('starts no landing worker even with a stored automatic grant', async test => 
   try {
     assert.deepEqual(
       timer.mock.calls.map(call => call.arguments[1]),
-      [CLI_REFRESH_MS]
+      [CLI_REFRESH_MS, 15000]
     );
   } finally {
     await git.stop?.();
   }
 });
 
-it('freezes settings and protects all stored bases at enqueue and push', async () => {
+it('updates settings and protects all stored bases at enqueue and push', async () => {
   await using t = await createTestServices();
   const { settings, projects, queue } = t.services;
   const overrides = {
@@ -46,39 +49,14 @@ it('freezes settings and protects all stored bases at enqueue and push', async (
     defaultBranch: 'trunk',
     pushBranches: true,
   };
-  await assert.rejects(
-    projects.create({ ...source, providerOverrides: overrides }),
-    /disabled/
-  );
-  const project = await projects.create(source);
-  await assert.rejects(
-    settings.update('mergeQueue', { enabled: true }),
-    /disabled/
-  );
-  await assert.rejects(
-    settings.updateMany({ mergeQueue: { approvalMode: 'standing' } }),
-    /disabled/
-  );
-  await assert.rejects(
-    projects.update(project.id, { providerOverrides: overrides }),
-    /disabled/
-  );
-  await t.store.run('UPDATE projects SET provider_overrides = ? WHERE id = ?', [
-    JSON.stringify(overrides),
-    project.id,
-  ]);
-  await t.store.run(
-    'INSERT INTO settings (key,value,version,updated_at) VALUES (?,?,1,0)',
-    [
-      'mergeQueue',
-      JSON.stringify({ enabled: true, baseBranches: ['production'] }),
-    ]
-  );
-  settings.invalidate();
-  await assert.rejects(
-    projects.update(project.id, { providerOverrides: {} }),
-    /disabled/
-  );
+  const project = await projects.create({
+    ...source,
+    providerOverrides: overrides,
+  });
+  await settings.update('mergeQueue', {
+    enabled: true,
+    baseBranches: ['production'],
+  });
   const grant = await buildGrant(
     {
       services: t.services,
@@ -109,3 +87,86 @@ it('freezes settings and protects all stored bases at enqueue and push', async (
     /Cannot determine protected/
   );
 });
+
+for (const driver of DRIVERS) {
+  it(`repairs stored serial queue policies without losing protected bases on ${driver}`, async () => {
+    await using t = await createTestServices({ driver });
+    const { projects, settings, queue } = t.services;
+    const p = await projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      defaultBranch: 'trunk',
+      source: 'https://example.org/repo',
+      pushBranches: true,
+    });
+    const global = {
+      baseBranches: ['production'],
+      maxRetries: 9,
+      speculativeGroupSize: 2,
+    };
+    const overrides = {
+      mergeQueue: { baseBranches: ['stable'], speculativeGroupSize: 2 },
+      land: { speculativeGroupSize: 16 },
+      protectedBranches: ['extra'],
+    };
+    await settings.update('mergeQueue', {});
+    await t.store.run("UPDATE settings SET value=? WHERE key='mergeQueue'", [
+      JSON.stringify(global),
+    ]);
+    await t.store.run('UPDATE projects SET provider_overrides=? WHERE id=?', [
+      JSON.stringify(overrides),
+      p.id,
+    ]);
+    settings.invalidate();
+    const policy = await settings.get('mergeQueue');
+    assert.equal(policy.speculativeGroupSize, 1);
+    const project = await projects.get(p.id);
+    const expected = {
+      ...overrides,
+      mergeQueue: { ...overrides.mergeQueue, speculativeGroupSize: 1 },
+      land: { speculativeGroupSize: 1 },
+    };
+    assert.deepEqual(project.providerOverrides, expected);
+    /** @param {string} branch - Requested job branch */
+    const enqueue = branch =>
+      queue.enqueue(
+        { project: p.id, title: 'work', prompt: 'work', branch },
+        { by: 'agent' }
+      );
+    await enqueue('feature');
+    for (const branch of ['production', 'stable', 'extra']) {
+      await assert.rejects(enqueue(branch), /protected/);
+    }
+    await backfill(t.store, { driver, now: Date.now() });
+    const row = await t.store.get(
+      "SELECT value FROM settings WHERE key='mergeQueue'"
+    );
+    const saved = await t.store.get(
+      'SELECT provider_overrides FROM projects WHERE id=?',
+      [p.id]
+    );
+    assert.deepEqual(
+      driver === 'sqlite' ? JSON.parse(row?.value) : row?.value,
+      { ...global, speculativeGroupSize: 1 }
+    );
+    assert.deepEqual(
+      driver === 'sqlite'
+        ? JSON.parse(saved?.provider_overrides)
+        : saved?.provider_overrides,
+      expected
+    );
+    const checks = await doctorChecks(t.services, Date.now());
+    assert.equal(checks.find(c => c.id === 'merge-queue')?.status, 'warn');
+    await projects.update(p.id, { providerOverrides: expected });
+    await t.store.run("UPDATE settings SET value=? WHERE key='mergeQueue'", [
+      JSON.stringify({ baseBranches: [42] }),
+    ]);
+    await settings.update(
+      'mergeQueue',
+      { baseBranches: ['new'] },
+      { replace: true }
+    );
+    const repaired = await settings.get('mergeQueue');
+    assert.deepEqual(repaired.baseBranches, ['new']);
+  });
+}

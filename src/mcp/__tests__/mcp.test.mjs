@@ -46,7 +46,13 @@ const ORCHESTRATOR_ONLY = [
   'node_fetch',
   'node_put',
 ];
-const AGENT_PLUS = ['post_request', 'request_approval', 'report_progress'];
+const AGENT_PLUS = [
+  'merge_queue_add',
+  'merge_queue_list',
+  'post_request',
+  'request_approval',
+  'report_progress',
+];
 /** Tools only a remote runner session's token lists (runner-role.test.mjs). */
 const RUNNER_ONLY = new Set([
   'runner_status',
@@ -184,6 +190,8 @@ describe('MCP server', () => {
         ...OBSERVE,
         ...OPERATE,
         'audit_list',
+        'merge_queue_settings',
+        'merge_queue_manage',
       ].toSorted()
     );
     const orchestrator = await toolNames(clients.orchestrator);
@@ -701,14 +709,24 @@ describe('MCP server', () => {
     assert.equal(direct.data.cancelled, 1);
   });
 
-  it('exposes no merge queue writes to agents or administrators', async () => {
-    for (const client of Object.values(clients)) {
-      const names = await toolNames(client);
-      assert.deepEqual(
-        names.filter(name => name.startsWith('merge_queue')),
-        []
-      );
-    }
+  it('confirms an MCP merge policy patch before changing the defaults', async () => {
+    const tool = 'merge_queue_settings';
+    const patch = { maxRetries: 5 };
+    const request = await ok(clients.admin, tool, { patch });
+    assert.equal(request.data.status, 'pending');
+    const original = await ok(clients.admin, tool, {});
+    assert.equal(original.data.value.maxRetries, 3);
+    await d.services.approvals.decide(request.data.ref, {
+      approve: true,
+      by: 'owner',
+      via: 'test',
+      roles: ['owner'],
+    });
+    const saved = await ok(clients.admin, tool, {
+      patch,
+      approval_ref: request.data.ref,
+    });
+    assert.equal(saved.data.value.maxRetries, 5);
   });
 
   it('queues chat notifications for the messaging module', async () => {

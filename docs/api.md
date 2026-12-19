@@ -194,6 +194,8 @@ Jobs in every state: details, output and logs, results, usage, samples, and dele
 | Route                         | Who           | What                                              |
 | ----------------------------- | ------------- | ------------------------------------------------- |
 | `POST /jobs/:id/recover-push` | owner session | Authorize a legacy push to a named Git repository |
+| `GET /merge-queue`            | admin         | List merge queues and standing approvals          |
+| `POST /merge-queue`           | admin         | Manage reviewed work and landing grants           |
 | `GET /jobs`                   | read          | List jobs in every state                          |
 | `GET /jobs/:id`               | read, agent   | Read a job                                        |
 | `GET /jobs/:id/output`        | read, agent   | Read a job's output                               |

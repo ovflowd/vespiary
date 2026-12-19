@@ -1,5 +1,6 @@
 import { CopyButton } from '../../components/buttons.mjs';
 import { Disclosure } from '../../components/disclosure.mjs';
+import { MergeBadge } from '../../components/merge-badge.mjs';
 import { StateBadge } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
@@ -27,7 +28,7 @@ export const JobHeader = ({ job, children }) =>
         </span>
       </nav>
       <div class="job-header-actions">
-        <${StateBadge} state=${job.state} />
+        <${StateBadge} state=${job.state} /> <${MergeBadge} job=${job} />
         ${children}
       </div>
     </div>

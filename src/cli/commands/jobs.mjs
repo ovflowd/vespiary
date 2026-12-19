@@ -16,6 +16,7 @@ import {
   showJob,
 } from '../jobs.mjs';
 import { prettyLogs } from '../transcript.mjs';
+import { registerMerge } from './merge-queue.mjs';
 import { JOB_ID } from './queue-changes.mjs';
 
 /** @import { Command } from 'commander' */
@@ -391,6 +392,7 @@ const registerResources = (io, jobs) => {
  * @returns {void}
  */
 export const registerJobCommands = (io, program) => {
+  registerMerge(io, program);
   const jobs = program
     .command('jobs')
     .description('jobs in every state: history, logs, results, usage');

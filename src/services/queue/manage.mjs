@@ -18,6 +18,7 @@ import {
 import { checkRequestedBranch } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
 import { checkJobs } from '../job-set.mjs';
+import { pinReview } from '../merge-policy.mjs';
 import {
   forUpdate,
   fromJson,
@@ -103,6 +104,7 @@ const jobLabels = (data, projectLabels) => [
 export const enqueue = async (deps, input, actor) => {
   const { store, tx, clock } = deps;
   const data = parseInput(enqueueSchema, input, 'job');
+  await pinReview(store, data);
   const project = await deps.projects.get(data.project);
   await checkRequestedBranch(project, data.branch, deps.settings);
   const swarm = await deps.settings.get('swarm');

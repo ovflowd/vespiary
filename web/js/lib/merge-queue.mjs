@@ -1,0 +1,58 @@
+/** @param {any} e - Queue entry */
+const rank = e => (pending(e) ? Number(e.state === 'waiting') : 2);
+/** @param {any} entry - Queue entry */
+export const pending = entry =>
+  !['removed', 'failed', 'landed'].includes(entry.state);
+
+/** Keep the running entry first even when waiting work has higher priority.
+ * @param {any[]} lanes - Daemon queues */
+export function mergeEntries(lanes = []) {
+  return lanes.flatMap(lane => {
+    const entries = /** @type {any[]} */ (lane.entries).filter(
+      e => e.state !== 'removed'
+    );
+    return entries
+      .toSorted((a, b) => rank(a) - rank(b))
+      .map((e, index) => ({
+        ...e,
+        position: pending(e) ? index + 1 : null,
+        paused: lane.paused,
+        target: lane.base,
+        commitRoot: lane.commitRoot,
+      }));
+  });
+}
+/** @param {any} e - Entry with position */
+export function mergeBadge(e) {
+  if (!e) {
+    return null;
+  }
+  const link = `#/queue?view=merge&entry=${encodeURIComponent(e.id)}&base=${encodeURIComponent(e.target)}`;
+  const state = e.state;
+  if (state === 'landed') {
+    return {
+      label: `Landed ${e.candidate.slice(0, 8)}`,
+      title: e.candidate,
+      link: e.commitRoot ? e.commitRoot + e.candidate : link,
+    };
+  }
+  if (state === 'failed') {
+    return { label: 'Merge failed', title: e.reason, link };
+  }
+  if (state === 'landing') {
+    return { label: 'Landing', title: `Updating ${e.target}`, link };
+  }
+  const waits = /** @type {Record<string,string>} */ ({
+    'needs decision': 'Needs approval',
+    checking: 'Waiting for checks',
+    rebasing: 'Waiting for integration',
+    waiting: e.depends?.length
+      ? `Waiting for ${e.depends.join(', ')}`
+      : `Waiting for a turn on ${e.target}`,
+  })[state];
+  return {
+    label: `Merge queue #${e.position}`,
+    title: `${state} · ${e.paused ? 'Queue paused' : waits}`,
+    link,
+  };
+}

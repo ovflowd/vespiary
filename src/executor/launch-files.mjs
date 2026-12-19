@@ -126,6 +126,15 @@ export const writeLaunchSpec = async (runtime, item, input) => {
   /** @type {LaunchSpec} */
   const spec = {
     version: 1,
+    ...(job.createdBy === 'merge-queue' && job.mode === 'ro'
+      ? {
+          checks: job.metadata.checks,
+          checksEnv: [
+            ...Object.keys(minimalEnv(runtime.baseEnv)),
+            ...SETUP_ENV,
+          ],
+        }
+      : {}),
     jobId: job.id,
     attempt,
     provider: job.provider,

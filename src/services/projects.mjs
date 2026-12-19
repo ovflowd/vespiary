@@ -12,7 +12,7 @@ import { FILE_REMOTE_KINDS } from '#sources/constants.mjs';
 import { rootProblem } from '#sources/names.mjs';
 
 import { SOURCE_WRITE_KIND } from './constants.mjs';
-import { assertFrozenPolicy } from './merge-policy.mjs';
+import { overrides, storedOverrides } from './merge-policy.mjs';
 import { credentialProjects, gitSource } from './project-source.mjs';
 import { pushDefault } from './push-default.mjs';
 import {
@@ -82,6 +82,10 @@ const fields = {
         z.null(),
       ])
     )
+    .refine(
+      values => overrides.safeParse(values).success,
+      'Invalid merge policy'
+    )
     .refine(values =>
       Object.entries(values).every(
         ([key, value]) => Array.isArray(value) === (key === 'protectedBranches')
@@ -145,7 +149,7 @@ const toProject = row => ({
   reviewInstall: fromFlag(row.review_install),
   pushBranches: fromFlag(row.push_branches),
   labels: fromJson(row.labels, []),
-  providerOverrides: fromJson(row.provider_overrides, {}),
+  providerOverrides: storedOverrides(row.provider_overrides),
   remoteId: row.remote_id ?? null,
   sync: fromJson(row.sync, {}),
   createdAt: Number(row.created_at),
@@ -293,7 +297,6 @@ const get = async (deps, idOrName, options) => {
 const create = async (deps, input) => {
   const { store, tx, clock } = deps;
   const data = parseInput(createSchema, input, 'project');
-  assertFrozenPolicy(data.providerOverrides);
   const id = newId(ID_PREFIX.project);
   const remoteId = await remoteOf(deps, data);
   let push = {
@@ -352,7 +355,6 @@ const update = async (deps, idOrName, patch) => {
   const data = parseInput(updateSchema, patch, 'project update');
   const current = await get(deps, idOrName);
 
-  assertFrozenPolicy(data.providerOverrides, current.providerOverrides);
   const file = isFileProject(current);
 
   if (data.source !== undefined) {

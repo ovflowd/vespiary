@@ -329,10 +329,9 @@ unlimited, the node admits one job at a time.
 
 ### mergeQueue
 
-The [merge queue](merge-queue.md) is disabled. This section is read-only.
-Stored `mergeQueue.baseBranches` remain protected from executor pushes.
-
-These legacy fields have no effect on landing, even if enabled in the store.
+The [merge queue](merge-queue.md) is off by default. Override defaults with
+`providerOverrides.mergeQueue` on a Git project. Configured `mergeQueue.baseBranches`
+remain protected from executor pushes. Only group size 1 is supported in 0.3.0.
 
 - Enrollment and authorization include `mergeQueue.enabled`, `mergeQueue.queueReviewedWork`,
   `mergeQueue.approvalMode`, `mergeQueue.approvalHours` and `mergeQueue.requireSignature`.

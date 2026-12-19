@@ -5,6 +5,17 @@ import { PROVIDERS } from './constants.mjs';
  * (keyed by dotted path).
  */
 export const HINTS = /** @type {Record<string, string>} */ ({
+  'mergeQueue.checks':
+    'One executable and its arguments per check. For Vespiary try npm test, npm run lint and npm run typecheck.',
+  'mergeQueue.baseBranches':
+    'Leave empty for the project default. Automatic enrollment uses the first branch.',
+  'mergeQueue.approvalMode':
+    'Standing approval still requires an owner grant on Approvals.',
+  'mergeQueue.speculativeGroupSize': 'Only 1 is supported in 0.3.0.',
+  'mergeQueue.mergeMethod':
+    'Rebase for a fast-forward, squash into one commit or keep the job’s commits.',
+  'mergeQueue.queueReviewedWork':
+    'Add reviewed work automatically unless the queue has a manual enrollment override.',
   'instance.publicUrl':
     "The dashboard's public address, used in invite links and chat messages.",
   'instance.timezone':
@@ -84,6 +95,8 @@ export const HINTS = /** @type {Record<string, string>} */ ({
 
 /** What each settings section holds, under its title. */
 export const SECTION_DESCRIPTIONS = /** @type {Record<string, string>} */ ({
+  mergeQueue:
+    'Global defaults for integrating reviewed Git work. Save defaults before editing a project.',
   instance: 'Name, public address and time zone.',
   orchestrator:
     'Which agent coordinates, how it runs, and when it is nudged or restarted.',
@@ -113,6 +126,9 @@ export const MANAGED_ELSEWHERE =
   });
 
 const LABELS = /** @type {Record<string, string>} */ ({
+  mergeQueue: 'Merge queue',
+  queueReviewedWork: 'Add reviewed work automatically',
+  waitForRequiredCI: 'Wait for required host CI checks',
   rpId: 'Relying party ID',
   rpName: 'Relying party name',
   inDm: 'Accept in direct messages',

@@ -1,0 +1,71 @@
+import { forbidden } from '#core/errors.mjs';
+import { control, controls, lanes } from '#git/merge.mjs';
+
+import { requireAdmin } from '../auth/guard.mjs';
+import { authOf, validate } from '../helpers.mjs';
+/** @import {RouteSpec} from '../types.d.ts' */
+/** @type {RouteSpec[]} */
+export const MERGE_ROUTES = [
+  {
+    method: 'GET',
+    url: '/merge-queue',
+    preHandler: requireAdmin(),
+    /**
+     * Lists queues.
+     * @param ctx - Daemon
+     */
+    handler: ctx => lanes(ctx),
+  },
+  {
+    method: 'POST',
+    url: '/merge-queue',
+    preHandler: requireAdmin(),
+    /**
+     * Changes the queue.
+     * @param ctx - Daemon
+     * @param request - Queue command
+     */
+    handler: async (ctx, request) => {
+      const auth = authOf(request);
+      const input = validate(controls, request.body, 'body');
+      if (['approve', 'grant', 'reconcile'].includes(input.action)) {
+        await consumePasskey(ctx, auth);
+      }
+      const actor = auth.personId ? `person:${auth.personId}` : auth.actor;
+      await control(ctx, input, actor, auth.via !== 'token');
+      return { ok: true };
+    },
+  },
+];
+/** Limit each fresh owner sign-in to one landing authorization, including
+ * concurrent decisions on different nodes.
+ * @param {import('#src/types.d.ts').ModuleContext} ctx - Daemon
+ * @param {import('../types.d.ts').Auth} auth - Request identity */
+export async function consumePasskey(ctx, auth) {
+  const { authenticatedAt, personId } = auth;
+  if (
+    auth.role !== 'admin' ||
+    auth.via !== 'web' ||
+    !auth.credentialId ||
+    !personId ||
+    !authenticatedAt ||
+    ctx.clock.now() - authenticatedAt > 300000
+  ) {
+    throw forbidden('Sign in again with an owner passkey to authorize landing');
+  }
+  const { kv } = ctx.services;
+  const ns = 'merge.passkey';
+  const previous = await kv.get(ns, personId);
+  if (previous >= authenticatedAt) {
+    throw forbidden('Passkey sign-in already used');
+  }
+  const claimed = await kv.compareAndSet(
+    ns,
+    personId,
+    previous,
+    authenticatedAt
+  );
+  if (!claimed) {
+    throw forbidden('Sign in again before authorizing landing');
+  }
+}

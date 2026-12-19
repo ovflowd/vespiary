@@ -23,6 +23,7 @@ export interface Auth {
   /** The token scope, e.g. `job:<id>`. */
   scope?: string | null;
   sessionHash?: string;
+  authenticatedAt?: number;
   credentialId?: string | null;
   /** The person whose passkey started a web session. */
   personId?: string | null;
