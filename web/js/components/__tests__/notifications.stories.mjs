@@ -1,8 +1,9 @@
-import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { Bell, Inbox, Notifications } from '../notifications.mjs';
+import { TermsHost } from '../terms.mjs';
 
 const items = Array.from({ length: 50 }, (_, i) => ({
   key: String(i),
@@ -56,5 +57,37 @@ export const SmallScreen = {
     await expect(
       canvas.getByText(/telegram — Confirm this chat/)
     ).toBeVisible();
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const Terms = {
+  beforeEach: () => {
+    const post = spyOn(api, 'post').mockResolvedValue({ challengeId: 'inbox' });
+    return () => post.mockRestore();
+  },
+  args: {
+    items: [
+      {
+        ...items[0],
+        title: 'Review GitHub Copilot terms',
+        kind: 'terms',
+        detail: 'Daily · Terms version 2026-12-19',
+        review: { id: 'agent:day', kind: 'copilot', name: 'Daily' },
+      },
+    ],
+  },
+  render: args => html`<${Inbox} ...${args} /><${TermsHost} />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.queryByRole('button', { name: 'Mark read' })
+    ).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: 'Review terms' }));
+    const dialog = await canvas.findByRole('dialog');
+    await expect(within(dialog).getByRole('checkbox')).not.toBeChecked();
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    );
   },
 };

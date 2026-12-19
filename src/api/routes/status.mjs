@@ -228,6 +228,9 @@ const inbox = async (ctx, request) => {
         ? `person:${auth.personId}`
         : (auth.tokenId ?? auth.actor),
       admin: auth.role === 'admin',
+      mayReview:
+        auth.via === 'socket' ||
+        (auth.via === 'web' && Boolean(auth.personId && auth.sessionHash)),
     },
     ctx.clock.now(),
     {

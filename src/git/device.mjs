@@ -71,7 +71,7 @@ import { expectOk, hostRequest } from './http.mjs';
 /**
  * @typedef {object} Manager
  * @property {Map<string, DeviceSession>} sessions - Sessions by id
- * @property {Pick<Services, 'git' | 'audit' | 'secrets' | 'kv'>} services - Where
+ * @property {Pick<Services, 'git' | 'audit' | 'secrets' | 'terms'>} services - Where
  * accounts and their secrets go
  * @property {HostDeps} host - fetch and the clock
  * @property {Pick<Logger, 'warn'>} log - Where poll failures go

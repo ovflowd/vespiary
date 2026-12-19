@@ -14,6 +14,7 @@ import { integrationStatus, kindInfo } from '../../lib/integration-kinds.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { settingsPath } from '../../lib/settings-search.mjs';
+import { TERMS } from '../../lib/terms.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import { sectionOf, sectionPath, usersText } from './sections.mjs';
 
@@ -187,6 +188,11 @@ const NextStep = ({ item, manage, onPair }) => {
 };
 
 /**
+ * @param {any} item - Current integration
+ */
+const needsReview = item => !item.acceptance && Object.hasOwn(TERMS, item.kind);
+
+/**
  * @typedef {object} ItemProps
  * @property {any} item - The integration
  * @property {UsageWindow[]} [windows] - An agent account's usage windows
@@ -212,7 +218,16 @@ export const IntegrationItem = ({
   onPair,
 }) => {
   const manage = sectionPath(sectionOf(item.group));
-  const setUp = item.status === 'needs_setup';
+  const blocked = needsReview(item);
+  const reason = blocked
+    ? 'Review the current terms before testing or managing this integration.'
+    : null;
+  const manageLink =
+    item.status === 'needs_setup'
+      ? null
+      : html`<a class="button small" href=${href(manage)}
+          ><${Icon} name="settings" />Manage</a
+        >`;
 
   return html`<${IntegrationCard}
     kind=${item.kind}
@@ -220,7 +235,7 @@ export const IntegrationItem = ({
     name=${item.name}
     description=${html`<${InlineCode} text=${describeIntegration(item)} />`}
     tags=${[kindInfo(item.kind, item.group).tag]}
-    status=${integrationStatus(item.status)}
+    status=${blocked && item.status !== 'disabled' ? { label: 'Needs terms review', tone: 'warn', icon: 'alert' } : integrationStatus(item.status)}
   >
     ${windows?.length ? html`<${UsageWindows} windows=${windows} />` : null}
     <p class="muted small">
@@ -229,9 +244,9 @@ export const IntegrationItem = ({
     </p>
     <${TermsStatus} item=${item} reload=${reload} />
     <div class="row integration-actions">
-      <${NextStep} item=${item} manage=${manage} onPair=${onPair} />
+      ${blocked ? null : html`<${NextStep} item=${item} manage=${manage} onPair=${onPair} />`}
       ${
-        item.signIn
+        !blocked && item.signIn
           ? html`<button
               type="button"
               class="small"
@@ -241,10 +256,13 @@ export const IntegrationItem = ({
             </button>`
           : null
       }
-      <${ActionButton} class="small" onClick=${() => runTest(item, reload)}
+      <${ActionButton}
+        class="small"
+        denied=${reason}
+        onClick=${() => runTest(item, reload)}
         >Test<//
       >
-      ${setUp ? null : html`<a class="button small" href=${href(manage)}><${Icon} name="settings" />Manage</a>`}
+      ${blocked ? html`<${ActionButton} class="small" denied=${reason}><${Icon} name="settings" />Manage<//>` : manageLink}
       ${item.group === 'agent' && isAdmin() ? html`<${PreferredModels} provider=${item.kind} />` : null}
       <${RemoveAction} item=${item} reload=${reload} />
     </div>

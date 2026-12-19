@@ -10,7 +10,7 @@ import { FormError } from '../ui.mjs';
  * submit button. A step of a longer flow calls its cancel button Back.
  *
  * @param
- * {{ busy: boolean, label: Markup, onCancel?: () => void, cancelLabel?: string, error: string | null }}
+ * {{ busy: boolean, label: Markup, onCancel?: () => void, cancelLabel?: string, error: Markup }}
  * props - Whether it submits, the submit label, the cancel handler and its
  * button's text (`Cancel` by default), and the general error
  * @returns {Markup} The error and the action row

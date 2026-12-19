@@ -9,6 +9,7 @@ import { providerOptions, useNodes } from '../../lib/provider-hosts.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { CheckField, ChipsField, SelectField, TextField } from '../fields.mjs';
+import { StartFailure } from '../terms.mjs';
 import { FormFooter } from './form-footer.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -223,7 +224,7 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
       busy=${form.busy}
       label="Queue job"
       onCancel=${onCancel}
-      error=${form.error}
+      error=${form.error && html`<${StartFailure} source=${{ error: form.error, provider: draft.provider }} />`}
     />
   </form>`;
 };

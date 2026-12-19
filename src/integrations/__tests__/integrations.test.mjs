@@ -238,6 +238,40 @@ describe('integrations', () => {
     );
   });
 
+  it('includes every pending connection once even on a one-item inbox page', async () => {
+    const all = await listed();
+    const response = await d.adminFetch('/api/v1/notifications?limit=1');
+    const page = await expectJson(response, 200);
+    assert.equal(page.items.length, 1);
+    assert.deepEqual(
+      page.reviews
+        .map((/** @type {{id:string}} */ review) => review.id)
+        .toSorted(),
+      [...all.values()]
+        .filter(item => !item.acceptance)
+        .map(item => item.id.replace(/^ci:/, 'runner:'))
+        .toSorted()
+    );
+    assert.doesNotMatch(
+      JSON.stringify(page.reviews),
+      /sk-ant|github_pat|PRIVATE|challengeId/
+    );
+    const token = await d.services.tokens.create({
+      label: 'automation',
+      role: 'admin',
+    });
+    const bearer = await d.httpFetch('/api/v1/notifications', {
+      token: token.token,
+    });
+    const hidden = await expectJson(bearer, 200);
+    assert.deepEqual(hidden.reviews, []);
+    assert.ok(
+      hidden.items.every(
+        (/** @type {{kind:string}} */ row) => row.kind !== 'terms'
+      )
+    );
+  });
+
   it('finds one by id or name, and refuses a malformed id', async () => {
     const found = await d.adminFetch('/api/v1/integrations/git:tea');
     const byName = await expectJson(found, 200);
@@ -664,6 +698,16 @@ it('keeps grandfathered accounts usable and asks again after the terms version c
     authKind: 'cli_login',
   });
   const id = `agent:${account.id}`;
+  /** The bell uses the same receipt as the integration card. */
+  const pending = async () => {
+    const response = await d.adminFetch('/api/v1/notifications?limit=1');
+    const page = await expectJson(response, 200);
+    return page.reviews.some(
+      (/** @type {{id:string}} */ review) => review.id === id
+    );
+  };
+  const initial = await pending();
+  assert.ok(initial);
   const old = await listed('agent');
   assert.equal(old.get(id).acceptance, null);
   const path = `/api/v1/integrations/${id}/terms`;
@@ -692,10 +736,14 @@ it('keeps grandfathered accounts usable and asks again after the terms version c
   const current = await listed('agent');
   const receipt = current.get(id).acceptance;
   assert.equal(receipt.kind, 'codex');
+  const cleared = await pending();
+  assert.equal(cleared, false);
   await d.services.kv.set('integration.terms', `codex:${account.id}`, {
     ...receipt,
     version: 'old',
   });
   const renewed = await listed('agent');
   assert.equal(renewed.get(id).acceptance, null);
+  const changed = await pending();
+  assert.ok(changed);
 });

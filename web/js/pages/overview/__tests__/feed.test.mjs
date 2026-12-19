@@ -251,6 +251,16 @@ describe('activity timeline', () => {
     );
   });
 
+  it('names the blocked integration without a CLI instruction', () => {
+    const [failed] = activityTimeline([
+      jobEvent(1, 'job.failed', 'j1', {
+        error:
+          'GitHub Copilot Check the current terms. Acknowledge with --accept-terms',
+      }),
+    ]);
+    assert.equal(failed?.note, 'Terms review needed for GitHub Copilot');
+  });
+
   it('says why a job failed and when a parked job was only held', () => {
     const [failed] = activityTimeline([
       jobEvent(1, 'job.failed', 'j1', { title: 'One', error: 'exit 1' }),

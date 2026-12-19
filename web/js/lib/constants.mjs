@@ -253,6 +253,7 @@ export const EVENT_TYPES = [
   'leader.changed',
   'runner.updated',
   'runner.message',
+  'integration.terms',
   'git.updated',
   'source.updated',
   'settings.changed',

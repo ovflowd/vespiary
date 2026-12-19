@@ -6,6 +6,7 @@ import {
   stateLabel,
 } from '../../lib/approvals.mjs';
 import { href } from '../../lib/router.mjs';
+import { termsFailure } from '../../lib/terms.mjs';
 import { orchestratorPath } from '../orchestrator/fleet.mjs';
 
 /** @import { LiveEvent, TimelineKind } from '../../types.d.ts' */
@@ -128,8 +129,12 @@ const requeueNote = data => {
 const jobNote = event => {
   const data = event.data ?? {};
   switch (event.type) {
-    case 'job.failed':
-      return data.error || undefined;
+    case 'job.failed': {
+      const failure = termsFailure(data.error, data.provider);
+      return failure
+        ? `Terms review needed for ${failure.name}`
+        : data.error || undefined;
+    }
     case 'job.requeued':
       return requeueNote(data);
     case 'job.parked':

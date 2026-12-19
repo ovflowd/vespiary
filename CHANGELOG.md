@@ -617,6 +617,9 @@ Each release's notes are its section of this file (see
 
 - The dashboard sidebar now shows your name above the action buttons so it has room to fit.
 
+- Owners can review integration terms from a card, the notification center or Overview. Review all
+  shows each notice with its own checkbox. Pending reviews can also reach configured private chats.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

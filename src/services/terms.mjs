@@ -1,19 +1,55 @@
 import { conflict, forbidden } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
+import { TERMS, settingsConnections } from '#web/lib/terms.mjs';
+
+import { fromJson } from './utils.mjs';
 
 /** @import { ServiceDeps, Services } from './types.d.ts' */
 
 const namespace = 'integration.challenges';
+const receiptsNamespace = 'integration.terms';
 const lifetime = 10 * 60_000;
 
 /** @typedef {{kind:string,version:string,session:string}} Binding */
 /** @typedef {{challengeId:string,via:string,person:string,personId:string|null,termsAccepted:true,kind:string,version:string}} Receipt */
 
+/** Keep receipts beyond the lifetime of a challenge or audit entry.
+ * @param {Pick<ServiceDeps,'clock'|'tx'|'store'>} deps - Transaction and store
+ * @param {Services['kv']} kv - Shared storage
+ */
+const receiptsStore = ({ clock, tx, store }, kv) => ({
+  /** Publish only after the receipt is durable, including settings and CLI reviews.
+   * @param {Receipt} receipt - Verified acceptance
+   * @param {string} ref - Connection id
+   */
+  record(receipt, ref) {
+    return tx.run(async () => {
+      const { kind } = receipt;
+      await kv.set(receiptsNamespace, `${kind}:${ref}`, {
+        ...receipt,
+        at: clock.now(),
+      });
+      tx.append('integration.terms', null, { kind });
+    });
+  },
+  /** Read the versions together so a bell poll costs one query for all receipts. */
+  async versions() {
+    const rows = await store.all(
+      'SELECT key, value FROM kv WHERE namespace = ?',
+      [receiptsNamespace]
+    );
+    return new Map(
+      rows.map(row => [String(row.key), fromJson(row.value, null)?.version])
+    );
+  },
+});
+
 /** Share challenges across daemon replicas and commit each review with its audit.
  * @param {ServiceDeps} deps - Store dependencies
  * @param {Pick<Services,'kv'|'audit'>} services - Shared storage
  */
-export const createTermsService = ({ clock, tx }, { kv, audit }) => ({
+export const createTermsService = ({ clock, tx, store }, { kv, audit }) => ({
+  ...receiptsStore({ clock, tx, store }, kv),
   /** @param {Binding} binding - Policy and authenticated session */
   async issue(binding) {
     const now = clock.now();
@@ -68,3 +104,93 @@ export const createTermsService = ({ clock, tx }, { kv, audit }) => ({
     });
   },
 });
+
+/** @param {import('#services/types.d.ts').Services} services - Store
+ * @param {{kind:string,ref:string}} item - Integration
+ */
+export const currentReceipt = async (services, item) => {
+  const receipt = await services.kv.get(
+    receiptsNamespace,
+    `${item.kind}:${item.ref}`
+  );
+  return receipt && receipt.version === TERMS[item.kind]?.version
+    ? {
+        person: receipt.person,
+        at: receipt.at,
+        version: receipt.version,
+        kind: item.kind,
+      }
+    : null;
+};
+
+/**
+ * Project only the review targets, without loading test results or resolving
+ * project dependencies on every bell poll. A CI pool also has a runner card.
+ * @param {Services} services - Current connections
+ */
+const reviewTargets = async services => {
+  const [accounts, git, remotes, pools, settings] = await Promise.all([
+    services.accounts.list(),
+    services.git.listAccounts(),
+    services.fileRemotes.list(),
+    services.runners.listPools(),
+    services.settings.getAll(),
+  ]);
+  return [
+    ...accounts.map(a => ({
+      group: 'agent',
+      kind: a.provider,
+      ref: a.id,
+      name: a.label,
+    })),
+    ...git.map(a => ({
+      group: 'git',
+      kind: a.hostType === 'generic' ? 'git' : a.hostType,
+      ref: a.id,
+      name: a.label,
+    })),
+    ...remotes.map(r => ({
+      group: 'file',
+      kind: r.kind,
+      ref: r.id,
+      name: r.name,
+    })),
+    ...pools.map(p => ({
+      group: 'runner',
+      kind: p.kind === 'github' ? 'github-actions' : p.kind,
+      ref: p.id,
+      name: p.name,
+    })),
+    ...settingsConnections(settings).map(({ kind, ref }) => ({
+      group: kind === 'mlx' || kind === 'ollama' ? 'agent' : 'chat',
+      kind,
+      ref,
+      name:
+        settings.messaging.channels.find(
+          c => c.id === ref && c.platform === kind
+        )?.label || ref,
+    })),
+  ];
+};
+
+/** @param {Services} services - Current connections and shared receipts */
+export const pendingReviews = async services => {
+  const targets = await reviewTargets(services);
+  const versions = await services.terms.versions();
+  const pending = [];
+  for (const target of targets) {
+    const { group, kind, ref, name } = target;
+    if (!Object.hasOwn(TERMS, kind)) {
+      continue;
+    }
+    if (versions.get(`${kind}:${ref}`) !== TERMS[kind].version) {
+      pending.push({
+        id: `${group}:${ref}`,
+        kind,
+        name,
+        version: TERMS[kind].version,
+      });
+    }
+  }
+  return pending;
+};

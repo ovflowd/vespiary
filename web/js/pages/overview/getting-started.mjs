@@ -1,6 +1,8 @@
 import { useState } from 'preact/hooks';
 
+import { ActionButton } from '../../components/buttons.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { pendingReviews, reviewExisting } from '../../components/terms.mjs';
 import { Card } from '../../components/ui.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
@@ -44,11 +46,17 @@ export const GettingStarted = () => {
     () => localStorage.getItem(CHECKLIST_KEY) === '1'
   );
   const checks = useResource(loadChecks, []);
-  if (dismissed || !checks.data || checks.data.every(item => item.done)) {
+  const reviews = pendingReviews.value;
+  if (
+    dismissed ||
+    !checks.data ||
+    (!reviews.length && checks.data.every(item => item.done))
+  ) {
     return null;
   }
 
-  const done = checks.data.filter(item => item.done).length;
+  const done =
+    checks.data.filter(item => item.done).length + Number(!reviews.length);
   /** Hides the checklist for good. */
   const dismiss = () => {
     localStorage.setItem(CHECKLIST_KEY, '1');
@@ -56,10 +64,13 @@ export const GettingStarted = () => {
   };
 
   return html`<${Card}
-    title=${`Finish setting up (${done} of ${checks.data.length})`}
+    title=${`Finish setting up (${done} of ${checks.data.length + 1})`}
     actions=${html`<button type="button" class="small ghost" onClick=${dismiss}>Hide</button>`}
   >
     <ul class="nav">
+      <li>
+        ${reviews.length ? html`<${ActionButton} opensDialog=${true} class="ghost" onClick=${() => reviewExisting(reviews)}><${Icon} name="alert" />Review integration terms (${reviews.length})<//>` : html`<a href=${href('/integrations')}><${Icon} name="check" />Review integration terms<span class="sr-only">(done)</span></a>`}
+      </li>
       ${checks.data.map(
         item =>
           html`<li>

@@ -3,6 +3,7 @@ import { useEffect } from 'preact/hooks';
 import { ConfirmHost } from './components/dialog.mjs';
 import { Shell } from './components/layout.mjs';
 import { NoAccess } from './components/no-access.mjs';
+import { TermsHost } from './components/terms.mjs';
 import { Toasts } from './components/toasts.mjs';
 import { Empty, Loading, PageHeader } from './components/ui.mjs';
 import { onUnauthenticated } from './lib/api.mjs';
@@ -287,7 +288,7 @@ const screen = (state, invite) => {
 const App = () => {
   const invite = match('/invite/:code', location.value.path);
 
-  return html`${screen(authState.value, invite)}<${Toasts} /><${ConfirmHost} />`;
+  return html`${screen(authState.value, invite)}<${Toasts} /><${ConfirmHost} /><${TermsHost} />`;
 };
 
 onUnauthenticated(recheckSession);

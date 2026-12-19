@@ -123,6 +123,7 @@ const card = fields =>
         usedBy: 0,
         users: [],
         checkedAt: null,
+        acceptance: { person: 'Owner', at: 1 },
         signIn: false,
         removable: true,
         ...fields,
