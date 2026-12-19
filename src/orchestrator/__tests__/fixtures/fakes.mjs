@@ -93,7 +93,9 @@ export function createFakeTmux() {
     async sendLine(text) {
       typed.push(text, ['Enter']);
       const lines = state.pane.split('\n');
-      const index = lines.findLastIndex(line => /^[>❯›]\s*$/u.test(line));
+      const index = lines.findLastIndex(line =>
+        /^(?:[>❯›]\s*|› Ask Codex to do anything)$/u.test(line)
+      );
       // Submitted turns appear above the input box.
       const framed = /^─+$/u.test(lines[index - 1] ?? '');
       lines.splice(framed ? index - 1 : index, 0, `> ${text}`, '');
@@ -101,6 +103,7 @@ export function createFakeTmux() {
     },
     async pasteText(text) {
       typed.push({ paste: text });
+      state.pane = state.pane.replace(/> \n$/u, () => `> ${text}\n`);
     },
     async sendKeys(...keys) {
       const last = typed.at(-1);
@@ -110,10 +113,7 @@ export function createFakeTmux() {
         'paste' in last &&
         keys[0] === 'Enter'
       ) {
-        state.pane = state.pane.replace(
-          /> \n$/u,
-          () => `> ${last.paste}\n\n> \n`
-        );
+        state.pane += '\n> \n';
       }
       typed.push(keys);
     },

@@ -4,12 +4,17 @@
  * for a human.
  */
 
+import { scrubText } from '#core/scrub.mjs';
 import { FINISHED_STATES } from '#services/constants.mjs';
+import { maskPane } from '#web/lib/pane-lines.mjs';
 
 import { MAX_LISTED, MAX_TYPED_LINE } from './constants.mjs';
 import { pasteableText, typeableLine } from './pane.mjs';
 
 /** @import { PendingWork } from './types.d.ts' */
+
+/** @param {string} text - Untrusted message or label */
+const scrubMessage = text => maskPane(scrubText(text, Infinity));
 
 /** @param {string} id - Generated request or job identifier */
 export const wakeId = id =>
@@ -128,7 +133,7 @@ export const ownerChatMessage = ({
   );
   const quote = quoted ? `\n\n(replying to: ${typeableLine(quoted, 200)})` : '';
 
-  return `${header}\n\n${pasteableText(text)}${quote}`;
+  return scrubMessage(`${header}\n\n${pasteableText(text)}${quote}`);
 };
 
 /**
@@ -141,8 +146,10 @@ export const ownerChatMessage = ({
  */
 export const adminLine = (actor, text) =>
   typeableLine(
-    `[message from ${typeableLine(actor, 80)} via Vespiary admin] ${text}`,
-    MAX_TYPED_LINE
+    scrubMessage(
+      `[message from ${typeableLine(actor, 80)} via Vespiary admin] ${pasteableText(text)}`
+    ),
+    Infinity
   );
 
 /**

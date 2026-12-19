@@ -165,6 +165,7 @@ export const sendWake = async (driver, action, previous) => {
         waitingSince: planned.waitingSince,
         alerts: planned.alerts,
         // Rate-limit possible duplicates without arming an ignored response.
+        usageLimit: cooldown.usageLimit,
         deliveredAt: cooldown.deliveredAt,
         lastBatchAt: cooldown.lastBatchAt,
         lastHeartbeatAt: cooldown.lastHeartbeatAt,

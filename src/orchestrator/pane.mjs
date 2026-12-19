@@ -465,24 +465,35 @@ export const maskedCapture = async (tmux, lines, ansi) => {
   return maskPane(text);
 };
 
-/** @param {string} pane - Snapshot including the input box */
-export const emptyPrompt = pane => {
-  const prompt = liveTail(pane)
-    .split('\n')
-    .findLast(line => /^\s*[>❯›]/u.test(line));
-  return prompt !== undefined && /^[>❯›]$/u.test(prompt.trim());
-};
-
 /** Standalone decorations next to the live prompt, never arbitrary output. */
 const INPUT_DECORATIONS = [
   /^$/u,
   /^[─━═╌]{3,}$/u,
   /^\? for shortcuts(?:\s+\d+% context left)?$/iu,
   /^\d+% context left$/iu,
+  /^⏎ send\s+⇧⏎ newline\s+⌃T transcript\s+⌃C quit$/u,
   /^5h \d+% · week \d+%$/u,
   /^⏵⏵ (?:auto mode on|accept edits on|bypass permissions on) \(shift\+tab to cycle\)$/iu,
   /^(?:tab agents\s+)?ctrl\+p commands$|^tab agents$/iu,
 ];
+
+/** @param {string} line - Row below the composer */
+export const inputDecoration = line =>
+  matchesAny(INPUT_DECORATIONS, line.trim());
+
+/**
+ * @param {string} pane - Snapshot including the input box
+ * @param {boolean} [submitted] - A spinner can already follow a submitted turn
+ */
+export const emptyPrompt = (pane, submitted = false) => {
+  const lines = liveTail(pane).split('\n');
+  const at = lines.findLastIndex(line => /^\s*[>❯›]/u.test(line));
+  return (
+    at !== -1 &&
+    /^(?:[>❯›]|› Ask Codex to do anything)$/u.test(lines[at].trim()) &&
+    (submitted || lines.slice(at + 1).every(inputDecoration))
+  );
+};
 
 /**
  * @param {string} turn - Between two prompt markers
@@ -492,10 +503,7 @@ const INPUT_DECORATIONS = [
 const matchesTurn = (turn, text) => {
   const lines = turn.trimEnd().split('\n');
   const expectedLines = text.split('\n').length;
-  while (
-    lines.length > expectedLines &&
-    matchesAny(INPUT_DECORATIONS, lines.at(-1)?.trim() ?? '')
-  ) {
+  while (lines.length > expectedLines && inputDecoration(lines.at(-1) ?? '')) {
     lines.pop();
   }
   const body = lines.join('\n').trimEnd();
@@ -532,7 +540,7 @@ export const submittedLine = (before, after, text, hints = NO_PANE_HINTS) => {
   const turns = pane => {
     const parts = pane.split(/^[ \t]*[>❯›][ \t]?/mu).slice(1);
     const last = parts.length - 1;
-    if (emptyPrompt(pane)) {
+    if (emptyPrompt(pane, true)) {
       parts.pop();
     }
     return parts.map((turn, index) => {

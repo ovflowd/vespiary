@@ -32,6 +32,9 @@ export const TYPE_DELAY_MS = 800;
  */
 export const WAKE_DEBOUNCE_MS = 3000;
 
+/** Stop retrying an unconfirmed direct message and alert the operator. */
+export const MESSAGE_ATTEMPTS = 3;
+
 /**
  * How long a decided approval stays in the waiting work after the orchestrator
  * was told.

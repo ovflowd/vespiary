@@ -604,8 +604,8 @@ export class OrchestratorRuntime {
       return;
     }
 
-    this.#guardSaved = json;
     await this.kvSet('guard', this.guard);
+    this.#guardSaved = json;
   }
 
   /**

@@ -44,7 +44,7 @@ const deliverOwnerLine = async (
     }
 
     if (runtime.session.mode === 'headless') {
-      headless.wake(line);
+      await headless.wakes.enqueue({ line, requestKey: requestKey(request) });
       return;
     }
     const alive = await tmux.hasSession();
@@ -52,10 +52,15 @@ const deliverOwnerLine = async (
       return;
     }
 
-    const delivery = await tmuxDriver.typeLine(line);
+    /** A recovered Enter counts towards the same request cooldown. */
+    const record = async () => {
+      runtime.guard.deliveredAt[requestKey(request)] = runtime.clock.now();
+      await runtime.saveGuard();
+    };
+    const delivery = await tmuxDriver.typeLine(line, record);
     const typed = delivery === 'sent';
     if (typed) {
-      runtime.guard.deliveredAt[requestKey(request)] = runtime.clock.now();
+      await record();
     }
     runtime.log.info(
       { requestId: request.id, typed },
@@ -93,7 +98,7 @@ const onRequestPosted = async (wiring, event) => {
   }
 
   if (data.source !== 'chat' || typeof data.personId !== 'string') {
-    headless.wake();
+    headless.wakes.schedule();
 
     return;
   }
@@ -101,7 +106,7 @@ const onRequestPosted = async (wiring, event) => {
   const person = await services.people.get(data.personId).catch(() => null);
   const request = await services.requests.get(data.requestId);
   if (!person?.roles.includes('owner')) {
-    headless.wake();
+    headless.wakes.schedule();
 
     return;
   }
@@ -148,7 +153,7 @@ const onApproval = async ({ runtime, headless }, event) => {
     summary: approval.summary,
     at: runtime.clock.now(),
   });
-  headless.wake();
+  headless.wakes.schedule();
 };
 
 /**
@@ -178,7 +183,7 @@ const onJobFinished = async ({ runtime, headless }, event) => {
     }
   }
 
-  headless.wake();
+  headless.wakes.schedule();
 };
 
 /**
@@ -307,7 +312,7 @@ const onRequestReopened = async (wiring, event) => {
 
   const mine = await runtime.coordinator.owns(runtime.id, 'request', requestId);
   if (mine) {
-    headless.wake();
+    headless.wakes.schedule();
   }
 };
 

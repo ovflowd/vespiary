@@ -464,6 +464,7 @@ export class Orchestrator {
           : 'the prompt is busy or nonempty, a dialog is open, or a sign-in or setup screen is visible (vespiary orchestrator attach)'
       );
     }
+    this.runtime.guard.lastNudgeAt = this.runtime.clock.now();
   }
 
   /**
@@ -484,15 +485,13 @@ export class Orchestrator {
       }
       const pending = await this.runtime.gatherPending();
       const line = nudgeLine({ by, text }, pending);
-      if (this.runtime.session?.mode !== 'headless') {
-        await this.#typeNudge(line);
-        this.runtime.guard.lastNudgeAt = this.runtime.clock.now();
-      } else if (!this.headless.startTurn(line, 'manual')) {
-        this.headless.wake(line);
+      const log = { reason: text ? 'message' : 'manual', by };
+      if (this.runtime.session?.mode === 'headless') {
+        return this.headless.wakes.enqueue({ line, log });
       }
+      await this.#typeNudge(line);
+      await this.runtime.logNudge(log);
     });
-
-    await this.runtime.logNudge({ reason: text ? 'message' : 'manual', by });
 
     return { ok: true };
   }

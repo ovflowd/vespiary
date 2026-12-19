@@ -615,6 +615,12 @@ Each release's notes are its section of this file (see
   `--accept-terms` with the reviewed version. Acknowledgements expire after ten minutes
   and work once. Releases include third-party notices, and CI checks licenses and assets.
 
+- Idle Codex sessions accept wakes again. A question in a pasted owner message no longer
+  blocks Enter or later wakes. A real dialog or a person's draft still stops input.
+- Headless orchestrators keep accepted messages across restarts, leadership changes and
+  switches to tmux. Failed deliveries retry with backoff and raise an alert after three
+  attempts. Failed starts leave the job's wake allowance intact.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

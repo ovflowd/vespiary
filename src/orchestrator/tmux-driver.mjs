@@ -1,12 +1,12 @@
 import { unavailable } from '#core/errors.mjs';
 import { commandsOf } from '#security/deployed-hooks.mjs';
 
+import { captureInput, classifyInput } from './composer.mjs';
 import {
   ADOPTED,
   EXIT_LINES,
   FAILED_STARTS_ALERT,
   NO_PANE_HINTS,
-  PANE_LINES,
   QUICK_EXIT_MS,
   START_BACKOFF_MS,
   STARTING_GRACE_MS,
@@ -14,13 +14,14 @@ import {
 import { evaluateGuard, initialGuardState } from './guard.mjs';
 import { launchTarget } from './instances.mjs';
 import * as panes from './pane.mjs';
-import { submitLine } from './tmux-input.mjs';
+import { recoverPaste, submitLine } from './tmux-input.mjs';
 import {
   buildInteractiveInvocation,
   describeQuickExit as quickExit,
   startTmuxSession,
 } from './tmux-launch.mjs';
 import { TranscriptUsage } from './transcript-usage.mjs';
+import { deliverToPane } from './wake-events.mjs';
 import { sendWake } from './wake.mjs';
 
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
@@ -44,6 +45,12 @@ import { sendWake } from './wake.mjs';
  * tokens from the CLI's transcripts.
  */
 export class TmuxDriver {
+  /** @type {string[]} */
+  echoes = [];
+
+  /** @type {{text:string, attempts:number, onRecovery?:(()=>Promise<void>)} | null} */
+  pendingPaste = null;
+
   #quickExits = 0;
 
   #nextStartAt = 0;
@@ -112,12 +119,16 @@ export class TmuxDriver {
     runtime.guard = {
       ...initialGuardState(runtime.clock.now()),
       lastRestartAt: runtime.guard.lastRestartAt,
+      deliveredAt: runtime.guard.deliveredAt,
+      jobNudges: runtime.guard.jobNudges,
       alerts: runtime.guard.alerts,
       // A new session on a limited account is limited too; busy or spending
       // tokens ends the pause, with one restored alert.
       usageLimit: runtime.guard.usageLimit,
     };
     runtime.lastError = null;
+    this.echoes = [];
+    this.pendingPaste = null;
     this.#exitText = '';
     this.#exitProvider = null;
 
@@ -201,14 +212,15 @@ export class TmuxDriver {
 
   /**
    * @param {string} text - Message or automatic wake
+   * @param {() => Promise<void>} [onRecovery] - Receipt for a delayed Enter
    */
-  async typeLine(text) {
+  async typeLine(text, onRecovery) {
     const { session } = this.runtime;
     const hints = session
       ? this.runtime.getProvider(session.provider).paneHints
       : NO_PANE_HINTS;
 
-    const delivery = await submitLine(this, hints, text);
+    const delivery = await submitLine(this, hints, text, onRecovery);
     // Direct messages can observe activity between guard passes too.
     if (delivery !== 'sent') {
       this.runtime.guard.nudgesInRow = 0;
@@ -367,10 +379,10 @@ export class TmuxDriver {
     const { runtime } = this;
     const settings = await runtime.orchestratorSettings();
     const messaging = await runtime.services.settings.get('messaging');
-    const text = await this.tmux.capture({ lines: PANE_LINES });
+    const text = await captureInput(this);
     const now = runtime.clock.now();
     const provider = runtime.getProvider(session.provider);
-    const view = panes.classifyPane(text, provider.paneHints, now);
+    const view = classifyInput(this, text, provider.paneHints);
     const pending = await runtime.gatherPending();
     const accountReady = await runtime.accountReady(session, view.screen);
     const result = evaluateGuard({
@@ -456,6 +468,19 @@ export class TmuxDriver {
     }
 
     const activity = await this.usage.collect();
+    if (!runtime.guard.usageLimit) {
+      const recovered = await recoverPaste(
+        this,
+        runtime.getProvider(session.provider).paneHints
+      );
+      if (recovered) {
+        return;
+      }
+      const sent = await deliverToPane(this);
+      if (sent) {
+        return;
+      }
+    }
     const previous = runtime.guard;
     const { result, view } = await this.#watch(session, activity);
     for (const action of result.actions) {
