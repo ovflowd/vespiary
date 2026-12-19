@@ -42,13 +42,49 @@ const recoveryFor = (failure, guided) => {
 };
 
 /**
+ * CLI accounts use a login home, so only stored credentials can be missing
+ * independently of the last verification.
+ * @param {any} account - Account or integration health summary
+ * @returns {boolean | undefined} Credential presence when known
+ */
+const storedCredential = account => {
+  if (account.expiresAt && account.expiresAt <= Date.now()) {
+    return false;
+  }
+  return (
+    account.hasSecret ??
+    (account.authKind === 'oauth_token' ? account.secret?.set : undefined)
+  );
+};
+
+/**
+ * @param {any} account - Failed account check or run
+ * @param {boolean} guided - Whether the account supports interactive login
+ * @returns {ReturnType<typeof accountState>} Recovery action and diagnostic
+ */
+const failingState = (account, guided) => {
+  const when = account.lastErrorAt
+    ? dateTime(account.lastErrorAt)
+    : 'Time unknown';
+  const recovery = recoveryFor(account.lastErrorClass, guided);
+  return {
+    text: 'failing',
+    tone: 'danger',
+    action: recovery.action,
+    detail: account.lastError
+      ? `${when} — ${account.lastError}\n${recovery.fix}`
+      : recovery.fix,
+  };
+};
+
+/**
  * Choose the status and the action to offer beside it.
  *
- * @param {any} account - An entry of GET /accounts
+ * @param {any} account - A provider account or integration health summary
  * @returns {{ text: string, tone: Tone, action?: 'login' | 'test', detail?: string }} The status
  */
 export const accountState = account => {
-  if (!account.enabled) {
+  if (account.enabled === false || account.status === 'disabled') {
     return { text: 'disabled', tone: 'neutral' };
   }
 
@@ -60,21 +96,25 @@ export const accountState = account => {
     };
   }
 
-  const guided = canSignIn(account);
-  if (account.lastError) {
-    const when = account.lastErrorAt
-      ? dateTime(account.lastErrorAt)
-      : 'Time unknown';
-    const recovery = recoveryFor(account.lastErrorClass, guided);
-    return {
-      text: 'failing',
-      tone: 'danger',
-      action: recovery.action,
-      detail: `${when} — ${account.lastError}\n${recovery.fix}`,
-    };
+  const guided = account.signIn ?? canSignIn(account);
+  const stored = storedCredential(account);
+  if (guided && stored === false) {
+    return { text: 'needs sign-in', tone: 'warn', action: 'login' };
+  }
+  if (
+    account.lastError ||
+    account.lastErrorClass ||
+    account.status === 'failing'
+  ) {
+    return failingState(account, guided);
   }
 
-  if (typeof account.lastVerifiedAt === 'number') {
+  if (
+    stored ||
+    account.status === 'ok' ||
+    typeof account.lastVerifiedAt === 'number' ||
+    account.connected
+  ) {
     return { text: 'ok', tone: 'ok' };
   }
 
@@ -82,6 +122,15 @@ export const accountState = account => {
     ? { text: 'needs sign-in', tone: 'warn', action: 'login' }
     : { text: 'enabled', tone: 'ok' };
 };
+
+/**
+ * Use the table's recovery action for both full accounts and health summaries.
+ * @param {any} account - Account or integration with guided login capability
+ * @param {ReturnType<typeof accountState>} [state] - Already computed badge state
+ * @returns {boolean} Whether to prompt for login
+ */
+export const needsSignIn = (account, state = accountState(account)) =>
+  state.action === 'login';
 
 /**
  * @param {any} account - Account to refresh when its cooldown expires
@@ -174,7 +223,7 @@ export const AccountStatus = ({ account, onLogin, reload, badgeOnly }) => {
           </details>`
         : null
     }
-    ${!badgeOnly && state.action === 'login' ? html`<${SignInButton} account=${account} onLogin=${onLogin} />` : null}
+    ${!badgeOnly && needsSignIn(account, state) ? html`<${SignInButton} account=${account} onLogin=${onLogin} />` : null}
     ${!badgeOnly && state.action === 'test' ? html`<${TestButton} account=${account} reload=${reload} />` : null}
   </div>`;
 };

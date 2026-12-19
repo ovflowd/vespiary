@@ -1,4 +1,5 @@
 import {
+  needsSignIn,
   useAccountState,
   AccountStatus,
   TestButton,
@@ -61,7 +62,7 @@ const removeAccount = async account => {
  */
 const CredentialButtons = ({ account, onReplace, onLogin }) => {
   const state = useAccountState(account);
-  const signIn = state.action === 'login';
+  const signIn = needsSignIn(account, state);
   return html`${
     (signIn || state.text === 'ok') && canSignIn(account)
       ? html`<${Tooltip} content=${signIn ? null : 'Sign in again'}

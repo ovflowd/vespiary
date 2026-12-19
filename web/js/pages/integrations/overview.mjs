@@ -195,7 +195,7 @@ const PairingDialog = ({ item, onClose, onPaired }) =>
 
 /**
  * Integrations as cards by group, with their status, what uses them, and
- * Pair, Set up, Sign in, Test and Disconnect; an unpaired channel pairs in a
+ * Pair, Set up, Sign in, Test and Manage; an unpaired channel pairs in a
  * dialog right here.
  *
  * @param

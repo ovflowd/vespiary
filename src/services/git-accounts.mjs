@@ -5,6 +5,7 @@ import { scrubRecord, scrubText } from '#core/scrub.mjs';
 import { redactUrl } from '#core/url.mjs';
 import { knownSecrets } from '#git/known-secrets.mjs';
 
+import { classifyFailure } from './account-failure.mjs';
 import {
   accountCreate,
   accountUpdate,
@@ -59,6 +60,9 @@ const readAccount = async (deps, row) => {
   const account = toAccount(row);
   if (account.lastCheck) {
     account.lastCheck = await maskCheck(deps, account, account.lastCheck);
+    if (account.lastCheck.status === 'fail') {
+      account.lastErrorClass = classifyFailure(account.lastCheck.detail);
+    }
   }
   return account;
 };

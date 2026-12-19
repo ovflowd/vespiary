@@ -101,7 +101,11 @@ const accountStatus = (account, last) => {
     return { status: 'failing', detail: account.lastError };
   }
 
-  if (testedStatus(last)?.status === 'ok' || account.lastUsedAt) {
+  if (
+    testedStatus(last)?.status === 'ok' ||
+    typeof account.lastVerifiedAt === 'number' ||
+    account.lastUsedAt
+  ) {
     return { status: 'ok', detail: null };
   }
 
@@ -131,6 +135,10 @@ const list = async (services, { tests }) => {
     const { status, detail } = accountStatus(account, last);
 
     return integration({
+      hasSecret:
+        account.authKind === 'oauth_token' ? account.secret.set : undefined,
+      lastErrorClass: account.lastErrorClass,
+      cooldownUntil: account.cooldownUntil,
       group: 'agent',
       ref: account.id,
       kind: account.provider,

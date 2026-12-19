@@ -9,7 +9,7 @@ import { getReport } from '#updates/state.mjs';
 
 /** @import {Services} from './types.d.ts' */
 /** @typedef {{projectIds:string[]|null,personId?:string,owner:string,admin:boolean}} Scope */
-/** @typedef {{key:string,kind:string,title:string,detail:string,at:number,path:string,severity:string,ref?:string,update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
+/** @typedef {{key:string,kind:string,title:string,detail:string,at:number,path:string,severity:string,account?:Pick<import('./models.d.ts').Account,'authKind'|'provider'|'lastErrorClass'|'cooldownUntil'>,ref?:string,update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
 const hour = 3600000;
 /**
  * Make a stable identity independent of presentation and polling time.
@@ -159,15 +159,21 @@ export const accountNotices = async (s, now, rows) => {
   const accounts = await s.accounts.list();
   for (const a of accounts) {
     if (a.enabled && a.lastError) {
-      rows.push(
-        item('account', a.id + a.lastErrorAt, [
+      rows.push({
+        account: {
+          authKind: a.authKind,
+          provider: a.provider,
+          lastErrorClass: a.lastErrorClass,
+          cooldownUntil: a.cooldownUntil,
+        },
+        ...item('account', a.id + a.lastErrorAt, [
           a.label,
           `${a.provider} needs attention`,
           a.lastErrorAt ?? a.createdAt,
           '/accounts',
           'critical',
-        ])
-      );
+        ]),
+      });
     }
   }
   await usageNotices(s, now, rows);

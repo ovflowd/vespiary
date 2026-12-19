@@ -452,6 +452,36 @@ export const AccountsConnected = {
 };
 
 /** @type {StoryObj<typeof SetupFrame>} */
+export const AccountsAuthFailure = {
+  beforeEach: setup({
+    ...FRESH,
+    '/accounts': {
+      accounts: [
+        {
+          id: 'expired',
+          label: 'Expired login',
+          provider: 'claude',
+          authKind: 'oauth_token',
+          enabled: true,
+          secret: { set: true },
+          lastVerifiedAt: 1,
+          lastError: 'Token expired',
+          lastErrorClass: 'auth',
+        },
+      ],
+    },
+  }),
+  render: () => html`<${SetupPage} step="accounts" />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() =>
+      expect(canvas.getByRole('button', { name: 'Sign in' })).toBeVisible()
+    );
+    await expect(canvas.queryByText('Connected')).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof SetupFrame>} */
 export const AccountsNeedsLogin = {
   beforeEach: setup({
     ...FRESH,

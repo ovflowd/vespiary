@@ -1,5 +1,8 @@
+import { useState } from 'preact/hooks';
+
+import { needsSignIn } from '../../components/account-status.mjs';
 import { ActionButton } from '../../components/buttons.mjs';
-import { confirmAction } from '../../components/dialog.mjs';
+import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationCard } from '../../components/integration-card.mjs';
 import { InlineCode } from '../../components/markdown.mjs';
@@ -15,7 +18,12 @@ import { isAdmin } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { settingsPath } from '../../lib/settings-search.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
-import { sectionOf, sectionPath, usersText } from './sections.mjs';
+import {
+  GROUP_TITLES,
+  sectionOf,
+  sectionPath,
+  usersText,
+} from './sections.mjs';
 
 /** @import { Markup, UsageWindow } from '../../types.d.ts' */
 
@@ -196,6 +204,51 @@ const NextStep = ({ item, manage, onPair }) => {
  */
 
 /**
+ * Keep optional credential changes and removal off the card face.
+ * @param {Omit<ItemProps,'onPair'|'windows'> & {children:Markup}} props - Integration and actions
+ * @returns {Markup} Manage button and dialog
+ */
+const Manage = ({ item, onSignIn, reload, children }) => {
+  const [open, setOpen] = useState(false);
+  return html`<button
+      type="button"
+      class="small"
+      onClick=${() => setOpen(true)}
+    >
+      ${children}
+    </button>
+    <${Modal}
+      open=${open}
+      title=${`Manage ${item.name}`}
+      onClose=${() => setOpen(false)}
+    >
+      <div class="row">
+        <a
+          class="button small"
+          href=${href(sectionPath(sectionOf(item.group)))}
+          onClick=${() => setOpen(false)}
+          >Open ${GROUP_TITLES[item.group]}</a
+        >
+        ${
+          item.signIn && !needsSignIn(item) && item.status !== 'disabled'
+            ? html`<button
+                type="button"
+                class="small"
+                onClick=${() => {
+                  setOpen(false);
+                  onSignIn(item);
+                }}
+              >
+                Sign in again
+              </button>`
+            : null
+        }
+        <${RemoveAction} item=${item} reload=${reload} />
+      </div>
+    <//>`;
+};
+
+/**
  * One integration as a card: its kind, status, what uses it, and its
  * actions, the step it has left first. Its detail comes from the server, with
  * commands as code.
@@ -212,7 +265,6 @@ export const IntegrationItem = ({
   onPair,
 }) => {
   const manage = sectionPath(sectionOf(item.group));
-  const setUp = item.status === 'needs_setup';
 
   return html`<${IntegrationCard}
     kind=${item.kind}
@@ -231,7 +283,7 @@ export const IntegrationItem = ({
     <div class="row integration-actions">
       <${NextStep} item=${item} manage=${manage} onPair=${onPair} />
       ${
-        item.signIn
+        needsSignIn(item)
           ? html`<button
               type="button"
               class="small"
@@ -244,9 +296,8 @@ export const IntegrationItem = ({
       <${ActionButton} class="small" onClick=${() => runTest(item, reload)}
         >Test<//
       >
-      ${setUp ? null : html`<a class="button small" href=${href(manage)}><${Icon} name="settings" />Manage</a>`}
+      <${Manage} item=${item} onSignIn=${onSignIn} reload=${reload}>Manage<//>
       ${item.group === 'agent' && isAdmin() ? html`<${PreferredModels} provider=${item.kind} />` : null}
-      <${RemoveAction} item=${item} reload=${reload} />
     </div>
   <//>`;
 };

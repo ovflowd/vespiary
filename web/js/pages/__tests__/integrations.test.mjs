@@ -145,21 +145,44 @@ const UNPAIRED = {
 };
 
 describe('integration card', () => {
-  it('offers Sign in wherever a sign-in exists, git accounts too', () => {
-    assert.ok(card({ signIn: true }).includes('Sign in'));
+  it('offers guided recovery only when needed', () => {
+    assert.ok(!card({ signIn: true }).includes('Sign in'));
+    assert.ok(card({ signIn: true, status: 'untested' }).includes('Sign in'));
+    assert.ok(
+      !card({ signIn: true, status: 'untested', hasSecret: true }).includes(
+        'Sign in'
+      )
+    );
+    assert.ok(card({ signIn: true, hasSecret: false }).includes('Sign in'));
+    assert.ok(
+      card({
+        signIn: true,
+        status: 'failing',
+        lastErrorClass: 'auth',
+      }).includes('Sign in')
+    );
+    assert.ok(
+      !card({
+        signIn: true,
+        status: 'failing',
+        lastErrorClass: 'network',
+      }).includes('Sign in')
+    );
     assert.ok(
       card({
         id: 'git:ga_1',
         group: 'git',
         kind: 'github',
+        status: 'failing',
+        lastErrorClass: 'auth',
         signIn: true,
       }).includes('Sign in')
     );
-    assert.ok(!card({ signIn: false }).includes('Sign in'));
+    assert.ok(!card({ signIn: false, status: 'untested' }).includes('Sign in'));
   });
 
-  it('points a local runtime to its settings instead of Disconnect', () => {
-    assert.ok(card({}).includes('Disconnect'));
+  it('keeps removal and runtime settings inside Manage', () => {
+    assert.ok(!card({}).includes('Disconnect'));
     const runtime = card({
       id: 'agent:ollama',
       ref: 'ollama',
@@ -168,7 +191,7 @@ describe('integration card', () => {
       removable: false,
     });
     assert.ok(!runtime.includes('Disconnect'));
-    assert.ok(runtime.includes('Settings'));
+    assert.ok(runtime.includes('Manage'));
   });
 });
 
@@ -192,7 +215,7 @@ describe('a step left to do', () => {
     assert.ok(!card({ ...UNPAIRED, status: 'failing' }).includes('Pair'));
   });
 
-  it('sets up in its section instead of managing it', () => {
+  it('keeps Manage available alongside Set up', () => {
     const text = card({
       id: 'file:web',
       ref: 'web',
@@ -202,7 +225,7 @@ describe('a step left to do', () => {
     });
     assert.ok(text.includes('Set up'));
     assert.ok(text.indexOf('Set up') < text.indexOf('Test'));
-    assert.ok(!text.includes('Manage'));
+    assert.ok(text.includes('Manage'));
     assert.ok(!card({}).includes('Set up'));
   });
 });
