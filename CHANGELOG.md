@@ -532,12 +532,10 @@ Each release's notes are its section of this file (see
   passkey to allow unsigned skills per hub, with approval for each pin.
   Updates preserve project settings. Jobs warn and continue if a skill cannot be written.
 
-- The merge queue requeues refused updates after checking the remote base, even
-  when Git reports a commit ID containing 401 or 403.
-
-- The merge queue now checks remote history after every update, so a lost reply
-  or a later commit cannot hide a landing. If verification fails, the queue
-  pauses and alerts an operator even when cleanup also fails.
+- The merge queue confirms a landing only when the remote base matches the candidate.
+  Ambiguous updates pause that base for verification, even if cleanup fails. Only an
+  explicit GitHub non-fast-forward refusal with a verified base move can trigger an
+  automatic retry after an update attempt.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

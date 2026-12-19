@@ -54,51 +54,68 @@ it('refuses a changed GitLab target before receive-pack', async () => {
   assert.equal(host.calls.length, 1);
 });
 
-it('requeues a host refusal even when the base is unchanged', async () => {
-  const host = createFakeHost({
-    ...protection,
-    'PATCH https://api.github.com/repos/org/repo/git/refs/heads/main': {
-      status: 422,
-    },
-  });
-  await assert.rejects(swap({ env: {} }, target('github.com'), host.fetch));
-  const tip = await reconcile(
-    async () => expected,
-    { env: {} },
-    target('github.com')
-  );
-  assert.equal(tip, expected);
-});
-
-it('reads back a lost reply and never resends an ambiguous update', async () => {
-  const host = createFakeHost({
-    ...protection,
-    'PATCH https://api.github.com/repos/org/repo/git/refs/heads/main': () => {
-      throw new Error('timeout');
-    },
-  });
-  await assert.rejects(swap({ env: {} }, target('github.com'), host.fetch));
-  const landed = await reconcile(
-    async () => head,
-    { env: {} },
-    target('github.com')
-  );
-  assert.equal(landed, head);
-  const unchanged = await reconcile(
-    async () => expected,
-    { env: {} },
-    target('github.com')
-  );
-  assert.equal(unchanged, expected);
-  await assert.rejects(
-    reconcile(
-      async () => {
-        throw new Error('offline');
+const refusal = 'Update is not a fast forward';
+const moved = 'c'.repeat(40);
+for (const [status, message] of [
+  [422, refusal],
+  [422, 'Validation Failed'],
+  [403, refusal],
+  [200, ''],
+]) {
+  it(`requires a verified move and explicit GitHub refusal (${status} ${message})`, async () => {
+    const host = createFakeHost({
+      ...protection,
+      'PATCH https://api.github.com/repos/org/repo/git/refs/heads/main': {
+        status: Number(status),
+        body: { message },
       },
-      { env: {} },
-      target('github.com')
-    ),
-    UnknownSwap
-  );
-  assert.equal(host.calls.length, 2);
+    });
+    const pair = target('github.com');
+    const result = await swap({ env: {} }, pair, host.fetch);
+    const landed = await reconcile(async () => head, pair, result);
+    assert.equal(landed, head);
+    await assert.rejects(
+      reconcile(async () => expected, pair, result),
+      UnknownSwap
+    );
+    await assert.rejects(
+      reconcile(
+        async () => {
+          throw new Error('offline');
+        },
+        pair,
+        result
+      ),
+      UnknownSwap
+    );
+    const check = reconcile(async () => moved, pair, result);
+    if (status === 422 && message === refusal) {
+      const tip = await check;
+      assert.equal(tip, moved);
+    } else {
+      await assert.rejects(check, UnknownSwap);
+    }
+    assert.equal(host.calls.length, 2);
+  });
+}
+
+it('classifies Git read-backs consistently over 100 runs', async () => {
+  for (let i = 0; i < 100; i++) {
+    for (const code of [0, 1, 128, 255, null]) {
+      const result = {
+        status: `git exit ${code}`,
+        confirmed: code === 0,
+        refused: false,
+      };
+      const pair = { head, expected };
+      const landed = await reconcile(async () => head, pair, result);
+      assert.equal(landed, head);
+      for (const tip of [expected, moved]) {
+        await assert.rejects(
+          reconcile(async () => tip, pair, result),
+          UnknownSwap
+        );
+      }
+    }
+  }
 });

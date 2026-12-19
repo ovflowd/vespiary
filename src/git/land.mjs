@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { conflict, isVespiaryError } from '#core/errors.mjs';
+import { conflict } from '#core/errors.mjs';
 import { runCommand } from '#core/process.mjs';
 import { git, gitEnvironmentFrom } from '#executor/git.mjs';
 import { assertJobBranch } from '#services/job-branch.mjs';
@@ -17,6 +17,8 @@ import { prepareTransport } from './transport.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {Entry,Lane} from './merge.mjs' */
+
+/** @typedef {{lane:Lane,entry:Entry,cleanup:AsyncDisposableStack}} QueueWork */
 
 /** @param {Lane} lane - Current policy
  * @param {Entry} entry - Tested candidate
@@ -115,11 +117,9 @@ async function access(ctx, project, cleanup, entry) {
 }
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned remote
- * @param {Lane} lane - Target
- * @param {Entry} entry - Work
+ * @param {QueueWork} work - Current entry and resources held until persistence
  */
-export async function remote(ctx, project, lane, entry) {
-  await using cleanup = new AsyncDisposableStack();
+export async function remote(ctx, project, { lane, entry, cleanup }) {
   const { grant, options } = await access(ctx, project, cleanup, entry);
   const { source } = project;
   /** Read the advertised base with the same grant. */
@@ -135,58 +135,46 @@ export async function remote(ctx, project, lane, entry) {
   const settings = await ctx.services.settings.get('executor');
   const policy = await policyFor(ctx, project);
   const target = { source, base: lane.base, head, expected };
-  let attempted = false;
-  let diagnostic;
-  try {
-    const old = await fastForward(
-      options,
-      {
-        ...target,
-        transport: grant.transport,
-        branch,
-        method: policy.mergeMethod,
-        reviewed: entry.head,
-        verify: policy.requireSignature,
-        publicKey: grant.signing?.publicKey ?? settings.signing.publicKey,
-      },
-      async () => {
-        await authorize(ctx, project, lane, entry);
-        attempted = true;
-      }
-    );
-    if (!old) {
-      const latest = await current();
-      return latest;
-    }
-  } catch (error) {
-    if (!attempted) {
-      throw error;
-    }
-    diagnostic = pushDiagnostic(error);
+  const result = await fastForward(
+    options,
+    {
+      ...target,
+      transport: grant.transport,
+      branch,
+      method: policy.mergeMethod,
+      reviewed: entry.head,
+      verify: policy.requireSignature,
+      publicKey: grant.signing?.publicKey ?? settings.signing.publicKey,
+    },
+    () => authorize(ctx, project, lane, entry)
+  );
+  if (!result) {
+    return current();
   }
-  const tip = await reconcile(current, options, target);
+  const tip = await reconcile(current, target, result);
   if (tip !== head) {
     return tip;
   }
-  if (diagnostic) {
-    entry.reason = `landed (read-back), ${diagnostic}`;
+  if (!result.confirmed) {
+    entry.reason = `landed (read-back), ${result.status}`;
   }
-  await cleanupBranch(ctx, { grant, options }, lane, {
-    source,
-    branch,
-    head,
-    id: entry.integration ?? entry.id,
-  });
+  cleanup.defer(() =>
+    cleanupBranch(ctx, { grant, options }, lane, {
+      source,
+      branch,
+      head,
+      id: entry.integration ?? entry.id,
+    })
+  );
   return head;
 }
 
 /** Never resend an update after losing its outcome. */
 export class UnknownSwap extends Error {
-  /** @param {ErrorOptions} [options] - Read-back failure */
-  constructor(options) {
+  /** @param {string} [details] - Safe swap diagnostics */
+  constructor(details = '') {
     super(
-      'Unknown landing outcome. Verify the remote base before continuing.',
-      options
+      `Unknown landing outcome. Verify the remote base before continuing. ${details}`.trim()
     );
   }
 }
@@ -275,40 +263,21 @@ async function readBase(source, base, options) {
   }
   return sha;
 }
-/** @param {unknown} error - Unconfirmed swap */
-function pushDiagnostic(error) {
-  return isVespiaryError(error) && typeof error.details === 'number'
-    ? `git exit ${error.details}`
-    : 'update unconfirmed';
-}
-
-/** Return the candidate if it landed, even if the branch advanced again.
+/** Only a verified move after GitHub's explicit refusal permits a retry.
  * @param {()=>Promise<string>} current - Read back the base
- * @param {import('#executor/types.d.ts').GitOptions} options - Private repository
- * @param {{source:string,base:string,head:string,expected:string}} target - Verified pair */
-export async function reconcile(
-  current,
-  options,
-  { source, base, head, expected }
-) {
-  try {
-    const latest = await current();
-    if (latest === head || latest === expected) {
-      return latest;
-    }
-    await fetchHistory(options, source, base, latest);
-    const hasHead = await includesCommit(options, latest, head);
-    if (hasHead) {
-      return head;
-    }
-    const hasExpected = await includesCommit(options, latest, expected);
-    if (hasExpected) {
-      return latest;
-    }
-  } catch (cause) {
-    throw new UnknownSwap({ cause });
+ * @param {{head:string,expected:string}} target - Verified pair
+ * @param {Awaited<ReturnType<typeof import('./swap.mjs').swap>>} result - Update diagnostics */
+export async function reconcile(current, { head, expected }, result) {
+  const observed = await current().catch(() => undefined);
+  if (
+    observed === head ||
+    (result.refused && observed && observed !== expected)
+  ) {
+    return observed;
   }
-  throw new UnknownSwap();
+  throw new UnknownSwap(
+    `observed base ${observed ?? 'unreadable'}, candidate ${head}, old base ${expected}, ${result.status}`
+  );
 }
 
 /** @param {string} branch - Published ref

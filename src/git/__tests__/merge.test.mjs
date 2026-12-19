@@ -230,12 +230,13 @@ for (const scenario of [
       };
     }
     const unreadable = ['unreadable', 'cleanup'].includes(scenario);
-    let cleanupFailed = false;
-    if (scenario === 'cleanup') {
+    let cleanupState = '';
+    if (['cleanup', 'exit1'].includes(scenario)) {
       const get = kv.get;
       kv.get = async (...args) => {
         if (args[0] === 'git.minted') {
-          cleanupFailed = true;
+          const saved = await readLane(ctx, p);
+          cleanupState = saved.entries[0].state;
           throw new Error('cleanup unavailable');
         }
         return get(...args);
@@ -300,33 +301,57 @@ echo ${next} >refs/heads/main
       processProject(ctx, p, 'main'),
     ]);
     const final = await readLane(ctx, p);
-    if (unreadable) {
-      assert.equal(cleanupFailed, scenario === 'cleanup');
-      assert.equal(final.entries[0].state, 'unknown: verify');
+    const status = new Map([
+      ['unreadable', 1],
+      ['cleanup', 1],
+      ['refused', 1],
+      ['move', 1],
+      ['lease', 1],
+      ['postmove', 0],
+      ['exit255', 255],
+    ]).get(scenario);
+    if (status !== undefined) {
+      await verifyPause();
+      return;
+    }
+    /** Verify diagnostics and persistence across a second tick. */
+    async function verifyPause() {
+      if (scenario === 'cleanup') {
+        assert.equal(cleanupState, 'unknown: verify');
+      }
+      assert.equal(
+        final.entries[0].state,
+        'unknown: verify',
+        final.entries[0].reason
+      );
       assert.equal(final.paused, true);
       const alerts = await t.services.eventsLog.list({ types: ['alert'] });
-      assert.ok(
-        alerts.some(row =>
-          String(row.data.text).includes(`${id} unknown: verify`)
-        )
+      const alert = alerts.find(row =>
+        String(row.data.text).includes(`${id} unknown: verify`)
       );
-      return;
+      assert.ok(alert);
+      const tip = await run('rev-parse', 'main');
+      const observed = unreadable ? 'unreadable' : tip;
+      assert.ok(
+        String(alert.data.text).includes(
+          `observed base ${observed}, candidate ${head}, old base ${base}, git exit ${status}`
+        ),
+        String(alert.data.text)
+      );
+      await tick(ctx);
+      const paused = await readLane(ctx, p);
+      assert.deepEqual(paused, final);
     }
-    if (['exit1', 'exit255'].includes(scenario)) {
-      await verifyLanding();
-      return;
-    }
-    async function verifyLanding() {
-      const reason = `landed (read-back), git exit ${scenario.slice(4)}`;
+    if (scenario === 'exit1') {
+      assert.equal(cleanupState, 'landed');
+      const reason = 'landed (read-back), git exit 1';
       assert.equal(final.entries[0].state, 'landed', final.entries[0].reason);
       assert.equal(final.entries[0].reason, reason);
       const events = await audit.list({ action: 'merge.landed' });
       assert.equal(events[0].data.reason, reason);
-      const revision = await run(
-        'rev-parse',
-        scenario === 'exit1' ? 'main' : 'main^'
-      );
+      const revision = await run('rev-parse', 'main');
       assert.equal(revision, head);
+      return;
     }
     if (['unknown', 'uncertain'].includes(scenario)) {
       await verifyOutcome();
@@ -405,10 +430,7 @@ echo ${next} >refs/heads/main
       assert.deepEqual(drained, []);
       return;
     }
-    assert.equal(
-      sha,
-      ['move', 'postmove', 'lease', 'diverge'].includes(scenario) ? moved : base
-    );
+    assert.equal(sha, scenario === 'diverge' ? moved : base);
     assert.equal(final.entries[0].approved, undefined);
     await tick(ctx);
     const retried = await readLane(ctx, p);
@@ -442,11 +464,14 @@ it('rejects unsigned candidates and fences a concurrent update at push time', as
   );
   options.cwd = join(t.paths.home, 'race');
   await mkdir(options.cwd);
-  await assert.rejects(
-    fastForward(options, { ...target, verify: false }, async () => {
+  const result = await fastForward(
+    options,
+    { ...target, verify: false },
+    async () => {
       await run('push', source, `${moved}:refs/heads/main`);
-    })
+    }
   );
+  assert.equal(result?.confirmed, false);
   const sha = await run('rev-parse', 'main');
   assert.equal(sha, moved);
   options.cwd = join(t.paths.home, 'divergent');

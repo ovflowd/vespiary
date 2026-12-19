@@ -1,4 +1,4 @@
-import { conflict, VespiaryError } from '#core/errors.mjs';
+import { conflict } from '#core/errors.mjs';
 import { runCommand } from '#core/process.mjs';
 
 import { hostRequest } from './http.mjs';
@@ -27,20 +27,7 @@ export async function swap(options, target, request = globalThis.fetch) {
         `https://api.github.com/repos/${repo.path}/git/refs/heads/${base}`,
         { token, method: 'PATCH', body: { sha: head, force: false } }
       );
-      if (
-        response.status >= 400 &&
-        response.status < 500 &&
-        response.status !== 408
-      ) {
-        throw conflict('GitHub refused the requested update');
-      }
-      if (!matches(response, head, true)) {
-        throw new VespiaryError(
-          'E_UNAVAILABLE',
-          'GitHub did not confirm the requested update'
-        );
-      }
-      return;
+      return githubResult(response, head);
     }
     if (repo.host === 'gitlab.com') {
       const branch = await hostRequest(
@@ -48,7 +35,7 @@ export async function swap(options, target, request = globalThis.fetch) {
         `https://gitlab.com/api/v4/projects/${encodeURIComponent(repo.path)}/repository/branches/${encodeURIComponent(base)}`,
         { token }
       );
-      if (!matches(branch, expected)) {
+      if (branch.status !== 200 || branch.body?.commit?.id !== expected) {
         throw conflict('GitLab base changed or unavailable');
       }
     }
@@ -65,12 +52,24 @@ export async function swap(options, target, request = globalThis.fetch) {
     ],
     options
   );
-  if (result.code !== 0) {
-    throw new VespiaryError('E_UNAVAILABLE', 'Git push outcome unavailable', {
-      details: result.code,
-    });
-  }
+  return {
+    status: `git exit ${result.code ?? 'unavailable'}`,
+    refused: false,
+    confirmed: result.code === 0,
+  };
 }
+/** @param {import('./http.mjs').HostResponse} response - GitHub ref update
+ * @param {string} head - Candidate commit */
+function githubResult(response, head) {
+  return {
+    status: `GitHub HTTP ${response.status}`,
+    refused:
+      response.status === 422 &&
+      response.body?.message === 'Update is not a fast forward',
+    confirmed: response.status === 200 && response.body?.object?.sha === head,
+  };
+}
+
 /** @param {Transport|null|undefined} transport - Scoped grant
  * @param {string|undefined} host - Exact remote host */
 function hostToken(transport, host) {
@@ -78,16 +77,6 @@ function hostToken(transport, host) {
     ? transport.password
     : null;
 }
-/** @param {{status:number,body:any}} response - Host response
- * @param {string} sha - Expected tip
- * @param {boolean} [github] - Ref update response */
-function matches(response, sha, github = false) {
-  return (
-    response.status === 200 &&
-    (github ? response.body?.object?.sha : response.body?.commit?.id) === sha
-  );
-}
-
 /** A fast-forward pins the old tip only with a single parent and a host
  * policy that forbids both rewinds and deletion, including by admins.
  * @param {FetchLike} request - Host client
