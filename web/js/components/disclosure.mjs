@@ -7,7 +7,7 @@ import { Icon } from './icons.mjs';
 /**
  * A native disclosure, optionally a card with a preview while closed.
  *
- * @param {{ label: string, icon?: string, card?: boolean, preview?: string, open?: boolean, hidden?: boolean, class?: string, boxRef?: import('preact').Ref<HTMLDetailsElement>, command?: string, children?: Markup }} props - The summary, initial state and content
+ * @param {{ label: Markup, icon?: string, card?: boolean, preview?: string, open?: boolean, hidden?: boolean, class?: string, boxRef?: import('preact').Ref<HTMLDetailsElement>, command?: string, children?: Markup }} props - The summary, initial state and content
  * @returns {Markup} The disclosure
  */
 export const Disclosure = ({

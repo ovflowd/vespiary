@@ -1,9 +1,10 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { html } from '../lib/html.mjs';
-import { ActionButton } from './buttons.mjs';
-import { LogBox } from './log-box.mjs';
+import { classes, html } from '../lib/html.mjs';
+import { redactText } from '../lib/redact.mjs';
+import { Disclosure } from './disclosure.mjs';
 import { Markdown } from './markdown.mjs';
+import { Snippet } from './snippet.mjs';
 import { Badge } from './ui.mjs';
 
 /** @import { Ref } from 'preact' */
@@ -12,25 +13,90 @@ import { Badge } from './ui.mjs';
 
 const PREVIEW = 4000;
 
+const SETUP =
+  /^(?:(?:export|cd)\s+[^;\n&|]+(?:;|&&|\n)|(?:env[ \t]+)?[A-Za-z_]\w*=(?:'[^']*'|"[^"]*"|[^\s'";&|]*)[ \t]+)/u;
+
+/**
+ * Skip simple shell setup only when a command follows it.
+ * @param {string} text - Redacted script
+ * @returns {string} Command after setup
+ */
+const withoutSetup = text => {
+  let rest = text.trimStart();
+  for (;;) {
+    const match = SETUP.exec(rest);
+    if (!match) {
+      return rest || text.trimStart();
+    }
+    rest = rest.slice(match[0].length).trimStart();
+  }
+};
+
+/**
+ * Measure wrapping too, since even a single path can fill the preview.
+ * @param {{output:string,stderr?:string}} props - Redacted terminal text
+ * @returns {Markup} Output with an optional expansion control
+ */
+const Output = ({ output, stderr = '' }) => {
+  const [all, setAll] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  const ref = useRef(/** @type {HTMLPreElement|null} */ (null));
+  useEffect(() => {
+    const box = ref.current;
+    if (!box || all) {
+      return;
+    }
+    /** Check whether the preview hides any wrapped lines. */
+    const measure = () => setClipped(box.scrollHeight > box.clientHeight);
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    measure();
+    return () => observer.disconnect();
+  }, [all, output]);
+  const more = clipped || output.length > PREVIEW;
+  const text = all ? output : output.slice(0, PREVIEW);
+  const error = stderr ? output.lastIndexOf(stderr) : -1;
+  const lines = more ? output.replace(/\n$/u, '').split('\n').length : 0;
+  const content =
+    error < 0
+      ? text
+      : html`${text.slice(0, error)}<span class="command-error"
+            >${text.slice(error, error + stderr.length)}</span
+          >${text.slice(error + stderr.length)}`;
+  return html`<div class="command-output">
+    <pre ref=${ref} class=${classes(all && 'full', more && !all && 'faded')}>
+${content}</pre>
+    ${
+      more &&
+      html`<button
+        type="button"
+        class="small ghost"
+        aria-expanded=${all}
+        onClick=${() => setAll(!all)}
+      >
+        ${all ? 'Show less' : `Show all (${lines} ${lines === 1 ? 'line' : 'lines'})`}
+      </button>`
+    }
+  </div>`;
+};
+
 /**
  * @param {{row:Entry}} props - Shell invocation and latest result
  * @returns {Markup} Expandable command
  */
 const Command = ({ row }) => {
-  const [all, setAll] = useState(false);
-  const output = row.output ?? '';
-  return html`<details>
-    <summary>
-      <code>${row.text}</code>
-      <${Badge} tone=${row.failed ? 'danger' : 'neutral'}>${row.status}<//>
-      ${row.duration !== undefined && html`<span class="muted small">${row.duration} ms</span>`}
-    </summary>
-    <${LogBox}
-      label=${`Command output ${(row.key ?? 0) + 1} for ${row.text}`}
-      text=${all ? output : output.slice(0, PREVIEW)}
-    />
-    ${!all && output.length > PREVIEW && html`<${ActionButton} onClick=${() => setAll(true)}>Show all<//>`}
-  </details>`;
+  const text = redactText(row.text);
+  const command = withoutSetup(text);
+  const success = row.status === 'exit 0' ? 'ok' : 'neutral';
+  const tone = row.failed ? 'danger' : success;
+  const label = html`<code title=${text}>${command.split('\n', 1)[0]}</code>
+    ${command !== text.trimStart() && html`<${Badge}>env<//>`}
+    <${Badge} tone=${tone}>${row.status}<//>
+    ${row.duration !== undefined && html`<span class="muted small">${row.duration} ms</span>`}`;
+  return html`<${Disclosure} class="command" label=${label}>
+    <${Snippet} text=${text} compact label="Copy command" />
+    ${row.output && html`<${Output} output=${row.output} stderr=${row.stderr} />`}
+  <//>`;
 };
 
 /**

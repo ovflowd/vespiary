@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { expect, userEvent, within } from 'storybook/test';
+import { expect, spyOn, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { transcriptRows } from '../../lib/transcript.mjs';
@@ -18,10 +18,10 @@ const command = {
 const start = JSON.stringify({ type: 'item.started', item: command });
 
 /**
- * @param {{output:string,code:number,live:boolean}} props - Command scenario
+ * @param {{output:string,code:number,live:boolean,script?:string,stderr?:string}} props - Command scenario
  * @returns {import('../../types.d.ts').Markup} Output panel
  */
-const Example = ({ output, code, live }) => {
+const Example = ({ output, code, live, script, stderr }) => {
   const [done, setDone] = useState(!live);
   useEffect(() => {
     const timer = setTimeout(() => setDone(true), 1500);
@@ -31,6 +31,8 @@ const Example = ({ output, code, live }) => {
     type: 'item.completed',
     item: {
       ...command,
+      command: script ?? command.command,
+      stderr,
       exit_code: code,
       duration_ms: 345,
       aggregated_output: output,
@@ -53,7 +55,77 @@ export default {
   args: { output: 'All tests passed.', code: 0, live: false },
 };
 /** @type {StoryObj<typeof Example>} */
+export const Collapsed = {};
+/** @type {StoryObj<typeof Example>} */
 export const Short = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByTitle('npm test'));
+    await expect(canvas.getByText('All tests passed.')).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Copy command' })
+    ).toBeVisible();
+  },
+};
+const commands = [
+  ['TOKEN=alpha,beta npm test', 'TOKEN=[redacted] npm test'],
+  ...[
+    'Authorization',
+    'Proxy-Authorization',
+    'X-API-Key',
+    'Cookie',
+    'PRIVATE-TOKEN',
+  ].flatMap(name => [
+    [`curl -H "${name}: canary" url`, `curl -H "${name}: [redacted]" url`],
+    [`curl -H${name}:canary url`, `curl -H${name}:[redacted] url`],
+    [`curl -H ${name}:\\ canary url`, `curl -H ${name}:[redacted] url`],
+    [`curl -H "${name}: "canary url`, `curl -H "${name}: "[redacted] url`],
+    [`curl -H ${name}:canary url`, `curl -H ${name}:[redacted] url`],
+    [`curl -H ${name}:'private value' url`, `curl -H ${name}:[redacted] url`],
+  ]),
+  [
+    `curl --header='Auth'ori\\zation:one\\ two url`,
+    `curl --header='Auth'ori\\zation:[redacted] url`,
+  ],
+  ['echo "ordinary: value" && npm test', 'echo "ordinary: value" && npm test'],
+  ['Cookie: a=one; b=two', 'Cookie: [redacted]'],
+  ["curl -H 'Cookie: a=one; b=two' url", "curl -H 'Cookie: [redacted]' url"],
+];
+
+/** @type {StoryObj<typeof Example>} */
+export const RedactedCommands = {
+  render: () =>
+    html`<${Transcript}
+      rows=${commands.map(([text], key) => ({ kind: 'command', key, text, status: 'exit 0' }))}
+    />`,
+  play: async ({ canvasElement }) => {
+    const copy = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(
+      undefined
+    );
+    try {
+      for (const [index, [, expected]] of commands.entries()) {
+        const row = /** @type {HTMLElement} */ (
+          canvasElement.querySelectorAll('.command')[index]
+        );
+        const canvas = within(row);
+        await userEvent.click(canvas.getByTitle(expected));
+        await expect(row.querySelector('.snippet code')?.textContent).toBe(
+          expected
+        );
+        await userEvent.click(
+          canvas.getByRole('button', {
+            name: 'Copy command',
+          })
+        );
+        await expect(copy.mock.calls[index]).toEqual([expected]);
+      }
+    } finally {
+      copy.mockRestore();
+    }
+  },
+};
+/** @type {StoryObj<typeof Example>} */
+export const Raw = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByLabelText('Raw'));
@@ -65,14 +137,42 @@ export const Long = {
   args: { output: `${'passing test\n'.repeat(500)}Complete` },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByText('npm test'));
-    await userEvent.click(canvas.getByText('Show all'));
+    await userEvent.click(canvas.getByTitle('npm test'));
+    const toggle = canvas.getByText('Show all (501 lines)');
+    await userEvent.click(toggle);
     await expect(canvas.getByText(/Complete/u)).toBeVisible();
+    await userEvent.click(canvas.getByText('Show less'));
   },
 };
 /** @type {StoryObj<typeof Example>} */
 export const FailedCommand = {
-  args: { code: 1, output: 'Expected 42, received 0.' },
+  args: {
+    code: 1,
+    output: 'Running tests\nExpected 42, received 0.',
+    stderr: 'Expected 42, received 0.',
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByTitle('npm test'));
+    await expect(canvas.getByText('Expected 42, received 0.')).toBeVisible();
+  },
+};
+/** @type {StoryObj<typeof Example>} */
+export const LongCommand = {
+  args: {
+    script: `export GIT_CONFIG_COUNT=1; cd repo && env MODE=test npm test ${'path/'.repeat(60)}\necho done`,
+    output: 'a'.repeat(3500),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByText(/^npm test path/u));
+    await expect(canvas.getByText('env')).toBeVisible();
+    await expect(canvas.getByText(/echo done/u)).toBeVisible();
+    const toggle = await canvas.findByText('Show all (1 line)');
+    await expect(toggle).toBeVisible();
+    const region = canvas.getByRole('region', { name: 'Agent output' });
+    await expect(region.scrollWidth).toBe(region.clientWidth);
+  },
 };
 /** @type {StoryObj<typeof Example>} */
 export const Live = { args: { live: true } };

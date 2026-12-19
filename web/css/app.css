@@ -5115,16 +5115,59 @@ button.chat-thumb {
 .transcript summary {
   cursor: pointer;
 }
-.transcript details:not([open]) summary code {
-  display: inline-block;
-  max-width: min(100%, 70ch);
+.command > summary {
+  width: 100%;
+  padding: 0;
+  min-height: var(--control-sm);
+  white-space: nowrap;
+  font-weight: 400;
+}
+.command .disclosure-chevron {
+  order: -1;
+}
+.command > summary > span:first-child {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 0.4rem;
+}
+.command summary .badge {
+  margin: 0;
+}
+.command summary code {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  vertical-align: middle;
-  white-space: nowrap;
+  color: var(--text);
+  background: transparent;
+  padding: 0;
 }
-.transcript summary code {
-  white-space: pre-wrap;
+.command .disclosure-body {
+  padding: 0;
+  background: transparent;
+}
+.command code,
+.command pre {
+  font-size: 0.8125rem;
+}
+.command-output {
+  margin-top: 0.4rem;
+  padding: 0.6rem 0.75rem;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}
+.command-output pre:not(.full) {
+  max-height: 12lh;
+  overflow: clip;
+}
+.command-output .faded {
+  mask-image: linear-gradient(black calc(100% - 2lh), transparent);
+}
+.command-error {
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 .sk-row td {
   height: 2.45em;

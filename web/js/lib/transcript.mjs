@@ -12,6 +12,7 @@ import { awaitsCredential, redactText as clean } from './redact.mjs';
  * @property {number} [key] - Stable across command updates and tail eviction
  * @property {string} text
  * @property {string} [output]
+ * @property {string} [stderr]
  * @property {string} [status]
  * @property {boolean} [failed]
  * @property {number} [duration]
@@ -59,7 +60,7 @@ const codex = (event, { push, pending }) => {
       item.exit_code,
       item.status === 'failed',
       item.duration_ms,
-      item.aggregated_output
+      { output: item.aggregated_output, stderr: item.stderr }
     );
     push(
       {
@@ -181,7 +182,7 @@ const claudeResult = (event, block) => {
     result.exitCode ?? result.exit_code ?? reportedExitCode(block),
     Boolean(block.is_error),
     result.durationMs ?? result.duration_ms ?? event.duration_ms,
-    output
+    { output, stderr: result.stderr }
   );
 };
 
@@ -219,10 +220,10 @@ const assistantBlock = (block, push) => {
  * @param {unknown} code - Exit code if reported
  * @param {boolean} error - Provider failure flag
  * @param {unknown} duration - Elapsed milliseconds
- * @param {unknown} output - Untrusted terminal text
+ * @param {{output:unknown,stderr:unknown}} streams - Combined output and optional error stream
  * @returns {Partial<Entry>} Command updates
  */
-const commandResult = (code, error, duration, output) => {
+const commandResult = (code, error, duration, { output, stderr }) => {
   const failed = error || (Number.isInteger(code) && code !== 0);
   let status = failed ? 'Failed' : 'Completed';
   if (Number.isInteger(code)) {
@@ -232,6 +233,7 @@ const commandResult = (code, error, duration, output) => {
     failed,
     status,
     output: clean(output),
+    ...(stderr ? { stderr: clean(stderr).trimEnd() } : {}),
     duration:
       typeof duration === 'number' && Number.isFinite(duration)
         ? duration
