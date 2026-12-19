@@ -1,4 +1,5 @@
 import { ActionButton } from '../components/buttons.mjs';
+import { confirmAction } from '../components/dialog.mjs';
 import { Card, ErrorNotice, Loaded } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
@@ -31,10 +32,10 @@ export function MergeList({ resource, approvals = false }) {
   const command = (action, id, label, extra = {}) =>
     html`<${ActionButton}
       onClick=${async () => {
-        if (['approve', 'grant', 'reconcile'].includes(action)) {
-          await signIn();
+        const changed = await applyCommand(action, id, extra);
+        if (!changed) {
+          return;
         }
-        await api.post('/merge-queue', { action, id, ...extra });
         await resource.reload();
       }}
       >${label}<//
@@ -45,6 +46,8 @@ export function MergeList({ resource, approvals = false }) {
       ${!resource.data?.length && html`<p>Enable branch pushes and set a default branch on a Git project to use the merge queue.</p>`}
       ${resource.data?.map((/** @type {any} */ lane) => {
         const entries = mergeEntries([lane]);
+        const blocked = entries.some(needsReconciliation);
+        const paused = lane.paused || blocked;
         /** @type {typeof command} */
         const button = (action, id, label, extra) =>
           command(action, id, label, { base: lane.base, ...extra });
@@ -53,7 +56,7 @@ export function MergeList({ resource, approvals = false }) {
           title=${`${lane.name} → ${lane.base}`}
         >
           <p>
-            ${lane.paused ? 'Paused' : 'Active'} ·
+            ${paused ? 'Paused' : 'Active'} ·
             ${lane.grant?.until > Date.now() ? `Approved by ${lane.grant.actor} until ${new Date(lane.grant.until).toLocaleString()}` : 'Per-entry approval'}
           </p>
           ${
@@ -65,11 +68,7 @@ export function MergeList({ resource, approvals = false }) {
                   </p>
                   ${button('grant', lane.project, `Approve for ${lane.approvalHours} h`, { hours: lane.approvalHours })}
                   ${button('revoke', lane.project, 'Revoke')}`
-              : button(
-                  lane.paused ? 'resume' : 'pause',
-                  lane.project,
-                  lane.paused ? 'Resume' : 'Pause'
-                )
+              : pauseControl(lane, blocked, button)
           }
           ${!approvals && button(lane.automatic ? 'manual' : 'automatic', lane.project, lane.automatic ? 'Stop queuing reviewed work' : 'Queue reviewed work')}
           <p>
@@ -122,6 +121,7 @@ function entryRow(e, button) {
     </p>
     ${e.base && html`<p>Base <code>${e.base}</code></p>`}
     ${e.candidate && html`<p>${e.state === 'landed' ? 'Landed' : 'Candidate'} <code>${e.candidate}</code></p>`}
+    ${e.observedBase && html`<p>Verified tip <code>${e.observedBase}</code></p>`}
     ${e.baseline && html`<p>Baseline · ${e.baseline.map((/** @type {string} */ v) => (v === 'ok' ? 'Passed' : `Failed ${v.slice(0, 10)}`)).join(', ') || 'No checks configured'}</p>`}
     ${e.reason && html`<p>${e.reason}</p>`}
     <p class="merge-links">
@@ -132,9 +132,8 @@ function entryRow(e, button) {
     <div class="merge-links">
       ${e.state === 'waiting' && html`${button('up', e.id, 'Move up')} ${button('down', e.id, 'Move down')} ${button('priority', e.id, 'Raise priority', { priority: e.priority + 1 })}`}
       ${e.state === 'failed' && failureActions(e, button)}
-      ${recoveryActions(e, button)}
+      ${resolutionActions(e, button)}
       ${e.state === 'needs decision' && button('approve', e.id, 'Approve Land', { candidate: e.candidate, expected: e.base })}
-      ${!['landed', 'landing'].includes(e.state) && button('remove', e.id, 'Remove')}
     </div>
   </article>`;
 }
@@ -158,10 +157,71 @@ function entryState(e) {
 
 /** @param {any} e - Queue entry
  * @param {(action:string,id:string,label:string,extra?:object)=>any} button - Command control */
-function recoveryActions(e, button) {
-  if (e.state !== 'unknown: verify') {
-    return null;
+function resolutionActions(e, button) {
+  if (!needsReconciliation(e)) {
+    return (
+      !['landed', 'landing'].includes(e.state) &&
+      button('remove', e.id, 'Remove')
+    );
   }
-  return html`${button('reconcile', e.id, 'Mark as landed', { candidate: e.candidate, outcome: 'landed' })}
-  ${button('reconcile', e.id, 'Mark as not landed', { candidate: e.candidate, outcome: 'not-landed' })}`;
+  return button('reconcile', e.id, 'Check remote history', {
+    candidate: e.candidate,
+  });
+}
+
+/**
+ * @param {string} action - Queue command
+ * @param {string} id - Project or job
+ * @param {object} extra - Target and command arguments
+ */
+async function applyCommand(action, id, extra) {
+  let outcome;
+  if (action === 'reconcile') {
+    outcome = await confirmOutcome(id, extra);
+    if (!outcome) {
+      return false;
+    }
+  }
+  if (['approve', 'grant', 'reconcile'].includes(action)) {
+    await signIn();
+  }
+  await api.post('/merge-queue', { action, id, ...extra, outcome });
+  return true;
+}
+
+/** @param {string} id - Reviewed job
+ * @param {object} extra - Target branch and candidate */
+async function confirmOutcome(id, extra) {
+  const { tip, outcome, explanation } = await api.post('/merge-queue', {
+    action: 'inspect',
+    id,
+    ...extra,
+  });
+  const confirmed = await confirmAction({
+    title: `Reconcile ${id}?`,
+    body: html`<p>Remote tip <code>${tip}</code></p>
+      <p>Verified outcome <code>${outcome}</code></p>
+      <p>${explanation}</p>`,
+    confirmLabel: outcome === 'not-landed' ? 'Requeue' : 'Mark as landed',
+  });
+  return confirmed ? outcome : undefined;
+}
+
+/** @param {{state:string}} entry - Queue entry */
+function needsReconciliation(entry) {
+  return ['unknown: verify', 'needs verification'].includes(entry.state);
+}
+
+/** @param {{project:string,paused:boolean}} lane - Project queue
+ * @param {boolean} blocked - Pending reconciliation
+ * @param {(action:string,id:string,label:string)=>any} button - Command control */
+function pauseControl(lane, blocked, button) {
+  if (blocked) {
+    return html`<p>Needs owner reconciliation</p>`;
+  }
+  return button(
+    lane.paused ? 'resume' : 'pause',
+    lane.project,
+    lane.paused ? 'Resume' : 'Pause'
+  );
 }

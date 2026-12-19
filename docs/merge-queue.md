@@ -85,42 +85,66 @@ candidate SHA. Repointing the integration branch cannot substitute another commi
   for the write. A merge request's source SHA alone cannot pin the target or guarantee
   the resulting commit ID.
 
-The leader reads the base back. On confirmation it audits both commits, approver and
-checks and attempts to remove the integration branch under `vespiary/` with a lease
-on its exact tip. A cleanup warning leaves the landed change in place.
+After every update attempt the leader reads the base back. Automatic confirmation
+requires that the tip equals the candidate, even when Git reports an error or the reply
+is lost. It saves the outcome before cleanup. For a landing it records both commits,
+the approver and checks, then tries to remove the integration branch under
+`vespiary/` with a lease on its exact tip. Cleanup failures produce warnings.
 
 ## Recover a queue
 
-A moved base or missing or rewritten candidate sends the work back to the front for
-fresh integration and checks. The old decision is discarded. The default limit is
-three retries. A failed entry raises an alert. Inspect its logs, fix and review the
-work again, or use `vespiary merge-queue retry j_first` after a transient failure.
+Before an update, a moved base or missing or rewritten candidate sends the work
+back to the front for fresh integration and checks. After an attempt, the only
+automatic retry is when GitHub explicitly refuses a non-fast-forward update
+(HTTP 422) and the read-back shows a tip different from both the old base and
+the candidate. The old decision is discarded. The default limit is three retries.
+A failed entry raises an alert. Inspect its logs, fix and review the work again,
+or use `vespiary merge-queue retry j_first` after a transient failure.
 
-After a lost response the leader reads the base again. An unreadable or inconclusive
-outcome, a mismatch after a successful write, or an interrupted landing pauses the
-queue with **unknown: verify**. Check the host's ref history and audit log for the
-candidate and confirm no write is still in flight. In **Queue**, sign in with a
-fresh owner passkey when prompted and choose the outcome.
+Every other mismatch pauses the queue for that base with **unknown: verify**.
+This includes an unchanged tip, a later commit that contains the candidate,
+and an unreadable base. The alert gives the observed tip or read error, candidate,
+old base and Git exit status or host response when available. An interrupted
+landing also pauses the queue. No automatic retry follows. Check the host's ref
+history and audit log for the candidate and confirm no write is still in flight.
+In **Queue**, choose **Check remote history**. Review the observed tip and the
+available outcome, then confirm with a fresh owner passkey. The server checks
+the remote again before recording the decision.
 
-- **Mark as landed** verifies that the protected branch contains the candidate,
-  even if the branch has advanced. This satisfies jobs that depend on the entry.
-- **Mark as not landed** verifies that the candidate is absent and requeues the
+- **Mark as landed** (`landed`) confirms an exact match between the protected
+  branch tip and the candidate.
+- **Mark as landed** (`landed-descendant`) is available only for **unknown: verify**
+  when the branch advanced past the candidate. For example, a delayed push may
+  have landed before another commit reached the branch. Vespiary fetches the
+  protected branch and verifies that both the candidate and the recorded old
+  base are ancestors of the observed tip. This preserves later commits and
+  prevents the queue from replaying the entry.
+- **Requeue** (`not-landed`) verifies that the candidate is absent and requeues the
   work for fresh integration, checks and approval.
 
 If the host is unavailable or contradicts the selected outcome, the entry stays
-unresolved. After reconciliation, resume the queue. Use **Remove** only to abandon
-work that did not land. Removal leaves its dependents blocked.
+unresolved. Until an owner reconciles it, edits, removal and resume are blocked.
+After reconciliation, resume the queue. Either landing outcome satisfies
+dependencies. The next job starts from the current remote tip. Use **Remove**
+only to abandon work that did not land. Removal leaves its dependents blocked.
 
-The same decision is available through `POST /merge-queue` and MCP
-`merge_queue_manage` with action `reconcile`, the job ID, base, candidate SHA and
-outcome (`landed` or `not-landed`). The CLI takes the fresh passkey session ID
-from a secret input. Use the dashboard origin and omit any API token.
+With `POST /merge-queue`, send action `inspect` with the job ID, base and candidate
+SHA to see the tip, outcome and explanation. Inspection leaves the queue unchanged
+and does not consume the passkey sign-in. To confirm, send action `reconcile`
+with the same fields and the outcome through the API or MCP `merge_queue_manage`.
+
+In the CLI, omit the outcome to inspect first. Supply the fresh owner passkey
+session ID through a secret input, use the dashboard origin and omit any API
+token. For example, if the inspection reports `landed-descendant`, confirm it
+with the second command.
 
 ```sh
-vespiary merge-queue reconcile j_first landed --base main --candidate "$SHA" \
+vespiary merge-queue reconcile j_first --base main --candidate "$SHA" \
+  --url https://vespiary.example.org --session -
+vespiary merge-queue reconcile j_first landed-descendant --base main --candidate "$SHA" \
   --url https://vespiary.example.org --session -
 ```
 
-The queue stores confirmed landings with both commits and a pending audit record.
-The leader retries audit delivery independently of dependent jobs. Reconciliation
-records the operator and the original approver.
+The queue stores confirmed landings with a pending audit record. The leader
+retries audit delivery independently of dependent jobs. Reconciliation records
+the outcome, operator, original approver, old base, candidate and observed tip.

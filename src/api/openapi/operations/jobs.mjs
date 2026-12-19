@@ -70,7 +70,7 @@ export const JOB_OPERATIONS = [
     tag: 'Jobs',
     summary: 'Manage reviewed work and landing grants',
     description:
-      'Use the project ID for automatic, manual, pause, resume, grant and revoke. Other actions take the reviewed job ID. Only a fresh owner passkey session can grant, approve or reconcile. Reconcile requires the candidate SHA and outcome (landed or not-landed). Approval requires the exact candidate and expected base commit IDs.',
+      'Use the project ID for automatic, manual, pause, resume, grant and revoke. Other actions take the reviewed job ID. Only a fresh owner passkey session can grant, approve or reconcile. Owners can inspect a candidate SHA to get the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.',
     roles: ADMIN,
     body: controls,
   },

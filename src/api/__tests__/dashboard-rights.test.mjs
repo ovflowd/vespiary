@@ -426,13 +426,18 @@ it('requires a new owner passkey sign-in for each standing grant', async () => {
   assert.equal(grant.status, 200, JSON.stringify(grant.body));
   const replay = await send(owner.headers, 'POST', path, body);
   assert.equal(replay.status, 403);
-  const stale = await send(owner.headers, 'POST', path, {
-    id: 'job',
-    action: 'reconcile',
-    candidate: 'a'.repeat(40),
-    outcome: 'landed',
-  });
-  assert.equal(stale.status, 403);
+  for (const outcome of ['landed', 'landed-descendant']) {
+    const decision = {
+      id: 'job',
+      action: 'reconcile',
+      candidate: 'a'.repeat(40),
+      outcome,
+    };
+    const stale = await send(owner.headers, 'POST', path, decision);
+    assert.equal(stale.status, 403);
+    const nonOwner = await send(member.headers, 'POST', path, decision);
+    assert.equal(nonOwner.status, 403);
+  }
   const revoke = await send(owner.headers, 'POST', path, {
     ...body,
     action: 'revoke',

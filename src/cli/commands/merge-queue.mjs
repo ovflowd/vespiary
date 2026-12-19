@@ -121,8 +121,11 @@ function registerReconcile(io, merge) {
   const cmd = merge
     .command('reconcile')
     .argument('<id>', 'reviewed job ID')
-    .argument('<outcome>', 'landed or not-landed')
-    .description('verify landed or not-landed against the host')
+    .argument(
+      '[outcome]',
+      'omit to inspect the remote and see the eligible outcome'
+    )
+    .description('inspect or confirm a landing with an owner passkey')
     .requiredOption('--candidate <sha>', 'tested commit')
     .requiredOption(
       '--session <source>',
@@ -154,13 +157,20 @@ function registerReconcile(io, merge) {
       '/merge-queue',
       {
         id,
-        action: 'reconcile',
+        action: outcome ? 'reconcile' : 'inspect',
         outcome,
         candidate: ctx.opts.candidate,
         base: ctx.opts.base,
       },
       { headers: { cookie, origin: url.origin } }
     );
-    ctx.out.result(result, () => ctx.out.line('Merge queue reconciled'));
+    ctx.out.result(result, data => {
+      if (outcome) {
+        ctx.out.line('Merge queue reconciled');
+      } else {
+        ctx.out.line(`Remote tip ${data.tip}`);
+        ctx.out.line(`${data.outcome} — ${data.explanation}`);
+      }
+    });
   });
 }

@@ -1,6 +1,11 @@
 import { conflict } from '#core/errors.mjs';
 /** @import {z} from 'zod' */
 /** @import {Entry,controls} from './merge.mjs' */
+/** @param {Entry} entry - Stored landing outcome */
+export function needsReconciliation(entry) {
+  return ['unknown: verify', 'needs verification'].includes(entry.state);
+}
+
 /** @param {Entry[]} entries - In queue order
  * @param {z.infer<typeof controls>} input - Requested edit
  * @param {string} actor - Caller */
@@ -10,6 +15,8 @@ export function edit(entries, input, actor) {
   const entry = entries[index];
   if (!entry || ['landed', 'landing'].includes(entry.state)) {
     throw conflict('No editable entry');
+  } else if (needsReconciliation(entry)) {
+    throw conflict('Entry needs reconciliation');
   } else if (
     action === 'approve' &&
     entry.state === 'needs decision' &&
@@ -26,10 +33,7 @@ export function edit(entries, input, actor) {
     entry.approvedHead = input.candidate;
   } else if (action === 'remove') {
     entry.state = 'removed';
-  } else if (
-    action === 'retry' &&
-    ['failed', 'removed'].includes(entry.state)
-  ) {
+  } else if (action === 'retry' && entry.state === 'failed') {
     entries[index] = waitingEntry(entry);
   } else {
     reorder(entries, index, input);

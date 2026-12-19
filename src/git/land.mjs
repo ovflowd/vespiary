@@ -18,6 +18,8 @@ import { prepareTransport } from './transport.mjs';
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {Entry,Lane} from './merge.mjs' */
 
+/** @typedef {{lane:Lane,entry:Entry,cleanup:AsyncDisposableStack}} QueueWork */
+
 /** @param {Lane} lane - Current policy
  * @param {Entry} entry - Tested candidate
  * @param {number} now - Current time
@@ -83,7 +85,17 @@ async function access(ctx, project, cleanup, entry) {
   const deps = { services, log, host: hostDeps(ctx) };
   const jobId = `merge-${entry.id}`;
 
-  cleanup.defer(async () => {
+  /** @param {()=>Promise<void>} dispose - Release one temporary resource */
+  function defer(dispose) {
+    cleanup.defer(async () => {
+      try {
+        await dispose();
+      } catch (error) {
+        ctx.log.warn({ err: error, job: entry.id }, 'Merge cleanup failed');
+      }
+    });
+  }
+  defer(async () => {
     await releaseGrants(deps, jobId);
   });
   const grant = await buildGrant(deps, {
@@ -93,9 +105,9 @@ async function access(ctx, project, cleanup, entry) {
     mode: 'rw',
   });
   const transport = await prepareTransport(ctx.paths.home, grant.transport);
-  cleanup.defer(transport.dispose);
+  defer(transport.dispose);
   const cwd = await mkdtemp(join(ctx.paths.home, 'land-'));
-  cleanup.defer(() => rm(cwd, { recursive: true, force: true }));
+  defer(() => rm(cwd, { recursive: true, force: true }));
   const options = {
     cwd,
     env: { ...gitEnvironmentFrom(ctx.env ?? process.env), ...transport.env },
@@ -105,11 +117,9 @@ async function access(ctx, project, cleanup, entry) {
 }
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned remote
- * @param {Lane} lane - Target
- * @param {Entry} entry - Work
+ * @param {QueueWork} work - Current entry and resources held until persistence
  */
-export async function remote(ctx, project, lane, entry) {
-  await using cleanup = new AsyncDisposableStack();
+export async function remote(ctx, project, { lane, entry, cleanup }) {
   const { grant, options } = await access(ctx, project, cleanup, entry);
   const { source } = project;
   /** Read the advertised base with the same grant. */
@@ -124,66 +134,48 @@ export async function remote(ctx, project, lane, entry) {
   }
   const settings = await ctx.services.settings.get('executor');
   const policy = await policyFor(ctx, project);
-  let attempted = false;
-  try {
-    const old = await fastForward(
-      options,
-      {
-        source,
-        transport: grant.transport,
-        base: lane.base,
-        expected,
-        head,
-        branch,
-        method: policy.mergeMethod,
-        reviewed: entry.head,
-        verify: policy.requireSignature,
-        publicKey: grant.signing?.publicKey ?? settings.signing.publicKey,
-      },
-      async () => {
-        await authorize(ctx, project, lane, entry);
-        attempted = true;
-      }
-    );
-    if (!old) {
-      return current();
-    }
-  } catch (error) {
-    if (!attempted) {
-      throw error;
-    }
-    const resolved = await reconcile(current, expected, head, error);
-    if (resolved !== head) {
-      return resolved;
-    }
+  const target = { source, base: lane.base, head, expected };
+  const result = await fastForward(
+    options,
+    {
+      ...target,
+      transport: grant.transport,
+      branch,
+      method: policy.mergeMethod,
+      reviewed: entry.head,
+      verify: policy.requireSignature,
+      publicKey: grant.signing?.publicKey ?? settings.signing.publicKey,
+    },
+    () => authorize(ctx, project, lane, entry)
+  );
+  if (!result) {
+    return current();
   }
-  await confirmTip(current, head);
-  await cleanupBranch(ctx, { grant, options }, lane, {
-    source,
-    branch,
-    head,
-    id: entry.integration ?? entry.id,
-  });
-  // A grant or scratch cleanup failure cannot reverse a confirmed update.
-  await cleanup.disposeAsync().catch(error => {
-    ctx.log.warn({ err: error }, 'Cleanup failed after landing');
-  });
+  const tip = await reconcile(current, target, result);
+  if (tip !== head) {
+    return tip;
+  }
+  if (!result.confirmed) {
+    entry.reason = `landed (read-back), ${result.status}`;
+  }
+  cleanup.defer(() =>
+    cleanupBranch(ctx, { grant, options }, lane, {
+      source,
+      branch,
+      head,
+      id: entry.integration ?? entry.id,
+    })
+  );
   return head;
-}
-
-/** @param {()=>Promise<string>} current - Read back the base
- * @param {string} head - Approved candidate */
-async function confirmTip(current, head) {
-  const latest = await current().catch(() => null);
-  if (latest !== head) {
-    throw new UnknownSwap();
-  }
 }
 
 /** Never resend an update after losing its outcome. */
 export class UnknownSwap extends Error {
-  constructor() {
-    super('Unknown landing outcome. Verify the remote base before continuing.');
+  /** @param {string} [details] - Safe swap diagnostics */
+  constructor(details = '') {
+    super(
+      `Unknown landing outcome. Verify the remote base before continuing. ${details}`.trim()
+    );
   }
 }
 
@@ -271,28 +263,21 @@ async function readBase(source, base, options) {
   }
   return sha;
 }
-/** @param {()=>Promise<string>} current - Read back the base
- * @param {string} expected - Tested base
- * @param {string} head - Approved candidate
- * @param {unknown} [error] - Transport outcome */
-export async function reconcile(current, expected, head, error) {
-  const latest = await current().catch(() => null);
-  if (latest === head) {
-    return head;
-  }
+/** Only a verified move after GitHub's explicit refusal permits a retry.
+ * @param {()=>Promise<string>} current - Read back the base
+ * @param {{head:string,expected:string}} target - Verified pair
+ * @param {Awaited<ReturnType<typeof import('./swap.mjs').swap>>} result - Update diagnostics */
+export async function reconcile(current, { head, expected }, result) {
+  const observed = await current().catch(() => undefined);
   if (
-    !latest ||
-    latest === expected ||
-    !(
-      error instanceof Error &&
-      /git transport failed: (rejected|non-fast-forward|hook declined)|GitLab base changed|GitHub did not confirm/.test(
-        error.message
-      )
-    )
+    observed === head ||
+    (result.refused && observed && observed !== expected)
   ) {
-    throw new UnknownSwap();
+    return observed;
   }
-  return latest;
+  throw new UnknownSwap(
+    `observed base ${observed ?? 'unreadable'}, candidate ${head}, old base ${expected}, ${result.status}`
+  );
 }
 
 /** @param {string} branch - Published ref
@@ -306,7 +291,7 @@ function isIntegrationBranch(branch, id) {
  * @param {Project} project - Pinned remote
  * @param {Lane} lane - Protected branch
  * @param {Entry} entry - Ambiguous landing */
-export async function containsCandidate(ctx, project, lane, entry) {
+export async function inspectCandidate(ctx, project, lane, entry) {
   await using cleanup = new AsyncDisposableStack();
   const { options } = await access(ctx, project, cleanup, entry);
   const { source } = project;
@@ -316,21 +301,42 @@ export async function containsCandidate(ctx, project, lane, entry) {
   }
   const tip = await readBase(source, lane.base, options);
   if (tip === candidate) {
-    return true;
+    return {
+      tip,
+      outcome: 'landed',
+      explanation: 'The remote tip matches the candidate exactly.',
+    };
   }
   await git(['init', '--bare', '--quiet'], options);
-  await git(
-    ['fetch', '--no-tags', '--', source, `refs/heads/${lane.base}`],
-    options
-  );
-  const shallow = await git(['rev-parse', '--is-shallow-repository'], options);
-  if (shallow.trim() !== 'false') {
-    throw conflict('Incomplete history');
+  await fetchHistory(options, source, lane.base, tip);
+  const included = await includesCommit(options, tip, candidate);
+  if (!included) {
+    return {
+      tip,
+      outcome: 'not-landed',
+      explanation:
+        'The remote history excludes the candidate. Confirm no push is still in flight before requeuing.',
+    };
   }
-  const fetched = await git(['rev-parse', 'FETCH_HEAD'], options);
-  if (fetched.trim() !== tip) {
-    throw conflict('Base moved during reconciliation');
+  if (entry.state !== 'unknown: verify' || !entry.base || tip === entry.base) {
+    throw conflict('Cannot confirm a descendant for this entry');
   }
+  const advanced = await includesCommit(options, tip, entry.base);
+  if (!advanced) {
+    throw conflict('Remote history does not contain the recorded base');
+  }
+  return {
+    tip,
+    outcome: 'landed-descendant',
+    explanation:
+      'The branch advanced beyond the candidate. The tip descends from both the candidate and the recorded base. Marking it landed keeps later commits and prevents replay.',
+  };
+}
+
+/** @param {import('#executor/types.d.ts').GitOptions} options - Private repository
+ * @param {string} tip - Verified remote base
+ * @param {string} candidate - Commit to locate */
+async function includesCommit(options, tip, candidate) {
   const probe = await runCommand(
     'git',
     ['cat-file', '--batch-check=%(objecttype)'],
@@ -345,9 +351,32 @@ export async function containsCandidate(ctx, project, lane, entry) {
   if (probe.stdout.trim() !== 'commit') {
     throw conflict('Invalid candidate');
   }
-  const outsideBase = await git(
-    ['rev-list', '--count', candidate, '--not', tip],
+  const ancestry = await runCommand(
+    'git',
+    ['merge-base', '--is-ancestor', candidate, tip],
     options
   );
-  return outsideBase.trim() === '0';
+  if (ancestry.code !== 0 && ancestry.code !== 1) {
+    throw conflict('Cannot verify remote ancestry');
+  }
+  return ancestry.code === 0;
+}
+
+/** @param {import('#executor/types.d.ts').GitOptions} options - Private repository
+ * @param {string} source - Project remote
+ * @param {string} base - Protected branch
+ * @param {string} tip - Advertised commit */
+async function fetchHistory(options, source, base, tip) {
+  await git(
+    ['fetch', '--no-tags', '--', source, `refs/heads/${base}`],
+    options
+  );
+  const shallow = await git(['rev-parse', '--is-shallow-repository'], options);
+  if (shallow.trim() !== 'false') {
+    throw conflict('Incomplete history');
+  }
+  const fetched = await git(['rev-parse', 'FETCH_HEAD'], options);
+  if (fetched.trim() !== tip) {
+    throw conflict('Base moved during reconciliation');
+  }
 }
