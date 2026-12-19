@@ -73,7 +73,7 @@ const useAuditStream = (filters, snapshot, receive) => {
       });
       stream.addEventListener('audit', event => {
         const entry = JSON.parse(/** @type {MessageEvent} */ (event).data);
-        if (source === stream && entry.id > cursor) {
+        if (source === stream && entry.id !== cursor) {
           cursor = entry.id;
           listener.current(entry);
         }

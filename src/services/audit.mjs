@@ -12,7 +12,7 @@ import {
 } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { AuditEntry, AuditService, ServiceDeps } from './types.d.ts' */
+/** @import { AuditEntry, ServiceDeps } from './types.d.ts' */
 
 /**
  * Maps an `audit` row.
@@ -64,29 +64,50 @@ const record = async ({ store, clock }, entry) => {
 };
 
 /**
- * Reads newest first for history, oldest first when following a cursor.
- *
- * @param {ServiceDeps} deps - The store
- * @param {{ limit?: number, before?: string, after?: string, action?: string,
- * actor?: string, search?: string, since?: string, until?: string }} [query] - Filters and a page cursor
- * @returns {Promise<{entries: AuditEntry[], next: string | null}>} The entries
+ * @typedef {{ action?: string, actor?: string, search?: string,
+ * since?: string, until?: string }} AuditFilters
  */
-const page = async ({ store }, query = {}) => {
-  const limit = clampLimit(query.limit);
+
+/**
+ * Use the same filters and publication order for snapshots and live reads.
+ * @param {ServiceDeps} deps - Audit store
+ * @param {AuditFilters & { before?: string }} query - History filters
+ * @param {number} limit - Maximum rows to read
+ * @param {{ after: number, through: number }} [range] - Live publication range
+ * @returns {Promise<Row[]>} Matching rows
+ */
+const readRows = async ({ store }, query, limit, range) => {
   const { where, params } = whereClause([
     textSearch(['actor', 'action', 'target'], query.search),
     query.since && ['at >= ?', Date.parse(query.since)],
     query.until && ['at <= ?', Date.parse(`${query.until}T23:59:59.999Z`)],
-    query.after !== undefined && ['id > ?', query.after],
-    query.before && ['id < ?', query.before],
+    range && [
+      'publication > ? AND publication <= ?',
+      range.after,
+      range.through,
+    ],
+    query.before && [
+      'publication < (SELECT publication FROM audit WHERE id = ?)',
+      query.before,
+    ],
     query.action && ['action = ?', query.action],
     query.actor && ['actor = ?', query.actor],
   ]);
-  const rows = await store.all(
-    `SELECT * FROM audit ${where} ORDER BY id ${query.after === undefined ? 'DESC' : 'ASC'} LIMIT ?`,
-    [...params, limit + 1]
+  return store.all(
+    `SELECT * FROM audit ${where} ORDER BY publication ${range ? 'ASC' : 'DESC'} LIMIT ?`,
+    [...params, limit]
   );
+};
 
+/**
+ * Reads the most recently published entries first.
+ * @param {ServiceDeps} deps - The store
+ * @param {AuditFilters & { limit?: number, before?: string }} [query] - Filters and a page cursor
+ * @returns {Promise<{entries: AuditEntry[], next: string | null}>} The entries
+ */
+const page = async (deps, query = {}) => {
+  const limit = clampLimit(query.limit);
+  const rows = await readRows(deps, query, limit + 1);
   const entries = rows.slice(0, limit).map(toEntry);
   return {
     entries,
@@ -106,13 +127,43 @@ const list = async (deps, query) => {
 };
 
 /**
- * Avoid reading and redacting payloads on idle stream ticks.
+ * Resolve the last delivered ID once on connection. When retention removed
+ * the cursor, replay retained matches so a late commit cannot be skipped.
  * @param {ServiceDeps} deps - Audit store
- * @returns {Promise<string>} Newest ID or an empty cursor
+ * @param {string} [id] - Last delivered ID, omitted to start at the beginning
+ * @returns {Promise<number>} Publication position
  */
-const latestId = async ({ store }) => {
-  const row = await store.get('SELECT id FROM audit ORDER BY id DESC LIMIT 1');
-  return row?.id ?? '';
+const resumePosition = async ({ store }, id) => {
+  if (!id) {
+    return 0;
+  }
+  const row = await store.get('SELECT publication FROM audit WHERE id = ?', [
+    id,
+  ]);
+  return row?.publication ?? 0;
+};
+
+/**
+ * Bound each poll to publications already committed across all writers.
+ * @param {ServiceDeps} deps - Audit store
+ * @returns {Promise<number>} Last committed position, even after pruning
+ */
+const latestPosition = async ({ store }) => {
+  const row = await store.get('SELECT published FROM audit_counter');
+  return row?.published ?? 0;
+};
+
+/**
+ * Keep publication positions internal, including when a stream stalls mid-page.
+ * @param {ServiceDeps} deps - Audit store
+ * @param {AuditFilters} query - Matching rows
+ * @param {{ after: number, through: number }} range - Last position and poll watermark
+ * @param {number} limit - Batch size
+ * @returns {Promise<{ entry: AuditEntry, position: number }[]>} Live batch
+ */
+const published = async (deps, query, range, limit) => {
+  const rows = await readRows(deps, query, limit, range);
+  return rows.map(row => ({ entry: toEntry(row), position: row.publication }));
 };
 
 /**
@@ -135,4 +186,12 @@ const prune = async ({ store }, olderThan) => {
  * @returns The audit service
  */
 export const createAuditService = deps =>
-  bindOperations(deps, { record, list, page, latestId, prune });
+  bindOperations(deps, {
+    record,
+    list,
+    page,
+    resumePosition,
+    latestPosition,
+    published,
+    prune,
+  });

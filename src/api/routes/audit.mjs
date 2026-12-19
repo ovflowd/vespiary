@@ -50,8 +50,10 @@ export const auditStreamQuery = listQuery
 const streamAudit = async (ctx, request, reply) => {
   const query = validate(auditStreamQuery, request.query, 'query');
   const last = request.headers['last-event-id'];
-  let after = last ? validate(idCursor, last, 'header') : (query.after ?? '');
+  const cursor = last ? validate(idCursor, last, 'header') : query.after;
   const holds = await accessHolds(ctx.services, authOf(request));
+  const { audit } = ctx.services;
+  let after = await audit.resumePosition(cursor);
   const stream = openSse(request, reply, { streams: ctx.streams });
 
   /** Drain a burst without overlapping database reads. */
@@ -61,28 +63,23 @@ const streamAudit = async (ctx, request, reply) => {
       stream.close();
       return;
     }
-    const latest = await ctx.services.audit.latestId();
-    if (latest <= after) {
-      return;
-    }
-    while (stream.ready()) {
-      const page = await ctx.services.audit.page({
-        ...query,
-        after,
-        limit: 100,
-      });
-      for (const entry of page.entries) {
+    const latest = await audit.latestPosition();
+    const limit = 100;
+    while (after < latest && stream.ready()) {
+      const batch = await audit.published(
+        query,
+        { after, through: latest },
+        limit
+      );
+      for (const { entry, position } of batch) {
         if (!stream.ready()) {
           return;
         }
         stream.send({ id: entry.id, event: 'audit', data: entry });
-        after = entry.id;
+        after = position;
       }
-      if (!page.next || after >= latest) {
-        if (after < latest) {
-          after = latest;
-        }
-        return;
+      if (batch.length < limit) {
+        after = latest;
       }
     }
   };

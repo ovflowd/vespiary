@@ -99,6 +99,10 @@ export const Live = {
       expect(root.querySelector('tbody tr')).toHaveTextContent('test-au_3')
     );
     await expect(root.querySelectorAll('tbody tr')).toHaveLength(2);
+    send('au_1');
+    await waitFor(() =>
+      expect(root.querySelector('tbody tr')).toHaveTextContent('test-au_1')
+    );
     await userEvent.click(canvas.getByText('Pause'));
     send('au_4');
     send('au_5');

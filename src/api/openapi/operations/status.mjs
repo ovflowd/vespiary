@@ -124,7 +124,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'Read the audit log',
     description:
-      'Admin changes, newest first. Search actor, action or target. Dates are inclusive UTC days. Pass next as before until next is null.',
+      'Admin changes, most recently published first. Search actor, action or target. Dates are inclusive UTC days. Pass next as before until next is null.',
     roles: ADMIN,
     query: auditQuery,
   },
@@ -135,7 +135,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'Follow the audit log',
     description:
-      'Sends matching audit entries as audit events in ascending ID order. Pass the newest matching ID as after to follow a page, or omit it to replay all matches. Filters follow the audit list, including inclusive UTC dates.',
+      'Sends matching audit entries as audit events in commit order. Pass the newest matching ID as after to follow a page, or omit it to replay all matches. If the cursor has expired, replay starts at the oldest retained match. Filters follow the audit list, including inclusive UTC dates.',
     roles: ADMIN,
     query: auditStreamQuery,
     produces: 'sse',

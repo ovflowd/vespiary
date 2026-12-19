@@ -158,7 +158,7 @@ export const registerReportCommands = (io, program) => {
     .command('audit')
     .option(
       '--limit <n>',
-      'how many (default 50)',
+      'how many (default 50 for history, unlimited with --follow)',
       intArg({ min: 1, max: 1000 })
     )
     .option('--action <action>', 'only this action, e.g. settings.update')

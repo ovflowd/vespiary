@@ -619,6 +619,9 @@ Each release's notes are its section of this file (see
   Pause updates or catch up without losing your place in older records.
   Audit, Logs and Jobs filters now align and wrap.
 
+- Live audit and reconnects now follow commit order, so concurrent writers can no
+  longer cause entries to be skipped.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,
