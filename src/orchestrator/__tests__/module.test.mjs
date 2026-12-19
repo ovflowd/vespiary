@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import { parseSse } from '#cli/sse.mjs';
 import { validateProviderRoles } from '#providers/roles.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
@@ -127,6 +128,49 @@ describe('orchestrator module routes', () => {
     ]);
   });
 
+  it('streams masked ANSI output and only replaces the changed tail', async () => {
+    const { token } = await daemon.services.tokens.create({
+      label: 'pane',
+      role: 'admin',
+    });
+    const original = tmux.state.pane;
+    tmux.state.pane = '\x1b[32mClaude\x1b[0m\nTOKEN=hidden';
+    const controller = new AbortController();
+    try {
+      const response = await daemon.httpFetch(
+        '/api/v1/orchestrators/main/pane/stream',
+        {
+          token,
+          signal: AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(6000),
+          ]),
+        }
+      );
+      assert.equal(response.status, 200);
+      assert.ok(response.body);
+      const events = parseSse(response.body);
+      const first = await events.next();
+      assert.deepEqual(JSON.parse(first.value.data), {
+        mode: 'tmux',
+        columns: 132,
+        keep: 0,
+        lines: ['\x1b[32mClaude\x1b[0m', 'TOKEN=[redacted]'],
+      });
+      tmux.state.pane = '\x1b[32mClaude\x1b[0m\nReady';
+      const next = await events.next();
+      assert.deepEqual(JSON.parse(next.value.data), {
+        mode: 'tmux',
+        columns: 132,
+        keep: 1,
+        lines: ['Ready'],
+      });
+    } finally {
+      controller.abort();
+      tmux.state.pane = original;
+    }
+  });
+
   it('refuses to type into a dialog and validates the body', async () => {
     tmux.state.pane = DIALOG_PANE;
     const blocked = await post('/orchestrator/nudge', {});
@@ -156,6 +200,10 @@ describe('orchestrator module routes', () => {
       token: observerToken,
     });
     assert.equal(pane.status, 403);
+    const stream = await daemon.httpFetch('/api/v1/orchestrator/pane/stream', {
+      token: observerToken,
+    });
+    assert.equal(stream.status, 403);
     const start = await daemon.httpFetch('/api/v1/orchestrator/start', {
       method: 'POST',
       token: observerToken,

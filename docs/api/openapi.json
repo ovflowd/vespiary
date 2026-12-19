@@ -9370,6 +9370,34 @@
         ]
       }
     },
+    "/api/v1/orchestrator/pane/stream": {
+      "get": {
+        "operationId": "streamOrchestratorPaneMain",
+        "tags": [
+          "Orchestrators"
+        ],
+        "summary": "Follow the terminal of the `main` orchestrator",
+        "description": "Roles: `admin`.\n\nServer-sent JSON frames with mode, terminal columns when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/orchestrator/start": {
       "post": {
         "operationId": "startOrchestratorMain",
@@ -9838,6 +9866,45 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/orchestrators/{id}/pane/stream": {
+      "get": {
+        "operationId": "streamOrchestratorPane",
+        "tags": [
+          "Orchestrators"
+        ],
+        "summary": "Follow the terminal of an orchestrator",
+        "description": "Roles: `admin`.\n\nServer-sent JSON frames with mode, terminal columns when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,23}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },

@@ -60,7 +60,11 @@ export function createFakeTmux() {
     },
     async paneState() {
       return state.alive
-        ? { dead: state.dead, exitStatus: state.dead ? state.exitStatus : null }
+        ? {
+            columns: 132,
+            dead: state.dead,
+            exitStatus: state.dead ? state.exitStatus : null,
+          }
         : null;
     },
     async newSession({ cwd, argv }) {

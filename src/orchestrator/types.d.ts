@@ -260,6 +260,7 @@ export interface PanePrompt {
 export type TmuxRunner = (args: string[], input?: string) => Promise<string>;
 
 export interface PaneState {
+  columns?: number;
   /** The program exited; the pane stays (remain-on-exit) so its output can be read. */
   dead: boolean;
   exitStatus: number | null;
@@ -279,7 +280,7 @@ export interface Tmux {
     height?: number;
   }) => Promise<void>;
   killSession: () => Promise<void>;
-  capture: (options?: { lines?: number }) => Promise<string>;
+  capture: (options?: { lines?: number; ansi?: boolean }) => Promise<string>;
   sendLiteral: (text: string) => Promise<void>;
   /** Pastes text of any length, newlines included, as one bracketed paste. */
   pasteText: (text: string) => Promise<void>;

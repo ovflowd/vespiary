@@ -514,9 +514,9 @@ export class Orchestrator {
    * tmux session has ended, what it showed when it exited. The chat view
    * leaves out the CLI's input box and what it shows around it.
    *
-   * @param {{ lines?: number, view?: 'raw' | 'chat' }} [options] - How many
+   * @param {{ lines?: number, ansi?: boolean, view?: 'raw' | 'chat' }} [options] - How many
    * lines of the terminal, and whether to keep only the conversation
-   * @returns {Promise<{ text: string, mode: 'tmux' | 'headless' }>} The text
+   * @returns {Promise<{ text: string, columns?: number, mode: 'tmux' | 'headless' }>} The text
    */
   async pane(options = {}) {
     this.#ensureActive();
@@ -530,7 +530,11 @@ export class Orchestrator {
     if (state) {
       const captured = await this.tmux.capture({
         lines: options.lines ?? PANE_VIEW_LINES,
+        ansi: options.ansi,
       });
+      if (options.ansi) {
+        return { text: captured, columns: state.columns, mode: 'tmux' };
+      }
       text = viewableCapture(captured);
       provider = this.runtime.session?.provider ?? null;
     }

@@ -17,9 +17,11 @@ import {
   removeInstancePatch,
   updateInstancePatch,
 } from './instances.mjs';
+import { streamPane } from './pane-stream.mjs';
 
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { Settings } from '#config/types.d.ts' */
+/** @import { RouteContext } from '#api/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Orchestrator } from './controller.mjs' */
 /** @import { OrchestratorStatus } from './types.d.ts' */
@@ -193,7 +195,7 @@ const idOfParams = request =>
  * and `/orchestrators/:id` for each.
  *
  * @param {FastifyInstance} app - The API server
- * @param {ModuleContext} ctx - The module context
+ * @param {RouteContext} ctx - The module context
  * @param {Fleet} fleet - The orchestrators of this node
  * @param {{ prefix: string, idOf: (request: FastifyRequest) => string }}
  * mount - Where, and how a request names the orchestrator
@@ -209,6 +211,18 @@ const registerControls = (app, ctx, fleet, { prefix, idOf }) => {
 
     return runningOf(fleet, idOf(request)).pane({ lines, view });
   });
+
+  app.get(
+    `${prefix}/pane/stream`,
+    { preHandler: requireAdmin() },
+    async (request, reply) => {
+      const id = idOf(request);
+      runningOf(fleet, id);
+      await streamPane(request, reply, ctx, () =>
+        runningOf(fleet, id).pane({ ansi: true, lines: 2000 })
+      );
+    }
+  );
 
   for (const action of SESSION_ACTIONS) {
     app.post(
@@ -347,7 +361,7 @@ const registerFleetChanges = (app, ctx, fleet) => {
  * orchestrators as not running here and refuse actions.
  *
  * @param {FastifyInstance} app - The API server
- * @param {ModuleContext} ctx - The module context
+ * @param {RouteContext} ctx - The module context
  * @param {Fleet} fleet - The orchestrators of this node
  * @returns {void}
  */

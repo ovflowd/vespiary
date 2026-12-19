@@ -113,13 +113,19 @@ credentials that the transcript masks.
 
 ## Orchestrator
 
-Each orchestrator's tab shows its state, usage limits and controls, its part of the board, and a
-read-only snapshot of its pane that refreshes every 5 seconds. The snapshot shows the conversation
-only: for Claude Code and Codex it leaves out the input box at the bottom, the status line and
-hints under it, and the spinner or "done" line above it with the todo list under the spinner. **Show the full screen** shows the pane as
-the terminal draws it, and a dialog or a sign-in or first-run screen always shows in full, so you
-can see what it asks. The same choice is `view=chat` or `view=raw` on the pane route
-([api.md](api.md)).
+Each orchestrator's tab shows its state and its part of the board. Admins also see the controls
+and a read-only live console. The console keeps up to 2,000 lines and masks credentials like the
+job transcript. Select text to copy just that selection, or use **Copy all**. To send a message,
+use the separate orchestrator controls.
+
+Use **A−**, **A+** or **Fit** to size the text. Wide panes scroll horizontally. **Show the full
+screen** fills the viewport until you exit or press Escape. Scroll up to read older output and
+choose **Jump to live** to follow the end again. **Pause** stops updates until you resume. Hiding
+the tab or collapsing the pane also suspends the stream. If streaming is unavailable, use
+**Refresh** for a snapshot or **Retry live** to reconnect.
+
+The [snapshot API](api.md) still supports both the complete pane (`view=raw`) and a conversation
+view (`view=chat`) that hides the input box and status hints.
 
 ## Approvals
 

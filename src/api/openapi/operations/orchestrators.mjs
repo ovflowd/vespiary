@@ -27,7 +27,11 @@ const SESSION = {
 const controls = named => {
   const base = named ? `${V1}/orchestrators/:id` : `${V1}/orchestrator`;
   const suffix = named ? '' : 'Main';
-  const params = named ? { params: orchestratorIdParams } : {};
+  const common = {
+    tag: 'Orchestrators',
+    roles: ADMIN,
+    ...(named ? { params: orchestratorIdParams } : {}),
+  };
   const which = named ? 'an orchestrator' : 'the `main` orchestrator';
 
   return [
@@ -35,45 +39,48 @@ const controls = named => {
       method: 'GET',
       path: `${base}/status`,
       id: `getOrchestratorStatus${suffix}`,
-      tag: 'Orchestrators',
+      ...common,
       summary: `Read the state of ${which}`,
       roles: READ,
       projects: 'whole',
-      ...params,
     },
     {
       method: 'GET',
       path: `${base}/pane`,
       id: `getOrchestratorPane${suffix}`,
-      tag: 'Orchestrators',
+      ...common,
       summary: `Read the tmux pane of ${which}`,
       description:
         "Its last `lines` lines, from the node that runs it. A headless orchestrator has no pane. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows.",
-      roles: ADMIN,
-      ...params,
       query: paneQuery,
+    },
+    {
+      method: 'GET',
+      path: `${base}/pane/stream`,
+      id: `streamOrchestratorPane${suffix}`,
+      ...common,
+      summary: `Follow the terminal of ${which}`,
+      description:
+        'Server-sent JSON frames with mode, terminal columns when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero.',
+      produces: 'sse',
     },
     ...Object.entries(SESSION).map(([action, [verb, summary]]) => ({
       method: /** @type {const} */ ('POST'),
       path: `${base}/${action}`,
       id: `${action}Orchestrator${suffix}`,
-      tag: 'Orchestrators',
+      ...common,
       summary: named ? `${verb} an orchestrator session` : summary,
       description: 'On the node that runs it.',
-      roles: ADMIN,
-      ...params,
       body: /** @type {const} */ ('none'),
     })),
     {
       method: 'POST',
       path: `${base}/nudge`,
       id: `nudgeOrchestrator${suffix}`,
-      tag: 'Orchestrators',
+      ...common,
       summary: `Nudge ${which}`,
       description:
         'Types a one-line nudge, or `text`, into its pane; never while a dialog is open.',
-      roles: ADMIN,
-      ...params,
       body: nudgeBody,
     },
   ];

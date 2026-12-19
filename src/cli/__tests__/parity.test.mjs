@@ -59,6 +59,8 @@ const BROWSER_ONLY = new Set([
  * multi-section patch is a patch per section.
  */
 const EQUIVALENT = new Map([
+  // The CLI reads the snapshot and follows live through tmux attach -r.
+  ['GET /orchestrators/x/pane/stream', 'GET /orchestrators/x/pane'],
   ['GET /nodes', 'GET /cluster/status'],
   ['PATCH /settings', 'PATCH /settings/x'],
 ]);

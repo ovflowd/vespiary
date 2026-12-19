@@ -503,6 +503,9 @@ Each release's notes are its section of this file (see
 - Web chat slides in between navigation and the page and remembers whether you left it
   open. Below 760 pixels it fills the screen.
 
+- Follow the orchestrator in a read-only colour console with scrollback, adjustable text,
+  fullscreen viewing and credential masking when reading or copying output.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,
