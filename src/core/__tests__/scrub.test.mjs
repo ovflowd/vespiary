@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { assertLinear } from '#test/scaling.mjs';
+
 import {
   containsSecret,
   maskDiagnosticBlocks,
@@ -193,11 +195,47 @@ it('leaves unrelated mixed escapes and near matches untouched', () => {
   }
 });
 
-it('scans a MiB of repeated header prefixes in under 100 ms', () => {
-  const input = 'a-'.repeat(512 * 1024);
-  const start = performance.now();
-  const result = maskDiagnosticBlocks(input);
-  const elapsed = performance.now() - start;
-  assert.ok(elapsed < 100, elapsed.toString());
-  assert.ok(result.length < input.length);
+it('scales linearly on repeated header prefixes', () => {
+  const small = 'a-'.repeat(175_000);
+  const large = small.repeat(3);
+  assert.equal(maskDiagnosticBlocks(large).length, 256 * 1024);
+  /** @param {string} input - Unclipped header prefixes */
+  const scan = input => maskDiagnosticBlocks(input, large.length);
+  assert.equal(scan(small), small);
+  assert.equal(scan(large), large);
+  assertLinear(
+    () => scan(small),
+    () => scan(large),
+    'header prefixes',
+    8
+  );
+});
+
+it('rejects a quadratic scan of repeated prefixes', t => {
+  // Charge one CPU tick per character so this negative control is deterministic.
+  let ticks = 0;
+  /** @type {typeof process.threadCpuUsage} */
+  const clock = previous => ({
+    user: ticks - (previous?.user ?? 0),
+    system: 0,
+  });
+  t.mock.method(process, 'threadCpuUsage', clock);
+  /** @param {number} size - Number of prefixes */
+  const quadratic = size => {
+    for (let start = 0; start < size; start++) {
+      for (let i = start; i < size; i++) {
+        ticks++;
+      }
+    }
+  };
+  assert.throws(
+    () =>
+      assertLinear(
+        () => quadratic(128),
+        () => quadratic(384),
+        'quadratic',
+        8
+      ),
+    /quadratic: larger input cost/
+  );
 });

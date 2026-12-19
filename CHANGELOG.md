@@ -630,6 +630,11 @@ Each release's notes are its section of this file (see
   fits the live pane to its card. Open Scrollback for history or use the terminal icon
   to see the read-only hint and copy the attach and watch commands.
 
+- CI tests now count transcript redaction writes, compare scan costs at distinct input sizes
+  and check that the supervisor sends SIGKILL when the cancellation grace period ends.
+  File sharing tests resolve temporary paths on macOS and Windows, and daemon tests keep
+  Unix socket paths short even when a temporary directory points to a longer path.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

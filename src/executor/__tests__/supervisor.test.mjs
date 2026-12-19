@@ -2,11 +2,50 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { it } from 'node:test';
 
-import { isProcessAlive, listProcesses } from '../proc.mjs';
+import { isProcessAlive, listProcesses, signalGroup } from '../proc.mjs';
 import { createSupervisor } from '../supervisor.mjs';
 
-it('escalates after the command exits while a descendant holds stdout open', async () => {
-  const cancelGraceMs = 150;
+const cancelGraceMs = 150;
+
+/**
+ * Check the leader's IPC messages at the exact grace period boundary.
+ *
+ * @param {import('node:test').TestContext} t - Test context
+ * @param {ReturnType<typeof createSupervisor>} supervisor - Running supervisor
+ * @param {import('node:child_process').ChildProcess} child - Group leader
+ * @param {Promise<import('../types.d.ts').ChildExit>} done - Supervisor result
+ * @returns {Promise<import('../types.d.ts').ChildExit>} Exit after escalation
+ */
+const checkEscalation = async (t, supervisor, child, done) => {
+  const send = t.mock.method(child, 'send');
+  supervisor.stop('cancelled');
+  t.mock.timers.tick(cancelGraceMs - 1);
+  assert.deepEqual(
+    send.mock.calls.map(call => call.arguments[0]),
+    ['SIGTERM']
+  );
+  t.mock.timers.tick(1);
+  assert.deepEqual(
+    send.mock.calls.map(call => call.arguments[0]),
+    ['SIGTERM', 'SIGKILL']
+  );
+
+  // A real deadline catches dropped signals and reaps the group on failure.
+  t.mock.timers.reset();
+  let expired = false;
+  using deadline = setTimeout(() => {
+    expired = true;
+    signalGroup(child.pid, 'SIGKILL');
+  }, 5000);
+  const exit = await done;
+  assert.ok(!expired, 'descendant survived SIGKILL escalation');
+  return exit;
+};
+
+it('escalates after the command exits while a descendant holds stdout open', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  /** @type {import('node:child_process').ChildProcess | undefined} */
+  let leader;
   using supervisor = createSupervisor({
     cancelGraceMs,
     stopFile: '/nonexistent-stop-file',
@@ -16,7 +55,7 @@ it('escalates after the command exits while a descendant holds stdout open', asy
     const procPid = process.platform === 'linux'
       ? require('node:fs').readlinkSync('/proc/self') : null;
     console.log(JSON.stringify({ pid: process.pid, procPid }));
-    setTimeout(() => {}, 1500);
+    setTimeout(() => {}, 60_000);
   `;
   const command = `
     require('node:child_process').spawn(process.execPath,
@@ -28,17 +67,15 @@ it('escalates after the command exits while a descendant holds stdout open', asy
     ['-e', command],
     { stdio: ['ignore', 'pipe', 'ignore'] },
     child => {
+      leader = child;
       assert.ok(child.stdout);
       ready.resolve(once(child.stdout, 'data'));
     }
   );
   const [data] = await ready.promise;
   const { pid, procPid } = JSON.parse(String(data));
-  const start = performance.now();
-  supervisor.stop('cancelled');
-  await done;
-  const elapsed = performance.now() - start;
-  assert.ok(elapsed < cancelGraceMs + 300, `cancel took ${elapsed} ms`);
+  assert.ok(leader);
+  await checkEscalation(t, supervisor, leader, done);
   if (procPid) {
     const processes = await listProcesses();
     const survivor = processes.find(p => p.pid === Number(procPid));
@@ -49,8 +86,10 @@ it('escalates after the command exits while a descendant holds stdout open', asy
   }
 });
 
-it('escalates a late cancellation while a descendant holds stdout open', async () => {
-  const cancelGraceMs = 150;
+it('escalates a late cancellation while a descendant holds stdout open', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  /** @type {import('node:child_process').ChildProcess | undefined} */
+  let leader;
   using supervisor = createSupervisor({
     cancelGraceMs,
     stopFile: '/nonexistent-stop-file',
@@ -58,9 +97,10 @@ it('escalates a late cancellation while a descendant holds stdout open', async (
   const exited = Promise.withResolvers();
   const done = supervisor.run(
     '/bin/sh',
-    ['-c', "trap '' TERM; sleep 10 2>/dev/null & exit 0"],
+    ['-c', "trap '' TERM; sleep 60 2>/dev/null & exit 0"],
     { stdio: ['ignore', 'pipe', 'pipe'] },
     child => {
+      leader = child;
       child.stdout?.resume();
       child.stderr?.resume();
       exited.resolve(once(child, 'message'));
@@ -68,13 +108,7 @@ it('escalates a late cancellation while a descendant holds stdout open', async (
   );
   const [result] = await exited.promise;
   assert.equal(result.code, 0);
-  const start = performance.now();
-  setTimeout(() => supervisor.stop('cancelled'), 5);
-  const exit = await done;
+  assert.ok(leader);
+  const exit = await checkEscalation(t, supervisor, leader, done);
   assert.deepEqual(exit, result);
-  const elapsed = performance.now() - start;
-  assert.ok(
-    elapsed >= cancelGraceMs && elapsed < cancelGraceMs + 300,
-    `late cancel took ${elapsed} ms`
-  );
 });

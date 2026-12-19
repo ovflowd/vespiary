@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs, {
   mkdir,
-  mkdtempDisposable,
   readFile,
   readdir,
   rename,
@@ -17,9 +16,11 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { createManualClock } from '#test/clock.mjs';
+import { tempDirectory } from '#test/temp.mjs';
 
 import {
   ALLOWED_FETCH_MS,
+  COMMIT_MEMORY_MS,
   FILE_LIMITS,
   HOLD_MS,
   MAX_FETCH_HOLDS,
@@ -60,7 +61,7 @@ const rejectsWith = (promise, code) =>
  * @returns {Promise<any>} The share and its paths, disposable
  */
 const setup = async (options = {}) => {
-  const dir = await mkdtempDisposable(join(tmpdir(), 'vsp-files-'));
+  const dir = await tempDirectory('vsp-files-');
   const home = join(dir.path, 'home');
   const outbox = join(home, 'Outbox');
   const inbox = join(home, 'Inbox');
@@ -577,6 +578,7 @@ describe('file share drops', () => {
     }
     const data = Buffer.from('once');
     const landed = await drop(node.share, { name: 'once.txt', data });
+    node.clock.advance(COMMIT_MEMORY_MS - 1);
     const again = await node.share['files.commit']({
       root: 'inbox',
       upload: 'upload-0001',
@@ -745,7 +747,7 @@ describe('file share drops', () => {
     await mkdir(staging, { recursive: true });
     await writeFile(old, 'old');
 
-    const past = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    const past = new Date(node.clock.now() - 2 * 24 * 60 * 60 * 1000);
 
     await utimes(old, past, past);
     await drop(node.share, { name: 'new.txt', data: Buffer.from('new') });
@@ -862,14 +864,17 @@ describe('file share holds', () => {
 
     node.state.enabled = false;
     await rejectsWith(node.holds.accept(held.id), 'E_FORBIDDEN');
-    node.clock.advance(HOLD_MS + 1);
+    node.clock.set(held.at + HOLD_MS);
+    const waiting = await node.holds.list();
+    assert.deepEqual(waiting, [held]);
+    node.clock.advance(1);
     const expired = await node.holds.list();
 
     assert.deepEqual(expired, []);
   });
 
   it('serves a read root only once the person on the node allows the file', async () => {
-    const dir = await mkdtempDisposable(join(tmpdir(), 'vsp-papers-'));
+    const dir = await tempDirectory('vsp-papers-');
     await using node = await setup({
       confirm: { drops: false, fetches: true },
       extraRoots: [{ name: 'papers', path: dir.path, mode: 'read' }],
@@ -922,7 +927,7 @@ describe('file share holds', () => {
 
     assert.equal(Buffer.from(chunk.data, 'base64').toString(), '# notes');
 
-    const later = new Date(Date.now() + 60_000);
+    const later = new Date(holds[0].mtime + 60_000);
 
     await utimes(join(dir.path, 'notes.md'), later, later);
     await rejectsWith(stat(), 'E_CONFLICT');
@@ -1089,7 +1094,7 @@ describe('file share holds', () => {
   });
 
   it('never takes a fetch as allowed from a file on disk', async () => {
-    const dir = await mkdtempDisposable(join(tmpdir(), 'vsp-forged-'));
+    const dir = await tempDirectory('vsp-forged-');
     await using node = await setup({
       confirm: { drops: false, fetches: true },
       extraRoots: [{ name: 'papers', path: dir.path, mode: 'read' }],
