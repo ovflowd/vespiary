@@ -412,6 +412,8 @@ Each release's notes are its section of this file (see
   credentials to clone and fetch. Before upgrading, move the token to a Git account, link the
   account to the project and remove the credentials from the URL. Doctor flags affected projects.
 
+- Logs and Git import errors now hide URL credentials that span multiple lines.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

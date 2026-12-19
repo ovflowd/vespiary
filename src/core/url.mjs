@@ -7,13 +7,13 @@
  */
 export const redactUserinfo = text =>
   text.replaceAll(
-    /\b([a-z][a-z0-9+.-]*:\/\/)([^\r\n\u2028\u2029/?#]*@[^\s/?#]*)/gi,
-    (authority, scheme, rest) => {
+    /\b([a-z][a-z0-9+.-]*:\/\/)[^/?#]{0,511}@([^\s/?#@]*)/gi,
+    (authority, scheme, host) => {
       const url = URL.parse(authority);
-      if (url?.host && !rest.includes('\\')) {
+      if (url?.host && !authority.includes('\\')) {
         return scheme + url.host;
       }
-      return scheme + rest.slice(rest.lastIndexOf('@') + 1);
+      return scheme + host;
     }
   );
 

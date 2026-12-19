@@ -27,10 +27,7 @@ it('strips through the last authority @, including malformed URLs', () => {
       'fetch https://host.invalid/repo@ref ssh://host:bad/path'
     );
   }
-  assert.equal(
-    scrubText('https://host\ncontact a@b'),
-    'https://host\ncontact a@b'
-  );
+  assert.equal(scrubText('https://host\ncontact a@b'), 'https://b');
   assert.equal(
     scrubText('https://host?user=a@b https://host#x@y'),
     'https://host https://host'
