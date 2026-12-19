@@ -110,9 +110,11 @@ export const UnresolvedOnPhone = {
   },
   play: async context => {
     await fits(context);
-    await expect(context.canvasElement).toHaveTextContent(
-      'job:j_01ma4x5v3pxxekvtdmf97r'
-    );
+    const actor = 'job:j_01ma4x5v3pxxekvtdmf97r';
+    await expect(context.canvasElement).not.toHaveTextContent(actor);
+    await expect(
+      context.canvasElement.querySelector(`[title="${actor}"]`)
+    ).toHaveTextContent('Job');
   },
 };
 
@@ -148,8 +150,10 @@ export const RawEvidence = {
   args: { entries: [{ ...entry, data: null }] },
   play: async ({ canvasElement: root }) => {
     await waitFor(() => expect(root).toHaveTextContent('Release bot'));
-    await expect(root).toHaveTextContent(entry.actor);
-    await expect(root).toHaveTextContent(account);
+    for (const value of [entry.actor, account]) {
+      await expect(root).not.toHaveTextContent(value);
+      await expect(root.querySelector(`[title="${value}"]`)).toBeVisible();
+    }
     const copy = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(
       undefined
     );
@@ -261,10 +265,15 @@ export const ScopedTokens = {
     await waitFor(() => expect(root).toHaveTextContent('Build release'));
     const rows = root.querySelectorAll('tbody tr');
     await expect(rows[0]).not.toHaveTextContent('Build release');
-    await expect(rows[1]).toHaveTextContent(`job:${job}`);
+    await expect(rows[0]).toHaveTextContent(`job ${job}`);
+    await expect(rows[1]).not.toHaveTextContent(job);
+    await expect(rows[1].querySelector('a')?.title).toContain(job);
     for (const [index, row] of rows.entries()) {
-      await expect(row).toHaveTextContent(`job ${job}`);
-      await expect(row).toHaveTextContent(`t_01ma4x5v3pxxekvtdmf97${index}`);
+      const id = `t_01ma4x5v3pxxekvtdmf97${index}`;
+      await expect(row).not.toHaveTextContent(id);
+      await expect(
+        row.querySelector('.token-name')?.getAttribute('title')
+      ).toContain(id);
       await expect(row.querySelector('.actions-cell')).toHaveAttribute(
         'data-label',
         'Actions'
@@ -279,6 +288,7 @@ export const DuplicatePeople = {
   beforeEach: () => {
     const get = spyOn(api, 'get').mockResolvedValue({
       sessions: [0, 1].map(index => ({
+        id: `session-${index}`,
         person: { id: `pe_01ma4x5v3pxxekvtdmf97${index}`, name: 'Alex' },
         label: 'Laptop',
         lastSeenAt: entry.at,
@@ -293,7 +303,11 @@ export const DuplicatePeople = {
     );
     for (const [index, row] of root.querySelectorAll('tbody tr').entries()) {
       await expect(row).toHaveTextContent('Alex');
-      await expect(row).toHaveTextContent(`pe_01ma4x5v3pxxekvtdmf97${index}`);
+      const id = `pe_01ma4x5v3pxxekvtdmf97${index}`;
+      await expect(row).not.toHaveTextContent(id);
+      await expect(
+        row.querySelector('th [title]')?.getAttribute('title')
+      ).toContain(id);
       await expect(row.querySelector('.actions-cell')).toHaveAttribute(
         'data-label',
         'Actions'

@@ -2,19 +2,9 @@ import { ActionButton } from '../../components/buttons.mjs';
 import { CliCommands } from '../../components/cli-commands.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
-import { ActionsCell } from '../../components/row-actions.mjs';
-import {
-  ACTIONS_COLUMN,
-  Badge,
-  Card,
-  DataTable,
-  Empty,
-  ErrorNotice,
-  Loaded,
-  Time,
-} from '../../components/ui.mjs';
+import { SessionsTable } from '../../components/sessions-table.mjs';
+import { Card, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { DASH } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { refreshAuth } from '../../lib/session.mjs';
@@ -43,36 +33,6 @@ const revokeAllSessions = async () => {
 };
 
 /**
- * One session row, with a button that ends it.
- *
- * @param {{ session: any, onRevoke: (session: any) => Promise<void> }} props
- * - The session and the end action
- * @returns {Markup} The table row
- */
-const SessionRow = ({ session, onRevoke }) =>
-  html`<tr>
-    <th data-label="Person and passkey" scope="row">
-      ${session.person?.name ?? DASH}
-      <div class="muted small">${session.person?.id}</div>
-      <div class="muted small">${session.label ?? ''}</div>
-      ${session.current ? html` <${Badge} tone="info" plain=${true}>this browser<//>` : null}
-    </th>
-    <td data-label="Browser" class="small">
-      <div class="truncate" title=${session.userAgent}>
-        ${session.userAgent ?? DASH}
-      </div>
-    </td>
-    <td data-label="Address" class="small">${session.ip ?? DASH}</td>
-    <td data-label="Last seen"><${Time} at=${session.lastSeenAt} /></td>
-    <td data-label="Expires"><${Time} at=${session.expiresAt} /></td>
-    <${ActionsCell} label="Actions">
-      <${ActionButton} class="small" onClick=${() => onRevoke(session)}
-        ><${Icon} name="logout" />${session.current ? 'Sign out' : 'End'}<//
-      >
-    <//>
-  </tr>`;
-
-/**
  * The open dashboard sessions; end any, or all.
  *
  * @returns {Markup} The panel
@@ -80,6 +40,10 @@ const SessionRow = ({ session, onRevoke }) =>
 export const SessionsPanel = () => {
   const sessions = useResource(
     signal => api.get('/auth/sessions', { signal }),
+    []
+  );
+  const credentials = useResource(
+    signal => api.get('/auth/passkeys', { signal }),
     []
   );
   /** @type {any[]} */
@@ -112,13 +76,11 @@ export const SessionsPanel = () => {
       empty=${!sessions.error && list.length === 0}
       fallback=${html`<${Card}><${Empty} title="No open sessions">Signing in with a passkey opens one.<//><//>`}
     >
-      <${DataTable}
-        class="card flush table-wrap security-table sessions-table"
-        caption="Sessions"
-        columns=${['Person and passkey', 'Browser', 'Address', 'Last seen', 'Expires', ACTIONS_COLUMN]}
-      >
-        ${list.map(session => html`<${SessionRow} session=${session} onRevoke=${revoke} />`)}
-      <//>
+      <${SessionsTable}
+        sessions=${list}
+        passkeys=${credentials.data?.passkeys ?? []}
+        onRevoke=${revoke}
+      />
     <//>
   </div>`;
 };

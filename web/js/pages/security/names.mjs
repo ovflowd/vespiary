@@ -99,8 +99,7 @@ export const targetId = ({ action, target }) => {
 export const dataId = (key, value) => checked(value, FIELDS.get(key));
 
 /**
- * Load only the lists referenced by this tab. A missing list leaves its
- * ids visible without blocking the security records.
+ * Load the lists referenced by this tab without blocking the security records.
  *
  * @param {(string|null)[]} ids - Potential references in the visible rows
  * @returns {Map<string,string>} Labels by id
@@ -129,20 +128,39 @@ export const useNames = ids => {
   return names.data ?? new Map();
 };
 
+const KINDS = new Map([
+  ['j', 'Job'],
+  ['ga', 'Git account'],
+  ['p', 'Project'],
+  ['pe', 'Person'],
+  ['t', 'Token'],
+  ['r', 'Request'],
+]);
+
+/**
+ * Fall back to the record kind when its name is unavailable.
+ *
+ * @param {string | null} id - Validated foreign key
+ * @param {Map<string,string>} names - Loaded labels
+ * @returns {string | undefined} A label for a known reference
+ */
+export const referenceName = (id, names) =>
+  id ? names.get(id) || KINDS.get(id.slice(0, id.indexOf('_'))) : undefined;
+
 /**
  * Link a job, request or Git account while retaining the original reference.
  *
- * @param {{value: string | null, id: string | null, names: Map<string,string>}} props - A reference and its lookup table
+ * @param {{value: string | null, id: string | null, names: Map<string,string>, evidence?: boolean}} props - A reference and its lookup table
  * @returns {Markup} The name or original text
  */
-export const Reference = ({ value, id, names }) => {
+export const Reference = ({ value, id, names, evidence }) => {
   if (!value) {
     return DASH;
   }
   if (!id || !ID.test(id)) {
     return value;
   }
-  const name = names.get(id);
+  const name = referenceName(id, names);
   let path;
   if (id.startsWith('j_')) {
     path = jobPath(id);
@@ -155,7 +173,10 @@ export const Reference = ({ value, id, names }) => {
   const label = path
     ? html`<a href=${href(path)}>${name ?? value}</a>`
     : (name ?? value);
-  return name
-    ? html`<span>${label} <span class="muted small">(${value})</span></span>`
-    : label;
+  if (name && evidence) {
+    return html`<span
+      >${label} <span class="muted small">(${value})</span></span
+    >`;
+  }
+  return html`<span class="reference truncate" title=${value}>${label}</span>`;
 };
