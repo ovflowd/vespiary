@@ -18,6 +18,12 @@ import {
  */
 const JSON_NUL = /(?<!\\)((?:\\\\)*)\\u0000/g;
 
+/** Opaque entity ids accepted as exclusive page boundaries. */
+export const idCursor = z
+  .string()
+  .max(100)
+  .regex(/^[a-z]+_[a-z0-9]+$/u);
+
 /** Job and request priority: higher goes first. */
 export const prioritySchema = z
   .number()

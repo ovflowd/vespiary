@@ -228,17 +228,11 @@ const files = ({ paths }, id) => paths.job(id);
  *
  * @param {JobsDeps} deps - The store and paths
  * @param {string} id - The job id
- * @param {{ tail?: number }} [options] - How many lines
+ * @param {{ tail?: number, follow?:boolean, before?:number,maxBytes?:number }} [options] - How many lines
  * @returns {ReturnType<typeof readTailOrGzipped>} The lines
  */
-const readOutput = async (deps, id, options = {}) => {
-  await get(deps, id);
-
-  return readTailOrGzipped(
-    deps.paths.job(id).output,
-    options.tail ?? OUTPUT_TAIL_LINES
-  );
-};
+const readOutput = (deps, id, options = {}) =>
+  readFile(deps, id, 'output', options);
 
 /**
  * The last lines of one of a job's logs: its output, stderr or setup.
@@ -246,7 +240,7 @@ const readOutput = async (deps, id, options = {}) => {
  * @param {JobsDeps} deps - The store and paths
  * @param {string} id - The job id
  * @param {keyof typeof JOB_LOG_FILE} kind - Which log
- * @param {{ tail?: number, follow?:boolean }} [options] - How many lines
+ * @param {{ tail?: number, follow?:boolean, before?:number,maxBytes?:number }} [options] - How many lines
  * @returns {ReturnType<typeof readTailOrGzipped>} The lines
  */
 const readFile = async (deps, id, kind, options = {}) => {
@@ -255,7 +249,11 @@ const readFile = async (deps, id, kind, options = {}) => {
   return readTailOrGzipped(
     deps.paths.job(id)[JOB_LOG_FILE[kind]],
     options.tail ?? OUTPUT_TAIL_LINES,
-    { follow: options.follow }
+    {
+      follow: options.follow,
+      before: options.before,
+      maxBytes: options.maxBytes,
+    }
   );
 };
 

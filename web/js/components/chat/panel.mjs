@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
+import { api } from '../../lib/api.mjs';
 import {
   awaitingAnswer,
   chatCanAttach,
@@ -19,6 +20,7 @@ import {
   loadChat,
   loadCommands,
   markChatRead,
+  mergeMessages,
   MIN_WIDTH,
   sendChat,
   shortcutLabel,
@@ -29,8 +31,10 @@ import { classes, html } from '../../lib/html.mjs';
 import { connection } from '../../lib/live.mjs';
 import { Modal } from '../dialog.mjs';
 import { Icon } from '../icons.mjs';
+import { PagingFooter, usePrepend } from '../paging.mjs';
+import { Skeleton } from '../skeleton.mjs';
 import { Tooltip } from '../tooltip.mjs';
-import { Empty, ErrorNotice, Loading } from '../ui.mjs';
+import { Empty, ErrorNotice } from '../ui.mjs';
 import { Composer } from './composer.mjs';
 import { uploadUrl } from './message.mjs';
 import {
@@ -141,6 +145,7 @@ const ResizeHandle = ({ width, onResize }) => {
 
 /**
  * @typedef {object} ChatPanelProps
+ * @property {boolean} [history] - Fetch earlier messages in the live dock
  * @property {ChatMessage[]} messages - The thread
  * @property {boolean} [loading] - Whether it loads for the first time
  * @property {Error | null} [error] - Why it could not be loaded
@@ -201,7 +206,7 @@ const ChatState = ({ loading, error, offline, empty, canAttach, onRetry }) => {
       retry=${onRetry}
       title="The chat did not load"
     />
-    ${loading ? html`<${Loading} label="Loading the chat…" />` : null}
+    ${loading ? html`<${Skeleton} />` : null}
     ${
       !loading && !error && empty
         ? html`<div class="chat-empty">
@@ -218,6 +223,33 @@ const ChatState = ({ loading, error, offline, empty, canAttach, onRetry }) => {
 };
 
 /**
+ * Pages back from the earliest loaded message in the live dock.
+ * @param {{current:HTMLDivElement|null}} list - Scroll container
+ * @param {ChatPanelProps} props - Thread
+ * @returns Top sentinel state
+ */
+const useHistory = (list, props) => {
+  const { messages } = props;
+  const [end, setEnd] = useState(false);
+  const cursor =
+    props.history && !end && messages.length ? String(messages[0]?.id) : null;
+  const paging = usePrepend(list, 'chat', cursor, async (before, signal) => {
+    const page = await api.get(
+      `/messaging/web/messages?before=${before}&limit=50`,
+      { signal }
+    );
+    return {
+      count: page.messages.length,
+      /** Preserves any newer copy already received. */ insert: () => {
+        setEnd(page.messages.length < 50);
+        chatMessages.value = mergeMessages(page.messages, chatMessages.value);
+      },
+    };
+  });
+  return props.history && messages.length ? paging : null;
+};
+
+/**
  * The chat's content: the thread, what is going on, and the composer. Files
  * dropped anywhere on it are attached.
  *
@@ -230,6 +262,7 @@ export const ChatPanel = props => {
   const adder = useRef(/** @type {((files: File[]) => void) | null} */ (null));
   const drop = useDropZone(adder);
 
+  const paging = useHistory(list, props);
   useStickToBottom(list, messages.length + (awaitingAnswer(messages) ? 1 : 0));
 
   return html`<div
@@ -253,6 +286,7 @@ export const ChatPanel = props => {
       aria-label="Messages"
       ref=${list}
     >
+      ${paging ? html`<${PagingFooter} up paging=${paging} />` : null}
       <ol class="chat-list">
         <${ThreadItems}
           messages=${messages}
@@ -374,6 +408,7 @@ export const ChatDock = () => {
   };
 
   const panel = html`<${ChatPanel}
+    history
     messages=${chatMessages.value}
     loading=${chatLoading.value}
     error=${chatError.value}

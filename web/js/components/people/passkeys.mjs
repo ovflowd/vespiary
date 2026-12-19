@@ -208,7 +208,9 @@ export const PersonPasskeys = ({
   const empty = passkeys.length === 0 && invites.length === 0;
 
   return html`<section class="access" aria-labelledby=${titleId}>
-    <h4 class="access-title" id=${titleId}>Dashboard passkeys</h4>
+    <h4 class="access-title" id=${titleId}>
+      Dashboard passkeys<span class="sr-only"> for ${person.name}</span>
+    </h4>
     ${
       empty
         ? html`<p class="muted small">

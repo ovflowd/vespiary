@@ -1,11 +1,9 @@
 import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
-import { Pager } from '../../components/list-controls.mjs';
 import { api } from '../../lib/api.mjs';
 import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
-import { setQuery } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -19,46 +17,6 @@ export const HISTORY_STATES = ['succeeded', 'failed', 'cancelled'];
 /** Why deleting all matching jobs is off while a search narrows the list. */
 const SEARCH_BLOCKS_DELETE =
   'Clear the search first: this deletes every finished job of the project and state, not only the ones found.';
-
-/**
- * @typedef {object} HistoryPage
- * @property {any[]} jobs - The jobs on the page, newest first
- * @property {number} total - How many jobs match the filters
- * @property {number} offset - How many of those are newer than the page
- */
-
-/**
- * What a page of the history shows, as `51–100 of 340`.
- *
- * @param {HistoryPage} page - The page
- * @returns {string} The range and the total
- */
-export const pageRange = ({ jobs, total, offset }) =>
-  jobs.length === 0
-    ? `0 of ${total}`
-    : `${offset + 1}–${offset + jobs.length} of ${total}`;
-
-/**
- * Newer and older pages of the history, with the range shown; nothing when
- * everything fits on one page.
- *
- * @param {{ page: HistoryPage }} props - The page shown
- * @returns {Markup} The page controls
- */
-export const HistoryPager = ({ page }) => {
-  const { jobs, total, offset } = page;
-
-  return html`<${Pager}
-    label="History pages"
-    range=${pageRange(page)}
-    hasPrevious=${offset > 0}
-    hasNext=${offset + jobs.length < total}
-    onPrevious=${() => setQuery({ after: jobs[0]?.id, before: null })}
-    onNext=${() => setQuery({ before: jobs.at(-1)?.id, after: null })}
-    previousLabel="Newer"
-    nextLabel="Older"
-  />`;
-};
 
 /**
  * Deletes finished jobs after a typed confirmation: the ones picked, or every
@@ -151,6 +109,7 @@ export const DeleteButtons = ({
   return html`<${ActionButton}
       class="danger"
       onClick=${remove(true)}
+      denied=${selected.length > 1000 ? 'Select up to 1,000 jobs at a time.' : null}
       disabled=${selected.length === 0}
     >
       <${Icon} name="trash" />Delete

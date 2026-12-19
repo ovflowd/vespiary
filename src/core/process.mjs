@@ -10,6 +10,7 @@ import {
   MAX_COMMAND_OUTPUT_BYTES,
   PASSTHROUGH_ENV,
 } from './constants.mjs';
+import { redactUserinfo } from './url.mjs';
 
 /** @import { ChildProcess } from 'node:child_process' */
 /** @import { CommandResult, RunOptions } from './types.d.ts' */
@@ -137,7 +138,9 @@ export const runCommand = (command, args, options = {}) => {
  * @returns {string} The reason
  */
 export const commandFailure = result =>
-  result.error ?? (result.stderr.trim() || `exit code ${result.code}`);
+  redactUserinfo(
+    result.error ?? (result.stderr.trim() || `exit code ${result.code}`)
+  );
 
 /**
  * `execFile` as a promise that rejects on a non-zero exit, for callers that

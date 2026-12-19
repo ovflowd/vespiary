@@ -131,6 +131,69 @@ for (const driver of DRIVERS) {
       }
     });
 
+    it('does not enroll free-text approvals or retain forged check evidence', async () => {
+      const parent = await enqueue('parent');
+      const first = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.ok(first);
+      await t.services.queue.complete(parent.id, first.leaseToken, {});
+      const review = await enqueue('review', {
+        kind: 'review',
+        parentId: parent.id,
+        metadata: { mergeReport: ['ok'] },
+      });
+      const lease = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.ok(lease);
+      const done = await t.services.queue.complete(
+        review.id,
+        lease.leaseToken,
+        {
+          resultSummary: 'APPROVED',
+          resultText: 'APPROVED',
+          metadata: {
+            mergeReport: ['ok'],
+            reviewBlocked: false,
+            mergeSource: 'fake',
+          },
+        }
+      );
+      const enrolled = await t.services.kv.keys('merge.reviews');
+      assert.deepEqual(enrolled, []);
+      assert.equal(done.metadata.mergeReport, undefined);
+      assert.equal(done.metadata.reviewBlocked, undefined);
+      assert.equal(done.metadata.mergeSource, undefined);
+    });
+
+    it('never leases an integration job left by a disabled queue', async () => {
+      await t.services.queue.enqueue(
+        { project: project.name, title: 'integration', prompt: 'work' },
+        { by: 'merge-queue' }
+      );
+      const normal = await enqueue('ordinary');
+      const leased = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.equal(leased?.id, normal.id);
+    });
+
+    it('rejects protected job branches independently of baseRef', async () => {
+      await t.services.projects.update(project.id, {
+        defaultBranch: 'trunk',
+        providerOverrides: { protectedBranches: ['prod', 'stable/*'] },
+      });
+      for (const branch of [
+        'main',
+        'MASTER',
+        'release/v1',
+        'trunk',
+        'refs/heads/trunk',
+        'prod',
+        'stable/v2',
+      ]) {
+        await assert.rejects(
+          enqueue('x', { branch, baseRef: 'topic' }),
+          /protected/
+        );
+      }
+    });
+
     it('validates input and the project', async () => {
       await assert.rejects(enqueue(''), { code: 'E_INVALID' });
       await assert.rejects(
@@ -277,6 +340,25 @@ for (const driver of DRIVERS) {
       assert.equal(updated.priority, 3);
       await expectOrder(['x', 'a', 'b']);
       await assert.rejects(t.services.queue.setPriority(a.id, 5000, by), {
+        code: 'E_INVALID',
+      });
+    });
+
+    it('seeks past the saved queue position after reprioritization and removal', async () => {
+      const first = await enqueue('first', { priority: 5 });
+      const second = await enqueue('second');
+      const queue = t.services.queue;
+      const head = await queue.page({ limit: 1 });
+      assert.ok(head.next);
+      const query = { after: head.next, limit: 1 };
+      await queue.setPriority(first.id, -1, by);
+      const moved = await queue.page(query);
+      assert.equal(moved.jobs[0]?.id, second.id);
+      await queue.cancel(first.id, by);
+      const removed = await queue.page(query);
+      assert.equal(removed.jobs[0]?.id, second.id);
+      assert.equal(removed.next, null);
+      await assert.rejects(queue.page({ after: 'bad!' }), {
         code: 'E_INVALID',
       });
     });

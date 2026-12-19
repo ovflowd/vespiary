@@ -1,12 +1,13 @@
 import { ApprovalKind } from '../../components/approval-card.mjs';
 import { Deadline } from '../../components/deadline.mjs';
 import { Notice } from '../../components/notice.mjs';
-import { api } from '../../lib/api.mjs';
+import { PagingFooter } from '../../components/paging.mjs';
+import { Skeleton } from '../../components/skeleton.mjs';
+import { ErrorNotice } from '../../components/ui.mjs';
 import { approvalPath, headline } from '../../lib/approvals.mjs';
-import { APPROVALS_MAX } from '../../lib/constants.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
+import { usePending } from '../approvals/use-pending.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -53,16 +54,11 @@ export const ApprovalNotice = ({ approvals }) => {
  * @returns {Markup} The notice, or nothing
  */
 export const JobApprovals = ({ jobId }) => {
-  const pending = useResource(
-    signal =>
-      api.get(`/approvals?state=pending&limit=${APPROVALS_MAX}`, { signal }),
-    [],
-    { events: ['approval.*'] }
-  );
-  /** @type {any[]} */
-  const all = pending.data?.approvals ?? [];
-
-  return html`<${ApprovalNotice}
-    approvals=${all.filter(approval => approval.jobId === jobId)}
-  />`;
+  const pending = usePending(jobId);
+  return html`<${ErrorNotice}
+      error=${pending.error}
+      retry=${pending.reload}
+    /><${ApprovalNotice}
+      approvals=${pending.items}
+    />${pending.loading || pending.paging.busy ? html`<${Skeleton} count=${1} />` : null}${pending.items.length ? html`<${PagingFooter} paging=${pending.paging} />` : null}`;
 };

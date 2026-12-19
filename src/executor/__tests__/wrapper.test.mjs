@@ -9,7 +9,20 @@ import { createPaths } from '#core/paths.mjs';
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 
 import { LAUNCH_FILE } from '../constants.mjs';
-import { readResultFile, runExecWrapper } from '../wrapper.mjs';
+import { clearScratch, readResultFile, runExecWrapper } from '../wrapper.mjs';
+
+it('preserves the shared commit message while clearing scratch', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-message-'));
+  const message = join(dir.path, 'commit-message');
+  const other = join(dir.path, 'other');
+  await writeFile(message, 'Subject', { mode: 0o600 });
+  await writeFile(other, 'discard');
+  await clearScratch(dir.path);
+  const saved = await readResultFile(message);
+  const discarded = await readResultFile(other);
+  assert.equal(saved, 'Subject');
+  assert.equal(discarded, '');
+});
 
 describe('result file', () => {
   it('reads a regular file, capped at what a result keeps', async () => {

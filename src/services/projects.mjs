@@ -12,6 +12,8 @@ import { FILE_REMOTE_KINDS } from '#sources/constants.mjs';
 import { rootProblem } from '#sources/names.mjs';
 
 import { SOURCE_WRITE_KIND } from './constants.mjs';
+import { assertFrozenPolicy } from './merge-policy.mjs';
+import { credentialProjects, gitSource } from './project-source.mjs';
 import { pushDefault } from './push-default.mjs';
 import {
   bindOperations,
@@ -36,25 +38,6 @@ const gitRef = z
   .min(1)
   .max(200)
   .regex(/^(?!-)(?!.*\.\.)[\w./-]+$/, 'not a valid git ref');
-
-// Plain URLs, scp-style (git@host:org/repo.git) and file:// sources.
-// Anything starting with '-' could be read as an option by git, so it is
-// refused outright.
-const gitSource = z
-  .string()
-  .min(1)
-  .max(2000)
-  .refine(safeRemote, 'use a credential-free Git URL')
-  .refine(
-    value => !value.startsWith('-') && !/[\s\0]/.test(value),
-    'not a valid git url'
-  )
-  .refine(
-    value =>
-      /^(https?|ssh|git|file):\/\//.test(value) ||
-      /^[\w.-]+@[\w.-]+:[\w./~-]+$/.test(value),
-    'git source must be an https/ssh/git/file URL or user@host:path'
-  );
 
 const NO_BRANCH =
   'a file project has no default branch: its jobs start from the snapshot of its remote';
@@ -92,7 +75,17 @@ const fields = {
   providerOverrides: z
     .record(
       z.string(),
-      z.union([modelId, z.looseObject({ model: modelId.nullish() }), z.null()])
+      z.union([
+        z.array(z.string()),
+        modelId,
+        z.looseObject({ model: modelId.nullish() }),
+        z.null(),
+      ])
+    )
+    .refine(values =>
+      Object.entries(values).every(
+        ([key, value]) => Array.isArray(value) === (key === 'protectedBranches')
+      )
     )
     .optional(),
 };
@@ -300,6 +293,7 @@ const get = async (deps, idOrName, options) => {
 const create = async (deps, input) => {
   const { store, tx, clock } = deps;
   const data = parseInput(createSchema, input, 'project');
+  assertFrozenPolicy(data.providerOverrides);
   const id = newId(ID_PREFIX.project);
   const remoteId = await remoteOf(deps, data);
   let push = {
@@ -358,6 +352,7 @@ const update = async (deps, idOrName, patch) => {
   const data = parseInput(updateSchema, patch, 'project update');
   const current = await get(deps, idOrName);
 
+  assertFrozenPolicy(data.providerOverrides, current.providerOverrides);
   const file = isFileProject(current);
 
   if (data.source !== undefined) {
@@ -493,4 +488,12 @@ const remove = (deps, id) =>
  * @returns The projects service
  */
 export const createProjectsService = deps =>
-  bindOperations(deps, { list, get, find, create, update, remove });
+  bindOperations(deps, {
+    credentialProjects,
+    list,
+    get,
+    find,
+    create,
+    update,
+    remove,
+  });

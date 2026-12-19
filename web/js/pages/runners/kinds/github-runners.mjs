@@ -1,9 +1,12 @@
 import { ActionButton } from '../../../components/buttons.mjs';
 import { Icon } from '../../../components/icons.mjs';
+import { PagingFooter, useWindowedList } from '../../../components/paging.mjs';
 import { ActionsCell } from '../../../components/row-actions.mjs';
+import { Skeleton } from '../../../components/skeleton.mjs';
 import {
   ACTIONS_COLUMN,
   DataTable,
+  ErrorNotice,
   StateBadge,
   Time,
 } from '../../../components/ui.mjs';
@@ -130,26 +133,28 @@ export const GithubRunnerTable = ({ pool, run }) =>
  * @param {{ jobs: any[] }} props - The jobs, newest first
  * @returns {Markup} The table
  */
-const JobHistory = ({ jobs }) =>
-  jobs.length === 0
+export const JobHistory = ({ jobs }) => {
+  const { items, paging } = useWindowedList(jobs, '', 20);
+  return jobs.length === 0
     ? html`<p class="small">No jobs yet.</p>`
     : html`<${DataTable}
-        caption="Recent jobs"
-        columns=${['Started', 'Slot', 'Job', 'For', 'Result']}
-      >
-        ${jobs.slice(0, 20).map(
-          job =>
-            html`<tr>
-              <td><${Time} at=${job.startedAt} /></td>
-              <td>${job.slot}</td>
-              <td><${JobLink} job=${job} /></td>
-              <td>${ranFor(job)}</td>
-              <td>
-                ${job.result}${job.cancelledBy ? ` (${job.cancelledBy})` : ''}
-              </td>
-            </tr>`
-        )}
-      <//>`;
+          caption="Recent jobs"
+          columns=${['Started', 'Slot', 'Job', 'For', 'Result']}
+        >
+          ${items.map(
+            job =>
+              html`<tr>
+                <td><${Time} at=${job.startedAt} /></td>
+                <td>${job.slot}</td>
+                <td><${JobLink} job=${job} /></td>
+                <td>${ranFor(job)}</td>
+                <td>
+                  ${job.result}${job.cancelledBy ? ` (${job.cancelledBy})` : ''}
+                </td>
+              </tr>`
+          )} <//
+        >${paging ? html`<${PagingFooter} paging=${paging} />` : null}`;
+};
 
 /**
  * A GitHub pool's recent jobs, from the pool's own route.
@@ -163,5 +168,14 @@ export const GithubJobs = ({ pool }) => {
     [pool.name, pool.observedAt]
   );
 
+  if (detail.loading) {
+    return html`<${Skeleton} />`;
+  }
+  if (detail.error) {
+    return html`<${ErrorNotice}
+      error=${detail.error}
+      retry=${detail.reload}
+    />`;
+  }
   return html`<${JobHistory} jobs=${detail.data?.jobs ?? []} />`;
 };

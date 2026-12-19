@@ -254,6 +254,28 @@ describe('node tunnel', () => {
 
     const source = await jobFileSource(primary.daemon.ctx, queued.id, 'output');
     assert.equal(source.remote, nodeId);
+    const latest = await source.tail(1, false, Number.MAX_SAFE_INTEGER);
+    assert.equal(latest.text, tailed);
+    assert.ok(latest.next);
+    const previous = await source.tail(1, false, latest.next);
+    assert.equal(previous.text, '{"line":1}\n');
+    assert.equal(previous.next, 0);
+    const original = hub.call;
+    try {
+      hub.call = (id, op, params, options) => {
+        if (op === 'logs' && params && 'before' in params) {
+          return Promise.reject(invalid('unknown parameter before'));
+        }
+        return original(id, op, params, options);
+      };
+      const legacy = await source.tail(1, false, Number.MAX_SAFE_INTEGER);
+      assert.equal(legacy.text, tailed);
+      assert.equal(legacy.olderUnavailable, true);
+      const older = await source.tail(1, false, 10);
+      assert.equal(older.text, '');
+    } finally {
+      hub.call = original;
+    }
     const all = await source.tail(0);
     await writeFile(files.output, '{"line":1}\n{"line":2}\n{"line":3}\n');
     const appended = await source.from(all.size ?? 0);

@@ -1,4 +1,5 @@
 import { idParams, samplesQuery } from '#api/helpers.mjs';
+import { recoverySchema } from '#api/routes/job-push.mjs';
 import { listQuery, tailQuery } from '#api/routes/jobs.mjs';
 import { removeSchema } from '#services/jobs.mjs';
 
@@ -29,16 +30,29 @@ const jobFile = (file, summary, what = '') => ({
   id: JOB_FILE_IDS[file],
   tag: 'Jobs',
   summary,
-  description: `${what}The last \`tail\` lines (default 200), kept on the node that ran the job. With \`follow=1\`, a server-sent event stream instead: \`chunk\` events with new lines, then one \`end\` event with the job's final state. ${OWN_JOB}`,
+  description: `${what}The last \`tail\` lines (default 200), kept on the node that ran the job. With \`paged=1\`, returns JSON with text and a byte cursor \`next\` (zero at the start). Pass that cursor as \`before\` for older text. With \`follow=1\`, a server-sent event stream instead: \`chunk\` events with new lines, then one \`end\` event with the job's final state. ${OWN_JOB}`,
   roles: READ_OR_OWN_JOB,
   projects: 'scoped',
   params: idParams,
   query: tailQuery,
-  produces: ['text', 'sse'],
+  produces: ['text', 'sse', 'json'],
 });
 
 /** @type {Operation[]} */
 export const JOB_OPERATIONS = [
+  {
+    method: 'POST',
+    path: `${V1}/jobs/:id/recover-push`,
+    id: 'recoverJobPush',
+    body: recoverySchema,
+    tag: 'Jobs',
+    summary: 'Authorize a legacy push to a named Git repository',
+    description:
+      'Only for jobs without a recorded identity. Verify the destination independently. It must match the project and clone URLs. Normal branch and node safeguards apply. The request and outcome are audited.',
+    roles: ADMIN,
+    sessionOnly: true,
+    params: idParams,
+  },
   {
     method: 'GET',
     path: `${V1}/jobs`,

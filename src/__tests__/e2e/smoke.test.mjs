@@ -114,11 +114,15 @@ const waitForDaemon = async (predicate, what, timeoutMs = 30_000) => {
  * @returns {Promise<ChildProcess>} The daemon process
  */
 const startDaemon = async () => {
-  const child = spawn(process.execPath, [BIN, 'daemon'], {
-    env,
-    cwd: dir,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const child = spawn(
+    process.execPath,
+    ['--import', import.meta.resolve('#test/hook-preload.mjs'), BIN, 'daemon'],
+    {
+      env,
+      cwd: dir,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }
+  );
   child.stdout?.on('data', chunk => {
     daemonLog += String(chunk);
   });
@@ -212,6 +216,7 @@ describe(
       // Nothing from the developer's environment: no VESPIARY_* variables, no
       // git or agent configuration.
       env = {
+        TMPDIR: tmpdir(),
         PATH: process.env.PATH ?? '/usr/bin:/bin',
         HOME: dir,
         XDG_CONFIG_HOME: join(dir, '.config'),

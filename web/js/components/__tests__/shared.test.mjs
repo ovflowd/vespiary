@@ -5,7 +5,7 @@ import { CopyValue } from '../buttons.mjs';
 import { ChangeList, writeLines } from '../change-list.mjs';
 import { deadlineText, deadlineTone } from '../deadline.mjs';
 import { KeyValues } from '../key-values.mjs';
-import { FilterBar, Pager } from '../list-controls.mjs';
+import { FilterBar } from '../list-controls.mjs';
 import { LogBox } from '../log-box.mjs';
 import { Notice } from '../notice.mjs';
 import { ActionsCell } from '../row-actions.mjs';
@@ -168,26 +168,6 @@ describe('list controls', () => {
     form.props.onSubmit({ preventDefault: () => (prevented = true) });
     assert.equal(prevented, true);
     assert.equal(applied, 1);
-  });
-
-  it('Pager renders nothing for a single page', () => {
-    const props = {
-      label: 'Pages',
-      range: '1–3 of 3',
-      onPrevious: () => {},
-      onNext: () => {},
-    };
-    assert.equal(Pager({ ...props, hasPrevious: false, hasNext: false }), null);
-    const pager = /** @type {any} */ (
-      Pager({ ...props, hasPrevious: false, hasNext: true })
-    );
-    assert.equal(pager.type, 'nav');
-    assert.deepEqual(
-      elements(pager)
-        .filter(child => child.type === 'button')
-        .map(button => button.props.disabled),
-      [true, false]
-    );
   });
 });
 

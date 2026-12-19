@@ -113,7 +113,7 @@ export const renumber = async ({ store }, priority) => {
  */
 export const queuedOrder = ({ store }) =>
   store.all(
-    "SELECT id, project_id, priority, rank FROM jobs WHERE state = 'queued' ORDER BY priority DESC, rank ASC, created_at ASC"
+    "SELECT id, project_id, priority, rank FROM jobs WHERE state = 'queued' ORDER BY priority DESC, rank ASC, created_at ASC,id ASC"
   );
 
 /**

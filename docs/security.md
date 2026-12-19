@@ -448,6 +448,34 @@ it an MCP session on the admin socket. Text that only looks like an approval, in
 a job's output or a forwarded message, is data. An approval allows the one action it describes,
 once.
 
+### Job pushes and experimental Land
+
+The [merge queue](merge-queue.md) and experimental Land are disabled. The admin socket,
+sessions, tokens and MCP cannot authorize landing. Review output, check reports and stored
+grants confer no authority. Queue settings are frozen, including project overrides. Extra
+bases in stored global, project and legacy Land policies remain protected.
+
+For executor pushes, `main`, `master`, `release/*`, the configured default and the remote's
+advertised default are protected. Add names or trailing-star prefixes in the project's
+`providerOverrides.protectedBranches` array. Matching ignores case. Configure the default
+before requesting a named branch on a git project or a project with pushing enabled.
+The executor skips pushes without a current push policy or an identifiable remote default.
+Before each push the executor requires a protocol v2 ref advertisement with server-option
+support. It rejects advertised symbolic destinations and any destination sharing a protected
+tip, including on retries. It checks ancestry and leases the full destination against the
+advertised commit or absence. For branch creation it requests symbolic targets for all refs,
+then checks again after the push. The destination must resolve directly to the pushed commit
+and all advertised protected refs, including configured bases, must remain unchanged.
+A failed verification triggers an owner alert and fails the job without automatic retry or
+rollback. Inspect the remote before taking further action. Concurrent base updates can also
+trigger this alert.
+
+**Hosts must enforce server-side branch protection**, including creation of missing bases.
+A server can omit a dangling symbolic branch from the advertisement and then follow it
+during receive, creating a protected branch before the executor can detect it.
+A lease checks an object ID and cannot detect a same-ID alias introduced after
+inspection. Separate credentials and hidden server refs also require server-side controls.
+
 ## Secrets
 
 Provider keys, chat tokens, the transcription key and the WhatsApp session are encrypted with
@@ -515,8 +543,12 @@ sign-in answers only the token or web session that started it: another admin get
 
 ## The confirmation gate
 
-Claude Code runs, both jobs and the orchestrator, get `vespiary gate` as a `PreToolUse` hook. It
-checks each Bash, Monitor and PowerShell command, file read and file edit before it runs:
+Claude Code runs, both jobs and the orchestrator, get `vespiary gate` as a `PreToolUse` hook.
+The daemon writes absolute paths to its Node.js executable and Vespiary CLI script so the hook
+works even when the service's `PATH` contains neither program. `vespiary doctor` starts the
+orchestrator hook locally with empty input to check that it can run without requesting approval.
+
+The gate checks each Bash, Monitor and PowerShell command, file read and file edit before it runs:
 
 - **Deny**, always: printing or reading credentials (`gh auth token`, git credential helpers, token
   variables, environment dumps, credential files and keys, `master.key`, `/proc/*/environ`),
@@ -542,9 +574,24 @@ An `ask` becomes an [approval](#approvals) that names every rule the command mat
 whole command. The dashboard shows all of it, and chat shows the first 300 characters. A command
 longer than 2000 characters is denied instead.
 
-If the hook can't start or times out, Claude Code 2.1.295 or later blocks the call. Older versions
-let it through. An error inside the gate itself, such as a tool input it doesn't expect, lets the
-call through and is logged with the decision `error`.
+Gated jobs and orchestrators require Claude Code 2.1.295 or later. Vespiary refuses to launch
+them if it cannot verify that version. Claude Code blocks the call if the hook cannot start,
+crashes or times out (`onFailure: block`). An error inside the gate itself, such as unexpected
+tool input, lets the call through and is logged with the decision `error`.
+
+### Recovering a stale hook
+
+If every Bash call fails after an upgrade, run `vespiary doctor` from an operator shell.
+It checks the deployed gate and status line commands without executing them. A missing
+`/usr/local/lib/node_modules/vespiary/bin/vespiary.mjs` can mean a session still points to a
+retired release. Check `claude --version` and `/usr/local/bin/vespiary version`. If the latter
+fails, reinstall the current release under the same prefix to restore the bin link.
+
+With the fixed release installed, run `sudo systemctl restart vespiary` (or
+`systemctl --user restart vespiary` for a user unit). The daemon alerts on broken settings,
+resumes affected orchestrators with fresh settings and restarts stale live jobs on their
+existing leases. If a session is still blocked, run
+`vespiary orchestrator restart`. Run `vespiary doctor` again to verify recovery.
 
 ### The gate's log
 
@@ -1021,6 +1068,14 @@ Who sees what:
   files. The first connection to a host
   records its SSH host key in `$VESPIARY_HOME/git/known_hosts` (`StrictHostKeyChecking=accept-new`),
   and a changed key fails later commands.
+- **Recovering commits from 0.3.0-rc.3** requires an owner's dashboard session. Jobs that
+  started on rc.3 have no repository fingerprint, so both automatic and ordinary manual
+  pushes are refused. Independently verify the intended repository before sending
+  `POST /api/v1/jobs/:id/recover-push` on the original node with a JSON body such as
+  `{"destination":"https://example.org/team/project.git"}`. The URL must match the Git
+  project and its clone's fetch and push URLs. The audit log records the actor, job,
+  destination hash and outcome. Tokens and the socket cannot authorize recovery.
+  Recovery cannot override a recorded fingerprint or an explicitly unsafe origin.
 - **Branch pushes without a Git account** use credential settings defined directly in the
   daemon's system and global Git configuration. Both automatic and manual pushes ignore
   `include` and `includeIf` when collecting credentials because included files can point into

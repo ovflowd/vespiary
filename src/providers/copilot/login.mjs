@@ -29,7 +29,7 @@ const tokens = z.record(z.string(), tokenEntry);
 
 const githubLogin = z
   .string()
-  .regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/);
+  .regex(/^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/);
 
 const stagedLogin = z.object({
   loggedInUsers: z.tuple([

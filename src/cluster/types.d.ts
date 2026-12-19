@@ -433,8 +433,14 @@ export interface JobFileSource {
   remote: string | null;
   tail(
     lines: number,
-    follow?: boolean
-  ): Promise<{ text: string; size?: number }>;
+    follow?: boolean,
+    before?: number
+  ): Promise<{
+    text: string;
+    size?: number;
+    olderUnavailable?: boolean;
+    next?: number;
+  }>;
   from(
     offset: number,
     final?: boolean

@@ -1,8 +1,12 @@
+import { decodeHTML } from 'entities';
+
+import { redactUserinfo } from './url.mjs';
+
 /**
  * Shared scrubber API. Pass known credentials as trailing arguments.
  * scrubText(text, max = 300, ...secrets) masks before clipping.
  * scrubError(error, max, ...secrets) keeps only the clean message.
- * scrubRecord(value, ...secrets) copies JSON and masks string values without clipping.
+ * scrubRecord(value, ...secrets) copies JSON and masks string values up to the diagnostic limit.
  * secretMatcher(secrets) builds a reusable predicate for listing fields.
  * containsSecret(value, secret) checks a single credential.
  */
@@ -14,8 +18,10 @@ const URL_USERINFO = /\b([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/]*@/gi;
 const URL_QUERY = /\b([a-z][a-z0-9+.-]{0,31}:\/\/[^\s?#]+)[?#]\S*/gi;
 // Diagnostics may fold credentials across unindented lines. Once a header
 // starts there is no reliable delimiter before the end of the diagnostic.
+// A hyphen already creates a word boundary, so match only the suffix.
+const MAX_DIAGNOSTIC = 256 * 1024;
 const HEADER =
-  /\b((?:(?:x-|anthropic-|openai-|x-goog-)?api-key|(?:proxy-)?authorization|cookie|(?:[\w-]+-)?(?:token|api-key|auth-key))["']?[ \t]*:|(?:bearer|basic)(?=\s))\s*[\s\S]*/i;
+  /\b((?:(?:proxy-)?authorization|cookie|token|api-key|auth-key)["']?[ \t]*:|(?:bearer|basic)(?=\s))\s*[\s\S]*/i;
 
 /** `token <value>`, as GitHub's authorization header has it. */
 const TOKEN_HEADER = /\b(token)\s+([\w.~+/=-]{8,})/gi;
@@ -91,38 +97,12 @@ const secretForms = secrets => {
   return forms;
 };
 
-/** @type {ReadonlyMap<string,string>} */
-const entities = new Map(
-  Object.entries({
-    plus: '+',
-    sol: '/',
-    equals: '=',
-    amp: '&',
-    lt: '<',
-    gt: '>',
-    quot: '"',
-    apos: "'",
-    colon: ':',
-    percnt: '%',
-    num: '#',
-    bsol: '\\',
-    lowbar: '_',
-    period: '.',
-    commat: '@',
-    dollar: '$',
-    excl: '!',
-    ast: '*',
-    lpar: '(',
-    rpar: ')',
-    comma: ',',
-    semi: ';',
-    quest: '?',
-    Tab: '\t',
-    NewLine: '\n',
-  })
-);
-const ESCAPE =
-  /%[\da-f]{2}|\\(?:u[d][89ab][\da-f]{2}\\u[d][c-f][\da-f]{2}|u[\da-f]{4}|["\\/bfnrt])|&(?:#(?:x[\da-f]+|\d+)|[a-z]+);/gi;
+const PERCENT = /%[\da-f]{2}/gi;
+const JSON_ESCAPE =
+  /\\(?:ud[89ab][\da-f]{2}\\ud[c-f][\da-f]{2}|u[\da-f]{4}|["\\/bfnrt])/gi;
+const HTML = /&(?:#(?:x[\da-f]+|\d+)|[a-z][a-z\d]{0,31});?/gi;
+const ESCAPES = [PERCENT, JSON_ESCAPE, HTML];
+const FOLD = /\r\n?[\t ]*|\n[\t ]*/g;
 
 /**
  * @param {string} token - An escape in the byte stream
@@ -139,14 +119,7 @@ const decodeEscape = token => {
       return token;
     }
   }
-  if (!token.startsWith('&#')) {
-    return entities.get(token.slice(1, -1)) ?? token;
-  }
-  const hex = token[2].toLowerCase() === 'x';
-  const code = Number.parseInt(token.slice(hex ? 3 : 2, -1), hex ? 16 : 10);
-  return code <= 0x10ffff
-    ? Buffer.from(String.fromCodePoint(code)).toString('latin1')
-    : token;
+  return Buffer.from(decodeHTML(token)).toString('latin1');
 };
 
 /**
@@ -175,10 +148,10 @@ const continuationStart = (stream, index, read) => {
  * Store both boundaries of each byte. At a removed line break, the
  * previous byte ends before the gap and the next starts after it.
  * @param {View} view - Current byte stream
- * @param {boolean} fold - Join continued lines
+ * @param {RegExp} pattern - Continuations or escapes to decode
  * @returns {View} Same object when stable
  */
-const decodeLayer = (view, fold) => {
+const decodeLayer = (view, pattern) => {
   const { stream, offsets } = view;
   let read = 0;
   let write = 0;
@@ -195,7 +168,7 @@ const decodeLayer = (view, fold) => {
   };
   let changed = false;
   let output = '';
-  const pattern = fold ? /\r\n?[\t ]*|\n[\t ]*/g : ESCAPE;
+  const fold = pattern === FOLD;
   for (const match of stream.matchAll(pattern)) {
     const token = match[0];
     const replacement = fold ? '' : decodeEscape(token);
@@ -270,6 +243,41 @@ const hasPairs = (needle, pairs) => {
 };
 
 /**
+ * @param {View} view - Decoded bytes and original boundaries
+ * @param {Forms} forms - Credential spellings
+ * @param {[number, number][]} spans - Matches in original bytes
+ */
+const searchView = (view, forms, spans) => {
+  const { stream, offsets } = view;
+  /** @param {number} start - First byte
+   * @param {number} end - Exclusive end */
+  const add = (start, end) => {
+    spans.push([offsets?.[start * 2] ?? start, offsets?.[end * 2 - 1] ?? end]);
+  };
+  findTerms(stream, forms.literal, 0, add);
+  if (forms.hex.size) {
+    for (const run of stream.matchAll(/[a-f\d]{16,}/gi)) {
+      findTerms(run[0].toLowerCase(), forms.hex, run.index, add);
+    }
+  }
+  // Decode just the adjacent UTF-8 code points, keeping byte offsets intact.
+  if (!forms.short.size) {
+    return;
+  }
+  const bytes = Buffer.from(stream, 'latin1');
+  findTerms(stream, forms.short, 0, (start, end) => {
+    if (
+      !/[\p{L}\p{N}]$/u.test(
+        bytes.toString('utf8', Math.max(0, start - 4), start)
+      ) &&
+      !/^[\p{L}\p{N}]/u.test(bytes.toString('utf8', end, end + 4))
+    ) {
+      add(start, end);
+    }
+  });
+};
+
+/**
  * @param {string} text - Original diagnostic
  * @param {Forms} forms - Credential spellings
  * @returns {string | null} Masked text or null when nothing matched
@@ -278,49 +286,37 @@ const maskSecrets = (text, forms) => {
   if (!forms.literal.size && !forms.short.size) {
     return null;
   }
+  if (Buffer.byteLength(text) > 1024 * 1024) {
+    return '[redacted]';
+  }
   const bytes = Buffer.from(text);
-  /** @type {View} */
-  let view = { stream: bytes.toString('latin1') };
   /** @type {[number,number][]} */
   const spans = [];
-  // Search intermediate layers too. A literal credential can itself
-  // contain escapes or newlines.
-  for (let layer = 0; ; layer++) {
-    const { stream, offsets } = view;
-    /** @param {number} start - First byte
-     * @param {number} end - Exclusive end */
-    const add = (start, end) => {
-      spans.push([
-        offsets?.[start * 2] ?? start,
-        offsets?.[end * 2 - 1] ?? end,
-      ]);
-    };
-    findTerms(stream, forms.literal, 0, add);
-    if (forms.hex.size) {
-      for (const run of stream.matchAll(/[a-f\d]{16,}/gi)) {
-        findTerms(run[0].toLowerCase(), forms.hex, run.index, add);
-      }
+  // A different escape family may be literal credential text. Search each
+  // intermediate spelling and fail closed on excessive nesting or work.
+  const seen = new Set();
+  let budget = 8 * 1024 * 1024;
+  /** @param {View} view - Current spelling
+   * @param {number} depth - Escape layers decoded
+   * @returns {boolean} Whether the search completed */
+  const visit = (view, depth) => {
+    if (seen.has(view.stream)) {
+      return true;
     }
-    if (forms.short.size) {
-      for (const match of stream.matchAll(
-        /\b[\w-]+[ \t]*[:=][ \t]*["']?([^\s"',;&]+)/g
-      )) {
-        if (forms.short.has(match[1])) {
-          const end = match.index + match[0].length;
-          add(end - match[1].length, end);
-        }
-      }
+    budget -= view.stream.length;
+    if (depth > 4 || budget < 0) {
+      return false;
     }
-    const folded = decodeLayer(view, true);
-    const next = folded === view ? decodeLayer(view, false) : folded;
-    if (next === view) {
-      break;
+    seen.add(view.stream);
+    searchView(view, forms, spans);
+    const folded = decodeLayer(view, FOLD);
+    if (folded !== view) {
+      return visit(folded, depth);
     }
-    // Bound adversarial nesting without exposing the undecoded tail.
-    if (layer >= 32) {
-      return '[redacted]';
-    }
-    view = next;
+    return ESCAPES.every(rule => visit(decodeLayer(view, rule), depth + 1));
+  };
+  if (!visit({ stream: bytes.toString('latin1') }, 0)) {
+    return '[redacted]';
   }
   if (!spans.length) {
     return null;
@@ -359,6 +355,7 @@ export const containsSecret = (value, secret) => secretMatcher([secret])(value);
  */
 export const maskDiagnosticBlocks = text =>
   text
+    .slice(0, MAX_DIAGNOSTIC)
     .replaceAll(
       /PuTTY-User-Key-File[\s\S]*?(?:Private-MAC:[^\r\n]*|$)/gi,
       '[redacted]'
@@ -376,7 +373,9 @@ export const maskDiagnosticBlocks = text =>
  * @returns {string} Clean diagnostic
  */
 const cleanText = (text, max, forms) => {
-  const clean = maskDiagnosticBlocks(maskSecrets(text, forms) ?? text)
+  const clean = redactUserinfo(
+    maskDiagnosticBlocks(maskSecrets(text, forms) ?? text)
+  )
     .replaceAll(/\b((?:__Host-)?vsp_session)\s*=\s*[^;\s]+/gi, '$1=[redacted]')
     .replaceAll(URL_USERINFO, '$1')
     .replaceAll(URL_QUERY, '$1')

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,10 +7,13 @@ import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
 import { createExecutor } from '#executor/executor.mjs';
+import { mockHookHost } from '#test/hook-host.mjs';
 
 import { GIT_IDENTITY, ISOLATED_GIT_ENV, TEST_KEY } from './constants.mjs';
 import { createTestServices } from './services.mjs';
 import { waitUntil } from './wait.mjs';
+
+mockHookHost();
 
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -186,6 +189,10 @@ const configureSwarm = async (services, { linesFile, options }) => {
 export const createExecutorHarness = async (options = {}) => {
   const test = await createTestServices({ queue: { backoffMs: () => 0 } });
   const { services, paths } = test;
+  // Git wrappers can create the hook directory before the gate installs links.
+  const bin = join(paths.home, 'bin');
+  await mkdir(bin, { recursive: true, mode: 0o700 });
+  await chmod(bin, 0o700);
   const ctx = await createExecutorContext(test);
   const linesFile = join(paths.home, 'agent-lines.jsonl');
   await writeFile(linesFile, `${claudeStream('Done: all good.')}\n`);
@@ -252,9 +259,10 @@ export const createExecutorHarness = async (options = {}) => {
  * @param {Services} services - The services to read the job from
  * @param {string} id - Job id
  * @param {string[]} states - Accepted states
+ * @param {number} [timeoutMs] - Maximum wait for a state change
  * @returns {ReturnType<Services['jobs']['get']>} The job in its accepted state
  */
-export const waitForState = async (services, id, states) => {
+export const waitForState = async (services, id, states, timeoutMs) => {
   /** @type {string | undefined} */
   let last;
 
@@ -265,7 +273,7 @@ export const waitForState = async (services, id, states) => {
         last = job.state;
         return states.includes(job.state);
       },
-      { what: `job ${id} to reach ${states.join('/')}` }
+      { timeoutMs, what: `job ${id} to reach ${states.join('/')}` }
     );
   } catch (error) {
     throw new Error(

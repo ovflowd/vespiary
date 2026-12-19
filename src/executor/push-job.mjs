@@ -11,7 +11,8 @@ import { isFileProject } from '#services/projects.mjs';
 
 import { HARDENED_GIT } from './constants.mjs';
 import { git, gitEnvironmentFrom } from './git.mjs';
-import { publish } from './publish.mjs';
+import { publish, repositoryIdentity, UNKNOWN_REPOSITORY } from './publish.mjs';
+import { PushSecurityError } from './push.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Job } from '#services/types.d.ts' */
@@ -66,17 +67,61 @@ const pushTarget = async (ctx, project, commit) => {
 };
 
 /**
+ * @param {ModuleContext} ctx - Daemon
+ * @param {string} id - Finished job
+ * @param {string} message - Scrubbed verification error
+ */
+const securityAlert = async ({ services, log }, id, message) => {
+  log.error({ jobId: id }, message);
+  await services.eventsLog
+    .append('alert', {
+      subject: { kind: 'job', id },
+      data: { level: 'error', kind: 'security', jobId: id, text: message },
+    })
+    .catch(() => log.warn({ jobId: id }, 'could not raise alert'));
+};
+
+/**
+ * Recovery can never override an identity, including an explicit unsafe null.
+ *
+ * @param {Job} job - Finished job
+ * @param {import('#services/types.d.ts').Project} project - Current project
+ * @param {string} [destination] - Owner-confirmed URL
+ */
+const checkDestination = (job, project, destination) => {
+  if (isFileProject(project)) {
+    throw conflict('file projects use write approvals');
+  }
+  const recorded = job.metadata.repositoryIdentity;
+  if (destination !== undefined) {
+    if (
+      recorded !== undefined ||
+      project.sourceKind !== 'git' ||
+      project.source !== destination
+    ) {
+      throw conflict(
+        'Recovery requires a legacy job and the exact Git project URL'
+      );
+    }
+  } else if (recorded === undefined) {
+    throw conflict(UNKNOWN_REPOSITORY);
+  }
+};
+
+/**
  * Publishes the recorded object even after worktree cleanup. Never use HEAD
  * here, since the clone or a later job can be on a different commit.
  *
  * @param {ModuleContext} ctx - The daemon handling the request
  * @param {string} id - Finished job
+ * @param {string} [destination] - Explicit owner authorization for a legacy job
  * @returns {Promise<Job>} The job after a successful push
  */
-const pushOnce = async (ctx, id) => {
+const pushOnce = async (ctx, id, destination) => {
   const { services, paths, log } = ctx;
   const job = await services.jobs.get(id);
-  if (job.state === 'succeeded' && job.metadata.pushed === true) {
+  const pushed = job.state === 'succeeded' && job.metadata.pushed === true;
+  if (destination === undefined && pushed) {
     return job;
   }
   const commit = savedCommit(job);
@@ -86,12 +131,14 @@ const pushOnce = async (ctx, id) => {
     );
   }
   const project = await services.projects.get(job.projectId);
-  if (isFileProject(project)) {
-    throw conflict('file projects use write approvals');
-  }
+  checkDestination(job, project, destination);
   const deps = { services, host: hostDeps(ctx), log };
   try {
     const options = await pushTarget(ctx, project, commit);
+    let identity = job.metadata.repositoryIdentity;
+    if (destination !== undefined) {
+      identity = await repositoryIdentity(project, options);
+    }
     const grant = await buildGrant(deps, {
       jobId: id,
       projectId: project.id,
@@ -100,13 +147,14 @@ const pushOnce = async (ctx, id) => {
     });
     const transport = await prepareTransport(paths.home, grant.transport);
     try {
-      if (!grant.pushProject) {
-        throw conflict('missing project for push');
+      if (!grant.pushProject || !grant.branchRules) {
+        throw conflict('missing project or branch rules for push');
       }
       await publish({
         project: grant.pushProject,
+        branchRules: grant.branchRules,
         account: grant.transport,
-        identity: job.metadata.repositoryIdentity,
+        identity,
         id,
         recordedBranch: job.branch,
         branch: job.branch,
@@ -119,6 +167,9 @@ const pushOnce = async (ctx, id) => {
     }
   } catch (error) {
     const message = scrubText(/** @type {Error} */ (error).message);
+    if (error instanceof PushSecurityError) {
+      await securityAlert(ctx, id, message);
+    }
     await services.jobs.recordPush(job, message);
     throw conflict(message);
   } finally {
@@ -137,3 +188,14 @@ const pushes = createKeyedLocks();
  * @returns {Promise<Job>} Recorded result
  */
 export const pushJob = (ctx, id) => pushes.run(id, () => pushOnce(ctx, id));
+
+/**
+ * Shares the ordinary push lock and publication safeguards.
+ *
+ * @param {ModuleContext} ctx - Daemon
+ * @param {string} id - Finished job
+ * @param {string} destination - URL confirmed in the owner's session
+ * @returns {Promise<Job>} Recorded result
+ */
+export const recoverPush = (ctx, id, destination) =>
+  pushes.run(id, () => pushOnce(ctx, id, destination));

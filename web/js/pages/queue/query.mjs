@@ -7,8 +7,6 @@ import { HISTORY_PAGE, HISTORY_STATES } from './history.mjs';
  * @property {string} project - The project filter
  * @property {string} state - The state filter
  * @property {string} q - Text the jobs' title, prompt, id or branch contains
- * @property {string} before - History cursor: jobs older than this id
- * @property {string} after - History cursor: jobs newer than this id
  */
 
 /** The states the active view filters by; empty is any of them. */
@@ -26,7 +24,7 @@ export const MAX_SEARCH = 200;
 /**
  * Reads the view and filters from the URL.
  *
- * @returns {QueueQuery} View, filters and history cursor
+ * @returns {QueueQuery} View and filters
  */
 export const readQuery = () => {
   const query = location.value.query;
@@ -42,8 +40,6 @@ export const readQuery = () => {
     project: query.get('project') ?? '',
     state: states.includes(state) ? state : '',
     q: (query.get('q') ?? '').trim().slice(0, MAX_SEARCH),
-    before: query.get('before') ?? '',
-    after: query.get('after') ?? '',
   };
 };
 
@@ -51,10 +47,11 @@ export const readQuery = () => {
  * The query string of a view's request: of GET /queue for the active view,
  * of a page of GET /jobs for the history.
  *
- * @param {QueueQuery} query - View, filters and history cursor
+ * @param {QueueQuery} query - View and filters
+ * @param {string} [cursor] - Last job seen in display order
  * @returns {URLSearchParams} The parameters
  */
-export const jobsParams = ({ view, project, state, q, before, after }) => {
+export const jobsParams = ({ view, project, state, q }, cursor = '') => {
   const params = new URLSearchParams();
   if (project) {
     params.set('project', project);
@@ -64,6 +61,10 @@ export const jobsParams = ({ view, project, state, q, before, after }) => {
     params.set('q', q);
   }
 
+  params.set('limit', String(HISTORY_PAGE));
+  if (cursor) {
+    params.set(view === 'active' ? 'after' : 'before', cursor);
+  }
   if (view === 'active') {
     if (state) {
       params.set('state', state);
@@ -74,13 +75,6 @@ export const jobsParams = ({ view, project, state, q, before, after }) => {
 
   for (const item of state ? [state] : HISTORY_STATES) {
     params.append('state', item);
-  }
-
-  params.set('limit', String(HISTORY_PAGE));
-  if (before) {
-    params.set('before', before);
-  } else if (after) {
-    params.set('after', after);
   }
 
   return params;

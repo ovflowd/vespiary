@@ -32,6 +32,15 @@ describe('requests service', () => {
       sessionId: 's1',
     });
 
+    const earlier = await t.services.requests.list({
+      status: 'open',
+      before: agent.id,
+      limit: 1,
+    });
+    assert.deepEqual(
+      earlier.map(row => row.id),
+      [posted.id]
+    );
     const open = await t.services.requests.listOpen();
     assert.deepEqual(
       open.map(item => item.id),

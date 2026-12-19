@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { z } from 'zod';
 
 import { invalid } from '#core/errors.mjs';
@@ -193,6 +195,23 @@ const byRecency = (a, b) =>
   (b.updatedAt ?? 0) - (a.updatedAt ?? 0) || a.path.localeCompare(b.path);
 
 /**
+ * @param {HostRepo[]} matches - Sorted matches in the current snapshot
+ * @param {string} generation - Current generation
+ * @param {{after?:string,generation?:string}} query - Continuation
+ * @returns Whether to replace prior pages and where this page starts
+ */
+const repoPosition = (matches, generation, query) => {
+  const index = query.after
+    ? matches.findIndex(repo => repo.path === query.after)
+    : -1;
+  const restarted = Boolean(
+    query.after && (index < 0 || query.generation !== generation)
+  );
+  const start = restarted ? 0 : index + 1;
+  return { start, restarted };
+};
+
+/**
  * The repositories a Git account's credential reaches, cached ten minutes
  * per account. Search filters the cached list, and a limit keeps a large
  * account's answer small: the dashboard asks for its most recently changed
@@ -201,11 +220,11 @@ const byRecency = (a, b) =>
  * @param {GitImportDeps} deps - Services and host access
  * @param {string} idOrLabel - The account
  * @param
- * {{ search?: string, refresh?: boolean, limit?: number, sort?: 'path' | 'recent' }}
+ * {{ search?: string, refresh?: boolean, limit?: number, after?:string,generation?:string,sort?: 'path' | 'recent' }}
  * [query] - Words to match, whether to ask the host again, the most matches
  * to return, and their order: by path, or most recently changed first
  * @returns
- * {Promise<{ repos: HostRepo[], matched: number, total: number, fetchedAt: number }>}
+ * {Promise<{ repos: HostRepo[], matched: number, total: number, fetchedAt: number, generation:string,restarted:boolean }>}
  * The matches in that order, up to the limit, how many matched, how many the
  * account reaches and when they were listed
  */
@@ -235,8 +254,22 @@ export const accountRepos = async (deps, idOrLabel, query = {}) => {
     matches = matches.toSorted(byRecency);
   }
 
+  const generation = createHash('sha256')
+    .update(
+      JSON.stringify([
+        account.id,
+        fetchedAt,
+        query.search ?? '',
+        query.sort ?? 'path',
+        matches.map(repo => repo.path),
+      ])
+    )
+    .digest('base64url');
+  const { start, restarted } = repoPosition(matches, generation, query);
   return {
-    repos: query.limit ? matches.slice(0, query.limit) : matches,
+    generation,
+    restarted,
+    repos: matches.slice(start, query.limit ? start + query.limit : undefined),
     matched: matches.length,
     total: repos.length,
     fetchedAt,

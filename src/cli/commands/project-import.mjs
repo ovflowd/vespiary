@@ -184,6 +184,9 @@ const listWrites = async ctx => {
     query.set('state', ctx.opts.state);
   }
 
+  if (ctx.opts.before) {
+    query.set('before', ctx.opts.before);
+  }
   const body = await client.get(`/sources/writes?${query}`);
 
   ctx.out.result(body, data =>
@@ -267,6 +270,7 @@ const registerSnapshotCommands = (io, projects) => {
 
   const writes = projects
     .command('writes')
+    .option('--before <id>', 'writes older than this id')
     .option('--project <name>', 'one project')
     .option(
       '--state <state>',

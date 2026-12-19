@@ -35,7 +35,7 @@ export const buildOptions = (overrides = {}) =>
       filesDir: '/jobs/j_1',
       writableRoots: ['/jobs/j_1/scratch', '/repos/demo/.git'],
       account: null,
-      detected: null,
+      detected: { installed: true, version: '2.1.295' },
       ...overrides,
     })
   );

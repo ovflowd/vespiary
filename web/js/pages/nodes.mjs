@@ -5,6 +5,8 @@ import { CliCommands } from '../components/cli-commands.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
 import { NodeCard } from '../components/node-card.mjs';
+import { PagingFooter, useWindowedList } from '../components/paging.mjs';
+import { Skeleton } from '../components/skeleton.mjs';
 import { Tooltip } from '../components/tooltip.mjs';
 import {
   Badge,
@@ -314,6 +316,7 @@ export const NodesPage = () => {
   );
   /** @type {any[]} */
   const list = nodes.data?.nodes ?? [];
+  const { items, paging } = useWindowedList(list);
   const current = status.value;
   // Which node answers comes with the nodes, so nothing is judged before it
   // is known; a satellite takes no nodes of its own.
@@ -335,11 +338,12 @@ export const NodesPage = () => {
     <${ErrorNotice} error=${nodes.error} retry=${nodes.reload} />
     <${Loaded}
       loading=${nodes.loading}
+      skeleton=${html`<${Skeleton} grid="grid node-grid" />`}
       empty=${list.length === 0}
       fallback=${html`<${Card}><${Empty} title="No nodes yet" /><//>`}
     >
       <${NodeGrid}
-        nodes=${list}
+        nodes=${items}
         selfId=${selfId}
         open=${(
           /** @type {NodeDialogKind} */ kind,
@@ -347,6 +351,7 @@ export const NodesPage = () => {
         ) => setDialog({ kind, nodeId })}
         reload=${nodes.reload}
       />
+      ${paging ? html`<${PagingFooter} paging=${paging} />` : null}
     <//>
     <${NodeDialog}
       dialog=${open && dialog ? { kind: dialog.kind, node: open } : null}

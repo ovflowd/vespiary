@@ -275,7 +275,7 @@ export const transcript = (provider, emit) => {
   const plain = line => {
     let text = clean(line.endsWith('\r') ? line.slice(0, -1) : line);
     if (awaitingCredential) {
-      text = text.replace(/^(\s*)[\w.~+/=-]+/u, '$1[redacted]');
+      text = text.replace(/^(\s*)\S.*/u, '$1[redacted]');
     }
     if (text.trim()) {
       awaitingCredential = awaitsCredential(line);

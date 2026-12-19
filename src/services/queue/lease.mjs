@@ -11,7 +11,7 @@ import {
   RESULT_SUMMARY_MAX,
   RESULT_TEXT_MAX,
 } from '../constants.mjs';
-import { branchOutcome, toLeasedJob } from '../job-model.mjs';
+import { completionOutcome, toLeasedJob } from '../job-model.mjs';
 import { getValue, setValue } from '../kv.mjs';
 import { runsProviderJobs } from '../nodes.mjs';
 import { fromJson, sqlList, toJson } from '../utils.mjs';
@@ -254,7 +254,7 @@ const findCandidates = (
 
   return store.all(
     `SELECT * FROM jobs
-     WHERE state = 'queued' ${routing ? '' : 'AND (available_at IS NULL OR available_at <= ?)'}
+     WHERE state = 'queued' AND COALESCE(created_by, '') <> 'merge-queue' ${routing ? '' : 'AND (available_at IS NULL OR available_at <= ?)'}
        AND (node_affinity IS NULL OR node_affinity = ?)
        AND ${LABELS_FIT[store.driver]}
        ${projectFilter}
@@ -479,11 +479,7 @@ export const complete = async (deps, id, token, result = {}) => {
     assertHolder(row, token);
 
     const now = clock.now();
-    const { metadata, pushError, pushSkipped } = branchOutcome({
-      ...fromJson(row.metadata, {}),
-      ...result.metadata,
-    });
-
+    const { metadata, pushError, pushSkipped } = completionOutcome(row, result);
     await store.run(
       `UPDATE jobs SET state = 'succeeded', exit_code = ?, result_summary = ?, error = NULL, finished_at = ?,
          updated_at = ?, lease_token = NULL, lease_expires_at = NULL, metadata = ?

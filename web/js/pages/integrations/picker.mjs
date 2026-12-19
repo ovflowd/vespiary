@@ -5,6 +5,7 @@ import { ChannelForm } from '../../components/channels/channel-form.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { ProviderAccounts } from '../../components/forms/account-cards.mjs';
 import { IntegrationCard } from '../../components/integration-card.mjs';
+import { Skeleton } from '../../components/skeleton.mjs';
 import { ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -237,6 +238,7 @@ const AddBody = ({ kind, group, onPick, onDone, onCancel, onAdded }) => {
     <${ErrorNotice} error=${list.error} retry=${list.reload} />
     <${Loaded}
       loading=${kinds.loading || list.loading}
+      skeleton=${html`<${Skeleton} grid="integration-grid picker" />`}
       empty=${false}
       fallback=${null}
     >

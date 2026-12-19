@@ -366,6 +366,30 @@ describe('the Import dialog’s listings, account by account', () => {
   const [acme, ops, home] = ACCOUNTS;
   const accounts = [acme, ops, home];
 
+  it('replaces earlier pages when the repository snapshot changes', async () => {
+    const { daemon, store, now } = setUp();
+    store.list([ops]);
+    daemon.answer(/ga2/u, { ...LARGE, generation: 'old' });
+    await settle();
+    const pending = store.more(
+      'ga2',
+      '',
+      'ops/aardvark',
+      new AbortController().signal
+    );
+    daemon.answer(/generation=old/u, {
+      repos: [repo('ops/new')],
+      total: 2,
+      generation: 'new',
+      restarted: true,
+    });
+    await pending;
+    assert.deepEqual(now().ga2?.repos, [repo('ops/new')]);
+    assert.equal(now().ga2?.complete, false);
+    assert.equal(now().ga2?.restarted, true);
+    store.close();
+  });
+
   it('lists every account on its own: a slow or failing one holds up none', async () => {
     const { daemon, store, now } = setUp();
     store.list(accounts);

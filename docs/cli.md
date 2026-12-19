@@ -228,6 +228,22 @@ Most pages match the group of the same name.
 The CLI authenticates through the socket or a token. Register passkeys and use
 [built-in chat](dashboard.md#chat) in the browser.
 
+Use `queue ls --limit 50` to read the queue in run order. Pass `next` from the JSON response to
+`--after` to continue with the same filters.
+
+Use `jobs logs <id> --paged --json` for a block of text and a byte cursor. Pass `next` to
+`--before` until it reaches zero. For `events --recent`, `requests ls`, `approvals ls` and
+`projects writes`, pass the last id to `--before`. For approvals ordered by deadline, start
+with `--from-expiry 0` and continue with both the last expiry in milliseconds and the last id.
+For `projects repos`, pass the last repository path to `--after` and the returned `generation` to
+`--generation` with the same search and limit. If `restarted` is true, replace the earlier pages.
+
+## Audit log
+
+`vespiary audit --search deploy --since 2026-12-01 --until 2026-12-07` matches actor, action
+or target across both UTC dates and the days between them. Use `--actor` and `--action` for
+exact matches. Pass the last entry's ID to `--before` to read older entries.
+
 ## Logs
 
 `vespiary logs` prints the newest 50 entries of the log, oldest first: each event's time, level,

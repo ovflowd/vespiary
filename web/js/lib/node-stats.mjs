@@ -100,8 +100,15 @@ export const loadCluster = async signal => {
   /** @type {any[]} */
   const jobs = [];
   for (const state of ACTIVE_STATES) {
-    const page = await api.get(`/queue?state=${state}`, { signal });
-    jobs.push(...page.jobs);
+    let after = '';
+    do {
+      const page = await api.get(
+        `/queue?state=${state}${after ? `&after=${encodeURIComponent(after)}` : ''}`,
+        { signal }
+      );
+      jobs.push(...page.jobs);
+      after = page.next;
+    } while (after && !signal.aborted);
   }
 
   return {

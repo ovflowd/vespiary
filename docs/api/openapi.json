@@ -395,8 +395,38 @@
           "Status"
         ],
         "summary": "Read the audit log",
-        "description": "Roles: `admin`.\n\nEvery change an admin made through the API, newest first.",
+        "description": "Roles: `admin`.\n\nAdmin changes, newest first. Search actor, action or target. Dates are inclusive UTC days. Pass next as before until next is null.",
         "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
           {
             "name": "limit",
             "in": "query",
@@ -413,7 +443,8 @@
             "required": false,
             "schema": {
               "type": "string",
-              "minLength": 1
+              "maxLength": 100,
+              "pattern": "^[a-z]+_[a-z0-9]+$"
             }
           },
           {
@@ -700,8 +731,18 @@
           "Events"
         ],
         "summary": "List the newest events",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first, in the shape the stream sends, filtered by exact types. 20 by default, at most 100.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first, in the shape the stream sends, filtered by exact types. Pass `next` as `before` even on empty pages until `next` is null. 20 by default, at most 100.",
         "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
           {
             "name": "limit",
             "in": "query",
@@ -761,7 +802,7 @@
           "Queue"
         ],
         "summary": "List the queue",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nLeased and running jobs, then queued ones in the order they will run, then parked ones. Jobs run by priority (highest first), then rank, then age. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nLeased and running jobs, then queued ones in the order they will run, then parked ones. Jobs run by priority (highest first), then rank, then age. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue. Pass `next` as `after` with the same filters and `limit` to continue. `total` counts all matches and `waiting` counts queued matches (parked for the parked filter).",
         "parameters": [
           {
             "name": "state",
@@ -796,6 +837,26 @@
             "schema": {
               "type": "string",
               "maxLength": 200
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5000
             }
           }
         ],
@@ -1498,6 +1559,69 @@
         "x-vespiary-action": "queue"
       }
     },
+    "/api/v1/jobs/{id}/recover-push": {
+      "post": {
+        "operationId": "recoverJobPush",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Authorize a legacy push to a named Git repository",
+        "description": "An owner dashboard session only. Tokens and the socket are refused.\n\nOnly for jobs without a recorded identity. Verify the destination independently. It must match the project and clone URLs. Normal branch and node safeguards apply. The request and outcome are audited.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "destination": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "destination"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/jobs": {
       "get": {
         "operationId": "listJobs",
@@ -1576,7 +1700,8 @@
             "required": false,
             "schema": {
               "type": "string",
-              "minLength": 1
+              "maxLength": 100,
+              "pattern": "^[a-z]+_[a-z0-9]+$"
             }
           },
           {
@@ -1585,7 +1710,8 @@
             "required": false,
             "schema": {
               "type": "string",
-              "minLength": 1
+              "maxLength": 100,
+              "pattern": "^[a-z]+_[a-z0-9]+$"
             }
           },
           {
@@ -1707,7 +1833,7 @@
           "Jobs"
         ],
         "summary": "Read a job's output",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe last `tail` lines (default 200), kept on the node that ran the job. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe last `tail` lines (default 200), kept on the node that ran the job. With `paged=1`, returns JSON with text and a byte cursor `next` (zero at the start). Pass that cursor as `before` for older text. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -1720,6 +1846,16 @@
             }
           },
           {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          {
             "name": "tail",
             "in": "query",
             "required": false,
@@ -1727,6 +1863,17 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 100000
+            }
+          },
+          {
+            "name": "paged",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "boolean"
+              ]
             }
           },
           {
@@ -1754,6 +1901,9 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -1778,7 +1928,7 @@
           "Jobs"
         ],
         "summary": "Read a job's stderr log",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe agent's stderr. Jobs that ran before the setup log existed have the setup command's output here too. The last `tail` lines (default 200), kept on the node that ran the job. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe agent's stderr. Jobs that ran before the setup log existed have the setup command's output here too. The last `tail` lines (default 200), kept on the node that ran the job. With `paged=1`, returns JSON with text and a byte cursor `next` (zero at the start). Pass that cursor as `before` for older text. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -1791,6 +1941,16 @@
             }
           },
           {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          {
             "name": "tail",
             "in": "query",
             "required": false,
@@ -1798,6 +1958,17 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 100000
+            }
+          },
+          {
+            "name": "paged",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "boolean"
+              ]
             }
           },
           {
@@ -1825,6 +1996,9 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -1849,7 +2023,7 @@
           "Jobs"
         ],
         "summary": "Read a job's setup log",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe project's setup command's output, run before the agent: the command, what it printed and how it ended (`[vespiary] setup exited with code 0 after 12.3 s`). Empty when the attempt ran no setup. The last `tail` lines (default 200), kept on the node that ran the job. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe project's setup command's output, run before the agent: the command, what it printed and how it ended (`[vespiary] setup exited with code 0 after 12.3 s`). Empty when the attempt ran no setup. The last `tail` lines (default 200), kept on the node that ran the job. With `paged=1`, returns JSON with text and a byte cursor `next` (zero at the start). Pass that cursor as `before` for older text. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -1862,6 +2036,16 @@
             }
           },
           {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          {
             "name": "tail",
             "in": "query",
             "required": false,
@@ -1869,6 +2053,17 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 100000
+            }
+          },
+          {
+            "name": "paged",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "boolean"
+              ]
             }
           },
           {
@@ -1896,6 +2091,9 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -2242,7 +2440,8 @@
             "required": false,
             "schema": {
               "type": "string",
-              "minLength": 1
+              "maxLength": 100,
+              "pattern": "^[a-z]+_[a-z0-9]+$"
             }
           },
           {
@@ -2539,8 +2738,28 @@
           "Approvals"
         ],
         "summary": "List approvals",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy state (`decided` for every state but pending) and by text in the ref, kind, summary or either person, or with `kinds` (comma-separated) in those kinds too, newest first. For the next page, pass the id of the last approval as `before`.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy state (`decided` for every state but pending) and by text in the ref, kind, summary or either person, or with `kinds` (comma-separated) in those kinds too, newest first. For the next page, pass the id of the last approval as `before`. Filter by `jobId` for one job. For earliest deadlines first, start with `fromExpiry=0`, then send the last expiresAt as `fromExpiry` and id as `before` together.",
         "parameters": [
+          {
+            "name": "jobId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "fromExpiry",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
           {
             "name": "state",
             "in": "query",
@@ -2581,7 +2800,8 @@
             "required": false,
             "schema": {
               "type": "string",
-              "minLength": 1
+              "maxLength": 100,
+              "pattern": "^[a-z]+_[a-z0-9]+$"
             }
           },
           {
@@ -4383,6 +4603,107 @@
                     "additionalProperties": false
                   },
                   {
+                    "title": "mergeQueue",
+                    "default": {},
+                    "type": "object",
+                    "properties": {
+                      "enabled": {
+                        "default": false,
+                        "type": "boolean"
+                      },
+                      "baseBranches": {
+                        "default": [],
+                        "maxItems": 32,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 255,
+                          "pattern": "^(?!-)(?!.*\\.\\.)(?!.*\\.lock(?:\\/|$))[\\w-][\\w.-]*(?:\\/[\\w-][\\w.-]*)*(?<!\\.)$"
+                        }
+                      },
+                      "queueReviewedWork": {
+                        "default": false,
+                        "type": "boolean"
+                      },
+                      "approvalMode": {
+                        "default": "per-entry",
+                        "type": "string",
+                        "enum": [
+                          "per-entry",
+                          "standing"
+                        ]
+                      },
+                      "approvalHours": {
+                        "default": 1,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 168
+                      },
+                      "requireSignature": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "checks": {
+                        "default": [],
+                        "maxItems": 64,
+                        "type": "array",
+                        "items": {
+                          "minItems": 1,
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2048,
+                            "pattern": "^[^\\0]+$"
+                          }
+                        }
+                      },
+                      "allowBaselineFailures": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "mergeMethod": {
+                        "default": "squash",
+                        "type": "string",
+                        "enum": [
+                          "squash",
+                          "rebase",
+                          "keep"
+                        ]
+                      },
+                      "speculativeGroupSize": {
+                        "default": 1,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 16
+                      },
+                      "waitForRequiredCI": {
+                        "default": false,
+                        "type": "boolean"
+                      },
+                      "pauseOnRedBase": {
+                        "default": false,
+                        "type": "boolean"
+                      },
+                      "requeueOnMovedBase": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "maxRetries": {
+                        "default": 3,
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "queueFixOnFailure": {
+                        "default": false,
+                        "type": "boolean"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
                     "title": "security",
                     "default": {},
                     "type": "object",
@@ -4985,6 +5306,12 @@
                         "additionalProperties": {
                           "anyOf": [
                             {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 200,
@@ -5086,6 +5413,12 @@
                         },
                         "additionalProperties": {
                           "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             {
                               "type": "string",
                               "minLength": 1,
@@ -5228,6 +5561,12 @@
                         },
                         "additionalProperties": {
                           "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             {
                               "type": "string",
                               "minLength": 1,
@@ -5372,6 +5711,12 @@
                         "additionalProperties": {
                           "anyOf": [
                             {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 200,
@@ -5514,6 +5859,12 @@
                         },
                         "additionalProperties": {
                           "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             {
                               "type": "string",
                               "minLength": 1,
@@ -5731,6 +6082,12 @@
                     },
                     "additionalProperties": {
                       "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         {
                           "type": "string",
                           "minLength": 1,
@@ -6737,7 +7094,7 @@
           "Projects"
         ],
         "summary": "List the repositories a Git account reaches",
-        "description": "Roles: `admin`.\n\nFiltered by `search`, every word in the path or description, and cached for ten minutes unless `refresh=true`. `sort=recent` puts the most recently changed first instead of ordering by path, and `limit` returns at most that many matches; `matched` says how many there are and `total` how many the account reaches. Admins only: it shows what the account's credential reaches, which Vespiary does not limit further.",
+        "description": "Roles: `admin`.\n\nFiltered by `search`, every word in the path or description, and cached for ten minutes unless `refresh=true`. `sort=recent` puts the most recently changed first instead of ordering by path, and `limit` returns at most that many matches; `matched` says how many there are and `total` how many the account reaches. Continue with the last repository path as `after` and the returned `generation`. Replace earlier pages when `restarted` is true. Admins only: it shows what the account's credential reaches, which Vespiary does not limit further.",
         "parameters": [
           {
             "name": "account",
@@ -6747,6 +7104,25 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200
+            }
+          },
+          {
+            "name": "generation",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[\\w-]{43}$"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
             }
           },
           {
@@ -7652,8 +8028,18 @@
           "File remotes"
         ],
         "summary": "List writes back to file remotes",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first: `pending` with its approval, `applying`, `applied`, `conflict` with the paths, `failed` with its error, and `denied`. A conflict or failure also raises a `source.write_conflict` or `source.write_failed` alert.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first. Continue with the last write id as `before`. States include `pending` with its approval, `applying`, `applied`, `conflict` with the paths, `failed` with its error, and `denied`. A conflict or failure also raises a `source.write_conflict` or `source.write_failed` alert.",
         "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "pattern": "^[a-z]+_[a-z0-9]+$"
+            }
+          },
           {
             "name": "project",
             "in": "query",
@@ -10649,8 +11035,18 @@
           "Chat"
         ],
         "summary": "Read your dashboard chat",
-        "description": "A dashboard session only, whose person may `ask` or `request`; tokens and the socket are refused.\n\nThe newest messages, or those after `after`, oldest first, with the last one read and how many answers came since. Runs on the cluster leader, which holds the chat and its files; another node answers 503, and so does the leader while the chat is off (`details.reason` is `off`).",
+        "description": "A dashboard session only, whose person may `ask` or `request`; tokens and the socket are refused.\n\nThe newest messages, those before `before`, or those after `after`, oldest first, with the last one read and how many answers came since. Runs on the cluster leader, which holds the chat and its files; another node answers 503, and so does the leader while the chat is off (`details.reason` is `off`).",
         "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
           {
             "name": "after",
             "in": "query",
@@ -10685,6 +11081,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ],
@@ -10738,6 +11139,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ],
@@ -10786,6 +11192,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ],
@@ -10813,6 +11224,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ],
@@ -10862,6 +11278,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ],
@@ -10903,6 +11324,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ],
@@ -10935,6 +11361,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ],

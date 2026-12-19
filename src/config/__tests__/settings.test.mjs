@@ -38,6 +38,7 @@ describe('settings schema', () => {
       'messaging',
       'dashboard',
       'executor',
+      'mergeQueue',
       'security',
       'janitor',
       'runners',

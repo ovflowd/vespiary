@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
+import { safeLogData } from '../logs.mjs';
+
 /** @type {Awaited<ReturnType<typeof createTestServices>>} */
 let t;
 beforeEach(async () => {
@@ -11,6 +13,63 @@ beforeEach(async () => {
 afterEach(() => t.cleanup());
 
 describe('accounts service', () => {
+  it('removes URL credentials from legacy errors, checks and logs before storage', async () => {
+    const { accounts, git } = t.services;
+    const { id } = await accounts.create({
+      provider: 'codex',
+      label: 'login',
+      authKind: 'cli_login',
+    });
+    const account = await git.createAccount({
+      label: 'git',
+      host: 'host.example',
+      hostType: 'gitea',
+      method: 'token',
+      secret: 'unrelated-key',
+    });
+    const expected = 'https://host.example/repo';
+    for (const separator of [
+      ' ',
+      '\t',
+      '\r',
+      '\n',
+      '\r\n',
+      '\u00a0',
+      '\u2003',
+      '\u2028',
+      '\u2029',
+    ]) {
+      const detail = `https://alice:example${separator}password@host.example/repo`;
+      await t.store.run('UPDATE accounts SET last_error = ? WHERE id = ?', [
+        detail,
+        id,
+      ]);
+      const legacy = await accounts.get(id);
+      assert.equal(legacy.lastError, expected);
+
+      accounts.registerTester('codex', async () => ({ ok: false, detail }));
+      const result = await accounts.test(id);
+      assert.equal(result.detail, expected);
+      const row = await t.store.get(
+        'SELECT last_error FROM accounts WHERE id = ?',
+        [id]
+      );
+      assert.equal(row?.last_error, expected);
+
+      await git.recordAccountCheck(account.id, {
+        check: { status: 'fail', at: 1, detail },
+      });
+      const stored = await t.store.get(
+        'SELECT last_check FROM git_accounts WHERE id = ?',
+        [account.id]
+      );
+      assert.equal(JSON.parse(stored?.last_check).detail, expected);
+      const read = await git.getAccount(account.id);
+      assert.equal(read.lastCheck?.detail, expected);
+      assert.equal(safeLogData({ detail }).detail, expected);
+    }
+  });
+
   it('hides multiline headers and encoded credentials on write and legacy reads', async () => {
     const { accounts } = t.services;
     const secret = 'fake+/key\nsecond';

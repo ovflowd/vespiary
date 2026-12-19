@@ -12,9 +12,13 @@ import {
 
 import { GIT_TIMEOUTS, HARDENED_GIT } from './constants.mjs';
 import { git, gitConfigEnv, gitEnv, gitTry } from './git.mjs';
+import { inspectBranch, verifyCreation } from './push.mjs';
 
 /** @import { PushProject, Transport } from '#git/types.d.ts' */
-/** @import { GitConfigPair, GitOptions } from './types.d.ts' */
+/** @import { GitConfigPair, GitOptions, WorkspaceContext } from './types.d.ts' */
+
+export const UNKNOWN_REPOSITORY =
+  'Push refused: no recorded repository identity. An owner must confirm the destination via POST /api/v1/jobs/:id/recover-push.';
 
 /**
  * Bind both project and effective destination before the agent starts.
@@ -87,11 +91,24 @@ export const repositoryIdentity = async (project, options) => {
   return target?.identity ?? null;
 };
 
+/** @param {GitOptions} options - Original worktree */
+const objectPath = options =>
+  git(
+    [
+      ...HARDENED_GIT,
+      'rev-parse',
+      '--path-format=absolute',
+      '--git-path',
+      'objects',
+    ],
+    options
+  );
+
 /**
  * Publish only owned job refs. The private hook checks the actual receive-pack
  * advertisement too, closing the race between ls-remote and a fast-forward.
  *
- * @param {{project:PushProject, account?:Pick<Transport,'host'|'kind'>|null, identity:unknown, id:string, recordedBranch?:string|null, branch:string|null, commit:string, options:GitOptions, env:GitOptions['env']}} input - Saved object and authenticated transport
+ * @param {{branchRules?:string[],context?:Pick<WorkspaceContext,'run'|'probe'>,project:PushProject, account?:Pick<Transport,'host'|'kind'>|null, identity:unknown, id:string, recordedBranch?:string|null, branch:string|null, commit:string, options:GitOptions, env:GitOptions['env']}} input - Saved object and authenticated transport
  * @returns {Promise<void>}
  */
 export const publish = async input => {
@@ -120,16 +137,7 @@ export const publish = async input => {
   const url = account ? accountUrl(current.url, account) : current.url;
   const ref = `refs/heads/${branch}`;
   await git([...HARDENED_GIT, 'check-ref-format', ref], options);
-  const objects = await git(
-    [
-      ...HARDENED_GIT,
-      'rev-parse',
-      '--path-format=absolute',
-      '--git-path',
-      'objects',
-    ],
-    options
-  );
+  const objects = await objectPath(options);
   const cwd = await mkdtemp(join(tmpdir(), 'vespiary-publish-'));
   try {
     const transport = {
@@ -147,7 +155,13 @@ export const publish = async input => {
       const credentials = await daemonCredentials(cwd, options.env);
       Object.assign(transport.env, credentials);
     }
-    await updateRemote(transport, { url, commit, ref });
+    await updateRemote(transport, {
+      url,
+      commit,
+      ref,
+      branchRules: input.branchRules ?? [],
+      context: input.context ?? { run: git, probe: gitTry },
+    });
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
@@ -245,23 +259,17 @@ const isolatedEnv = env => {
  * Verify the live default and ancestor immediately before a normal push.
  *
  * @param {GitOptions & {cwd:string}} transport - Private bare repository
- * @param {{url:string,commit:string,ref:string}} target - Verified destination
+ * @param {{url:string,commit:string,ref:string,branchRules:string[],context:Pick<WorkspaceContext,'run'|'probe'>}} target - Verified destination
  * @returns {Promise<void>}
  */
-const updateRemote = async (transport, { url, commit, ref }) => {
+const updateRemote = async (transport, target) => {
+  const { url, commit, ref, context } = target;
   const args = [...HARDENED_GIT, '-c', 'http.followRedirects=false'];
-  const refs = await git(
-    [...args, 'ls-remote', '--symref', '--', url, 'HEAD', ref],
-    transport
-  );
-  const lines = refs.split('\n');
-  if (
-    !refs.startsWith('ref: refs/heads/') ||
-    lines.includes(`ref: ${ref}\tHEAD`)
-  ) {
-    throw conflict('push refused: unknown or default remote branch');
+  const inspected = await inspectBranch(target, transport, args);
+  if (typeof inspected === 'string') {
+    throw conflict(`push refused: ${inspected}`);
   }
-  const old = lines.find(line => line.endsWith(`\t${ref}`))?.split('\t')[0];
+  const old = inspected.expected;
   if (old === commit) {
     return;
   }
@@ -277,7 +285,7 @@ const updateRemote = async (transport, { url, commit, ref }) => {
       throw conflict('push refused: non-fast-forward');
     }
   }
-  const expected = old ?? '0'.repeat(commit.length);
+  const expected = old || '0'.repeat(commit.length);
   await writeFile(
     join(transport.cwd, 'pre-push'),
     `#!/bin/sh
@@ -287,7 +295,7 @@ if read -r extra; then exit 1; fi
 `,
     { mode: 0o700 }
   );
-  await git(
+  const push = context.run(
     [
       ...args,
       '-c',
@@ -302,4 +310,13 @@ if read -r extra; then exit 1; fi
     ],
     transport
   );
+  if (old) {
+    await push;
+    return;
+  }
+  await push.catch(async error => {
+    await verifyCreation(inspected, commit, false);
+    throw error;
+  });
+  await verifyCreation(inspected, commit, true);
 };

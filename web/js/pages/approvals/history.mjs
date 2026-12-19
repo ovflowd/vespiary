@@ -1,5 +1,3 @@
-import { useState } from 'preact/hooks';
-
 import {
   ApprovalKind,
   ApprovalState,
@@ -7,13 +5,13 @@ import {
 import { SearchField, SelectField } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { FilterBar } from '../../components/list-controls.mjs';
+import { PagingFooter, useCursorList } from '../../components/paging.mjs';
 import {
   Card,
   DataTable,
   Empty,
   ErrorNotice,
   Loaded,
-  Spinner,
   Time,
 } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
@@ -27,10 +25,8 @@ import {
 } from '../../lib/approvals.mjs';
 import { DECIDED_APPROVAL_STATES } from '../../lib/constants.mjs';
 import { plural } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { href, setQuery } from '../../lib/router.mjs';
-import { toastError } from '../../lib/toast.mjs';
+import { href, location, setQuery } from '../../lib/router.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -106,7 +102,7 @@ const PAGE = 50;
  * decision filter (empty for any), the search text and the id of the last
  * approval already shown
  * @param {AbortSignal} [signal] - Cancels the request
- * @returns {Promise<any[]>} The page
+ * @returns {Promise<{items:any[],next:string|null}>} The page
  */
 const fetchPage = async ({ state, search, before }, signal) => {
   const params = new URLSearchParams({
@@ -127,59 +123,10 @@ const fetchPage = async ({ state, search, before }, signal) => {
 
   const { approvals } = await api.get(`/approvals?${params}`, { signal });
 
-  return approvals;
-};
-
-/**
- * Decided approvals: the newest page, kept fresh, and the older pages read
- * with "Load older". A change of filters starts over.
- *
- * @param {string} state - The decision filter, empty for any
- * @param {string} search - The search text, as of the last pause in typing
- * @returns {{ history: ReturnType<typeof useResource<any[]>>, items: any[], more: boolean, older: boolean, loadOlder: () => Promise<void> }}
- * The first page's resource, every approval shown, whether older ones may
- * exist, whether they are loading, and what loads them
- */
-const useHistory = (state, search) => {
-  const history = useResource(
-    signal => fetchPage({ state, search }, signal),
-    [state, search],
-    { events: ['approval.*'] }
-  );
-  const [pages, setPages] = useState(
-    /** @type {{ key: string, items: any[], more: boolean }} */ ({
-      key: '',
-      items: [],
-      more: true,
-    })
-  );
-  const [older, setOlder] = useState(false);
-  const key = `${state}\n${search}`;
-  const first = history.data ?? [];
-  const extra = pages.key === key ? pages : { key, items: [], more: true };
-  const seen = new Set(first.map(item => item.id));
-  const items = [...first, ...extra.items.filter(item => !seen.has(item.id))];
-  const more = extra.items.length > 0 ? extra.more : first.length >= PAGE;
-
-  /** Reads the page after the last approval shown. */
-  const loadOlder = async () => {
-    setOlder(true);
-
-    try {
-      const page = await fetchPage({ state, search, before: items.at(-1)?.id });
-      setPages({
-        key,
-        items: [...extra.items, ...page],
-        more: page.length >= PAGE,
-      });
-    } catch (error) {
-      toastError(error);
-    } finally {
-      setOlder(false);
-    }
+  return {
+    items: approvals,
+    next: approvals.length >= PAGE ? approvals.at(-1).id : null,
   };
-
-  return { history, items, more, older, loadOlder };
 };
 
 /**
@@ -193,20 +140,6 @@ const Count = ({ shown, more }) =>
   html`<span class="muted small" aria-live="polite"
     >${plural(shown, 'decision')}${more ? ' so far' : ''}</span
   >`;
-
-/**
- * The button that reads the next page of older decisions.
- *
- * @param {{ busy: boolean, onClick: () => void }} props - Whether it is
- * reading, and what reads
- * @returns {Markup} The button in its row
- */
-const LoadOlder = ({ busy, onClick }) =>
-  html`<div class="row">
-    <button type="button" class="small" disabled=${busy} onClick=${onClick}>
-      ${busy ? html`<${Spinner} />` : html`<${Icon} name="down" />`} Load older
-    </button>
-  </div>`;
 
 /**
  * The history's empty state: none decided yet, or none matching.
@@ -240,20 +173,16 @@ const NoDecisions = ({ filtered, onClear }) =>
  * @returns {Markup} The view
  */
 export const HistoryView = ({ state }) => {
-  const [search, setSearch] = useState('');
-  const { history, items, more, older, loadOlder } = useHistory(
-    state,
-    search.trim()
+  const search = location.value.query.get('q') ?? '';
+  const history = useCursorList(
+    JSON.stringify([state, search]),
+    (before, signal) => fetchPage({ state, search, before }, signal),
+    ['approval.*']
   );
-  /** Clears both filters. */
-  const clear = () => {
-    setSearch('');
-    setQuery({ state: null });
-  };
-
+  const { items, paging } = history;
   return html`<${FilterBar}
       label="Filter decisions"
-      summary=${html`<${Count} shown=${items.length} more=${more} />`}
+      summary=${html`<${Count} shown=${items.length} more=${Boolean(paging.next)} />`}
     >
       <${SelectField}
         label="Decision"
@@ -264,27 +193,27 @@ export const HistoryView = ({ state }) => {
       <${SearchField}
         label="Search"
         value=${search}
-        onChange=${setSearch}
+        onChange=${(/** @type {string} */ q) => setQuery({ q })}
         placeholder="Ref, kind, summary or person"
         maxLength=${200}
       />
     <//>
     <${ErrorNotice} error=${history.error} retry=${history.reload} />
     <${Loaded}
-      loading=${history.loading}
-      empty=${items.length === 0}
+      empty=${!history.loading && items.length === 0}
       fallback=${html`<${NoDecisions}
         filtered=${Boolean(state || search.trim())}
-        onClear=${clear}
+        onClear=${() => setQuery({ state: null, q: null })}
       />`}
     >
       <${DataTable}
+        busy=${history.loading || paging.busy}
         card=${true}
         caption="Decided approvals, newest first"
         columns=${COLUMNS}
       >
         ${items.map(approval => html`<${HistoryRow} key=${approval.id} approval=${approval} />`)}
       <//>
-      ${more ? html`<${LoadOlder} busy=${older} onClick=${loadOlder} />` : null}
+      ${history.loading ? null : html`<${PagingFooter} paging=${paging} />`}
     <//>`;
 };

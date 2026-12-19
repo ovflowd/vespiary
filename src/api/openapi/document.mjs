@@ -194,6 +194,9 @@ export const whoMayCall = op => {
     return 'No sign-in needed.';
   }
 
+  if (op.sessionOnly && !op.action) {
+    return 'An owner dashboard session only. Tokens and the socket are refused.';
+  }
   if (op.sessionOnly) {
     return `A dashboard session only, whose person may \`${op.action ?? 'ask'}\` or \`request\`; tokens and the socket are refused.`;
   }
@@ -218,6 +221,9 @@ export const whoMayCall = op => {
  * @returns {Record<string, string[]>[] | undefined} The requirements
  */
 const securityOf = op => {
+  if (op.sessionOnly) {
+    return [{ passkeySession: [] }];
+  }
   if (op.roles.length === 0) {
     return [];
   }

@@ -61,6 +61,10 @@ export interface RepairInput {
 export interface FinalizeInput {
   project?: PushProject;
   account?: Pick<Transport, 'host' | 'kind'> | null;
+  branchRules?: string[];
+  messagePath?: string;
+  trailers?: unknown;
+  model?: string | null;
   workspace: Workspace;
   job: Job;
   push: boolean;
@@ -73,6 +77,7 @@ export interface FinalizeInput {
 }
 
 export interface FinalizeResult {
+  securityAlert?: boolean;
   commit: string | null;
   commits: number;
   committed: boolean;

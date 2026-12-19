@@ -237,6 +237,13 @@ for (const driver of DRIVERS) {
         [second.id, first.id]
       );
 
+      const deadlines = await t.services.approvals.list({ fromExpiry: 0 });
+      const [head] = deadlines;
+      const following = await t.services.approvals.list({
+        fromExpiry: head?.expiresAt,
+        before: head?.id,
+      });
+      assert.deepEqual(following, deadlines.slice(1));
       const page = await t.services.approvals.list({ limit: 2 });
       assert.deepEqual(
         page.map(item => item.id),

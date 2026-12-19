@@ -475,10 +475,29 @@ Each release's notes are its section of this file (see
 
 - Git account setup and reauthorization now share the same device sign-in options. This cleanup
   also removes unused exports and consolidates test helpers.
+- Completed setup steps keep their check mark when you revisit them.
+
+- Long dashboard lists load as you scroll and show skeleton rows while loading. Scroll up in
+  web chat and job logs for older entries. Search the audit log by actor, action or target and
+  filter by UTC date in Security, the CLI and MCP.
+- Jobs can supply commit messages and project trailers. Pushes protect base branches, and
+  protected-branch landing and merge queue controls remain disabled.
+- `vespiary doctor` now checks that the orchestrator gate hook starts, even on services with
+  a restricted `PATH`.
+- A push that changes a protected branch still fails the job and alerts the owner if Git
+  transport cleanup fails. A base configured as `origin/foo` protects both `origin/foo` and `foo`.
+
+- Jobs started on 0.3.0-rc.3 without a repository fingerprint keep unpublished commits
+  local after upgrade. An owner can [authorize recovery](docs/security.md) to a named
+  Git repository from a dashboard session. Release checks now verify that running and queued
+  jobs, reviews, fixes and unpublished commits survive the upgrade on SQLite and PostgreSQL.
+- Diagnostics now redact credentials beside Unicode punctuation, across folded Authorization
+  headers and through layered encodings. Scanning long header prefixes takes linear time.
 - Account rows show compact usage meters with timestamps in tooltips. Sign in appears only when
   needed, with an icon to sign in again on connected accounts.
 - Failing accounts now show the error, its time and a suggested fix in the status tooltip.
   Last used shows only the time.
+- Account errors, saved checks and logs hide URL credentials that contain whitespace.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

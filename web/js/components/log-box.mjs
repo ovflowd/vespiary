@@ -5,6 +5,7 @@ import { classes, html } from '../lib/html.mjs';
 
 /**
  * @typedef {object} LogBoxProps
+ * @property {Markup} [header] - Previous page marker
  * @property {string} label - Accessible name, e.g. `Agent output`
  * @property {string} text - The text, shown as is
  * @property {string} [empty] - What to show without text, `(empty)` by default
@@ -29,6 +30,7 @@ import { classes, html } from '../lib/html.mjs';
  * @returns {Markup} The text panel
  */
 export const LogBox = ({
+  header,
   label,
   text,
   empty = '(empty)',
@@ -46,5 +48,5 @@ export const LogBox = ({
       aria-label=${label}
       onScroll=${onScroll}
     >
-${text || empty}</pre>
+${header}${text || empty}</pre>
   </div>`;
