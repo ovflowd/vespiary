@@ -417,6 +417,16 @@ it('retains the assignment across quoted CR in all renderers', () => {
 });
 
 it('never exposes a legacy-masked or planted secret (seed 0xb0aa5f2)', () => {
+  for (const input of [
+    'Authorization: token\r\n opaque123',
+    'Authorization: Digest\n username="opaque123", more=opaque123',
+    'Authorization: Negotiate\nopaque123',
+    'Authorization: Custom-v2\n opaque123',
+  ]) {
+    for (const output of renderAll(input)) {
+      assert.doesNotMatch(output, /opaque123/u);
+    }
+  }
   let seed = 0xb0aa5f2;
   const random = () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -424,11 +434,14 @@ it('never exposes a legacy-masked or planted secret (seed 0xb0aa5f2)', () => {
   };
   for (let i = 0; i < 256; i++) {
     const secrets = Array.from(
-      { length: 15 },
+      { length: 18 },
       () => `s9${random().toString(36)}${random().toString(36)}`
     );
     const scheme = ['Bearer', 'Basic', 'token', 'Digest'][random() >>> 30];
     const parts = [
+      `https://host?auth=Basic Bearer ${secrets[15]}`,
+      `https://host?q=Bearer Basic ${secrets[16]}==`,
+      `Basic Bearer Basic ${secrets[17]}`,
       `TOKEN=${secrets[0]}`,
       `SECRET='start \\' ${secrets[1]}'`,
       `PASSWORD="before\r${secrets[2]}"`,

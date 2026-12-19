@@ -297,6 +297,10 @@ describe('guided sign-in', () => {
     'kelvin',
     'dotless',
     'dotted',
+    'doubleHyphen',
+    ...['9d', '90', '9f', '98', '9e', '9b'].flatMap(open =>
+      ['9c', 'c29c', '1b5c'].map(end => `raw-${open}-${end}`)
+    ),
     'splitOsc',
     'splitDcs',
     'splitApc',

@@ -201,7 +201,11 @@ const collect = text => {
     }
   }
   for (const rule of credentials) {
-    for (const match of text.matchAll(rule)) {
+    // A matched credential may itself introduce the next credential.
+    const scanner = new RegExp(rule);
+    let match;
+    while ((match = scanner.exec(text))) {
+      scanner.lastIndex = match.index + 1;
       const end = match.index + match[0].length;
       spans.fill(MASK, end - match[1].length, end);
     }
@@ -220,7 +224,9 @@ const collect = text => {
  * @returns {boolean} Whether the credential can follow on the next line
  */
 export const awaitsCredential = line =>
-  /\b(?:bearer|basic)\s*$/iu.test(printableText(line).text);
+  /\b(?:bearer|basic|authorization[ \t]*:[ \t]*\S+)\s*$/iu.test(
+    printableText(line).text
+  );
 
 /**
  * Union the original and terminal-cleaned matches before emitting any text.

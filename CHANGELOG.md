@@ -491,6 +491,8 @@ Each release's notes are its section of this file (see
   local after upgrade. An owner can [authorize recovery](docs/security.md) to a named
   Git repository from a dashboard session. Release checks now verify that running and queued
   jobs, reviews, fixes and unpublished commits survive the upgrade on SQLite and PostgreSQL.
+- Diagnostics now redact credentials beside Unicode punctuation, across folded Authorization
+  headers and through layered encodings. Scanning long header prefixes takes linear time.
 
 ## 0.3.0-rc.3 (2026-12-18)
 
