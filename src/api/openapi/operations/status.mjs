@@ -94,7 +94,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'Read the log',
     description:
-      'Events and, for an admin, the audit log as one list, newest first, each with its `category` and `level` (`debug`, `info`, `notice`, `warning`, `error`, `critical`). `minLevel` keeps that level and above; `categories` takes a comma-separated list; `subject` is `kind:id`; `project` and `node` take an id or a name; `q` matches the type, actor or data; `since` and `until` take ms, an ISO date or a duration like `24h`. 50 entries by default, at most 200; pass `next` as `before` for the page after. A person limited to some projects reads only the events about them, and never the audit log.',
+      'Events and, for an admin, the audit log as one list, newest first, each with its `category` and `level` (`debug`, `info`, `notice`, `warning`, `error`, `critical`). `minLevel` keeps that level and above; `categories` takes a comma-separated list; `subject` is `kind:id`; `project` and `node` take an id or a name; `q` matches the type, actor or data; `since` and `until` take ms, an ISO date or a duration like `24h`. 50 entries by default, at most 200; pass opaque `next` as `before` with the same filters even on empty pages until null. Cursors expire after 15 minutes or a daemon restart. A person limited to some projects reads only the events about them, and never the audit log.',
     roles: READ,
     projects: 'scoped',
     query: logsQuery(DOCS_CLOCK),
@@ -137,7 +137,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Events',
     summary: 'List the newest events',
     description:
-      'Newest first, in the shape the stream sends, filtered by exact types. Pass `next` as `before` even on empty pages until `next` is null. 20 by default, at most 100.',
+      'Newest first, in the shape the stream sends, filtered by exact types. Pass opaque `next` as `before` with the same filters even on empty pages until `next` is null. Cursors expire after 15 minutes or a daemon restart. 20 by default, at most 100.',
     roles: READ,
     projects: 'scoped',
     query: recentQuery,

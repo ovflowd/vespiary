@@ -494,6 +494,9 @@ Each release's notes are its section of this file (see
 - Diagnostics now redact credentials beside Unicode punctuation, across folded Authorization
   headers and through layered encodings. Scanning long header prefixes takes linear time.
 
+- Dashboard activity and log pages now use opaque cursors so scrolling through older entries
+  keeps hidden event IDs private. Queue pages also reject altered cursors.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

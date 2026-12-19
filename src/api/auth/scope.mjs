@@ -485,7 +485,7 @@ export const accessHolds = async (services, auth) => {
  *
  * @param {Services} services - Jobs, approvals, requests, people and projects
  * @param {Auth} auth - The caller
- * @returns {Promise<{ filter: (event: VespiaryEvent) => Promise<VespiaryEvent | null> } | null>}
+ * @returns {Promise<{ projects: readonly string[], filter: (event: VespiaryEvent) => Promise<VespiaryEvent | null> } | null>}
  * The event as the caller may hear it, or null to leave it out
  */
 export const eventScope = async (services, auth) => {
@@ -571,5 +571,5 @@ export const eventScope = async (services, auth) => {
     return seen ? event : null;
   };
 
-  return { filter };
+  return { projects: scope, filter };
 };
