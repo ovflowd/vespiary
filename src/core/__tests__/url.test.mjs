@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { assertLinear } from '#test/scaling.mjs';
+
 import { redactUrl, redactUserinfo } from '../url.mjs';
 
 it('strips multiline credentials through the last @ even with a bad port', () => {
@@ -33,13 +35,20 @@ it('leaves @ in paths, queries and fragments alone', () => {
   }
 });
 
-it('scans 1 MiB of repeated schemes and @ signs in under 50 ms', () => {
-  const tail = 'https://a'.repeat(2 ** 16);
+/**
+ * Build and verify a redaction workload before timing it.
+ *
+ * @param {number} size - Input length
+ * @returns {() => string} One scan
+ */
+const redactionScan = size => {
+  const tail = 'https://a'.repeat(size / 16);
   const expected = `https://host:bad/${tail}`;
-  const input = `https://${'@'.repeat(2 ** 20 - expected.length)}host:bad/${tail}`;
-  const start = performance.now();
-  const result = redactUrl(input);
-  const elapsed = performance.now() - start;
-  assert.equal(result, expected);
-  assert.ok(elapsed < 50, `redaction took ${elapsed} ms`);
+  const input = `https://${'@'.repeat(size - expected.length)}host:bad/${tail}`;
+  assert.equal(redactUrl(input), expected);
+  return () => redactUrl(input);
+};
+
+it('scales linearly on repeated schemes and @ signs', () => {
+  assertLinear(redactionScan(2 ** 18), redactionScan(2 ** 20));
 });

@@ -6,11 +6,13 @@ import {
   mkdir,
   mkdtempDisposable,
   readFile,
+  realpath,
+  symlink,
   writeFile,
   stat,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
@@ -52,6 +54,35 @@ describe('daemon', () => {
       await daemon.stop();
     }
   });
+
+  it(
+    'serves a canonical home through a short temporary alias',
+    {
+      skip: process.platform === 'win32',
+    },
+    async () => {
+      await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-'));
+      const target = join(dir.path, 'x'.repeat(110));
+      const alias = join(dir.path, 't');
+      await mkdir(target);
+      await symlink(target, alias);
+      const previous = process.env.TMPDIR;
+      process.env.TMPDIR = alias;
+      try {
+        await using d = await startTestDaemon();
+        const parent = await realpath(target);
+        assert.equal(dirname(d.home), parent);
+        const response = await d.adminFetch('/api/v1/status');
+        assert.equal(response.status, 200);
+      } finally {
+        if (previous === undefined) {
+          delete process.env.TMPDIR;
+        } else {
+          process.env.TMPDIR = previous;
+        }
+      }
+    }
+  );
 
   it('writes a pidfile, keeps the socket and master key private and cleans up on stop', async () => {
     await using test = await startTestDaemon();

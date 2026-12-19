@@ -4,6 +4,7 @@ import { it } from 'node:test';
 
 import { scrubText as scrubDiagnostic } from '#core/scrub.mjs';
 import { scrubText } from '#services/logs.mjs';
+import { assertLinear } from '#test/scaling.mjs';
 import { redactText } from '#web/lib/redact.mjs';
 import { transcriptRows } from '#web/lib/transcript.mjs';
 
@@ -138,26 +139,41 @@ it('redacts decoded fields after terminal cleanup without clipping', () => {
     assert.ok(rendered.includes('x'.repeat(500)));
   }
 });
-it('scans unterminated and repeated OSC and CSI controls in bounded time', () => {
+
+/**
+ * Exercise both transcript renderers on repeated control sequences.
+ *
+ * @param {number} scale - Input size multiplier
+ */
+const scanControls = scale => {
   const input = `before\x1b]title\x1b\\after\x9b31m\x1b[12\nvisible${'\x9d'.repeat(
-    300000
+    100_000 * scale
   )}hidden\nend`;
-  const start = performance.now();
+
   const rows = transcriptRows('codex')(input, true);
   let output = '';
   prettyLogs('codex', chunk => {
     output += chunk;
   })(input, true);
   for (const prefix of ['a-', 'http://x', 'eyJ-', 'token']) {
-    const plain = prefix.repeat(30000);
+    const plain = prefix.repeat(10_000 * scale);
     assert.equal(transcriptRows('claude')(plain, true)[0].text, plain);
   }
-  assert.ok(performance.now() - start < 2000);
+
   assert.deepEqual(
     rows.map(row => row.text),
     ['beforeafter', 'visible', 'end']
   );
   assert.equal(output, 'beforeafter\nvisible\nend\n');
+};
+
+it('scans unterminated and repeated OSC and CSI controls in linear time', () => {
+  assertLinear(
+    () => scanControls(1),
+    () => scanControls(3),
+    'terminal controls',
+    8
+  );
 });
 it('keeps failures even for empty or repeated final answers', () => {
   const rows = transcriptRows('claude')(
@@ -381,11 +397,29 @@ it('hides seeded random secrets across quoting styles and terminal controls', ()
   }
 });
 
-it('scans a megabyte of nested assignments and escaped quotes in under a second', () => {
-  const input = `PASSWORD="${' TOKEN=\\"'.repeat(131072)}private`;
-  const start = performance.now();
-  assert.equal(redactText(input), 'PASSWORD=[redacted]');
-  assert.ok(performance.now() - start < 1000);
+it('marks each character once across nested assignments and escaped quotes', t => {
+  const fragment = ' TOKEN=\\"';
+  // Count the spans written by the real scanner. Repainting the entire
+  // remaining suffix for every TOKEN would give the same redacted output.
+  const fill = t.mock.method(Uint8Array.prototype, 'fill');
+  for (const count of [1024, 4096]) {
+    const value = `"${fragment.repeat(count)}private`;
+    const input = `PASSWORD=${value}`;
+    assert.equal(redactText(input), 'PASSWORD=[redacted]');
+    let writes = 0;
+    for (const call of fill.mock.calls) {
+      const [, start = 0, end = input.length] = call.arguments;
+      writes += end - start;
+    }
+    assert.equal(writes, value.length);
+    fill.mock.resetCalls();
+  }
+  fill.mock.restore();
+
+  assert.equal(
+    redactText(`PASSWORD="${fragment.repeat(262_144)}private`),
+    'PASSWORD=[redacted]'
+  );
 });
 
 it('masks assignment schemes and credentials together in all renderers', () => {

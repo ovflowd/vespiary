@@ -1,19 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import {
-  mkdir,
-  mkdtempDisposable,
-  readdir,
-  readFile,
-  writeFile,
-} from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { createLogger } from '#core/logger.mjs';
 import { nodeFileTools } from '#mcp/tools/node-files.mjs';
 import { approve, startTestDaemon } from '#test/daemon.mjs';
+import { tempDirectory } from '#test/temp.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { createClusterModule } from '../../index.mjs';
@@ -123,7 +117,7 @@ describe('node files on the primary', () => {
   let nodeId;
 
   before(async () => {
-    dir = await mkdtempDisposable(join(tmpdir(), 'vsp-share-'));
+    dir = await tempDirectory('vsp-share-');
     const files = await sharedFolders(dir.path);
 
     d = await startTestDaemon({
@@ -496,7 +490,7 @@ describe('node files on the primary', () => {
 
 describe('node files over the tunnel', () => {
   it('fetches from and drops on a satellite through its tunnel', async () => {
-    await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-sat-'));
+    await using dir = await tempDirectory('vsp-sat-');
     await using primary = await startTestDaemon({
       modules: [createClusterModule({ tunnel: { pingMs: 50 } })],
     });
