@@ -194,7 +194,7 @@ const resolveInput = async (ctx, kind, input) => {
  * @returns {Promise<unknown>} The pool (201)
  */
 const addPool = async (ctx, request, reply) => {
-  const receipt = requireTerms(request, '/runners');
+  const receipt = await requireTerms(ctx.services, request, '/runners');
   const body = validate(addPoolSchema, request.body, 'body');
   const kind = runnerKind(body.kind);
   const settings = await ctx.services.settings.get('runners');

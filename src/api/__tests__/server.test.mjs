@@ -5,7 +5,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { waitingForMemory } from '#executor/limits.mjs';
 import { expectJson, startTestDaemon } from '#test/daemon.mjs';
-import { TERMS } from '#web/lib/terms.mjs';
+import { acknowledge } from '#test/terms.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -549,12 +549,12 @@ describe('API server', () => {
     const initial = await d.adminFetch('/api/v1/settings/messaging');
     const entry = await expectJson(initial, 200);
     assert.equal(initial.headers.get('etag'), `"${entry.version}"`);
+    const review = await acknowledge(d, 'telegram');
     const patched = await d.adminFetch('/api/v1/settings/messaging', {
       method: 'PATCH',
       headers: { 'if-match': `"${entry.version}"` },
       body: {
-        accepted: true,
-        termsVersion: TERMS.telegram.version,
+        ...review,
         channels: [
           {
             id: 'tg',
@@ -602,11 +602,11 @@ describe('API server', () => {
   });
 
   it('never returns account credentials and returns the API token only once', async () => {
+    const review = await acknowledge(d, 'codex');
     const created = await d.adminFetch('/api/v1/accounts', {
       method: 'POST',
       body: {
-        accepted: true,
-        termsVersion: TERMS.codex.version,
+        ...review,
         provider: 'codex',
         label: 'rest',
         authKind: 'api_key',

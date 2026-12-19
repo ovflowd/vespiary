@@ -1,5 +1,6 @@
-import { expect, userEvent } from 'storybook/test';
+import { expect, spyOn, userEvent } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { reviewTerms } from '../terms.mjs';
@@ -25,7 +26,9 @@ export default {
 /** @param {string} kind - Kind to connect */
 const review = kind => ({
   beforeEach: () => {
+    const post = spyOn(api, 'post').mockResolvedValue({ challengeId: 'story' });
     void showReview(kind);
+    return () => post.mockRestore();
   },
 });
 export const Claude = review('claude');

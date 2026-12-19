@@ -32,7 +32,7 @@ import {
 } from '../runtime-installers.mjs';
 import { installService } from '../service.mjs';
 import { which } from '../system.mjs';
-import { askTerms } from '../terms.mjs';
+import { installTerms } from '../terms.mjs';
 import { registerInstallRunners } from './install-runners.mjs';
 import { registerInstallSystemUpdates } from './install-system-updates.mjs';
 import { registerInstallTools } from './install-tools.mjs';
@@ -119,7 +119,7 @@ const installAgents = async (ctx, names) => {
   }
 
   for (const agent of requests) {
-    await askTerms(ctx, agent.name);
+    await installTerms(ctx, agent.name);
   }
   const agents = await runAgentInstall(steps, {
     env: ctx.io.env,
@@ -214,7 +214,7 @@ const installRuntime = async (ctx, runtime) => {
     return;
   }
 
-  await askTerms(ctx, runtime);
+  await installTerms(ctx, runtime);
   const results = await runRuntimeInstall(steps, {
     env: ctx.io.env,
     onStep: announceRuntimeStep(ctx.out),

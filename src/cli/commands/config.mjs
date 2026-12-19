@@ -21,7 +21,7 @@ import {
   sectionSchema,
   updateSectionConfirmed,
 } from '../settings.mjs';
-import { reviewKinds } from '../terms.mjs';
+import { askTerms, reviewKinds } from '../terms.mjs';
 import { registerListCommands } from './config-lists.mjs';
 
 /** @import { Command } from 'commander' */
@@ -466,6 +466,10 @@ const reviewChanges = async (ctx, section, current, next) => {
     }
     kinds.add(kind);
   }
-  const reviews = await reviewKinds(ctx, kinds);
+  const reviews = new Map();
+  for (const kind of kinds) {
+    const consent = await askTerms(ctx, kind);
+    reviews.set(kind, consent);
+  }
   return settingsTerms(reviews);
 };

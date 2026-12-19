@@ -24,6 +24,7 @@ import { createSamplesService } from './samples.mjs';
 import { createSecretsService } from './secrets.mjs';
 import { createSettingsService } from './settings.mjs';
 import { createSourceWritesService } from './source-writes.mjs';
+import { createTermsService } from './terms.mjs';
 import { createTokensService } from './tokens.mjs';
 import { createTransactor } from './transactor.mjs';
 import { createUsageWindowsService } from './usage-windows.mjs';
@@ -53,11 +54,9 @@ export const createServices = options => {
   const accounts = createAccountsService(deps, { secrets: secretsService });
   const services = { settings, projects, accounts };
   const queue = createQueueService(deps, services, options.queue);
-  const approvals = createApprovalsService(
-    deps,
-    { settings },
-    options.approvals
-  );
+  const approvals = createApprovalsService(deps, services, options.approvals);
+  const kv = createKvService(deps);
+  const audit = createAuditService(deps);
   const people = withAccessFeed(log, createPeopleService(deps));
 
   return {
@@ -87,11 +86,12 @@ export const createServices = options => {
     samples: createSamplesService(deps),
     nodes: createNodesService(deps),
     tokens: createTokensService(deps),
-    audit: createAuditService(deps),
+    audit,
+    terms: createTermsService(deps, { kv, audit }),
     eventsLog: createEventsLogService(deps),
     logs: createLogsService(deps),
     webSessions: createWebSessionsService(deps, { people }),
-    kv: createKvService(deps),
+    kv,
     leases: createLeasesService(deps),
     health: {
       /**

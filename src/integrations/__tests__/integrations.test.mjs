@@ -10,7 +10,7 @@ import {
   FAKE_HOST_KEY,
   FAKE_PRIVATE_KEY,
 } from '#test/remote.mjs';
-import { TERMS } from '#web/lib/terms.mjs';
+import { acknowledge } from '#test/terms.mjs';
 
 import { createIntegrationsModule } from '../index.mjs';
 
@@ -667,16 +667,28 @@ it('keeps grandfathered accounts usable and asks again after the terms version c
   const old = await listed('agent');
   assert.equal(old.get(id).acceptance, null);
   const path = `/api/v1/integrations/${id}/terms`;
+  const review = await acknowledge(d, 'codex');
   const stale = await d.adminFetch(path, {
     method: 'POST',
-    body: { accepted: true, termsVersion: 'old' },
+    body: { ...review, termsVersion: 'old' },
   });
   assert.equal(stale.status, 409);
-  const saved = await d.adminFetch(path, {
-    method: 'POST',
-    body: { accepted: true, termsVersion: TERMS.codex.version },
-  });
-  assert.equal(saved.status, 200);
+  const submit = () => d.adminFetch(path, { method: 'POST', body: review });
+  const results = await Promise.all([submit(), submit()]);
+  assert.deepEqual(results.map(r => r.status).toSorted(), [200, 409]);
+  const replay = await submit();
+  assert.equal(replay.status, 409);
+  const error = await replay.json();
+  assert.equal(
+    /** @type {any} */ (error).error.message,
+    'this acknowledgement was already used'
+  );
+  const audits = await d.services.audit.list({ action: 'integration.terms' });
+  assert.equal(
+    audits.filter(entry => entry.data.challengeId === review.challengeId)
+      .length,
+    1
+  );
   const current = await listed('agent');
   const receipt = current.get(id).acceptance;
   assert.equal(receipt.kind, 'codex');

@@ -2,6 +2,7 @@ import { hasErrorCode } from '#core/errors.mjs';
 import { settingsConnections, settingsTerms } from '#web/lib/terms.mjs';
 
 import { enc } from './arguments.mjs';
+import { challenged } from './terms.mjs';
 
 /** @import { ApiServices, Client } from './types.d.ts' */
 
@@ -120,15 +121,16 @@ export const createApiServices = (client, reviewed = new Map()) => ({
      * @param {unknown} body - Input
      * @param {any} options - Request options
      */
-    patch: (path, body, options) => {
+    patch: async (path, body, options) => {
       const entries = settingsConnections({
         [path.split('/').at(-1) ?? '']: body,
       });
       const reviews = new Map();
       for (const { kind } of entries) {
         const receipt = reviewed.get(kind);
-        if (receipt) {
-          reviews.set(kind, receipt);
+        if (receipt && !reviews.has(kind)) {
+          const consent = await challenged(client, kind, receipt);
+          reviews.set(kind, consent);
         }
       }
       const accepted = settingsTerms(reviews);
@@ -172,15 +174,22 @@ export const createApiServices = (client, reviewed = new Map()) => ({
        * @param {unknown} body - Input
        * @param {any} options - Request options
        */
-      post: (path, body, options) =>
-        client.post(
+      post: async (path, body, options) => {
+        const kind = /** @type {any} */ (body).provider;
+        const review = reviewed.get(kind);
+        if (!review) {
+          return client.post(path, body, options);
+        }
+        const consent = await challenged(client, kind, review);
+        return client.post(
           path,
           {
             .../** @type {object} */ (body),
-            ...reviewed.get(/** @type {any} */ (body).provider),
+            ...consent,
           },
           options
-        ),
+        );
+      },
     },
     'accounts'
   ),

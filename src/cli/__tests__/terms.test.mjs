@@ -7,7 +7,9 @@ import { createApiServices } from '../api-services.mjs';
 import { cli } from './fixtures/cli.mjs';
 
 const echo = (/** @type {string} */ _path, /** @type {unknown} */ body) =>
-  Promise.resolve(body);
+  Promise.resolve(
+    _path.endsWith('/challenge') ? { challengeId: 'fresh' } : body
+  );
 
 it('imports the reviewed versions even when they differ from the local catalogue', async () => {
   const account = {
@@ -32,10 +34,10 @@ it('imports the reviewed versions even when they differ from the local catalogue
     authKind: 'cli_login',
   });
   const created = await services.accounts.create(spec);
-  assert.deepEqual(created, { ...spec, ...account });
+  assert.deepEqual(created, { ...spec, ...account, challengeId: 'fresh' });
   const ollama = { model: 'example' };
   const changed = await services.settings.update('providers', { ollama });
-  assert.deepEqual(changed, { ollama, ...runtime });
+  assert.deepEqual(changed, { ollama, ...runtime, challengeId: 'fresh' });
 });
 
 it('records each version shown by vespiary terms on a mixed config import', async t => {
@@ -43,6 +45,7 @@ it('records each version shown by vespiary terms on a mixed config import', asyn
   t.after(() => d.stop());
   const env = { VESPIARY_SOCKET: d.socket };
   const catalogue = await cli(['terms', '--json'], { env });
+  assert.ok(catalogue.json().codex.challengeId);
   const result = await cli(
     ['config', 'import', '-', '--accept-terms', '--force', '--json'],
     {

@@ -8,6 +8,7 @@ import { after, before, describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
 import { CLI_ENTRY, systemdQuote } from '#core/shell.mjs';
+import { startTestDaemon } from '#test/daemon.mjs';
 import { useFixtureUmask } from '#test/host.mjs';
 
 import { commandTree, completionScript } from '../completion.mjs';
@@ -585,7 +586,9 @@ describe('install agents', () => {
     assert.equal(json.json().steps[0].script, AGENTS.opencode.native);
   });
 
-  it('installs through npm and verifies the binary answers --version', async () => {
+  it('installs through npm and verifies the binary answers --version', async t => {
+    const daemon = await startTestDaemon();
+    t.after(() => daemon.stop());
     const prefix = join(temp.dir, 'prefix');
     const bin = await fakeBin(temp.dir, {
       npm: [
@@ -597,7 +600,8 @@ describe('install agents', () => {
       ].join('\n'),
     });
     const env = { HOME: temp.dir, PATH: `${bin}:/usr/bin:/bin` };
-    const terms = await cli(['terms', 'codex', '--json'], { env });
+    const target = { ...env, VESPIARY_SOCKET: daemon.socket };
+    const terms = await cli(['terms', 'codex', '--json'], { env: target });
     const refused = await cli(
       ['install', 'agents', 'codex', '--prefix', prefix, '--json'],
       { env }
@@ -614,9 +618,15 @@ describe('install agents', () => {
         prefix,
         '--json',
       ],
-      { env }
+      { env: target }
     );
     assert.equal(result.code, 0, result.stderr);
+    const entries = await daemon.services.audit.list({
+      action: 'integration.terms',
+    });
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].data.version, terms.json().codex.version);
+    assert.ok(entries[0].data.challengeId);
     const [agent] = result.json().agents;
     assert.equal(agent.ok, true);
     assert.equal(agent.version, '0.177.3');

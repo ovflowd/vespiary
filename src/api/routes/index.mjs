@@ -15,6 +15,7 @@ import { registerRequestRoutes } from './requests.mjs';
 import { registerSecretRoutes } from './secrets.mjs';
 import { registerSettingsRoutes } from './settings.mjs';
 import { registerStatusRoutes } from './status.mjs';
+import { registerTermsRoutes } from './terms.mjs';
 import { registerTokenRoutes } from './tokens.mjs';
 import { registerUsageRoutes } from './usage.mjs';
 
@@ -27,6 +28,7 @@ const REGISTRARS = [
   registerSettingsRoutes,
   registerSecretRoutes,
   registerAccountRoutes,
+  registerTermsRoutes,
   registerProjectRoutes,
   registerQueueRoutes,
   registerJobRoutes,

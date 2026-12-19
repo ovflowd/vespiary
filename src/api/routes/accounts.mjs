@@ -48,7 +48,7 @@ const getAccount = (ctx, request) => {
  * @returns {Promise<unknown>} The account (201)
  */
 const createAccount = async (ctx, request, reply) => {
-  const receipt = requireTerms(request, '/accounts');
+  const receipt = await requireTerms(ctx.services, request, '/accounts');
   const account = await ctx.services.accounts.create(
     /** @type {any} */ (request.body ?? {})
   );

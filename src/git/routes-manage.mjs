@@ -112,7 +112,7 @@ export const projectRows = async ctx => {
  * @returns {Promise<unknown>} The account (201)
  */
 const addAccount = async (ctx, request, reply) => {
-  const receipt = requireTerms(request, '/git/accounts');
+  const receipt = await requireTerms(ctx.services, request, '/git/accounts');
   const input = await accountInput(keyTools(ctx.host), request.body);
   const account = await ctx.services.git.createAccount(
     /** @type {any} */ (input)
@@ -216,7 +216,7 @@ const deviceOwner = request => {
  * @returns {Promise<unknown>} The code to enter (201)
  */
 const startDevice = async (ctx, request, reply) => {
-  const receipt = requireTerms(request, '/git/device');
+  const receipt = await requireTerms(ctx.services, request, '/git/device');
   const body = validate(deviceBody, request.body, 'body');
   const hostType = /** @type {'github' | 'gitlab'} */ (
     hostTypeOf(body.host, body.hostType)

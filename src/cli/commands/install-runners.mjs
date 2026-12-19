@@ -7,7 +7,7 @@ import { readManifest } from '#runners/manifest.mjs';
 
 import { choice, examples, intArg } from '../arguments.mjs';
 import { bind } from '../context.mjs';
-import { askTerms } from '../terms.mjs';
+import { installTerms } from '../terms.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { InstallStep as RunnerInstallStep } from '#runners/types.d.ts' */
@@ -157,7 +157,10 @@ const installRunners = async ctx => {
     );
   }
 
-  await askTerms(ctx, opts.kind === 'github' ? 'github-actions' : opts.kind);
+  await installTerms(
+    ctx,
+    opts.kind === 'github' ? 'github-actions' : opts.kind
+  );
   const host = await runnerHostChecks();
   const missing = host.filter(item => !item.ok);
 

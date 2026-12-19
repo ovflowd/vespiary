@@ -511,6 +511,9 @@ Each release's notes are its section of this file (see
 - Integration setup now requires the version you reviewed. Run `vespiary terms` to see the
   current versions and links before using `--accept-terms`.
 
+- Integration terms acknowledgements now expire after ten minutes and can be used only once.
+- Release checks now require license text even when a package includes a NOTICE file.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

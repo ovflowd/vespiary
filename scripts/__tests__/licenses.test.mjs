@@ -41,7 +41,9 @@ it('includes every license and notice in a dual-licensed package', () => {
   assert.equal(
     notices(dir.path),
     files
+      .filter(file => !file.startsWith('Notice'))
       .toSorted()
+      .concat('Notice-MIT.TXT')
       .map(file => `${file} text`)
       .join('\n\n')
   );
@@ -77,4 +79,48 @@ it('requires a manifest entry for every asset format and disguised binary', () =
   }
   writeFileSync(path, 'plain text');
   checkFiles([path]);
+});
+
+it('never accepts supplemental files alone, even for an MIT package', () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'licenses-'));
+  const manifest = join(dir.path, 'package.json');
+  writeFileSync(manifest, JSON.stringify({ name: 'fixture', license: 'MIT' }));
+  writeFileSync(join(dir.path, 'NOTICE'), 'credit');
+  assert.throws(() => notices(dir.path), /Missing license text for fixture/);
+  writeFileSync(join(dir.path, 'LICENSE'), 'terms');
+  assert.equal(notices(dir.path), 'terms\n\ncredit');
+  for (const file of ['ATTRIBUTION', 'AUTHORS', 'PATENTS']) {
+    writeFileSync(join(dir.path, file), file);
+  }
+  assert.equal(
+    notices(dir.path),
+    'terms\n\nATTRIBUTION\n\nAUTHORS\n\ncredit\n\nPATENTS'
+  );
+});
+
+it('collects a lone LICENSE-MIT', () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'licenses-'));
+  writeFileSync(join(dir.path, 'LICENSE-MIT'), 'MIT text');
+  assert.equal(notices(dir.path), 'MIT text');
+});
+
+it('reads declared SPDX license paths but never promotes NOTICE', () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'licenses-'));
+  const manifest = join(dir.path, 'package.json');
+  writeFileSync(join(dir.path, 'NOTICE'), 'credit');
+  writeFileSync(
+    manifest,
+    JSON.stringify({ name: 'example', license: 'MIT', licenseFile: 'NOTICE' })
+  );
+  assert.throws(() => notices(dir.path), /Missing license text for example/);
+  writeFileSync(join(dir.path, 'legal.txt'), 'terms');
+  writeFileSync(
+    manifest,
+    JSON.stringify({
+      name: 'example',
+      license: 'MIT',
+      licenseFile: 'legal.txt',
+    })
+  );
+  assert.equal(notices(dir.path), 'terms\n\ncredit');
 });

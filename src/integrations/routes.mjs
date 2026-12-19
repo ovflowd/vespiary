@@ -158,7 +158,7 @@ const ROUTES = [
       termsOwner(request);
       const { id } = validate(integrationIdParams, request.params, 'params');
       const item = await termsTarget(ctx, id);
-      const receipt = requireTerms(request, '', item.kind);
+      const receipt = await requireTerms(ctx.services, request, '', item.kind);
       await recordTerms(ctx.services, receipt, item.ref);
       return receipt;
     },

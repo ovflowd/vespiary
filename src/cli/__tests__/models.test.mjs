@@ -6,8 +6,8 @@ import { setImmediate } from 'node:timers/promises';
 
 import { createProvidersModule } from '#providers/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { acknowledge } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
-import { TERMS } from '#web/lib/terms.mjs';
 
 import { followPull } from '../commands/models.mjs';
 import { cli } from './fixtures/cli.mjs';
@@ -247,11 +247,11 @@ describe('local model browser', () => {
   });
 
   it('pulls a model with progress, audited, and shows it to the pickers', async () => {
+    const review = await acknowledge(d, 'ollama');
     const response = await d.adminFetch('/api/v1/models/pull', {
       method: 'POST',
       body: {
-        accepted: true,
-        termsVersion: TERMS.ollama.version,
+        ...review,
         runtime: 'ollama',
         model: 'gemma3:4b',
       },
@@ -278,11 +278,11 @@ describe('local model browser', () => {
   });
 
   it('reports a pull that fails', async () => {
+    const review = await acknowledge(d, 'ollama');
     await d.adminFetch('/api/v1/models/pull', {
       method: 'POST',
       body: {
-        accepted: true,
-        termsVersion: TERMS.ollama.version,
+        ...review,
         runtime: 'ollama',
         model: 'broken:1b',
       },
@@ -347,11 +347,11 @@ describe('local model browser', () => {
 
   it('refuses a model name that is not one', async () => {
     for (const model of ['../etc/passwd', '../x', '-rf', 'a b']) {
+      const review = await acknowledge(d, 'ollama');
       const response = await d.adminFetch('/api/v1/models/pull', {
         method: 'POST',
         body: {
-          accepted: true,
-          termsVersion: TERMS.ollama.version,
+          ...review,
           runtime: 'ollama',
           model,
         },

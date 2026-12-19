@@ -5,7 +5,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { createProvidersModule } from '#providers/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
-import { TERMS } from '#web/lib/terms.mjs';
+import { acknowledge } from '#test/terms.mjs';
 
 import { cli } from './fixtures/cli.mjs';
 
@@ -55,11 +55,11 @@ before(async () => {
       },
     },
   });
+  const review = await acknowledge(d, 'ollama');
   const response = await d.adminFetch('/api/v1/settings/providers', {
     method: 'PATCH',
     body: {
-      accepted: true,
-      termsVersion: TERMS.ollama.version,
+      ...review,
       ollama: { model: 'qwen3-coder:30b' },
     },
   });

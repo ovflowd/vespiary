@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+
 import { invalid } from '#core/errors.mjs';
 import { statement, termsFor, settingsConnections } from '#web/lib/terms.mjs';
 
@@ -16,7 +18,7 @@ export const termsDetails = policy =>
  * @param {string} kind - Integration kind
  * @param {boolean} [interactive] - May ask a question
  */
-export const askTerms = async (
+const review = async (
   ctx,
   kind,
   interactive = ctx.interactive && !ctx.opts.json
@@ -24,6 +26,9 @@ export const askTerms = async (
   const policy = termsFor(kind);
   let accepted = ctx.opts.acceptTerms === true;
   const details = termsDetails(policy);
+  if (accepted) {
+    ctx.out.info(details);
+  }
   if (!accepted && interactive) {
     ctx.prompt.info(details);
     accepted = await ctx.prompt.confirm({
@@ -60,11 +65,51 @@ export const reviewInit = async (ctx, input, interactive) => {
  * @param {boolean} [interactive] - May ask questions
  */
 export const reviewKinds = async (ctx, kinds, interactive) => {
-  /** @type {Map<string,Awaited<ReturnType<typeof askTerms>>>} */
+  /** @type {Map<string,Awaited<ReturnType<typeof review>>>} */
   const reviews = new Map();
   for (const kind of kinds) {
-    const receipt = await askTerms(ctx, kind, interactive);
+    const receipt = await review(ctx, kind, interactive);
     reviews.set(kind, receipt);
   }
   return reviews;
+};
+
+/** @param {import('./types.d.ts').Client} client - Daemon
+ * @param {string} kind - Reviewed service
+ * @param {Awaited<ReturnType<typeof review>>} receipt - Version shown locally
+ */
+export const challenged = async (client, kind, receipt) => {
+  const { challengeId } = await client.post('/integrations/terms/challenge', {
+    kind,
+  });
+  return { ...receipt, challengeId };
+};
+
+/** @param {import('./types.d.ts').CommandContext} ctx - Caller
+ * @param {string} kind - Selected integration
+ */
+export const askTerms = async (ctx, kind) => {
+  const receipt = await review(ctx, kind);
+  const client = await ctx.client();
+  return challenged(client, kind, receipt);
+};
+
+/** A first install can precede the daemon and its store.
+ * @param {import('./types.d.ts').CommandContext} ctx - Caller
+ */
+export const termsClient = async ctx => {
+  const client = await ctx.client();
+  return client.target.kind === 'socket' && !existsSync(client.target.socket)
+    ? null
+    : client;
+};
+
+/** @param {import('./types.d.ts').CommandContext} ctx - Installer
+ * @param {string} kind - Local software
+ */
+export const installTerms = async (ctx, kind) => {
+  const receipt = await review(ctx, kind);
+  const client = await ctx.client();
+  const body = await challenged(client, kind, receipt);
+  await client.post('/integrations/terms/install', { kind, ...body });
 };

@@ -262,7 +262,6 @@ runcmd:
     set --
     [ -e /home/vespiary/config.yaml ] || set -- ${first_start_args}
     sudo -u vespiary -H env VESPIARY_HOME=/home/vespiary /usr/local/bin/vespiary init ${accept_terms} --config /etc/vespiary/bootstrap.yaml --non-interactive "$@" ${init_args}
-  - '[ -z "${agents}" ] || sudo -u vespiary -H /usr/local/bin/vespiary install agents "${agents}" ${accept_terms}'
   # The GPU parameter: Docker, then the NVIDIA driver, toolkit and runtime through the installer bare metal uses (it
   # runs as root here, so it runs every step). vespiary-agent stays out of the docker group, which would make every
   # job root on the VM: giving jobs Docker is the owner's own step (docs/security.md#gpu-access), and so is the gpu
@@ -274,6 +273,17 @@ runcmd:
       /usr/local/bin/vespiary install gpu --user vespiary-agent --docker rootful || echo "vespiary install gpu failed"
       modprobe nvidia || true
     fi
+  # Standalone installers need the owner socket for their terms challenges.
+  - systemctl daemon-reload
+  - systemctl enable --now vespiary-agent.socket
+  - systemctl enable --now vespiary.socket
+  - systemctl enable --now vespiary
+  - |
+    for attempt in $(seq 1 60); do
+      [ ! -S /home/vespiary/run/vespiary.sock ] || break
+      sleep 1
+    done
+  - '[ -z "${agents}" ] || sudo -u vespiary -H env VESPIARY_HOME=/home/vespiary /usr/local/bin/vespiary install agents "${agents}" ${accept_terms}'
   # Remote runners (docs/runners.md): slot users, units and the polkit rule, all under /home so a rebuild keeps
   # their uids' files. The environment secret is set later over the CLI, never here: Azure shows custom data.
   - |
@@ -282,9 +292,5 @@ runcmd:
       DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends polkitd uidmap
       [ -n "${accept_terms}" ] || exit 1
       npm install --global --prefix /opt/vespiary-runner-cli --no-fund --no-audit '@anthropic-ai/claude-code@${runner_version}'
-      /usr/local/bin/vespiary install runners ${accept_terms} --instances "${runner_instances}" --root /home/vespiary-runners --vespiary-home /home/vespiary --binary /opt/vespiary-runner-cli/bin/claude
+      VESPIARY_HOME=/home/vespiary /usr/local/bin/vespiary install runners ${accept_terms} --instances "${runner_instances}" --root /home/vespiary-runners --vespiary-home /home/vespiary --binary /opt/vespiary-runner-cli/bin/claude
     fi
-  - systemctl daemon-reload
-  - systemctl enable --now vespiary-agent.socket
-  - systemctl enable --now vespiary.socket
-  - systemctl enable --now vespiary

@@ -8,6 +8,9 @@ import { confirmAction } from './dialog.mjs';
 /** @param {string} kind - Service being connected */
 export const reviewTerms = async kind => {
   const policy = termsFor(kind);
+  const { challengeId } = await api.post('/integrations/terms/challenge', {
+    kind,
+  });
   const accepted = await confirmAction({
     title: `Review ${policy.name} terms`,
     body: html`<p>
@@ -22,7 +25,7 @@ export const reviewTerms = async kind => {
   if (!accepted) {
     throw new Error('Terms were not accepted.');
   }
-  return { accepted, termsVersion: policy.version };
+  return { challengeId, accepted, termsVersion: policy.version };
 };
 
 /** @param {{item:any,reload:()=>void}} props - Integration and refresh */

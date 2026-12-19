@@ -10,6 +10,7 @@ import { settingsConnections } from '#web/lib/terms.mjs';
 
 import { createApiServices } from '../api-services.mjs';
 import { createClient } from '../client.mjs';
+import { challenged } from '../terms.mjs';
 import { requestSetupCode } from './daemon.mjs';
 import { seedAccounts, seedAll } from './seed.mjs';
 
@@ -81,6 +82,13 @@ export const seedThroughDaemon = async ({
 
   const client = createClient({ kind: 'socket', socket: config.socket });
   const services = createApiServices(client, input.reviews);
+  for (const { name: kind } of input.installAgents ?? []) {
+    const review = input.reviews?.get(kind);
+    if (review) {
+      const body = await challenged(client, kind, review);
+      await client.post('/integrations/terms/install', { kind, ...body });
+    }
+  }
 
   if (satellite) {
     outcome.seed = await seedAccounts(services, input, env);
@@ -170,6 +178,10 @@ export const seedThroughStore = async context => {
 const saveReviews = async (services, input) => {
   const seed = input.file?.bootstrap.seed;
   const entries = [
+    ...(input.installAgents ?? []).map(agent => ({
+      kind: agent.name,
+      ref: null,
+    })),
     ...settingsConnections(seed?.settings),
     ...settingsConnections(input),
     ...input.channels.map(item => ({ kind: item.platform, ref: item.id })),
@@ -186,18 +198,25 @@ const saveReviews = async (services, input) => {
   for (const { kind, ref } of entries) {
     const review = input.reviews?.get(kind);
     if (review?.accepted) {
-      await recordTerms(
-        services,
-        {
-          via: 'socket',
-          kind,
-          person: 'local installer',
-          personId: null,
-          termsAccepted: true,
-          version: review.termsVersion,
-        },
-        ref
-      );
+      const session = 'local installer';
+      const { challengeId } = await services.terms.issue({
+        kind,
+        version: review.termsVersion,
+        session,
+      });
+      const receipt = /** @type {const} */ ({
+        challengeId,
+        via: 'socket',
+        kind,
+        person: session,
+        personId: null,
+        termsAccepted: true,
+        version: review.termsVersion,
+      });
+      await services.terms.consume(session, [receipt]);
+      if (ref !== null) {
+        await recordTerms(services, receipt, ref);
+      }
     }
   }
 };

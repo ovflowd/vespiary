@@ -96,7 +96,11 @@ const listChannels = async ctx => {
  * @returns {Promise<ChannelConfig>} The channel created
  */
 const createChannel = async (ctx, request, reply) => {
-  const receipt = requireTerms(request, '/messaging/channels');
+  const receipt = await requireTerms(
+    ctx.services,
+    request,
+    '/messaging/channels'
+  );
   const input = validate(createBody, request.body, 'channel');
   const { by } = actorOf(request);
   let id = input.id;

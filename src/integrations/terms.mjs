@@ -5,6 +5,7 @@ import { invalid, forbidden, conflict } from '#core/errors.mjs';
 import { connectionKind, TERMS, settingsConnections } from '#web/lib/terms.mjs';
 
 export const acceptance = z.object({
+  challengeId: z.string().min(1),
   accepted: z.literal(true),
   termsVersion: z.string().min(1),
 });
@@ -30,14 +31,15 @@ const verifyVersion = (kind, termsVersion) => {
   return kind;
 };
 
-/** Consume the acknowledgement before validating the remaining service fields.
+/** Separate the review fields from the integration input.
  * @param {import('fastify').FastifyRequest} request - Authenticated request
  * @param {string} path - Creation endpoint
  * @param {string} [existing] - Server-resolved kind for renewal
  */
-export const requireTerms = (request, path, existing) => {
+const readTerms = (request, path, existing) => {
   const auth = termsOwner(request);
   const {
+    challengeId,
     accepted,
     termsVersion,
     termsAccepted: _legacy,
@@ -55,6 +57,7 @@ export const requireTerms = (request, path, existing) => {
   const verified = verifyVersion(kind, termsVersion);
   request.body = body;
   return {
+    challengeId,
     via: auth.via,
     kind: verified,
     version: termsVersion,
@@ -64,23 +67,59 @@ export const requireTerms = (request, path, existing) => {
   };
 };
 
+/** @param {import('#api/types.d.ts').Auth} auth - Personal session or local owner */
+const sessionOf = auth =>
+  JSON.stringify([auth.via, auth.personId, auth.sessionHash]);
+
+export const challengeBody = z.strictObject({ kind: z.string().min(1) });
+
+/** @param {import('#services/types.d.ts').Services} services - Daemon services
+ * @param {import('fastify').FastifyRequest} request - Authenticated request
+ */
+export const issueTerms = (services, request) => {
+  const auth = termsOwner(request);
+  const { kind } = validate(challengeBody, request.body, 'body');
+  if (!Object.hasOwn(TERMS, kind)) {
+    throw invalid('Missing integration terms');
+  }
+  return services.terms.issue({
+    kind,
+    version: TERMS[kind].version,
+    session: sessionOf(auth),
+  });
+};
+
+/** Claim the challenge before any integration side effects.
+ * @param {import('#services/types.d.ts').Services} services - Daemon services
+ * @param {import('fastify').FastifyRequest} request - Authenticated request
+ * @param {string} path - Creation endpoint
+ * @param {string} [existing] - Server-resolved kind for renewal
+ */
+export const requireTerms = async (services, request, path, existing) => {
+  const receipt = readTerms(request, path, existing);
+  await services.terms.consume(sessionOf(authOf(request)), [receipt]);
+  return receipt;
+};
+
 /** Persist a receipt independently of audit retention.
- * @param {Pick<import('#services/types.d.ts').Services,'kv'|'audit'>} services - Daemon services
- * @param {ReturnType<typeof requireTerms>} receipt - Verified acceptance
+ * @param {Pick<import('#services/types.d.ts').Services,'kv'>} services - Daemon services
+ * @param {ReturnType<typeof readTerms>} receipt - Verified acceptance
  * @param {string} ref - Integration reference
  */
 export const recordTerms = async (services, receipt, ref) => {
   verifyVersion(receipt.kind, receipt.version);
   const data = { ...receipt, at: Date.now() };
-  await services.audit.record({
-    actor: receipt.personId ?? receipt.person,
-    via: receipt.via,
-    action: 'integration.terms',
-    target: ref,
-    data,
-  });
   await services.kv.set('integration.terms', `${receipt.kind}:${ref}`, data);
 };
+
+/** @param {string} kind - Integration kind
+ * @param {any} models - Patched providers
+ * @param {any} current - Stored providers
+ */
+const modelChanged = (kind, models, current) =>
+  (kind === 'ollama' || kind === 'mlx') &&
+  models?.[kind]?.model &&
+  models[kind].model !== current[kind].model;
 
 /** Check settings imports for new channels and local model selections.
  * @param {import('#services/types.d.ts').Services} services - Store
@@ -90,31 +129,42 @@ export const recordTerms = async (services, receipt, ref) => {
  */
 export const reviewSettings = async (services, request, value, section) => {
   const entries = settingsConnections(section ? { [section]: value } : value);
-  /** @type {{receipt:ReturnType<typeof requireTerms>,ref:string}[]} */
+  /** @type {{receipt:ReturnType<typeof readTerms>,ref:string}[]} */
   const receipts = [];
   if (entries.length) {
     const { termsByKind: byKind } = validate(settingsReviews, value, 'terms');
     const current = await services.settings.getAll();
     const previous = settingsConnections(current);
-    for (const { kind, ref } of entries) {
-      const models = /** @type {any} */ (section ? value : value.providers);
-      const changed =
-        (kind === 'ollama' || kind === 'mlx') &&
-        models?.[kind]?.model &&
-        models[kind].model !== current.providers[kind].model;
-      if (
-        !changed &&
-        previous.some(item => item.kind === kind && item.ref === ref)
-      ) {
-        continue;
+    const models = /** @type {any} */ (section ? value : value.providers);
+    const changed = entries.filter(
+      ({ kind, ref }) =>
+        byKind?.[kind] ||
+        modelChanged(kind, models, current.providers) ||
+        !previous.some(item => item.kind === kind && item.ref === ref)
+    );
+    // A replay of a successful patch can now look like an unchanged setting.
+    const selected = !changed.length && value.challengeId ? entries : changed;
+    /** @type {Map<string,ReturnType<typeof readTerms>>} */
+    const reviewed = new Map();
+    for (const { kind, ref } of selected) {
+      let receipt = reviewed.get(kind);
+      if (!receipt) {
+        if (!byKind && reviewed.size) {
+          throw invalid('Provide termsByKind for each integration');
+        }
+        request.body = byKind ? byKind[kind] : value;
+        receipt = readTerms(request, '', kind);
+        reviewed.set(kind, receipt);
       }
-      if (!byKind && receipts.some(item => item.receipt.kind !== kind)) {
-        throw invalid('Provide termsByKind for each integration');
-      }
-      request.body = byKind ? byKind[kind] : value;
-      receipts.push({ receipt: requireTerms(request, '', kind), ref });
+      receipts.push({ receipt, ref });
+    }
+    if (reviewed.size) {
+      await services.terms.consume(sessionOf(authOf(request)), [
+        ...reviewed.values(),
+      ]);
     }
   }
+  delete value.challengeId;
   delete value.termsByKind;
   delete value.accepted;
   delete value.termsAccepted;
@@ -129,7 +179,10 @@ export const reviewSettings = async (services, request, value, section) => {
 /** @param {import('fastify').FastifyRequest} request - Caller */
 export const termsOwner = request => {
   const auth = authOf(request);
-  if (auth.via === 'token' || (auth.via === 'web' && !auth.personId)) {
+  if (
+    auth.via === 'token' ||
+    (auth.via === 'web' && (!auth.personId || !auth.sessionHash))
+  ) {
     throw forbidden(
       'Accept terms in a personal session or through the local owner socket'
     );

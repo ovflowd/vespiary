@@ -128,7 +128,7 @@ const getRemote = async (ctx, request) => {
  * @returns {Promise<unknown>} The remote (201)
  */
 const createRemote = async (ctx, request, reply) => {
-  const receipt = requireTerms(request, '/sources/remotes');
+  const receipt = await requireTerms(ctx.services, request, '/sources/remotes');
   const remote = await ctx.services.fileRemotes.create(
     /** @type {any} */ (request.body ?? {})
   );

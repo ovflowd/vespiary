@@ -4,7 +4,7 @@ import { TERMS, termsFor } from '#web/lib/terms.mjs';
 import { choice, enc, examples } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { CliExit } from '../prompts.mjs';
-import { askTerms, termsDetails } from '../terms.mjs';
+import { askTerms, termsClient, termsDetails } from '../terms.mjs';
 import { registerIntegrationHandOffs } from './integrations-dispatch.mjs';
 
 /** @import { Command } from 'commander' */
@@ -227,9 +227,26 @@ export const registerIntegrationCommands = (io, program) => {
     );
   bind(io, clientOptions(terms), async (ctx, kind) => {
     const policies = kind ? { [kind]: termsFor(kind) } : TERMS;
-    ctx.out.result(policies, () => {
-      for (const [id, policy] of Object.entries(policies)) {
+    const client = await termsClient(ctx);
+    /** @type {Record<string,ReturnType<typeof termsFor> & {challengeId?:string,expiresAt?:number}>} */
+    const result = {};
+    for (const [id, policy] of Object.entries(policies)) {
+      result[id] = policy;
+      if (client) {
+        const challenge = await client.post('/integrations/terms/challenge', {
+          kind: id,
+        });
+        result[id] = { ...policy, ...challenge };
+      }
+    }
+    ctx.out.result(result, () => {
+      for (const [id, policy] of Object.entries(result)) {
         ctx.out.line(`${id} ${termsDetails(policy)}`);
+        if (policy.challengeId && policy.expiresAt) {
+          ctx.out.line(
+            `Challenge ${policy.challengeId} expires ${new Date(policy.expiresAt).toISOString()}`
+          );
+        }
       }
     });
   });

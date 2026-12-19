@@ -303,7 +303,7 @@ export const registerModelRoutes = (app, ctx) => {
     '/models/pull',
     { preHandler: requireAdmin() },
     async (request, reply) => {
-      const receipt = requireTerms(request, '/models/pull');
+      const receipt = await requireTerms(ctx.services, request, '/models/pull');
       const { node, answer: pull } = await modelAction(
         ctx,
         request,

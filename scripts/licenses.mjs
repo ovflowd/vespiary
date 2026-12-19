@@ -1,7 +1,7 @@
 import { isUtf8 } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
 import { hash } from 'node:crypto';
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, lstatSync, writeFileSync } from 'node:fs';
 
 /** @param {string} path - Repository path */
 const read = path => readFileSync(path, 'utf8').trim();
@@ -67,6 +67,39 @@ const vendors = [
   'web/js/vendor/libphonenumber',
 ];
 
+const supplemental =
+  /^(?:notice|attribution|authors|patents|copyright|third_party_licenses)(?:[.-]|$)/i;
+const standard =
+  /^(?:licen[cs]e|copying|unlicense)(?:-[\w.-]+|\.(?:md|txt|apache))?$/i;
+
+/** Only follow package-local files explicitly paired with a reviewed SPDX id.
+ * @param {string} dir - Package directory
+ * @param {any} manifest - Package metadata
+ */
+const declaredText = (dir, { licenseFile, license, name }) => {
+  if (typeof licenseFile !== 'string' || !license) {
+    return '';
+  }
+  const relative = licenseFile.replace(/^\.\//, '');
+  const parts = relative.split('/');
+  if (standard.test(relative) || supplemental.test(parts.at(-1) ?? '')) {
+    return '';
+  }
+  checkLicense(name ?? dir, license);
+  let path = dir;
+  for (const part of parts) {
+    if (['', '.', '..'].includes(part) || part.includes('\\')) {
+      throw new Error(`Invalid license file for ${name ?? dir}`);
+    }
+    path += `/${part}`;
+    const stat = lstatSync(path, { throwIfNoEntry: false });
+    if (!stat || stat.isSymbolicLink()) {
+      return '';
+    }
+  }
+  return lstatSync(path).isFile() ? read(path) : '';
+};
+
 /** Collect distributed license files, including notices embedded in READMEs.
  * @param {string} dir - Package directory
  */
@@ -75,22 +108,21 @@ export const notices = dir => {
     .filter(file => file.isFile())
     .map(file => file.name)
     .toSorted();
-  /** @type {string[]} */
-  const texts = [];
-  /** @type {string[]} */
-  const supplements = [];
-  for (const file of files) {
-    const match =
-      /^(?:(licen[cs]e|copying|notice|unlicense)|copyright|third_party_licenses)(?:-[\w.-]+|\.(?:md|txt|apache))?$/i.exec(
-        file
-      );
-    if (match) {
-      const text = read(`${dir}/${file}`);
-      if (text) {
-        const target = match[1] ? texts : supplements;
-        target.push(text);
-      }
-    }
+  /** @param {RegExp} pattern - File names to collect */
+  const collect = pattern =>
+    files
+      .filter(file => pattern.test(file))
+      .map(file => read(`${dir}/${file}`))
+      .filter(Boolean);
+  const texts = collect(standard);
+  const supplements = collect(supplemental);
+  const manifest = files.includes('package.json')
+    ? json(`${dir}/package.json`)
+    : {};
+  const { name, version, license } = manifest;
+  const declared = declaredText(dir, manifest);
+  if (declared) {
+    texts.push(declared);
   }
   if (!texts.length) {
     const doc = files.find(file => /^readme\.md$/i.test(file));
@@ -99,13 +131,10 @@ export const notices = dir => {
       read(`${dir}/${doc}`).match(
         /Copyright \(c\)[^]*Permission is hereby granted[^]*/i
       );
-    const { name, version, license } = files.includes('package.json')
-      ? json(`${dir}/package.json`)
-      : {};
     const credit = policy.mitCredits[`${name}@${version}`];
     if (!embedded && (!credit || license !== 'MIT')) {
       throw new Error(
-        `Missing license text for ${dir}${license ? '' : ' and no declared SPDX license'}`
+        `Missing license text for ${name ?? dir}${license ? '' : ' and no declared SPDX license'}`
       );
     }
     texts.unshift(

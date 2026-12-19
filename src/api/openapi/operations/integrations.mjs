@@ -3,7 +3,7 @@ import {
   listQuery,
   removeQuery,
 } from '#integrations/routes.mjs';
-import { acceptance } from '#integrations/terms.mjs';
+import { acceptance, challengeBody } from '#integrations/terms.mjs';
 
 import { V1 } from '../constants.mjs';
 import { ADMIN, READ } from '../roles.mjs';
@@ -17,6 +17,30 @@ const NAMED =
 
 /** @type {Operation[]} */
 export const INTEGRATION_OPERATIONS = [
+  {
+    method: 'POST',
+    path: `${INTEGRATIONS}/terms/challenge`,
+    id: 'challengeIntegrationTerms',
+    tag: 'Integrations',
+    summary: 'Request a single-use terms challenge',
+    description:
+      'Returns challengeId, kind, termsVersion and expiresAt (epoch milliseconds). Submit challengeId with the reviewed version and accepted=true from the same session within ten minutes. Reuse returns 409.',
+    roles: ADMIN,
+    ownerOnly: true,
+    body: challengeBody,
+  },
+  {
+    method: 'POST',
+    path: `${INTEGRATIONS}/terms/install`,
+    id: 'acceptInstallTerms',
+    tag: 'Integrations',
+    summary: 'Accept terms for a standalone installation',
+    description:
+      'Records the owner’s acknowledgement before installing local software.',
+    roles: ADMIN,
+    ownerOnly: true,
+    body: challengeBody.extend(acceptance.shape),
+  },
   {
     method: 'POST',
     path: `${INTEGRATIONS}/:id/terms`,

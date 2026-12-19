@@ -30,9 +30,14 @@ The CLI prompts interactively. For unattended creation, installs and init, the r
 operator must explicitly pass `--accept-terms` after reviewing the selected services.
 Never let an agent supply consent. The local administrative socket represents the local
 operator and logs the CLI actor. Keep it away from jobs and untrusted users. For named
-personal attribution, use an owner dashboard session. Send `accepted: true` and the reviewed `termsVersion` from
-`vespiary terms` together. For settings with several kinds, put each pair under its kind in
-`termsByKind`. Bearer tokens cannot acknowledge.
+personal attribution, use an owner dashboard session. Request a challenge with
+`vespiary terms <kind>` or POST `{ "kind": "<kind>" }` to
+`/api/v1/integrations/terms/challenge`. Send its `challengeId`, the reviewed `termsVersion`
+and `accepted: true` together from the same session within ten minutes. Each challenge
+works once. For several kinds, put each review under its kind in `termsByKind`.
+Bearer tokens cannot acknowledge. Without a daemon, `vespiary terms` shows the catalogue
+only. Standalone installs need the daemon to record consent. Initial setup with
+`vespiary init` can record consent directly in the new store.
 Audit entries use `integration.terms`. Receipts survive audit pruning.
 
 The default image includes no provider CLIs. For custom builds, check redistribution rights
@@ -50,8 +55,8 @@ Run `npm ci`, then `node scripts/licenses.mjs --write` to refresh
 [third-party notices](../THIRD_PARTY_NOTICES). CI compares the generated file, checks
 lockfile licenses and checks assets against the [review manifest](../scripts/licenses.json).
 Review each new license and its obligations before extending that list. Preserve copyright
-and license texts. For packages lacking a standalone license the script looks for an embedded
-notice, then uses reviewed, version-specific credits with the MIT grant. For abstract-logging and baileys-core the published packages identify authors but omit the copyright line.
+and license texts. NOTICE, ATTRIBUTION, AUTHORS and PATENTS are supplemental. For packages
+lacking a standalone license the script looks for an embedded MIT grant, then uses reviewed, version-specific credits with the MIT grant. For abstract-logging and baileys-core the published packages identify authors but omit the copyright line.
 Confirm missing copyright statements upstream before redistribution.
 
 ## Repository review for 0.3.0

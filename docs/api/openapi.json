@@ -7448,6 +7448,10 @@
                         "minLength": 1,
                         "maxLength": 1024
                       },
+                      "challengeId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
                       "accepted": {
                         "type": "boolean",
                         "const": true
@@ -7462,6 +7466,7 @@
                       "name",
                       "host",
                       "user",
+                      "challengeId",
                       "accepted",
                       "termsVersion"
                     ],
@@ -7526,6 +7531,10 @@
                         "minLength": 1,
                         "maxLength": 1024
                       },
+                      "challengeId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
                       "accepted": {
                         "type": "boolean",
                         "const": true
@@ -7540,6 +7549,7 @@
                       "name",
                       "host",
                       "user",
+                      "challengeId",
                       "accepted",
                       "termsVersion"
                     ],
@@ -7630,6 +7640,10 @@
                           "sign"
                         ]
                       },
+                      "challengeId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
                       "accepted": {
                         "type": "boolean",
                         "const": true
@@ -7645,6 +7659,7 @@
                       "host",
                       "user",
                       "share",
+                      "challengeId",
                       "accepted",
                       "termsVersion"
                     ],
@@ -8590,6 +8605,10 @@
                     "minLength": 1,
                     "maxLength": 100
                   },
+                  "challengeId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
                   "accepted": {
                     "type": "boolean",
                     "const": true
@@ -8602,6 +8621,7 @@
                 "required": [
                   "runtime",
                   "model",
+                  "challengeId",
                   "accepted",
                   "termsVersion"
                 ],
@@ -8803,6 +8823,10 @@
                     },
                     "additionalProperties": {}
                   },
+                  "challengeId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
                   "accepted": {
                     "type": "boolean",
                     "const": true
@@ -8816,6 +8840,7 @@
                   "provider",
                   "label",
                   "authKind",
+                  "challengeId",
                   "accepted",
                   "termsVersion"
                 ],
@@ -10265,6 +10290,10 @@
                     },
                     "additionalProperties": {}
                   },
+                  "challengeId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
                   "accepted": {
                     "type": "boolean",
                     "const": true
@@ -10276,6 +10305,7 @@
                 },
                 "required": [
                   "platform",
+                  "challengeId",
                   "accepted",
                   "termsVersion"
                 ],
@@ -11453,6 +11483,123 @@
         "x-vespiary-action": "ask"
       }
     },
+    "/api/v1/integrations/terms/challenge": {
+      "post": {
+        "operationId": "challengeIntegrationTerms",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Request a single-use terms challenge",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens cannot acknowledge terms.\n\nReturns challengeId, kind, termsVersion and expiresAt (epoch milliseconds). Submit challengeId with the reviewed version and accepted=true from the same session within ten minutes. Reuse returns 409.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/integrations/terms/install": {
+      "post": {
+        "operationId": "acceptInstallTerms",
+        "tags": [
+          "Integrations"
+        ],
+        "summary": "Accept terms for a standalone installation",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens cannot acknowledge terms.\n\nRecords the owner’s acknowledgement before installing local software.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "challengeId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "accepted": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "termsVersion": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "kind",
+                  "challengeId",
+                  "accepted",
+                  "termsVersion"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/integrations/{id}/terms": {
       "post": {
         "operationId": "acceptIntegrationTerms",
@@ -11480,6 +11627,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "challengeId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
                   "accepted": {
                     "type": "boolean",
                     "const": true
@@ -11490,6 +11641,7 @@
                   }
                 },
                 "required": [
+                  "challengeId",
                   "accepted",
                   "termsVersion"
                 ]
@@ -11895,6 +12047,10 @@
                     "default": false,
                     "type": "boolean"
                   },
+                  "challengeId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
                   "accepted": {
                     "type": "boolean",
                     "const": true
@@ -11908,6 +12064,7 @@
                   "label",
                   "host",
                   "method",
+                  "challengeId",
                   "accepted",
                   "termsVersion"
                 ],
@@ -12202,6 +12359,10 @@
                     "default": false,
                     "type": "boolean"
                   },
+                  "challengeId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
                   "accepted": {
                     "type": "boolean",
                     "const": true
@@ -12214,6 +12375,7 @@
                 "required": [
                   "label",
                   "host",
+                  "challengeId",
                   "accepted",
                   "termsVersion"
                 ],
@@ -16479,6 +16641,10 @@
                     },
                     "additionalProperties": {}
                   },
+                  "challengeId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
                   "accepted": {
                     "type": "boolean",
                     "const": true
@@ -16492,6 +16658,7 @@
                   "node",
                   "kind",
                   "instances",
+                  "challengeId",
                   "accepted",
                   "termsVersion"
                 ],

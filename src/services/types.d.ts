@@ -251,6 +251,7 @@ export type PersonTarget =
     };
 
 export interface Services {
+  terms: ReturnType<typeof import('./terms.mjs').createTermsService>;
   settings: SettingsService;
   secrets: SecretsService;
   accounts: AccountsService;
