@@ -3,9 +3,9 @@ import { useState } from 'preact/hooks';
 import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
 import { toast, toastError } from '../lib/toast.mjs';
-import { ActionButton } from './buttons.mjs';
 import { DialogActions, Modal } from './dialog.mjs';
 import { TextField } from './fields.mjs';
+import { RowAction } from './row-actions.mjs';
 import { Badge } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -67,13 +67,13 @@ export const PriorityButton = ({ job, reload, denied }) => {
     }
   };
 
-  return html`<${ActionButton}
-      class="small"
+  return html`<${RowAction}
+      icon="flag"
+      title="Priority"
       label=${`Priority of ${job.title}`}
       denied=${denied}
       onClick=${show}
-      >Priority<//
-    >
+    />
     <${Modal}
       open=${open}
       title="Job priority"

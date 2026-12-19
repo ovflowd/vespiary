@@ -10,6 +10,7 @@ import { toast, toastError } from '../lib/toast.mjs';
 import { ActionButton } from './buttons.mjs';
 import { DialogActions, Modal } from './dialog.mjs';
 import { Field, SelectField, ChipsField, TextField } from './fields.mjs';
+import { RowAction } from './row-actions.mjs';
 import { Badge } from './ui.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
@@ -197,13 +198,13 @@ export const JobModelButton = ({ job, reload, denied }) => {
       toastError(error);
     }
   };
-  return html`<${ActionButton}
-      class="small"
+  return html`<${RowAction}
+      icon="chip"
+      title="Model"
       label=${`Model of ${job.title}`}
       denied=${denied}
       onClick=${show}
-      >Model<//
-    >
+    />
     <${Modal}
       open=${open}
       title="Job provider and model"

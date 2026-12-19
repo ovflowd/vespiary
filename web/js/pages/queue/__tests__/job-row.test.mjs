@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { renderer } from '../../../__tests__/nodes.mjs';
+import { nodes, renderer } from '../../../__tests__/nodes.mjs';
 
 // The router reads the location when it loads.
 globalThis.window = /** @type {any} */ ({
@@ -81,6 +81,18 @@ describe('queue job row', () => {
       cells(job({ state: 'running', attempts: 1, maxAttempts: 3 }))
     ).join(' ');
     assert.match(text, /attempt 2 of 3/);
+  });
+
+  it('offers resume, retry and cancel icons together for a parked job', () => {
+    const expandActions = renderer(type => type.name === 'JobActions');
+    const actions = nodes(expandActions(cells(job({ state: 'parked' })).at(-1)))
+      .filter(node => node.type?.name === 'RowAction')
+      .map(({ props }) => [props.title, props.icon, Boolean(props.danger)]);
+    assert.deepEqual(actions, [
+      ['Resume', 'play', false],
+      ['Retry', 'refresh', false],
+      ['Cancel', 'stop', true],
+    ]);
   });
 
   it('keeps the created time on one line', () => {

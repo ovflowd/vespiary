@@ -58,7 +58,7 @@ export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
         : null
     }
     ${active ? html`<td class="num">${job.position ?? ''}</td>` : null}
-    <td><${JobTitle} job=${job} /></td>
+    <td class="job-title"><${JobTitle} job=${job} /></td>
     <td>${project}</td>
     <td>
       <${StateBadge} state=${job.state} /> <${MergeBadge} job=${job} />
@@ -66,7 +66,7 @@ export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
         reason=${job.pushError ?? (job.pushSkipped ? 'Project keeps job branches local.' : null)}
       />
     </td>
-    <td class="small">
+    <td class="small job-agent">
       ${job.provider}
       <div>
         <${Badge} plain=${true}

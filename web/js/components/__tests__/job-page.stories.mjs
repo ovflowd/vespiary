@@ -134,6 +134,11 @@ export const LocalBranch = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    const menu = canvas.queryByRole('button', { name: /^Actions for / });
+    if (menu) {
+      menu.focus();
+      await userEvent.keyboard('{Enter}');
+    }
     await expect(
       canvas.getByRole('button', { name: 'Push branch' })
     ).toBeVisible();

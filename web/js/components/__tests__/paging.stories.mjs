@@ -13,6 +13,7 @@ import { JobHistory } from '../../pages/runners/kinds/github-runners.mjs';
 import { TokenRow } from '../../pages/security/tokens-panel.mjs';
 import { ApprovalCard } from '../approval-card.mjs';
 import { ThreadItems } from '../chat/thread.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 import { PatchTable } from '../diff-view.mjs';
 import { NodeCard } from '../node-card.mjs';
 import { Pagination } from '../pagination.mjs';
@@ -46,7 +47,8 @@ const job = {
   position: 1,
   createdAt: now,
   finishedAt: now,
-  attempt: 1,
+  attempts: 0,
+  maxAttempts: 1,
 };
 const request = {
   id: 'rq_demo',
@@ -117,13 +119,37 @@ const records = rows => ({
         change=${() => {}}
       />`,
 });
+/** @type {import('@storybook/preact-vite').StoryObj<typeof JobsTable>} */
 export const ActiveQueue = {
   render: () =>
     html`<${JobsTable}
-      active
-      list=${[{ ...job, state: 'queued' }]}
-      projects=${[]}
-    />`,
+        active
+        list=${[{ ...job, state: 'queued', model: 'gpt-6.3-astra', kind: 'review', priority: 2 }]}
+        projects=${[]}
+      /><${ConfirmHost} />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const menu = canvas.queryByRole('button', {
+      name: `Actions for ${job.title}`,
+    });
+    if (menu) {
+      await userEvent.click(menu);
+    }
+    const cancel = canvas.getByRole('button', { name: `Cancel ${job.title}` });
+    cancel.focus();
+    const hint = await canvas.findByRole('tooltip', { name: 'Cancel' });
+    await expect(hint).toBeVisible();
+    await userEvent.keyboard('{Enter}');
+    const dialog = await within(document.body).findByRole('dialog', {
+      name: `Cancel “${job.title}”?`,
+    });
+    await expect(
+      within(dialog).getByRole('button', { name: 'Cancel job' })
+    ).toBeVisible();
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    );
+  },
 };
 export const HistoryQueue = records(
   () =>

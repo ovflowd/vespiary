@@ -48,7 +48,25 @@ export const QueuedJob = {
       canvas.getByRole('button', { name: 'low' })
     ).toHaveAccessibleDescription('Priority -1. Higher runs first.');
 
+    const menu = canvas.queryByRole('button', { name: /^Actions for / });
+    if (menu) {
+      menu.focus();
+      await userEvent.keyboard('{Enter}');
+    }
     const up = canvas.getByRole('button', { name: `Move up: ${JOB.title}` });
+    await expect(
+      within(canvas.getByRole('group', { name: 'Reorder' })).getAllByRole(
+        'button'
+      )
+    ).toHaveLength(4);
+    for (const action of ['Model', 'Priority', 'Park', 'Cancel']) {
+      const button = canvas.getByTitle(action);
+      await expect(button).toHaveAccessibleName(
+        new RegExp(`${action} .*${JOB.title}`)
+      );
+      await expect(button).toHaveAccessibleDescription(action);
+      await expect(button.querySelector('svg')).toBeTruthy();
+    }
     await expect(up.title).toMatch(/takes its priority/);
 
     await userEvent.click(
