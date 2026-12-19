@@ -3,11 +3,12 @@ import { useState } from 'preact/hooks';
 import { plural } from '../lib/format.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { Icon } from './icons.mjs';
+import { PagingFooter, useWindowedList } from './paging.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
 /** @import { TreeNode, TreeRow } from '../lib/file-tree.mjs' */
 
-/** Rows a tree shows before a button shows the rest. */
+/** Rows a tree shows in each batch. */
 const TREE_ROW_LIMIT = 500;
 
 /** What each status shows: a letter, a tone and a word. */
@@ -213,7 +214,7 @@ const TreeItem = ({ row, open, selected, focusable, onClick, onFocus }) => {
  * Files as a tree view: folders that open and close, each file with its
  * status and line counts. One row takes focus at a time, as the ARIA tree
  * view pattern has it: the one last focused, else the file shown, else the
- * first. A long tree shows its first rows and a button for the rest.
+ * first. A long tree renders in batches.
  *
  * @param
  * {{ rows: TreeRow[], closed: Set<string>, onToggle: (path: string) => void, selected: string | null, onSelect: (path: string) => void, label: string }}
@@ -230,9 +231,7 @@ export const TreeView = ({
   label,
 }) => {
   const [active, setActive] = useState(/** @type {string | null} */ (null));
-  const [limit, setLimit] = useState(TREE_ROW_LIMIT);
-  const shown = rows.slice(0, limit);
-  const hidden = rows.length - shown.length;
+  const { items: shown, paging } = useWindowedList(rows, label, TREE_ROW_LIMIT);
   /** @param {string | null} path - A row's path */
   const visible = path => shown.some(row => row.node.path === path);
   /** @type {string | null} */
@@ -274,15 +273,5 @@ export const TreeView = ({
           />`
       )}
     </ul>
-    ${
-      hidden > 0
-        ? html`<button
-            type="button"
-            class="small"
-            onClick=${() => setLimit(rows.length)}
-          >
-            Show ${plural(hidden, 'more row')}
-          </button>`
-        : null
-    }`;
+    ${paging ? html`<${PagingFooter} paging=${paging} />` : null}`;
 };

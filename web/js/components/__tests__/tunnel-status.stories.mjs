@@ -1,7 +1,12 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
-import { ReasonBadge, TunnelBadge, TunnelDetails } from '../tunnel-status.mjs';
+import {
+  Calls,
+  ReasonBadge,
+  TunnelBadge,
+  TunnelDetails,
+} from '../tunnel-status.mjs';
 import { Card } from '../ui.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -53,7 +58,7 @@ const VIEW = {
 export default {
   title: 'Data/TunnelStatus',
   component: TunnelBadge,
-  subcomponents: { ReasonBadge, TunnelDetails },
+  subcomponents: { Calls, ReasonBadge, TunnelDetails },
   args: {
     tunnel: { state: 'connected', since: NOW - 60_000, latencyMs: 23 },
     health: 'online',

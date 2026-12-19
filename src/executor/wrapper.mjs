@@ -3,6 +3,7 @@ import { open, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { finished } from 'node:stream/promises';
 
+import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import {
   readJson,
@@ -11,6 +12,7 @@ import {
   writeJsonAtomic,
 } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
+import { scrubText } from '#core/scrub.mjs';
 import { getProvider, listProviders } from '#providers/registry.mjs';
 import {
   newestWindows,
@@ -23,6 +25,7 @@ import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
 import { createOutputCollector } from './output-collector.mjs';
 import { processStartTime } from './proc.mjs';
 import { wrapperFailure } from './resource-events.mjs';
+import { reviewInvocation } from './review-install.mjs';
 import { launchSpecSchema } from './schemas.mjs';
 import { createSupervisor } from './supervisor.mjs';
 
@@ -63,15 +66,22 @@ export const readResultFile = async path => {
 };
 
 /**
- * Removes everything inside a directory, as far as this process may.
+ * Preserve bounded, untrusted message input with daemon-readable permissions.
  *
  * @param {string} dir - The directory to empty
  * @returns {Promise<void>}
  */
-const clearDirectory = async dir => {
+export const clearScratch = async dir => {
+  const path = join(dir, 'commit-message');
+  const message = await readTextFile(path, { maxBytes: 65537 }).catch(
+    () => null
+  );
   const names = await readdir(dir).catch(() => []);
   for (const name of names) {
     await rm(join(dir, name), { recursive: true, force: true }).catch(() => {});
+  }
+  if (message) {
+    await writeFileAtomic(path, message, { mode: 0o660 });
   }
 };
 
@@ -116,16 +126,28 @@ const runSetup = async (run, supervisor) => {
   await log.write(`[vespiary] setup: ${setup.command}\n`);
   /** @type {string | null} */
   let timedOut = null;
+  let invocation = {
+    command: '/bin/sh',
+    args: ['-c', setup.command],
+    env: Object.fromEntries(
+      Object.entries(run.env).filter(([name]) => setup.env.includes(name))
+    ),
+  };
+  if (setup.reviewInstall) {
+    invocation = await reviewInvocation(
+      run.spec.cwd,
+      run.files.scratch,
+      run.env.PATH ?? ''
+    );
+  }
   const timer = setTimeout(() => {
     timedOut = `setup command timed out after ${Math.round(setup.timeoutMs / MINUTE_MS)} min`;
     supervisor.kill();
   }, setup.timeoutMs);
   const startedAt = Date.now();
-  const result = await supervisor.run('/bin/sh', ['-c', setup.command], {
+  const result = await supervisor.run(invocation.command, invocation.args, {
     cwd: run.spec.cwd,
-    env: Object.fromEntries(
-      Object.entries(run.env).filter(([name]) => setup.env.includes(name))
-    ),
+    env: invocation.env,
     stdio: ['ignore', log.fd, log.fd],
   });
   clearTimeout(timer);
@@ -152,11 +174,11 @@ const runSetup = async (run, supervisor) => {
 };
 
 /**
- * Records the agent's pid next to the wrapper's at once: if the wrapper dies,
- * the daemon needs it to stop the agent.
+ * Records the agent group leader so the daemon can also reap a verified
+ * group after wrapper failure.
  *
  * @param {WrapperRun} run - The launch
- * @param {ChildProcess} child - The agent
+ * @param {ChildProcess} child - The agent group leader
  * @returns {Promise<void>}
  */
 const writeAgentPid = async (run, child) => {
@@ -342,6 +364,9 @@ const describeExit = (run, { exit, setupError, reason }, output) => {
   if (setupFailed) {
     finalReason = 'setup-error';
     error = setupError;
+  } else if (cliMissing(exit, run.spec.command, run.env, run.spec.cwd)) {
+    finalReason = 'spawn-error';
+    error = missingCliMessage(run.adapter?.label ?? run.spec.command);
   } else if (exit.spawnError) {
     finalReason = 'spawn-error';
     error = `could not start ${run.spec.command}: ${exit.spawnError}`;
@@ -352,7 +377,7 @@ const describeExit = (run, { exit, setupError, reason }, output) => {
     exitCode: exit.code,
     signal: exit.signal,
     reason: finalReason,
-    error,
+    error: error ? scrubText(error, Infinity, run.env.VESPIARY_TOKEN) : null,
     isError: output.isError,
     sessionId: output.sessionId,
     usage: output.usage.map(entry => ({
@@ -415,7 +440,7 @@ export const runExecWrapper = async options => {
   // Run as the agent user, whatever the agent left in scratch may be closed to
   // the daemon that removes it later.
   if (run.spec.shared) {
-    await clearDirectory(files.scratch);
+    await clearScratch(files.scratch);
   }
 
   const output = collector.result();

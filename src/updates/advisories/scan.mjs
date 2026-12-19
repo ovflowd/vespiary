@@ -12,7 +12,7 @@ import { advisoryTargets } from './targets.mjs';
  * @param {string} nodeId - The node
  * @returns {string} The key
  */
-export const advisoryCacheKey = nodeId => `advisories:${nodeId}`;
+const advisoryCacheKey = nodeId => `advisories:${nodeId}`;
 
 /** What a report says while `updates.advisories` is off. */
 const OFF = Object.freeze({ enabled: false, checkedAt: null, error: null });

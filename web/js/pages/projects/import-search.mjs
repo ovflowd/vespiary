@@ -2,7 +2,9 @@ import { FilterChips } from '../../components/filter-chips.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { Notice } from '../../components/notice.mjs';
+import { PagingFooter, usePaging } from '../../components/paging.mjs';
 import { SearchPicker } from '../../components/search-picker.mjs';
+import { Skeleton } from '../../components/skeleton.mjs';
 import {
   Badge,
   Empty,
@@ -151,6 +153,11 @@ const ListingNotes = ({ accounts, listings, query, retry }) =>
   accounts.map(account => {
     const listing = listings[account.id];
 
+    if (listing?.restarted && !listing.error && !listing.searchError) {
+      return html`<p role="status">
+        ${account.label} repositories changed. The listing restarted at the top.
+      </p>`;
+    }
     if (listing?.error) {
       return html`<${Notice}
         tone="danger"
@@ -218,6 +225,37 @@ const NothingConnected = () =>
   <//>`;
 
 /**
+ * Continues one visible account at a time, preserving its search order.
+ * @param {ImportSources} sources - Account snapshots
+ * @param {string} chip - Selected source
+ * @param {string} query - Current search
+ * @returns Paging control inside the scrollable picker
+ */
+const useRepoFooter = (sources, chip, query) => {
+  const search = query.trim();
+  const target = Object.entries(sources.listings).find(
+    ([id, list]) =>
+      (chip === ALL || id === chip) &&
+      !list.searching &&
+      !list.searchError &&
+      (!search || list.found?.query === search) &&
+      partial(list, search)
+  );
+  const list = target?.[1];
+  const after = (search ? list?.found?.repos : list?.repos)?.at(-1)?.path;
+  const paging = usePaging(
+    JSON.stringify([chip, search, target?.[0]]),
+    after ?? null,
+    (cursor, signal) => sources.more(target?.[0] ?? '', search, cursor, signal)
+  );
+  return target
+    ? html`${paging.busy ? html`<${Skeleton} />` : null}<${PagingFooter}
+          paging=${paging}
+        />`
+    : null;
+};
+
+/**
  * The search box, the chips and the list.
  *
  * @param
@@ -233,6 +271,7 @@ const Search = ({ sources, query, setQuery, chip, setChip, onPick }) => {
   const { listings } = sources;
   const entries = searchEntries({ accounts, remotes, listings, query });
   const shown = entriesOf(entries, chip);
+  const footer = useRepoFooter(sources, chip, query);
   const failed = sources.accounts.error ?? sources.remotes.error;
   // Announced once the typing pauses, not on every keystroke.
   const count = useDebounced(shown.length, SEARCH_DEBOUNCE_MS);
@@ -248,6 +287,7 @@ const Search = ({ sources, query, setQuery, chip, setChip, onPick }) => {
       query=${query}
       onQuery=${setQuery}
       options=${shown}
+      footer=${footer}
       listLabel="Repositories and file remotes"
       renderOption=${(/** @type {SourceEntry} */ entry) => html`<${ResultOption} entry=${entry} />`}
       onPick=${onPick}
@@ -295,6 +335,7 @@ export const ImportSearch = ({ sources, onManual, onCancel, ...search }) =>
       }}
     />
     <${Loaded}
+      skeleton=${html`<${Skeleton} />`}
       loading=${sources.accounts.loading || sources.remotes.loading}
       empty=${false}
     >

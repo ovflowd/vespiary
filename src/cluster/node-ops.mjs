@@ -80,7 +80,7 @@ export const createNodeOps = ctx => {
      * The tail of a job file, or what was appended since an offset. Only
      * jobs whose folder exists here, that is jobs this node ran.
      *
-     * @param {{ jobId: string, kind: JobFileKind, tail?: number, offset?: number }}
+     * @param {{ jobId: string, kind: JobFileKind, tail?: number, offset?: number, before?:number, follow?:boolean,final?:boolean }}
      * params - The job, which file, and a tail or an offset
      * @returns {Promise<object>} The text, with the file size or new offset
      */
@@ -95,6 +95,7 @@ export const createNodeOps = ctx => {
 
       if (params.offset !== undefined) {
         const chunk = await readFrom(path, params.offset, {
+          final: params.final,
           maxBytes: TUNNEL_LOG_BYTES,
         });
 
@@ -102,10 +103,12 @@ export const createNodeOps = ctx => {
       }
 
       const tail = await readTailOrGzipped(path, params.tail ?? DEFAULT_TAIL, {
+        follow: params.follow,
+        before: params.before,
         maxBytes: TUNNEL_LOG_BYTES,
       });
 
-      return { text: tail.text, size: tail.size };
+      return tail;
     },
   };
 };

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
@@ -13,11 +13,17 @@ import { main } from '../../index.mjs';
  * @property {() => any} json   stdout parsed as JSON
  */
 
-/** @param {string[]} chunks */
-function collector(chunks) {
+/**
+ * Captures output and lets streaming tests observe it before the CLI exits.
+ * @param {string[]} chunks - Captured output
+ * @param {(text: string) => void} [onWrite] - Receives each chunk
+ */
+function collector(chunks, onWrite) {
   return new Writable({
     write(chunk, _encoding, callback) {
-      chunks.push(String(chunk));
+      const text = String(chunk);
+      chunks.push(text);
+      onWrite?.(text);
       callback();
     },
   });
@@ -28,7 +34,7 @@ function collector(chunks) {
  * with `terminal`, stdout and stderr say they are a terminal 200 columns wide.
  * @param {string[]} args
  * @param
- * {{ env?: Record<string, string | undefined>, stdin?: string, cwd?: string, interactive?: boolean, terminal?: boolean }}
+ * {{ env?: Record<string, string | undefined>, stdin?: string, cwd?: string, interactive?: boolean, terminal?: boolean, onStdout?: (text: string) => void }}
  * [options]
  * @returns {Promise<CliResult>}
  */
@@ -44,7 +50,7 @@ export async function cli(args, options = {}) {
   const tty = options.terminal ? { isTTY: true, columns: 200 } : {};
   const code = await main(args, {
     stdin,
-    stdout: Object.assign(collector(out), tty),
+    stdout: Object.assign(collector(out, options.onStdout), tty),
     stderr: Object.assign(collector(err), tty),
     env: options.env ?? {},
     cwd: options.cwd ?? process.cwd(),
@@ -79,9 +85,12 @@ export async function tempDir(prefix = 'vsp-cli-') {
  */
 export async function fakeBin(dir, scripts) {
   const bin = join(dir, 'bin');
-  await mkdir(bin, { recursive: true });
+  await mkdir(bin, { recursive: true, mode: 0o700 });
+  await chmod(bin, 0o700);
   for (const [name, body] of Object.entries(scripts)) {
-    await writeFile(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    const path = join(bin, name);
+    await writeFile(path, `#!/bin/sh\n${body}\n`, { mode: 0o700 });
+    await chmod(path, 0o700);
   }
   return bin;
 }

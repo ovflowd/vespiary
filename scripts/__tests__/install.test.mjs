@@ -15,9 +15,18 @@ import { join } from 'node:path';
 import { after, beforeEach, describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
+import { skipUnless } from '#test/host.mjs';
 import { ROOT } from '#test/repo.mjs';
 
 const execFileAsync = promisify(execFile);
+const hasTerminal = await execFileAsync(
+  'script',
+  ['-qec', 'test -t 0 </dev/tty', '/dev/null'],
+  { env: { SHELL: '/bin/sh', PATH: '/usr/bin:/bin' }, timeout: 5000 }
+).then(
+  () => true,
+  () => false
+);
 const SCRIPT = join(ROOT, 'scripts', 'install.sh');
 const RELEASES = 'https://github.com/ovflowd/vespiary/releases';
 
@@ -147,7 +156,12 @@ cp "$file" "$out"
    * @returns {Promise<RunResult>} Its exit code and output
    */
   const run = async (args, { terminal = false } = {}) => {
-    const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TMPDIR: tmp };
+    const env = {
+      PATH: `${bin}:/usr/bin:/bin`,
+      HOME: home,
+      SHELL: '/bin/sh',
+      TMPDIR: tmp,
+    };
     /** @type {[string, string[]]} */
     const [file, argv] = terminal
       ? [
@@ -301,12 +315,21 @@ describe('scripts/install.sh', () => {
     assert.equal(installed(calls), false);
   });
 
-  it("asks init's questions on the terminal when the script itself arrives on standard input", async () => {
-    const result = await box.run([], { terminal: true });
-    assert.equal(result.code, 0, result.stderr);
-    const calls = await box.calls();
-    assert.deepEqual(calls.slice(3), ['vespiary init', 'on a terminal']);
-  });
+  it(
+    "asks init's questions on the terminal when the script itself arrives on standard input",
+    {
+      skip: skipUnless(
+        hasTerminal,
+        'requires script with a working shell and controlling terminal'
+      ),
+    },
+    async () => {
+      const result = await box.run([], { terminal: true });
+      assert.equal(result.code, 0, result.stderr);
+      const calls = await box.calls();
+      assert.deepEqual(calls.slice(3), ['vespiary init', 'on a terminal']);
+    }
+  );
 
   it('says init asks nothing when there is no terminal at all', async () => {
     const result = await box.run([]);

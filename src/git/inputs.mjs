@@ -135,7 +135,7 @@ export const accountInput = async (tools, body) => {
  * @param {unknown} body - The request body
  * @param {{ signerPublicKey: string | null, signerSocket: string }} signer
  * - This node's signer, the default for `signer` profiles
- * @returns {Promise<Record<string, unknown>>} The profile input
+ * @returns The profile input
  */
 export const profileInput = async (tools, body, signer) => {
   const { generate, privateKey, ...data } = parseInput(

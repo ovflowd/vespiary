@@ -1,4 +1,6 @@
+import { missingCliMessage } from '#core/cli-missing.mjs';
 import { minimalEnv } from '#core/process.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
 import { accountHome } from './accounts.mjs';
 import {
@@ -23,24 +25,32 @@ import {
  * @param {ProviderAdapter} adapter - The account's provider
  * @param {TesterDeps} deps - VESPIARY_HOME, settings and environment
  * @param {Account} account - The account to test
+ * @param {string} [stage] - Private home for a pending login
  * @returns {Promise<TestResult>} Whether the CLI is installed and logged in
  */
-const testLogin = async (adapter, deps, account) => {
+const testLogin = async (adapter, deps, account, stage) => {
   const providers = await deps.providers();
   const loginEnv = adapter.credentialEnvFor(
     'cli_login',
     null,
-    accountHome(deps.home, account.id)
+    stage ?? accountHome(deps.home, account.id)
   );
   const result = await adapter.detect({
     settings: providers[adapter.id],
     allProviders: providers,
-    env: { ...minimalEnv(deps.env ?? process.env), ...loginEnv },
+    env: {
+      ...minimalEnv(deps.env ?? process.env),
+      ...loginEnv,
+      ...(stage && { HOME: stage }),
+    },
   });
   if (!result.installed) {
     return {
       ok: false,
-      detail: result.detail ?? `${adapter.label} CLI is not installed`,
+      detail:
+        result.errorCode === 'ENOENT'
+          ? missingCliMessage(adapter.label, deps.node)
+          : (result.detail ?? `${adapter.label} CLI is not installed`),
     };
   }
 
@@ -102,6 +112,7 @@ const testApiKey = async (adapter, doFetch, key) => {
   const host = new URL(check.url).host;
   try {
     const response = await doFetch(check.url, {
+      redirect: 'error',
       headers: check.headers(key),
       signal: AbortSignal.timeout(KEY_CHECK_TIMEOUT_MS),
     });
@@ -122,7 +133,7 @@ const testApiKey = async (adapter, doFetch, key) => {
   } catch (error) {
     return {
       ok: false,
-      detail: `could not reach ${host}: ${/** @type {Error} */ (error).message}`,
+      detail: `could not reach ${host}: ${scrubText(/** @type {Error} */ (error).message, 300, key)}`,
     };
   }
 };
@@ -135,9 +146,9 @@ const testApiKey = async (adapter, doFetch, key) => {
  * @returns {AccountTester} Tests one account with its stored credential
  */
 export const createAccountTester =
-  (adapter, deps) => async (account, credential) => {
+  (adapter, deps) => async (account, credential, stage) => {
     if (account.authKind === 'cli_login') {
-      return testLogin(adapter, deps, account);
+      return testLogin(adapter, deps, account, stage);
     }
 
     if (!credential) {

@@ -103,6 +103,7 @@ export interface SourceTools {
 
 /** One operation against a remote. */
 export interface RemoteOp {
+  password?: string | null;
   tools: SourceTools;
   remote: FileRemote;
   files: RunFiles;
@@ -296,6 +297,7 @@ export type FetchLike = (
     method?: string;
     headers?: Record<string, string>;
     body?: string;
+    redirect?: RequestRedirect;
     signal?: AbortSignal;
   }
 ) => Promise<Response>;

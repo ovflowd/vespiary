@@ -44,25 +44,18 @@ export async function laneFor(ctx, p, target) {
   }
   const key = digest(
     JSON.stringify([
+      'pinned-v1',
       p.id,
       p.source,
       base,
       policy.requireSignature,
       policy.checks,
-      ...(policy.mergeMethod === 'squash' &&
-      policy.allowBaselineFailures &&
-      !policy.waitForRequiredCI &&
-      !policy.pauseOnRedBase &&
-      policy.approvalMode === 'per-entry'
-        ? []
-        : [
-            policy.mergeMethod,
-            policy.allowBaselineFailures,
-            policy.waitForRequiredCI,
-            policy.pauseOnRedBase,
-            policy.approvalMode,
-            policy.approvalHours,
-          ]),
+      policy.mergeMethod,
+      policy.allowBaselineFailures,
+      policy.waitForRequiredCI,
+      policy.pauseOnRedBase,
+      policy.approvalMode,
+      policy.approvalHours,
     ])
   );
   return { policy, key, base };

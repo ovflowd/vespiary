@@ -3,11 +3,12 @@ import { z } from 'zod';
 import { baseBranch } from '#config/sections/merge-queue.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 
+import { edit } from './edit-entry.mjs';
 import { digest, policyFor, laneFor, commitRoot } from './queue-policy.mjs';
 /** @import {Project, Job} from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /**
- * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,branch?:string,reason?:string,approved?:string,actor?:string,predecessor?:string,retries?:number,fix?:string}} Entry
+ * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,retries?:number,fix?:string}} Entry
  * @typedef {{project:string,name:string,base:string,key:string,paused:boolean,automatic?:boolean,entries:Entry[],grant?:{actor:string,until:number,since:number}}} Lane
  */
 export const controls = z.strictObject({
@@ -32,6 +33,10 @@ export const controls = z.strictObject({
   priority: z.number().int().min(-1000).max(1000).optional(),
   depends: z.array(z.string().min(1).max(100)).max(50).optional(),
   hours: z.number().int().min(1).max(168).optional(),
+  expected: z
+    .string()
+    .regex(/^[a-f0-9]{40}$/)
+    .optional(),
   candidate: z
     .string()
     .regex(/^[a-f0-9]{40}$/)
@@ -150,7 +155,13 @@ export function nextEntry(lane) {
   }
   return (
     lane.entries.find(e =>
-      ['checking', 'rebasing', 'landing', 'needs decision'].includes(e.state)
+      [
+        'checking',
+        'rebasing',
+        'landing',
+        'approved',
+        'needs decision',
+      ].includes(e.state)
     ) ??
     lane.entries.find(
       e =>
@@ -162,63 +173,6 @@ export function nextEntry(lane) {
   );
 }
 
-/** @param {Entry[]} entries - In queue order
- * @param {z.infer<typeof controls>} input - Requested edit
- * @param {string} actor - Caller */
-function edit(entries, input, actor) {
-  const { action, id } = input;
-  const index = entries.findIndex(e => e.id === id);
-  const entry = entries[index];
-  if (!entry || ['landed', 'landing'].includes(entry.state)) {
-    throw conflict('No editable entry');
-  } else if (
-    action === 'approve' &&
-    entry.state === 'needs decision' &&
-    input.candidate &&
-    input.candidate === entry.candidate
-  ) {
-    entry.approved = actor;
-  } else if (action === 'remove') {
-    entry.state = 'removed';
-  } else if (
-    action === 'retry' &&
-    ['failed', 'removed'].includes(entry.state)
-  ) {
-    entries[index] = {
-      id,
-      reviewedAt: entry.reviewedAt,
-      review: entry.review,
-      head: entry.head,
-      priority: entry.priority,
-      depends: entry.depends,
-      state: 'waiting',
-    };
-  } else {
-    reorder(entries, index, input);
-  }
-}
-/** @param {Entry[]} entries - In queue order
- * @param {number} index - Current position
- * @param {z.infer<typeof controls>} input - Requested move */
-function reorder(entries, index, input) {
-  const entry = entries[index];
-  const { action } = input;
-  if (entry.state === 'waiting' && action === 'priority') {
-    entry.priority = input.priority ?? 0;
-  } else if (entry.state === 'waiting' && ['up', 'down'].includes(action)) {
-    const offset = action === 'up' ? -1 : 1;
-    let i = index + offset;
-    while (entries[i] && entries[i].state !== 'waiting') {
-      i += offset;
-    }
-    if (entries[i]) {
-      entry.priority = entries[i].priority;
-      [entries[index], entries[i]] = [entries[i], entry];
-    }
-  } else {
-    throw conflict('Action no longer available');
-  }
-}
 /** @param {ModuleContext} ctx - Daemon
  * @param {z.infer<typeof controls>} input - Command */
 async function resolveWork(ctx, { action, id }) {
@@ -287,7 +241,7 @@ async function fix(ctx, lane, job, actor) {
  * @param {boolean} owner - Owner session or local socket */
 export async function control(ctx, input, actor, owner) {
   const { action } = input;
-  if (!['add', 'up', 'down', 'priority'].includes(action) && !owner) {
+  if (!['add', 'up', 'down', 'priority', 'remove'].includes(action) && !owner) {
     throw forbidden('Owner approval required');
   }
   const { projects, audit } = ctx.services;
@@ -297,6 +251,9 @@ export async function control(ctx, input, actor, owner) {
   const old = await readLane(ctx, p, input.base);
   const lane = structuredClone(old);
   const entries = lane.entries;
+  if (entries.some(e => e.inFlight)) {
+    throw conflict('Landing in progress');
+  }
 
   if (!job) {
     const policy = await policyFor(ctx, p);
@@ -305,7 +262,13 @@ export async function control(ctx, input, actor, owner) {
     }
     configure(
       lane,
-      { ...input, hours: input.hours ?? policy.approvalHours },
+      {
+        ...input,
+        hours: Math.min(
+          input.hours ?? policy.approvalHours,
+          policy.approvalHours
+        ),
+      },
       actor,
       ctx.clock.now()
     );
@@ -314,23 +277,14 @@ export async function control(ctx, input, actor, owner) {
   } else if (action === 'add') {
     const review = await reviewed(ctx, p, job);
     if (owner) {
-      const removed = entries.findIndex(
-        e => e.id === job.id && e.state === 'removed'
-      );
-      if (removed >= 0) {
-        entries.splice(removed, 1);
-      }
+      forgetRemoval(entries, job.id);
     }
-    addReviewed(entries, job, review, input);
+    addReviewed(entries, job, review, { ...input, requester: actor });
   } else {
     edit(entries, input, actor);
   }
-  entries.sort((a, b) => {
-    if (a.state === 'waiting' && b.state === 'waiting') {
-      return b.priority - a.priority;
-    }
-    return Number(a.state === 'waiting') - Number(b.state === 'waiting');
-  });
+  sortEntries(entries);
+  await recordLand(ctx, lane, input, actor);
   await saveLane(ctx, old, lane);
   await audit.record({
     actor,
@@ -364,7 +318,7 @@ function replaceReview(entries, id, review) {
 /** @param {Entry[]} entries - Queue
  * @param {Job} job - Reviewed work
  * @param {Job} review - Latest verdict
- * @param {z.infer<typeof controls>} input - Ordering */
+ * @param {z.infer<typeof controls> & {requester:string}} input - Ordering */
 function addReviewed(entries, job, review, input) {
   const { id } = job;
   const previous = replaceReview(entries, id, review.id);
@@ -376,11 +330,61 @@ function addReviewed(entries, job, review, input) {
   }
   entries.push({
     id,
+    author: job.createdBy,
+    requester: input.requester,
     reviewedAt: Number(review.finishedAt),
     review: review.id,
     head: job.metadata.commit,
     depends,
     priority: input.priority ?? previous?.priority ?? 0,
     state: 'waiting',
+  });
+}
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Project queue
+ * @param {z.infer<typeof controls>} input - Decision
+ * @param {string} actor - Owner */
+async function recordLand(ctx, lane, input, actor) {
+  const { action, id } = input;
+  if (action === 'approve' || action === 'grant') {
+    const requester =
+      lane.entries.find(e => e.id === id)?.requester ?? 'merge-queue';
+    const approval = await ctx.services.approvals.create(
+      {
+        kind: 'land',
+        summary: `Land ${input.candidate ?? 'reviewed work'} on ${lane.name}/${lane.base}`,
+        requestedBy: requester,
+        detail: { ...input, queue: lane.key },
+        jobId: action === 'approve' ? id : undefined,
+      },
+      { system: true }
+    );
+    await ctx.services.approvals.decide(approval.id, {
+      approve: true,
+      by: actor,
+      via: 'merge-queue',
+      roles: ['owner'],
+    });
+  }
+}
+/** @param {Entry[]} entries - Queue
+ * @param {string} id - Reviewed job */
+function forgetRemoval(entries, id) {
+  const index = entries.findIndex(e => e.id === id && e.state === 'removed');
+  if (index >= 0) {
+    entries.splice(index, 1);
+  }
+}
+/** Preserve a moved entry's place ahead of new work.
+ * @param {Entry[]} entries - Queue in arrival order */
+function sortEntries(entries) {
+  entries.sort((a, b) => {
+    if (a.state === 'waiting' && b.state === 'waiting') {
+      return (
+        Number(Boolean(b.retries)) - Number(Boolean(a.retries)) ||
+        b.priority - a.priority
+      );
+    }
+    return Number(a.state === 'waiting') - Number(b.state === 'waiting');
   });
 }

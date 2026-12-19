@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { invalid, unavailable } from '#core/errors.mjs';
-import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
+import { minimalEnv, runCommand } from '#core/process.mjs';
 
 import {
   GPG_SIG_CREATED,
@@ -40,7 +40,7 @@ export const keyTools = (deps = {}) => ({
 });
 
 /**
- * Runs a key tool, failing with its stderr.
+ * Runs a key tool, discarding failure diagnostics that may echo key bytes.
  *
  * @param {string} command - The binary
  * @param {string[]} args - Its arguments
@@ -55,11 +55,11 @@ const run = async (command, args, options = {}) => {
   });
   if (result.code !== 0) {
     if (result.errorCode === 'ENOENT') {
-      throw unavailable(`${command} is not installed on this node`);
+      throw unavailable('key tool is not installed on this node');
     }
 
     throw invalid(
-      `${command} ${args[0] ?? ''} failed: ${commandFailure(result).slice(0, 500)}`
+      'Key operation failed. Check the key format and that it has no passphrase.'
     );
   }
 
@@ -329,11 +329,8 @@ export const signGpg = (tools, { privateKey, keyId, data }) =>
       `${dataFile}.asc`,
       dataFile,
     ]);
-    const status = stderr
-      .split('\n')
-      .filter(line => line.startsWith('[GNUPG:] '))
-      .join('\n');
-    if (!status.includes(GPG_SIG_CREATED)) {
+    const status = stderr.split('\n').find(line => GPG_SIG_CREATED.test(line));
+    if (!status) {
       throw invalid('gpg did not sign');
     }
 

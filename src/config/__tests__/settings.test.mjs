@@ -19,6 +19,15 @@ const tunnel = value =>
   SECTION_SCHEMAS.cluster.safeParse({ tunnel: value }).success;
 
 describe('settings schema', () => {
+  it('checks fallback model controls before trimming', () => {
+    for (const spec of ['codex:foo\n', 'codex:\tfoo', 'codex:foo\r']) {
+      assert.equal(
+        SECTION_SCHEMAS.swarm.safeParse({ fallbacks: [spec] }).success,
+        false
+      );
+    }
+  });
+
   it('has the documented defaults', () => {
     const settings = defaultSettings();
     assert.deepEqual(SETTINGS_SECTIONS, [
@@ -62,7 +71,9 @@ describe('settings schema', () => {
       instances: [],
       routing: 'least-loaded',
     });
+    assert.deepEqual(settings.providers.codex.preferredModels, []);
     assert.deepEqual(settings.swarm, {
+      fallbacks: [],
       provider: 'codex',
       model: null,
       maxConcurrentJobs: 3,

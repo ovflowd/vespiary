@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { run } from '#cli/index.mjs';
 
 /**
  * Ends the process at once. Only this entry point may, so the CLI and the
@@ -11,7 +10,13 @@ import { run } from '#cli/index.mjs';
 const exit = code => process.exit(code);
 
 try {
-  await run(process.argv, { exit });
+  if (process.argv[2] === 'status-line') {
+    process.argv.splice(2, 1);
+    await import('../src/providers/claude/status-line-entry.mjs');
+  } else {
+    const { run } = await import('#cli/index.mjs');
+    await run(process.argv, { exit });
+  }
 } catch (error) {
   console.error(
     `vespiary: ${error instanceof Error ? error.message : String(error)}`

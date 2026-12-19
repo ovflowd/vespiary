@@ -293,7 +293,7 @@ export const ComponentsTable = ({ node }) => {
  * @param {{ node: any }} props - The node row of GET /updates
  * @returns {Markup} The badge, or nothing
  */
-export const UncheckedBadge = ({ node }) => {
+const UncheckedBadge = ({ node }) => {
   const unknown = uncheckedItems(node).map(item => item.label);
   const error = advisoryError(node);
   const lines = [
@@ -330,7 +330,7 @@ const NodeName = ({ node }) =>
  * of GET /updates, and a reload
  * @returns {Markup} The line
  */
-export const NodeCheck = ({ node, reload }) => {
+const NodeCheck = ({ node, reload }) => {
   /** Checks the node and reloads. */
   const check = async () => {
     await checkNode(node);

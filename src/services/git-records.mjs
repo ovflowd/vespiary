@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { scrubRecord } from '#core/scrub.mjs';
 import { ACCOUNT_METHODS, HOST_TYPES, SIGNING_KINDS } from '#git/constants.mjs';
 
 import { fromFlag, fromJson, num } from './utils.mjs';
@@ -20,7 +21,8 @@ export const hostName = z
   .string()
   .trim()
   .toLowerCase()
-  .regex(/^[a-z0-9.-]+(:\d{1,5})?$/, 'a host name such as github.com');
+  .regex(/^[a-z0-9][a-z0-9.-]*(:\d{1,5})?$/, 'a host name such as github.com')
+  .refine(host => Number(host.split(':')[1] ?? 0) <= 65535, 'invalid port');
 
 export const label = z.string().trim().min(1).max(64);
 export const apiUrl = z.url({ protocol: /^https?$/ }).max(500);
@@ -138,6 +140,8 @@ export const profileCreate = z
   });
 
 export const profileUpdate = z.strictObject({
+  expectedUpdatedAt: z.number().int().optional(),
+  replacement: profileCreate.optional(),
   name: label.optional(),
   userName: profileFields.userName.optional(),
   userEmail: email.optional(),
@@ -157,6 +161,30 @@ export const mappingSet = z.strictObject({
   profileId: z.string().min(1).max(100).nullable().default(null),
   tools: z.boolean().default(false),
 });
+
+export const CHECK_VERSION = 1;
+
+/**
+ * Unversioned checks can contain opaque credentials in any host-provided field.
+ *
+ * @param {unknown} raw - Stored check
+ * @returns {GitCheck | null} Public check fields
+ */
+const readCheck = raw => {
+  const stored = fromJson(raw, null);
+  if (
+    !stored ||
+    !['ok', 'warn', 'fail', 'info'].includes(stored.status) ||
+    !Number.isFinite(stored.at)
+  ) {
+    return null;
+  }
+  const { version, ...check } = stored;
+  if (version !== CHECK_VERSION) {
+    return { status: check.status, at: check.at, detail: 're-run check' };
+  }
+  return scrubRecord(check);
+};
 
 /**
  * Maps a `git_accounts` row, with its secret ref for in-process use.
@@ -179,7 +207,7 @@ export const toAccount = row => ({
   secretRef: row.secret_ref ?? null,
   isDefault: fromFlag(row.is_default),
   expiresAt: num(row.expires_at),
-  lastCheck: fromJson(row.last_check, null),
+  lastCheck: readCheck(row.last_check),
   createdAt: Number(row.created_at),
   updatedAt: Number(row.updated_at),
 });
@@ -205,7 +233,7 @@ export const toProfile = row => ({
   githubUser: row.github_user ?? null,
   hosts: fromJson(row.hosts, []),
   isDefault: fromFlag(row.is_default),
-  lastCheck: fromJson(row.last_check, null),
+  lastCheck: readCheck(row.last_check),
   createdAt: Number(row.created_at),
   updatedAt: Number(row.updated_at),
 });
@@ -250,21 +278,18 @@ export const changed = async ({ tx }, kind, id) => {
 };
 
 /**
- * Reads one row by id or unique name.
+ * Reads an account by id or unique label.
  *
  * @param {ServiceDeps} deps - The store
- * @param {'git_accounts' | 'git_profiles'} table - The table
- * @param {string} idOrName - Its id, or label (accounts) or name (profiles)
+ * @param {string} idOrLabel - Its id or label
  * @returns {Promise<Row | undefined>} The row
  */
-export const findRow = ({ store }, table, idOrName) => {
-  const column = table === 'git_accounts' ? 'label' : 'name';
-
-  return store.get(`SELECT * FROM ${table} WHERE id = ? OR ${column} = ?`, [
-    idOrName,
-    idOrName,
-  ]);
-};
+export const findAccountRow = ({ store }, idOrLabel) =>
+  store.get(
+    `SELECT * FROM git_accounts WHERE id = ? OR label = ?
+    ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END LIMIT 1`,
+    [idOrLabel, idOrLabel, idOrLabel]
+  );
 
 /**
  * Clears the default flag of the others when one becomes the default: one
@@ -285,7 +310,8 @@ export const clearDefaults = async ({ store }, table, keep) => {
     return;
   }
 
-  await store.run('UPDATE git_profiles SET is_default = 0 WHERE id != ?', [
-    keep.id,
-  ]);
+  await store.run(
+    'UPDATE git_profiles SET is_default = 0, updated_at = updated_at + 1 WHERE is_default = 1 AND id != ?',
+    [keep.id]
+  );
 };

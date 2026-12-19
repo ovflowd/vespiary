@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
-import { startTestDaemon } from '#test/daemon.mjs';
+import { approve, startTestDaemon } from '#test/daemon.mjs';
 import { createProject } from '#test/services.mjs';
 import { addRequest } from '#updates/state.mjs';
 
@@ -11,22 +11,6 @@ import { call, connect, ok } from './fixtures/client.mjs';
 
 /** @import { Client } from '@modelcontextprotocol/sdk/client/index.js' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
-
-/**
- * Approves an approval as an owner would in chat.
- *
- * @param {TestDaemon} d - The daemon
- * @param {string} ref - The approval
- * @returns {Promise<void>}
- */
-const approve = async (d, ref) => {
-  await d.services.approvals.decide(ref, {
-    approve: true,
-    by: 'owner',
-    via: 'test',
-    roles: ['owner'],
-  });
-};
 
 describe('MCP for people: the operator role and its tools', () => {
   /** @type {TestDaemon} */
@@ -157,6 +141,28 @@ describe('MCP for people: the operator role and its tools', () => {
     const entries = await d.services.audit.list({ action: 'jobs.delete' });
     assert.equal(entries[0]?.actor, 'token:operator');
     assert.equal(entries[0]?.via, 'mcp');
+  });
+
+  it('refuses newly finished jobs under an approved history filter', async () => {
+    const project = await createProject(d.services, 'history');
+    const actor = { by: 'test' };
+    const job = await d.services.queue.enqueue(
+      { project: project.id, title: 'late', prompt: 'p' },
+      actor
+    );
+    const args = { project: project.name, all: true };
+    const asked = await ok(operator, 'job_delete', args);
+    const approval = await d.services.approvals.get(asked.data.ref);
+    assert.equal(approval.detail.target, project.id);
+    await approve(d, asked.data.ref);
+    await d.services.queue.cancel(job.id, actor);
+    const refused = await call(operator, 'job_delete', {
+      ...args,
+      approval_ref: asked.data.ref,
+    });
+    assert.match(refused.text, /E_CONFLICT/);
+    const kept = await d.services.jobs.get(job.id);
+    assert.equal(kept.state, 'cancelled');
   });
 
   it('cancels a job for the orchestrator at once, but an operator only once a human approves', async () => {

@@ -1,12 +1,10 @@
 import { html } from '../lib/html.mjs';
+import { INSTALL_HELPER } from '../lib/updates.mjs';
 import { ActionButton, CopyValue } from './buttons.mjs';
 import { Notice } from './notice.mjs';
 import { DataTable, Time } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
-
-/** What turns the root helper on, on the node itself. */
-const INSTALL_HELPER = 'sudo vespiary install system-updates';
 
 /**
  * @typedef {object} SystemPackagesProps

@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import { deliveryData } from '#services/logs.mjs';
+
 import { PG_EVENTS_LOCK } from './constants.mjs';
 import { levelOf } from './log-levels.mjs';
 import { bindOperations, toJson } from './utils.mjs';
@@ -116,7 +118,7 @@ const append = async (state, type, subject, data = {}) => {
     nodeId: state.nodeId,
     subjectKind: subject?.kind ?? null,
     subjectId: subject?.id ?? null,
-    data,
+    data: deliveryData(type, data),
     level: levelOf(type, data),
   };
   const pending = state.pending.getStore();

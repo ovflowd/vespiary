@@ -13,16 +13,19 @@ import {
   clear,
   enqueue,
   list,
+  page,
   park,
   resume,
   retry,
 } from './queue/manage.mjs';
+import { setModel } from './queue/model.mjs';
 import { move, setPriority } from './queue/order.mjs';
 import { rerun, rerunInput } from './queue/rerun.mjs';
 import { bindOperations } from './utils.mjs';
 
 /**
  * @import {
+ *   AccountsService,
  *   ProjectsService,
  *   QueueOptions,
  *   QueueService,
@@ -47,14 +50,14 @@ const defaultBackoffMs = attempt =>
  * node whose lease was reclaimed can never overwrite the job's new owner.
  *
  * @param {ServiceDeps} deps - The store, transactor, clock and master key
- * @param {{ settings: SettingsService, projects: ProjectsService }}
+ * @param {{ settings: SettingsService, projects: ProjectsService, accounts: AccountsService }}
  * services - The settings and projects services
  * @param {QueueOptions} [options] - The lease TTL and retry backoff
  * @returns The queue service
  */
 export const createQueueService = (
   deps,
-  { settings, projects },
+  { settings, projects, accounts },
   options = {}
 ) =>
   bindOperations(
@@ -62,12 +65,15 @@ export const createQueueService = (
       ...deps,
       settings,
       projects,
+      accounts,
       leaseTtlMs: options.leaseTtlMs ?? LEASE_TTL_MS,
       backoffMs: options.backoffMs ?? defaultBackoffMs,
     },
     {
+      setModel,
       enqueue,
       list,
+      page,
       lease,
       heartbeat,
       markRunning,

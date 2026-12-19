@@ -22,7 +22,7 @@ import {
 } from '../doctor/agents.mjs';
 import { resolveEnvironment } from '../doctor/daemon-environment.mjs';
 import { daemonChecks, storeFilesCheck } from '../doctor/daemon.mjs';
-import { nodeVersionOk } from '../doctor/environment.mjs';
+import { gateCheck, nodeVersionOk } from '../doctor/environment.mjs';
 import { runtimeChecks } from '../doctor/runtime.mjs';
 import { webauthnCheck } from '../doctor/webauthn.mjs';
 import { parseSse } from '../sse.mjs';
@@ -42,6 +42,67 @@ const settings = (rpId, origins, publicUrl = null) => ({
 });
 
 describe('doctor checks', () => {
+  it('reports unsafe hook storage before the first session can launch', async () => {
+    await using home = await mkdtempDisposable(join(tmpdir(), 'doctor-'));
+    const bin = join(home.path, 'bin');
+    await mkdir(bin);
+    await chmod(bin, 0o770);
+    const check = await gateCheck(home.path);
+    assert.equal(check.status, 'fail');
+    assert.match(check.detail, /Unsafe hook path .*bin/);
+  });
+
+  it('reports a gate hook that cannot start', async () => {
+    await using home = await mkdtempDisposable(join(tmpdir(), 'doctor-'));
+    const dir = join(home.path, 'orchestrator', '.vespiary');
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, 'orchestrator-claude-settings.json'),
+      JSON.stringify({
+        hooks: {
+          PreToolUse: [
+            {
+              hooks: [
+                { command: '/missing-node /stale gate', onFailure: 'block' },
+              ],
+            },
+          ],
+        },
+      })
+    );
+    const check = await gateCheck(home.path);
+    assert.equal(check.status, 'fail');
+    assert.match(
+      check.detail,
+      /ENOENT.*missing-node.*vespiary orchestrator restart/
+    );
+  });
+
+  it('never runs commands in deployed settings and rejects non-executable targets', async () => {
+    await using home = await mkdtempDisposable(join(tmpdir(), 'doctor-'));
+    const dir = join(home.path, 'orchestrator', '.vespiary');
+    await mkdir(dir, { recursive: true });
+    const target = join(dir, 'stale cli');
+    const marker = join(dir, 'executed');
+    const path = join(dir, 'orchestrator-claude-settings.json');
+    await writeFile(target, '', { mode: 0o600 });
+    await writeFile(
+      path,
+      JSON.stringify({
+        statusLine: { command: `${process.execPath} '${target}' status-line` },
+      })
+    );
+    const broken = await gateCheck(home.path);
+    assert.match(broken.detail, /EACCES.*stale cli/);
+    await writeFile(
+      path,
+      JSON.stringify({ statusLine: { command: `/usr/bin/touch ${marker}` } })
+    );
+    const unsafe = await gateCheck(home.path);
+    assert.equal(unsafe.status, 'fail');
+    await assert.rejects(readFile(marker), { code: 'ENOENT' });
+  });
+
   it('compares Node versions against the minimum', () => {
     assert.equal(nodeVersionOk('24.12.0'), true);
     assert.equal(nodeVersionOk('24.11.9'), false);
@@ -219,6 +280,7 @@ describe('vespiary doctor', () => {
       report.checks.map((/** @type {any} */ check) => [check.id, check])
     );
     assert.equal(byId.daemon.status, 'fail');
+    assert.equal(byId['orchestrator-gate'].status, 'ok');
     assert.equal(byId.environment.status, 'warn');
     assert.match(byId.environment.detail, /no daemon answered/);
     assert.equal(byId['agent:claude'].data.source, 'local');
@@ -293,6 +355,7 @@ describe('vespiary doctor', () => {
     const byId = Object.fromEntries(
       result.json().checks.map((/** @type {any} */ check) => [check.id, check])
     );
+    assert.equal(byId['orchestrator-gate'].status, 'ok');
     assert.equal(byId.environment.status, 'ok');
     assert.match(byId.environment.detail, /the daemon's/);
     assert.match(byId.environment.detail, /agent user vespiary-agent/);

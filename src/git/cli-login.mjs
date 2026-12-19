@@ -5,11 +5,13 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { z } from 'zod';
 
+import { which } from '#cli/system.mjs';
+import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
+import { EXIT_CANNOT_START } from '#core/constants.mjs';
 import { invalid, isVespiaryError, unavailable } from '#core/errors.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 import { readLoginOutput } from '#providers/login-output.mjs';
 import { startPipeTerminal } from '#providers/login-terminal.mjs';
-import { refToId } from '#services/secrets.mjs';
 import { parseInput } from '#services/utils.mjs';
 
 import {
@@ -29,6 +31,10 @@ import {
 const cliSecretSchema = z.strictObject({
   cli: z.enum(['gh', 'glab']),
   dir: z.string().regex(/^[a-f0-9]{32}$/),
+  owner: z.string().optional(),
+  refreshedAt: z.number().optional(),
+  expiresAt: z.number().optional(),
+  failed: z.boolean().optional(),
   accessToken: z.string().min(1),
 });
 
@@ -106,7 +112,7 @@ const CLIS = Object.freeze({
  * @param {'github' | 'gitlab'} hostType - The host type
  * @returns {GitCli} gh or glab
  */
-export const cliFor = hostType => CLIS[hostType].cli;
+const cliFor = hostType => CLIS[hostType].cli;
 
 /**
  * How the sign-in's output is read: the link on the host, the code after
@@ -124,7 +130,8 @@ export const cliLoginFlow = (hostType, host, apiUrl = null) => ({
   kind: 'device',
   authKind: 'cli_login',
   tty: false,
-  urlHosts: [new URL(`https://${host}`).hostname],
+  urlHosts: [new URL(`https://${host}`).host],
+  exactHost: true,
   userCodeAfter: /one-time code/i,
   userCode: /\b[A-Z0-9]{4,12}(?:-[A-Z0-9]{4,12})?\b/,
   success: /Authentication complete|Logged in/i,
@@ -193,13 +200,35 @@ export const parseCliSecret = value => {
  * @param {string} path - The path
  * @returns {Promise<boolean>} True when it does
  */
-const exists = async path => {
+export const exists = async path => {
   try {
     await stat(path);
 
     return true;
   } catch {
     return false;
+  }
+};
+
+/**
+ * Keep spawn and missing-helper errors distinct from an absent token.
+ * @param {GitCli} cli - Tool name
+ * @param {string} bin - Actual executable
+ * @param {NodeJS.ProcessEnv} env - Search path
+ * @param {import('#core/types.d.ts').CommandResult} result - Token command
+ */
+const checkTokenCommand = (cli, bin, env, result) => {
+  if (cliMissing(result, bin, env)) {
+    throw unavailable(missingCliMessage(cli));
+  }
+  if (
+    result.code === null ||
+    result.code === EXIT_CANNOT_START ||
+    result.code === 126
+  ) {
+    throw unavailable(
+      `The ${cli} CLI failed to run. Check its interpreter and helpers on this node.`
+    );
   }
 };
 
@@ -218,18 +247,13 @@ const glabToken = async (bin, host, env) => {
     input: `protocol=https\nhost=${host}\n\n`,
     timeoutMs: CLI_TOKEN_TIMEOUT_MS,
   });
+  checkTokenCommand('glab', bin, env, helper);
   const password = /^password=(.+)$/m.exec(helper.stdout)?.[1]?.trim();
   if (helper.code === 0 && password) {
     return password;
   }
 
-  const stored = await runCommand(
-    bin,
-    ['config', 'get', 'token', '--host', host],
-    { env, timeoutMs: CLI_TOKEN_TIMEOUT_MS }
-  );
-
-  return stored.code === 0 ? stored.stdout.trim() : '';
+  return '';
 };
 
 /**
@@ -242,15 +266,21 @@ const glabToken = async (bin, host, env) => {
  * @returns {Promise<string>} The token, or '' when gh gave none
  */
 const ghToken = async (bin, host, env) => {
-  await runCommand(bin, ['auth', 'status', '--hostname', host], {
+  const status = await runCommand(bin, ['auth', 'status', '--hostname', host], {
     env,
     timeoutMs: CLI_TOKEN_TIMEOUT_MS,
   });
+  checkTokenCommand('gh', bin, env, status);
+  if (status.code !== 0) {
+    return '';
+  }
+
   const result = await runCommand(bin, ['auth', 'token', '--hostname', host], {
     env,
     timeoutMs: CLI_TOKEN_TIMEOUT_MS,
   });
 
+  checkTokenCommand('gh', bin, env, result);
   return result.code === 0 ? result.stdout.trim() : '';
 };
 
@@ -277,51 +307,12 @@ export const readCliToken = async ({ cli, host, dir, bin, env }) => {
 };
 
 /**
- * The token of a `cli` account: read from its gh or glab on the node that
- * signed it in, which refreshes it, and kept in the account's secret for the
- * nodes that did not. The secret changes in place, so the last test stays.
- *
- * @param {{ services: Pick<Services, 'secrets'>, host: HostDeps }} deps
- * - Secrets, the home and the binaries
- * @param {GitAccountRecord} account - A `cli` account
- * @param {string} value - Its stored secret
- * @returns {Promise<string>} The token
- */
-export const cliAccountToken = async (deps, account, value) => {
-  const secret = parseCliSecret(value);
-  if (!deps.host.home) {
-    return secret.accessToken;
-  }
-
-  const dir = cliLoginDir(deps.host.home, secret.dir);
-  const here = await exists(dir);
-  if (!here) {
-    return secret.accessToken;
-  }
-
-  const token = await readCliToken({
-    cli: secret.cli,
-    host: account.host,
-    dir,
-    bin: deps.host[secret.cli],
-  });
-  if (token !== secret.accessToken && account.secretRef) {
-    await deps.services.secrets.update(
-      refToId(account.secretRef),
-      JSON.stringify({ ...secret, accessToken: token })
-    );
-  }
-
-  return token;
-};
-
-/**
  * A new, private directory for a sign-in.
  *
  * @param {string} home - VESPIARY_HOME
  * @returns {Promise<{ name: string, dir: string }>} Its name and path
  */
-export const makeCliLoginDir = async home => {
+const makeCliLoginDir = async home => {
   const name = randomBytes(16).toString('hex');
   const dir = cliLoginDir(home, name);
   await mkdir(join(home, GIT_DIR, CLI_LOGINS_DIR), {
@@ -428,12 +419,14 @@ export const sweepCliLogins = async (services, home) => {
 
 /**
  * @typedef {object} CliRun
+ * @property {string} [command] - Resolved executable
  * @property {GitCli} cli - gh or glab
  * @property {string} name - The sign-in directory's name
  * @property {string} dir - The directory
  * @property {LoginFlow} flow - How its output is read
  * @property {LoginTerminal} terminal - The running CLI
  * @property {Promise<unknown>} [checking] - The poll reading it now
+ * @property {{id:string,dir:string}} [expected] - Login generation when sign-in started
  * @property {boolean} [stored] - Whether an account now uses its login
  */
 
@@ -448,11 +441,15 @@ export const sweepCliLogins = async (services, home) => {
  * @returns {Promise<void>}
  */
 const setGlabClientId = async (bin, host, clientId, dir) => {
+  const env = cliEnv(dir);
   const result = await runCommand(
     bin,
     ['config', 'set', 'client_id', clientId, '--global', '--host', host],
-    { env: cliEnv(dir), timeoutMs: CLI_TOKEN_TIMEOUT_MS }
+    { env, timeoutMs: CLI_TOKEN_TIMEOUT_MS }
   );
+  if (cliMissing(result, bin, env)) {
+    throw unavailable(missingCliMessage('glab'));
+  }
   if (result.code === null) {
     throw unavailable(
       'cannot start glab: install it first (vespiary install tools glab)'
@@ -487,6 +484,16 @@ export const startCliLogin = async (host, input, options = {}) => {
     throw invalid('gh signs in with its own app: leave the client id out');
   }
 
+  if (input.clientId?.startsWith('-')) {
+    throw invalid('a glab client id cannot start with a dash');
+  }
+
+  const found = await which(host[cli] ?? cli, process.env);
+  if (!found) {
+    throw unavailable(
+      `${missingCliMessage(cli, host.node)}. Run vespiary install tools ${cli}`
+    );
+  }
   const flow = cliLoginFlow(input.hostType, input.host, input.apiUrl);
   const { name, dir } = await makeCliLoginDir(host.home);
   /** @type {LoginTerminal} */
@@ -515,10 +522,10 @@ export const startCliLogin = async (host, input, options = {}) => {
       throw error;
     }
 
-    throw unavailable(`cannot start ${cli}: install it first`, error);
+    throw unavailable(`cannot start ${cli}: install it first`);
   }
 
-  const run = { cli, name, dir, flow, terminal };
+  const run = { command: found, cli, name, dir, flow, terminal };
   const shown = await waitForCode(
     run,
     options.waitMs ?? CLI_LOGIN_CODE_WAIT_MS
@@ -536,7 +543,7 @@ export const startCliLogin = async (host, input, options = {}) => {
  * @returns {Promise<{ url: string, userCode: string }>} The link and the
  * code
  */
-const waitForCode = async ({ cli, dir, flow, terminal }, waitMs) => {
+const waitForCode = async ({ cli, command, dir, flow, terminal }, waitMs) => {
   const deadline = Date.now() + waitMs;
   while (Date.now() < deadline) {
     const raw = await terminal.read();
@@ -548,6 +555,9 @@ const waitForCode = async ({ cli, dir, flow, terminal }, waitMs) => {
     const exit = await terminal.exit();
     if (exit) {
       await removeCliLoginDir(dir);
+      if (cliMissing(exit, command ?? cli)) {
+        throw unavailable(missingCliMessage(cli));
+      }
       throw unavailable(
         exit.code === null
           ? `cannot start ${cli}: install it first (vespiary install tools ${cli})`

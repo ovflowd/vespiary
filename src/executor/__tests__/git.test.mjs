@@ -25,14 +25,14 @@ describe('gitConfigEnv', () => {
     assert.deepEqual(
       gitConfigEnv([
         ['gpg.format', 'ssh'],
-        ['safe.directory', '*'],
+        ['safe.directory', '/job'],
       ]),
       {
         GIT_CONFIG_COUNT: '2',
         GIT_CONFIG_KEY_0: 'gpg.format',
         GIT_CONFIG_VALUE_0: 'ssh',
         GIT_CONFIG_KEY_1: 'safe.directory',
-        GIT_CONFIG_VALUE_1: '*',
+        GIT_CONFIG_VALUE_1: '/job',
       }
     );
   });
@@ -57,6 +57,18 @@ it('scrubs credentials from git diagnostics before reporting them', async () => 
     error => {
       assert.match(String(error), /failed/);
       assert.doesNotMatch(String(error), /password/);
+      return true;
+    }
+  );
+});
+
+it('masks spaced userinfo through the last @ in git diagnostics', async () => {
+  const url = 'https://user@example.org:dummy @secret@primary.example.com/x';
+  await assert.rejects(
+    git(['-C', url, 'status'], { env: gitEnv(process.env) }),
+    error => {
+      assert.match(String(error), /https:\/\/primary\.example\.com\/x/);
+      assert.doesNotMatch(String(error), /user@|dummy|secret/);
       return true;
     }
   );

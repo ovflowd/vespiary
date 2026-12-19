@@ -3,28 +3,30 @@ import { z } from 'zod';
 import { MAX_APPROVAL_WAIT_SEC } from '#api/constants.mjs';
 import { QUEUE_CLEAR_KIND } from '#services/constants.mjs';
 
-import { confirmInput, elicitConfirmation } from './confirm.mjs';
+import { approvedJobs, confirmInput, elicitConfirmation } from './confirm.mjs';
 import { approvalFor, onceApproved } from './gate.mjs';
 import { audit, defineTool, result } from './shared.mjs';
 
 /** @import { ToolCall, ToolResult } from '../types.d.ts' */
 
-/** @typedef {{ project: string | null, state: 'queued' | 'parked' }} ClearFilter */
+/** @typedef {{ projectId: string | null, state: 'queued' | 'parked' }} ClearFilter */
 
 /**
  * Cancels the matching jobs and audits it.
  *
  * @param {ToolCall} call - The caller and the services
  * @param {ClearFilter} filter - The project and state to clear
+ * @param {string} expected - The approved job digest
  * @returns {Promise<ToolResult>} How many jobs were cancelled
  */
-const clearNow = async (call, filter) => {
+const clearNow = async (call, filter, expected) => {
   const cleared = await call.services.queue.clear(
-    { project: filter.project ?? undefined, state: filter.state },
-    call.actor
+    { project: filter.projectId ?? undefined, state: filter.state, expected },
+    call.actor,
+    { idOnly: true }
   );
 
-  await audit(call, 'queue.clear', filter.project, {
+  await audit(call, 'queue.clear', filter.projectId, {
     ...filter,
     cancelled: cleared.cancelled,
   });
@@ -33,30 +35,6 @@ const clearNow = async (call, filter) => {
     status: 'cleared',
     ...cleared,
   });
-};
-
-/**
- * What a clear would do, in Vespiary's words, and how many jobs it cancels.
- *
- * @param {ToolCall} call - The caller and the services
- * @param {ClearFilter} filter - The clear
- * @param {string | undefined} projectId - The project's id, if one
- * @returns {Promise<{ summary: string, count: number }>} The summary and
- * the count
- */
-const describeClear = async (call, filter, projectId) => {
-  const jobs = await call.services.queue.list({
-    state: filter.state,
-    project: projectId,
-  });
-  const scope = filter.project
-    ? ` of project ${filter.project}`
-    : ' across all projects';
-
-  return {
-    summary: `Clear the queue: cancel ${jobs.length} ${filter.state} job(s)${scope}`,
-    count: jobs.length,
-  };
 };
 
 const clearInput = z.strictObject({
@@ -95,42 +73,28 @@ export const queueClearTool = defineTool({
    */
   async run(args, call) {
     let project = null;
-
     if (args.project) {
       project = await call.services.projects.get(args.project);
     }
+    const filter = { projectId: project?.id ?? null, state: args.state };
+    const snapshot = await call.services.jobs.preview({
+      project: project?.id,
+      state: args.state,
+    });
+    const scope = project
+      ? ` of project ${project.name} (${project.id})`
+      : ' across all projects';
+    const summary = `Clear the queue: cancel ${snapshot.count} ${args.state} job(s)${scope}`;
 
-    /** @type {ClearFilter} */
-    const filter = { project: project?.name ?? null, state: args.state };
-    /**
-     * Clears the queue, once confirmed.
-     *
-     * @returns {Promise<ToolResult>} How many jobs were cancelled
-     */
-    const act = () => clearNow(call, filter);
-
-    if (args.approval_ref) {
-      const approval = await approvalFor(call, {
-        kind: QUEUE_CLEAR_KIND,
-        detail: filter,
-        ref: args.approval_ref,
-        waitSec: args.wait_sec,
-      });
-
-      return onceApproved(call, approval, { tool: 'queue_clear', act });
-    }
-
-    const { summary, count } = await describeClear(call, filter, project?.id);
-
-    if (call.elicit) {
+    if (!args.approval_ref && call.elicit) {
       const confirmed = await elicitConfirmation(call, {
         tool: 'queue_clear',
-        target: filter.project,
+        target: filter.projectId,
         summary,
       });
 
       return confirmed
-        ? act()
+        ? clearNow(call, filter, snapshot.expected)
         : result('Not done: the clear was not confirmed.', {
             status: 'declined',
           });
@@ -139,11 +103,16 @@ export const queueClearTool = defineTool({
     const approval = await approvalFor(call, {
       kind: QUEUE_CLEAR_KIND,
       summary,
-      detail: { ...filter, count },
+      ref: args.approval_ref,
+      detail: { ...filter, ...snapshot },
       match: filter,
       waitSec: args.wait_sec,
     });
 
-    return onceApproved(call, approval, { tool: 'queue_clear', act });
+    return onceApproved(call, approval, {
+      tool: 'queue_clear',
+      /** Clears only the approved jobs. */
+      act: () => clearNow(call, filter, approvedJobs(approval.detail.expected)),
+    });
   },
 });

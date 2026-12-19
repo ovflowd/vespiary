@@ -45,6 +45,7 @@ const GLOBAL = {
   'GET /api/v1/nodes/:id': 'a node',
   'GET /api/v1/nodes/:id/live': "a node's health",
   'GET /api/v1/nodes/:id/samples': "a node's load",
+  'GET /api/v1/login-tools': 'the sign-in CLIs',
   'GET /api/v1/providers': 'the agent CLIs',
   'GET /api/v1/providers/:id': 'an agent CLI',
   'GET /api/v1/providers/:id/models': "an agent CLI's models",
@@ -86,6 +87,9 @@ const ids = {
   childJob: '',
   alphaApproval: '',
   bravoApproval: '',
+  bravoApprovalId: '',
+  gateApprovalId: '',
+  looseApprovalId: '',
   gateApproval: '',
   looseApproval: '',
   ownRequest: '',
@@ -220,6 +224,9 @@ before(async () => {
     ids[key] = project.id;
     ids[`${key}Job`] = job.id;
     ids[`${key}Approval`] = approval.ref;
+    if (key === 'bravo') {
+      ids.bravoApprovalId = approval.id;
+    }
   }
 
   const child = await d.services.queue.enqueue(
@@ -253,6 +260,7 @@ before(async () => {
     jobId: ids.bravoJob,
   });
   ids.gateApproval = gate.ref;
+  ids.gateApprovalId = gate.id;
   const write = await d.services.sourceWrites.create({
     projectId: files.id,
     remoteId: remote.id,
@@ -281,6 +289,7 @@ before(async () => {
     requestedBy: 'orchestrator',
   });
   ids.looseApproval = loose.ref;
+  ids.looseApprovalId = loose.id;
   await d.services.usage.record({
     provider: 'claude',
     role: 'orchestrator',
@@ -398,17 +407,25 @@ const leaks = (text, asked = '') => {
     SECRET,
     ids.bravo,
     ids.bravoJob,
-    ids.bravoApproval,
-    ids.gateApproval,
-    ids.looseApproval,
+    ids.bravoApprovalId,
+    ids.gateApprovalId,
+    ids.looseApprovalId,
     ids.otherRequest,
     ids.filesProject,
     ids.write,
   ];
 
-  return secrets.filter(
-    secret => text.includes(secret) && !asked.includes(secret)
-  );
+  // A four-character ref can occur inside a timestamp or the Redoc bundle.
+  const refs = [ids.bravoApproval, ids.gateApproval, ids.looseApproval];
+  return [
+    ...secrets.filter(
+      secret => text.includes(secret) && !asked.includes(secret)
+    ),
+    ...refs.filter(ref => {
+      const token = new RegExp(`\\b${RegExp.escape(ref)}\\b`);
+      return token.test(text) && !token.test(asked);
+    }),
+  ];
 };
 
 /**
@@ -421,6 +438,26 @@ const namesOne = path =>
   /\/(jobs|projects|requests|writes)\/:id|\/approvals\/:ref/.test(path);
 
 describe('reads of a person limited to some projects', () => {
+  it('hides cross-project parents on model changes', async () => {
+    const result = await get(
+      sessions.scoped,
+      `/api/v1/jobs/${ids.childJob}/model`,
+      { method: 'POST', body: { provider: 'codex', model: 'test' } }
+    );
+    assert.equal(result.status, 200);
+    assert.equal(result.body.parentId, null);
+  });
+
+  it('detects approval refs embedded in URLs and messages', () => {
+    const ref = ids.bravoApproval;
+    assert.deepEqual(
+      leaks(JSON.stringify({ url: `/approvals/${ref}?view=1` })),
+      [ref]
+    );
+    assert.deepEqual(leaks(`Denied approval ${ref}.`), [ref]);
+    assert.deepEqual(leaks(`prefix${ref}suffix`), []);
+  });
+
   it('gives every read a decision: scoped, refused, or naming no project', () => {
     const undecided = reads()
       .map(op => `${op.method} ${op.path}`)
@@ -513,6 +550,12 @@ describe('reads of a person limited to some projects', () => {
       approvals.body.approvals.map((/** @type {any} */ item) => item.ref),
       [ids.alphaApproval]
     );
+    const [first] = approvals.body.approvals;
+    const rest = await get(
+      sessions.scoped,
+      `/api/v1/approvals?fromExpiry=${first.expiresAt}&before=${first.id}&jobId=${first.jobId}`
+    );
+    assert.deepEqual(rest.body.approvals, []);
     const approvalSearch = await get(
       sessions.scoped,
       '/api/v1/approvals?q=approval%20summary&state=pending&limit=5'
@@ -626,6 +669,17 @@ describe('reads of a person limited to some projects', () => {
     const [deleted] = recentDeleted.body.events;
     assert.deepEqual(deleted?.data.jobIds, [mine.id], 'hears of its own');
     assert.equal(deleted?.data.deleted, 1);
+    const earlier = await get(
+      sessions.scoped,
+      `/api/v1/events/recent?before=${deleted.id}&limit=5`
+    );
+    assert.ok(earlier.body.events.length);
+    assert.ok(
+      earlier.body.events.every(
+        (/** @type {any} */ item) => item.id < deleted.id
+      )
+    );
+    assert.deepEqual(leaks(earlier.text), []);
     assert.deepEqual(leaks(recentDeleted.text), []);
   });
 
@@ -816,6 +870,122 @@ describe('reads of a person limited to some projects', () => {
       assert.equal(requests.body.requests.length, 2, who);
       const usage = await get(headers, '/api/v1/usage');
       assert.equal(usage.body.totals.costUsd, 601, who);
+    }
+  });
+
+  it('protects sparse activity and log continuations across users, filters and scopes', async t => {
+    const reader = await sessionOf('Pager', {
+      roles: ['member'],
+      permissions: { actions: ['ask'], projects: ['alpha'] },
+    });
+    const visible = await d.services.eventsLog.append('job.updated', {
+      data: { jobIds: [ids.alphaJob], projectIds: [ids.alpha] },
+    });
+    const hidden = await d.services.eventsLog.append('job.updated', {
+      data: { jobIds: [ids.bravoJob], projectIds: [ids.bravo] },
+    });
+    // Exercise the real scope filter without committing 2,000 transactions.
+    const rows = Array.from({ length: 2000 }, (_, i) => ({
+      ...hidden,
+      id: 9876543210123 + 1999 - i,
+    }));
+    rows.push(visible);
+    t.mock.method(
+      d.services.eventsLog,
+      'recent',
+      async (
+        /** @type {{before?:number,limit?:number,types?:string[]}} */ {
+          before: boundary = Infinity,
+          limit = 500,
+          types,
+        }
+      ) => {
+        assert.equal(types, undefined);
+        return rows.filter(row => row.id < boundary).slice(0, limit);
+      }
+    );
+    const logs = rows.slice(-801).map(row => ({
+      ...row,
+      source: 'event',
+      sourceId: String(row.id),
+      id: `e${row.id}`,
+    }));
+    t.mock.method(
+      d.services.logs,
+      'list',
+      async (
+        /** @type {{before?:string,limit:number,q?:string}} */ {
+          before: cursor,
+          limit,
+          q,
+        }
+      ) => {
+        assert.equal(q, undefined);
+        const start = cursor
+          ? logs.findIndex(row => row.sourceId === cursor.split(':')[2]) + 1
+          : 0;
+        const entries = logs.slice(start, start + limit);
+        const last = entries.at(-1);
+        return {
+          entries,
+          next:
+            last && start + limit < logs.length
+              ? `${last.at}:event:${last.sourceId}`
+              : null,
+        };
+      }
+    );
+    const pages = [];
+    for (const [url, field, changed] of [
+      [
+        '/api/v1/events/recent?limit=1&types=job.updated',
+        'events',
+        'job.deleted',
+      ],
+      ['/api/v1/logs?limit=1&since=24h&q=job.updated', 'entries', 'other'],
+    ]) {
+      const first = await get(reader.headers, url);
+      assert.deepEqual(first.body[field], []);
+      const token = first.body.next;
+      assert.equal(typeof token, 'string');
+      assert.ok(!token.includes('9876543210123'));
+      assert.ok(!Buffer.from(token, 'base64url').includes('9876543210123'));
+      const path = `${url}&before=${token}`;
+      const second = await get(reader.headers, path);
+      assert.deepEqual(second.body[field][0].data.jobIds, [ids.alphaJob]);
+      const foreign = await get(sessions.scoped, path);
+      assert.equal(foreign.status, 400);
+      const changedFilter = await get(
+        reader.headers,
+        path.replace('job.updated', changed)
+      );
+      assert.equal(changedFilter.status, 400);
+      const forged = Buffer.from(token, 'base64url');
+      forged.writeUInt8(forged.readUInt8(20) ^ 1, 20);
+      const tampered = await get(
+        reader.headers,
+        `${url}&before=${forged.toString('base64url')}`
+      );
+      assert.equal(tampered.status, 400);
+      pages.push(path);
+    }
+    const now = d.daemon.ctx.clock.now();
+    const clock = t.mock.method(
+      d.daemon.ctx.clock,
+      'now',
+      () => now + 16 * 60_000
+    );
+    for (const path of pages) {
+      const rejected = await get(reader.headers, path);
+      assert.equal(rejected.status, 400);
+    }
+    clock.mock.restore();
+    await d.services.people.update(reader.id, {
+      permissions: { actions: ['ask'], projects: ['alpha', SECRET] },
+    });
+    for (const path of pages) {
+      const rejected = await get(reader.headers, path);
+      assert.equal(rejected.status, 400);
     }
   });
 });

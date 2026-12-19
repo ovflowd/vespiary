@@ -17,6 +17,7 @@ import { listingOf, listingQuery, NO_LISTING } from './import-sources.mjs';
  * @property {Record<string, Listing>} listings - Each listing account's
  * repositories, by account id
  * @property {(account: any) => void} retry - Lists an account again
+ * @property {(id:string,query:string,after:string,signal:AbortSignal)=>Promise<number>} more - Continue a repository listing
  * @property {() => void} refresh - Has the daemon ask every host again
  */
 
@@ -156,7 +157,12 @@ export class Listings {
       if (!signal.aborted) {
         this.#update(account.id, {
           searching: false,
-          found: { query: search, repos: body.repos, matched: body.matched },
+          found: {
+            generation: body.generation,
+            query: search,
+            repos: body.repos,
+            matched: body.matched,
+          },
         });
       }
     } catch (error) {
@@ -226,6 +232,56 @@ export class Listings {
     void this.#fetchPage(account, false, this.#listing.signal);
   }
 
+  /**
+   * Continues only the snapshot that supplied the cursor.
+   * @param {string} id - Git account
+   * @param {string} query - Applied search
+   * @param {string} after - Last repository path
+   * @param {AbortSignal} signal - Cancellation
+   * @returns {Promise<number>} Number appended
+   */
+  async more(id, query, after, signal) {
+    const listing = this.#listings[id];
+    if (!listing) {
+      return 0;
+    }
+    const snapshot = query ? listing.found : listing;
+    const generation = snapshot?.generation;
+    const body = await this.#io.get(
+      `/sources/git/${encodeURIComponent(id)}/repos?${listingQuery({ search: query })}&after=${encodeURIComponent(after)}${generation ? `&generation=${generation}` : ''}`,
+      { signal }
+    );
+    if (signal.aborted || this.#listings[id] !== listing) {
+      return 0;
+    }
+    const prior = snapshot?.repos;
+    const repos = body.restarted
+      ? body.repos
+      : [...(prior ?? []), ...body.repos];
+    const restarted = Boolean(body.restarted);
+    this.#update(
+      id,
+      query
+        ? {
+            restarted,
+            found: {
+              generation: body.generation,
+              query,
+              repos,
+              matched: body.matched,
+            },
+          }
+        : {
+            repos,
+            generation: body.generation,
+            restarted,
+            total: body.total,
+            complete: repos.length >= body.total,
+          }
+    );
+    return body.repos.length;
+  }
+
   /** Gives up every request. */
   close() {
     this.#listing.abort();
@@ -240,7 +296,7 @@ export class Listings {
  * @param {any[]} accounts - The Git accounts that list repositories
  * @param {string} query - The search as typed
  * @returns
- * {{ listings: Record<string, Listing>, retry: (account: any) => void, refresh: () => void }}
+ * {{ listings: Record<string, Listing>, more:ImportSources['more'], retry: (account: any) => void, refresh: () => void }}
  * The listings, and how to list one or all of them again
  */
 const useListings = (accounts, query) => {
@@ -271,7 +327,7 @@ const useListings = (accounts, query) => {
   /** @param {any} account - The account to list or search again */
   const retry = account => store.retry(account);
 
-  return { listings, retry, refresh };
+  return { listings, retry, refresh, more: store.more.bind(store) };
 };
 
 /**
@@ -307,6 +363,7 @@ export const useImportSources = query => {
     remotes,
     listings: listings.listings,
     retry: listings.retry,
+    more: listings.more,
     refresh,
   };
 };

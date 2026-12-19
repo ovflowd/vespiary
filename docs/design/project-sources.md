@@ -187,6 +187,18 @@ with a stored credential.
   in [security.md](../security.md) with the rest. Unsigned is not offered.
 - **Remote content is untrusted input,** like a cloned repository: a setup command runs in the
   worktree only if the project sets one, and the gate applies as for any job.
+- **Review dependencies** are off by default. Only Git and Git-backed path projects can
+  opt in with `reviewInstall: true`. SFTP, SCP and SMB snapshots never qualify. An explicit
+  setup command takes precedence. Otherwise a read-only review with a package-lock.json
+  runs `npm ci --include=dev --ignore-scripts --no-audit --no-fund` before the agent starts.
+  The wrapper uses a private home, empty user config and fresh cache in job scratch. It
+  refuses linked working directories, symlinks and .npmrc files in the install tree, and
+  workspace patterns outside the supported relative paths and simple wildcards.
+  Linux setpriv with Landlock restricts writes to the project directory and private scratch.
+  Elsewhere Node write permissions apply, which can also prevent npm from creating links.
+  Dependency URLs can still use the network. Enable this only for repositories you trust.
+  Unsafe trees fail the job. A nonzero npm exit or timeout blocks the review and follows
+  normal setup retries. Set `reviewInstall` to false to disable the install.
 - Every connect, test, re-pin, pull, push, conflict and removal is audited with the integration
   id, never a secret.
 

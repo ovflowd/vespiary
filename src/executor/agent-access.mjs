@@ -4,6 +4,7 @@ import { MINUTE_MS } from '#core/constants.mjs';
 import { localUrl } from '#core/net.mjs';
 import { GATE_CONFIG_FILE } from '#security/constants.mjs';
 import { gateHookArgv } from '#security/gate.mjs';
+import { hookEntry } from '#security/hook-entry.mjs';
 
 import { TOKEN_TTL_SLACK_MS } from './constants.mjs';
 import { chmodNoFollow } from './files.mjs';
@@ -90,11 +91,12 @@ export const agentAccess = async (runtime, item, jobTimeoutMin) => {
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {AgentEndpoint | null} endpoint - How the agent reaches the API, if it
  * can
+ * @param {string} provider - Job provider
  * @returns {Promise<string[] | null>} The hook's argv, or null without a gate
  */
-export const gateCommand = async (runtime, endpoint) => {
+export const gateCommand = async (runtime, endpoint, provider) => {
   const security = await runtime.ctx.services.settings.get('security');
-  if (!security.gate.enabled || !endpoint) {
+  if (provider !== 'claude' || !security.gate.enabled || !endpoint) {
     return null;
   }
 
@@ -103,5 +105,6 @@ export const gateCommand = async (runtime, endpoint) => {
     await chmodNoFollow(configFile, 0o640);
   }
 
+  hookEntry(runtime.paths.home);
   return gateHookArgv({ scope: 'job', configFile });
 };

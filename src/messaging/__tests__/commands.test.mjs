@@ -163,14 +163,14 @@ describe('chat commands', () => {
     await enqueue('a');
     await enqueue('b');
     await expectReply('approver', 'clear confirm', /needs the owner role/);
-    await expectReply(
-      'owner',
-      'clear',
-      /cancels 2 queued job\(s\).*\/clear confirm/
+    const reply = await run('owner', 'clear');
+    const command = reply?.match(
+      /cancels 2 queued job\(s\).*\/(clear confirm [a-f0-9]+)/
     );
+    assert.ok(command?.[1]);
     const unconfirmed = await t.services.queue.list({ state: 'queued' });
     assert.equal(unconfirmed.length, 2);
-    await expectReply('owner', 'clear confirm', /Cleared 2/);
+    await expectReply('owner', command[1], /Cleared 2/);
     const cleared = await t.services.queue.list({ state: 'queued' });
     assert.equal(cleared.length, 0);
   });

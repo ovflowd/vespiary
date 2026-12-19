@@ -62,6 +62,25 @@ describe('fs helpers', () => {
     assert.deepEqual(missing, { text: '', size: 0 });
   });
 
+  it('stitches byte pages over UTF-8 boundaries in plain and archived logs', async () => {
+    const original = 'first\n\n€1234';
+    for (const archived of [false, true]) {
+      const path = join(dir, archived ? 'archive' : 'current');
+      await writeFile(
+        archived ? `${path}.gz` : path,
+        archived ? gzipSync(original) : original
+      );
+      let before = Number.MAX_SAFE_INTEGER;
+      let text = '';
+      while (before) {
+        const page = await readTailOrGzipped(path, 1, { maxBytes: 5, before });
+        assert.ok((page.next ?? before) < before);
+        before = page.next ?? 0;
+        text = page.text + text;
+      }
+      assert.equal(text, original);
+    }
+  });
   it('falls back to the gzipped copy the janitor leaves', async () => {
     const file = join(dir, 'output.jsonl');
     await writeFile(`${file}.gz`, gzipSync('one\ntwo\nthree\n'));
@@ -72,6 +91,31 @@ describe('fs helpers', () => {
     assert.equal(plain.text, 'plain\n');
     const missing = await readTailOrGzipped(join(dir, 'none.log'), 5);
     assert.deepEqual(missing, { text: '', size: 0 });
+  });
+
+  it('preserves partial records only in follow mode, including at a byte cap', async () => {
+    const file = join(dir, 'partial.jsonl');
+    await writeFile(file, 'old\nfirst');
+    const raw = await readTail(file, 1);
+    const live = await readTail(file, 1, { follow: true });
+    assert.equal(raw.text, 'first\n');
+    assert.equal(live.text, 'first');
+    await appendFile(file, '123éend');
+    const capped = await readFrom(file, live.size, { maxBytes: 4 });
+    assert.equal(capped.text, '123');
+    const tiny = await readFrom(file, capped.offset, { maxBytes: 1 });
+    assert.deepEqual(tiny, { text: 'é', offset: capped.offset + 2 });
+    const final = await readFrom(file, capped.offset, { final: true });
+    assert.equal(final.text, 'éend');
+  });
+
+  it('flushes a truncated four-byte character even with a one-byte cap', async () => {
+    const file = join(dir, 'truncated.txt');
+    await writeFile(file, Buffer.from('😀').subarray(0, 3));
+    const live = await readFrom(file, 0, { maxBytes: 1 });
+    assert.deepEqual(live, { text: '', offset: 0 });
+    const final = await readFrom(file, 0, { maxBytes: 1, final: true });
+    assert.deepEqual(final, { text: '\ufffd', offset: 3 });
   });
 
   it('reads only complete appended lines from an offset', async () => {

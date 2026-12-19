@@ -1,0 +1,322 @@
+import { createHash } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { conflict } from '#core/errors.mjs';
+import { parseRemote, safeSource } from '#git/remote.mjs';
+import {
+  DEFAULT_BRANCH_PREFIX,
+  FALLBACK_BRANCH_PREFIX,
+} from '#services/constants.mjs';
+
+import { GIT_TIMEOUTS, HARDENED_GIT } from './constants.mjs';
+import { git, gitConfigEnv, gitEnv, gitTry } from './git.mjs';
+import { inspectBranch, verifyCreation } from './push.mjs';
+
+/** @import { PushProject, Transport } from '#git/types.d.ts' */
+/** @import { GitConfigPair, GitOptions, WorkspaceContext } from './types.d.ts' */
+
+export const UNKNOWN_REPOSITORY =
+  'Push refused: no recorded repository identity. An owner must confirm the destination via POST /api/v1/jobs/:id/recover-push.';
+
+/**
+ * Bind both project and effective destination before the agent starts.
+ * A local-only path project need not have an origin.
+ *
+ * @param {PushProject} project - Current project
+ * @param {GitOptions} options - Repository without transport rewrites
+ * @returns {Promise<{identity:string,url:string}|null>} Verified destination
+ */
+const destination = async (project, options) => {
+  const args = [...HARDENED_GIT, 'remote', 'get-url', '--all'];
+  const fetch = await gitTry([...args, 'origin'], options);
+  const push = await gitTry([...args, '--push', 'origin'], options);
+  const url = fetch?.replace(/\n$/, '');
+  if (
+    !url ||
+    fetch !== push ||
+    !safeSource(url) ||
+    (project.sourceKind === 'git' && url !== project.source)
+  ) {
+    return null;
+  }
+  // An explicit pushurl suppresses pushInsteadOf on origin. Check the
+  // literal URL too, rejecting any matching push rewrite. A sentinel
+  // distinguishes an empty rule set from a failed config read.
+  const literal = await gitTry(
+    [...HARDENED_GIT, 'ls-remote', '--get-url', '--', url],
+    options
+  );
+  const rules = await gitTry(
+    [
+      ...HARDENED_GIT,
+      '-c',
+      'vespiary.probe=true',
+      'config',
+      '--null',
+      '--get-regexp',
+      '^(url\\..*\\.pushinsteadof|vespiary\\.probe)$',
+    ],
+    options
+  );
+  if (
+    literal !== push ||
+    !rules ||
+    rules
+      .split('\0')
+      .some(
+        rule =>
+          rule.startsWith('url.') &&
+          url.startsWith(rule.slice(rule.indexOf('\n') + 1))
+      )
+  ) {
+    return null;
+  }
+  const identity = createHash('sha256')
+    .update(JSON.stringify([project.sourceKind, project.source, url]))
+    .digest('hex');
+  return { identity, url };
+};
+
+/**
+ * Keep only a fingerprint in executor state and public job metadata.
+ *
+ * @param {PushProject} project - Job project
+ * @param {GitOptions} options - Prepared workspace
+ * @returns {Promise<string|null>} Original repository fingerprint
+ */
+export const repositoryIdentity = async (project, options) => {
+  const target = await destination(project, options);
+  return target?.identity ?? null;
+};
+
+/** @param {GitOptions} options - Original worktree */
+const objectPath = options =>
+  git(
+    [
+      ...HARDENED_GIT,
+      'rev-parse',
+      '--path-format=absolute',
+      '--git-path',
+      'objects',
+    ],
+    options
+  );
+
+/**
+ * Publish only owned job refs. The private hook checks the actual receive-pack
+ * advertisement too, closing the race between ls-remote and a fast-forward.
+ *
+ * @param {{branchRules?:string[],context?:Pick<WorkspaceContext,'run'|'probe'>,project:PushProject, account?:Pick<Transport,'host'|'kind'>|null, identity:unknown, id:string, recordedBranch?:string|null, branch:string|null, commit:string, options:GitOptions, env:GitOptions['env']}} input - Saved object and authenticated transport
+ * @returns {Promise<void>}
+ */
+export const publish = async input => {
+  const { project, account, identity, options, env } = input;
+  const { id, recordedBranch, branch, commit } = input;
+  const fix =
+    branch &&
+    branch === recordedBranch &&
+    /^vespiary\/j_[a-z0-9]{22}-r[1-9]\d*$/.test(branch);
+  if (
+    !branch ||
+    (!fix &&
+      ![DEFAULT_BRANCH_PREFIX + id, FALLBACK_BRANCH_PREFIX + id].includes(
+        branch
+      )) ||
+    branch === project.defaultBranch
+  ) {
+    throw conflict('push refused: protected or non-job branch');
+  }
+  const current = await destination(project, options);
+  if (!current || current.identity !== identity) {
+    throw conflict(
+      'push refused: original repository missing, changed or ambiguous'
+    );
+  }
+  const url = account ? accountUrl(current.url, account) : current.url;
+  const ref = `refs/heads/${branch}`;
+  await git([...HARDENED_GIT, 'check-ref-format', ref], options);
+  const objects = await objectPath(options);
+  const cwd = await mkdtemp(join(tmpdir(), 'vespiary-publish-'));
+  try {
+    const transport = {
+      cwd,
+      env: isolatedEnv(env),
+      timeoutMs: GIT_TIMEOUTS.push,
+    };
+    const format = commit.length === 64 ? 'sha256' : 'sha1';
+    await git(
+      ['init', '--bare', '--quiet', '--template=', `--object-format=${format}`],
+      transport
+    );
+    await writeFile(join(cwd, 'objects/info/alternates'), objects);
+    if (!account) {
+      const credentials = await daemonCredentials(cwd, options.env);
+      Object.assign(transport.env, credentials);
+    }
+    await updateRemote(transport, {
+      url,
+      commit,
+      ref,
+      branchRules: input.branchRules ?? [],
+      context: input.context ?? { run: git, probe: gitTry },
+    });
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+};
+
+/**
+ * Change only the transport of the fingerprinted repository. Keep the
+ * original path spelling, including escapes and the optional .git suffix.
+ *
+ * @param {string} url - Verified origin
+ * @param {Pick<Transport,'host'|'kind'>} account - Selected grant
+ * @returns {string} Literal URL for both discovery and push
+ */
+const accountUrl = (url, { host, kind }) => {
+  const remote = parseRemote(url);
+  if (remote?.host !== host) {
+    throw conflict('push refused: account host mismatch');
+  }
+  if (remote.transport === kind) {
+    return url;
+  }
+  if (kind === 'https' && remote.transport === 'ssh') {
+    const path = url.replace(
+      /^(?:ssh:\/\/(?:[\w.-]+@)?[^/]+\/|(?:[\w.-]+@)?[\w.-]+:)/,
+      ''
+    );
+    return `https://${host}/${path}`;
+  }
+  const prefix = `https://${host}/`;
+  if (kind === 'ssh' && url.startsWith(prefix) && !host.includes(':')) {
+    return `git@${host}:${url.slice(prefix.length)}`;
+  }
+  throw conflict('push refused: unsupported account transport');
+};
+
+/**
+ * The fresh template-free bare repo has no local credentials. Read direct
+ * system and global settings only. Even a global includeIf matching this
+ * private repo can point to a helper in an agent-writable clone.
+ *
+ * @param {string} cwd - Private bare repository
+ * @param {GitOptions['env']} env - Daemon environment without the grant
+ * @returns {Promise<Record<string,string>>} Ordered credential settings
+ */
+const daemonCredentials = async (cwd, env) => {
+  const config = await gitTry(['config', '--no-includes', '--null', '--list'], {
+    cwd,
+    env: gitEnv(env),
+  });
+  if (config === null) {
+    throw conflict('push refused: cannot read daemon credentials');
+  }
+  /** @type {GitConfigPair[]} */
+  const pairs = [];
+  for (const entry of config.split('\0')) {
+    if (entry.startsWith('credential.')) {
+      const split = entry.indexOf('\n');
+      pairs.push(
+        split < 0
+          ? [entry, 'true']
+          : [entry.slice(0, split), entry.slice(split + 1)]
+      );
+    }
+  }
+  return gitConfigEnv(pairs);
+};
+
+/**
+ * Keep only credential helpers from the prepared transport configuration.
+ * The temporary repository cannot inherit repository or user URL rewrites.
+ *
+ * @param {GitOptions['env']} env - Authenticated environment
+ * @returns {GitOptions['env']} Isolated environment
+ */
+const isolatedEnv = env => {
+  const clean = gitEnv(env);
+  let count = 0;
+  for (let i = 0; i < Number(env.GIT_CONFIG_COUNT); i += 1) {
+    const key = env[`GIT_CONFIG_KEY_${i}`];
+    if (key?.startsWith('credential.')) {
+      clean[`GIT_CONFIG_KEY_${count}`] = key;
+      clean[`GIT_CONFIG_VALUE_${count}`] = env[`GIT_CONFIG_VALUE_${i}`] ?? '';
+      count += 1;
+    }
+  }
+  return {
+    ...clean,
+    GIT_CONFIG_COUNT: String(count),
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: '/dev/null',
+  };
+};
+
+/**
+ * Verify the live default and ancestor immediately before a normal push.
+ *
+ * @param {GitOptions & {cwd:string}} transport - Private bare repository
+ * @param {{url:string,commit:string,ref:string,branchRules:string[],context:Pick<WorkspaceContext,'run'|'probe'>}} target - Verified destination
+ * @returns {Promise<void>}
+ */
+const updateRemote = async (transport, target) => {
+  const { url, commit, ref, context } = target;
+  const args = [...HARDENED_GIT, '-c', 'http.followRedirects=false'];
+  const inspected = await inspectBranch(target, transport, args);
+  if (typeof inspected === 'string') {
+    throw conflict(`push refused: ${inspected}`);
+  }
+  const old = inspected.expected;
+  if (old === commit) {
+    return;
+  }
+  if (old) {
+    if (old.length !== commit.length || !/^[a-f0-9]+$/.test(old)) {
+      throw conflict('push refused: invalid remote object');
+    }
+    const ancestor = await gitTry(
+      [...args, 'merge-base', '--is-ancestor', old, commit],
+      transport
+    );
+    if (ancestor === null) {
+      throw conflict('push refused: non-fast-forward');
+    }
+  }
+  const expected = old || '0'.repeat(commit.length);
+  await writeFile(
+    join(transport.cwd, 'pre-push'),
+    `#!/bin/sh
+read -r local oid remote old || exit 1
+test "$old" = "${expected}" || exit 1
+if read -r extra; then exit 1; fi
+`,
+    { mode: 0o700 }
+  );
+  const push = context.run(
+    [
+      ...args,
+      '-c',
+      `core.hooksPath=${transport.cwd}`,
+      'push',
+      '--quiet',
+      '--no-follow-tags',
+      '--recurse-submodules=no',
+      '--',
+      url,
+      `${commit}:${ref}`,
+    ],
+    transport
+  );
+  if (old) {
+    await push;
+    return;
+  }
+  await push.catch(async error => {
+    await verifyCreation(inspected, commit, false);
+    throw error;
+  });
+  await verifyCreation(inspected, commit, true);
+};

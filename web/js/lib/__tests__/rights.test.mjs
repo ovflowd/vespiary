@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { nodes } from '../../__tests__/nodes.mjs';
+
 // The router reads the location, and the theme the saved choice, when they
 // load.
 globalThis.window = /** @type {any} */ ({
@@ -8,7 +10,10 @@ globalThis.window = /** @type {any} */ ({
   addEventListener() {},
   history: { replaceState() {} },
 });
-globalThis.localStorage = /** @type {any} */ ({ getItem: () => null });
+globalThis.localStorage = /** @type {any} */ ({
+  getItem: () => null,
+  removeItem() {},
+});
 globalThis.document = /** @type {any} */ ({
   documentElement: { removeAttribute() {}, setAttribute() {} },
 });
@@ -61,24 +66,6 @@ const signInAs = rights => {
     session: null,
     instance: { name: 'vespiary', rpName: 'Vespiary' },
   });
-};
-
-/**
- * Every element node of a tree, depth first, without calling components.
- *
- * @param {any} node - A node of the html tag's output
- * @returns {any[]} The nodes
- */
-const nodes = node => {
-  if (node === null || typeof node !== 'object') {
-    return [];
-  }
-
-  if (Array.isArray(node)) {
-    return node.flatMap(nodes);
-  }
-
-  return [node, ...nodes(node.props?.children)];
 };
 
 /**

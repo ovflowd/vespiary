@@ -5,6 +5,8 @@ import { writeFileAtomic } from '#core/fs.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { getProvider } from '#providers/registry.mjs';
 import { roleProblem } from '#providers/roles.mjs';
+import { commandsOf } from '#security/deployed-hooks.mjs';
+import { isFileProject } from '#services/projects.mjs';
 
 import { selectAccount } from './account-lending.mjs';
 import { agentAccess, gateCommand } from './agent-access.mjs';
@@ -20,6 +22,7 @@ import {
   writeLaunchSpec,
 } from './launch-files.mjs';
 import { promptText } from './prompt.mjs';
+import { repositoryIdentity } from './publish.mjs';
 import { bestEffort } from './runtime.mjs';
 import { prepareSource } from './sources.mjs';
 import { saveState } from './state.mjs';
@@ -208,7 +211,9 @@ const resolveJob = async (runtime, item, all) => {
   const { job } = item.state;
   item.state.timeoutMin = all.swarm.jobTimeoutMin;
   await saveState(runtime.paths, item);
-  const detected = await runtime.detector.detect(job.provider, all.providers);
+  const detected = await runtime.detector.detect(job.provider, all.providers, {
+    force: job.provider === 'claude' && all.security.gate.enabled,
+  });
   item.state.model = chooseModel(item, all, detected);
   let project = job.project;
   if (!project) {
@@ -219,12 +224,21 @@ const resolveJob = async (runtime, item, all) => {
   item.state.accountId = account?.id ?? null;
   job.project = project;
   const { grant, workspace } = await gitWorkspace(runtime, item, project);
+  if (job.restart) {
+    workspace.repositoryIdentity = job.restart.repositoryIdentity;
+  } else if (job.mode === 'rw' && workspace.isGit && !isFileProject(project)) {
+    workspace.repositoryIdentity = await repositoryIdentity(project, {
+      cwd: workspace.root,
+      env: runtime.gitEnvironment,
+    });
+  }
   item.state.workspace = workspace;
   item.state.push =
     job.mode === 'rw' &&
     (project.pushBranches ||
       (config.cluster.mode !== 'standalone' && project.sourceKind === 'git'));
 
+  item.state.localBranches = !item.state.push && !isFileProject(project);
   return { account, workspace, project, detected, grant };
 };
 
@@ -297,7 +311,7 @@ export const prepare = async (runtime, item) => {
     commits,
   });
   const endpoint = await agentAccess(runtime, item, all.swarm.jobTimeoutMin);
-  const gate = await gateCommand(runtime, endpoint);
+  const gate = await gateCommand(runtime, endpoint, job.provider);
   const signing = await agentSigning(runtime, item, grant, all);
 
   const invocation = adapter.buildExec({
@@ -316,8 +330,9 @@ export const prepare = async (runtime, item) => {
     account,
     detected,
   });
+  item.state.hookCommands = commandsOf({ gateCommand: gate });
   await writeAgentFiles(runtime, item, invocation);
-  const setup = await setupSpec(runtime, { jobId: job.id, project, workspace });
+  const setup = await setupSpec(runtime, { job, project, workspace });
   item.state.guard = await runtime.workspaces.snapshot(workspace.commonDir);
   await writeLaunchSpec(runtime, item, {
     invocation,
@@ -326,6 +341,7 @@ export const prepare = async (runtime, item) => {
     jobTimeoutMin: all.swarm.jobTimeoutMin,
   });
   const env = await agentEnv(runtime, {
+    workspace,
     jobId: job.id,
     project,
     endpoint,

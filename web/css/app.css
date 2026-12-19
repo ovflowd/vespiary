@@ -144,7 +144,8 @@ hr {
   outline-offset: 2px;
 }
 
-.sr-only {
+.sr-only,
+.paging-button:not(:focus) {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -179,7 +180,7 @@ hr {
 
 .shell {
   display: grid;
-  grid-template-columns: var(--sidebar) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar) auto minmax(0, 1fr);
   min-height: 100vh;
 }
 
@@ -384,6 +385,8 @@ button.footer-who {
 }
 
 .main {
+  grid-column: -2;
+  container: page / inline-size;
   min-width: 0;
   padding: 1.5rem clamp(1rem, 3vw, 2.5rem) 3rem;
   max-width: 1400px;
@@ -431,7 +434,7 @@ button.footer-who {
 
 @media (max-width: 900px) {
   .shell {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr);
     align-content: start;
   }
   .sidebar {
@@ -454,6 +457,8 @@ button.footer-who {
     border: 0;
   }
   .topbar {
+    grid-column: 1 / -1;
+    height: 3.5rem;
     position: sticky;
     top: 0;
     z-index: 30;
@@ -591,7 +596,7 @@ form.row {
   white-space: nowrap;
 }
 
-/* Filters and pagers */
+/* Filters */
 
 /* A filter row: Fields with their labels above, so the trailing count lines
    up with the controls, not the labels. */
@@ -619,15 +624,6 @@ form.row {
   right: 0.2rem;
   transform: translateY(-50%);
 }
-.pager {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.5rem;
-}
-.pager > :first-child {
-  margin-right: 0.5rem;
-}
 td.select-cell,
 th.select-cell {
   width: 2.5rem;
@@ -649,7 +645,7 @@ th.select-cell {
 .overview-stats > :last-child {
   grid-column: span 2;
 }
-@media (min-width: 1360px) {
+@container page (min-width: 64rem) {
   .overview-stats {
     grid-template-columns: repeat(7, minmax(0, 1fr));
   }
@@ -657,7 +653,7 @@ th.select-cell {
     grid-column: auto;
   }
 }
-@media (max-width: 600px) {
+@container page (max-width: 34rem) {
   .overview-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1431,6 +1427,13 @@ dialog {
 dialog.wide {
   width: min(52rem, calc(100vw - 2rem));
 }
+dialog:has(.device-dialog, .device-sign-in) {
+  width: min(26rem, calc(100vw - 2rem));
+  overflow-wrap: anywhere;
+}
+dialog:has(.device-dialog, .device-sign-in) > .dialog-body {
+  grid-template-columns: minmax(0, 1fr);
+}
 dialog::backdrop {
   background: rgb(0 0 0 / 0.45);
 }
@@ -1550,6 +1553,7 @@ dialog header h2 {
 /* Log and code views */
 
 .log {
+  overflow-anchor: none;
   background: var(--log-bg);
   color: var(--log-text);
   border-radius: var(--radius-sm);
@@ -1914,7 +1918,7 @@ dialog header h2 {
   gap: 1.5rem;
   align-items: start;
 }
-@media (max-width: 760px) {
+@container page (max-width: 47.5rem) {
   .wizard {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1936,6 +1940,7 @@ dialog header h2 {
 /* Settings: the search above the section menu, and the settings it matched. */
 .settings-menu {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
   min-width: 0;
 }
@@ -1963,6 +1968,44 @@ ol.guide {
   padding-left: 1.25rem;
   display: grid;
   gap: 0.35rem;
+}
+
+form.device-dialog > .row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.device-sign-in {
+  width: min(100%, 26rem);
+  margin-inline: auto;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.device-sign-in p {
+  margin-bottom: 0.35rem;
+}
+.device-sign-in .secret-once {
+  justify-content: center;
+  text-align: start;
+}
+.device-sign-in .secret-once a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.device-sign-in .secret-once button {
+  flex-shrink: 0;
+}
+.device-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+.device-sign-in .device-code code {
+  font-size: clamp(1.25rem, 6vw, 1.65rem);
+  letter-spacing: 0.08em;
 }
 
 .qr {
@@ -2570,26 +2613,61 @@ button.live-indicator:hover {
 .setup-rail a:hover {
   background: var(--surface-2);
 }
+.setup-rail li {
+  position: relative;
+}
+/* The line between markers fills in as steps are done. */
+.setup-rail li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: calc(0.6rem + 0.8rem - 1px);
+  top: calc(50% + 0.8rem);
+  height: calc(100% - 1.6rem + 0.15rem);
+  width: 2px;
+  background: var(--border);
+  transition: background-color 0.45s ease-out;
+}
+.setup-rail li[data-state='done']:not(:last-child)::after {
+  background: var(--accent);
+}
 .setup-rail-mark {
+  position: relative;
+  z-index: 1;
   display: inline-grid;
   place-items: center;
   flex: none;
+  box-sizing: border-box;
   width: 1.6rem;
   height: 1.6rem;
   border-radius: 50%;
+  /* An open marker's ring must read as strongly as a filled one, or it
+     looks smaller than the done ones next to it. */
+  border: 2px solid var(--muted);
   background: var(--surface-2);
   color: var(--muted);
   font-size: 0.8rem;
   font-weight: 700;
-  transition: background-color 0.45s ease-out;
+  line-height: 1;
+  transition:
+    background-color 0.45s ease-out,
+    border-color 0.45s ease-out;
+}
+.setup-rail-mark svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+.setup-rail [data-state='current'] .setup-rail-mark,
+.setup-rail [aria-current='step'] .setup-rail-mark {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 .setup-rail [data-state='done'] .setup-rail-mark {
   background: var(--accent);
+  border-color: var(--accent);
   color: var(--accent-contrast);
 }
-.setup-rail [data-state='current'] .setup-rail-mark {
-  background: var(--accent-soft);
-  color: var(--accent);
+.setup-rail [data-state='skipped'] .setup-rail-mark {
+  border-style: dashed;
 }
 .setup-rail [data-state='skipped'] .setup-rail-label {
   color: var(--muted);
@@ -3108,6 +3186,12 @@ button.live-indicator:hover {
   .setup-rail [aria-current='step'] {
     border-radius: var(--radius-sm) var(--radius-sm) 0 0;
     box-shadow: inset 0 -3px 0 var(--accent);
+  }
+  .setup-rail li:not(:last-child)::after {
+    left: calc(50% + 0.8rem);
+    top: calc(50% - 1px);
+    width: calc(100% - 1.6rem + 0.25rem);
+    height: 2px;
   }
   .setup-rail-label {
     position: absolute;
@@ -3886,13 +3970,15 @@ dialog.wide.full {
   display: grid;
   gap: 0.5rem;
 }
-.picker-list {
+.picker-options {
   display: flex;
   flex-direction: column;
   gap: 0.125rem;
   margin: 0;
   padding: 0.25rem;
   list-style: none;
+}
+.picker-list {
   max-height: 24rem;
   overflow-y: auto;
   position: relative;
@@ -4445,7 +4531,8 @@ button.copy-compact:hover {
   .log-table td:nth-child(1),
   .log-table th:nth-child(5),
   .log-table td:nth-child(5),
-  .log-table td:nth-child(2) .mono {
+  .log-table td:nth-child(2) .mono,
+  .log-table .sk-row .sk-line + .sk-line {
     display: none;
   }
   .log-table td.nowrap:nth-child(2) {
@@ -4481,29 +4568,46 @@ button.copy-compact:hover {
 .topbar-chat {
   margin-left: auto;
 }
-.chat-dock {
-  position: fixed;
-  inset: 0 0 0 auto;
-  z-index: 35;
+.chat-slot {
+  position: sticky;
+  top: 0;
   display: flex;
-  width: var(--chat-width, 400px);
-  background: var(--surface);
-  border-left: 1px solid var(--border);
+  justify-content: flex-end;
+  overflow: clip;
+  width: 0;
+  height: 100dvh;
+  transition: width 200ms ease-out;
 }
-@media (min-width: 901px) {
-  .shell[data-chat='open'] {
-    margin-right: var(--chat-width, 400px);
+.chat-slot[data-open='true'] {
+  width: var(--chat-width, 384px);
+}
+@starting-style {
+  .chat-slot[data-open='true'] {
+    width: 0;
   }
+}
+.chat-slot:has(.chat-resize:active, .chat-resize:focus-visible) {
+  transition: none;
 }
 @media (max-width: 900px) {
-  .chat-dock {
-    box-shadow: var(--shadow);
+  .chat-slot {
+    top: 3.5rem;
+    height: calc(100dvh - 3.5rem);
   }
+}
+.chat-dock {
+  display: flex;
+  flex: none;
+  width: var(--chat-width, min(384px, 100vw));
+  height: 100%;
+  max-height: 100dvh;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
 }
 .chat-resize {
   flex: none;
   width: 6px;
-  margin-left: -3px;
+  margin-right: -3px;
   cursor: col-resize;
   touch-action: none;
 }
@@ -4526,7 +4630,13 @@ button.copy-compact:hover {
 .chat-dock .chat-panel {
   padding: 0.75rem 0.75rem 0.5rem;
 }
+@starting-style {
+  dialog.chat-sheet[open] {
+    transform: translateX(-100%);
+  }
+}
 dialog.chat-sheet {
+  transition: transform 200ms ease-out;
   width: 100vw;
   max-width: 100vw;
   height: 100dvh;
@@ -4534,6 +4644,9 @@ dialog.chat-sheet {
   margin: 0;
   border: 0;
   border-radius: 0;
+}
+[data-motion='reduce'] :is(.chat-slot, .chat-sheet) {
+  transition: none;
 }
 dialog.chat-sheet > .dialog-body {
   grid-template-rows: auto minmax(0, 1fr);
@@ -4571,6 +4684,7 @@ dialog.chat-sheet > .dialog-body {
   margin: auto 0;
 }
 .chat-log {
+  overflow-anchor: none;
   position: relative;
   flex: 1;
   min-height: 0;
@@ -4722,6 +4836,13 @@ button.chat-thumb {
   align-items: flex-end;
   gap: 0.35rem;
 }
+.chat-input > button.icon {
+  flex: none;
+  box-sizing: border-box;
+  width: 2.4rem;
+  height: 2.4rem;
+  padding: 0;
+}
 .chat-input textarea {
   flex: 1;
   min-width: 0;
@@ -4813,6 +4934,116 @@ button.chat-thumb {
   }
   .chat-commands li.active {
     outline: 2px solid Highlight;
+  }
+}
+
+.transcript {
+  position: relative;
+  max-height: 70vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.transcript > * {
+  padding: 0.6rem 0.9rem;
+}
+.transcript > * + * {
+  border-top: 1px solid var(--border);
+}
+.transcript summary {
+  cursor: pointer;
+}
+.transcript details:not([open]) summary code {
+  display: inline-block;
+  max-width: min(100%, 70ch);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.transcript summary code {
+  white-space: pre-wrap;
+}
+.sk-row td {
+  height: 2.45em;
+}
+.sk-row .sk-line {
+  margin-block: 0.3em;
+}
+.log-table .sk-row td:nth-child(3) {
+  width: 100%;
+  min-width: 12rem;
+}
+@container (width < 54rem) {
+  .security-table .sk-row td {
+    padding-top: 1.1rem;
+    height: auto;
+  }
+}
+.sk-line {
+  display: block;
+  height: 0.85em;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(
+    100deg,
+    var(--border) 35%,
+    var(--surface-2) 50%,
+    var(--border) 65%
+  );
+  background-size: 300% 100%;
+}
+.sk-line + .sk-line {
+  margin-top: 0.55em;
+  width: 70%;
+}
+.stack > .sk-line:first-child {
+  height: 1.35em;
+  width: 50%;
+}
+.stack > .sk-line:last-child {
+  width: 40%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sk-line {
+    animation: shimmer 1.65s linear infinite;
+  }
+}
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+.paging-footer {
+  min-height: 2rem;
+  text-align: center;
+  padding: 0.5rem;
+}
+.boot-shell {
+  display: grid;
+  grid-template-columns: var(--sidebar) minmax(0, 1fr);
+  min-height: 100vh;
+}
+.boot-shell > div {
+  padding: 1.5rem;
+}
+.boot-nav {
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+}
+.boot-header {
+  height: 2rem;
+  max-width: 22rem;
+}
+@media (max-width: 760px) {
+  .boot-shell {
+    display: block;
+  }
+  .boot-nav {
+    display: none;
   }
 }
 

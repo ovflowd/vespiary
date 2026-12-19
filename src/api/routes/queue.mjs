@@ -2,7 +2,9 @@ import { z } from 'zod';
 
 import { forbidden } from '#core/errors.mjs';
 import { enqueueFor } from '#runners/hold.mjs';
-import { JOB_STATES } from '#services/constants.mjs';
+import { JOB_STATES, QUEUE_LIST_LIMIT } from '#services/constants.mjs';
+import { bulkFields } from '#services/jobs.mjs';
+import { modelSchema } from '#services/queue/model.mjs';
 import { prioritySchema } from '#services/utils.mjs';
 
 import { requireAction, requireAdmin, requireRead } from '../auth/guard.mjs';
@@ -27,13 +29,29 @@ import {
 /** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
 
+/**
+ * A queue action can return a job whose parent belongs to another project.
+ * @param {RouteContext} ctx - Services
+ * @param {FastifyRequest} request - Caller
+ * @param {import('#services/types.d.ts').Job} job - Updated job
+ */
+const mutationResult = async (ctx, request, job) => {
+  const [visible] = await withVisibleParents(ctx.services, authOf(request), [
+    job,
+  ]);
+  return visible;
+};
+
 export const listQuery = z.object({
   state: z.enum(JOB_STATES).optional(),
   project: z.string().min(1).optional(),
   q: jobSearchQuery,
+  after: z.string().min(1).max(512).optional(),
+  limit: z.coerce.number().int().min(1).max(QUEUE_LIST_LIMIT).optional(),
 });
 
 export const clearBody = z.strictObject({
+  ...bulkFields,
   project: z.string().min(1).optional(),
   state: z.enum(['queued', 'parked']).optional(),
 });
@@ -90,10 +108,13 @@ const listQueue = async (ctx, request) => {
     await visibleProject(ctx.services, auth, query.project);
   }
 
-  const queued = await ctx.services.queue.list({ ...query, projectIds });
+  const { jobs: queued, ...counts } = await ctx.services.queue.page({
+    ...query,
+    projectIds,
+  });
   const jobs = await withVisibleParents(ctx.services, auth, queued);
 
-  return { jobs };
+  return { jobs, ...counts };
 };
 
 /**
@@ -173,7 +194,7 @@ const enqueue = async (ctx, request, reply) => {
     ctx.services,
     auth,
     /** @type {any} */ (body),
-    actorOf(request)
+    auth.personId ? { by: `person:${auth.personId}` } : actorOf(request)
   );
 
   await audit(ctx.services, request, {
@@ -189,7 +210,7 @@ const enqueue = async (ctx, request, reply) => {
 
   reply.status(201);
 
-  return job;
+  return mutationResult(ctx, request, job);
 };
 
 /**
@@ -197,11 +218,17 @@ const enqueue = async (ctx, request, reply) => {
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ cancelled: number }>} How many jobs were cancelled
+ * @returns {Promise<{ cancelled: number } | {count:number,expected:string}>} How many jobs were cancelled
  */
 const clearQueue = async (ctx, request) => {
   const body = validate(clearBody, request.body, 'body');
-  const result = await ctx.services.queue.clear(body, actorOf(request));
+  if (body.preview) {
+    return ctx.services.jobs.preview(body);
+  }
+
+  const result = await ctx.services.queue.clear(body, actorOf(request), {
+    idOnly: true,
+  });
 
   await audit(ctx.services, request, {
     action: 'queue.clear',
@@ -236,7 +263,7 @@ const cancelJob = async (ctx, request) => {
     data: body,
   });
 
-  return job;
+  return mutationResult(ctx, request, job);
 };
 
 /**
@@ -261,7 +288,7 @@ const control = action =>
 
     await audit(ctx.services, request, { action: `job.${action}`, target: id });
 
-    return job;
+    return mutationResult(ctx, request, job);
   };
 
 /**
@@ -304,7 +331,7 @@ const rerunJob = async (ctx, request, reply) => {
 
   reply.status(201);
 
-  return job;
+  return mutationResult(ctx, request, job);
 };
 
 /**
@@ -328,9 +355,32 @@ const moveJob = async (ctx, request) => {
     data: { to },
   });
 
-  return job;
+  return mutationResult(ctx, request, job);
 };
 
+/**
+ * Changes a job's model.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The job
+ */
+const setModel = async (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const data = validate(modelSchema, request.body, 'body');
+
+  await assertMayChangeJob(ctx, request, id);
+
+  const job = await ctx.services.queue.setModel(id, data, actorOf(request));
+
+  await audit(ctx.services, request, {
+    action: 'job.model',
+    target: id,
+    data: { provider: job.provider, model: job.model },
+  });
+
+  return mutationResult(ctx, request, job);
+};
 /**
  * Changes a job's priority.
  *
@@ -356,7 +406,7 @@ const setPriority = async (ctx, request) => {
     data: { priority },
   });
 
-  return job;
+  return mutationResult(ctx, request, job);
 };
 
 /** @type {RouteSpec[]} */
@@ -402,6 +452,12 @@ const ROUTES = [
     url: '/jobs/:id/move',
     preHandler: requireAction('queue'),
     handler: moveJob,
+  },
+  {
+    method: 'POST',
+    url: '/jobs/:id/model',
+    preHandler: requireAction('queue'),
+    handler: setModel,
   },
   {
     method: 'POST',

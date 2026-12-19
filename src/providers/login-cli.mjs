@@ -1,10 +1,15 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 
+import { which } from '#cli/system.mjs';
+import { missingCliMessage } from '#core/cli-missing.mjs';
 import { invalid, unavailable } from '#core/errors.mjs';
 import { minimalEnv } from '#core/process.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
 import { accountHome } from './accounts.mjs';
 import { ACCOUNT_HOME_MODE } from './constants.mjs';
+import { secureLoginHome } from './login-home.mjs';
 import { getProvider } from './registry.mjs';
 
 /** @import { Account } from '#services/types.d.ts' */
@@ -12,6 +17,7 @@ import { getProvider } from './registry.mjs';
  * @import {
  *   LoginFlow,
  *   LoginTerminal,
+ *   LoginVerification,
  *   ProviderAdapter,
  * } from './types.d.ts'
  */
@@ -87,39 +93,108 @@ const loginEnv = (deps, adapter, home) => ({
 });
 
 /**
+ * Explains how to restore the default command.
+ * @param {string} id - Provider
+ */
+export const commandRepair = id =>
+  `Fix providers.${id}.command on this node or reset it to ${id}.`;
+
+/**
+ * Resolve the configured CLI before preparing the login home.
+ *
+ * @param {LoginSessionsDeps} deps - Settings and environment
+ * @param {ProviderAdapter} adapter - The provider
+ * @returns {Promise<{command: string, found: string}>} Command and executable path
+ */
+const resolveCommand = async (deps, adapter) => {
+  const providers = await deps.providers();
+  const settings = /** @type {{ command?: string }} */ (
+    providers[adapter.id] ?? {}
+  );
+  const command = settings.command ?? adapter.id;
+  const found = await which(command, deps.env ?? process.env);
+  if (!found) {
+    if (command !== adapter.id) {
+      throw unavailable(commandRepair(adapter.id));
+    }
+    throw unavailable(
+      `${missingCliMessage(adapter.label, deps.node)}. Run vespiary install agents ${adapter.id}`
+    );
+  }
+  return { command, found };
+};
+
+/**
  * Starts a flow's CLI in the account's home.
  *
  * @param {LoginSessionsDeps} deps - Settings and the terminal factory
  * @param {Account} account - The account
  * @param {LoginFlow} flow - The flow
- * @returns {Promise<LoginTerminal>} The running CLI
+ * @returns {Promise<{terminal:LoginTerminal,command:string}>} The running CLI
  */
 export const startCli = async (deps, account, flow) => {
   const adapter = getProvider(account.provider);
-  const providers = await deps.providers();
-  const settings = /** @type {{ command?: string }} */ (
-    providers[adapter.id] ?? {}
-  );
+  const { command, found } = await resolveCommand(deps, adapter);
   const home = accountHome(deps.home, account.id);
-  await mkdir(home, { recursive: true, mode: ACCOUNT_HOME_MODE });
+  let cwd = home;
+  /** Removes only a temporary login home. */
+  const cleanup = async () => {
+    if (cwd !== home) {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  };
 
   try {
-    const overrides = await flow.prepare?.(home);
+    const files = [
+      ...adapter.loginFiles,
+      flow.prepare ? 'settings.json' : 'config.toml',
+    ];
+    if (flow.tty) {
+      await mkdir(home, { recursive: true, mode: ACCOUNT_HOME_MODE });
+    } else {
+      await secureLoginHome(home, files);
+    }
+    if (flow.prepare) {
+      cwd = await mkdtemp(join(home, '.login-'));
+    }
+    const overrides = await flow.prepare?.(home, cwd);
     const terminal = await deps.terminals({
       name: `vespiary-login-${account.id}`,
-      command: settings.command ?? adapter.id,
+      command,
       args: flow.args,
-      env: { ...loginEnv(deps, adapter, home), ...overrides },
-      cwd: home,
+      env: { ...loginEnv(deps, adapter, cwd), ...overrides },
+      cwd,
       tty: flow.tty,
     });
 
-    return terminal;
+    if (flow.tty) {
+      return { terminal, command: found };
+    }
+    return {
+      command: found,
+      terminal: {
+        ...terminal,
+        cleanup,
+        /**
+         * Checks the home after exit, before the account test.
+         *
+         * @param {LoginVerification} verification - Test before installing
+         * @returns {Promise<void>}
+         */
+        async install(verification) {
+          await secureLoginHome(home, files);
+          if (flow.install) {
+            const output = await terminal.read();
+            await flow.install(home, cwd, output, verification);
+          }
+        },
+      },
+    };
   } catch (error) {
+    await cleanup();
     const reason = /** @type {Error} */ (error).message;
     throw unavailable(
-      `cannot start the ${adapter.label} sign-in: ${reason}`,
-      error
+      `cannot start the ${adapter.label} sign-in: ${scrubText(reason)}`
     );
   }
 };

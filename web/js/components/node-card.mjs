@@ -3,6 +3,7 @@ import { html } from '../lib/html.mjs';
 import { capacityLabel, nodeMetrics } from '../lib/node-stats.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
+import { PagingFooter, useWindowedList } from './paging.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { TunnelBadge } from './tunnel-status.mjs';
 import { Badge, Meter, Time } from './ui.mjs';
@@ -152,22 +153,24 @@ const NodeFacts = ({ node, metrics, running }) => {
  * @returns {Markup} The list, or nothing when idle
  */
 const NodeJobs = ({ node, jobs }) => {
+  const { items, paging } = useWindowedList(jobs, node.id);
   if (jobs.length === 0) {
     return null;
   }
 
   return html`<ul class="bar-list" aria-label=${`Jobs on ${node.name}`}>
-    ${jobs.map(
-      job =>
-        html`<li class="row between small">
-          <a href=${href(jobPath(job.id))}>${job.title}</a>
-          <span class="muted"
-            >${job.provider} ·
-            ${job.startedAt ? html`<${Time} at=${job.startedAt} />` : 'starting'}</span
-          >
-        </li>`
-    )}
-  </ul>`;
+      ${items.map(
+        job =>
+          html`<li class="row between small">
+            <a href=${href(jobPath(job.id))}>${job.title}</a>
+            <span class="muted"
+              >${job.provider} ·
+              ${job.startedAt ? html`<${Time} at=${job.startedAt} />` : 'starting'}</span
+            >
+          </li>`
+      )}
+    </ul>
+    ${paging ? html`<${PagingFooter} paging=${paging} />` : null}`;
 };
 
 /**

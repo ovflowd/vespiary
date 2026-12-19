@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { invalid } from '#core/errors.mjs';
 import { parseInput } from '#services/utils.mjs';
 
-import { cliAccountToken } from './cli-login.mjs';
+import { cliAccountToken } from './cli-tokens.mjs';
 import {
   APP_TRANSPORT_PERMISSIONS,
   HTTPS_USERNAMES,
@@ -134,19 +134,22 @@ const refreshed = async (deps, account, secret) => {
  * @param {{ repo?: string | null, permissions?: Readonly<Record<string, string>> }}
  * [scope] - The repository an App token is for, and its permissions (clone
  * and push by default)
- * @returns {Promise<{ token: string, expiresAt: number | null, minted: boolean }>}
+ * @returns {Promise<{ token: string, expiresAt: number | null, minted: boolean,refreshDetail?:string, apiHost:HostDeps,checkCurrent?:()=>Promise<void> }>}
  * The token, its expiry and whether it was minted now
  */
 export const httpsToken = async (deps, account, scope = {}) => {
-  const secret = await accountSecret(deps.services, account);
-  if (account.method === 'token') {
-    return { token: secret, expiresAt: account.expiresAt, minted: false };
+  if (account.method === 'cli') {
+    return cliAccountToken(deps, account);
   }
 
-  if (account.method === 'cli') {
-    const token = await cliAccountToken(deps, account, secret);
-
-    return { token, expiresAt: account.expiresAt, minted: false };
+  const secret = await accountSecret(deps.services, account);
+  if (account.method === 'token') {
+    return {
+      apiHost: deps.host,
+      token: secret,
+      expiresAt: account.expiresAt,
+      minted: false,
+    };
   }
 
   if (account.method === 'oauth') {
@@ -154,7 +157,12 @@ export const httpsToken = async (deps, account, scope = {}) => {
     const token = await refreshed(deps, account, parsed);
     const current = await deps.services.git.getAccount(account.id);
 
-    return { token, expiresAt: current.expiresAt, minted: false };
+    return {
+      apiHost: deps.host,
+      token,
+      expiresAt: current.expiresAt,
+      minted: false,
+    };
   }
 
   if (account.method === 'github-app') {
@@ -175,7 +183,7 @@ export const httpsToken = async (deps, account, scope = {}) => {
       }
     );
 
-    return { ...minted, minted: true };
+    return { apiHost: deps.host, ...minted, minted: true };
   }
 
   throw invalid(`git account ${account.label} uses SSH, not a token`);
@@ -201,4 +209,21 @@ export const httpsUsername = account => {
   }
 
   return HTTPS_USERNAMES[account.hostType];
+};
+
+/**
+ * Pair the API bearer with its guarded fetch for CLI logins.
+ *
+ * @param {CredentialDeps} deps - Services and host
+ * @param {GitAccountRecord} account - Token, OAuth or CLI account
+ * @returns {Promise<{token:string, apiHost:HostDeps}>} API access
+ */
+export const apiCredential = async (deps, account) => {
+  if (account.method === 'cli') {
+    return cliAccountToken(deps, account);
+  }
+  const secret = await accountSecret(deps.services, account);
+  const token =
+    account.method === 'oauth' ? parseOauthSecret(secret).accessToken : secret;
+  return { token, apiHost: deps.host };
 };

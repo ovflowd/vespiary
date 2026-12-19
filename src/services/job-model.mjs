@@ -1,20 +1,42 @@
+import { scrubText } from '#core/scrub.mjs';
+
 import { fromJson, num } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Job, JobState, LeasedJob } from './types.d.ts' */
 
 /**
- * Why a finished job's branch was not saved or pushed, from the `gitError` its
- * executor recorded. A satellite reports its metadata unchecked, so anything
- * but a non-empty string counts as no error.
+ * Older executors recorded only the commit, push flag and Git error. File
+ * snapshots also stay local, but have their own write approval instead.
  *
- * @param {Record<string, unknown>} metadata - The job's result metadata
- * @returns {string | null} The reason, or null when the branch is fine
+ * @param {Record<string,unknown>} metadata - Untrusted executor result
+ * @returns {Pick<Job,'metadata'|'pushError'|'pushSkipped'>} Branch outcome
  */
-export const pushErrorOf = metadata => {
+export const branchOutcome = metadata => {
   const error = metadata.gitError;
-
-  return typeof error === 'string' && error.trim() ? error.trim() : null;
+  const pushError =
+    typeof error === 'string' && error.trim()
+      ? scrubText(error.trim(), Infinity)
+      : null;
+  const local =
+    metadata.pushed === false &&
+    !pushError &&
+    typeof metadata.commit === 'string' &&
+    typeof metadata.commits === 'number' &&
+    metadata.commits > 0 &&
+    !('sourceWrite' in metadata) &&
+    !metadata.sourceWriteError;
+  const skipped =
+    metadata.pushSkipped === 'project-disabled' ||
+    metadata.pushSkipped === undefined;
+  return {
+    metadata:
+      typeof error === 'string'
+        ? { ...metadata, gitError: scrubText(error, Infinity) }
+        : metadata,
+    pushError,
+    pushSkipped: local && skipped ? 'project-disabled' : null,
+  };
 };
 
 /**
@@ -53,11 +75,10 @@ export const toJob = row => ({
   leaseNode: row.lease_node ?? null,
   leaseExpiresAt: num(row.lease_expires_at),
   exitCode: num(row.exit_code),
-  error: row.error ?? null,
+  error: row.error ? scrubText(row.error, Infinity) : (row.error ?? null),
   resultSummary: row.result_summary ?? null,
   pid: num(row.pid),
-  metadata: fromJson(row.metadata, {}),
-  pushError: pushErrorOf(fromJson(row.metadata, {})),
+  ...branchOutcome(fromJson(row.metadata, {})),
 });
 
 /**
@@ -73,8 +94,9 @@ export const toLeasedJob = row => ({
 /** Never accept evidence supplied as enqueue metadata.
  * @param {Row} row - Leased job
  * @param {import('./types.d.ts').JobResult} result - Executor outcome */
-export function completionMetadata(row, result) {
+export function completionOutcome(row, result) {
   const metadata = { ...fromJson(row.metadata, {}), ...result.metadata };
+
   for (const key of [
     'commit',
     'pushed',
@@ -93,5 +115,5 @@ export function completionMetadata(row, result) {
       result.resultText ?? result.resultSummary ?? ''
     );
   }
-  return metadata;
+  return branchOutcome(metadata);
 }

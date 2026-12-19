@@ -330,13 +330,6 @@ export const DEADLINE_TICK_MS = 10_000;
  */
 export const DEADLINE_HOURS_MS = 48 * 60 * 60 * 1000;
 
-/**
- * The most approvals one list call returns. The pending list asks for this
- * many: the API lists newest first and stops at 100 by default, which would
- * leave out the soonest to expire.
- */
-export const APPROVALS_MAX = 1000;
-
 /** Prefix of every path the dashboard calls. */
 export const API_BASE = '/api/v1';
 
@@ -378,9 +371,6 @@ export const THEME_KEY = 'vespiary.theme';
 
 /** Colour themes, in the order the theme button cycles through them. */
 export const THEMES = /** @type {const} */ (['system', 'light', 'dark']);
-
-/** Most characters of a followed log kept in memory. */
-export const MAX_LOG_CHARS = 400_000;
 
 /** Pause between polls of a WhatsApp pairing QR code. */
 export const PAIRING_POLL_MS = 3000;

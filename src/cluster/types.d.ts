@@ -9,6 +9,7 @@ import type { JobCapacity } from '#executor/types.d.ts';
 import type { GitGrant, GrantPurpose } from '#git/types.d.ts';
 import type {
   Job,
+  JobFailure,
   LeasedJob,
   NodeCapability,
   NodeInfo,
@@ -141,6 +142,8 @@ export interface LeaseRequest {
   gpuCapacity?: number | null;
   labels?: string[];
   projects?: string[];
+  signedOut?: string[];
+  unavailable?: Record<string, string>;
   /** Most jobs of a provider the node runs at once (local models) */
   providerLimits?: Record<string, number>;
 }
@@ -152,11 +155,7 @@ export interface CompleteResult {
   metadata?: Record<string, unknown>;
 }
 
-export interface Failure {
-  error: string;
-  retryable?: boolean;
-  exitCode?: number | null;
-}
+export type Failure = JobFailure;
 
 export interface RemoteQueueClient {
   remote: true;
@@ -408,6 +407,15 @@ export interface TunnelHub {
   info(nodeId: string): TunnelInfo;
   /** Everything the hub saw of a node's tunnel since this daemon started. */
   stats(nodeId: string): Promise<HubTunnelView>;
+  summary(): {
+    listening: boolean;
+    trackedSince: number;
+    traffic: ReturnType<
+      ReturnType<typeof import('./tunnel-traffic.mjs').createTraffic>['view']
+    >;
+    events: import('./tunnel-hub-state.mjs').HubState['events'];
+  };
+  lastReconnect(nodeId: string): number | null;
   /**
    * Asks a node something over its tunnel; waits for a dropped tunnel to come
    * back within the grace period, else fails with E_UNAVAILABLE.
@@ -432,6 +440,18 @@ export type JobFileKind = 'output' | 'log' | 'setup';
 export interface JobFileSource {
   /** The satellite the file is read from, null for this node. */
   remote: string | null;
-  tail(lines: number): Promise<{ text: string; size?: number }>;
-  from(offset: number): Promise<{ text: string; offset?: number }>;
+  tail(
+    lines: number,
+    follow?: boolean,
+    before?: number
+  ): Promise<{
+    text: string;
+    size?: number;
+    olderUnavailable?: boolean;
+    next?: number;
+  }>;
+  from(
+    offset: number,
+    final?: boolean
+  ): Promise<{ text: string; offset?: number }>;
 }

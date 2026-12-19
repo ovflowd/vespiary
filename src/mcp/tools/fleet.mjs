@@ -5,6 +5,7 @@ import { resolveProject } from '#git/grant.mjs';
 import { CLAIM_PREFIX } from '#orchestrator/constants.mjs';
 import { orchestratorSpecs } from '#orchestrator/instances.mjs';
 import { publicView } from '#services/git.mjs';
+import { idCursor } from '#services/utils.mjs';
 import { securitySummary } from '#updates/advisories/view.mjs';
 import { getReport, getRequest } from '#updates/state.mjs';
 
@@ -269,12 +270,15 @@ export const fleetTools = [
     title: 'Audit log',
     description:
       'The audit log, newest first: who did what, through which surface (mcp, token, web, socket) and from which MCP ' +
-      'client. Filter by action or actor; page with before.',
+      'client. Search actor, action or target, filter by actor, action or inclusive UTC dates (since, until), and pass next as before.',
     access: 'admin',
     input: z.strictObject({
       action: z.string().min(1).max(100).optional(),
       actor: z.string().min(1).max(200).optional(),
-      before: z.string().min(1).max(100).optional(),
+      before: idCursor.optional(),
+      search: z.string().trim().min(1).max(200).optional(),
+      since: z.iso.date().optional(),
+      until: z.iso.date().optional(),
       limit: z.number().int().min(1).max(MAX_AUDIT).default(50),
     }),
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -286,13 +290,13 @@ export const fleetTools = [
      * @returns The text and structured result
      */
     async run(args, call) {
-      const entries = await call.services.audit.list(args);
+      const { entries, next } = await call.services.audit.page(args);
       const lines = entries.map(
         entry =>
           `- ${isoTime(entry.at)} ${entry.actor} via ${entry.via}: ${entry.action}${entry.target ? ` ${entry.target}` : ''}`
       );
 
-      return result(lines.join('\n') || 'No audit entries.', { entries });
+      return result(lines.join('\n') || 'No audit entries.', { entries, next });
     },
   }),
 ];

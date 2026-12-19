@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it } from 'node:test';
 
 import { startTestDaemon } from '#test/daemon.mjs';
@@ -47,6 +48,7 @@ const ORCHESTRATOR_ONLY = [
 ];
 const AGENT_PLUS = [
   'merge_queue_add',
+  'merge_queue_list',
   'post_request',
   'request_approval',
   'report_progress',
@@ -189,6 +191,7 @@ describe('MCP server', () => {
         ...OPERATE,
         'audit_list',
         'merge_queue_settings',
+        'merge_queue_manage',
       ].toSorted()
     );
     const orchestrator = await toolNames(clients.orchestrator);
@@ -481,7 +484,7 @@ describe('MCP server', () => {
     const worker = await connect(d.url, scoped.token);
     try {
       await ok(worker, 'report_progress', {
-        text: 'tests green, writing docs',
+        text: 'tests green, writing docs Bearer dummy123',
       });
       const other = await call(worker, 'report_progress', {
         text: 'x',
@@ -500,7 +503,11 @@ describe('MCP server', () => {
       const json = await ok(clients.observer, 'get_live_status', {
         format: 'json',
       });
-      assert.equal(json.data.running[0].progress, 'tests green, writing docs');
+      assert.doesNotMatch(live.text, /dummy123/);
+      assert.equal(
+        json.data.running[0].progress,
+        'tests green, writing docs Bearer [redacted]'
+      );
       assert.equal(json.data.leader.nodeId, nodeId);
 
       const files = d.daemon.ctx.paths.job(job.id);
@@ -512,6 +519,17 @@ describe('MCP server', () => {
         tail: 1,
       });
       assert.equal(output.text, '{"type":"result"}\n');
+      const page = await ok(clients.observer, 'job_output', {
+        id: job.id,
+        tail: 1,
+        paged: true,
+      });
+      const prior = await ok(clients.observer, 'job_output', {
+        id: job.id,
+        before: page.data.next,
+      });
+      assert.equal(prior.text, '{"type":"text"}\n');
+      assert.equal(prior.data.next, 0);
       const resultFile = await ok(clients.observer, 'job_result', {
         id: job.id,
       });
@@ -607,6 +625,12 @@ describe('MCP server', () => {
     );
     const listed = await ok(clients.observer, 'approvals_pending');
     assert.match(listed.text, /Force push feature\/x/);
+    const older = await ok(clients.observer, 'approvals_pending', {
+      fromExpiry: pending[0].expiresAt,
+      before: pending[0].id,
+      limit: 1,
+    });
+    assert.deepEqual(older.data.approvals, []);
     await d.services.approvals.decide(pending[0].ref, {
       approve: true,
       by: 'owner',
@@ -837,23 +861,26 @@ describe('MCP server', () => {
     await d.services.people.remove(asker.id);
   });
 
-  it('reports projects without embedded credentials, usage and nodes', async t => {
-    const legacy = await d.services.projects.create({
+  it('reports projects without embedded credentials, usage and nodes', async () => {
+    const project = {
       name: 'secret-repo',
-      sourceKind: 'git',
+      sourceKind: /** @type {const} */ ('git'),
       source: 'https://git.example.com/org/repo.git',
+    };
+    const source = 'https://user:hunt@er2@git.example.com/org/repo.git';
+    await assert.rejects(d.services.projects.create({ ...project, source }), {
+      code: 'E_INVALID',
     });
-    // New writes reject credentials. Older records still need redaction.
-    t.mock.method(d.services.projects, 'list', async () => [
-      {
-        ...legacy,
-        source:
-          'https://user@example.org:dummy@hunter2@git.example.com/org/repo.git',
-      },
-    ]);
+    await d.services.projects.create(project);
+    // Simulate a project imported before the credential check.
+    using db = new DatabaseSync(d.daemon.ctx.paths.db);
+    db.prepare('UPDATE projects SET source = ? WHERE name = ?').run(
+      source,
+      project.name
+    );
     const projects = await ok(clients.observer, 'list_projects');
-    assert.doesNotMatch(projects.text, /hunter2/);
-    assert.doesNotMatch(JSON.stringify(projects.data), /hunter2/);
+    assert.doesNotMatch(projects.text, /hunt|er2@/);
+    assert.doesNotMatch(JSON.stringify(projects.data), /hunt|er2@/);
 
     await d.services.usage.record({
       provider: 'codex',
@@ -1039,6 +1066,11 @@ describe('MCP server', () => {
         60_000
       );
 
+      const history = await ok(main, 'list_requests', {
+        open_only: false,
+        limit: 1,
+      });
+      assert.equal(history.data.requests[0]?.id, mine.id);
       const listed = await ok(main, 'list_requests');
       const ids = new Set(
         listed.data.requests.map((/** @type {any} */ r) => r.id)

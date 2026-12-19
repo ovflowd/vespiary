@@ -18,7 +18,7 @@ const FITS = /** @type {Record<string, { text: string, tone: Tone }>} */ ({
 });
 
 /** The runtimes' names. */
-export const RUNTIME_LABELS = /** @type {Record<string, string>} */ ({
+const RUNTIME_LABELS = /** @type {Record<string, string>} */ ({
   ollama: 'Ollama',
   mlx: 'MLX',
 });

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { waitingForMemory } from '#executor/limits.mjs';
-import { startTestDaemon } from '#test/daemon.mjs';
+import { expectJson, startTestDaemon } from '#test/daemon.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -13,17 +15,44 @@ before(async () => {
 });
 after(() => d.stop());
 
-/**
- * @param {Response} response
- * @param {number} status
- */
-async function expectJson(response, status) {
-  const text = await response.text();
-  assert.equal(response.status, status, text);
-  return text ? JSON.parse(text) : null;
-}
-
 describe('API server', () => {
+  it('pages matching audit entries and bounds them by UTC day', async () => {
+    const ids = [];
+    for (const target of ['match_1', 'matchX1', 'MATCH_1']) {
+      const id = await d.services.audit.record({
+        actor: 'tester',
+        via: 'socket',
+        action: 'fixture.check',
+        target,
+      });
+      ids.push(id);
+    }
+    for (const search of ['TESTER', 'fixture.ch']) {
+      const response = await d.adminFetch(
+        `/api/v1/audit?action=fixture.check&search=${search}`
+      );
+      const matches = await expectJson(response, 200);
+      assert.equal(matches.entries.length, 3);
+    }
+    const url =
+      '/api/v1/audit?limit=1&search=match_1&action=fixture.check&actor=tester';
+    const first = await d.adminFetch(url);
+    const one = await expectJson(first, 200);
+    assert.equal(one.next, ids[2]);
+    const day = new Date(one.entries[0].at).toISOString().slice(0, 10);
+    const second = await d.adminFetch(
+      `${url}&before=${one.next}&since=${day}&until=${day}`
+    );
+    const two = await expectJson(second, 200);
+    assert.equal(two.entries[0].id, ids[0]);
+    assert.equal(two.next, null);
+    const past = await d.adminFetch(`${url}&until=1970-01-01`);
+    const empty = await expectJson(past, 200);
+    assert.deepEqual(empty.entries, []);
+    const invalid = await d.adminFetch(`${url}&since=bad`);
+    assert.equal(invalid.status, 400);
+  });
+
   it('serves health and readiness without auth', async () => {
     const health = await d.httpFetch('/healthz');
     const healthBody = await expectJson(health, 200);
@@ -184,6 +213,15 @@ describe('API server', () => {
       body: '{}',
     });
     await expectJson(cancel, 403);
+    const push = await d.httpFetch(`/api/v1/jobs/${job.id}/push`, {
+      token,
+      method: 'POST',
+    });
+    await expectJson(push, 403);
+    const queued = await d.adminFetch(`/api/v1/jobs/${job.id}/push`, {
+      method: 'POST',
+    });
+    await expectJson(queued, 409);
     const board = await d.httpFetch('/api/v1/board', {
       token,
       method: 'PUT',
@@ -198,6 +236,40 @@ describe('API server', () => {
     assert.deepEqual(readBody.sections, [], 'a whole board has no sections');
   });
 
+  it('refuses names in destructive project and person requests', async () => {
+    const project = await d.services.projects.create({
+      name: 'by-id',
+      sourceKind: 'path',
+      source: d.home,
+    });
+    const person = await d.services.people.create({
+      name: 'ById',
+      aliases: ['ByAlias'],
+    });
+    for (const path of [
+      'projects/by-id',
+      'people/ById',
+      'people/ByAlias/identities/telegram/42',
+    ]) {
+      const response = await d.adminFetch(`/api/v1/${path}`, {
+        method: 'DELETE',
+      });
+      await expectJson(response, 404);
+    }
+    for (const path of ['queue/clear', 'jobs/delete']) {
+      const response = await d.adminFetch(`/api/v1/${path}`, {
+        method: 'POST',
+        body: {
+          project: project.name,
+          ...(path === 'jobs/delete' ? { all: true } : {}),
+        },
+      });
+      await expectJson(response, 404);
+    }
+    await d.services.people.remove(person.id);
+    await d.services.projects.remove(project.id);
+  });
+
   it('drives the queue over REST', async () => {
     const nowhere = await d.adminFetch('/api/v1/projects', {
       method: 'POST',
@@ -209,7 +281,7 @@ describe('API server', () => {
       method: 'POST',
       body: { name: 'q', sourceKind: 'path', source: d.home },
     });
-    await expectJson(added, 201);
+    const q = await expectJson(added, 201);
     const repointed = await d.adminFetch('/api/v1/projects/q', {
       method: 'PATCH',
       body: { source: '/does/not/exist' },
@@ -230,6 +302,11 @@ describe('API server', () => {
       body: { to: 'top' },
     });
     await expectJson(moved, 200);
+    const model = await d.adminFetch(`/api/v1/jobs/${ids[0]}/model`, {
+      method: 'POST',
+      body: { provider: 'ollama', model: 'qwen3:8b' },
+    });
+    await expectJson(model, 200);
     const priority = await d.adminFetch(`/api/v1/jobs/${ids[0]}/priority`, {
       method: 'POST',
       body: { priority: 5 },
@@ -246,13 +323,49 @@ describe('API server', () => {
       listed.jobs.map((/** @type {any} */ job) => job.title),
       ['one', 'three']
     );
+    const first = await d.adminFetch('/api/v1/queue?project=q&limit=1');
+    const head = await expectJson(first, 200);
+    assert.equal(head.total, 3);
+    assert.equal(head.waiting, 2);
+    assert.ok(head.next);
+    const mismatch = await d.adminFetch(
+      `/api/v1/queue?project=q&state=queued&after=${head.next}`
+    );
+    await expectJson(mismatch, 400);
+    await d.services.queue.park(ids[0], { by: 'cli' });
+    const continued = await d.adminFetch(
+      `/api/v1/queue?project=q&limit=1&after=${head.next}`
+    );
+    const shifted = await expectJson(continued, 200);
+    assert.equal(shifted.jobs[0].id, ids[2]);
+    await d.services.queue.resume(ids[0], { by: 'cli' });
+    const following = await d.adminFetch(
+      `/api/v1/queue?project=q&limit=2&after=${head.next}`
+    );
+    const rest = await expectJson(following, 200);
+    assert.deepEqual(
+      rest.jobs.map((/** @type {any} */ job) => job.id),
+      [ids[2], ids[1]]
+    );
+    assert.equal(rest.next, null);
+    const preview = await d.adminFetch('/api/v1/queue/clear', {
+      method: 'POST',
+      body: { project: q.id, preview: true },
+    });
+    const snapshot = await expectJson(preview, 200);
+    assert.equal(snapshot.count, 2);
     const resumed = await d.adminFetch(`/api/v1/jobs/${ids[1]}/resume`, {
       method: 'POST',
     });
     await expectJson(resumed, 200);
+    const stale = await d.adminFetch('/api/v1/queue/clear', {
+      method: 'POST',
+      body: { project: q.id, expected: snapshot.expected },
+    });
+    await expectJson(stale, 409);
     const cleared = await d.adminFetch('/api/v1/queue/clear', {
       method: 'POST',
-      body: { project: 'q' },
+      body: { project: q.id },
     });
     const result = await expectJson(cleared, 200);
     assert.equal(result.cancelled, 3);
@@ -277,7 +390,7 @@ describe('API server', () => {
   });
 
   it('pages, reruns and deletes finished jobs over REST', async () => {
-    await d.services.projects.create({
+    const history = await d.services.projects.create({
       name: 'hist',
       sourceKind: 'path',
       source: d.home,
@@ -390,7 +503,7 @@ describe('API server', () => {
     await expectJson(empty, 400);
     const bulk = await d.adminFetch('/api/v1/jobs/delete', {
       method: 'POST',
-      body: { all: true, project: 'hist' },
+      body: { all: true, project: history.id },
     });
     const removed = await expectJson(bulk, 200);
     assert.equal(removed.deleted, 2);
@@ -403,7 +516,7 @@ describe('API server', () => {
     const audit = await d.adminFetch('/api/v1/audit?action=jobs.delete');
     const entries = await expectJson(audit, 200);
     assert.equal(entries.entries[0].data.deleted, 2);
-    assert.equal(entries.entries[0].target, 'hist');
+    assert.equal(entries.entries[0].target, history.id);
     const single = await d.services.audit.list({ action: 'job.delete' });
     assert.equal(single[0]?.target, ids[0]);
     const reran = await d.services.audit.list({ action: 'job.rerun' });
@@ -733,6 +846,21 @@ describe('API server', () => {
     assert.equal(output.status, 200);
     const outputText = await output.text();
     assert.equal(outputText, '');
+    const path = d.services.jobs.files(jobId).output;
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, 'ø\n\nlast');
+    const page = await d.adminFetch(
+      `/api/v1/jobs/${jobId}/output?paged=1&tail=1`
+    );
+    const newest = await expectJson(page, 200);
+    assert.equal(newest.text, 'last');
+    assert.equal(newest.next, 4);
+    const previous = await d.adminFetch(
+      `/api/v1/jobs/${jobId}/output?before=${newest.next}`
+    );
+    const older = await expectJson(previous, 200);
+    assert.equal(older.text, 'ø\n\n');
+    assert.equal(older.next, 0);
     const result = await d.adminFetch(`/api/v1/jobs/${jobId}/result`);
     await expectJson(result, 404);
     const jobUsage = await d.adminFetch(`/api/v1/jobs/${jobId}/usage`);

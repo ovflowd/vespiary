@@ -1,4 +1,5 @@
 import { idParams, samplesQuery } from '#api/helpers.mjs';
+import { recoverySchema } from '#api/routes/job-push.mjs';
 import { listQuery, tailQuery } from '#api/routes/jobs.mjs';
 import { controls } from '#git/merge.mjs';
 import { removeSchema } from '#services/jobs.mjs';
@@ -30,16 +31,29 @@ const jobFile = (file, summary, what = '') => ({
   id: JOB_FILE_IDS[file],
   tag: 'Jobs',
   summary,
-  description: `${what}The last \`tail\` lines (default 200), kept on the node that ran the job. With \`follow=1\`, a server-sent event stream instead: \`chunk\` events with new lines, then one \`end\` event with the job's final state. ${OWN_JOB}`,
+  description: `${what}The last \`tail\` lines (default 200), kept on the node that ran the job. With \`paged=1\`, returns JSON with text and a byte cursor \`next\` (zero at the start). Pass that cursor as \`before\` for older text. With \`follow=1\`, a server-sent event stream instead: \`chunk\` events with new lines, then one \`end\` event with the job's final state. ${OWN_JOB}`,
   roles: READ_OR_OWN_JOB,
   projects: 'scoped',
   params: idParams,
   query: tailQuery,
-  produces: ['text', 'sse'],
+  produces: ['text', 'sse', 'json'],
 });
 
 /** @type {Operation[]} */
 export const JOB_OPERATIONS = [
+  {
+    method: 'POST',
+    path: `${V1}/jobs/:id/recover-push`,
+    id: 'recoverJobPush',
+    body: recoverySchema,
+    tag: 'Jobs',
+    summary: 'Authorize a legacy push to a named Git repository',
+    description:
+      'Only for jobs without a recorded identity. Verify the destination independently. It must match the project and clone URLs. Normal branch and node safeguards apply. The request and outcome are audited.',
+    roles: ADMIN,
+    sessionOnly: true,
+    params: idParams,
+  },
   {
     method: 'GET',
     path: `${V1}/merge-queue`,
@@ -56,7 +70,7 @@ export const JOB_OPERATIONS = [
     tag: 'Jobs',
     summary: 'Manage reviewed work and landing grants',
     description:
-      'Use the project ID for automatic, manual, pause, resume, grant and revoke. Other actions take the reviewed job ID. Only owner sessions and the local socket can approve or manage policy.',
+      'Use the project ID for automatic, manual, pause, resume, grant and revoke. Other actions take the reviewed job ID. Only a fresh owner passkey session can grant or approve. Approval requires the exact candidate and expected base commit IDs.',
     roles: ADMIN,
     body: controls,
   },
@@ -80,7 +94,7 @@ Counting costs one extra query per call, and a second one for a page asked for w
     id: 'getJob',
     tag: 'Jobs',
     summary: 'Read a job',
-    description: `\`resources\` gives memory usage and limits in bytes, task counts and limits, the configured CPU quota and whether a queued job is waiting for memory. \`pushError\` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is \`null\`. Such a job can still be \`succeeded\`; its work then stays only on the node that ran it. ${OWN_JOB}`,
+    description: `\`resources\` gives memory usage and limits in bytes, task counts and limits, the configured CPU quota and whether a queued job is waiting for memory. \`pushSkipped\` is \`project-disabled\` when the project kept new commits local, otherwise null. \`pushError\` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is \`null\`. Such a job can still be \`succeeded\`; its work then stays only on the node that ran it. ${OWN_JOB}`,
     roles: READ_OR_OWN_JOB,
     projects: 'scoped',
     params: idParams,
@@ -102,7 +116,7 @@ Counting costs one extra query per call, and a second one for a page asked for w
     id: 'getJobResult',
     tag: 'Jobs',
     summary: "Read a job's result report",
-    description: `The agent's \`result.md\`. Any node serves a succeeded job's result, up to 64 KB. ${OWN_JOB}`,
+    description: `The agent's \`result.md\`, with a notice when the project kept the branch local. Any node serves a succeeded job's result, up to 64 KB. ${OWN_JOB}`,
     roles: READ_OR_OWN_JOB,
     projects: 'scoped',
     params: idParams,
@@ -132,6 +146,18 @@ Counting costs one extra query per call, and a second one for a page asked for w
     query: samplesQuery,
   },
   {
+    method: 'POST',
+    path: `${V1}/jobs/:id/push`,
+    id: 'pushJob',
+    body: 'none',
+    tag: 'Jobs',
+    summary: "Push a finished job's branch",
+    description:
+      'Create the generated branch of a successful read-write job from its saved commit on the original node and repository. Requires a recorded repository identity. Existing and default branches are protected. Repeated requests return the successful job. Does not enable automatic pushes.',
+    roles: ADMIN,
+    params: idParams,
+  },
+  {
     method: 'DELETE',
     path: `${V1}/jobs/:id`,
     id: 'deleteJob',
@@ -149,6 +175,8 @@ Counting costs one extra query per call, and a second one for a page asked for w
     tag: 'Jobs',
     summary: 'Delete finished jobs from the history',
     description: `\`{ "ids": [...] }\` (at most 1000) deletes the jobs named; \`{ "all": true, "project", "state" }\` deletes every one that matches, where \`all\` must be there so an empty body cannot delete the whole history, and \`state\` is one or more of \`succeeded\`, \`failed\` and \`cancelled\` (all three by default). Queued, running and parked jobs are never deleted. The answer is \`{ "deleted", "ids" }\`, with at most 1000 of the deleted ids.
+
+The optional project must be an ID. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).
 
 A deleted job's stored result and samples go with it; its token usage stays in the usage totals, and its events and audit entries age out as usual. The janitor of the node that ran it removes the job's folder and its idle, clean worktree on its next full pass; a satellite, whose store does not know the job, only drops its logs after the retention. A review's \`parentId\` or a rerun's \`metadata.rerunOf\` that named a deleted job then names a job that is not found.`,
     roles: ADMIN,

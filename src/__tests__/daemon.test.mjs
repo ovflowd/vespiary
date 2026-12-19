@@ -6,6 +6,7 @@ import {
   mkdir,
   mkdtempDisposable,
   readFile,
+  writeFile,
   stat,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -25,6 +26,33 @@ const run = promisify(execFile);
 const BIN = join(import.meta.dirname, '..', '..', 'bin', 'vespiary.mjs');
 
 describe('daemon', () => {
+  it('alerts on a broken deployed status line before starting modules', async () => {
+    await using home = await mkdtempDisposable(join(tmpdir(), 'vsp-'));
+    const dir = join(home.path, 'orchestrator', '.vespiary');
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, 'orchestrator-claude-settings.json'),
+      JSON.stringify({
+        statusLine: { command: '/missing-node /retired/cli status-line' },
+      })
+    );
+    const env = { VESPIARY_HOME: home.path, VESPIARY_LISTEN_PORT: '0' };
+    const daemon = await startDaemon({
+      env,
+      log: createLogger({ level: 'silent' }),
+      modules: [],
+      handleSignals: false,
+    });
+    try {
+      const events = await daemon.ctx.services.eventsLog.list({
+        types: ['alert'],
+      });
+      assert.match(JSON.stringify(events), /missing-node/);
+    } finally {
+      await daemon.stop();
+    }
+  });
+
   it('writes a pidfile, keeps the socket and master key private and cleans up on stop', async () => {
     await using test = await startTestDaemon();
     const pidFile = join(test.home, 'run', 'vespiary.pid');

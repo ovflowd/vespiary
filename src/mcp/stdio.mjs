@@ -75,7 +75,7 @@ const fetchFor = proxy =>
       headers.authorization = `Bearer ${target.token}`;
     }
 
-    return fetch(parsed, { ...init, headers });
+    return fetch(parsed, { ...init, headers, redirect: 'error' });
   };
 
 /**

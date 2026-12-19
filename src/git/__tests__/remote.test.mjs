@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { parseRemote, repoWebUrl, rewriteConfig } from '#git/remote.mjs';
+import {
+  parseRemote,
+  repoWebUrl,
+  rewriteConfig,
+  safeRemote,
+} from '#git/remote.mjs';
 
 describe('git remotes', () => {
   it('finds the host and path of every source form', () => {
@@ -43,3 +48,29 @@ describe('git remotes', () => {
     ]);
   });
 });
+
+for (const [scheme, suffix] of [
+  ['ssh://', ':2222/t/r.git'],
+  ['', ':t/r.git'],
+]) {
+  it(`checks ${scheme || 'SCP'} usernames before storage`, () => {
+    for (const login of [
+      'ghp_fakeOtherSecret123456',
+      'gho_fake',
+      'ghs_fake',
+      'github_pat_fake',
+      'glpat-fake',
+      'glptt-fake',
+      'eyJfake.abc.def',
+      'aB9mzT4QxW8rDvJ2Lc0P',
+      '-option',
+      'a'.repeat(33),
+      'a+b',
+    ]) {
+      assert.equal(safeRemote(`${scheme + login}@host${suffix}`), false, login);
+    }
+    for (const login of ['git', 'alice.dev-2', 'build_bot']) {
+      assert.ok(safeRemote(`${scheme + login}@host${suffix}`));
+    }
+  });
+}

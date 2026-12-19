@@ -1,5 +1,6 @@
 import { invalid, unavailable } from '#core/errors.mjs';
 import { commandFailure } from '#core/process.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
 import { PROBE_TIMEOUT_MS, SSH_CONNECT_TIMEOUT_SEC } from './constants.mjs';
 import { fingerprintOf, hostKeyAlias } from './credentials.mjs';
@@ -139,7 +140,7 @@ export const scanHostKeys = async (tools, target) => {
 
   if (keys.length === 0) {
     throw unavailable(
-      `no SSH host key from ${target.host}: ${commandFailure(result).slice(0, 300)}`
+      `no SSH host key from ${target.host}: ${scrubText(commandFailure(result))}`
     );
   }
 

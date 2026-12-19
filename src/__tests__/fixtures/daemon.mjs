@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { mkdtempDisposable } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,6 +7,9 @@ import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { socketFetch } from '#core/socket-fetch.mjs';
 import { startDaemon } from '#src/daemon.mjs';
+import { mockHookHost } from '#test/hook-host.mjs';
+
+mockHookHost();
 
 /**
  * @import {
@@ -65,7 +69,7 @@ export const startTestDaemon = async (options = {}) => {
   const daemon = await startDaemon({
     env,
     config,
-    log: createLogger({ level: 'silent' }),
+    log: options.log ?? createLogger({ level: 'silent' }),
     modules: options.modules ?? [],
     handleSignals: false,
     intervals: options.intervals,
@@ -101,4 +105,34 @@ export const startTestDaemon = async (options = {}) => {
     stop,
     [Symbol.asyncDispose]: stop,
   };
+};
+
+/**
+ * Reads a JSON response, checking its status.
+ *
+ * @param {Response} response - The response
+ * @param {number} status - The status it must have
+ * @returns {Promise<any>} The body
+ */
+export const expectJson = async (response, status) => {
+  const text = await response.text();
+  assert.equal(response.status, status, text);
+
+  return text ? JSON.parse(text) : null;
+};
+
+/**
+ * Approves an approval as an owner.
+ *
+ * @param {TestDaemon} d - The daemon
+ * @param {string} ref - The approval
+ * @returns {Promise<void>}
+ */
+export const approve = async (d, ref) => {
+  await d.services.approvals.decide(ref, {
+    approve: true,
+    by: 'owner',
+    via: 'test',
+    roles: ['owner'],
+  });
 };

@@ -179,8 +179,7 @@ export const MCP_CONFIRM_KIND = 'mcp.confirm';
  * through the root helper; the node runs it only once approved.
  */
 export const SYSTEM_UPDATE_KIND = 'updates.system';
-/** Experimental Land has no registered surfaces or worker in this build. */
-export const EXPERIMENTAL_LAND = false;
+
 /** Every approval kind only Vespiary itself may file (see approvals.mjs). */
 export const SYSTEM_APPROVAL_KINDS = Object.freeze([
   'land',

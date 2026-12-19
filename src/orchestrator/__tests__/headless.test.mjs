@@ -69,6 +69,10 @@ describe('headless turns', () => {
     );
     assert.equal(crashed.exitCode, 2);
     assert.equal(crashed.error, 'login required');
+    const internal = await turn(
+      'process.stderr.write("helper failed"); process.exit(127)'
+    );
+    assert.equal(internal.error, 'helper failed');
     const missing = await runHeadlessTurn({
       invocation: {
         command: '/nonexistent/agent',
@@ -81,7 +85,10 @@ describe('headless turns', () => {
       prompt: '',
       timeoutMs: 5000,
     });
-    assert.match(String(missing.error), /cannot start \/nonexistent\/agent/);
+    assert.match(
+      String(missing.error),
+      /\/nonexistent\/agent isn't installed on/
+    );
   });
 
   it('kills a turn that times out or is aborted', async () => {

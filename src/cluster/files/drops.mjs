@@ -1,14 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import {
-  lstat,
-  mkdir,
-  open,
-  readdir,
-  rm,
-  stat,
-  writeFile,
-} from 'node:fs/promises';
+import { lstat, open, readdir, rm, writeFile } from 'node:fs/promises';
 
 import { conflict, invalid } from '#core/errors.mjs';
 import { isNotFound } from '#core/fs.mjs';
@@ -21,8 +13,9 @@ import {
   XATTR_COMMAND,
   XATTR_TIMEOUT_MS,
 } from './constants.mjs';
+import { pinDirectory } from './directory.mjs';
 import { checkDropName, clashName } from './guard.mjs';
-import { rootFor, spend, usedBytes } from './roots.mjs';
+import { sha256Of, rootFor, spend, usedBytes } from './roots.mjs';
 
 /** @import { FileHandle } from 'node:fs/promises' */
 /** @import { ShareState, SharedRoot } from './types.d.ts' */
@@ -87,15 +80,15 @@ const markForeign = async (state, path) => {
  * Removes staged parts nobody committed within a day.
  *
  * @param {ShareState} state - The share
+ * @param {string} dir - Pinned staging directory
  * @returns {Promise<void>}
  */
-const pruneParts = async state => {
-  const dir = state.options.stagingDir;
+const pruneParts = async (state, dir) => {
   const names = await readdir(dir).catch(() => []);
 
   for (const name of names) {
     const part = state.paths.join(dir, name);
-    const info = await stat(part).catch(() => null);
+    const info = await lstat(part).catch(() => null);
 
     if (info && state.clock.now() - info.mtimeMs > STALE_PART_MS) {
       await rm(part, { force: true });
@@ -112,7 +105,7 @@ const pruneParts = async state => {
  * @param {FileHandle} target - The new file
  * @returns {Promise<string>} The sha256 of the bytes copied
  */
-const copyHashed = async (source, target) => {
+export const copyHashed = async (source, target) => {
   const hash = createHash('sha256');
   const buffer = Buffer.alloc(COPY_BYTES);
 
@@ -138,25 +131,6 @@ const copyHashed = async (source, target) => {
 };
 
 /**
- * The sha256 of an open file, read from its start.
- *
- * @param {FileHandle} handle - The file
- * @returns {Promise<string>} The hex digest
- */
-const sha256Of = async handle => {
-  const hash = createHash('sha256');
-
-  for await (const chunk of handle.createReadStream({
-    start: 0,
-    autoClose: false,
-  })) {
-    hash.update(chunk);
-  }
-
-  return hash.digest('hex');
-};
-
-/**
  * Removes a file this commit created, only while the path still names it:
  * in a shared inbox, someone may have moved it and put their own file there.
  *
@@ -164,7 +138,7 @@ const sha256Of = async handle => {
  * @param {string} path - Where it was created
  * @returns {Promise<void>}
  */
-const removeCreated = async (handle, path) => {
+export const removeCreated = async (handle, path) => {
   const created = await handle.stat();
   const current = await lstat(path).catch(() => null);
 
@@ -226,11 +200,16 @@ const createOnly = async (state, { source, dir, name, sha256 }) => {
  * Where a drop is staged.
  *
  * @param {ShareState} state - The share
+ * @param {string} dir - Pinned staging directory
  * @param {string} upload - The drop's id
  * @returns {string} The part's path
  */
-const partOf = (state, upload) =>
-  state.paths.join(state.options.stagingDir, `${upload}.part`);
+const partOf = (state, dir, upload) => {
+  if (!/^[A-Za-z0-9_-]+$/.test(upload)) {
+    throw invalid('not an upload id');
+  }
+  return state.paths.join(dir, `${upload}.part`);
+};
 
 /**
  * Opens a drop's staged part without following a symlink: the existing one,
@@ -298,13 +277,17 @@ export const writeChunk = async (state, params) => {
     throw invalid('the chunk runs past the drop size');
   }
 
-  await mkdir(state.options.stagingDir, { recursive: true, mode: 0o700 });
+  await using stack = new AsyncDisposableStack();
+  const dir = await pinDirectory(stack, state.options.stagingDir, true);
 
   if (params.offset === 0) {
-    await pruneParts(state);
+    await pruneParts(state, dir);
   }
 
-  const handle = await openPart(partOf(state, params.upload), params.offset);
+  const handle = await openPart(
+    partOf(state, dir, params.upload),
+    params.offset
+  );
 
   try {
     const staged = await handle.stat();
@@ -430,7 +413,12 @@ const landPart = async (state, drop) => {
  * sha256 and whether it was marked as foreign
  */
 export const landDrop = async (state, drop) => {
-  const landed = await landPart(state, drop);
+  await using stack = new AsyncDisposableStack();
+  const real = await pinDirectory(stack, drop.root.real);
+  const landed = await landPart(state, {
+    ...drop,
+    root: { ...drop.root, real },
+  });
 
   await rm(drop.part, { force: true });
 
@@ -470,8 +458,10 @@ export const commitDrop = async (state, params, finish = landDrop) => {
 
   const root = await rootFor(state, params.root, INBOX);
   const name = checkDropName(params.name, state.deny, state.platform);
+  await using stack = new AsyncDisposableStack();
+  const dir = await pinDirectory(stack, state.options.stagingDir, true);
   const result = await finish(state, {
-    part: partOf(state, params.upload),
+    part: partOf(state, dir, params.upload),
     root,
     name,
     size: params.size,

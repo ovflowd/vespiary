@@ -7,6 +7,7 @@ import { audit, authOf, mountRoutes, validate } from '#api/helpers.mjs';
 import { invalid, notFound } from '#core/errors.mjs';
 import { isFileProject } from '#services/projects.mjs';
 import { seesProject } from '#services/read-scope.mjs';
+import { idCursor } from '#services/utils.mjs';
 
 import { WRITE_STATES } from './constants.mjs';
 import { fileDiff, writeFiles } from './diff.mjs';
@@ -34,6 +35,7 @@ export const pinBody = z.strictObject({
 });
 export const diffQuery = z.object({ path: z.string().min(1).max(4096) });
 export const writesQuery = z.object({
+  before: idCursor.optional(),
   project: z.string().min(1).max(MAX_ID_LENGTH).optional(),
   state: z.enum(WRITE_STATES).optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
@@ -354,6 +356,7 @@ const listWrites = async (ctx, request) => {
     projectId,
     projectIds,
     states: query.state ? [query.state] : undefined,
+    before: query.before,
     limit: query.limit,
   });
 

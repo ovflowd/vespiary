@@ -1,4 +1,5 @@
 import { unavailable } from '#core/errors.mjs';
+import { commandsOf } from '#security/deployed-hooks.mjs';
 
 import {
   ADOPTED,
@@ -15,7 +16,7 @@ import { evaluateGuard, initialGuardState, markTyped } from './guard.mjs';
 import { blocksTyping, classifyPane, paneSignature } from './pane.mjs';
 import {
   buildInteractiveInvocation,
-  describeQuickExit,
+  describeQuickExit as quickExit,
   startTmuxSession,
 } from './tmux-launch.mjs';
 import { TranscriptUsage } from './transcript-usage.mjs';
@@ -105,6 +106,7 @@ export class TmuxDriver {
     await runtime.kvSet(this.#startedKey(adapter.id), {
       accountId,
       gated,
+      hookCommands: commandsOf(build),
     });
     await runtime.kvSet('node', runtime.nodeId);
     runtime.launches += 1;
@@ -184,6 +186,7 @@ export class TmuxDriver {
     const settings = await runtime.orchestratorSettings();
     const started = await runtime.kvGet(this.#startedKey(settings.provider));
     const accountId = await this.usage.adopt(settings.provider);
+    const stale = await this.setup.staleHooks(settings, started?.hookCommands);
     runtime.log.info('adopted the running orchestrator session');
 
     return {
@@ -196,6 +199,7 @@ export class TmuxDriver {
       // Without a record of its start the session is not known to have the
       // gate: with the gate on, it is restarted.
       gated: started?.gated === true,
+      staleHooks: stale,
     };
   }
 
@@ -371,21 +375,21 @@ export class TmuxDriver {
    * Handles a session that ended: a quick exit counts as a failed start; then a
    * new one starts.
    *
-   * @param {number | null} exitStatus - The program's exit status
+   * @param {number | null} code - The program's exit status
    * @returns {Promise<void>}
    */
-  async #ended(exitStatus) {
+  async #ended(code) {
     const { runtime } = this;
     const session = runtime.session;
     if (session && runtime.clock.now() - session.startedAt < QUICK_EXIT_MS) {
-      runtime.lastError = describeQuickExit(exitStatus, this.#exitText);
+      runtime.lastError = quickExit(code, this.#exitText);
       await this.#failed(
         runtime.clock.now(),
         `The orchestrator exits right after starting (3 times in a row): ${runtime.lastError}. Check the provider CLI and its login: vespiary orchestrator status, vespiary doctor.`
       );
     } else if (session) {
       this.#quickExits = 0;
-      runtime.log.info({ exitStatus }, 'the orchestrator session ended');
+      runtime.log.info({ exitStatus: code }, 'the orchestrator session ended');
     }
 
     runtime.session = null;
@@ -403,15 +407,12 @@ export class TmuxDriver {
    */
   async #restartForGate(session) {
     const security = await this.runtime.services.settings.get('security');
-    if (session.gated === security.gate.enabled) {
+    if (!session.staleHooks && session.gated === security.gate.enabled) {
       return false;
     }
 
-    await this.#restart({
-      reason: 'the gate was switched on or off',
-      by: 'settings',
-      launchReason: 'the gate was switched on or off in the settings',
-    });
+    const reason = 'refreshing session hooks';
+    await this.#restart({ reason, by: 'settings', launchReason: reason });
 
     return true;
   }

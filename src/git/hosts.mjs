@@ -1,4 +1,5 @@
 import { invalid } from '#core/errors.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
 import { KNOWN_HOSTS } from './constants.mjs';
 import { expectOk, hostError, hostRequest } from './http.mjs';
@@ -99,8 +100,13 @@ export const ownerRepo = path => {
  * @param {string | null} header - The header
  * @returns {number | null} The time in ms, or null
  */
-const githubExpiry = header => {
-  if (!header) {
+export const githubExpiry = header => {
+  if (
+    !header ||
+    !/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?: UTC|Z)$/u.test(
+      header
+    )
+  ) {
     return null;
   }
 
@@ -108,6 +114,77 @@ const githubExpiry = header => {
 
   return Number.isNaN(parsed) ? null : parsed;
 };
+
+/**
+ * Validate host identity before using it as a username or proof of login.
+ * @param {unknown} name - Host login
+ * @param {string} token - Credential to exclude
+ * @param {HostType} type - Host family
+ * @returns {string} Valid login
+ */
+export const checkedLogin = (name, token, type) => {
+  const pattern =
+    type === 'github'
+      ? /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/iu
+      : /^[a-z\d_][a-z\d_.-]{0,254}$/iu;
+  if (
+    typeof name !== 'string' ||
+    !pattern.test(name) ||
+    name.includes(token) ||
+    scrubText(name, Infinity, token) !== name
+  ) {
+    throw invalid('invalid host identity');
+  }
+  return name;
+};
+
+/**
+ * Accepts only bounded host identifiers that do not echo a credential.
+ *
+ * @param {unknown} value - A login, slug or scope
+ * @param {string} token - The submitted credential
+ * @returns {string} The identifier or a fixed placeholder
+ */
+export const hostIdentifier = (value, token) =>
+  typeof value === 'string' &&
+  /^[\w.:-]{1,128}$/.test(value) &&
+  scrubText(value, Infinity, token) === value
+    ? value
+    : '[redacted]';
+
+/**
+ * @param {unknown} values - Scopes reported by the host
+ * @param {string} token - The submitted credential
+ * @returns {string[] | null} The validated scopes
+ */
+const hostScopes = (values, token) => {
+  if (values === null || values === undefined) {
+    return null;
+  }
+  if (!Array.isArray(values)) {
+    throw invalid('invalid host scopes');
+  }
+  return values.map(value =>
+    typeof value === 'string' &&
+    /^[a-z\d_:-]{1,100}$/iu.test(value) &&
+    !value.includes(token)
+      ? hostIdentifier(value, token)
+      : '[redacted]'
+  );
+};
+
+/**
+ * @param {unknown} id - The host's numeric user id
+ * @param {string} token - The submitted credential
+ * @returns {string | null} A safe id
+ */
+const userId = (id, token) =>
+  typeof id === 'number' &&
+  Number.isSafeInteger(id) &&
+  id > 0 &&
+  !String(id).includes(token)
+    ? String(id)
+    : null;
 
 /**
  * The scopes and expiry of a GitLab token. An OAuth token is described by
@@ -130,7 +207,7 @@ const gitlabTokenInfo = async (deps, account, token) => {
     );
     const scopes = info.status === 200 ? info.body?.scope : null;
 
-    return { scopes: Array.isArray(scopes) ? scopes : null, expiresAt: null };
+    return { scopes: hostScopes(scopes, token), expiresAt: null };
   }
 
   const self = await hostRequest(
@@ -141,9 +218,15 @@ const gitlabTokenInfo = async (deps, account, token) => {
   const known = self.status === 200;
   const expires = known ? self.body?.expires_at : null;
 
+  const expiry =
+    typeof expires === 'string' &&
+    /^\d{4}-\d\d-\d\d$/.test(expires) &&
+    !expires.includes(token)
+      ? Date.parse(`${expires}T00:00:00Z`)
+      : Number.NaN;
   return {
-    scopes: known ? (self.body?.scopes ?? null) : null,
-    expiresAt: expires ? Date.parse(`${expires}T00:00:00Z`) : null,
+    scopes: known ? hostScopes(self.body?.scopes, token) : null,
+    expiresAt: Number.isFinite(expiry) ? expiry : null,
   };
 };
 
@@ -163,8 +246,8 @@ const gitlabWhoami = async (deps, account, token) => {
   const info = await gitlabTokenInfo(deps, account, token);
 
   return {
-    login: String(user.body?.username ?? ''),
-    userId: user.body?.id === undefined ? null : String(user.body.id),
+    login: checkedLogin(user.body?.username, token, account.hostType),
+    userId: userId(user.body?.id, token),
     ...info,
   };
 };
@@ -192,15 +275,18 @@ export const whoami = async (deps, account, token) => {
   const scopes = user.headers.get('x-oauth-scopes');
 
   return {
-    login: String(user.body?.login ?? ''),
-    userId: user.body?.id === undefined ? null : String(user.body.id),
+    login: checkedLogin(user.body?.login, token, account.hostType),
+    userId: userId(user.body?.id, token),
     scopes:
       scopes === null
         ? null
-        : scopes
-            .split(',')
-            .map(scope => scope.trim())
-            .filter(Boolean),
+        : hostScopes(
+            scrubText(scopes, Infinity, token)
+              .split(',')
+              .map(scope => scope.trim())
+              .filter(Boolean),
+            token
+          ),
     expiresAt: githubExpiry(
       user.headers.get('github-authentication-token-expiration')
     ),
@@ -222,15 +308,31 @@ const gitlabAccess = async (deps, base, { token, path }) => {
     { token }
   );
   if (response.status !== 200) {
-    return { ok: false, detail: hostError(response) };
+    return {
+      ok: false,
+      detail:
+        response.status >= 400
+          ? hostError(response)
+          : `HTTP ${response.status}`,
+    };
   }
 
   const permissions = response.body?.permissions ?? {};
-  const level = Math.max(
-    Number(permissions.project_access?.access_level ?? 0),
-    Number(permissions.group_access?.access_level ?? 0)
+  const levels = ['project_access', 'group_access'].map(
+    key => permissions[key]?.access_level ?? 0
   );
-
+  if (
+    levels.some(
+      level =>
+        !Number.isInteger(level) ||
+        level < 0 ||
+        level > 60 ||
+        String(level).includes(token)
+    )
+  ) {
+    throw invalid('invalid access level');
+  }
+  const level = Math.max(...levels);
   return level >= 30
     ? { ok: true, detail: `access level ${level}` }
     : { ok: false, detail: `access level ${level}, needs Developer (30)` };
@@ -264,12 +366,16 @@ export const repoAccess = async (deps, account, token, path) => {
     { auth: authHeader(account, token) }
   );
   if (response.status !== 200) {
-    return { ok: false, detail: hostError(response) };
+    return {
+      ok: false,
+      detail:
+        response.status >= 400
+          ? hostError(response)
+          : `HTTP ${response.status}`,
+    };
   }
 
-  // An installation token's repository carries no `permissions`: its mint
-  // already asked for write.
-  return response.body?.permissions?.push === false
+  return response.body?.permissions?.push !== true
     ? { ok: false, detail: 'read only' }
     : { ok: true, detail: 'can push' };
 };

@@ -385,3 +385,31 @@ describe('lockout guards', () => {
     await d.services.people.remove(nobody.id);
   });
 });
+
+it('requires a new owner passkey sign-in for each standing grant', async () => {
+  const project = await d.services.projects.create({
+    name: 'landing',
+    sourceKind: 'git',
+    source: 'https://example.org/org/repo.git',
+    defaultBranch: 'main',
+    pushBranches: true,
+    providerOverrides: {
+      mergeQueue: { enabled: true, approvalMode: 'standing' },
+    },
+  });
+  const owner = await signIn('Queue owner', { roles: ['owner'] });
+  const member = await signIn('Queue approver', { roles: ['approver'] });
+  const path = '/api/v1/merge-queue';
+  const body = { action: 'grant', id: project.id };
+  const denied = await send(member.headers, 'POST', path, body);
+  assert.equal(denied.status, 403);
+  const grant = await send(owner.headers, 'POST', path, body);
+  assert.equal(grant.status, 200, JSON.stringify(grant.body));
+  const replay = await send(owner.headers, 'POST', path, body);
+  assert.equal(replay.status, 403);
+  const revoke = await send(owner.headers, 'POST', path, {
+    ...body,
+    action: 'revoke',
+  });
+  assert.equal(revoke.status, 200);
+});

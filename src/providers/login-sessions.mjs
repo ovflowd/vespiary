@@ -1,5 +1,7 @@
+import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
 import {
   LOGIN_MAX_ACTIVE,
@@ -8,7 +10,7 @@ import {
   LOGIN_TIMEOUT_MS,
 } from './constants.mjs';
 import { pickFlow, startCli } from './login-cli.mjs';
-import { readLoginOutput } from './login-output.mjs';
+import { readLoginOutput, viewOf } from './login-output.mjs';
 import { getProvider } from './registry.mjs';
 
 /** @import { Logger } from 'pino' */
@@ -32,6 +34,7 @@ import { getProvider } from './registry.mjs';
 
 /**
  * @typedef {object} LoginSessionsDeps
+ * @property {string} [node] - Node name
  * @property {Pick<Services, 'accounts' | 'audit'>} services - Accounts to
  * test and update, and the audit log
  * @property {Pick<Logger, 'info' | 'warn'>} log - The daemon's logger
@@ -67,6 +70,8 @@ import { getProvider } from './registry.mjs';
  * @property {boolean} busy - Whether a tick is running
  * @property {boolean} starting - Whether its CLI is still being started; the
  * account stays taken until it is, even when the session was cancelled
+ * @property {string} command - Resolved executable
+ * @property {Promise<void> | null} stopping - Outstanding terminal cleanup
  * @property {LoginTerminal | null} terminal - The CLI, while it runs
  * @property {NodeJS.Timeout | null} timer - The poll timer
  */
@@ -84,33 +89,6 @@ const SUCCESS_EXIT_GRACE_MS = 5_000;
  * @returns {boolean} True once it is done, failed, expired or cancelled
  */
 const isFinal = session => FINAL_STATES.has(session.state);
-
-/**
- * The session as its owner reads it. The link and code show only while the
- * sign-in waits for them; the token never shows.
- *
- * @param {LoginSession} session - The session
- * @returns {LoginSessionView} The view
- */
-const viewOf = session => {
-  const waiting =
-    session.state === 'waiting_for_user' ||
-    session.state === 'waiting_for_code';
-
-  return {
-    id: session.id,
-    accountId: session.account.id,
-    provider: session.account.provider,
-    method: session.flow.method,
-    kind: session.flow.kind,
-    state: session.state,
-    url: waiting ? session.url : null,
-    userCode: waiting ? session.userCode : null,
-    startedAt: session.startedAt,
-    expiresAt: session.expiresAt,
-    detail: session.detail,
-  };
-};
 
 /**
  * @typedef {object} Manager
@@ -142,9 +120,10 @@ const auditAs = async ({ deps }, session, action) => {
  * Stops the CLI and the polling, once.
  *
  * @param {LoginSession} session - The session
+ * @param {(stage: string) => Promise<boolean>} [verifyLogin] - Verify before install
  * @returns {Promise<void>}
  */
-const release = async session => {
+const release = async (session, verifyLogin) => {
   if (session.timer) {
     clearInterval(session.timer);
     session.timer = null;
@@ -154,7 +133,27 @@ const release = async session => {
   session.terminal = null;
 
   if (terminal) {
-    await terminal.stop().catch(() => {});
+    session.stopping = (async () => {
+      try {
+        await terminal.stop();
+        if (verifyLogin && !isFinal(session)) {
+          await terminal.install?.({
+            verify: verifyLogin,
+            /** Whether the session still owns the login. */
+            active: () => !isFinal(session),
+          });
+        }
+      } finally {
+        await terminal.cleanup?.();
+      }
+    })();
+    try {
+      await session.stopping;
+    } finally {
+      session.stopping = null;
+    }
+  } else {
+    await session.stopping;
   }
 };
 
@@ -169,15 +168,16 @@ const release = async session => {
  */
 const finish = async (manager, session, state, detail) => {
   if (isFinal(session)) {
+    await session.stopping?.catch(() => {});
     return;
   }
 
   session.state = state;
-  session.detail = detail;
+  session.detail = detail && scrubText(detail, 300, session.token);
   session.url = null;
   session.userCode = null;
   session.token = null;
-  await release(session);
+  await release(session).catch(() => {});
   manager.deps.log.info(
     { accountId: session.account.id, method: session.flow.method, state },
     'provider sign-in ended'
@@ -203,7 +203,13 @@ const verify = async (manager, session) => {
   session.state = 'verifying';
   const { token } = session;
   session.token = null;
-  await release(session);
+  /** @type {import('./types.d.ts').TestResult | undefined} */
+  let result;
+  await release(session, async stage => {
+    result = await accounts.test(session.account.id, stage);
+
+    return result.ok;
+  });
 
   // A cancel while the CLI was stopped wins: nothing is stored.
   if (isFinal(session)) {
@@ -221,7 +227,9 @@ const verify = async (manager, session) => {
       await accounts.update(session.account.id, { secret: token });
     }
 
-    const result = await accounts.test(session.account.id);
+    if (!result) {
+      result = await accounts.test(session.account.id);
+    }
 
     if (isFinal(session)) {
       return;
@@ -348,9 +356,19 @@ const tick = async (manager, session) => {
 
   const raw = await terminal.read();
   const exit = await terminal.exit();
+  if (isFinal(session)) {
+    return;
+  }
   const output = readLoginOutput(session.flow, raw);
 
-  if (output.failure) {
+  if (exit && cliMissing(exit, session.command)) {
+    await finish(
+      manager,
+      session,
+      'failed',
+      missingCliMessage(session.adapter.label, manager.deps.node)
+    );
+  } else if (output.failure) {
     await finish(manager, session, 'failed', output.failure);
   } else if (
     settled(session, output, { now, exited: exit !== null }) ||
@@ -410,12 +428,13 @@ const owned = ({ sessions }, id, owner) => {
 
 /**
  * Whether a session holds its account: it runs, or its CLI is still being
- * started (and would be stopped by name once it is).
+ * started or stopped.
  *
  * @param {LoginSession} session - The session
  * @returns {boolean} True while it holds the account
  */
-const occupies = session => !isFinal(session) || session.starting;
+const occupies = session =>
+  !isFinal(session) || session.starting || session.stopping !== null;
 
 /**
  * The running sign-in of an account, if any.
@@ -502,6 +521,8 @@ const start = async (manager, account, { method, owner }) => {
     codeSent: false,
     busy: false,
     starting: true,
+    command: '',
+    stopping: null,
     terminal: null,
     timer: null,
   };
@@ -511,14 +532,17 @@ const start = async (manager, account, { method, owner }) => {
   let terminal;
 
   try {
-    terminal = await startCli(deps, account, flow);
+    const started = await startCli(deps, account, flow);
+    terminal = started.terminal;
+    session.command = started.command;
   } catch (error) {
     manager.sessions.delete(session.id);
     throw error;
   }
 
   if (isFinal(session)) {
-    await terminal.stop().catch(() => {});
+    session.terminal = terminal;
+    await release(session).catch(() => {});
     session.starting = false;
 
     return viewOf(session);

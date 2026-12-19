@@ -1,19 +1,17 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { CliCommands } from '../components/cli-commands.mjs';
-import { SelectField, TextField } from '../components/fields.mjs';
+import {
+  SEARCH_DELAY_MS,
+  SelectField,
+  TextField,
+} from '../components/fields.mjs';
 import { FilterChips } from '../components/filter-chips.mjs';
 import { Icon } from '../components/icons.mjs';
 import { FilterBar } from '../components/list-controls.mjs';
 import { LogTable } from '../components/log-table.mjs';
-import {
-  Card,
-  Empty,
-  ErrorNotice,
-  Loaded,
-  PageHeader,
-  Spinner,
-} from '../components/ui.mjs';
+import { PagingFooter, usePaging } from '../components/paging.mjs';
+import { Card, Empty, ErrorNotice, PageHeader } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { plural } from '../lib/format.mjs';
 import { useDebounced, useResource } from '../lib/hooks.mjs';
@@ -33,9 +31,6 @@ import {
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import { LogEntry, LogFilters } from './logs/rows.mjs' */
-
-/** How long the search waits for typing to pause. */
-const SEARCH_DEBOUNCE_MS = 300;
 
 /** How far down the page counts as reading older entries. */
 const TOP_PX = 120;
@@ -78,7 +73,7 @@ const filtersOf = query => ({
  */
 const SearchField = ({ value }) => {
   const [text, setText] = useState(value);
-  const settled = useDebounced(text, SEARCH_DEBOUNCE_MS);
+  const settled = useDebounced(text, SEARCH_DELAY_MS);
 
   useEffect(() => {
     if (settled.trim() !== value) {
@@ -209,7 +204,6 @@ const useLiveEntries = (filters, shown, add) => {
  * @property {(update: (current: LogEntry[]) => LogEntry[]) => void} setEntries
  * - Changes the entries shown
  * @property {(next: string | null) => void} setNext - Keeps the next cursor
- * @property {(error: Error | null) => void} setError - Keeps the last error
  */
 
 /**
@@ -219,38 +213,31 @@ const useLiveEntries = (filters, shown, add) => {
  * @param {LogFilters} filters - The filters
  * @param {{ current: Set<string> }} shown - The ids shown or waiting
  * @param {PageSetters} set - Where the page goes
- * @returns {(before: string | null, signal?: AbortSignal) => Promise<void>}
- * Reads the page at a cursor, null for the first
+ * @returns {(before:string|null,signal:AbortSignal)=>Promise<number>} Reads one page
  */
 const pageReader = (filters, shown, set) => async (before, signal) => {
-  try {
-    const page = await api.get(`/logs?${logsQuery(filters, before)}`, {
-      signal,
-    });
+  const page = await api.get(`/logs?${logsQuery(filters, before)}`, {
+    signal,
+  });
 
-    if (signal?.aborted) {
-      return;
-    }
-
-    /** @type {LogEntry[]} */
-    const fresh = before
-      ? page.entries.filter(
-          (/** @type {LogEntry} */ entry) => !shown.current.has(entry.id)
-        )
-      : page.entries;
-
-    for (const entry of fresh) {
-      shown.current.add(entry.id);
-    }
-
-    set.setEntries(current => (before ? [...current, ...fresh] : fresh));
-    set.setNext(page.next);
-    set.setError(null);
-  } catch (caught) {
-    if (!signal?.aborted) {
-      set.setError(/** @type {Error} */ (caught));
-    }
+  if (signal.aborted) {
+    return 0;
   }
+
+  /** @type {LogEntry[]} */
+  const fresh = before
+    ? page.entries.filter(
+        (/** @type {LogEntry} */ entry) => !shown.current.has(entry.id)
+      )
+    : page.entries;
+
+  for (const entry of fresh) {
+    shown.current.add(entry.id);
+  }
+
+  set.setEntries(current => (before ? [...current, ...fresh] : fresh));
+  set.setNext(page.next);
+  return fresh.length;
 };
 
 /**
@@ -259,7 +246,7 @@ const pageReader = (filters, shown, set) => async (before, signal) => {
  * they are down the page, kept to one past `MAX_LIVE`.
  *
  * @param
- * {Omit<PageSetters, 'setError'> & { setWaiting: PageSetters['setEntries'] }}
+ * {PageSetters & { shown:{current:Set<string>}, setWaiting: PageSetters['setEntries'] }}
  * set - Where the entry goes
  * @returns {(entry: LogEntry) => void} Takes an entry
  */
@@ -277,10 +264,32 @@ const liveAdder = set => entry => {
 
     const kept = [entry, ...current].slice(0, MAX_LIVE);
 
+    // A later cursor read must be able to bring discarded rows back.
+    for (const dropped of current.slice(MAX_LIVE - 1)) {
+      set.shown.current.delete(dropped.id);
+    }
     set.setNext(cursorOf(/** @type {LogEntry} */ (kept.at(-1))));
 
     return kept;
   });
+};
+
+/**
+ * Reveals buffered live entries, reloading if the buffer overflowed.
+ * @param {LogEntry[]} waiting - Entries received while reading older pages
+ * @param {PageSetters['setEntries']} setEntries - Updates visible rows
+ * @param {PageSetters['setEntries']} setWaiting - Clears the buffer
+ * @param {()=>Promise<void>} first - Refreshes the list
+ * @returns {()=>void} Click handler
+ */
+const reveal = (waiting, setEntries, setWaiting, first) => () => {
+  window.scrollTo({ top: 0 });
+  if (waiting.length > MAX_LIVE) {
+    void first();
+    return;
+  }
+  setEntries(current => [...waiting, ...current]);
+  setWaiting(() => []);
 };
 
 /**
@@ -299,25 +308,42 @@ const useLog = filters => {
   const [waiting, setWaiting] = useState(/** @type {LogEntry[]} */ ([]));
   const [next, setNext] = useState(/** @type {string | null} */ (null));
   const [loading, setLoading] = useState(true);
-  const [older, setOlder] = useState(false);
+
   const [error, setError] = useState(/** @type {Error | null} */ (null));
   const key = JSON.stringify(filters);
   const shown = useRef(/** @type {Set<string>} */ (new Set()));
   const controller = useRef(new AbortController());
 
-  const read = pageReader(filters, shown, { setEntries, setNext, setError });
+  const read = pageReader(filters, shown, { setEntries, setNext });
+  const [generation, setGeneration] = useState(0);
+  const paging = usePaging(
+    JSON.stringify([key, generation]),
+    loading ? null : next,
+    read
+  );
 
   /**
-   * Reads the first page, with the spinner on until it is in.
+   * Reads the first page, with placeholders until it is in.
    *
    * @returns {Promise<void>}
    */
   const first = async () => {
     const { signal } = controller.current;
 
+    shown.current = new Set();
     setLoading(true);
     setWaiting([]);
-    await read(null, signal);
+    setGeneration(n => n + 1);
+    setNext(null);
+    setEntries([]);
+    setError(null);
+    try {
+      await read(null, signal);
+    } catch (caught) {
+      if (!signal.aborted) {
+        setError(/** @type {Error} */ (caught));
+      }
+    }
 
     if (!signal.aborted) {
       setLoading(false);
@@ -326,7 +352,6 @@ const useLog = filters => {
 
   useEffect(() => {
     controller.current = new AbortController();
-    shown.current = new Set();
     void first();
 
     return () => controller.current.abort();
@@ -335,58 +360,24 @@ const useLog = filters => {
   useLiveEntries(
     filters,
     shown,
-    liveAdder({ setEntries, setWaiting, setNext })
+    liveAdder({ setEntries, setWaiting, setNext, shown })
   );
 
-  /**
-   * Reads the page after the last one shown; a change of filters meanwhile
-   * drops it.
-   *
-   * @returns {Promise<void>}
-   */
-  const loadOlder = async () => {
-    const { signal } = controller.current;
-
-    setOlder(true);
-    await read(next, signal);
-    setOlder(false);
-  };
-
-  /**
-   * Shows the entries that arrived while the reader was down the page, and
-   * goes up to them; when more arrived than are kept, the first page again.
-   *
-   * @returns {void}
-   */
-  const showWaiting = () => {
-    window.scrollTo({ top: 0 });
-
-    if (waiting.length > MAX_LIVE) {
-      shown.current = new Set();
-      void first();
-
-      return;
-    }
-
-    setEntries(current => [...waiting, ...current]);
-    setWaiting([]);
-  };
+  const showWaiting = reveal(waiting, setEntries, setWaiting, first);
 
   return {
     entries,
     waiting,
-    next,
     loading,
-    older,
+    paging,
     error,
-    loadOlder,
     showWaiting,
     retry: first,
   };
 };
 
 /**
- * The log's table, or why it is empty, and the button that reads older
+ * The log's table, or why it is empty, and the sentinel that requests older
  * entries.
  *
  * @param
@@ -404,38 +395,25 @@ const LogList = ({ log, filters, nodeName }) => {
     filters.since
   );
 
-  if (log.error && log.entries.length === 0 && !log.loading) {
+  const empty = !log.loading && !log.entries.length;
+  if (log.error && empty) {
     return null;
   }
 
-  return html`<${Loaded}
-    loading=${log.loading}
-    empty=${log.entries.length === 0}
-    fallback=${html`<${Card}>
-      <${Empty}
+  if (empty && !log.paging.next) {
+    return html`<${Card}
+      ><${Empty}
         title=${filtered ? 'No matching log entries' : 'No log entries yet'}
       >
         ${filters.level === 'debug' ? null : html`<p class="muted small">Lower the severity to see more.</p>`}
-      <//>
-    <//>`}
-  >
-    <${LogTable} rows=${log.entries.map(entry => toRow(entry, nodeName))} />
-    ${
-      log.next
-        ? html`<div class="row">
-            <button
-              type="button"
-              class="small"
-              disabled=${log.older}
-              onClick=${log.loadOlder}
-            >
-              ${log.older ? html`<${Spinner} />` : html`<${Icon} name="down" />`}
-              Load older
-            </button>
-          </div>`
-        : null
-    }
-  <//>`;
+      <//><//
+    >`;
+  }
+  return html`<${LogTable}
+      rows=${log.entries.map(entry => toRow(entry, nodeName))}
+      busy=${log.loading || log.paging.busy}
+    />
+    ${log.loading ? null : html`<${PagingFooter} paging=${log.paging} />`}`;
 };
 
 /**

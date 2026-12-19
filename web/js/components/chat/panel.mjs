@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
+import { api } from '../../lib/api.mjs';
 import {
   awaitingAnswer,
   chatCanAttach,
@@ -11,14 +12,14 @@ import {
   chatLoading,
   chatMessages,
   chatOpen,
+  chatPreference,
+  saveChatPreference,
   chatSending,
   chatUnread,
   clampWidth,
-  coarsePointer,
   DEFAULT_WIDTH,
   loadChat,
-  loadCommands,
-  markChatRead,
+  mergeMessages,
   MIN_WIDTH,
   sendChat,
   shortcutLabel,
@@ -29,9 +30,12 @@ import { classes, html } from '../../lib/html.mjs';
 import { connection } from '../../lib/live.mjs';
 import { Modal } from '../dialog.mjs';
 import { Icon } from '../icons.mjs';
+import { PagingFooter, usePrepend } from '../paging.mjs';
+import { Skeleton } from '../skeleton.mjs';
 import { Tooltip } from '../tooltip.mjs';
-import { Empty, ErrorNotice, Loading } from '../ui.mjs';
+import { Empty, ErrorNotice } from '../ui.mjs';
 import { Composer } from './composer.mjs';
+import { toggleFromOpener, useOpenFocus } from './dock.mjs';
 import { uploadUrl } from './message.mjs';
 import {
   Announcer,
@@ -46,7 +50,7 @@ import {
 const RESIZE_STEP = 16;
 
 /** The shortcut that opens and closes the panel, as `aria-keyshortcuts` says it. */
-export const CHAT_SHORTCUT = 'Control+Shift+Period';
+const CHAT_SHORTCUT = 'Control+Shift+Period';
 
 /** The open panel's id, for the chat button's `aria-controls`. */
 const DOCK_ID = 'chat-dock';
@@ -58,10 +62,10 @@ const UNREAD_CAP = 9;
  * Whether the panel would be too narrow beside the page, so it opens as a
  * dialog instead.
  *
- * @returns {boolean} True below 720 px
+ * @returns {boolean} True below 760 px
  */
 const useNarrow = () => {
-  const query = '(max-width: 720px)';
+  const query = '(width < 760px)';
   const [narrow, setNarrow] = useState(
     () => typeof matchMedia === 'function' && matchMedia(query).matches
   );
@@ -79,6 +83,16 @@ const useNarrow = () => {
   return narrow;
 };
 
+/** @returns {number} Page width excluding the fixed desktop sidebar */
+const usableWidth = () => {
+  const sidebar = document.querySelector('.shell > .sidebar');
+  const occupied =
+    sidebar && getComputedStyle(sidebar).position !== 'fixed'
+      ? sidebar.getBoundingClientRect().width
+      : 0;
+  return document.documentElement.clientWidth - occupied;
+};
+
 /**
  * The edge that resizes the panel, by pointer or by the arrow keys, Home and
  * End.
@@ -88,16 +102,16 @@ const useNarrow = () => {
  * @returns {Markup} The separator
  */
 const ResizeHandle = ({ width, onResize }) => {
-  const max = clampWidth(Number.MAX_SAFE_INTEGER, window.innerWidth);
-
-  /** @param {PointerEvent} move - The pointer moving */
-  const onMove = move =>
-    onResize(clampWidth(window.innerWidth - move.clientX, window.innerWidth));
+  const max = clampWidth(Number.MAX_SAFE_INTEGER, usableWidth());
 
   /** @param {PointerEvent} event - The press on the edge */
   const onPointerDown = event => {
     event.preventDefault();
     const handle = /** @type {HTMLElement} */ (event.currentTarget);
+    const start = event.clientX;
+    /** @param {PointerEvent} move - The pointer moving */
+    const onMove = move =>
+      onResize(clampWidth(width + move.clientX - start, usableWidth()));
     handle.setPointerCapture(event.pointerId);
 
     /** Stops following the pointer. */
@@ -113,15 +127,15 @@ const ResizeHandle = ({ width, onResize }) => {
   /** @param {KeyboardEvent} event - A key on the edge */
   const onKeyDown = event => {
     const next = {
-      ArrowLeft: width + RESIZE_STEP,
-      ArrowRight: width - RESIZE_STEP,
-      Home: max,
-      End: MIN_WIDTH,
+      ArrowLeft: width - RESIZE_STEP,
+      ArrowRight: width + RESIZE_STEP,
+      Home: MIN_WIDTH,
+      End: max,
     }[event.key];
 
     if (next !== undefined) {
       event.preventDefault();
-      onResize(clampWidth(next, window.innerWidth));
+      onResize(clampWidth(next, usableWidth()));
     }
   };
 
@@ -141,6 +155,7 @@ const ResizeHandle = ({ width, onResize }) => {
 
 /**
  * @typedef {object} ChatPanelProps
+ * @property {boolean} [history] - Fetch earlier messages in the live dock
  * @property {ChatMessage[]} messages - The thread
  * @property {boolean} [loading] - Whether it loads for the first time
  * @property {Error | null} [error] - Why it could not be loaded
@@ -201,7 +216,7 @@ const ChatState = ({ loading, error, offline, empty, canAttach, onRetry }) => {
       retry=${onRetry}
       title="The chat did not load"
     />
-    ${loading ? html`<${Loading} label="Loading the chat…" />` : null}
+    ${loading ? html`<${Skeleton} />` : null}
     ${
       !loading && !error && empty
         ? html`<div class="chat-empty">
@@ -218,6 +233,33 @@ const ChatState = ({ loading, error, offline, empty, canAttach, onRetry }) => {
 };
 
 /**
+ * Pages back from the earliest loaded message in the live dock.
+ * @param {{current:HTMLDivElement|null}} list - Scroll container
+ * @param {ChatPanelProps} props - Thread
+ * @returns Top sentinel state
+ */
+const useHistory = (list, props) => {
+  const { messages } = props;
+  const [end, setEnd] = useState(false);
+  const cursor =
+    props.history && !end && messages.length ? String(messages[0]?.id) : null;
+  const paging = usePrepend(list, 'chat', cursor, async (before, signal) => {
+    const page = await api.get(
+      `/messaging/web/messages?before=${before}&limit=50`,
+      { signal }
+    );
+    return {
+      count: page.messages.length,
+      /** Preserves any newer copy already received. */ insert: () => {
+        setEnd(page.messages.length < 50);
+        chatMessages.value = mergeMessages(page.messages, chatMessages.value);
+      },
+    };
+  });
+  return props.history && messages.length ? paging : null;
+};
+
+/**
  * The chat's content: the thread, what is going on, and the composer. Files
  * dropped anywhere on it are attached.
  *
@@ -230,6 +272,7 @@ export const ChatPanel = props => {
   const adder = useRef(/** @type {((files: File[]) => void) | null} */ (null));
   const drop = useDropZone(adder);
 
+  const paging = useHistory(list, props);
   useStickToBottom(list, messages.length + (awaitingAnswer(messages) ? 1 : 0));
 
   return html`<div
@@ -253,6 +296,7 @@ export const ChatPanel = props => {
       aria-label="Messages"
       ref=${list}
     >
+      ${paging ? html`<${PagingFooter} up paging=${paging} />` : null}
       <ol class="chat-list">
         <${ThreadItems}
           messages=${messages}
@@ -280,9 +324,9 @@ export const ChatPanel = props => {
  * @returns {number} The width, or the default
  */
 const savedWidth = () => {
-  const saved = Number(localStorage.getItem(WIDTH_KEY));
+  const saved = Number(chatPreference(WIDTH_KEY));
 
-  return clampWidth(saved || DEFAULT_WIDTH, window.innerWidth);
+  return clampWidth(saved || DEFAULT_WIDTH, usableWidth());
 };
 
 /**
@@ -293,87 +337,92 @@ const savedWidth = () => {
 const closeChat = () => toggleChat(false);
 
 /**
- * Closes the panel on Escape, unless something inside took the key or a
- * dialog opened from it, such as an image, has it.
+ * Restores the preferred width when the window can fit it again.
  *
- * @param {KeyboardEvent} event - A key in the panel
- * @returns {void}
+ * @returns {{ width: number, resize: (next: number) => void }} Dock sizing
  */
-const closeOnEscape = event => {
-  const target = /** @type {Element | null} */ (event.target);
+const useDockWidth = () => {
+  const [width, setWidth] = useState(savedWidth);
+  useLayoutEffect(() => {
+    /** Rechecks the viewport limit. */
+    const updateWidth = () => setWidth(savedWidth());
+    updateWidth();
+    window.addEventListener('resize', updateWidth);
+    return () => window.removeEventListener('resize', updateWidth);
+  }, []);
 
-  if (
-    event.key === 'Escape' &&
-    !event.defaultPrevented &&
-    !target?.closest?.('dialog')
-  ) {
-    closeChat();
-  }
+  /** @param {number} next - The new width */
+  const resize = next => {
+    setWidth(next);
+    saveChatPreference(WIDTH_KEY, String(next));
+  };
+
+  return { width, resize };
 };
 
 /**
- * While the panel is open: loads the commands, focuses the text box (not on
- * a touch screen, where that opens the keyboard over the thread), marks the
- * thread read when the page shows again, and gives focus back to what opened
- * it on close.
+ * Keeps the dock mounted through its exit transition, if motion is enabled.
  *
- * @param {boolean} open - Whether the panel is open
- * @param {{ current: HTMLTextAreaElement | null }} input - The text box
- * @returns {void}
+ * @param {boolean} open - Whether chat is open
+ * @param {boolean} narrow - Whether the dialog replaces the dock
+ * @param {{ current: HTMLElement | null }} slot - The animated column
+ * @returns {boolean} Whether the column still needs the thread
  */
-const useOpenFocus = (open, input) => {
+const useDockTransition = (open, narrow, slot) => {
+  const [mounted, setMounted] = useState(false);
   useEffect(() => {
-    if (!open) {
+    if (open || narrow) {
+      setMounted(open && !narrow);
       return undefined;
     }
 
-    const opener = /** @type {HTMLElement | null} */ (document.activeElement);
-    void loadCommands();
-    if (!coarsePointer()) {
-      requestAnimationFrame(() => input.current?.focus());
+    // Keep the thread in place until the slot finishes shrinking.
+    const transition = slot.current?.getAnimations()[0];
+    if (!transition) {
+      setMounted(false);
+      return undefined;
     }
-
-    /** Marks the thread read when the page is shown again. */
-    const onVisible = () => void markChatRead();
-
-    document.addEventListener('visibilitychange', onVisible);
-
+    /** Releases the hidden composer after the transition. */
+    const finish = () => setMounted(false);
+    transition.addEventListener('finish', finish);
+    transition.addEventListener('cancel', finish);
     return () => {
-      document.removeEventListener('visibilitychange', onVisible);
-      opener?.focus();
+      transition.removeEventListener('finish', finish);
+      transition.removeEventListener('cancel', finish);
     };
-  }, [open]);
+  }, [open, narrow]);
+
+  return mounted;
 };
 
 /**
  * The chat beside the page, wired to the thread: open with the chat button
  * or the shortcut, and as a dialog on a narrow screen. Opening it focuses the
- * text box; closing it gives focus back to what opened it.
+ * text box; closing it gives focus back to the chat button.
  *
  * @returns {Markup} The panel, or nothing while it is closed
  */
 export const ChatDock = () => {
   const narrow = useNarrow();
-  const [width, setWidth] = useState(savedWidth);
+  const { width, resize } = useDockWidth();
+  const slot = useRef(/** @type {HTMLElement | null} */ (null));
   const input = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
   const open = chatOpen.value;
 
+  const mounted = useDockTransition(open, narrow, slot);
   useOpenFocus(open, input);
-  useEffect(() => {
-    document.documentElement.style.setProperty('--chat-width', `${width}px`);
-  }, [width]);
+  useLayoutEffect(() => {
+    if (slot.current) {
+      slot.current.style.setProperty('--chat-width', `${width}px`);
+    }
+  }, [width, open, narrow]);
 
-  if (!open) {
+  if (!open && (narrow || !mounted)) {
     return null;
   }
 
-  /** @param {number} next - The new width */
-  const resize = next => {
-    setWidth(next);
-    localStorage.setItem(WIDTH_KEY, String(next));
-  };
-
   const panel = html`<${ChatPanel}
+    history
     messages=${chatMessages.value}
     loading=${chatLoading.value}
     error=${chatError.value}
@@ -399,14 +448,17 @@ export const ChatDock = () => {
     >`;
   }
 
-  return html`<aside
-    class="chat-dock"
-    aria-labelledby="chat-title"
-    onKeyDown=${closeOnEscape}
+  return html`<div
+    class="chat-slot"
+    ref=${slot}
+    inert=${!open}
+    data-open=${String(open)}
   >
-    <${ResizeHandle} width=${width} onResize=${resize} />
-    ${panel}
-  </aside>`;
+    <aside class="chat-dock" aria-labelledby="chat-title">
+      ${panel}
+      <${ResizeHandle} width=${width} onResize=${resize} />
+    </aside>
+  </div>`;
 };
 
 /**
@@ -421,18 +473,21 @@ export const ChatButton = ({ class: extra }) => {
   const count = unread > UNREAD_CAP ? `${UNREAD_CAP}+` : String(unread);
   const label = unread > 0 ? `Chat, ${count} unread` : 'Chat';
 
-  return html`<${Tooltip} content=${`Chat (${shortcutLabel()})`}>
-    <button
-      type="button"
-      class=${classes('ghost icon chat-button', extra)}
-      aria-label=${label}
-      aria-expanded=${open}
-      aria-controls=${open ? DOCK_ID : undefined}
-      aria-keyshortcuts=${CHAT_SHORTCUT}
-      onClick=${() => toggleChat()}
-    >
-      <${Icon} name="chat" />
-      ${unread > 0 ? html`<span class="count" aria-hidden="true">${count}</span>` : null}
-    </button>
-  <//>`;
+  const button = html`<button
+    type="button"
+    class=${classes('ghost icon chat-button', extra)}
+    aria-label=${label}
+    aria-expanded=${open}
+    aria-controls=${open ? DOCK_ID : undefined}
+    aria-keyshortcuts=${CHAT_SHORTCUT}
+    onClick=${toggleFromOpener}
+  >
+    <${Icon} name="chat" />
+    ${unread > 0 ? html`<span class="count" aria-hidden="true">${count}</span>` : null}
+  </button>`;
+
+  // A pinned tooltip would consume the first Escape after opening chat.
+  return open
+    ? button
+    : html`<${Tooltip} content=${`Chat (${shortcutLabel()})`}>${button}<//>`;
 };

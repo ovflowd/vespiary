@@ -38,7 +38,11 @@ export interface AgentAccess {
 }
 
 /** A leased job. On a satellite it also carries the primary's project and agent access. */
-export type ExecJob = LeasedJob & { project?: Project; agent?: AgentAccess };
+export type ExecJob = LeasedJob & {
+  project?: Project;
+  agent?: AgentAccess;
+  restart?: Pick<Workspace, 'repositoryIdentity'>;
+};
 
 /** Isolated: the login files copied into the job's own account home, by name, with the digest they had then. */
 export interface LentLogin {
@@ -51,6 +55,7 @@ export interface LentLogin {
  * restarted daemon can pick the job up again. Holds the lease token, which is why it is deleted when the job ends.
  */
 export interface JobState {
+  hookCommands?: import('#security/deployed-hooks.mjs').Commands;
   job: ExecJob;
   /** This launch: status and pid files of another one are ignored. */
   attempt: string;
@@ -60,6 +65,7 @@ export interface JobState {
   workspace: Workspace | null;
   guard: GuardSnapshot | null;
   push: boolean;
+  localBranches?: boolean;
   tokenId: string | null;
   /** Written with credentials (MCP config): removed at the end. */
   secretFiles: string[];
@@ -219,6 +225,7 @@ export interface LaunchSpecInput {
 }
 
 export interface AgentEnvInput {
+  workspace: Pick<Workspace, 'root' | 'isGit'>;
   jobId: string;
   project: Project;
   endpoint: AgentEndpoint | null;

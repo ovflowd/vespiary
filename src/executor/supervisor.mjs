@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
 
 import { pathExists } from '#core/fs.mjs';
 
 import { STOP_POLL_MS } from './constants.mjs';
-import { signalGroup } from './proc.mjs';
 
 /** @import { ChildProcess, SpawnOptions } from 'node:child_process' */
 /** @import { ChildExit, Supervisor } from './types.d.ts' */
@@ -20,6 +20,7 @@ const STOP_SIGNALS = /** @type {const} */ (['SIGTERM', 'SIGINT', 'SIGHUP']);
 const spawnFailure = error => ({
   code: null,
   signal: null,
+  errorCode: /** @type {NodeJS.ErrnoException} */ (error).code,
   spawnError: /** @type {Error} */ (error).message,
 });
 
@@ -37,6 +38,72 @@ const waitForExit = async child => {
     return { code, signal, spawnError: null };
   } catch (error) {
     return spawnFailure(error);
+  }
+};
+
+/**
+ * Keeps agent environment variables out of the supervising Node process.
+ *
+ * @param {SpawnOptions} spawnOptions - Working directory and streams
+ * @returns {ChildProcess} The detached group leader
+ */
+const startLeader = spawnOptions => {
+  const leader = fileURLToPath(new URL('./group-leader.mjs', import.meta.url));
+  const stdio = Array.isArray(spawnOptions.stdio) ? spawnOptions.stdio : [];
+  return spawn(process.execPath, [leader], {
+    cwd: spawnOptions.cwd,
+    env: {},
+    detached: true,
+    stdio: [...stdio, 'ipc'],
+  });
+};
+
+/**
+ * Sends launch details over the private channel and collects command status.
+ *
+ * @param {ChildProcess} leader - Detached wrapper child
+ * @param {string} command - Executable
+ * @param {string[]} args - Arguments
+ * @param {NodeJS.ProcessEnv | undefined} env - Command environment
+ * @returns {Promise<ChildExit>} Command or supervisor failure
+ */
+const runLeader = async (leader, command, args, env) => {
+  /** @type {ChildExit | undefined} */
+  let result;
+  leader.once('message', message => {
+    result = /** @type {ChildExit} */ (message);
+    // File descriptors and ignored streams have no pipe to drain.
+    let pending = 0;
+    /** Releases the leader once both output pipes have closed. */
+    const release = () => {
+      if (pending === 0 && leader.connected) {
+        leader.send('release', () => {});
+      }
+    };
+    for (const stream of [leader.stdout, leader.stderr]) {
+      if (stream && !stream.closed) {
+        pending++;
+        stream.once('close', () => {
+          pending--;
+          release();
+        });
+      }
+    }
+    release();
+  });
+  leader.send({ command, args, env }, () => {});
+  const exit = await waitForExit(leader);
+  return result ?? exit;
+};
+
+/**
+ * Use the private channel to tell the leader to kill its own group.
+ *
+ * @param {ChildProcess | null} leader - The current group leader
+ */
+const killLeader = leader => {
+  if (leader?.connected) {
+    leader.send('SIGKILL', () => {});
   }
 };
 
@@ -69,13 +136,13 @@ export const createSupervisor = ({ cancelGraceMs, stopFile }) => {
     }
 
     reason = why;
-    const pid = current?.pid;
-    if (!pid) {
+    const leader = current;
+    if (!leader?.connected) {
       return;
     }
 
-    signalGroup(pid, 'SIGTERM');
-    killTimer = setTimeout(() => signalGroup(pid, 'SIGKILL'), cancelGraceMs);
+    leader.send('SIGTERM', () => {});
+    killTimer = setTimeout(() => killLeader(leader), cancelGraceMs);
   };
 
   /** Cancels the job: the wrapper was signalled. */
@@ -107,7 +174,7 @@ export const createSupervisor = ({ cancelGraceMs, stopFile }) => {
 
     /** SIGKILLs the current child's group at once. */
     kill() {
-      signalGroup(current?.pid, 'SIGKILL');
+      killLeader(current);
     },
 
     /**
@@ -123,17 +190,16 @@ export const createSupervisor = ({ cancelGraceMs, stopFile }) => {
      */
     async run(command, args, spawnOptions, onStart) {
       try {
-        current = spawn(command, args, { ...spawnOptions, detached: true });
+        if (reason !== 'exit') {
+          return { code: null, signal: 'SIGTERM', spawnError: null };
+        }
+        current = startLeader(spawnOptions);
       } catch (error) {
         return spawnFailure(error);
       }
 
-      if (reason !== 'exit') {
-        signalGroup(current.pid, 'SIGTERM');
-      }
-
       onStart?.(current);
-      const exit = await waitForExit(current);
+      const exit = await runLeader(current, command, args, spawnOptions.env);
       current = null;
 
       return exit;

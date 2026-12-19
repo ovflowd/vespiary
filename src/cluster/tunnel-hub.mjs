@@ -17,6 +17,8 @@ import {
 } from './tunnel-auth.mjs';
 import {
   hubState,
+  rememberChange,
+  rememberClosed,
   nextPingIn,
   refreshTimings,
   send,
@@ -229,6 +231,11 @@ const register = (state, { ws, peer }, hello) => {
     stats: statsOf(state, nodeId),
   };
 
+  const reason = lastSession ? 'new session' : 'first connection';
+  if (lastSession) {
+    state.reconnects.set(nodeId, tunnel.since);
+  }
+  rememberChange(state, nodeId, 'connected', resumed ? 'resumed' : reason);
   tunnel.stats.connected();
   state.tunnels.set(nodeId, tunnel);
   state.closed.delete(nodeId);
@@ -262,8 +269,10 @@ const unregister = (state, tunnel, code) => {
     return;
   }
 
+  const reason = tunnel.closing ?? closeReason(code);
+  rememberChange(state, tunnel.nodeId, 'disconnected', reason);
   tunnel.stats.disconnected({
-    reason: tunnel.closing ?? closeReason(code),
+    reason,
     code,
     since: tunnel.since,
   });
@@ -273,13 +282,7 @@ const unregister = (state, tunnel, code) => {
   }
 
   state.tunnels.delete(tunnel.nodeId);
-  state.closed.set(tunnel.nodeId, {
-    session: tunnel.session,
-    closedAt: state.ctx.clock.now(),
-    version: tunnel.version,
-    ops: tunnel.ops,
-    ip: tunnel.peer.ip,
-  });
+  rememberClosed(state, tunnel);
   state.log.info({ nodeId: tunnel.nodeId }, 'node tunnel down');
   void recordTunnel(state.ctx, state.log, tunnel.nodeId, { state: 'down' });
 };
@@ -548,6 +551,20 @@ export const createTunnelHub = (ctx, options) => {
      * @returns {Promise<HubTunnelView>} The view
      */
     stats: nodeId => tunnelView(state, nodeId),
+    /** Local listener and aggregate activity.
+     * @returns The hub snapshot
+     */
+    summary: () => ({
+      listening: !state.stopped,
+      trackedSince: state.startedAt,
+      traffic: state.traffic.view(),
+      events: state.events.slice(),
+    }),
+    /** When a known satellite returned.
+     * @param {string} nodeId - The satellite
+     * @returns {number|null} Reconnect time, if any
+     */
+    lastReconnect: nodeId => state.reconnects.get(nodeId) ?? null,
 
     /**
      * Asks a node something over its tunnel.

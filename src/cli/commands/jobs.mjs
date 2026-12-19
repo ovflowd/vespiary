@@ -6,17 +6,37 @@ import { choice, enc, intArg, list } from '../arguments.mjs';
 import { SAMPLE_COLUMNS, USAGE_COLUMNS } from '../columns.mjs';
 import { DEFAULT_LIMIT, DEFAULT_LOG_TAIL } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
+import { escapeLines } from '../format.mjs';
 import {
   followFile,
   printJobTable,
   printPageNote,
+  projectFilter,
   fetchProjectNames,
   showJob,
 } from '../jobs.mjs';
+import { prettyLogs } from '../transcript.mjs';
+import { registerMerge } from './merge-queue.mjs';
 import { JOB_ID } from './queue-changes.mjs';
 
 /** @import { Command } from 'commander' */
-/** @import { Client, CommandContext, Io } from '../types.d.ts' */
+/** @import { CommandContext, Io } from '../types.d.ts' */
+
+/** @param {CommandContext} ctx - Requested output modes */
+const validateLogs = ctx => {
+  if (ctx.opts.follow && (ctx.opts.before || ctx.opts.paged)) {
+    throw new InvalidArgumentError('cannot follow an older page');
+  }
+
+  if (
+    ctx.opts.pretty &&
+    (ctx.opts.stderr || ctx.opts.setup || (ctx.opts.json && ctx.opts.follow))
+  ) {
+    throw new InvalidArgumentError(
+      '--pretty cannot be combined with --stderr, --setup or --json --follow'
+    );
+  }
+};
 
 /**
  * Prints a job's output, stderr or setup log, or follows it.
@@ -26,6 +46,7 @@ import { JOB_ID } from './queue-changes.mjs';
  * @returns {Promise<void>}
  */
 const printLogs = async (ctx, id) => {
+  validateLogs(ctx);
   const client = await ctx.client();
   let kind = 'output';
   if (ctx.opts.stderr) {
@@ -37,23 +58,52 @@ const printLogs = async (ctx, id) => {
   const tail = ctx.opts.tail ?? DEFAULT_LOG_TAIL;
   const path = `/jobs/${enc(id)}/${kind}`;
 
+  /** @type {ReturnType<typeof prettyLogs>|undefined} */
+  let pretty;
+  if (ctx.opts.pretty && kind === 'output' && !ctx.opts.json) {
+    const job = await client.get(`/jobs/${enc(id)}`);
+    pretty = prettyLogs(
+      job.provider,
+      text => ctx.io.stdout.write(text),
+      ctx.io.stdout.isTTY ? ctx.out.style : undefined
+    );
+  }
+
   if (ctx.opts.follow) {
-    await followFile(ctx, { client, path, tail });
+    await followFile(ctx, { client, path, tail }, pretty);
+    pretty?.('', true);
 
     return;
   }
 
+  if (ctx.opts.before || ctx.opts.paged) {
+    const page = await client.get(path, {
+      tail,
+      paged: 1,
+      before: ctx.opts.before,
+    });
+    ctx.out.result(page, data => {
+      if (pretty) {
+        pretty(data.text, true);
+      } else {
+        ctx.io.stdout.write(escapeLines(data.text));
+      }
+    });
+    return;
+  }
   const text = await client.get(path, { tail });
 
   if (ctx.opts.json) {
     ctx.out.result({ id, kind, text });
+  } else if (pretty) {
+    pretty(String(text), true);
   } else {
-    ctx.io.stdout.write(String(text));
+    ctx.io.stdout.write(escapeLines(String(text)));
   }
 };
 
 /**
- * Registers `jobs ls` and `jobs show`.
+ * Registers `jobs ls`, `jobs show` and `jobs push`.
  *
  * @param {Io} io - The process streams and environment
  * @param {Command} jobs - The `jobs` command
@@ -104,6 +154,16 @@ const registerListing = (io, jobs) => {
     });
   });
 
+  const push = jobs
+    .command('push')
+    .argument('<id>', JOB_ID)
+    .description("push a finished job's existing commit");
+  bind(io, clientOptions(push), async (ctx, id) => {
+    const client = await ctx.client();
+    const job = await client.post(`/jobs/${enc(id)}/push`, {});
+    ctx.out.result(job, () => ctx.out.success(`Pushed ${job.branch}`));
+  });
+
   const show = jobs
     .command('show')
     .argument('<id>', JOB_ID)
@@ -150,18 +210,26 @@ const deleteJobs = async (ctx, named) => {
 
   /** @type {{ ids: string[] } | { all: true, project?: string, state?: string[] }} */
   let filter = { ids };
-  let count = ids.length;
 
   if (ctx.opts.all) {
+    const scope = await projectFilter(client, ctx.opts.project);
     const matching = {
       all: /** @type {const} */ (true),
-      ...(ctx.opts.project ? { project: ctx.opts.project } : {}),
+      ...scope,
       ...(ctx.opts.state ? { state: ctx.opts.state } : {}),
     };
 
     filter = matching;
-    count = await countMatching(client, matching);
   }
+
+  const { count, expected } = await client.post('/jobs/delete', {
+    ...filter,
+    preview: true,
+  });
+  const scope =
+    'project' in filter && filter.project
+      ? ` of project ${ctx.opts.project} (${filter.project})`
+      : '';
 
   if (count === 0) {
     ctx.out.result({ deleted: 0, ids: [] }, () =>
@@ -172,44 +240,21 @@ const deleteJobs = async (ctx, named) => {
   }
 
   await ctx.confirm(
-    `Delete ${count} finished job(s) and their logs and results?`
+    `Delete ${count} finished job(s)${scope} and their logs and results?`
   );
 
-  const result = await client.post('/jobs/delete', filter);
+  const result = await client.post('/jobs/delete', { ...filter, expected });
 
   ctx.out.result(result, data => {
     ctx.out.success(`deleted ${data.deleted} job(s)`);
 
     // The server skips named jobs that are unknown or not finished.
-    if (!ctx.opts.all && data.deleted < count) {
-      ctx.out.info(`skipped ${count - data.deleted}: unknown or not finished`);
-    }
-
-    // `--all` deletes what matches when it runs, so jobs that finished since
-    // the count go too: say so rather than leave the numbers disagreeing.
-    if (ctx.opts.all && data.deleted > count) {
+    if (!ctx.opts.all && data.deleted < ids.length) {
       ctx.out.info(
-        `${data.deleted - count} of them finished after the count was confirmed`
+        `skipped ${ids.length - data.deleted}: unknown or not finished`
       );
     }
   });
-};
-
-/**
- * How many finished jobs a delete filter matches.
- *
- * @param {Client} client - The daemon
- * @param {{ project?: string, state?: string[] }} filter - The filter
- * @returns {Promise<number>} The count
- */
-const countMatching = async (client, filter) => {
-  const page = await client.get('/jobs', {
-    project: filter.project,
-    state: filter.state ?? [...HISTORY_STATES],
-    limit: 1,
-  });
-
-  return page.total;
 };
 
 /**
@@ -246,6 +291,13 @@ const registerDelete = (io, jobs) => {
 const registerOutput = (io, jobs) => {
   const logs = jobs
     .command('logs')
+    .option('--pretty', 'render agent output as a transcript')
+    .option(
+      '--before <byte>',
+      'read before a byte cursor',
+      intArg({ min: 1, max: Number.MAX_SAFE_INTEGER })
+    )
+    .option('--paged', 'include the previous byte cursor')
     .argument('<id>', JOB_ID)
     .option('-f, --follow', 'keep streaming until the job finishes')
     .option(
@@ -280,7 +332,7 @@ const registerOutput = (io, jobs) => {
       return;
     }
 
-    const shown = String(text);
+    const shown = escapeLines(String(text));
 
     ctx.io.stdout.write(shown.endsWith('\n') ? shown : `${shown}\n`);
   });
@@ -333,59 +385,6 @@ const registerResources = (io, jobs) => {
 };
 
 /**
- * Registers `vespiary merge-queue`: jobs in every state.
- *
- * @param {Io} io - The process streams and environment
- * @param {Command} program - The root command
- * @returns {void}
- */
-const registerMerge = (io, program) => {
-  const merge = program
-    .command('merge-queue')
-    .description('manage reviewed work and owner approvals');
-  registerPolicy(io, merge);
-  for (const action of MERGE_ACTIONS) {
-    const cmd = merge.command(action).description(`${action} merge queue`);
-    if (action !== 'ls') {
-      cmd.argument('<id>', 'job or project ID');
-    }
-    cmd
-      .option('--base <branch>', 'configured target branch')
-      .option('--candidate <sha>', 'commit to approve')
-      .option(
-        '--hours <hours>',
-        'standing approval lifetime',
-        intArg({ min: 1, max: 168 })
-      )
-      .option(
-        '--priority <number>',
-        'higher goes first',
-        intArg({ min: -1000, max: 1000 })
-      )
-      .option('--depends <ids>', 'comma-separated job IDs');
-    bind(io, clientOptions(cmd), async (ctx, id) => {
-      const client = await ctx.client();
-      let response;
-      if (action === 'ls') {
-        response = await client.get('/merge-queue');
-      } else {
-        response = await client.post('/merge-queue', {
-          id,
-          action,
-          priority: ctx.opts.priority,
-          depends: ctx.opts.depends?.split(','),
-          hours: ctx.opts.hours,
-          candidate: ctx.opts.candidate,
-          base: ctx.opts.base,
-        });
-      }
-      ctx.out.result(response, data =>
-        ctx.out.line(JSON.stringify(data, null, 2))
-      );
-    });
-  }
-};
-/**
  * Registers `vespiary jobs`: jobs in every state.
  *
  * @param {Io} io - The process streams and environment
@@ -403,63 +402,3 @@ export const registerJobCommands = (io, program) => {
   registerOutput(io, jobs);
   registerResources(io, jobs);
 };
-
-/** @param {Io} io - Streams
- * @param {Command} merge - Queue command */
-function registerPolicy(io, merge) {
-  const settings = merge
-    .command('settings')
-    .description('read or patch merge queue defaults or project overrides')
-    .option('--project <id>', 'Git project')
-    .argument('[json]', 'settings patch as JSON');
-  bind(io, clientOptions(settings), async (ctx, raw) => {
-    const client = await ctx.client();
-    const patch = raw === undefined ? undefined : JSON.parse(raw);
-    if (
-      raw !== undefined &&
-      (!patch || typeof patch !== 'object' || Array.isArray(patch))
-    ) {
-      throw new InvalidArgumentError('Expected a JSON object');
-    }
-    let value;
-    if (ctx.opts.project) {
-      const url = `/projects/${enc(ctx.opts.project)}`;
-      const project = await client.get(url);
-      const overrides = project.providerOverrides;
-      value = overrides.mergeQueue ?? {};
-      if (patch) {
-        value = { ...value, ...patch };
-        await client.patch(url, {
-          providerOverrides: { ...overrides, mergeQueue: value },
-        });
-      }
-    } else {
-      let entry;
-      if (patch) {
-        entry = await client.patch('/settings/mergeQueue', patch);
-      } else {
-        entry = await client.get('/settings/mergeQueue');
-      }
-      value = entry.value;
-    }
-    ctx.out.result(value, data => ctx.out.line(JSON.stringify(data, null, 2)));
-  });
-}
-
-const MERGE_ACTIONS = [
-  'ls',
-  'add',
-  'up',
-  'down',
-  'priority',
-  'approve',
-  'remove',
-  'retry',
-  'pause',
-  'resume',
-  'grant',
-  'revoke',
-  'automatic',
-  'manual',
-  'fix',
-];

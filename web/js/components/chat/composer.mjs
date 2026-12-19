@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import {
   chatPaste,
+  chatGeneration,
   coarsePointer,
   deleteChatUpload,
   fitHeight,
   matchCommands,
-  rateLimitText,
-  sentence,
+  failureText,
   snippetLines,
   uploadChatFile,
 } from '../../lib/chat.mjs';
@@ -24,24 +24,6 @@ import { uploadUrl } from './message.mjs';
 /** @typedef {(file: File, abort?: AbortSignal) => Promise<NonNullable<ChatFile['upload']>>} Uploader */
 
 let fileKey = 0;
-
-/**
- * Why sending or uploading failed, in a sentence.
- *
- * @param {unknown} error - What it threw
- * @returns {string} The sentence
- */
-const failureText = error =>
-  rateLimitText(error) ??
-  (sentence(/** @type {Error} */ (error)?.message ?? '') || 'Failed.');
-
-/**
- * The files of a drop or the file picker.
- *
- * @param {DataTransfer | HTMLInputElement | null} source - Where they are
- * @returns {File[]} The files
- */
-const filesOf = source => [...(source?.files ?? [])];
 
 /**
  * The suggestions for a command being typed.
@@ -140,6 +122,7 @@ const useAttachments = (props, announce) => {
       : file.name;
     fileKey += 1;
     const key = fileKey;
+    const generation = chatGeneration;
     const controller = new AbortController();
 
     setFiles(current => [
@@ -150,6 +133,9 @@ const useAttachments = (props, announce) => {
     try {
       const stored = await upload(file, controller.signal);
 
+      if (generation !== chatGeneration) {
+        return;
+      }
       if (controller.signal.aborted) {
         void discard(stored.id);
       } else {
@@ -339,6 +325,7 @@ const useSend = (props, attachments) => {
       return;
     }
 
+    const generation = chatGeneration;
     const keys = new Set(ready.map(file => file.key));
     setBusy(true);
     setError('');
@@ -348,12 +335,18 @@ const useSend = (props, attachments) => {
         text.trim(),
         ready.map(file => file.upload?.id ?? '')
       );
-      setText(current => (current === text ? '' : current));
-      attachments.clearSent(keys);
+      if (generation === chatGeneration) {
+        setText(current => (current === text ? '' : current));
+        attachments.clearSent(keys);
+      }
     } catch (failure) {
-      setError(failureText(failure));
+      if (generation === chatGeneration) {
+        setError(failureText(failure));
+      }
     } finally {
-      setBusy(false);
+      if (generation === chatGeneration) {
+        setBusy(false);
+      }
     }
   };
 
@@ -422,7 +415,7 @@ const handlersOf = (sending, attachments, picker, { canAttach, inputRef }) => ({
   /** @param {Event} event - Files picked with Attach */
   onPicked: event => {
     const input = /** @type {HTMLInputElement} */ (event.currentTarget);
-    attachments.add(filesOf(input));
+    attachments.add([...(input?.files ?? [])]);
     input.value = '';
   },
   /** @param {Event} event - Typing */
@@ -466,7 +459,7 @@ const InputRow = ({
       canAttach
         ? html`<button
               type="button"
-              class="ghost icon"
+              class="icon"
               aria-label="Attach files"
               onClick=${() => fileInput.current?.click()}
             >

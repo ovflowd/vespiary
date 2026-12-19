@@ -6,6 +6,7 @@ import {
   modelActionBody,
   modelsQuery,
 } from '#providers/local/model-routes.mjs';
+import { loginToolParams } from '#providers/login-tools.mjs';
 import {
   detectQuery,
   loginCodeBody,
@@ -32,6 +33,29 @@ const OWN_SIGN_IN =
 export const PROVIDER_OPERATIONS = [
   {
     method: 'GET',
+    path: `${V1}/login-tools`,
+    id: 'listLoginTools',
+    tag: 'Providers',
+    summary: 'Check sign-in CLIs on this node',
+    description:
+      'Checks the configured agent commands, gh and glab on the answering node and gives their install commands.',
+    roles: READ,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/login-tools/:id`,
+    id: 'installLoginTool',
+    tag: 'Providers',
+    summary: 'Install a missing sign-in CLI',
+    description:
+      'Runs the Vespiary installer on this node and checks that the configured command is executable.',
+    roles: ADMIN,
+    params: loginToolParams,
+    body: 'none',
+  },
+
+  {
+    method: 'GET',
     path: `${V1}/providers`,
     id: 'listProviders',
     tag: 'Providers',
@@ -56,9 +80,9 @@ export const PROVIDER_OPERATIONS = [
     path: `${V1}/providers/:id/models`,
     id: 'listProviderModels',
     tag: 'Providers',
-    summary: "List a local runtime's models",
+    summary: 'List known and preferred provider models',
     description:
-      'The models Ollama or MLX has on this node, marking the configured one. Only an admin can ask the runtime again with `refresh=1`.',
+      'Configured names for remote providers, or the models Ollama or MLX has on this node, marking the configured one. Only an admin can ask the runtime again with `refresh=1`.',
     roles: READ,
     params: idParams,
     query: detectQuery,

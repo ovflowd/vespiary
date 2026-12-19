@@ -4,6 +4,7 @@ import { Modal } from '../../components/dialog.mjs';
 import { AccountForm } from '../../components/forms/account-form.mjs';
 import { ProjectForm } from '../../components/forms/project-form.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { LoginTool } from '../../components/login-tool.mjs';
 import { PeoplePanel, useChatPlatforms } from '../../components/people.mjs';
 import { api } from '../../lib/api.mjs';
 import { AUTH_KIND_LABELS } from '../../lib/constants.mjs';
@@ -29,7 +30,7 @@ const AddedAccounts = ({ list, onSignIn }) =>
     ${list.map(
       account =>
         html`<li class="row between">
-          <span>${account.label}</span>
+          <span>${account.label}</span><${LoginTool} id=${account.provider} />
           <span class="row">
             <span class="muted small"
               >${providerLabel(account.provider)} ·

@@ -9,6 +9,7 @@ import {
   releaseGrants,
   resolveProject,
 } from '#git/grant.mjs';
+import { mintInstallationToken } from '#git/minting.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
 
@@ -53,7 +54,7 @@ describe('git grants', () => {
       secret: 't',
       isDefault: true,
     });
-    await git.createProfile({
+    const meProfile = await git.createProfile({
       name: 'me',
       userName: 'Me',
       userEmail: 'me@example.com',
@@ -70,7 +71,7 @@ describe('git grants', () => {
     assert.equal(defaults.profile?.name, 'gh');
     assert.equal(defaults.profileFrom, 'host-default');
 
-    await git.setMapping(project.id, { profileId: 'me' });
+    await git.setMapping(project.id, { profileId: meProfile.id });
     const mapped = await resolveProject(t.services, project);
     assert.equal(mapped.profile?.name, 'me');
     assert.equal(mapped.profileFrom, 'mapping');
@@ -104,7 +105,7 @@ describe('git grants', () => {
       appId: '12345',
       secret: APP_KEY,
     });
-    await git.createProfile({
+    const botProfile = await git.createProfile({
       name: 'bot',
       userName: 'Bot',
       userEmail: 'bot@example.com',
@@ -112,7 +113,7 @@ describe('git grants', () => {
     });
     await git.setMapping(t.projectId, {
       accountId: app.id,
-      profileId: 'bot',
+      profileId: botProfile.id,
       tools: true,
     });
     const deps = {
@@ -221,7 +222,10 @@ describe('git grants', () => {
     const grant = await buildGrant(
       {
         services: t.services,
-        host: { fetch: host.fetch, now: Date.now },
+        host: {
+          fetch: host.fetch,
+          now: () => Date.parse('2026-12-17T12:00:00Z'),
+        },
         log: silent,
       },
       { jobId: 'j_ro', projectId: t.projectId, purpose: 'job', mode: 'ro' }
@@ -337,6 +341,11 @@ describe('git grants', () => {
       projectId: folder.id,
       purpose: 'push',
       mode: 'rw',
+    });
+    assert.deepEqual(local.pushProject, {
+      sourceKind: 'path',
+      source: '/srv/local',
+      defaultBranch: null,
     });
     assert.equal(local.transport, null);
     assert.match(local.notes[0] ?? '', /no remote repository/);
@@ -478,4 +487,68 @@ describe('git grants', () => {
       GH_HOST: 'github.example.com',
     });
   });
+});
+
+it('rechecks the CLI deadline after audit before dispatch to a satellite', async () => {
+  await using t = await withProject();
+  let now = Date.now();
+  const expiresAt = now + 120_000;
+  await t.services.git.createAccount({
+    label: 'shared',
+    method: 'cli',
+    host: 'github.com',
+    hostType: 'github',
+    isDefault: true,
+    expiresAt,
+    secret: JSON.stringify({
+      cli: 'gh',
+      dir: 'a'.repeat(32),
+      accessToken: 'fake-shared-token',
+      owner: 'alpha',
+      refreshedAt: now,
+      expiresAt,
+    }),
+  });
+  const services = {
+    ...t.services,
+    audit: {
+      ...t.services.audit,
+      record: async () => {
+        now += 60_000;
+        return 'fake-audit-id';
+      },
+    },
+  };
+  await assert.rejects(
+    buildGrant(
+      { services, host: { fetch, now: () => now }, log: silent },
+      {
+        jobId: 'j_delivery',
+        projectId: t.projectId,
+        purpose: 'job',
+        mode: 'ro',
+      }
+    ),
+    /alpha.*last refreshed/
+  );
+});
+
+it('rejects a GitHub installation response reflecting its App JWT', async () => {
+  await assert.rejects(
+    mintInstallationToken(
+      {
+        now: Date.now,
+        fetch: async (url, init) =>
+          url.endsWith('/installation')
+            ? Response.json({ id: 7 })
+            : Response.json(
+                { token: init?.headers?.authorization?.slice(7) },
+                { status: 201 }
+              ),
+      },
+      { apiUrl: 'https://api.github.com', appId: '123', privateKey: APP_KEY },
+      { path: 'acme/web', permissions: { contents: 'read' } }
+    ),
+    { code: 'E_INVALID' }
+  );
 });

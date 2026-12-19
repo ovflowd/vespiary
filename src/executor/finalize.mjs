@@ -4,10 +4,14 @@ import { join } from 'node:path';
 
 import { z } from 'zod';
 
+import { conflict } from '#core/errors.mjs';
 import { readTextFile } from '#core/fs.mjs';
 import { assertJobBranch } from '#services/job-branch.mjs';
+import { scrubText } from '#services/logs.mjs';
 
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
+import { publish, UNKNOWN_REPOSITORY } from './publish.mjs';
+import { PushSecurityError } from './push.mjs';
 
 /**
  * @import {
@@ -28,20 +32,26 @@ const configArgs = pairs =>
   pairs.flatMap(([key, value]) => ['-c', `${key}=${value}`]);
 
 const reserved =
-  /^[^\S\n]*(?:approved-by|signed-off-by|vespiary-[\w-]*|assisted-by)[^\S\n]*[:=]/im;
-const unsafe = /[\p{Cc}\p{Bidi_Control}\u2028\u2029]/u;
+  /^[^\S\n]*(?:co-authored-by|reviewed-by|approved-by|signed-off-by|vespiary-[\w-]*|assisted-by)[^\S\n]*[:=]/im;
+const unsafe = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/u;
 
 /** @param {string} value - Message or trailer */
 const clean = value => !unsafe.test(value.replaceAll(/[\n\t]/g, ''));
 
-/** @param {string} value - Agent input or title */
-const safeText = value => clean(value) && !reserved.test(value);
-
 /**
  * @param {string|null} raw - File contents
  * @param {string} title - Fallback subject
+ * @param {string[]} names - Configured trailers
  */
-const messageText = (raw, title) => {
+const messageText = (raw, title, names) => {
+  const keys = new Set(names.map(name => name.toLowerCase()));
+  /** @param {string} value - Agent input or title */
+  const safeText = value =>
+    clean(value) &&
+    !reserved.test(value) &&
+    !value
+      .split('\n')
+      .some(line => keys.has(line.split(/[:=]/, 1)[0].trim().toLowerCase()));
   const subject = raw?.split('\n', 1)[0].trim() ?? '';
   const fallback =
     safeText(title) && title.trim() ? title.trim() : 'Job changes';
@@ -63,12 +73,20 @@ export const commitMessage = async input => {
       () => null
     );
   }
-  const lines = [messageText(raw, job.title), '', `Vespiary-Job: ${job.id}`];
   const trailers = z
     .record(z.string().regex(/^[\w-]+$/), z.string().max(512))
     .safeParse(input.trailers);
+  const lines = [
+    messageText(raw, job.title, Object.keys(trailers.data ?? {})),
+    '',
+    `Vespiary-Job: ${job.id}`,
+  ];
   for (const [key, value] of Object.entries(trailers.data ?? {})) {
-    if (/^(?:approved-by$|signed-off-by$|vespiary-)/i.test(key)) {
+    if (
+      /^(?:co-authored-by$|reviewed-by$|approved-by$|signed-off-by$|vespiary-)/i.test(
+        key
+      )
+    ) {
       throw new Error('Reserved commit trailer');
     }
     const expanded = value
@@ -117,6 +135,7 @@ const commitLeftovers = async (context, input, options) => {
         }
       : input
   );
+
   const identity = configArgs([
     ['user.name', input.gitUser.name],
     ['user.email', input.gitUser.email ?? DEFAULT_GIT_EMAIL],
@@ -148,77 +167,103 @@ const commitLeftovers = async (context, input, options) => {
 };
 
 /**
- * Pushes the job's branch to origin.
- *
- * @param {WorkspaceContext} context - The workspace context
- * @param {FinalizeInput} input - The workspace and the environment pushes run
- * with
- * @param {GitOptions} options - git options for the worktree
- * @param {string} commit - Exact job commit to push
- * @returns {Promise<string | null>} Why the push was skipped, or null once it
- * went through
+ * @param {WorkspaceContext} context - Git runners
+ * @param {GitOptions} options - Worktree options
  */
-const pushBranch = async (context, input, options, commit) => {
-  const branch = input.workspace.branch ?? '';
-  assertJobBranch(branch, input.branchRules);
-  const pushOptions = {
-    cwd: options.cwd,
-    env: context.worktreeEnv(input.workspace, input.pushEnv),
-    timeoutMs: GIT_TIMEOUTS.push,
-  };
-  const remote = await context.probe(
-    ['remote', 'get-url', '--push', '--all', 'origin'],
-    pushOptions
+const detachedError = async (context, options) => {
+  const status = await context.run(
+    ['status', '--porcelain', '--untracked-files=normal'],
+    options
   );
-  if (!remote?.trim() || remote.trim().includes('\n')) {
-    return 'push skipped: expected one origin push URL';
-  }
-  const destination = `refs/heads/${branch}`;
-  const refs = await context.run(
-    ['ls-remote', '--symref', '--', remote.trim(), destination, 'HEAD'],
-    pushOptions
-  );
-  const head = /^ref: refs\/heads\/(.+)\tHEAD$/m.exec(refs);
-  if (!head) {
-    return 'push skipped: unknown remote default branch';
-  }
-  assertJobBranch(branch, [...(input.branchRules ?? []), head[1]]);
-  let expected = '';
-  for (const line of refs.split('\n')) {
-    const [value, name] = line.split('\t');
-    if (name !== destination) {
-      continue;
-    }
-    if (value.startsWith('ref: ')) {
-      return 'push skipped: symbolic remote branch';
-    }
-    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value) || expected) {
-      return 'push skipped: ambiguous remote branch';
-    }
-    expected = value;
-  }
-  // An explicit lease alone would allow overwriting divergent history.
-  if (expected) {
-    await context.run(
-      ['merge-base', '--is-ancestor', expected, commit],
-      options
-    );
-  }
-  await context.run(
-    [
-      'push',
-      '--quiet',
-      '--no-follow-tags',
-      `--force-with-lease=${destination}:${expected}`,
-      'origin',
-      `${commit}:${destination}`,
-    ],
-    pushOptions
-  );
-
-  return null;
+  return status.trim()
+    ? 'Detached HEAD has uncommitted changes that could not be saved to a branch'
+    : null;
 };
 
+/**
+ * @param {FinalizeInput['workspace']} workspace - Workspace saved at job start
+ */
+const recordedIdentity = workspace => {
+  if (workspace.repositoryIdentity === undefined) {
+    throw conflict(UNKNOWN_REPOSITORY);
+  }
+  return workspace.repositoryIdentity;
+};
+
+/**
+ * Commits what the agent left uncommitted and pushes the branch when asked. A
+ * git failure is reported in the result, not thrown: the job's own result still
+ * gets recorded.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {FinalizeInput} input - The workspace, job, git user, signing config
+ * and push settings
+ * @returns {Promise<FinalizeResult>} The head commit, commits ahead of the
+ * base, and what was done
+ */
+export const finalizeWorkspace = async (context, input) => {
+  const { workspace } = input;
+  /** @type {FinalizeResult} */
+  const result = {
+    commit: null,
+    commits: 0,
+    committed: false,
+    pushed: false,
+    error: null,
+  };
+  if (!workspace.isGit) {
+    return result;
+  }
+
+  const options = { cwd: workspace.root, env: context.worktreeEnv(workspace) };
+  try {
+    if (!workspace.branch) {
+      result.error = await detachedError(context, options);
+      return result;
+    }
+    if (input.branchRules) {
+      assertJobBranch(workspace.branch, input.branchRules);
+    }
+    result.committed = await integrate(context, input, options);
+    const head = await context.run(['rev-parse', 'HEAD'], options);
+    result.commit = head.trim();
+    result.subjectBody = await subjectBody(context, options, result.committed);
+    if (workspace.baseCommit) {
+      const ahead = await context.run(
+        ['rev-list', '--count', `${workspace.baseCommit}..HEAD`],
+        options
+      );
+      result.commits = Number(ahead.trim()) || 0;
+    }
+
+    if (input.push && result.commits > 0) {
+      if (!input.project || !input.branchRules) {
+        throw conflict('missing project or branch rules for push');
+      }
+      await publish({
+        project: input.project,
+        context,
+        branchRules: input.branchRules,
+        account: input.account,
+        identity: recordedIdentity(workspace),
+        id: input.job.id,
+        recordedBranch: input.job.branch,
+        branch: workspace.branch,
+        commit: result.commit,
+        options,
+        env: context.worktreeEnv(workspace, input.pushEnv),
+      });
+      result.pushed = true;
+    }
+  } catch (error) {
+    if (error instanceof PushSecurityError) {
+      result.securityAlert = true;
+    }
+    result.error = scrubText(/** @type {Error} */ (error).message);
+  }
+
+  return result;
+};
 /** Replay a reviewed linear range or make a two-parent commit, using executor signing.
  * @param {WorkspaceContext} context - Worktree Git access
  * @param {FinalizeInput} input - Commit identity and job
@@ -261,59 +306,12 @@ async function integrate(context, input, options) {
   return true;
 }
 
-/**
- * Commits what the agent left uncommitted and pushes the branch when asked. A
- * git failure is reported in the result, not thrown: the job's own result still
- * gets recorded.
- *
- * @param {WorkspaceContext} context - The workspace context
- * @param {FinalizeInput} input - The workspace, job, git user, signing config
- * and push settings
- * @returns {Promise<FinalizeResult>} The head commit, commits ahead of the
- * base, and what was done
- */
-export const finalizeWorkspace = async (context, input) => {
-  const { workspace } = input;
-  /** @type {FinalizeResult} */
-  const result = {
-    commit: null,
-    commits: 0,
-    committed: false,
-    pushed: false,
-    error: null,
-  };
-  if (!workspace.isGit || !workspace.branch) {
-    return result;
+/** @param {WorkspaceContext} context - Git runners
+ * @param {GitOptions} options - Checkout
+ * @param {boolean} committed - Executor made a commit */
+async function subjectBody(context, options, committed) {
+  if (committed) {
+    const body = await context.run(['log', '-1', '--format=%B'], options);
+    return body.split('\n\nVespiary-Job:')[0].trim();
   }
-
-  const options = { cwd: workspace.root, env: context.worktreeEnv(workspace) };
-  try {
-    if (input.branchRules) {
-      assertJobBranch(workspace.branch, input.branchRules);
-    }
-    result.committed = await integrate(context, input, options);
-    const head = await context.run(['rev-parse', 'HEAD'], options);
-    result.commit = head.trim();
-    if (result.committed) {
-      const body = await context.run(['log', '-1', '--format=%B'], options);
-      result.subjectBody = body.split('\n\nVespiary-Job:')[0].trim();
-    }
-
-    if (workspace.baseCommit) {
-      const ahead = await context.run(
-        ['rev-list', '--count', `${workspace.baseCommit}..HEAD`],
-        options
-      );
-      result.commits = Number(ahead.trim()) || 0;
-    }
-
-    if (input.push && result.commits > 0) {
-      result.error = await pushBranch(context, input, options, result.commit);
-      result.pushed = result.error === null;
-    }
-  } catch (error) {
-    result.error = /** @type {Error} */ (error).message;
-  }
-
-  return result;
-};
+}

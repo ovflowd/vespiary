@@ -213,7 +213,12 @@ export const pullTree = async (input, dir) => {
   try {
     const tree = join(dir, 'tree');
     const pulled = await transportOf(input.remote.kind).pull(
-      { tools: input.tools, remote: input.remote, files },
+      {
+        tools: input.tools,
+        remote: input.remote,
+        files,
+        password: input.credentials.password,
+      },
       tree,
       {
         maxBytes: sync.maxBytes,

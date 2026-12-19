@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +22,7 @@ import { waitUntil } from '#test/wait.mjs';
 
 import { loadGateConfig } from '../gate-config.mjs';
 import { claudeGateSettings, gateHookArgv, runGateHook } from '../gate.mjs';
+import { createHookEntry, hookEntry } from '../hook-entry.mjs';
 
 /** @import { IncomingHttpHeaders } from 'node:http' */
 /** @import { AddressInfo } from 'node:net' */
@@ -452,23 +461,70 @@ describe('gate hook', () => {
     assert.equal(decisionOf(result.stdout).permissionDecision, 'allow');
   });
 
-  it('runs as a separate process reading stdin', async () => {
-    const script = [
-      'import { runGate } from "./src/security/gate.mjs";',
-      'process.exitCode = await runGate({ stdin: process.stdin, stdout: process.stdout, configFile: process.argv[1] });',
-    ].join('\n');
-    const child = execFileAsync(
-      process.execPath,
-      ['--input-type=module', '-e', script, configFile],
-      {
-        cwd: new URL('../../..', import.meta.url),
-        env: { PATH: process.env.PATH },
-      }
-    );
-    child.child.stdin?.end(hookInput('Bash', { command: 'gh auth login' }));
-    const { stdout } = await child;
-    assert.equal(decisionOf(stdout.trim()).permissionDecision, 'deny');
+  it('keeps the bin link after a release switch and removal of the loaded release', async () => {
+    const home = join(dir, 'state');
+    await mkdir(home, { mode: 0o700 });
+    const link = join(dir, 'vespiary');
+    const old = join(dir, 'old.mjs');
+    const next = join(dir, 'next.mjs');
+    await writeFile(old, "console.log('old')", { mode: 0o755 });
+    await writeFile(next, "console.log('new')", { mode: 0o755 });
+    await symlink(old, link);
+    const resolve = createHookEntry(dir, old);
+    const prefix = resolve(home);
+    const command = shellJoin([...prefix, 'gate']);
+    await rm(link);
+    await symlink(next, link);
+    await rm(old);
+    assert.deepEqual(resolve(home, 'inspect'), prefix);
+    assert.deepEqual(resolve(home), prefix);
+    const { stdout } = await execFileAsync('/bin/sh', ['-c', command]);
+    assert.equal(stdout.trim(), 'new');
+    await chmod(next, 0o775);
+    assert.throws(() => resolve(home, 'inspect'), /Unsafe hook path/);
+    assert.throws(() => resolve(home), /Unsafe hook path/);
   });
+
+  it('refuses a writable hook directory even after initial resolution', async () => {
+    hookEntry(dir);
+    const bin = join(dir, 'bin');
+    await chmod(bin, 0o770);
+    try {
+      assert.throws(() => hookEntry(dir), /Unsafe hook path/);
+      assert.throws(() => hookEntry(dir, 'inspect'), /Unsafe hook path/);
+    } finally {
+      await chmod(bin, 0o755);
+    }
+  });
+
+  for (const scope of ['orchestrator', 'job']) {
+    it(`requires blocking when the ${scope} executable disappears`, async () => {
+      const argv = gateHookArgv({ scope, configFile });
+      argv[0] = join(dir, 'missing-node');
+      const hook = claudeGateSettings({ argv }).hooks.PreToolUse[0]?.hooks[0];
+      assert.ok(hook);
+      await assert.rejects(execFileAsync('/bin/sh', ['-c', hook.command]), {
+        code: 127,
+      });
+      assert.equal(hook.onFailure, 'block');
+    });
+
+    it(`runs the generated ${scope} hook without node or vespiary on PATH`, async () => {
+      const argv = gateHookArgv({ scope, configFile });
+      assert.deepEqual(argv.slice(0, 2), hookEntry(dir));
+      const { hooks } = claudeGateSettings({ argv });
+      const command = hooks.PreToolUse[0]?.hooks[0]?.command;
+      assert.ok(command);
+      const child = execFileAsync('/bin/sh', ['-c', command], {
+        cwd: dir,
+        env: { HOME: '/var/lib/vespiary', USER: 'vespiary', PATH: dir },
+        timeout: 10_000,
+      });
+      child.child.stdin?.end(hookInput('Bash', { command: 'gh auth login' }));
+      const { stdout } = await child;
+      assert.equal(decisionOf(stdout.trim()).permissionDecision, 'deny');
+    });
+  }
 
   it('builds a quoted hook command and Claude Code settings whose timeout covers the approval wait', () => {
     assert.equal(shellQuote('/usr/bin/node'), '/usr/bin/node');
@@ -476,11 +532,8 @@ describe('gate hook', () => {
     const argv = gateHookArgv({
       scope: 'orchestrator',
       configFile: '/srv/my home/gate.json',
-      nodePath: '/usr/bin/node',
-      cliPath: '/opt/vespiary/bin/vespiary.mjs',
     });
-    const command =
-      "/usr/bin/node /opt/vespiary/bin/vespiary.mjs gate --scope orchestrator --config '/srv/my home/gate.json'";
+    const command = `${shellQuote('/srv/my home/bin/node')} ${shellQuote('/srv/my home/bin/vespiary')} gate --scope orchestrator --config '/srv/my home/gate.json'`;
     assert.equal(shellJoin(argv), command);
     const settings = claudeGateSettings({ argv, approvalTimeoutSec: 600 });
     const hook = settings.hooks.PreToolUse[0];

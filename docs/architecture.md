@@ -142,7 +142,7 @@ A project's worktrees share one repository, so one job can break the next, for e
 repository's protected config keys and shallow state before each job. Afterwards it restores both,
 saves what the job changed in the job's folder and reports it with the result.
 
-### Commit messages and Land
+### Commit messages
 
 For uncommitted changes, write a subject of 1–100 characters and an optional body to
 `$VESPIARY_COMMIT_MESSAGE` in scratch. Missing or invalid messages fall back to the job title.
@@ -159,7 +159,8 @@ The executor rejects forged approval, sign-off and attribution trailers in agent
 An unsafe title falls back to `Job changes`. The final message including trailers is limited
 to 65,536 bytes. Invalid trailer expansions or an oversized result stop the commit.
 
-See the [merge queue](merge-queue.md) for owner-approved landing of reviewed work.
+The [merge queue](merge-queue.md) runs on the leader. Database leases serialize processing
+and landing. The executor fleet builds and checks candidates. Only the leader updates a base.
 
 ## The orchestrator
 
@@ -171,7 +172,12 @@ reaches Vespiary only through MCP, with an `orchestrator` token.
 It plans and delegates through MCP: it reads requests and finished jobs, queues jobs and reviews,
 publishes the board, and asks people with `notify_humans` or `request_approval`. Reviews are jobs of
 kind `review` with a parent. Its instructions cap the rounds at `swarm.review.maxRounds`, so a
-review never loops forever.
+review never loops forever. A writable follow-up records the source job as its parent and in
+`metadata.fixOf`. Its branch starts at the source tip, or at the current base if that tip is
+already an ancestor. The recorded commit is the minimum history for a fix. Stale ancestors
+are skipped, divergent tips and occupied fix branches fail. A review defaults to read-only
+and checks out its parent's recorded commit detached. A missing commit fails the review.
+[Review dependency installation](design/project-sources.md#security) requires project opt-in.
 
 A guard watches the pane. When the pane sits idle while work is waiting, the guard types a
 one-line nudge, never while a dialog is open. If it stays idle, the guard restarts the agent with

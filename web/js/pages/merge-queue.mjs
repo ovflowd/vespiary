@@ -6,6 +6,7 @@ import { html } from '../lib/html.mjs';
 import { mergeEntries } from '../lib/merge-queue.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, location, jobPath } from '../lib/router.mjs';
+import { signIn } from '../lib/session.mjs';
 
 /** Refresh positions and decisions while jobs run. */
 export const useMergeQueue = () =>
@@ -30,6 +31,9 @@ export function MergeList({ resource, approvals = false }) {
   const command = (action, id, label, extra = {}) =>
     html`<${ActionButton}
       onClick=${async () => {
+        if (['approve', 'grant'].includes(action)) {
+          await signIn();
+        }
         await api.post('/merge-queue', { action, id, ...extra });
         await resource.reload();
       }}
@@ -128,7 +132,7 @@ function entryRow(e, button) {
     <div class="merge-links">
       ${e.state === 'waiting' && html`${button('up', e.id, 'Move up')} ${button('down', e.id, 'Move down')} ${button('priority', e.id, 'Raise priority', { priority: e.priority + 1 })}`}
       ${e.state === 'failed' && failureActions(e, button)}
-      ${e.state === 'needs decision' && button('approve', e.id, 'Approve Land', { candidate: e.candidate })}
+      ${e.state === 'needs decision' && button('approve', e.id, 'Approve Land', { candidate: e.candidate, expected: e.base })}
       ${!['landed', 'landing'].includes(e.state) && button('remove', e.id, 'Remove')}
     </div>
   </article>`;

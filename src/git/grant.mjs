@@ -1,4 +1,4 @@
-import { notFound } from '#core/errors.mjs';
+import { conflict, notFound } from '#core/errors.mjs';
 import { branchRules } from '#services/job-branch.mjs';
 
 import { APP_TOOLS_PERMISSIONS, MINTED_NAMESPACE } from './constants.mjs';
@@ -6,7 +6,7 @@ import {
   accountSecret,
   httpsToken,
   httpsUsername,
-  parseOauthSecret,
+  apiCredential,
 } from './credentials.mjs';
 import { apiBase } from './hosts.mjs';
 import { jobToolsRefusal, projectJobTools } from './job-tools.mjs';
@@ -16,6 +16,7 @@ import {
   revokeProjectToken,
 } from './minting.mjs';
 import { parseRemote } from './remote.mjs';
+import { checkTransportExpiry } from './transport.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { Job, Project, Services } from '#services/types.d.ts' */
@@ -38,6 +39,7 @@ import { parseRemote } from './remote.mjs';
  * @typedef {object} GrantDeps
  * @property {Pick<Services, 'git' | 'secrets' | 'kv' | 'projects' | 'audit' | 'settings'>}
  * services - Accounts, secrets, minted tokens and the audit log
+ * @property {string} [grantKey] - Satellite attempt key, otherwise the local job id
  * @property {HostDeps} host - fetch, the clock and binaries
  * @property {Pick<Logger, 'warn'>} log - Where revocation failures go
  */
@@ -117,33 +119,12 @@ export const resolveProject = async (services, project) => {
  * @returns {Promise<void>}
  */
 const remember = async (deps, jobId, record) => {
-  const stored = await deps.services.kv.get(MINTED_NAMESPACE, jobId);
+  const key = deps.grantKey ?? jobId;
+  const stored = await deps.services.kv.get(MINTED_NAMESPACE, key);
   const list = Array.isArray(stored) ? stored : [];
-  await deps.services.kv.set(MINTED_NAMESPACE, jobId, [...list, record], {
+  await deps.services.kv.set(MINTED_NAMESPACE, key, [...list, record], {
     encrypt: true,
   });
-};
-
-/**
- * The token a GitLab account calls the API with.
- *
- * @param {GrantDeps} deps - Services and host access
- * @param {GitAccountRecord} account - A `token`, `oauth` or `cli` GitLab
- * account
- * @returns {Promise<string>} The token
- */
-const gitlabApiToken = async (deps, account) => {
-  if (account.method === 'cli') {
-    const { token } = await httpsToken(deps, account);
-
-    return token;
-  }
-
-  const secret = await accountSecret(deps.services, account);
-
-  return account.method === 'oauth'
-    ? parseOauthSecret(secret).accessToken
-    : secret;
 };
 
 /**
@@ -192,8 +173,8 @@ const mintToolsEnv = async (deps, { jobId, account, repo }) => {
   }
 
   const apiUrl = /** @type {string} */ (apiBase(account));
-  const token = await gitlabApiToken(deps, account);
-  const minted = await mintProjectToken(deps.host, {
+  const { token, apiHost } = await apiCredential(deps, account);
+  const minted = await mintProjectToken(apiHost, {
     apiUrl,
     token,
     path: repo.path,
@@ -257,7 +238,7 @@ const toolsEnv = async (deps, input) => {
  * @param {GrantDeps} deps - Services and host access
  * @param {{ jobId: string, account: GitAccountRecord, repo: RepoRef }} input
  * - The job, its account and repository
- * @returns {Promise<{ transport: Transport, minted: boolean }>} The
+ * @returns {Promise<{ transport: Transport, minted: boolean, checkCurrent?:()=>Promise<void> }>} The
  * credential, and whether a token was minted for it
  */
 const grantTransport = async (deps, { jobId, account, repo }) => {
@@ -286,8 +267,10 @@ const grantTransport = async (deps, { jobId, account, repo }) => {
       username: httpsUsername(account),
       password: token.token,
       expiresAt: token.expiresAt,
+      ...(token.refreshDetail ? { refreshDetail: token.refreshDetail } : {}),
     },
     minted: token.minted,
+    checkCurrent: token.checkCurrent,
   };
 };
 
@@ -344,6 +327,11 @@ export const buildGrant = async (deps, { jobId, projectId, purpose, mode }) => {
   };
   if (purpose === 'push') {
     const policy = await deps.services.settings.get('mergeQueue');
+    grant.pushProject = {
+      sourceKind: project.sourceKind,
+      source: project.source,
+      defaultBranch: project.defaultBranch,
+    };
     grant.branchRules = branchRules(project, policy.baseBranches);
   }
   if (!account) {
@@ -358,7 +346,7 @@ export const buildGrant = async (deps, { jobId, projectId, purpose, mode }) => {
     return grant;
   }
 
-  const { transport, minted } = await grantTransport(deps, {
+  const { transport, minted, checkCurrent } = await grantTransport(deps, {
     jobId,
     account,
     repo,
@@ -382,14 +370,11 @@ export const buildGrant = async (deps, { jobId, projectId, purpose, mode }) => {
     via: 'executor',
     action: 'git.grant',
     target: account.id,
-    data: {
-      projectId,
-      purpose,
-      minted,
-      tools: grant.tools !== null,
-    },
+    data: { projectId, purpose, minted, tools: grant.tools !== null },
   });
 
+  await checkCurrent?.();
+  checkTransportExpiry(transport, deps.host.now());
   return grant;
 };
 
@@ -402,7 +387,8 @@ export const buildGrant = async (deps, { jobId, projectId, purpose, mode }) => {
  * @returns {Promise<number>} How many tokens were revoked
  */
 export const releaseGrants = async (deps, jobId) => {
-  const stored = await deps.services.kv.get(MINTED_NAMESPACE, jobId);
+  const key = deps.grantKey ?? jobId;
+  const stored = await deps.services.kv.get(MINTED_NAMESPACE, key);
   const list = /** @type {MintedToken[]} */ (
     Array.isArray(stored) ? stored : []
   );
@@ -413,8 +399,11 @@ export const releaseGrants = async (deps, jobId) => {
         await revokeInstallationToken(deps.host, record.apiUrl, record.token);
       } else {
         const account = await deps.services.git.getAccount(record.accountId);
-        const token = await gitlabApiToken(deps, account);
-        await revokeProjectToken(deps.host, {
+        if (account.method === 'cli' && apiBase(account) !== record.apiUrl) {
+          throw conflict('the GitLab API endpoint changed since minting');
+        }
+        const { token, apiHost } = await apiCredential(deps, account);
+        await revokeProjectToken(apiHost, {
           apiUrl: record.apiUrl,
           token,
           path: record.project,
@@ -431,7 +420,7 @@ export const releaseGrants = async (deps, jobId) => {
     }
   }
 
-  await deps.services.kv.delete(MINTED_NAMESPACE, jobId);
+  await deps.services.kv.delete(MINTED_NAMESPACE, key);
 
   return revoked;
 };

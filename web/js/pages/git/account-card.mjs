@@ -2,6 +2,7 @@ import { ActionButton } from '../../components/buttons.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { ItemCard } from '../../components/item-card.mjs';
+import { GitLoginTool } from '../../components/login-tool.mjs';
 import { Badge, Time } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
 import { accountIcon } from '../projects/sources.mjs';
@@ -24,7 +25,7 @@ const METHODS = /** @type {Record<string, string>} */ ({
  * @param {any} account - The account
  * @returns {string | null} The login, without `@`
  */
-export const accountLogin = account =>
+const accountLogin = account =>
   account.username ?? account.lastCheck?.login ?? null;
 
 /**
@@ -72,6 +73,7 @@ export const AccountCard = ({ account, onTest, onRemove }) => {
       >
       ${account.isDefault ? html`<${Badge} tone="info" plain=${true}>default for ${account.host}<//>` : null}
     </div>
+    <${GitLoginTool} method=${account.method} hostType=${account.hostType} />
     ${account.expiresAt ? html`<p class="muted small">Expires <${Time} at=${account.expiresAt} /></p>` : null}
     <div class="row end">
       <${ActionButton} class="small" onClick=${() => onTest(account)}>Test<//>

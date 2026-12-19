@@ -23,6 +23,7 @@ import {
 
 import { writeRunFiles } from '../credentials.mjs';
 import { quoteCommandArg } from '../names.mjs';
+import { runTool } from '../run.mjs';
 import { transportOf } from '../transports.mjs';
 
 const run = promisify(execFile);
@@ -68,6 +69,28 @@ const stubTools = stdout => {
 };
 
 describe('file remote transports', () => {
+  it('removes credentials from remote tool failures', async () => {
+    const tools = stubTools('');
+    tools.run = async () => ({
+      code: 1,
+      stdout: '',
+      stderr: `refused ${FAKE_PASSWORD} Authorization: Basic leaked`,
+    });
+    await assert.rejects(
+      runTool(
+        {
+          tools,
+          remote: fakeRemote(),
+          password: FAKE_PASSWORD,
+          files: { dir: '.', dispose: async () => {} },
+        },
+        ['sftp'],
+        { args: [], env: {}, timeoutMs: 1000, what: 'list' }
+      ),
+      { message: /refused \[redacted\] Authorization: \[redacted\]$/ }
+    );
+  });
+
   it('gives sftp the ssh options before -b, so a password login can prompt', async () => {
     await using server = await createFakeRemote();
     await using base = await mkdtempDisposable(join(tmpdir(), 'tr-'));

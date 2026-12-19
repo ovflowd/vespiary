@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { publicView } from '#services/git.mjs';
+import { git as runGit } from '#test/executor.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 const SSH_KEY =
@@ -34,6 +37,75 @@ describe('git service', () => {
     assert.equal(stored2, 'rotated');
   });
 
+  it('probes SSH access without publishing any refs', async () => {
+    await using t = await createTestServices();
+    const remote = join(t.paths.home, 'remote.git');
+    runGit(t.paths.home, ['init', '--quiet', '--bare', remote]);
+    const ssh = join(t.paths.home, 'ssh');
+    await writeFile(
+      ssh,
+      '#!/bin/sh\nexec git-receive-pack "$(dirname "$0")/remote.git"\n',
+      { mode: 0o700 }
+    );
+    const old = process.env.GIT_SSH_COMMAND;
+    process.env.GIT_SSH_COMMAND = ssh;
+    try {
+      const project = await t.services.projects.create({
+        name: 'remote',
+        sourceKind: 'git',
+        source: 'git@forge.example:org/site.git',
+        autoPush: true,
+      });
+      assert.equal(project.pushBranches, true);
+      assert.equal(runGit(remote, ['for-each-ref']), '');
+    } finally {
+      if (old === undefined) {
+        delete process.env.GIT_SSH_COMMAND;
+      } else {
+        process.env.GIT_SSH_COMMAND = old;
+      }
+    }
+  });
+
+  it('uses the host account for automatic push defaults and respects a denied repository', async () => {
+    await using t = await createTestServices();
+    const { git, projects } = t.services;
+    const account = await git.createAccount({
+      label: 'work',
+      host: 'github.com',
+      hostType: 'github',
+      method: 'token',
+      secret: 'test',
+      isDefault: true,
+    });
+    await git.recordAccountCheck(account.id, {
+      check: {
+        status: 'ok',
+        missing: [],
+        at: t.clock.now(),
+        detail: 'checked',
+        repos: [
+          { repo: 'me/site', ok: true, canWrite: true, detail: 'can push' },
+          { repo: 'me/library', ok: false, detail: 'read only' },
+        ],
+      },
+    });
+    const site = await projects.create({
+      sourceKind: 'git',
+      name: 'site',
+      source: 'git@github.com:me/site.git',
+      autoPush: true,
+    });
+    const library = await projects.create({
+      sourceKind: 'git',
+      name: 'library',
+      source: 'https://github.com/me/library.git',
+      autoPush: true,
+    });
+    assert.equal(site.pushBranches, true);
+    assert.equal(library.pushBranches, false);
+  });
+
   it('keeps one default account per host and one default profile', async () => {
     await using t = await createTestServices();
     const { git } = t.services;
@@ -63,8 +135,12 @@ describe('git service', () => {
 
     const profile = { userName: 'Me', userEmail: 'me@example.com' };
     await git.createProfile({ ...profile, name: 'one', isDefault: true });
-    await git.createProfile({ ...profile, name: 'two', hosts: ['gitlab.com'] });
-    await git.updateProfile('two', { isDefault: true });
+    const two = await git.createProfile({
+      ...profile,
+      name: 'two',
+      hosts: ['gitlab.com'],
+    });
+    await git.updateProfile(two.id, { isDefault: true });
     const listed = await git.listProfiles();
     assert.deepEqual(
       listed.filter(item => item.isDefault).map(item => item.name),
@@ -74,6 +150,39 @@ describe('git service', () => {
     assert.equal(fallbackProfile?.from, 'host-default');
     const fallbackProfile2 = await git.defaultProfile('github.com');
     assert.equal(fallbackProfile2?.profile.name, 'two');
+  });
+
+  it('rejects a stale signing replacement even within the same clock tick', async () => {
+    await using t = await createTestServices();
+    const { git, secrets } = t.services;
+    const identity = {
+      name: 'race',
+      userName: 'Me',
+      userEmail: 'me@example.com',
+    };
+    const original = await git.createProfile(identity);
+    const signed = await git.updateProfile(original.id, {
+      expectedUpdatedAt: original.updatedAt,
+      replacement: {
+        ...identity,
+        signing: 'ssh',
+        publicKey: SSH_KEY,
+        secret: 'held',
+      },
+    });
+    assert.ok(signed.updatedAt > original.updatedAt);
+    await assert.rejects(
+      git.updateProfile(original.id, {
+        expectedUpdatedAt: original.updatedAt,
+        replacement: { ...identity, signing: 'none' },
+      }),
+      { code: 'E_CONFLICT' }
+    );
+    const latest = await git.getProfile(original.id);
+    assert.deepEqual(latest, signed);
+    const held = await secrets.resolve(latest.secretRef);
+    assert.equal(held, 'held');
+    assert.equal(t.eventsOf('git.updated').length, 2);
   });
 
   it('validates profiles and refuses removals still in use', async () => {
@@ -118,7 +227,7 @@ describe('git service', () => {
     });
     await git.setMapping(project.id, {
       accountId: 'deploy',
-      profileId: 'signer',
+      profileId: signer.id,
       tools: false,
     });
     await assert.rejects(git.removeAccount(account.id), { code: 'E_CONFLICT' });
@@ -182,4 +291,66 @@ describe('git service', () => {
     const removed = await integrationCache.get(account.id, 'repos');
     assert.equal(removed, null);
   });
+});
+
+it('keeps automatic pushing off for ambiguous, stale or incomplete write checks', async () => {
+  await using t = await createTestServices();
+  const { git, projects } = t.services;
+  const base = {
+    host: 'github.com',
+    hostType: /** @type {const} */ ('github'),
+    method: /** @type {const} */ ('token'),
+    secret: 'test',
+  };
+  const account = await git.createAccount({
+    ...base,
+    label: 'one',
+    isDefault: true,
+  });
+  const input = {
+    sourceKind: /** @type {const} */ ('git'),
+    source: 'https://github.com/me/site.git',
+    autoPush: /** @type {const} */ (true),
+  };
+  const check = {
+    status: /** @type {const} */ ('ok'),
+    at: t.clock.now(),
+    detail: 'checked',
+    missing: [],
+    repos: [{ repo: 'me/site', ok: true, canWrite: true, detail: 'can push' }],
+  };
+  for (const [name, patch] of Object.entries({
+    stale: { at: check.at - 3600000 },
+    scope: { missing: ['repo'] },
+    installed: { repos: [{ repo: 'me/site', ok: true, detail: 'installed' }] },
+  })) {
+    await git.recordAccountCheck(account.id, { check: { ...check, ...patch } });
+    const project = await projects.create({ ...input, name });
+    assert.equal(project.pushBranches, false);
+  }
+  const app = await git.createAccount({
+    ...base,
+    method: 'github-app',
+    label: 'app',
+    appId: '42',
+  });
+  await git.recordAccountCheck(app.id, {
+    check: {
+      ...check,
+      scopes: ['contents:read'],
+      missing: ['Contents: read and write'],
+      repos: [{ repo: 'me/site', ok: true, detail: 'installed' }],
+    },
+  });
+  const readOnly = await projects.create({
+    ...input,
+    name: 'read-only-app',
+    autoPush: app.id,
+  });
+  assert.equal(readOnly.pushBranches, false);
+  const other = await git.createAccount({ ...base, label: 'two' });
+  await git.recordAccountCheck(account.id, { check });
+  await git.recordAccountCheck(other.id, { check });
+  const project = await projects.create({ ...input, name: 'ambiguous' });
+  assert.equal(project.pushBranches, false);
 });

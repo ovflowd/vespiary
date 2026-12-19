@@ -1,82 +1,104 @@
 # Merge queue
 
-Use **Queue → Merge queue** to integrate reviewed work onto a Git project's default branch.
-The leader lands one entry per project and base at a time. Each job runs on the normal
-executor fleet. The leader alone updates the base.
+Use **Queue → Merge queue** for reviewed Git jobs. Each project and base has a queue. The
+leader processes one eligible entry at a time in arrival order within each priority.
+The integration and check jobs run on the executor fleet.
 
 ## Configure a project
 
-Set a default branch and enable branch pushes. The following example replaces the project's
-provider overrides. Include any existing overrides you want to keep.
+Set a default branch and enable job branch pushes. Configure a signing identity and make
+the public key available for verification on the leader. Then enable the queue in
+**Settings → Merge queue** or set project overrides with the CLI.
 
 ```sh
 vespiary projects set demo defaultBranch main
 vespiary projects set demo pushBranches on
-vespiary projects set demo providerOverrides '{"land":{"queueReviewedWork":true,"requireSignature":true,"checks":[["npm","run","lint"],["npm","run","typecheck"],["npm","run","format:check"],["npm","run","docs:api"],["npm","run","test:storybook"],["npm","test"]]}}'
+vespiary merge-queue settings --project demo '{"enabled":true,"baseBranches":["main"],"checks":[["npm","test"]],"allowBaselineFailures":false}'
 ```
 
-Set up dependencies with the project's setup command. Checks run directly with the setup
-environment in separate worktrees at the base and candidate commits. The default list is
-empty. A nonzero exit is baseline-only if the same command failed with the same exit code and
-output fingerprint on the base. For a complete Node spec failure summary, Vespiary compares
-test titles and locations alongside stderr, ignoring variable test durations. For other reporters,
-use deterministic output because timings, paths and other
-variable output can cause a repeat failure to block. Inspect both logs before retrying.
+The default check list is empty. Configure dependency installation for read-only check jobs.
+Checks are argument arrays run with the setup environment. They execute code from the
+repository, so only enable them on trusted projects. Signatures are required by default.
+Keep speculative group size at 1, the only supported value in 0.3.0. Configured bases
+remain protected from ordinary job pushes even if the queue is off.
 
-Configure a signing profile and make its public key available for verification. The default
-requires a signature verifiable by Git on the leader. A project that permits unsigned commits
-can set `requireSignature` to `false`. A change to the remote, branch, signature requirement or
-commands selects a separate queue. Revoke active grants before switching configuration.
+## Queue and review
 
-## Add reviewed work
+Run a read-only review with the work job as its parent. Without a base override the
+review starts at the parent's commit. The latest review must succeed on that pushed
+commit, start its result with `APPROVED` alone on a line and contain no line beginning
+with `BLOCKER`. Review the newest fix round. Jobs without checkout evidence need a
+fresh run and review.
 
-Queue a read-only review with the work job as its parent. A review without a base ref defaults
-to the parent's commit. The latest review must succeed on the pushed SHA, start its result with
-`APPROVED` on a line alone and have no line starting with `BLOCKER`. For branches ending in
-`-rN`, review the newest fix job. Its head must include the earlier changes. Work predating the
-executor's checkout and remote records needs a fresh run and review.
-
-With a land policy, new approvals enter automatically unless you turn this off. You can also use
-**Add to merge queue** on the job page or the `merge_queue_add` MCP tool. Agents can add or
-reorder work in their project. The job ID shown by the queue identifies the latest fix round.
+Choose **Add to merge queue** on the job page. Enable automatic enrollment to queue
+newly approved work on the first configured base. Agents can use `merge_queue_add` to
+add, reorder or remove work in their project. Removal requires confirmation.
+Use `merge_queue_list` to see queues. Administrators can use `merge_queue_manage` for
+pause, resume, retry and revocation.
 
 ```sh
-vespiary merge-queue manual demo
-vespiary merge-queue add j_first
-vespiary merge-queue add j_second --depends j_first --priority 5
+vespiary merge-queue add j_first --base main
+vespiary merge-queue add j_second --depends j_first
 vespiary merge-queue ls
 vespiary merge-queue up j_second
-vespiary merge-queue down j_second
-vespiary merge-queue priority j_second --priority 2
-vespiary merge-queue automatic demo
-```
-
-Higher priorities run first, then arrival order. Add dependencies first. A dependent waits until
-every listed entry lands. The integration agent applies the reviewed change to the current
-base, resolves conflicts and by default leaves a squash for the executor to commit with the source message.
-The queue links the integration and both check jobs.
-
-## Approve and operate the queue
-
-Inspect the candidate SHA and logs. Choose **Approve Land** on the queue or on **Approvals →
-Merge queue**. Select standing approval in [settings](configuration.md#mergequeue) before granting it.
-The grant covers reviews completed during its configured lifetime. Only owners and local administrators can
-authorize landing. See [security](security.md#job-pushes-and-experimental-land).
-
-```sh
-vespiary merge-queue approve j_first --candidate "$sha"
-vespiary merge-queue settings --project demo '{"approvalMode":"standing","approvalHours":2}'
-vespiary merge-queue grant demo
-vespiary merge-queue revoke demo
 vespiary merge-queue pause demo
 vespiary merge-queue resume demo
-vespiary merge-queue retry j_first
-vespiary merge-queue fix j_first
-vespiary merge-queue remove j_first
 ```
 
-The leader fetches the exact refs, verifies the configured commit history against the tested base and pushes without
-force. A moved base sends the entry to the front for fresh integration and approval. The audit
-log records the old and new SHA and approver. Landed and failed entries emit alerts. On failure
-the next eligible entry can proceed. Retry a transient failure or queue a fix on the original
-work and review that new round. Removing an entry leaves its jobs and logs in the job history.
+Dependencies must already be queued and must land first. The leader records the base
+SHA and queues an integration job to apply the reviewed head. By default the executor
+commits a squash with the source message. It can also replay a linear range or keep
+the reviewed head as a merge parent. Check jobs record results for the exact base and
+candidate. With baseline failures allowed, a failing check needs the same exit code and
+output fingerprint on both commits. Variable output may prevent a match. Inspect both
+logs. Set `waitForRequiredCI` for GitHub.com protected status checks.
+
+## Authorize landing
+
+Inspect the two SHAs, review, integration log and check results. Select **Approve Land**
+and verify with an owner passkey. The requester cannot approve. The decision covers
+only that candidate and base. The CLI, agent tools, chat and bearer tokens cannot grant
+approval. To authorize a time window instead, select standing approval in settings,
+then grant it in **Approvals → Merge queue**. Only work reviewed during the window
+qualifies. Revoke the grant there or with `vespiary merge-queue revoke demo`.
+Revoke grants before changing policy. Changes to the remote, branch or verification
+policy can select a separate queue.
+
+## How the update works
+
+Database leases serialize the worker and each base. Before sending a write the leader
+persists an in-progress marker, verifies the integration and check records, fetches the
+named branches, checks ancestry and verifies every incoming signature when required.
+It rechecks leadership, review and authorization. The update always names the immutable
+candidate SHA. Repointing the integration branch cannot substitute another commit.
+
+- For Git remotes, the leader uses an explicit `--force-with-lease=refs/heads/<base>:<expected>`
+  with the verified candidate as source. The remote must still have the expected old SHA
+  when it locks the ref. A concurrent update after advertisement also fails that test.
+- For GitHub.com HTTPS grants and a single-parent squash, the ref API receives the
+  candidate and `force: false` when branch protection prevents force pushes and deletion
+  and applies to administrators. Otherwise the leader uses the explicit Git lease. Any
+  competing forward change then puts the candidate off the new history. Fast-forward
+  alone does not detect a rewind or an intermediate commit in a longer range, so
+  multi-commit updates use the explicit Git lease.
+- For GitLab.com HTTPS grants the leader checks the branch API and uses the Git lease
+  for the write. A merge request's source SHA alone cannot pin the target or guarantee
+  the resulting commit ID.
+
+The leader reads the base back. On confirmation it audits both commits, approver and
+checks and attempts to remove the integration branch under `vespiary/` with a lease
+on its exact tip. A cleanup warning leaves the landed change in place.
+
+## Recover a queue
+
+A moved base or missing or rewritten candidate sends the work back to the front for
+fresh integration and checks. The old decision is discarded. The default limit is
+three retries. A failed entry raises an alert. Inspect its logs, fix and review the
+work again, or use `vespiary merge-queue retry j_first` after a transient failure.
+
+After a lost response the leader reads the base again. An unreadable or inconclusive
+outcome, a mismatch after a successful write, or an interrupted landing pauses the
+queue with **unknown: verify**. Check the host's ref history and audit log for the
+candidate before proceeding. If already landed, remove the entry and resume. Otherwise
+confirm there is no outstanding write, remove the entry, add the reviewed job again
+and resume. Removal keeps the jobs and logs.

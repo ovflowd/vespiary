@@ -1,11 +1,12 @@
 import { ID_PREFIX } from '#core/constants.mjs';
 import { newId } from '#core/ids.mjs';
-import { redactDeep } from '#core/logger.mjs';
 
+import { publicEventData, scrubActor, scrubText } from './logs.mjs';
 import {
   bindOperations,
   clampLimit,
   fromJson,
+  textSearch,
   toJson,
   whereClause,
 } from './utils.mjs';
@@ -22,11 +23,11 @@ import {
 const toEntry = row => ({
   id: row.id,
   at: Number(row.at),
-  actor: row.actor,
-  via: row.via,
-  action: row.action,
-  target: row.target ?? null,
-  data: fromJson(row.data, {}),
+  actor: scrubActor(row.actor),
+  via: scrubText(row.via, Infinity),
+  action: scrubText(row.action, Infinity),
+  target: row.target ? scrubText(row.target, Infinity) : (row.target ?? null),
+  data: publicEventData(fromJson(row.data, {})),
 });
 
 /**
@@ -47,11 +48,15 @@ const record = async ({ store, clock }, entry) => {
     [
       id,
       clock.now(),
-      entry.actor,
-      entry.via,
-      entry.action,
-      entry.target ?? null,
-      toJson(redactDeep(entry.data ?? {})),
+      scrubActor(entry.actor),
+      scrubText(entry.via, Infinity),
+      scrubText(entry.action, Infinity),
+      entry.target ? scrubText(entry.target, Infinity) : (entry.target ?? null),
+      toJson(
+        publicEventData(
+          /** @type {Record<string,unknown>} */ (entry.data ?? {})
+        )
+      ),
     ]
   );
 
@@ -63,21 +68,40 @@ const record = async ({ store, clock }, entry) => {
  *
  * @param {ServiceDeps} deps - The store
  * @param {{ limit?: number, before?: string, action?: string,
- * actor?: string }} [query] - Filters and a page cursor
- * @returns {Promise<AuditEntry[]>} The entries
+ * actor?: string, search?: string, since?: string, until?: string }} [query] - Filters and a page cursor
+ * @returns {Promise<{entries: AuditEntry[], next: string | null}>} The entries
  */
-const list = async ({ store }, query = {}) => {
+const page = async ({ store }, query = {}) => {
+  const limit = clampLimit(query.limit);
   const { where, params } = whereClause([
+    textSearch(['actor', 'action', 'target'], query.search),
+    query.since && ['at >= ?', Date.parse(query.since)],
+    query.until && ['at <= ?', Date.parse(`${query.until}T23:59:59.999Z`)],
     query.before && ['id < ?', query.before],
     query.action && ['action = ?', query.action],
     query.actor && ['actor = ?', query.actor],
   ]);
   const rows = await store.all(
     `SELECT * FROM audit ${where} ORDER BY id DESC LIMIT ?`,
-    [...params, clampLimit(query.limit)]
+    [...params, limit + 1]
   );
 
-  return rows.map(toEntry);
+  const entries = rows.slice(0, limit).map(toEntry);
+  return {
+    entries,
+    next: rows.length > limit ? (entries.at(-1)?.id ?? null) : null,
+  };
+};
+
+/**
+ * Reads just the entries for callers that do not need a cursor.
+ * @param {ServiceDeps} deps - The store
+ * @param {Parameters<typeof page>[1]} [query] - Filters
+ * @returns {Promise<AuditEntry[]>} Matching entries
+ */
+const list = async (deps, query) => {
+  const result = await page(deps, query);
+  return result.entries;
 };
 
 /**
@@ -100,4 +124,4 @@ const prune = async ({ store }, olderThan) => {
  * @returns The audit service
  */
 export const createAuditService = deps =>
-  bindOperations(deps, { record, list, prune });
+  bindOperations(deps, { record, list, page, prune });

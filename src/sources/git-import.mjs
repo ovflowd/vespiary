@@ -1,17 +1,22 @@
+import { createHash } from 'node:crypto';
+
 import { z } from 'zod';
 
 import { invalid } from '#core/errors.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
+import { scrubText } from '#core/scrub.mjs';
 import { accountSecret, httpsToken, httpsUsername } from '#git/credentials.mjs';
 import { apiBase, authHeader } from '#git/hosts.mjs';
 import { expectOk, hostRequest } from '#git/http.mjs';
 import { accountView, assertJobTools } from '#git/job-tools.mjs';
+import { knownSecrets } from '#git/known-secrets.mjs';
 import {
   appJwt,
+  mintedToken,
   mintInstallationToken,
   revokeInstallationToken,
 } from '#git/minting.mjs';
-import { parseRemote } from '#git/remote.mjs';
+import { parseRemote, safeRemote } from '#git/remote.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { parseInput } from '#services/utils.mjs';
 
@@ -38,7 +43,8 @@ import {
  * @property {string} home - VESPIARY_HOME, for credential helpers
  */
 
-const REPOS_KEY = 'repos';
+// Ignore legacy listings cached before clone credentials were rejected.
+const REPOS_KEY = 'repos-v3';
 // Each installation costs a token mint and its own listing.
 const MAX_INSTALLATIONS = 200;
 
@@ -108,8 +114,9 @@ const appRepos = async (deps, account) => {
         body: { permissions: { metadata: 'read' } },
       }
     );
-    const token = String(
-      expectOk(minted, 'mint a listing token').body?.token ?? ''
+    const token = mintedToken(
+      expectOk(minted, 'mint a listing token').body?.token,
+      jwt
     );
 
     try {
@@ -146,15 +153,17 @@ const fetchRepos = async (deps, account) => {
     return appRepos(deps, account);
   }
 
-  const { token } = await httpsToken(deps, account);
+  const { token, apiHost } = await httpsToken(deps, account);
+  const secret = await accountSecret(deps.services, account);
 
   return listRepos(
     {
-      fetch: deps.host.fetch,
+      fetch: apiHost.fetch,
       base: /** @type {string} */ (apiBase(account)),
       auth: authHeader(account, token),
     },
-    kind
+    kind,
+    knownSecrets(account, secret)
   );
 };
 
@@ -186,6 +195,23 @@ const byRecency = (a, b) =>
   (b.updatedAt ?? 0) - (a.updatedAt ?? 0) || a.path.localeCompare(b.path);
 
 /**
+ * @param {HostRepo[]} matches - Sorted matches in the current snapshot
+ * @param {string} generation - Current generation
+ * @param {{after?:string,generation?:string}} query - Continuation
+ * @returns Whether to replace prior pages and where this page starts
+ */
+const repoPosition = (matches, generation, query) => {
+  const index = query.after
+    ? matches.findIndex(repo => repo.path === query.after)
+    : -1;
+  const restarted = Boolean(
+    query.after && (index < 0 || query.generation !== generation)
+  );
+  const start = restarted ? 0 : index + 1;
+  return { start, restarted };
+};
+
+/**
  * The repositories a Git account's credential reaches, cached ten minutes
  * per account. Search filters the cached list, and a limit keeps a large
  * account's answer small: the dashboard asks for its most recently changed
@@ -194,11 +220,11 @@ const byRecency = (a, b) =>
  * @param {GitImportDeps} deps - Services and host access
  * @param {string} idOrLabel - The account
  * @param
- * {{ search?: string, refresh?: boolean, limit?: number, sort?: 'path' | 'recent' }}
+ * {{ search?: string, refresh?: boolean, limit?: number, after?:string,generation?:string,sort?: 'path' | 'recent' }}
  * [query] - Words to match, whether to ask the host again, the most matches
  * to return, and their order: by path, or most recently changed first
  * @returns
- * {Promise<{ repos: HostRepo[], matched: number, total: number, fetchedAt: number }>}
+ * {Promise<{ repos: HostRepo[], matched: number, total: number, fetchedAt: number, generation:string,restarted:boolean }>}
  * The matches in that order, up to the limit, how many matched, how many the
  * account reaches and when they were listed
  */
@@ -228,8 +254,22 @@ export const accountRepos = async (deps, idOrLabel, query = {}) => {
     matches = matches.toSorted(byRecency);
   }
 
+  const generation = createHash('sha256')
+    .update(
+      JSON.stringify([
+        account.id,
+        fetchedAt,
+        query.search ?? '',
+        query.sort ?? 'path',
+        matches.map(repo => repo.path),
+      ])
+    )
+    .digest('base64url');
+  const { start, restarted } = repoPosition(matches, generation, query);
   return {
-    repos: query.limit ? matches.slice(0, query.limit) : matches,
+    generation,
+    restarted,
+    repos: matches.slice(start, query.limit ? start + query.limit : undefined),
     matched: matches.length,
     total: repos.length,
     fetchedAt,
@@ -239,26 +279,29 @@ export const accountRepos = async (deps, idOrLabel, query = {}) => {
 /**
  * The credential the account gives git, for `git ls-remote`.
  *
- * @param {GitImportDeps} deps - Services and host access
+ * @param {import('#git/credentials.mjs').CredentialDeps} deps - Services and host access
  * @param {GitAccountRecord} account - The account
  * @param {{ host: string, path: string }} repo - The repository
- * @returns {Promise<Transport>} The credential
+ * @returns {Promise<{transport: Transport, checkCurrent?:()=>Promise<void>}>} The credential
  */
-const transportFor = async (deps, account, repo) => {
+export const transportFor = async (deps, account, repo) => {
   if (account.method === 'ssh') {
     const privateKey = await accountSecret(deps.services, account);
 
-    return { kind: 'ssh', host: repo.host, privateKey };
+    return { transport: { kind: 'ssh', host: repo.host, privateKey } };
   }
 
   const token = await httpsToken(deps, account, { repo: repo.path });
 
   return {
-    kind: 'https',
-    host: repo.host,
-    username: httpsUsername(account),
-    password: token.token,
-    expiresAt: token.expiresAt,
+    checkCurrent: token.checkCurrent,
+    transport: {
+      kind: 'https',
+      host: repo.host,
+      username: httpsUsername(account),
+      password: token.token,
+      expiresAt: token.expiresAt,
+    },
   };
 };
 
@@ -273,20 +316,27 @@ const transportFor = async (deps, account, repo) => {
  * @returns {Promise<BranchList>} The branches and the default
  */
 const lsRemoteBranches = async (deps, account, url) => {
+  const secret = await accountSecret(deps.services, account);
+  if (!safeRemote(url, knownSecrets(account, secret))) {
+    throw invalid('unsafe repository URL');
+  }
   const repo = parseRemote(url);
 
   if (!repo) {
-    throw invalid(`${url} is not a git URL Vespiary can reach`);
+    throw invalid(`${scrubText(url)} is not a git URL Vespiary can reach`);
   }
 
   if (repo.host !== account.host) {
-    throw invalid(`${url} is not on ${account.host}, ${account.label}'s host`);
+    throw invalid(
+      `${scrubText(url)} is not on ${account.host}, ${account.label}'s host`
+    );
   }
 
-  const transport = await transportFor(deps, account, repo);
+  const { transport, checkCurrent } = await transportFor(deps, account, repo);
   const prepared = await prepareTransport(deps.home, transport);
 
   try {
+    await checkCurrent?.();
     const result = await runCommand(
       deps.host.git ?? 'git',
       ['ls-remote', '--symref', '--', url, 'HEAD', 'refs/heads/*'],
@@ -302,7 +352,7 @@ const lsRemoteBranches = async (deps, account, url) => {
 
     if (result.code !== 0) {
       throw invalid(
-        `git could not read ${url} with ${account.label}: ${(result.error ?? result.stderr).trim().slice(0, 300)}`
+        `git could not read ${scrubText(url)} with ${account.label}: ${scrubText((result.error ?? result.stderr).trim(), 300, transport?.kind === 'https' ? transport.password : null)}`
       );
     }
 
@@ -318,10 +368,11 @@ const lsRemoteBranches = async (deps, account, url) => {
  * @param {GitImportDeps} deps - Services and host access
  * @param {string} account - The account
  * @param {string} repo - `owner/repo` or GitLab's id
+ * @param {boolean} [refresh] - Query the host before choosing push defaults
  * @returns {Promise<HostRepo>} The repository
  */
-const findRepo = async (deps, account, repo) => {
-  const { repos } = await accountRepos(deps, account);
+const findRepo = async (deps, account, repo, refresh = false) => {
+  const { repos } = await accountRepos(deps, account, { refresh });
   const found = repos.find(item => item.path === repo || item.id === repo);
 
   if (!found) {
@@ -375,9 +426,9 @@ export const repoBranches = async (deps, idOrLabel, repo) => {
      */
     release = () => revokeInstallationToken(deps.host, apiUrl, minted.token);
   } else {
-    const { token } = await httpsToken(deps, account);
+    const { token, apiHost } = await httpsToken(deps, account);
     api = {
-      fetch: deps.host.fetch,
+      fetch: apiHost.fetch,
       base: /** @type {string} */ (apiBase(account)),
       auth: authHeader(account, token),
     };
@@ -411,20 +462,20 @@ export const importSchema = z.strictObject({
  * @param {GitImportDeps} deps - Services and host access
  * @param {GitAccountRecord} account - The account
  * @param {string} repo - `owner/repo`, GitLab's id, or a URL
- * @returns {Promise<string>} The URL
+ * @returns {Promise<{source:string, push:boolean | null}>} Clone URL and push permission
  */
 const cloneUrl = async (deps, account, repo) => {
   if (repo.includes(':')) {
-    return repo;
+    return { source: repo, push: null };
   }
 
-  const found = await findRepo(deps, account.id, repo);
+  const found = await findRepo(deps, account.id, repo, true);
   const url =
     account.method === 'ssh'
       ? (found.sshUrl ?? `git@${account.host}:${found.path}.git`)
       : (found.cloneUrl ?? `https://${account.host}/${found.path}.git`);
 
-  return url;
+  return { source: url, push: found.canPush };
 };
 
 /**
@@ -442,7 +493,11 @@ const cloneUrl = async (deps, account, repo) => {
 export const importGitProject = async (deps, input) => {
   const data = parseInput(importSchema, input, 'import');
   const account = await deps.services.git.getAccount(data.account);
-  const source = await cloneUrl(deps, account, data.repo);
+  const { source, push } = await cloneUrl(deps, account, data.repo);
+  const secret = await accountSecret(deps.services, account);
+  if (!safeRemote(source, knownSecrets(account, secret))) {
+    throw invalid('unsafe repository URL');
+  }
   if (data.tools) {
     assertJobTools({ account, repo: parseRemote(source) });
   }
@@ -454,7 +509,9 @@ export const importGitProject = async (deps, input) => {
     defaultBranch: data.branch ?? null,
     setupCommand: data.setupCommand ?? null,
     labels: data.labels ?? [],
-    pushBranches: data.pushBranches ?? false,
+    ...(push !== false && data.pushBranches === undefined
+      ? { autoPush: account.id }
+      : { pushBranches: data.pushBranches ?? false }),
   });
 
   try {

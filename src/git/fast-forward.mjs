@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { conflict } from '#core/errors.mjs';
 import { git, gitTry } from '#executor/git.mjs';
 
+import { swap } from './swap.mjs';
 /** @import {GitOptions} from '#executor/types.d.ts' */
 
 /**
@@ -33,18 +34,15 @@ const verifyRange = async (options, range, publicKey) => {
 };
 
 /**
- * Fetches two exact refs into a fresh private repository. The pre-push hook
- * also rejects deletion or movement between fetch and receive-pack.
+ * Fetches two exact refs into a fresh private repository. Only the pinned
+ * object ID can reach receive-pack.
  * @param {GitOptions & {cwd:string}} options - Private directory and transport
- * @param {{source:string,base:string,branch:string,head:string,expected:string,method?:string,reviewed?:string,verify:boolean,publicKey?:string|null}} target - Approved refs
+ * @param {{source:string,base:string,branch:string,head:string,expected:string,method?:string,reviewed?:string,verify:boolean,publicKey?:string|null,transport?:import("./types.d.ts").Transport|null}} target - Approved refs
  * @param {()=>Promise<void>} authorize - Last check before push
  * @returns {Promise<string|null>} Old base or null for a divergent branch
  */
-export const fastForward = async (
-  options,
-  { source, base, branch, head, expected, verify, publicKey, method, reviewed },
-  authorize
-) => {
+export const fastForward = async (options, target, authorize) => {
+  const { source, base, branch, head, expected } = target;
   if (!/^[a-f0-9]{40}$/.test(head)) {
     throw conflict('Invalid commit');
   }
@@ -53,10 +51,18 @@ export const fastForward = async (
   await git(['init', '--bare', '--quiet'], options);
   await git(['check-ref-format', ref], options);
   await git(['check-ref-format', topic], options);
+  const advertised = await git(
+    ['ls-remote', '--refs', '--', source, topic],
+    options
+  );
+  if (advertised.trim() !== `${head}\t${topic}`) {
+    return null;
+  }
   await git(
     [
       'fetch',
       '--no-tags',
+      '--',
       source,
       `${ref}:refs/heads/base`,
       `${topic}:refs/heads/topic`,
@@ -65,39 +71,31 @@ export const fastForward = async (
   );
   const old = await git(['rev-parse', 'refs/heads/base'], options);
   const pushed = await git(['rev-parse', 'refs/heads/topic'], options);
-  if (old.trim() !== expected) {
+  if (old.trim() !== expected || pushed.trim() !== head) {
     return null;
   }
-  await checkParents(options, { expected, head, method, reviewed });
-  if (pushed.trim() !== head || old.trim() === head) {
+  await checkParents(options, target);
+  if (old.trim() === head) {
     throw conflict('Job head changed or already landed');
   }
-  if (verify) {
-    await verifyRange(options, `${old.trim()}..${head}`, publicKey);
+  if (target.verify) {
+    await verifyRange(options, `${old.trim()}..${head}`, target.publicKey);
   }
-  await writeFile(
-    join(options.cwd, 'pre-push'),
-    `#!/bin/sh
-read -r local_ref local_sha remote_ref remote_sha &&
-[ "$remote_sha" = "${old.trim()}" ] && [ "$local_sha" = "${head}" ]
-`,
-    { mode: 0o700 }
-  );
-  await authorize();
-  await git(
-    [
-      '-c',
-      `core.hooksPath=${options.cwd}`,
-      'push',
-      '--no-follow-tags',
-      source,
-      `${head}:${ref}`,
-    ],
+  const refs = await git(
+    ['ls-remote', '--refs', '--', source, ref, topic],
     options
   );
-  return old.trim();
+  const lines = refs.trim().split('\n');
+  if (!lines.includes(`${expected}\t${ref}`)) {
+    return null;
+  }
+  if (!lines.includes(`${head}\t${topic}`)) {
+    return null;
+  }
+  await authorize();
+  await swap(options, target);
+  return expected;
 };
-
 /** @param {GitOptions} options - Private repository
  * @param {{expected:string,head:string,method?:string,reviewed?:string}} target - Approved history */
 async function checkParents(options, { expected, head, method, reviewed }) {

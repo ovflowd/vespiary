@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   appendFile,
+  chmod,
   mkdir,
   mkdtempDisposable,
   readFile,
@@ -13,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { gateCheck } from '#cli/doctor/environment.mjs';
 import { accountHome } from '#providers/accounts.mjs';
 import { createClaudeAdapter } from '#providers/claude/index.mjs';
 import { readStatusLineWindows } from '#providers/claude/status-line.mjs';
@@ -152,7 +154,9 @@ describe('orchestrator controller (tmux mode)', () => {
     const [build] = h.provider.builds;
     assert.equal(build?.mcp?.url, 'http://127.0.0.1:7777/mcp');
     assert.equal(build?.mcp?.token, env.VESPIARY_TOKEN);
-    assert.deepEqual(build?.gateCommand?.slice(2), [
+    assert.deepEqual(build?.gateCommand, [
+      join(h.paths.home, 'bin/node'),
+      join(h.paths.home, 'bin/vespiary'),
       'gate',
       '--scope',
       'orchestrator',
@@ -247,6 +251,75 @@ describe('orchestrator controller (tmux mode)', () => {
       'a session that ran for minutes restarts at once'
     );
   });
+
+  it('resumes when the saved invocation changed even if the settings on disk are current', async () => {
+    await h.orchestrator.tick();
+    await h.orchestrator.stop();
+    const key = `started:${h.nodeId}:claude`;
+    const saved = await h.services.kv.get('orchestrator', key);
+    assert.ok(saved.hookCommands.gate);
+    saved.hookCommands.gate = '/retired/vespiary gate';
+    await h.services.kv.set('orchestrator', key, saved);
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 2);
+    assert.equal(h.provider.builds[1]?.resume, true);
+  });
+
+  it('fails doctor when the daemon hook directory becomes group writable', async () => {
+    await h.orchestrator.tick();
+    await chmod(join(h.paths.home, 'bin'), 0o770);
+    const check = await gateCheck(h.paths.home);
+    assert.equal(check.status, 'fail');
+    assert.match(check.detail, /Unsafe hook path .*bin/);
+  });
+
+  for (const hook of [
+    'gate',
+    'statusLine',
+    'async',
+    'wrong command',
+    'timeout',
+  ]) {
+    it(`regenerates stale ${hook} settings on adoption`, async () => {
+      await h.orchestrator.tick();
+      await h.orchestrator.stop();
+      const path = join(
+        h.paths.orchestrator,
+        '.vespiary',
+        'orchestrator-claude-settings.json'
+      );
+      const original = await readFile(path, 'utf8');
+      const settings = JSON.parse(original);
+      const target =
+        hook !== 'statusLine'
+          ? settings.hooks.PreToolUse[0].hooks[0]
+          : settings.statusLine;
+      const healthy = await gateCheck(h.paths.home);
+      assert.equal(healthy.status, 'ok', healthy.detail);
+      if (hook === 'async') {
+        target.async = true;
+      } else if (hook === 'wrong command') {
+        target.command = target.command.replace(/ gate .*/, ' version');
+      } else if (hook === 'timeout') {
+        target.timeout++;
+      } else {
+        target.command = '/retired/node /retired/vespiary gate';
+      }
+      await writeFile(path, JSON.stringify(settings));
+      const broken = await gateCheck(h.paths.home);
+      assert.equal(broken.status, 'fail');
+      await h.orchestrator.start();
+      await h.orchestrator.tick();
+      assert.equal(h.tmux.sessions.length, 2);
+      const regenerated = await readFile(path, 'utf8');
+      assert.equal(regenerated, original);
+      await h.orchestrator.stop();
+      await h.orchestrator.start();
+      await h.orchestrator.tick();
+      assert.equal(h.tmux.sessions.length, 2);
+    });
+  }
 
   it('adopts a session that is already running instead of starting another', async () => {
     await h.orchestrator.tick();
@@ -1080,6 +1153,11 @@ describe('orchestrator controller (headless mode)', () => {
       what: 'the wake turn',
     });
     await idle(h);
+    const pane = await h.orchestrator.pane();
+    assert.match(
+      pane.text,
+      /^prompt: Vespiary woke you because something changed:/
+    );
   });
 
   it('reports a failing turn and records the error on the status', async () => {
@@ -1242,14 +1320,17 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     });
     await h.close();
 
-    await open({ detected: { installed: false, detail: 'spawn fake ENOENT' } });
+    await open({
+      detected: {
+        installed: false,
+        errorCode: 'ENOENT',
+        detail: 'spawn fake ENOENT',
+      },
+    });
     await h.orchestrator.tick();
     await idle(h);
     const status = await h.orchestrator.status();
-    assert.equal(
-      status.error,
-      'Fake Claude is not installed: spawn fake ENOENT'
-    );
+    assert.match(status.error ?? '', /^Fake Claude isn't installed on .+/);
     assert.equal(h.provider.turns.length, 0);
   });
 

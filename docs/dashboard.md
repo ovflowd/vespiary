@@ -83,10 +83,14 @@ sessions, or add a passkey for a new device: an owner sends them an invite for t
 
 ## Queue and jobs
 
-The Queue's Active tab lists running, queued and parked jobs; History pages through finished ones,
+The Queue's Active tab lists running, queued and parked jobs; History loads finished jobs as you scroll,
 with filters. Both tabs search titles, prompts, job ids and branches. The address keeps the
 filters and search. Clear the search before clearing the queue, since that action affects all
 waiting jobs in scope.
+
+Scroll down for more results in long lists, including open and closed requests and pending
+approvals. Tab reaches the hidden paging button. In web chat and job output, scroll up to read
+earlier messages or lines without losing your place.
 
 You can queue a job, move one up, down, to the top or bottom (passing a job of another
 priority takes its priority), set its priority with **Priority** (a job above or below 0 has a
@@ -95,7 +99,17 @@ history.
 
 A job's page has its live log, stderr, the setup command's log and the result, its timeline, tokens and cost, CPU and memory,
 the job it reviews or reruns, the approvals it waits for and why its branch was not pushed, with
-Rerun and Delete.
+Rerun and Delete. When the project keeps branches local, the message beside the branch links to
+its settings. An owner can choose **Push branch** to publish that job's commit once. This works
+for earlier jobs too, provided the node still has the commit.
+
+When importing a repository, **Automatic** enables pushing only after a fresh write check.
+A repository listing alone cannot verify the token’s write access. The Projects row shows when
+automatic pushing is off.
+
+For Claude Code and Codex jobs, **Output** shows a live transcript. Expand a command to see its
+output or **Reasoning** to read the agent's notes. **Raw** shows the original log, which may contain
+credentials that the transcript masks.
 
 ## Orchestrator
 
@@ -114,8 +128,8 @@ approving does, the project, job and node, and the deadline. A write back shows 
 adds, changes, deletes and leaves out, and **View changes** opens its files and their diffs (see
 [Projects](#projects)). Approve (it asks first), Deny and Withdraw act on one.
 
-History shows the newest 50 decisions. **Load older** fetches the next 50. The decision filter
-and text search cover the whole history, including the displayed name of the approval kind.
+History loads 50 decisions at a time as you scroll. The decision filter and text search stay
+in the address and cover the whole history, including the displayed name of the approval kind.
 `#/approvals?ref=<ref>` opens one approval on its own.
 
 ## Logs
@@ -130,20 +144,26 @@ the job.
 Filter by category with the chips, by the lowest severity (`info` by default, so job progress and
 other `debug` entries stay out), by text, project, node and time. The filters stay in the address,
 so `#/logs?category=alerts` opens the alerts: the Overview's alerts link there. New entries come in
-live; while you read further down, a button says how many arrived and takes you to them. **Load
-older** reads the next 100. `vespiary logs` reads the same list ([cli.md](cli.md#logs)).
+live; while you read further down, a button says how many arrived and takes you to them. Scroll
+for the next 100 entries. `vespiary logs` reads the same list ([cli.md](cli.md#logs)).
 
 Someone limited to some projects sees only the events about those projects' jobs, approvals and
 their own requests, and nobody but an owner sees the daemon's errors and the audit log. On a phone
 the category and node columns are left out. What the log keeps and for how long
 is in [security.md](security.md#the-log).
 
+In **Security → Audit log**, search actor, action or target across all entries. Filter by exact
+action or actor and by inclusive UTC dates. The filters stay in the address. Here, in Logs and
+in approval history, Tab reaches **Load older** for keyboard paging.
+
 ## Nodes
 
 The Nodes page shows every node with its health, capabilities, capacity, jobs, CPU, memory and disk,
 and which one leads. Each node has:
 
-- **Info:** who it is and every component's version.
+- **Info:** who it is and every component's version. On the primary, owners also see the
+  **Tunnel** card here and above the nodes. Copy the endpoint, check connections and traffic,
+  open **Tunnel settings** or choose **Add a node** when no satellites are connected.
 - **Update:** its available updates, as on the Updates page.
 - **Housekeeping:** its disk and janitor passes, with a dry run and Clean up.
 - **Files:** its shared folders ([cluster.md](cluster.md#file-sharing)): browse, download and drop,

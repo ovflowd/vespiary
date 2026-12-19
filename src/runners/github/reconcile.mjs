@@ -1,3 +1,4 @@
+import { scrubError, scrubText } from '#core/scrub.mjs';
 import { jobTotal, viewedJobCapacity } from '#executor/capacity.mjs';
 import { runsAgents } from '#services/nodes.mjs';
 
@@ -324,9 +325,7 @@ const tryStart = async (pass, target, names) => {
   } catch (error) {
     next.fastExits = (next.fastExits ?? 0) + 1;
     next.backoffUntil = pass.now + backoff(next.fastExits);
-    next.lastError = (
-      error instanceof Error ? error.message : String(error)
-    ).slice(0, MAX_ERROR_TEXT);
+    next.lastError = scrubError(error, MAX_ERROR_TEXT);
     next.state = 'backoff';
     pass.log.warn(
       { err: next.lastError, slot: target.slot.n },
@@ -398,7 +397,8 @@ const notePoolProblems = pass => {
 
   if (pass.blocked) {
     pass.problems.add('visibility');
-    pass.lastError = pass.memo.scope?.reason ?? pass.lastError;
+    pass.lastError =
+      scrubText(pass.memo.scope?.reason ?? pass.lastError ?? '') || null;
   }
 };
 
@@ -609,7 +609,8 @@ export const createGithubReconciler = (ctx, deps, notInstalled) => {
 
           await run(pool, found);
         } catch (error) {
-          log.warn({ err: error, pool: pool.name }, 'runner reconcile failed');
+          const err = scrubError(error);
+          log.warn({ err, pool: pool.name }, 'runner reconcile failed');
         }
       });
 

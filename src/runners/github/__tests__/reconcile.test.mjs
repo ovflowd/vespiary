@@ -953,6 +953,24 @@ describe('GitHub Actions runner pools', () => {
     assert.equal(hoisted30, 1);
   });
 
+  for (const persistent of [true, false]) {
+    it(`masks startup echoes for persistent=${persistent}`, async () => {
+      const pool = await addRunning({ persistent });
+      driver.start = async () => {
+        throw new Error(
+          `start failed with ${persistent ? 'AREGISTRATIONTOKENFAKE0001' : fake.jitConfigs[0]}`
+        );
+      };
+      await tick();
+      const failed = await slot(pool.id);
+      assert.match(failed.lastError, /start failed/);
+      const secret = persistent
+        ? 'AREGISTRATIONTOKENFAKE0001'
+        : String(fake.jitConfigs[0]);
+      assert.equal(JSON.stringify([logs, failed]).includes(secret), false);
+    });
+  }
+
   it('registers a persistent runner with a registration token, never in the listener', async () => {
     await addRunning({ persistent: true });
     await tick();

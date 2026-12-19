@@ -5,6 +5,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { WebSocket, WebSocketServer } from 'ws';
 
+import { invalid } from '#core/errors.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
@@ -253,15 +254,92 @@ describe('node tunnel', () => {
 
     const source = await jobFileSource(primary.daemon.ctx, queued.id, 'output');
     assert.equal(source.remote, nodeId);
+    const latest = await source.tail(1, false, Number.MAX_SAFE_INTEGER);
+    assert.equal(latest.text, tailed);
+    assert.ok(latest.next);
+    const previous = await source.tail(1, false, latest.next);
+    assert.equal(previous.text, '{"line":1}\n');
+    assert.equal(previous.next, 0);
+    const original = hub.call;
+    try {
+      hub.call = (id, op, params, options) => {
+        if (op === 'logs' && params && 'before' in params) {
+          return Promise.reject(invalid('unknown parameter before'));
+        }
+        return original(id, op, params, options);
+      };
+      const legacy = await source.tail(1, false, Number.MAX_SAFE_INTEGER);
+      assert.equal(legacy.text, tailed);
+      assert.equal(legacy.olderUnavailable, true);
+      const older = await source.tail(1, false, 10);
+      assert.equal(older.text, '');
+    } finally {
+      hub.call = original;
+    }
     const all = await source.tail(0);
     await writeFile(files.output, '{"line":1}\n{"line":2}\n{"line":3}\n');
     const appended = await source.from(all.size ?? 0);
     assert.equal(appended.text, '{"line":3}\n');
 
+    await writeFile(files.output, '{"line":');
+    const partial = await source.tail(1, true);
+    assert.equal(partial.text, '{"line":');
+    await writeFile(files.output, '{"line":4}');
+    const final = await source.from(partial.size ?? 0, true);
+    assert.equal(final.text, '4}');
+
     await assert.rejects(
       hub.call(nodeId, 'logs', { jobId: 'j_neverran', kind: 'log' }),
       /** @param {any} error */ error => error.code === 'E_NOT_FOUND'
     );
+  });
+  it('reads and follows all three logs over a pre-follow tunnel', async t => {
+    const nodeId = 'n_legacy';
+    const { token } = await nodeToken('legacy');
+    await joinAs(token, nodeId);
+    const options = { primaryUrl: primary.url, token };
+    const tunnel = createTunnelClient(options);
+    t.after(() => tunnel.stop());
+    tunnel.start({
+      nodeId,
+      log: silent,
+      handlers: {
+        health: async () => ({}),
+        status: async () => ({}),
+        logs: async params => {
+          if ('follow' in params || 'final' in params) {
+            throw invalid('bad logs parameters');
+          }
+          const { kind, offset } = params;
+          if (offset === undefined) {
+            return { text: `${kind} start\n`, size: 10 };
+          }
+          return { text: offset === 10 ? `${kind} end\n` : '', offset: 20 };
+        },
+      },
+    });
+    await waitUntil(() => hub.connected(nodeId), { what: 'legacy tunnel' });
+    const queued = await primary.services.queue.enqueue(
+      { project: 'demo', title: 'legacy logs', prompt: 'p' },
+      { by: 'test' }
+    );
+    const client = createRemoteQueueClient(options);
+    const job = await client.lease({ nodeId, capacity: 1 });
+    assert.ok(job && job.id === queued.id);
+    await client.markRunning(job.id, job.leaseToken);
+    await client.complete(job.id, job.leaseToken);
+    for (const kind of ['output', 'log', 'setup']) {
+      const url = `/api/v1/jobs/${job.id}/${kind}`;
+      const plain = await primary.adminFetch(url);
+      const text = await plain.text();
+      assert.equal(text, `${kind} start\n`);
+      const live = await primary.adminFetch(`${url}?follow=1`);
+      assert.equal(live.status, 200);
+      const stream = await live.text();
+      assert.ok(stream.includes(`${kind} start`));
+      assert.ok(stream.includes(`${kind} end`));
+      assert.match(stream, /event: end/u);
+    }
   });
 
   it('refuses tunnels that are not a joined node token for its own node', async () => {

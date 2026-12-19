@@ -6,6 +6,7 @@ import { ago } from '#core/time.mjs';
 import { CLAIM_PREFIX } from '#orchestrator/constants.mjs';
 import { orchestratorOfScope } from '#orchestrator/instances.mjs';
 import { postSchema, requestTextSchema } from '#services/requests.mjs';
+import { idCursor } from '#services/utils.mjs';
 
 import {
   audit,
@@ -302,6 +303,9 @@ export const requestTools = [
       'not allowed to request jobs in that project. open_only defaults to true.',
     access: 'read',
     input: z.strictObject({
+      before: idCursor
+        .optional()
+        .describe('Older than this request id when open_only is false'),
       open_only: z.boolean().default(true),
       limit: z.number().int().min(1).max(500).default(100),
       all: z
@@ -321,17 +325,21 @@ export const requestTools = [
      * @returns The text and structured result
      */
     async run(args, call) {
+      const self = orchestratorOfScope(call.auth.scope);
       let requests;
       if (args.open_only) {
         requests = await call.services.requests.listOpen();
       } else {
-        requests = await call.services.requests.list({ limit: args.limit });
+        requests = await call.services.requests.list({
+          holder: args.all ? undefined : (self ?? undefined),
+          before: args.before,
+          limit: args.limit,
+        });
       }
 
-      const self = orchestratorOfScope(call.auth.scope);
       const holders = await requestHolders(call);
       const visible =
-        self && !args.all
+        args.open_only && self && !args.all
           ? requests.filter(request => {
               const claim = holders.get(request.id);
 

@@ -1,6 +1,7 @@
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { scrubRecord } from '#core/scrub.mjs';
 import { DESIRED_STATES } from '#runners/constants.mjs';
 import { kindOptions, runnerKind } from '#runners/kinds.mjs';
 
@@ -70,7 +71,7 @@ const toPool = row => ({
   hasSecret: Boolean(row.secret_ref),
   secretVersion: Number(row.secret_version),
   restartGeneration: Number(row.restart_generation),
-  status: { state: 'unknown', ...fromJson(row.status, {}) },
+  status: { state: 'unknown', ...scrubRecord(fromJson(row.status, {})) },
   observedAt: num(row.observed_at),
   createdAt: Number(row.created_at),
   updatedAt: Number(row.updated_at),
@@ -484,13 +485,13 @@ const recordStatus = async (deps, poolId, status, slots) => {
 
     await deps.store.run(
       'UPDATE runner_pools SET status = ?, observed_at = ? WHERE id = ?',
-      [toJson(status), now, poolId]
+      [toJson(scrubRecord(status)), now, poolId]
     );
 
     for (const slot of slots) {
       await deps.store.run(
         'UPDATE runner_slots SET status = ?, observed_at = ? WHERE pool_id = ? AND n = ?',
-        [toJson(slot.status), now, poolId, slot.n]
+        [toJson(scrubRecord(slot.status)), now, poolId, slot.n]
       );
     }
 

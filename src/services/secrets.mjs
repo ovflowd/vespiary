@@ -53,7 +53,7 @@ export const refToId = ref => ref.slice(REF_PREFIX.length);
  * @param {Row} row - The row
  * @returns {Buffer} The plaintext
  */
-const decrypt = ({ secrets }, row) =>
+export const decrypt = ({ secrets }, row) =>
   secrets.open(
     {
       nonce: toBuffer(row.nonce),

@@ -395,8 +395,38 @@
           "Status"
         ],
         "summary": "Read the audit log",
-        "description": "Roles: `admin`.\n\nEvery change an admin made through the API, newest first.",
+        "description": "Roles: `admin`.\n\nAdmin changes, newest first. Search actor, action or target. Dates are inclusive UTC days. Pass next as before until next is null.",
         "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
           {
             "name": "limit",
             "in": "query",
@@ -413,7 +443,8 @@
             "required": false,
             "schema": {
               "type": "string",
-              "minLength": 1
+              "maxLength": 100,
+              "pattern": "^[a-z]+_[a-z0-9]+$"
             }
           },
           {
@@ -460,7 +491,7 @@
           "Status"
         ],
         "summary": "Read the log",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nEvents and, for an admin, the audit log as one list, newest first, each with its `category` and `level` (`debug`, `info`, `notice`, `warning`, `error`, `critical`). `minLevel` keeps that level and above; `categories` takes a comma-separated list; `subject` is `kind:id`; `project` and `node` take an id or a name; `q` matches the type, actor or data; `since` and `until` take ms, an ISO date or a duration like `24h`. 50 entries by default, at most 200; pass `next` as `before` for the page after. A person limited to some projects reads only the events about them, and never the audit log.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nEvents and, for an admin, the audit log as one list, newest first, each with its `category` and `level` (`debug`, `info`, `notice`, `warning`, `error`, `critical`). `minLevel` keeps that level and above; `categories` takes a comma-separated list; `subject` is `kind:id`; `project` and `node` take an id or a name; `q` matches the type, actor or data; `since` and `until` take ms, an ISO date or a duration like `24h`. 50 entries by default, at most 200; pass opaque `next` as `before` with the same filters even on empty pages until null. Cursors expire after 15 minutes or a daemon restart. A person limited to some projects reads only the events about them, and never the audit log.",
         "parameters": [
           {
             "name": "limit",
@@ -478,7 +509,8 @@
             "required": false,
             "schema": {
               "type": "string",
-              "pattern": "^(\\d{1,15}):(?:(event):(\\d{1,15})|(audit):(\\w{1,64}))$"
+              "minLength": 1,
+              "maxLength": 256
             }
           },
           {
@@ -700,8 +732,18 @@
           "Events"
         ],
         "summary": "List the newest events",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first, in the shape the stream sends, filtered by exact types. 20 by default, at most 100.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first, in the shape the stream sends, filtered by exact types. Pass opaque `next` as `before` with the same filters even on empty pages until `next` is null. Cursors expire after 15 minutes or a daemon restart. 20 by default, at most 100.",
         "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
           {
             "name": "limit",
             "in": "query",
@@ -761,7 +803,7 @@
           "Queue"
         ],
         "summary": "List the queue",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nLeased and running jobs, then queued ones in the order they will run, then parked ones. Jobs run by priority (highest first), then rank, then age. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nLeased and running jobs, then queued ones in the order they will run, then parked ones. Jobs run by priority (highest first), then rank, then age. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue. Pass `next` as `after` with the same filters and `limit` to continue. `total` counts all matches and `waiting` counts queued matches (parked for the parked filter).",
         "parameters": [
           {
             "name": "state",
@@ -797,6 +839,26 @@
               "type": "string",
               "maxLength": 200
             }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5000
+            }
           }
         ],
         "responses": {
@@ -826,7 +888,7 @@
           "Queue"
         ],
         "summary": "Queue a job",
-        "description": "Roles: `admin`, `orchestrator`, or a dashboard session whose person may `queue`.\n\nA job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). A dashboard session that is not an owner's queues in its person's projects only, and may not set `accountId`, `nodeAffinity`, `labels`, `gpu`, `parentId` or `metadata`.",
+        "description": "Roles: `admin`, `orchestrator`, or a dashboard session whose person may `queue`.\n\nReviews default to ro. With parentId, reviews use a detached checkout of the recorded commit and reject mode rw or an output branch. A job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). A dashboard session that is not an owner's queues in its person's projects only, and may not set `accountId`, `nodeAffinity`, `labels`, `gpu`, `parentId` or `metadata`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -885,7 +947,8 @@
                       {
                         "type": "string",
                         "minLength": 1,
-                        "maxLength": 200
+                        "maxLength": 200,
+                        "pattern": "^[^\\p{Cc}]*$"
                       },
                       {
                         "type": "null"
@@ -1016,7 +1079,7 @@
           "Queue"
         ],
         "summary": "Cancel every queued or parked job",
-        "description": "Roles: `admin`.\n\nOf one project, or of one of the two states, when asked.",
+        "description": "Roles: `admin`.\n\nThe optional project must be an ID. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).",
         "requestBody": {
           "required": false,
           "content": {
@@ -1024,6 +1087,14 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "preview": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "expected": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
                   "project": {
                     "type": "string",
                     "minLength": 1
@@ -1348,6 +1419,87 @@
         "x-vespiary-action": "queue"
       }
     },
+    "/api/v1/jobs/{id}/model": {
+      "post": {
+        "operationId": "setJobModel",
+        "tags": [
+          "Queue"
+        ],
+        "summary": "Set a job's model",
+        "description": "Roles: `admin`, or a dashboard session whose person may `queue`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "claude",
+                      "codex",
+                      "opencode",
+                      "grok",
+                      "copilot",
+                      "perplexity",
+                      "ollama",
+                      "mlx"
+                    ]
+                  },
+                  "model": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "pattern": "^[^\\p{Cc}]*$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "provider"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "queue"
+      }
+    },
     "/api/v1/jobs/{id}/priority": {
       "post": {
         "operationId": "setJobPriority",
@@ -1408,6 +1560,69 @@
         "x-vespiary-action": "queue"
       }
     },
+    "/api/v1/jobs/{id}/recover-push": {
+      "post": {
+        "operationId": "recoverJobPush",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Authorize a legacy push to a named Git repository",
+        "description": "An owner dashboard session only. Tokens and the socket are refused.\n\nOnly for jobs without a recorded identity. Verify the destination independently. It must match the project and clone URLs. Normal branch and node safeguards apply. The request and outcome are audited.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "destination": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "destination"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/merge-queue": {
       "get": {
         "operationId": "listMergeQueue",
@@ -1439,7 +1654,7 @@
           "Jobs"
         ],
         "summary": "Manage reviewed work and landing grants",
-        "description": "Roles: `admin`.\n\nUse the project ID for automatic, manual, pause, resume, grant and revoke. Other actions take the reviewed job ID. Only owner sessions and the local socket can approve or manage policy.",
+        "description": "Roles: `admin`.\n\nUse the project ID for automatic, manual, pause, resume, grant and revoke. Other actions take the reviewed job ID. Only a fresh owner passkey session can grant or approve. Approval requires the exact candidate and expected base commit IDs.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1494,6 +1709,10 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 168
+                  },
+                  "expected": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{40}$"
                   },
                   "candidate": {
                     "type": "string",
@@ -1605,7 +1824,8 @@
             "required": false,
             "schema": {
               "type": "string",
-              "minLength": 1
+              "maxLength": 100,
+              "pattern": "^[a-z]+_[a-z0-9]+$"
             }
           },
           {
@@ -1614,7 +1834,8 @@
             "required": false,
             "schema": {
               "type": "string",
-              "minLength": 1
+              "maxLength": 100,
+              "pattern": "^[a-z]+_[a-z0-9]+$"
             }
           },
           {
@@ -1657,7 +1878,7 @@
           "Jobs"
         ],
         "summary": "Read a job",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\n`resources` gives memory usage and limits in bytes, task counts and limits, the configured CPU quota and whether a queued job is waiting for memory. `pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\n`resources` gives memory usage and limits in bytes, task counts and limits, the configured CPU quota and whether a queued job is waiting for memory. `pushSkipped` is `project-disabled` when the project kept new commits local, otherwise null. `pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -1736,7 +1957,7 @@
           "Jobs"
         ],
         "summary": "Read a job's output",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe last `tail` lines (default 200), kept on the node that ran the job. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe last `tail` lines (default 200), kept on the node that ran the job. With `paged=1`, returns JSON with text and a byte cursor `next` (zero at the start). Pass that cursor as `before` for older text. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -1749,6 +1970,16 @@
             }
           },
           {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          {
             "name": "tail",
             "in": "query",
             "required": false,
@@ -1756,6 +1987,17 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 100000
+            }
+          },
+          {
+            "name": "paged",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "boolean"
+              ]
             }
           },
           {
@@ -1783,6 +2025,9 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -1807,7 +2052,7 @@
           "Jobs"
         ],
         "summary": "Read a job's stderr log",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe agent's stderr. Jobs that ran before the setup log existed have the setup command's output here too. The last `tail` lines (default 200), kept on the node that ran the job. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe agent's stderr. Jobs that ran before the setup log existed have the setup command's output here too. The last `tail` lines (default 200), kept on the node that ran the job. With `paged=1`, returns JSON with text and a byte cursor `next` (zero at the start). Pass that cursor as `before` for older text. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -1820,6 +2065,16 @@
             }
           },
           {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          {
             "name": "tail",
             "in": "query",
             "required": false,
@@ -1827,6 +2082,17 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 100000
+            }
+          },
+          {
+            "name": "paged",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "boolean"
+              ]
             }
           },
           {
@@ -1854,6 +2120,9 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -1878,7 +2147,7 @@
           "Jobs"
         ],
         "summary": "Read a job's setup log",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe project's setup command's output, run before the agent: the command, what it printed and how it ended (`[vespiary] setup exited with code 0 after 12.3 s`). Empty when the attempt ran no setup. The last `tail` lines (default 200), kept on the node that ran the job. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe project's setup command's output, run before the agent: the command, what it printed and how it ended (`[vespiary] setup exited with code 0 after 12.3 s`). Empty when the attempt ran no setup. The last `tail` lines (default 200), kept on the node that ran the job. With `paged=1`, returns JSON with text and a byte cursor `next` (zero at the start). Pass that cursor as `before` for older text. With `follow=1`, a server-sent event stream instead: `chunk` events with new lines, then one `end` event with the job's final state. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -1891,6 +2160,16 @@
             }
           },
           {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          {
             "name": "tail",
             "in": "query",
             "required": false,
@@ -1898,6 +2177,17 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 100000
+            }
+          },
+          {
+            "name": "paged",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "boolean"
+              ]
             }
           },
           {
@@ -1925,6 +2215,9 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -1949,7 +2242,7 @@
           "Jobs"
         ],
         "summary": "Read a job's result report",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe agent's `result.md`. Any node serves a succeeded job's result, up to 64 KB. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThe agent's `result.md`, with a notice when the project kept the branch local. Any node serves a succeeded job's result, up to 64 KB. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -2093,6 +2386,44 @@
         "x-vespiary-projects": "scoped"
       }
     },
+    "/api/v1/jobs/{id}/push": {
+      "post": {
+        "operationId": "pushJob",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Push a finished job's branch",
+        "description": "Roles: `admin`.\n\nCreate the generated branch of a successful read-write job from its saved commit on the original node and repository. Requires a recorded repository identity. Existing and default branches are protected. Repeated requests return the successful job. Does not enable automatic pushes.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/jobs/delete": {
       "post": {
         "operationId": "deleteJobs",
@@ -2100,7 +2431,7 @@
           "Jobs"
         ],
         "summary": "Delete finished jobs from the history",
-        "description": "Roles: `admin`.\n\n`{ \"ids\": [...] }` (at most 1000) deletes the jobs named; `{ \"all\": true, \"project\", \"state\" }` deletes every one that matches, where `all` must be there so an empty body cannot delete the whole history, and `state` is one or more of `succeeded`, `failed` and `cancelled` (all three by default). Queued, running and parked jobs are never deleted. The answer is `{ \"deleted\", \"ids\" }`, with at most 1000 of the deleted ids.\n\nA deleted job's stored result and samples go with it; its token usage stays in the usage totals, and its events and audit entries age out as usual. The janitor of the node that ran it removes the job's folder and its idle, clean worktree on its next full pass; a satellite, whose store does not know the job, only drops its logs after the retention. A review's `parentId` or a rerun's `metadata.rerunOf` that named a deleted job then names a job that is not found.",
+        "description": "Roles: `admin`.\n\n`{ \"ids\": [...] }` (at most 1000) deletes the jobs named; `{ \"all\": true, \"project\", \"state\" }` deletes every one that matches, where `all` must be there so an empty body cannot delete the whole history, and `state` is one or more of `succeeded`, `failed` and `cancelled` (all three by default). Queued, running and parked jobs are never deleted. The answer is `{ \"deleted\", \"ids\" }`, with at most 1000 of the deleted ids.\n\nThe optional project must be an ID. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).\n\nA deleted job's stored result and samples go with it; its token usage stays in the usage totals, and its events and audit entries age out as usual. The janitor of the node that ran it removes the job's folder and its idle, clean worktree on its next full pass; a satellite, whose store does not know the job, only drops its logs after the retention. A review's `parentId` or a rerun's `metadata.rerunOf` that named a deleted job then names a job that is not found.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2110,6 +2441,14 @@
                   {
                     "type": "object",
                     "properties": {
+                      "preview": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "expected": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
                       "ids": {
                         "minItems": 1,
                         "maxItems": 1000,
@@ -2129,6 +2468,14 @@
                   {
                     "type": "object",
                     "properties": {
+                      "preview": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "expected": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
                       "all": {
                         "type": "boolean",
                         "const": true
@@ -2217,7 +2564,8 @@
             "required": false,
             "schema": {
               "type": "string",
-              "minLength": 1
+              "maxLength": 100,
+              "pattern": "^[a-z]+_[a-z0-9]+$"
             }
           },
           {
@@ -2514,8 +2862,28 @@
           "Approvals"
         ],
         "summary": "List approvals",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy state (`decided` for every state but pending) and by text in the ref, kind, summary or either person, or with `kinds` (comma-separated) in those kinds too, newest first. For the next page, pass the id of the last approval as `before`.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy state (`decided` for every state but pending) and by text in the ref, kind, summary or either person, or with `kinds` (comma-separated) in those kinds too, newest first. For the next page, pass the id of the last approval as `before`. Filter by `jobId` for one job. For earliest deadlines first, start with `fromExpiry=0`, then send the last expiresAt as `fromExpiry` and id as `before` together.",
         "parameters": [
+          {
+            "name": "jobId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "fromExpiry",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
           {
             "name": "state",
             "in": "query",
@@ -2556,7 +2924,8 @@
             "required": false,
             "schema": {
               "type": "string",
-              "minLength": 1
+              "maxLength": 100,
+              "pattern": "^[a-z]+_[a-z0-9]+$"
             }
           },
           {
@@ -3181,7 +3550,9 @@
                         "anyOf": [
                           {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "pattern": "^[^\\p{Cc}]*$"
                           },
                           {
                             "type": "null"
@@ -3301,7 +3672,9 @@
                               "anyOf": [
                                 {
                                   "type": "string",
-                                  "minLength": 1
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "pattern": "^[^\\p{Cc}]*$"
                                 },
                                 {
                                   "type": "null"
@@ -3374,12 +3747,23 @@
                         "anyOf": [
                           {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "pattern": "^[^\\p{Cc}]*$"
                           },
                           {
                             "type": "null"
                           }
                         ]
+                      },
+                      "fallbacks": {
+                        "default": [],
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 220
+                        }
                       },
                       "maxConcurrentJobs": {
                         "default": 3,
@@ -3457,6 +3841,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3503,6 +3897,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3550,6 +3954,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3584,6 +3998,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3625,7 +4049,9 @@
                             "anyOf": [
                               {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "pattern": "^[^\\p{Cc}]*$"
                               },
                               {
                                 "type": "null"
@@ -3639,6 +4065,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3671,7 +4107,9 @@
                             "anyOf": [
                               {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "pattern": "^[^\\p{Cc}]*$"
                               },
                               {
                                 "type": "null"
@@ -3685,6 +4123,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3710,7 +4158,9 @@
                           "model": {
                             "default": "sonar-pro",
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "pattern": "^[^\\p{Cc}]*$"
                           }
                         },
                         "additionalProperties": false
@@ -3719,6 +4169,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3746,7 +4206,9 @@
                             "anyOf": [
                               {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "pattern": "^[^\\p{Cc}]*$"
                               },
                               {
                                 "type": "null"
@@ -3775,6 +4237,16 @@
                         "default": {},
                         "type": "object",
                         "properties": {
+                          "preferredModels": {
+                            "default": [],
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            }
+                          },
                           "enabled": {
                             "default": true,
                             "type": "boolean"
@@ -3802,7 +4274,9 @@
                             "anyOf": [
                               {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "maxLength": 200,
+                                "pattern": "^[^\\p{Cc}]*$"
                               },
                               {
                                 "type": "null"
@@ -4258,7 +4732,7 @@
                     "type": "object",
                     "properties": {
                       "enabled": {
-                        "default": true,
+                        "default": false,
                         "type": "boolean"
                       },
                       "baseBranches": {
@@ -4326,7 +4800,7 @@
                         "default": 1,
                         "type": "integer",
                         "minimum": 1,
-                        "maximum": 16
+                        "maximum": 1
                       },
                       "waitForRequiredCI": {
                         "default": false,
@@ -4872,7 +5346,7 @@
           "Projects"
         ],
         "summary": "Add a project",
-        "description": "Roles: `admin`.\n\nOn a standalone node, a `path` project's folder must exist. A file project names its `remote` and a folder under the remote's root as `source`.",
+        "description": "Roles: `admin`.\n\nFor a Git URL, set `autoPush` to true to check the host account or daemon credentials, or to an account id to check that account. An explicit `pushBranches` takes precedence. On a standalone node, a `path` project's folder must exist. A file project names its `remote` and a folder under the remote's root as `source`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4894,6 +5368,19 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 2000
+                      },
+                      "autoPush": {
+                        "anyOf": [
+                          {
+                            "type": "boolean",
+                            "const": true
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100
+                          }
+                        ]
                       },
                       "defaultBranch": {
                         "anyOf": [
@@ -4920,6 +5407,9 @@
                           }
                         ]
                       },
+                      "reviewInstall": {
+                        "type": "boolean"
+                      },
                       "pushBranches": {
                         "type": "boolean"
                       },
@@ -4937,7 +5427,44 @@
                         "propertyNames": {
                           "type": "string"
                         },
-                        "additionalProperties": {}
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "model": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "pattern": "^[^\\p{Cc}]*$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
                       }
                     },
                     "required": [
@@ -4988,6 +5515,9 @@
                           }
                         ]
                       },
+                      "reviewInstall": {
+                        "type": "boolean"
+                      },
                       "pushBranches": {
                         "type": "boolean"
                       },
@@ -5005,7 +5535,44 @@
                         "propertyNames": {
                           "type": "string"
                         },
-                        "additionalProperties": {}
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "model": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "pattern": "^[^\\p{Cc}]*$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
                       }
                     },
                     "required": [
@@ -5096,6 +5663,9 @@
                           }
                         ]
                       },
+                      "reviewInstall": {
+                        "type": "boolean"
+                      },
                       "pushBranches": {
                         "type": "boolean"
                       },
@@ -5113,7 +5683,44 @@
                         "propertyNames": {
                           "type": "string"
                         },
-                        "additionalProperties": {}
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "model": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "pattern": "^[^\\p{Cc}]*$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
                       }
                     },
                     "required": [
@@ -5205,6 +5812,9 @@
                           }
                         ]
                       },
+                      "reviewInstall": {
+                        "type": "boolean"
+                      },
                       "pushBranches": {
                         "type": "boolean"
                       },
@@ -5222,7 +5832,44 @@
                         "propertyNames": {
                           "type": "string"
                         },
-                        "additionalProperties": {}
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "model": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "pattern": "^[^\\p{Cc}]*$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
                       }
                     },
                     "required": [
@@ -5314,6 +5961,9 @@
                           }
                         ]
                       },
+                      "reviewInstall": {
+                        "type": "boolean"
+                      },
                       "pushBranches": {
                         "type": "boolean"
                       },
@@ -5331,7 +5981,44 @@
                         "propertyNames": {
                           "type": "string"
                         },
-                        "additionalProperties": {}
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200,
+                              "pattern": "^[^\\p{Cc}]*$"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "model": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 200,
+                                      "pattern": "^[^\\p{Cc}]*$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
                       }
                     },
                     "required": [
@@ -5497,6 +6184,9 @@
                       }
                     ]
                   },
+                  "reviewInstall": {
+                    "type": "boolean"
+                  },
                   "pushBranches": {
                     "type": "boolean"
                   },
@@ -5514,7 +6204,44 @@
                     "propertyNames": {
                       "type": "string"
                     },
-                    "additionalProperties": {}
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200,
+                          "pattern": "^[^\\p{Cc}]*$"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "model": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "pattern": "^[^\\p{Cc}]*$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "additionalProperties": {}
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -5544,7 +6271,7 @@
         "tags": [
           "Projects"
         ],
-        "summary": "Remove a project",
+        "summary": "Remove a project by ID",
         "description": "Roles: `admin`.",
         "parameters": [
           {
@@ -6019,7 +6746,7 @@
           "People"
         ],
         "summary": "Remove a person",
-        "description": "Roles: `admin`.\n\nWith their passkeys, those passkeys' sessions and their open invites. A passkey session cannot remove the person who holds the last passkeys (409).",
+        "description": "Roles: `admin`.\n\nRequires the person ID. Names are no longer accepted. With their passkeys, those passkeys' sessions and their open invites. A passkey session cannot remove the person who holds the last passkeys (409).",
         "parameters": [
           {
             "name": "id",
@@ -6120,7 +6847,7 @@
         "tags": [
           "People"
         ],
-        "summary": "Unlink a chat identity",
+        "summary": "Unlink a chat identity by person ID",
         "description": "Roles: `admin`.",
         "parameters": [
           {
@@ -6491,7 +7218,7 @@
           "Projects"
         ],
         "summary": "List the repositories a Git account reaches",
-        "description": "Roles: `admin`.\n\nFiltered by `search`, every word in the path or description, and cached for ten minutes unless `refresh=true`. `sort=recent` puts the most recently changed first instead of ordering by path, and `limit` returns at most that many matches; `matched` says how many there are and `total` how many the account reaches. Admins only: it shows what the account's credential reaches, which Vespiary does not limit further.",
+        "description": "Roles: `admin`.\n\nFiltered by `search`, every word in the path or description, and cached for ten minutes unless `refresh=true`. `sort=recent` puts the most recently changed first instead of ordering by path, and `limit` returns at most that many matches; `matched` says how many there are and `total` how many the account reaches. Continue with the last repository path as `after` and the returned `generation`. Replace earlier pages when `restarted` is true. Admins only: it shows what the account's credential reaches, which Vespiary does not limit further.",
         "parameters": [
           {
             "name": "account",
@@ -6501,6 +7228,25 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200
+            }
+          },
+          {
+            "name": "generation",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[\\w-]{43}$"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
             }
           },
           {
@@ -6621,7 +7367,7 @@
           "Projects"
         ],
         "summary": "Import a project from a Git account",
-        "description": "Roles: `admin`.\n\nCreates a git project from one of the account's repositories and maps it to the account, so its clones, fetches and pushes use the account's credential. `tools` is refused, before anything is created, unless the account can give jobs `gh` or `glab`.",
+        "description": "Roles: `admin`.\n\nCreates a git project from one of the account's repositories and maps it to the account, so its clones, fetches and pushes use the account's credential. `pushBranches` defaults to off unless a fresh check confirms write access. `tools` is refused, before anything is created, unless the account can give jobs `gh` or `glab`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -7406,8 +8152,18 @@
           "File remotes"
         ],
         "summary": "List writes back to file remotes",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first: `pending` with its approval, `applying`, `applied`, `conflict` with the paths, `failed` with its error, and `denied`. A conflict or failure also raises a `source.write_conflict` or `source.write_failed` alert.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first. Continue with the last write id as `before`. States include `pending` with its approval, `applying`, `applied`, `conflict` with the paths, `failed` with its error, and `denied`. A conflict or failure also raises a `source.write_conflict` or `source.write_failed` alert.",
         "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "pattern": "^[a-z]+_[a-z0-9]+$"
+            }
+          },
           {
             "name": "project",
             "in": "query",
@@ -7561,6 +8317,80 @@
         "x-vespiary-projects": "scoped"
       }
     },
+    "/api/v1/login-tools": {
+      "get": {
+        "operationId": "listLoginTools",
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Check sign-in CLIs on this node",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nChecks the configured agent commands, gh and glab on the answering node and gives their install commands.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/login-tools/{id}": {
+      "post": {
+        "operationId": "installLoginTool",
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Install a missing sign-in CLI",
+        "description": "Roles: `admin`.\n\nRuns the Vespiary installer on this node and checks that the configured command is executable.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "claude",
+                "codex",
+                "opencode",
+                "grok",
+                "copilot",
+                "gh",
+                "glab"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/providers": {
       "get": {
         "operationId": "listProviders",
@@ -7661,8 +8491,8 @@
         "tags": [
           "Providers"
         ],
-        "summary": "List a local runtime's models",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThe models Ollama or MLX has on this node, marking the configured one. Only an admin can ask the runtime again with `refresh=1`.",
+        "summary": "List known and preferred provider models",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nConfigured names for remote providers, or the models Ollama or MLX has on this node, marking the configured one. Only an admin can ask the runtime again with `refresh=1`.",
         "parameters": [
           {
             "name": "id",
@@ -8851,7 +9681,9 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "minLength": 1
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "pattern": "^[^\\p{Cc}]*$"
                       },
                       {
                         "type": "null"
@@ -10327,8 +11159,18 @@
           "Chat"
         ],
         "summary": "Read your dashboard chat",
-        "description": "A dashboard session only, whose person may `ask` or `request`; tokens and the socket are refused.\n\nThe newest messages, or those after `after`, oldest first, with the last one read and how many answers came since. Runs on the cluster leader, which holds the chat and its files; another node answers 503, and so does the leader while the chat is off (`details.reason` is `off`).",
+        "description": "A dashboard session only, whose person may `ask` or `request`; tokens and the socket are refused.\n\nThe newest messages, those before `before`, or those after `after`, oldest first, with the last one read and how many answers came since. Runs on the cluster leader, which holds the chat and its files; another node answers 503, and so does the leader while the chat is off (`details.reason` is `off`).",
         "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
           {
             "name": "after",
             "in": "query",
@@ -10363,6 +11205,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ],
@@ -10416,6 +11263,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ],
@@ -10464,6 +11316,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ],
@@ -10491,6 +11348,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ],
@@ -10540,6 +11402,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ],
@@ -10581,6 +11448,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ],
@@ -10613,6 +11485,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ],
@@ -10901,7 +11778,7 @@
                   },
                   "host": {
                     "type": "string",
-                    "pattern": "^[a-z0-9.-]+(:\\d{1,5})?$"
+                    "pattern": "^[a-z0-9][a-z0-9.-]*(:\\d{1,5})?$"
                   },
                   "hostType": {
                     "type": "string",
@@ -11139,7 +12016,7 @@
           "Git"
         ],
         "summary": "Remove a git account",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nRequires the account ID.",
         "parameters": [
           {
             "name": "id",
@@ -11210,7 +12087,7 @@
           "Git"
         ],
         "summary": "Start a device sign-in",
-        "description": "Roles: `admin`.\n\nAnswers the code and the link to enter it at; a 400 when the host gives no https link. `method: cli` runs gh (GitHub) or glab (GitLab) on this node instead of an app's OAuth device flow, with no client id except on a self-managed GitLab that lacks glab's own OAuth application: its login stays in a directory of its own, and the account reads its token from there; a 503 when the CLI cannot start or shows no code. Only the token or session that started it reads it.",
+        "description": "Roles: `admin`.\n\nAnswers the code and the link to enter it at; a 400 when the host gives no HTTPS link on its own host and port. `method: cli` runs gh (GitHub) or glab (GitLab) on this node instead of an app's OAuth device flow, with no client id except on a self-managed GitLab that lacks glab's own OAuth application: its login stays in a directory of its own, and the account reads its token from there; a 503 when the CLI cannot start or shows no code. Only the token or session that started it reads it.",
         "requestBody": {
           "required": true,
           "content": {
@@ -11225,7 +12102,7 @@
                   },
                   "host": {
                     "type": "string",
-                    "pattern": "^[a-z0-9.-]+(:\\d{1,5})?$"
+                    "pattern": "^[a-z0-9][a-z0-9.-]*(:\\d{1,5})?$"
                   },
                   "hostType": {
                     "type": "string",
@@ -11563,7 +12440,7 @@
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "pattern": "^[a-z0-9.-]+(:\\d{1,5})?$"
+                      "pattern": "^[a-z0-9][a-z0-9.-]*(:\\d{1,5})?$"
                     }
                   },
                   "isDefault": {
@@ -11606,7 +12483,7 @@
           "Git"
         ],
         "summary": "Change a commit profile",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nKeeps the existing key unless signing changes or a replacement is requested. Switching to ssh or gpg generates a key unless privateKey is supplied. Pass expectedUpdatedAt from the profile to reject stale edits with 409. Set publicKey to null to use the node’s signer key.",
         "parameters": [
           {
             "name": "id",
@@ -11641,6 +12518,35 @@
                     "maxLength": 254,
                     "format": "email",
                     "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                  },
+                  "signing": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "signer",
+                      "ssh",
+                      "gpg"
+                    ]
+                  },
+                  "generate": {
+                    "type": "boolean"
+                  },
+                  "privateKey": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32768
+                  },
+                  "publicKey": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 16384
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "signerSocket": {
                     "anyOf": [
@@ -11682,12 +12588,16 @@
                     "type": "array",
                     "items": {
                       "type": "string",
-                      "minLength": 1,
-                      "maxLength": 255
+                      "pattern": "^[a-z0-9][a-z0-9.-]*(:\\d{1,5})?$"
                     }
                   },
                   "isDefault": {
                     "type": "boolean"
+                  },
+                  "expectedUpdatedAt": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
                   }
                 },
                 "additionalProperties": false
@@ -11718,7 +12628,7 @@
           "Git"
         ],
         "summary": "Remove a commit profile and its key",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nRequires the profile ID.",
         "parameters": [
           {
             "name": "id",
@@ -11751,7 +12661,7 @@
           "Git"
         ],
         "summary": "Check that the host lists a profile's key",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nRequires the profile ID.",
         "parameters": [
           {
             "name": "id",
@@ -11898,7 +12808,7 @@
           "Git"
         ],
         "summary": "Put a project back on the defaults",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nRequires the project ID.",
         "parameters": [
           {
             "name": "project",
@@ -13458,8 +14368,8 @@
         "tags": [
           "Cluster"
         ],
-        "summary": "Read a satellite's own tunnel",
-        "description": "Roles: `admin`.\n\nOn a satellite, its end of the tunnel to the primary, kept in memory only: `state` (`waiting` until the satellite first joins, then `connecting`, `connected` or `reconnecting`, and `stopped` once it stops), the primary's tunnel URL, since when it is up, the primary's pings (`heartbeat`), the reconnect backoff (`retry`: failures in a row, the wait and when the next try is), the last connection error, and the same `reconnects`, `disconnects`, `traffic`, `calls` and `requests` as `GET /nodes/:id/tunnel`. With `cluster.transport: https` only `transport` and `primary`. On a member or standalone node, a 409. A plain GET: the tunnel itself opens on the primary as a WebSocket upgrade of the same path.",
+        "summary": "Read the local tunnel endpoint",
+        "description": "Roles: `admin`.\n\nOn a satellite, its end of the tunnel to the primary, kept in memory only: `state` (`waiting` until the satellite first joins, then `connecting`, `connected` or `reconnecting`, and `stopped` once it stops), the primary's tunnel URL, since when it is up, the primary's pings (`heartbeat`), the reconnect backoff (`retry`: failures in a row, the wait and when the next try is), the last connection error, and the same `reconnects`, `disconnects`, `traffic`, `calls` and `requests` as `GET /nodes/:id/tunnel`. With `cluster.transport: https` only `transport` and `primary`. On a member or standalone node, `transport: hub` gives the listening state, WebSocket URL, authentication method, connected count, satellites with latency and last reconnect, recent connection events and traffic for the last hour and day in minute buckets since startup. A plain GET: the tunnel itself opens on the primary as a WebSocket upgrade of the same path.",
         "responses": {
           "200": {
             "description": "OK",
@@ -13718,6 +14628,50 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 100
+                    }
+                  },
+                  "unavailable": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": [
+                        "claude",
+                        "codex",
+                        "opencode",
+                        "grok",
+                        "copilot",
+                        "perplexity",
+                        "ollama",
+                        "mlx"
+                      ]
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "enum": [
+                        "is disabled",
+                        "is unavailable",
+                        "is signed out",
+                        "has no enabled accounts",
+                        "hit its weekly limit",
+                        "has no account outside cooldown or usage limits"
+                      ]
+                    }
+                  },
+                  "signedOut": {
+                    "maxItems": 8,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "claude",
+                        "codex",
+                        "opencode",
+                        "grok",
+                        "copilot",
+                        "perplexity",
+                        "ollama",
+                        "mlx"
+                      ]
                     }
                   },
                   "providerLimits": {
@@ -14118,6 +15072,9 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 4000
+                  },
+                  "modelRejected": {
+                    "type": "boolean"
                   },
                   "retryable": {
                     "type": "boolean"

@@ -31,6 +31,10 @@ const FAKE_EDITOR = fileURLToPath(import.meta.resolve('#test/fake-editor.mjs'));
 const FAKE_LOGIN = fileURLToPath(import.meta.resolve('#test/fake-login.mjs'));
 
 const BROWSER_ONLY = new Set([
+  // The CLI checks PATH and installs locally with `install agents` and
+  // `install tools`. Only the browser asks the daemon to do that for it.
+  'GET /login-tools',
+  'POST /login-tools/x',
   'GET /auth/state',
   'POST /auth/setup/check',
   'POST /auth/invites/check',
@@ -614,6 +618,10 @@ describe('CLI parity with the dashboard', () => {
       );
       await run(['queue', 'ls'], { check: true });
       await run(['queue', 'move', second.id, 'top'], { check: true });
+      await run(['providers', 'models', 'codex'], { check: true });
+      await run(['queue', 'model', second.id, 'codex:gpt-5.5'], {
+        check: true,
+      });
       await run(['queue', 'prio', second.id, '5'], { check: true });
       await run(['queue', 'park', second.id], { check: true });
       await run(['queue', 'resume', second.id], { check: true });
@@ -628,9 +636,11 @@ describe('CLI parity with the dashboard', () => {
       await run(['merge-queue', 'add', job.id]);
       await run(['jobs', 'show', job.id], { check: true });
       await run(['jobs', 'logs', job.id], { check: true });
+      await run(['jobs', 'logs', job.id, '--pretty'], { check: true });
       await run(['jobs', 'logs', job.id, '--stderr'], { check: true });
       await run(['jobs', 'logs', job.id, '--setup'], { check: true });
       await run(['jobs', 'result', job.id]);
+      await run(['jobs', 'push', job.id]);
       await run(['jobs', 'usage', job.id], { check: true });
       await run(['jobs', 'samples', job.id], { check: true });
       await run(['queue', 'clear', '--yes'], { check: true });
@@ -732,6 +742,7 @@ describe('CLI parity with the dashboard', () => {
       await run(['nodes', 'undrain', 'n_paritytwo'], { check: true });
       await run(['nodes', 'capabilities', 'n_paritytwo'], { check: true });
       await run(['nodes', 'tunnel', 'n_paritytwo']);
+      await run(['nodes', 'tunnel']);
       await run(['nodes', 'capabilities', 'n_paritytwo', '--enable', 'files'], {
         check: true,
       });

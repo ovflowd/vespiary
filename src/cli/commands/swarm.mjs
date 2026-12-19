@@ -143,6 +143,17 @@ export const registerSwarmCommands = (io, program) => {
   const swarm = program
     .command('swarm')
     .description('the worker agents that run queued jobs');
+  const set = swarm
+    .command('fallbacks')
+    .description('targets to try when accounts are unavailable')
+    .command('set')
+    .argument('[targets...]', 'provider[:model] in order')
+    .description('replace the fallback order, or clear with no arguments');
+  bind(io, clientOptions(set), async (ctx, targets) => {
+    const client = await ctx.client();
+    const entry = await patchSection(client, 'swarm', { fallbacks: targets });
+    ctx.out.result(entry, () => ctx.out.success('swarm fallbacks updated'));
+  });
   const show = swarm.command('show').description('swarm settings');
 
   bind(io, clientOptions(show), async ctx => {

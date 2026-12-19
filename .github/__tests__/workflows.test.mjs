@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdtempDisposable, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
@@ -337,6 +341,9 @@ describe('GitHub workflows', () => {
       'git',
       [
         'grep',
+        ...(existsSync(join(ROOT, '.git'))
+          ? []
+          : ['--no-index', '--exclude-standard']),
         '-nIE',
         pattern,
         '--',
@@ -628,10 +635,15 @@ describe('repository files', () => {
       'other/master.key',
       'other/vespiary.db-wal',
     ];
+    // Exercise the shipped ignore rules even in a source archive.
+    await using repo = await mkdtempDisposable(join(tmpdir(), 'ignore-'));
+    const rules = await readText('.gitignore');
+    await writeFile(join(repo.path, '.gitignore'), rules);
+    await run('git', ['init', '-q'], { cwd: repo.path });
     const { stdout } = await run(
       'git',
       ['check-ignore', '--no-index', ...paths],
-      { cwd: ROOT }
+      { cwd: repo.path }
     );
     assert.deepEqual(stdout.trim().split('\n'), paths);
   });

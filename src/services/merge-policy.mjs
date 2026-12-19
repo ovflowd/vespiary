@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 
 import { toJob } from './job-model.mjs';
+import { setValue } from './kv.mjs';
+import { fromJson } from './utils.mjs';
 export const overrides = z
   .record(z.string(), z.unknown())
   .refine(
@@ -41,4 +43,38 @@ export async function latestReview({ store }, id) {
     [id]
   );
   return row ? toJob(row) : null;
+}
+/** @param {ServiceDeps['store']} store - Job store
+ * @param {z.output<typeof import('./queue/manage.mjs').enqueueSchema>} data - Validated job */
+export async function pinReview(store, data) {
+  if (data.kind === 'review' && data.parentId) {
+    data.mode ??= 'ro';
+  }
+  if (data.kind === 'review' && data.parentId && !data.baseRef) {
+    const parent = await store.get(
+      "SELECT metadata FROM jobs WHERE id = ? AND state = 'succeeded'",
+      [data.parentId]
+    );
+    const head = fromJson(parent?.metadata, {}).commit;
+    if (typeof head === 'string' && /^[a-f0-9]{40}$/.test(head)) {
+      data.baseRef = head;
+    }
+  }
+}
+/** @param {ServiceDeps} deps - Queue store
+ * @param {import('#store/types.d.ts').Row} row - Completed job
+ * @param {import('./types.d.ts').JobResult} result - Executor outcome
+ * @param {number} now - Finish time */
+export async function enrollReview(deps, row, result, now) {
+  if (
+    row.kind === 'review' &&
+    row.parent_id &&
+    result.resultSummary?.startsWith('APPROVED')
+  ) {
+    await setValue(deps, {
+      namespace: 'merge.reviews',
+      key: `${now}-${row.id}`,
+      value: { project: row.project_id, id: row.parent_id },
+    });
+  }
 }

@@ -95,6 +95,30 @@ describe('vespiary nodes tunnel', () => {
     await d?.stop();
   });
 
+  it('escapes controls in satellite names and versions across human output', () => {
+    const { out, text } = capture();
+    const name = 'sat\u001b[2J\u0007';
+    const version = 'v\u009b31m\u007f';
+    printTunnel(out, { transport: 'hub', satellites: [{ name }], events: [] });
+    out.table([{ name, version }], [{ key: 'name' }, { key: 'version' }]);
+    printTunnel(out, {
+      nodeId: 'n_test',
+      version,
+      ops: [name],
+      latency: {},
+      heartbeat: { lastPongAt: null },
+      inFlight: {},
+      traffic: {},
+      disconnects: [],
+      calls: {},
+      requests: {},
+    });
+    out.success(name);
+    assert.ok(text().includes('sat\\x1b[2J\\x07'));
+    assert.ok(text().includes('v\\x9b31m\\x7f'));
+    assert.doesNotMatch(text().replaceAll('\n', ''), /\p{Cc}/u);
+  });
+
   it("prints a satellite's tunnel from its primary", async () => {
     const env = { VESPIARY_SOCKET: d.socket };
     const human = await cli(['nodes', 'tunnel', 'n_clitunnel'], { env });
@@ -113,8 +137,9 @@ describe('vespiary nodes tunnel', () => {
 
     const own = await cli(['nodes', 'tunnel'], { env });
 
-    assert.equal(own.code, 1, 'this node is no satellite');
-    assert.match(own.stderr, /no satellite/);
+    assert.equal(own.code, 0, own.stderr);
+    assert.match(own.stdout, /listening/);
+    assert.match(own.stdout, /Last hour/);
   });
 
   it("prints a satellite's own end, and the https transport", () => {

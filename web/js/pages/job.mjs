@@ -24,7 +24,7 @@ import { useMergeQueue } from './merge-queue.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
-export const FILE_TABS = [
+const FILE_TABS = [
   { id: 'output', label: 'Output' },
   { id: 'log', label: 'Stderr' },
   { id: 'setup', label: 'Setup' },
@@ -131,7 +131,12 @@ const JobFiles = ({ job, tab, setTab }) => {
     ${
       tab === 'result'
         ? html`<${ResultView} jobId=${job.id} finished=${finished} />`
-        : html`<${LogView} jobId=${job.id} kind=${kind} active=${active} />`
+        : html`<${LogView}
+            provider=${job.provider}
+            jobId=${job.id}
+            kind=${kind}
+            active=${active}
+          />`
     }
   <//>`;
 };

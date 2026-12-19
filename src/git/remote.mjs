@@ -1,6 +1,8 @@
+import { scrubText, secretMatcher } from '#core/scrub.mjs';
+
 /** @import { RepoRef } from './types.d.ts' */
 
-const SCP_LIKE = /^(?:[\w.-]+@)?([\w.-]+):(?!\/\/)([\w./~-]+)$/;
+const SCP_LIKE = /^(?:[^\s/:@]+@)?([\w.-]+):(?!\/\/)([\w./~-]+)$/;
 
 /**
  * The repository path without a leading slash or a trailing `.git`.
@@ -84,3 +86,115 @@ export const rewriteConfig = (host, transport) => {
  * @returns {string} `https://host/owner/repo`
  */
 export const repoWebUrl = repo => `https://${repo.host}/${repo.path}`;
+
+/**
+ * Only SSH may name a login. Query strings can carry signed credentials.
+ *
+ * @param {string} source - Git URL or local path
+ * @returns {boolean} Whether it can safely appear in Git arguments
+ */
+export const safeSource = source => {
+  if (/[\s\0?#\\]/.test(source) || source.startsWith('-')) {
+    return false;
+  }
+  if (!source.includes('://')) {
+    return source.startsWith('/') || SCP_LIKE.test(source);
+  }
+  const url = URL.parse(source);
+  return (
+    !!url &&
+    ['https:', 'http:', 'git:', 'ssh:', 'file:'].includes(url.protocol) &&
+    !url.password &&
+    (!url.username ||
+      (url.protocol === 'ssh:' && /^[\w.-]+$/.test(url.username)))
+  );
+};
+
+/**
+ * @param {string} login - Raw SSH username
+ * @returns {boolean} Whether it resembles a normal login
+ */
+const safeLogin = login => {
+  if (
+    !/^(?!-)[\w.-]{1,32}$/.test(login) ||
+    scrubText(login, Infinity) !== login
+  ) {
+    return false;
+  }
+  if (login.length < 20) {
+    return true;
+  }
+  // Shannon entropy in bits per character for opaque, unprefixed tokens.
+  let entropy = 0;
+  for (const character of new Set(login)) {
+    const p = (login.split(character).length - 1) / login.length;
+    entropy -= p * Math.log2(p);
+  }
+  return entropy < 3.5;
+};
+
+/**
+ * Rejects embedded credentials and query strings before a remote is stored.
+ * SCP-style remotes retain their SSH transport username.
+ *
+ * @param {string} source - The proposed source
+ * @returns {boolean} Whether the address is safe to keep
+ */
+const safeAddress = source => {
+  if (/[?#\\\s]/.test(source)) {
+    return false;
+  }
+  if (!source.includes('://')) {
+    const at = source.indexOf('@');
+    if (at >= 0 && !safeLogin(source.slice(0, at))) {
+      return false;
+    }
+    const address = source.slice(at + 1);
+    return (
+      (source.startsWith('/') || SCP_LIKE.test(source)) &&
+      scrubText(address, Infinity) === address
+    );
+  }
+  const url = URL.parse(source);
+  if (!url || url.password || (url.username && url.protocol !== 'ssh:')) {
+    return false;
+  }
+  const login = /^ssh:\/\/([^/]*)@/i.exec(source);
+  if (login && !safeLogin(login[1])) {
+    return false;
+  }
+  // Inspect the rest of the address without treating an SSH login as a password.
+  const address =
+    url.protocol === 'ssh:'
+      ? source.replace(/^ssh:\/\/[^/]*@/i, 'ssh://')
+      : source;
+  return scrubText(address, Infinity) === address;
+};
+
+/**
+ * Validate each decoding layer before URL parsing can remove path segments.
+ * Reject malformed or excessively nested escapes.
+ *
+ * @param {string} source - Remote address
+ * @param {string[] | ((value: string) => boolean)} [secrets] - Credentials or a prepared matcher
+ * @returns {boolean} Whether the remote can be stored
+ */
+export const safeRemote = (source, secrets = []) => {
+  const matches =
+    typeof secrets === 'function' ? secrets : secretMatcher(secrets);
+  let address = source;
+  for (let depth = 0; depth < 8; depth++) {
+    if (!safeSource(address) || !safeAddress(address) || matches(address)) {
+      return false;
+    }
+    if (!address.includes('%')) {
+      return true;
+    }
+    try {
+      address = decodeURIComponent(address);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+};

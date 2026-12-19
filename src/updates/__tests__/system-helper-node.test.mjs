@@ -18,6 +18,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 
+import { useFixtureUmask } from '#test/host.mjs';
+
 import {
   checkNodeTarget,
   checkRootChain,
@@ -230,6 +232,7 @@ const assertExists = async (path, expected, message) => {
 };
 
 describe('Node.js updates through the root helper', () => {
+  useFixtureUmask();
   /** @type {string} */
   let root;
   /** @type {string} */
@@ -782,6 +785,10 @@ describe('the helper’s downloads', () => {
   before(async () => {
     dir = await mkdtemp(join(tmpdir(), 'vespiary-download-'));
     server = createServer((request, response) => {
+      if (request.url === '/redirect') {
+        response.writeHead(307, { location: '/ok' }).end();
+        return;
+      }
       if (request.url === '/missing') {
         response.writeHead(404).end();
 
@@ -802,6 +809,13 @@ describe('the helper’s downloads', () => {
   after(async () => {
     server.close();
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it('refuses redirects during privileged downloads', async () => {
+    await assert.rejects(
+      downloadFile(`${base}/redirect`, join(dir, 'redirect'), 100),
+      /redirect/
+    );
   });
 
   it('writes a new file only its owner reads, and refuses one too large or not there', async () => {

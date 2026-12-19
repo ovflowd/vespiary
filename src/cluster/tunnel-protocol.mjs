@@ -159,7 +159,10 @@ export const OP_PARAMS = Object.freeze({
     .strictObject({
       jobId,
       kind: z.enum(['output', 'log', 'setup']),
+      before: z.number().int().positive().optional(),
       tail: z.number().int().min(0).max(MAX_TAIL_LINES).optional(),
+      follow: z.boolean().optional(),
+      final: z.boolean().optional(),
       offset: z.number().int().min(0).optional(),
     })
     .refine(
@@ -195,6 +198,7 @@ export const OP_RESULTS = Object.freeze({
   logs: z.strictObject({
     text: z.string().max(TUNNEL_LOG_BYTES),
     size: z.number().int().min(0).optional(),
+    next: z.number().int().nonnegative().optional(),
     offset: z.number().int().min(0).optional(),
   }),
   ...FILE_OP_RESULTS,

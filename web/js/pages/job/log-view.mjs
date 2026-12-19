@@ -1,13 +1,16 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { CheckField } from '../../components/fields.mjs';
 import { LogBox } from '../../components/log-box.mjs';
-import { ErrorNotice, Loading } from '../../components/ui.mjs';
+import { PagingFooter, usePrepend } from '../../components/paging.mjs';
+import { Skeleton } from '../../components/skeleton.mjs';
+import { Transcript } from '../../components/transcript.mjs';
+import { ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { MAX_LOG_CHARS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
+import { transcriptRows } from '../../lib/transcript.mjs';
 
-/** @import { Ref } from 'preact' */
+/** @import { Entry } from '../../lib/transcript.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
 
 /** @typedef {'output' | 'log' | 'setup'} JobFile */
@@ -16,7 +19,7 @@ import { html } from '../../lib/html.mjs';
  * @typedef {object} FollowOptions
  * @property {string} jobId - The job
  * @property {JobFile} kind - Which file
- * @property {(chunk: string) => void} onChunk - Receives each new piece of text
+ * @property {(chunk: string,next?:number, unavailable?:boolean) => void} onChunk - Receives each new piece of text
  * @property {(streaming: boolean) => void} onStreaming - Told when the stream
  * opens and ends
  * @property {() => void} onResume - Called when the page comes back from the
@@ -24,21 +27,26 @@ import { html } from '../../lib/html.mjs';
  */
 
 /**
- * Asks for the last 1000 lines of a job file.
- *
- * @param {JobFile} kind - Which file
- * @param {string} id - The job's encoded id
- * @param {AbortSignal} signal - Cancels the request
- * @returns {Promise<unknown>} The text
+ * Reads one contiguous chunk ending at the given byte cursor.
+ * @param {JobFile} kind - File
+ * @param {string} jobId - Job
+ * @param {AbortSignal} signal - Cancellation
+ * @param {string} [before] - Exclusive end
+ * @returns {Promise<{text:string,next:number,olderUnavailable?:boolean}>} Exact text and cursor
  */
-const requestTail = (kind, id, signal) => {
+const requestTail = (kind, jobId, signal, before) => {
+  const id = encodeURIComponent(jobId);
+  const params = new URLSearchParams({ tail: '1000', paged: '1' });
+  if (before) {
+    params.set('before', before);
+  }
   switch (kind) {
     case 'log':
-      return api.get(`/jobs/${id}/log?tail=1000`, { signal });
+      return api.get(`/jobs/${id}/log?${params}`, { signal });
     case 'setup':
-      return api.get(`/jobs/${id}/setup?tail=1000`, { signal });
+      return api.get(`/jobs/${id}/setup?${params}`, { signal });
     default:
-      return api.get(`/jobs/${id}/output?tail=1000`, { signal });
+      return api.get(`/jobs/${id}/output?${params}`, { signal });
   }
 };
 
@@ -52,41 +60,12 @@ const requestTail = (kind, id, signal) => {
 const openStream = (kind, id) => {
   switch (kind) {
     case 'log':
-      return api.stream(`/jobs/${id}/log?tail=500&follow=1`);
+      return api.stream(`/jobs/${id}/log?tail=500&follow=1&paged=1`);
     case 'setup':
-      return api.stream(`/jobs/${id}/setup?tail=500&follow=1`);
+      return api.stream(`/jobs/${id}/setup?tail=500&follow=1&paged=1`);
     default:
-      return api.stream(`/jobs/${id}/output?tail=500&follow=1`);
+      return api.stream(`/jobs/${id}/output?tail=500&follow=1&paged=1`);
   }
-};
-
-/**
- * Appends text, keeping only the last `MAX_LOG_CHARS` characters.
- *
- * @param {string} current - Text so far
- * @param {string} chunk - New text
- * @returns {string} The joined text, cut from the start
- */
-const appendCapped = (current, chunk) => {
-  const next = current + chunk;
-
-  return next.length > MAX_LOG_CHARS
-    ? next.slice(next.length - MAX_LOG_CHARS)
-    : next;
-};
-
-/**
- * Fetches the last 1000 lines of a job file once.
- *
- * @param {string} jobId - The job
- * @param {JobFile} kind - Which file
- * @param {AbortSignal} signal - Cancels the request
- * @returns {Promise<string>} The text
- */
-const fetchTail = async (jobId, kind, signal) => {
-  const result = await requestTail(kind, encodeURIComponent(jobId), signal);
-
-  return typeof result === 'string' ? result : '';
 };
 
 /**
@@ -100,7 +79,8 @@ const followTail = ({ jobId, kind, onChunk, onStreaming, onResume }) => {
   const stream = openStream(kind, encodeURIComponent(jobId));
   onStreaming(true);
   stream.addEventListener('chunk', (/** @type {MessageEvent} */ event) => {
-    onChunk(JSON.parse(event.data).text ?? '');
+    const chunk = JSON.parse(event.data);
+    onChunk(chunk.text ?? '', chunk.next, chunk.olderUnavailable);
   });
   stream.addEventListener('end', () => {
     onStreaming(false);
@@ -133,12 +113,14 @@ const followTail = ({ jobId, kind, onChunk, onStreaming, onResume }) => {
  * The text of a job file: followed live while the job is active, fetched once
  * otherwise.
  *
- * @param {{ jobId: string, kind: JobFile, active: boolean }} options - The job,
+ * @param {{ jobId: string, kind: JobFile, provider?: string, active: boolean }} options - The job,
  * which file, and whether the job is active
- * @returns {{ text: string, error: Error | null, streaming: boolean, loaded: boolean }}
+ * @returns
  * What is known so far, and whether a finished job's file has loaded
  */
 const useJobFile = ({ jobId, kind, active }) => {
+  const [unavailable, setUnavailable] = useState(false);
+  const [cursor, setCursor] = useState(/** @type {string|null} */ (null));
   const [text, setText] = useState('');
   const [error, setError] = useState(/** @type {Error | null} */ (null));
   const [streaming, setStreaming] = useState(false);
@@ -147,21 +129,34 @@ const useJobFile = ({ jobId, kind, active }) => {
 
   useEffect(() => {
     setText('');
+    setCursor(null);
+    setUnavailable(false);
+
     setError(null);
     setLoaded(false);
 
     if (active) {
-      /** @param {string} chunk - New text from the stream */
-      const onChunk = chunk => setText(current => appendCapped(current, chunk));
-      /** Reopens the stream after the page came back from the cache. */
-      const onResume = () => setResumed(count => count + 1);
-
+      /**
+       * @param {string} chunk - New text from the stream
+       * @param {number} [next] - Initial byte cursor
+       * @param {boolean} [legacy] - Satellite lacks paging
+       */
+      const onChunk = (chunk, next, legacy = false) => {
+        if (next !== undefined) {
+          setUnavailable(legacy);
+          setCursor(next ? String(next) : null);
+          setText(chunk);
+        } else {
+          setText(current => current + chunk);
+        }
+      };
       return followTail({
         jobId,
         kind,
         onChunk,
         onStreaming: setStreaming,
-        onResume,
+        /** Reconnects after a cached page is restored. */
+        onResume: () => setResumed(count => count + 1),
       });
     }
 
@@ -169,8 +164,13 @@ const useJobFile = ({ jobId, kind, active }) => {
     /** Fetches the file once. */
     const load = async () => {
       try {
-        const fetched = await fetchTail(jobId, kind, controller.signal);
-        setText(fetched);
+        const fetched = await requestTail(kind, jobId, controller.signal);
+        if (controller.signal.aborted) {
+          return;
+        }
+        setUnavailable(Boolean(fetched.olderUnavailable));
+        setCursor(fetched.next ? String(fetched.next) : null);
+        setText(fetched.text);
         setLoaded(true);
       } catch (caught) {
         if (!controller.signal.aborted) {
@@ -183,7 +183,100 @@ const useJobFile = ({ jobId, kind, active }) => {
     return () => controller.abort();
   }, [jobId, kind, active, resumed]);
 
-  return { text, error, streaming, loaded };
+  return {
+    file: { text, error, streaming, loaded, cursor, unavailable, resumed },
+    setUnavailable,
+    setText,
+    setCursor,
+  };
+};
+
+/**
+ * Holds the scroll anchor while paging back through a live or finished file.
+ * @param {{jobId:string,kind:JobFile,active:boolean}} options - Stream identity
+ * @returns File and scroll state
+ */
+const useTranscript = options => {
+  const { jobId, kind, active } = options;
+  const {
+    file: { text, error, streaming, loaded, cursor, unavailable, resumed },
+    setUnavailable,
+    setText,
+    setCursor,
+  } = useJobFile(options);
+  const box = useRef(/** @type {HTMLPreElement | null} */ (null));
+  const [autoscroll, setAutoscroll] = useState(true);
+  useEffect(() => setAutoscroll(true), [jobId, kind, active, resumed]);
+  const paging = usePrepend(
+    box,
+    JSON.stringify([jobId, kind, active, resumed]),
+    cursor,
+    async (before, signal) => {
+      const page = await requestTail(kind, jobId, signal, before);
+      return {
+        count: page.text.split('\n').length - Number(page.text.endsWith('\n')),
+        /** Inserts older lines without following the live tail. */ insert:
+          () => {
+            setUnavailable(Boolean(page.olderUnavailable));
+            setCursor(page.next ? String(page.next) : null);
+            setText(current => page.text + current);
+          },
+      };
+    }
+  );
+  return {
+    text,
+    error,
+    streaming,
+    loaded,
+    unavailable,
+    paging,
+    box,
+    autoscroll,
+    setAutoscroll,
+  };
+};
+
+/**
+ * Parse only appended stream data. Prepending an older page changes the
+ * first record, so replay the combined text in order.
+ * @param {string|undefined} provider - Agent format
+ * @param {string} text - Loaded pages and live output
+ * @param {boolean} final - Flush an unterminated record
+ * @returns {Entry[]|undefined} Parsed rows for supported agents
+ */
+const useTranscriptRows = (provider, text, final) => {
+  const cache = useRef(
+    /** @type {{provider:string,text:string,feed:ReturnType<typeof transcriptRows>,final:boolean}|null} */ (
+      null
+    )
+  );
+  if (provider !== 'claude' && provider !== 'codex') {
+    cache.current = null;
+    return undefined;
+  }
+  const last = cache.current;
+  if (
+    !last ||
+    last.provider !== provider ||
+    last.final ||
+    !text.startsWith(last.text)
+  ) {
+    cache.current = {
+      provider,
+      text: '',
+      feed: transcriptRows(provider),
+      final: false,
+    };
+  }
+  const state = cache.current;
+  if (!state) {
+    return undefined;
+  }
+  const rows = state.feed(text.slice(state.text.length), final);
+  state.text = text;
+  state.final = final;
+  return rows;
 };
 
 /**
@@ -198,7 +291,7 @@ const statusOf = (streaming, active) => {
     return 'Following live…';
   }
 
-  return active ? 'Connecting…' : 'Last 1000 lines';
+  return active ? 'Connecting…' : 'Finished';
 };
 
 /** What each job file holds, for its name and its empty state. */
@@ -216,17 +309,52 @@ const FILES =
 /**
  * @typedef {object} LogPanelProps
  * @property {JobFile} kind - Which file
+ * @property {Entry[]} [rows] - Parsed agent activity
  * @property {string} text - Its text so far
  * @property {string} status - What the view is doing, such as `Last 1000
  * lines`
  * @property {Error | null} [error] - Why it could not be read
  * @property {boolean} [empty] - The file is known to be empty: say so instead
  * of showing an empty box
+ * @property {{current:HTMLPreElement|null}} [boxRef] - Scroll container
+ * @property {Markup} [header] - Older lines
  * @property {boolean} [autoscroll] - Keep the view scrolled to the end
  * @property {(on: boolean) => void} [setAutoscroll] - Changes `autoscroll`
- * @property {Ref<HTMLPreElement>} [boxRef] - The text
- * element
  */
+
+/**
+ * @param {{current:HTMLElement|null}} boxRef - Transcript or raw log
+ * @param {boolean} raw - Switching views replaces the scroll container
+ * @param {Required<Pick<LogPanelProps,'text'|'autoscroll'|'setAutoscroll'>> & Pick<LogPanelProps,'header'>} options - Follow state
+ */
+const useAutoScroll = (
+  boxRef,
+  raw,
+  { text, autoscroll, setAutoscroll, header }
+) => {
+  useLayoutEffect(() => {
+    const element = boxRef.current;
+    if (!element || !text) {
+      return;
+    }
+    if (autoscroll) {
+      element.scrollTop = element.scrollHeight;
+    }
+    let previous = element.scrollTop;
+    /** Loading older lines moves the anchor down. Only upward scrolling pauses following. */
+    const scroll = () => {
+      if (
+        element.scrollTop < previous &&
+        element.scrollTop + element.clientHeight < element.scrollHeight - 1
+      ) {
+        setAutoscroll(false);
+      }
+      previous = element.scrollTop;
+    };
+    element.addEventListener('scroll', scroll);
+    return () => element.removeEventListener('scroll', scroll);
+  }, [text, autoscroll, raw, header]);
+};
 
 /**
  * A job file as text: its status and the autoscroll switch, then the text, or
@@ -238,13 +366,20 @@ const FILES =
 export const LogPanel = ({
   kind,
   text,
+  rows,
   status,
   error = null,
   empty = false,
   autoscroll = true,
   setAutoscroll = () => {},
-  boxRef,
+  header,
+  boxRef: externalRef,
 }) => {
+  const [raw, setRaw] = useState(false);
+  const localRef = useRef(/** @type {HTMLPreElement | null} */ (null));
+
+  const boxRef = externalRef ?? localRef;
+  useAutoScroll(boxRef, raw, { text, autoscroll, setAutoscroll, header });
   const file = FILES[kind];
   if (empty && !error) {
     return html`<p class="muted log-empty">${file.empty}</p>`;
@@ -253,6 +388,7 @@ export const LogPanel = ({
   return html`<div class="stack">
     <div class="row between">
       <span class="muted small" role="status">${status}</span>
+      ${rows && html`<${CheckField} label="Raw" checked=${raw} onChange=${setRaw} />`}
       <${CheckField}
         label="Keep scrolled to the end"
         checked=${autoscroll}
@@ -260,13 +396,18 @@ export const LogPanel = ({
       />
     </div>
     <${ErrorNotice} error=${error} />
-    <${LogBox}
-      label=${file.label}
-      text=${text}
-      empty=${error ? '' : '(empty)'}
-      tall=${true}
-      boxRef=${boxRef}
-    />
+    ${
+      rows && !raw
+        ? html`<${Transcript} rows=${rows} header=${header} boxRef=${boxRef} />`
+        : html`<${LogBox}
+            label=${file.label}
+            text=${text}
+            empty=${error ? '' : '(empty)'}
+            header=${header}
+            tall=${true}
+            boxRef=${boxRef}
+          />`
+    }
   </div>`;
 };
 
@@ -274,37 +415,47 @@ export const LogPanel = ({
  * Tail of a job file. While the job is active it follows over SSE
  * (`?follow=1`), otherwise it is fetched once.
  *
- * @param {{ jobId: string, kind: JobFile, active: boolean }} props - The job,
+ * @param {{ jobId: string, kind: JobFile, provider?: string, active: boolean }} props - The job,
  * which file, and whether the job is active
  * @returns {Markup} The log
  */
-export const LogView = ({ jobId, kind, active }) => {
-  const { text, error, streaming, loaded } = useJobFile({
+export const LogView = ({ jobId, kind, provider, active }) => {
+  const {
+    text,
+    error,
+    streaming,
+    loaded,
+    unavailable,
+    paging,
+    box,
+    autoscroll,
+    setAutoscroll,
+  } = useTranscript({
     jobId,
     kind,
     active,
   });
-  const [autoscroll, setAutoscroll] = useState(true);
-  const box = useRef(/** @type {HTMLPreElement | null} */ (null));
-
-  useEffect(() => {
-    if (autoscroll && box.current) {
-      box.current.scrollTop = box.current.scrollHeight;
-    }
-  }, [text, autoscroll]);
-
+  const [ready, setReady] = useState(false);
+  useLayoutEffect(() => setReady(Boolean(box.current && text)), [text]);
+  const rows = useTranscriptRows(
+    kind === 'output' ? provider : undefined,
+    text,
+    !active || !streaming
+  );
   if (!active && !loaded && !error) {
-    return html`<${Loading} />`;
+    return html`<${Skeleton} />`;
   }
 
   return html`<${LogPanel}
+    rows=${rows}
     kind=${kind}
     text=${text}
-    status=${statusOf(streaming, active)}
+    status=${unavailable ? 'Older pages unavailable on this satellite.' : statusOf(streaming, active)}
     error=${error}
-    empty=${!active && loaded && !text.trim()}
+    empty=${!unavailable && !active && loaded && !text.trim()}
     autoscroll=${autoscroll}
     setAutoscroll=${setAutoscroll}
+    header=${ready && text ? html`<${PagingFooter} up paging=${paging} />` : null}
     boxRef=${box}
   />`;
 };

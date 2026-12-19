@@ -35,6 +35,7 @@ export const launchSpecSchema = z.strictObject({
   setup: z
     .strictObject({
       command: z.string().min(1),
+      reviewInstall: z.boolean().optional(),
       env: z.array(z.string()),
       timeoutMs: z.number().int().positive(),
     })

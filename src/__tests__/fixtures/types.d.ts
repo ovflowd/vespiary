@@ -88,6 +88,7 @@ export interface TestDaemon extends AsyncDisposable {
 }
 
 export interface TestDaemonOptions {
+  log?: import('pino').Logger;
   env?: Record<string, string>;
   modules?: Module[];
   seed?: BootstrapConfig['seed'];

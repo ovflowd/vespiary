@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { git } from '#executor/git.mjs';
 import { createTestServices } from '#test/services.mjs';
 
+import { regressions } from '../evidence.mjs';
 import { fastForward } from '../fast-forward.mjs';
 import { approver } from '../land.mjs';
 import { control, nextEntry, readLane } from '../merge.mjs';
-import { regressions, tick } from '../processor.mjs';
+import { processProject, tick } from '../processor.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Lane} from '../merge.mjs' */
 
@@ -81,8 +82,17 @@ async function repository(home) {
   await run('push', cwd, `${base}:refs/heads/main`, `${head}:refs/heads/topic`);
   return { source: `file://${cwd}`, run, head, base, moved };
 }
-for (const move of [true, false]) {
-  it(`gates a real fast-forward and ${move ? 'requeues a moved base' : 'lands a verified parent'}`, async () => {
+for (const scenario of [
+  'move',
+  'land',
+  'delete',
+  'rewrite',
+  'failure',
+  'diverge',
+  'unknown',
+]) {
+  it(`gates a real fast-forward: ${scenario}`, async () => {
+    const move = scenario === 'move';
     await using t = await createTestServices();
     const ctx = /** @type {ModuleContext} */ (
       /** @type {unknown} */ ({
@@ -101,7 +111,11 @@ for (const move of [true, false]) {
       defaultBranch: 'main',
       pushBranches: true,
       providerOverrides: {
-        land: { requireSignature: false, checks: [['npm', 'test']] },
+        land: {
+          enabled: true,
+          requireSignature: false,
+          checks: [['npm', 'test']],
+        },
       },
     });
     const mergeSource = createHash('sha256').update(source).digest('hex');
@@ -143,34 +157,86 @@ for (const move of [true, false]) {
     });
     await finish('', {
       baseCommit: head,
-      mergeReport: [`1-${'a'.repeat(64)}`],
+      mergeReport: [`1-${(scenario === 'failure' ? 'b' : 'a').repeat(64)}`],
     });
     await tick(ctx);
     const pending = await readLane(ctx, p);
+    if (scenario === 'failure') {
+      assert.equal(pending.entries[0].state, 'failed');
+      return;
+    }
     assert.equal(pending.entries[0].state, 'needs decision');
     const approve = {
       action: /** @type {const} */ ('approve'),
       id,
       candidate: head,
+      expected: base,
     };
     await assert.rejects(control(ctx, approve, 'agent', false));
     await assert.rejects(
       control(ctx, { ...approve, candidate: base }, 'owner', true)
     );
+    await assert.rejects(control(ctx, approve, 'test', true));
+    await assert.rejects(
+      control(ctx, { ...approve, expected: head }, 'owner', true)
+    );
     await control(ctx, approve, 'owner', true);
     await tick(ctx);
-    if (move) {
-      await run('push', source, `${moved}:refs/heads/main`);
+    if (scenario === 'delete') {
+      await run('branch', '-D', 'topic');
     }
-    await tick(ctx);
+    if (scenario === 'rewrite') {
+      await run('branch', '-f', 'topic', moved);
+    }
+    if (scenario === 'diverge') {
+      await run('branch', '-f', 'main', moved);
+    }
+    if (['move', 'unknown'].includes(scenario)) {
+      await writeFile(
+        join(
+          t.paths.home,
+          'remote.git',
+          'hooks',
+          move ? 'pre-receive' : 'post-receive'
+        ),
+        `#!/bin/sh
+echo ${moved} >refs/heads/main
+`,
+        { mode: 0o700 }
+      );
+    }
+    await Promise.all([
+      processProject(ctx, p, 'main'),
+      processProject(ctx, p, 'main'),
+    ]);
     const final = await readLane(ctx, p);
+    if (scenario === 'unknown') {
+      assert.equal(final.entries[0].state, 'unknown: verify');
+      assert.equal(final.paused, true);
+      await tick(ctx);
+      const unchanged = await readLane(ctx, p);
+      assert.deepEqual(unchanged, final);
+      return;
+    }
     assert.equal(
       final.entries[0].state,
-      move ? 'waiting' : 'landed',
+      scenario === 'land' ? 'landed' : 'waiting',
       final.entries[0].reason
     );
     const sha = await run('rev-parse', 'main');
-    assert.equal(sha, move ? moved : head);
+    if (scenario === 'land') {
+      assert.equal(sha, head);
+      return;
+    }
+    assert.equal(sha, move || scenario === 'diverge' ? moved : base);
+    assert.equal(final.entries[0].approved, undefined);
+    await tick(ctx);
+    const retried = await readLane(ctx, p);
+    assert.equal(retried.entries[0].state, 'rebasing');
+    assert.notEqual(
+      retried.entries[0].integration,
+      lane.entries[0].integration
+    );
   });
 }
 
@@ -203,6 +269,16 @@ it('rejects unsigned candidates and fences a concurrent update at push time', as
   );
   const sha = await run('rev-parse', 'main');
   assert.equal(sha, moved);
+  options.cwd = join(t.paths.home, 'divergent');
+  await mkdir(options.cwd);
+  await assert.rejects(
+    fastForward(
+      options,
+      { ...target, verify: false, expected: moved },
+      async () => {}
+    ),
+    /tested base/
+  );
 });
 
 it('rejects forged review data, applies a manual queue policy and picks the last fix', async () => {
@@ -218,7 +294,7 @@ it('rejects forged review data, applies a manual queue policy and picks the last
     source,
     defaultBranch: 'main',
     pushBranches: true,
-    providerOverrides: { land: {} },
+    providerOverrides: { land: { enabled: true } },
   });
   const input = { project: p.id, title: 'work', prompt: 'edit' };
   const mergeSource = createHash('sha256').update(source).digest('hex');

@@ -3,7 +3,8 @@ import { MAX_PRIORITY } from '#services/constants.mjs';
 import { enc, choice, intArg } from '../arguments.mjs';
 import { JOB_MOVES } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
-import { withPosition } from '../jobs.mjs';
+import { projectFilter, withPosition } from '../jobs.mjs';
+import { parseProviderSpec } from '../values.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { CommandContext, Io } from '../types.d.ts' */
@@ -64,15 +65,18 @@ const moveJob = async (ctx, id, where) => {
  */
 const clearQueue = async ctx => {
   const state = ctx.opts.state ?? 'queued';
-  const filter = {
-    state,
-    ...(ctx.opts.project ? { project: ctx.opts.project } : {}),
-  };
   const client = await ctx.client();
-  const matching = await client.get('/queue', filter);
-  const scope = ctx.opts.project ? ` of ${ctx.opts.project}` : '';
+  const project = await projectFilter(client, ctx.opts.project);
+  const filter = { state, ...project };
+  const { count, expected } = await client.post('/queue/clear', {
+    ...filter,
+    preview: true,
+  });
+  const scope = ctx.opts.project
+    ? ` of ${ctx.opts.project} (${project.project})`
+    : '';
 
-  if (matching.jobs.length === 0) {
+  if (count === 0) {
     ctx.out.result({ cancelled: 0, ids: [] }, () =>
       ctx.out.info(`no ${state} jobs${scope}: nothing to clear`)
     );
@@ -80,9 +84,9 @@ const clearQueue = async ctx => {
     return;
   }
 
-  await ctx.confirm(`Cancel ${matching.jobs.length} ${state} job(s)${scope}?`);
+  await ctx.confirm(`Cancel ${count} ${state} job(s)${scope}?`);
 
-  const result = await client.post('/queue/clear', filter);
+  const result = await client.post('/queue/clear', { ...filter, expected });
 
   ctx.out.result(result, data =>
     ctx.out.success(`cancelled ${data.cancelled} job(s)`)
@@ -169,6 +173,19 @@ export const registerQueueChanges = (io, queue) => {
     .description('reorder a queued job');
 
   bind(io, clientOptions(move), moveJob);
+
+  const model = queue
+    .command('model')
+    .argument('<id>', JOB_ID)
+    .argument('<provider[:model]>', 'new target', parseProviderSpec)
+    .description('change a queued job’s provider and model');
+  bind(io, clientOptions(model), async (ctx, id, spec) => {
+    const client = await ctx.client();
+    const job = await client.post(`/jobs/${enc(id)}/model`, spec);
+    ctx.out.result(job, () =>
+      ctx.out.success(`${job.id} ${job.provider} ${job.model ?? 'default'}`)
+    );
+  });
 
   const prio = queue
     .command('prio')

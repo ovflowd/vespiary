@@ -1,16 +1,18 @@
 import { z } from 'zod';
 
+import { findByIdOrName } from '#core/ids.mjs';
 import {
   ADMIN_EVENT_TYPES,
   LOG_CATEGORIES,
   LOG_LEVEL_NAMES,
   LOG_LEVELS,
 } from '#services/log-levels.mjs';
-import { CURSOR, cursorOf, LOG_PAGE, MAX_LOG_PAGE } from '#services/logs.mjs';
+import { cursorOf, LOG_PAGE, MAX_LOG_PAGE } from '#services/logs.mjs';
 
 import { requireRead } from '../auth/guard.mjs';
 import { eventScope, visibleProject } from '../auth/scope.mjs';
 import { RECENT_SCAN_PAGES } from '../constants.mjs';
+import { continuation } from '../continuation.mjs';
 import { authOf, mountRoutes, queryList, validate } from '../helpers.mjs';
 import { timeSchema } from './usage.mjs';
 
@@ -30,10 +32,7 @@ import { timeSchema } from './usage.mjs';
 export const logsQuery = clock =>
   z.object({
     limit: z.coerce.number().int().min(1).max(MAX_LOG_PAGE).optional(),
-    before: z
-      .string()
-      .regex(CURSOR, 'before must be a next cursor of a page before')
-      .optional(),
+    before: z.string().min(1).max(256).optional(),
     categories: queryList.pipe(z.array(z.enum(LOG_CATEGORIES)).optional()),
     minLevel: z.enum(LOG_LEVEL_NAMES).optional(),
     node: z.string().min(1).max(100).optional(),
@@ -63,7 +62,7 @@ const nodeIdOf = async (ctx, ref) => {
 
   const nodes = await ctx.services.nodes.list();
 
-  return nodes.find(node => node.id === ref || node.name === ref)?.id ?? ref;
+  return findByIdOrName(nodes, ref, 'node')?.id ?? ref;
 };
 
 /**
@@ -83,24 +82,36 @@ const asEvent = entry => ({
 });
 
 /**
- * Whether an entry whose data the caller's scope trimmed still contains the
- * searched text, so a search never matches on ids the caller may not see.
- *
- * @param {LogEntry} entry - The entry as stored
- * @param {Record<string, unknown>} data - Its data as the caller sees it
- * @param {string | undefined} q - The searched text
- * @returns {boolean} True when it does, or nothing was trimmed or searched
+ * @param {LogEntry} entry - Visible entry
+ * @param {LogQuery} query - Requested filters
+ * @returns {boolean} Whether the entry belongs to the selected source
  */
-const stillMatches = (entry, data, q) => {
-  if (!q || data === entry.data) {
-    return true;
-  }
+const matchesSource = (entry, query) =>
+  (!query.nodeId || entry.nodeId === query.nodeId) &&
+  (!query.subject ||
+    (entry.subject?.kind === query.subject.kind &&
+      entry.subject.id === query.subject.id)) &&
+  (!query.projectId || entry.data.projectId === query.projectId);
 
-  const text = q.toLowerCase();
-
+/**
+ * Apply user filters only to authorized data. They must never determine
+ * how many hidden rows count toward the scan budget.
+ *
+ * @param {LogEntry} entry - Visible entry
+ * @param {LogQuery} query - Requested filters
+ * @returns {boolean} Whether the entry matches
+ */
+const matches = (entry, query) => {
+  const text = query.q?.toLowerCase();
   return (
-    entry.type.toLowerCase().includes(text) ||
-    JSON.stringify(data).toLowerCase().includes(text)
+    (!query.categories?.length || query.categories.includes(entry.category)) &&
+    (query.minLevel === undefined || entry.severity >= query.minLevel) &&
+    matchesSource(entry, query) &&
+    (query.since === undefined || entry.at >= query.since) &&
+    (query.until === undefined || entry.at <= query.until) &&
+    (!text ||
+      entry.type.toLowerCase().includes(text) ||
+      JSON.stringify(entry.data).toLowerCase().includes(text))
   );
 };
 
@@ -122,7 +133,7 @@ const listInScope = async (ctx, query, scope) => {
 
   for (let page = 0; page < RECENT_SCAN_PAGES; page++) {
     const result = await ctx.services.logs.list({
-      ...query,
+      excludeTypes: query.excludeTypes,
       before,
       limit: MAX_LOG_PAGE,
     });
@@ -130,8 +141,11 @@ const listInScope = async (ctx, query, scope) => {
     for (const entry of result.entries) {
       const shown = await scope.filter(asEvent(entry));
 
-      if (shown && stillMatches(entry, shown.data, query.q)) {
-        kept.push({ ...entry, data: shown.data });
+      if (shown) {
+        const visible = { ...entry, data: shown.data };
+        if (matches(visible, query)) {
+          kept.push(visible);
+        }
       }
 
       if (kept.length === limit) {
@@ -174,7 +188,6 @@ const listLogs = async (ctx, request) => {
   /** @type {LogQuery} */
   const filters = {
     limit: query.limit,
-    before: query.before,
     categories: query.categories,
     minLevel: query.minLevel ? LOG_LEVELS[query.minLevel] : undefined,
     nodeId,
@@ -188,9 +201,21 @@ const listLogs = async (ctx, request) => {
   };
   const scope = await eventScope(ctx.services, auth);
 
-  return scope
-    ? listInScope(ctx, { ...filters, includeAudit: false }, scope)
-    : ctx.services.logs.list(filters);
+  // Relative durations resolve against a different clock on each request.
+  const raw = /** @type {{since?:string, until?:string}} */ (request.query);
+  const cursor = continuation(ctx.clock, auth, scope?.projects, {
+    logs: {
+      ...filters,
+      limit: undefined,
+      since: raw.since,
+      until: raw.until,
+    },
+  });
+  filters.before = query.before ? cursor.decode(query.before) : undefined;
+  const page = await (scope
+    ? listInScope(ctx, filters, scope)
+    : ctx.services.logs.list(filters));
+  return { entries: page.entries, next: cursor.encode(page.next) };
 };
 
 /** @type {RouteSpec[]} */

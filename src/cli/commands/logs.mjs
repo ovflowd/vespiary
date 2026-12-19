@@ -1,5 +1,6 @@
 import { InvalidArgumentError } from 'commander';
 
+import { findByIdOrName } from '#core/ids.mjs';
 import {
   entryOfStreamEvent,
   LOG_CATEGORIES,
@@ -152,9 +153,7 @@ const followFilters = async (ctx, client) => {
 
   if (opts.node) {
     const body = await client.get('/nodes');
-    const node = body.nodes.find(
-      (/** @type {any} */ one) => one.id === opts.node || one.name === opts.node
-    );
+    const node = findByIdOrName(body.nodes, opts.node, 'node');
 
     opts.node = node?.id ?? opts.node;
   }
@@ -276,7 +275,10 @@ export const registerLogCommands = (io, program) => {
 
     if (page.next) {
       ctx.out.line(
-        ctx.out.style('dim', `older: vespiary logs --before ${page.next}`)
+        ctx.out.style(
+          'dim',
+          `For older entries, keep the same filters and use --before ${page.next}`
+        )
       );
     }
   });

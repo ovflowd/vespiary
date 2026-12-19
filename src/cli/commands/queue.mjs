@@ -1,6 +1,10 @@
 import { MAX_JOB_ATTEMPTS } from '#config/constants.mjs';
 import { invalid } from '#core/errors.mjs';
-import { JOB_STATES, MAX_PRIORITY } from '#services/constants.mjs';
+import {
+  JOB_STATES,
+  MAX_PRIORITY,
+  QUEUE_LIST_LIMIT,
+} from '#services/constants.mjs';
 
 import { choice, collect, enc, examples, intArg } from '../arguments.mjs';
 import { QUEUE_TITLE_LENGTH } from '../constants.mjs';
@@ -120,7 +124,10 @@ const registerAdd = (io, queue) => {
       'retries before parking',
       intArg({ min: 1, max: MAX_JOB_ATTEMPTS })
     )
-    .option('--review-of <job-id>', 'make this a review job of another job')
+    .option(
+      '--review-of <job-id>',
+      'review the recorded commit read-only (no --branch or --mode rw)'
+    )
     .description('enqueue a job');
 
   examples(add, [
@@ -149,6 +156,12 @@ export const registerQueueCommands = (io, program) => {
       choice(JOB_STATES, 'state')
     )
     .option('--project <name>', 'only this project')
+    .option('--after <cursor>', 'continue from the previous page’s next cursor')
+    .option(
+      '--limit <n>',
+      'maximum jobs',
+      intArg({ min: 1, max: QUEUE_LIST_LIMIT })
+    )
     .option(
       '--search <text>',
       'only jobs whose title, prompt, id or branch contains this'
@@ -161,6 +174,8 @@ export const registerQueueCommands = (io, program) => {
       state: ctx.opts.state,
       project: ctx.opts.project,
       q: ctx.opts.search,
+      after: ctx.opts.after,
+      limit: ctx.opts.limit,
     });
     const names = await fetchProjectNames(client);
 

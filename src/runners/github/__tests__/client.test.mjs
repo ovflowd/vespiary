@@ -116,7 +116,7 @@ describe('GitHub client', () => {
 
   it('names the missing permission and keeps the credential out of errors', async () => {
     const scope = parseScope('org:acme');
-    const token = 'github_pat_11SECRETSECRETSECRET00000000000000';
+    const token = 'opaqueRunnerSecret';
     const client = createGithubClient(
       { fetch, apiUrl: fake.url, now: () => NOW },
       { type: 'token', token },
@@ -126,7 +126,10 @@ describe('GitHub client', () => {
     fake.force({
       match: /runner-groups/,
       status: 404,
-      body: { message: 'Not Found' },
+      body: { message: `Not Found ${token} Bearer ${token}` },
+      headers: {
+        'x-accepted-github-permissions': `read ${token} glpat-leaked`,
+      },
     });
     await assert.rejects(
       checkScope(client, scope, {
@@ -139,7 +142,7 @@ describe('GitHub client', () => {
           String(error),
           /missing permission "Self-hosted runners: read" \(organization\)/
         );
-        assert.equal(String(error).includes(token), false);
+        assert.doesNotMatch(String(error), /opaqueRunnerSecret|leaked/);
         return true;
       }
     );

@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { describe, it } from 'node:test';
 
+import { scrubText } from '#core/scrub.mjs';
 import { migrateExecutorIdentity } from '#git/index.mjs';
 import {
   generateGpgKey,
@@ -32,7 +33,9 @@ import { prepareTransport } from '#git/transport.mjs';
 import { SIGNATURE_PREFIX } from '#security/constants.mjs';
 import { createTestServices } from '#test/services.mjs';
 
-/** What the daemon answers for an SSH signing request. */
+/** Armored replies for the signing shim. */
+const PGP_SIGNATURE =
+  '-----BEGIN PGP SIGNATURE-----\n\naUFCQw==\n-----END PGP SIGNATURE-----\n';
 const SSH_SIGNATURE = `${SIGNATURE_PREFIX}\nU1NIU0lH\n-----END SSH SIGNATURE-----\n`;
 
 /**
@@ -84,6 +87,20 @@ describe('git signing keys', () => {
       });
       assert.match(signed.signature, /^-----BEGIN PGP SIGNATURE-----/);
       assert.match(signed.status ?? '', /^\[GNUPG:\] SIG_CREATED /m);
+      const stdin = new PassThrough();
+      stdin.end('tree 0\n');
+      const code = await runGitSign({
+        args: ['-bsau', key.keyId],
+        env: {
+          VESPIARY_URL: 'https://example.test',
+          VESPIARY_TOKEN: 'fakeJobSecret',
+        },
+        stdin,
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        fetch: async () => Response.json(signed),
+      });
+      assert.equal(code, 0);
     }
   );
 
@@ -116,7 +133,7 @@ describe('git signing keys', () => {
       ),
       /no git profile/
     );
-    await t.services.git.createProfile({
+    const botProfile = await t.services.git.createProfile({
       name: 'bot',
       userName: 'Bot',
       userEmail: 'bot@example.com',
@@ -124,7 +141,7 @@ describe('git signing keys', () => {
       secret: pair.privateKey,
       publicKey: pair.publicKey,
     });
-    await t.services.git.setMapping(project.id, { profileId: 'bot' });
+    await t.services.git.setMapping(project.id, { profileId: botProfile.id });
     const signed = await signForJob(
       { services: t.services },
       { jobId: job.id, format: 'ssh', data: Buffer.from('tree 0\n') }
@@ -166,8 +183,8 @@ describe('git-sign shim', () => {
       const { format } = JSON.parse(init.body);
 
       return Response.json({
-        signature: format === 'ssh' ? SSH_SIGNATURE : 'SIGNATURE',
-        status: '[GNUPG:] SIG_CREATED D\n',
+        signature: format === 'ssh' ? SSH_SIGNATURE : PGP_SIGNATURE,
+        status: `[GNUPG:] SIG_CREATED D 22 8 00 1234567890 ${'A'.repeat(40)}\n`,
       });
     };
     const env = {
@@ -205,8 +222,26 @@ describe('git-sign shim', () => {
     });
     assert.equal(gpg, 0);
     assert.equal(requests[1].body.format, 'openpgp');
-    assert.equal(stdout.read().toString(), 'SIGNATURE');
+    assert.equal(stdout.read().toString(), PGP_SIGNATURE);
     assert.match(stderr.read().toString(), /SIG_CREATED/);
+
+    const denied = await runGitSign({
+      args: ['-Y', 'sign', buffer],
+      env,
+      stdin,
+      stdout,
+      stderr,
+      fetch: async () =>
+        Response.json(
+          { error: { message: 'denied vsp_agent' } },
+          { status: 401, headers: { authorization: 'Bearer vsp_agent' } }
+        ),
+    });
+    assert.equal(denied, 1);
+    assert.equal(
+      stderr.read().toString(),
+      'vespiary git-sign: denied [redacted]\n'
+    );
 
     const unset = await runGitSign({
       args: ['-Y', 'sign', buffer],
@@ -218,6 +253,69 @@ describe('git-sign shim', () => {
     });
     assert.equal(unset, 1);
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it('discards signing stderr even when the tool prints the private key', async () => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-tool-'));
+    const sshKeygen = join(dir.path, 'fake-sign');
+    await writeFile(
+      sshKeygen,
+      '#!/bin/sh\ncat "$7" >&2\necho opaqueDiagnostic >&2\nexit 17\n',
+      { mode: 0o700 }
+    );
+    const privateKey =
+      '-----BEGIN OPENSSH PRIVATE KEY-----\nfakeKeyBody\n-----END OPENSSH PRIVATE KEY-----';
+    await assert.rejects(
+      signSsh(keyTools({ sshKeygen }), {
+        privateKey,
+        publicKey: 'ssh-ed25519 fake',
+        data: Buffer.from('test'),
+      }),
+      {
+        message:
+          'Key operation failed. Check the key format and that it has no passphrase.',
+      }
+    );
+    assert.equal(scrubText(privateKey), '[redacted]');
+  });
+
+  it('scrubs key tool failures', async () => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-tool-'));
+    const sshKeygen = join(dir.path, 'keygen');
+    await writeFile(
+      sshKeygen,
+      '#!/bin/sh\necho "Authorization: Bearer opaqueToolSecret" >&2\nexit 1\n',
+      { mode: 0o700 }
+    );
+    await assert.rejects(generateSshKey(keyTools({ sshKeygen }), 'fake'), {
+      message:
+        'Key operation failed. Check the key format and that it has no passphrase.',
+    });
+  });
+
+  it('rejects injected OpenPGP status before writing either stream', async () => {
+    const stdin = new PassThrough();
+    stdin.end('tree');
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    const code = await runGitSign({
+      args: ['-bsau', 'ABCD'],
+      env: {
+        VESPIARY_URL: 'https://example.test',
+        VESPIARY_TOKEN: 'fakeJobSecret',
+      },
+      stdin,
+      stdout,
+      stderr,
+      fetch: async () =>
+        Response.json({
+          signature: PGP_SIGNATURE,
+          status: '[GNUPG:] SIG_CREATED D\nfakeJobSecret\n',
+        }),
+    });
+    assert.equal(code, 1);
+    assert.equal(stdout.read(), null);
+    assert.doesNotMatch(stderr.read().toString(), /fakeJobSecret/);
   });
 
   it('never writes an SSH signature through an existing file or a non-signature reply', async () => {

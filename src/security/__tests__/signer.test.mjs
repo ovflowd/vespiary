@@ -1,10 +1,19 @@
 import assert from 'node:assert/strict';
-import { execFile, spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import {
+  mkdtemp,
+  mkdtempDisposable,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { promisify } from 'node:util';
+
+import { requiresSshKeygen, useFixtureUmask } from '#test/host.mjs';
 
 import { SIGNATURE_PREFIX } from '../constants.mjs';
 import {
@@ -24,12 +33,12 @@ import {
 /** @import { SignerServer } from '../types.d.ts' */
 
 const execFileAsync = promisify(execFile);
-const hasSshKeygen =
-  spawnSync('ssh-keygen', ['-?'], { stdio: 'ignore' }).error === undefined;
 
 describe(
   'signer',
-  { skip: hasSshKeygen ? false : 'ssh-keygen not installed' },
+  {
+    skip: requiresSshKeygen(),
+  },
   () => {
     /** @type {string} */
     let dir;
@@ -152,34 +161,40 @@ describe(
       const down = await signerStatus({ socket: join(dir, 'nope.sock') });
       assert.equal(down.reachable, false);
     });
-
-    it('writes an executable gpg.ssh.program wrapper and the git config to use it', async () => {
-      const program = await writeSignProgram({
-        path: join(dir, 'bin', 'vespiary-ssh-sign'),
-        socket: socketPath,
-        nodePath: '/usr/bin/node',
-        cliPath: '/opt/v/bin/vespiary.mjs',
-      });
-      const text = await readFile(program, 'utf8');
-      assert.equal(
-        text,
-        `#!/bin/sh\nVESPIARY_SIGNER_SOCKET=${socketPath} exec /usr/bin/node /opt/v/bin/vespiary.mjs sign "$@"\n`
-      );
-      const info = await stat(program);
-      assert.equal(info.mode & 0o777, 0o755);
-      const config = Object.fromEntries(
-        signerGitConfig({
-          program,
-          signingKey: '/k.pub',
-          allowedSignersFile: '/a',
-        })
-      );
-      assert.equal(config['gpg.format'], 'ssh');
-      assert.equal(config['gpg.ssh.program'], program);
-      assert.equal(config['gpg.ssh.allowedSignersFile'], '/a');
-    });
   }
 );
+
+describe('signer program', () => {
+  useFixtureUmask();
+  it('writes an executable gpg.ssh.program wrapper and the git config to use it', async () => {
+    await using temp = await mkdtempDisposable(join(tmpdir(), 'sign-'));
+    const dir = temp.path;
+    const socketPath = join(dir, 'sign.sock');
+    const program = await writeSignProgram({
+      path: join(dir, 'bin', 'vespiary-ssh-sign'),
+      socket: socketPath,
+      nodePath: '/usr/bin/node',
+      cliPath: '/opt/v/bin/vespiary.mjs',
+    });
+    const text = await readFile(program, 'utf8');
+    assert.equal(
+      text,
+      `#!/bin/sh\nVESPIARY_SIGNER_SOCKET=${socketPath} exec /usr/bin/node /opt/v/bin/vespiary.mjs sign "$@"\n`
+    );
+    const info = await stat(program);
+    assert.equal(info.mode & 0o777, 0o755);
+    const config = Object.fromEntries(
+      signerGitConfig({
+        program,
+        signingKey: '/k.pub',
+        allowedSignersFile: '/a',
+      })
+    );
+    assert.equal(config['gpg.format'], 'ssh');
+    assert.equal(config['gpg.ssh.program'], program);
+    assert.equal(config['gpg.ssh.allowedSignersFile'], '/a');
+  });
+});
 
 describe('signer unit', () => {
   it("renders a hardened unit for the signer user with the daemon's group", () => {

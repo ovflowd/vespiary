@@ -150,7 +150,17 @@ export const CLI_LOGINS_DIR = 'cli-logins';
 export const CLI_LOGIN_CODE_WAIT_MS = 30_000;
 export const CLI_LOGIN_TIMEOUT_MS = 15 * MINUTE_MS;
 export const CLI_LOGIN_POLL_MS = 2000;
+
+/** Remaining lifetime reserved for satellite delivery and residual clock skew. */
+export const CLI_MARGIN_MS = MINUTE_MS;
 export const CLI_TOKEN_TIMEOUT_MS = 20_000;
 
 /** The OpenPGP status line git looks for. */
-export const GPG_SIG_CREATED = '[GNUPG:] SIG_CREATED ';
+export const GPG_SIG_CREATED =
+  /^\[GNUPG:\] SIG_CREATED D \d{1,3} \d{1,3} 00 \d{1,12} (?:[A-F0-9]{40}|[A-F0-9]{64})\n?$/;
+
+/** The default scopes asked for: enough to clone, push and see the user. */
+export const DEFAULT_SCOPES = {
+  github: 'repo read:user',
+  gitlab: 'read_user write_repository',
+};

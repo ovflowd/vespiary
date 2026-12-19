@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
+import { scrubRecord, scrubText } from '#core/scrub.mjs';
 import { checkProfile, testAccount } from '#git/checks.mjs';
 import { EXPIRY_WARNING_MS } from '#git/constants.mjs';
 import { doctorChecks } from '#git/doctor.mjs';
+import { hostError, hostRequest } from '#git/http.mjs';
 import { jobTools } from '#git/job-tools.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
@@ -26,6 +30,359 @@ const depsOf = (t, host) => ({
 });
 
 describe('git account tests', () => {
+  it('masks reversible credentials in stored checks and doctor output', async () => {
+    await using t = await createTestServices();
+    const secret = 'fakeRefresh+abc/def=';
+    const account = await t.services.git.createAccount({
+      label: 'lab',
+      host: 'gitlab.com',
+      hostType: 'gitlab',
+      method: 'token',
+      secret,
+    });
+    const bytes = Buffer.from(secret);
+    const basic = Buffer.from(`git:${secret}`).toString('base64');
+    for (const encoded of [
+      basic,
+      'fakeRef\nresh+abc/def=',
+      'fakeRef\r\n  resh+abc/def=',
+      'fakeRefresh+abc\\/def=',
+      'fakeRefresh\\u002Babc/def=',
+      bytes.toString('hex').replaceAll('b', 'B'),
+      'fakeRefresh%252babc%252fdef%253d',
+      'fakeRefresh%2babc/def%3d',
+      '%2566akeRefresh%25252Babc/def%3d',
+      bytes.toString('base64'),
+      bytes.toString('base64url'),
+      bytes.toString('hex'),
+      bytes.toString('hex').toUpperCase(),
+    ]) {
+      await t.services.git.recordAccountCheck(account.id, {
+        check: { status: 'fail', at: NOW, detail: `before ${encoded} after` },
+      });
+      const row = await t.store.get('SELECT last_check FROM git_accounts');
+      const doctor = await doctorChecks(t.services, NOW);
+      const detail = JSON.parse(row?.last_check).detail;
+      if (encoded === basic) {
+        assert.match(detail, /redacted/);
+        assert.ok(!detail.includes(basic));
+      } else {
+        assert.equal(detail, 'before [redacted] after');
+      }
+      assert.ok(!JSON.stringify(doctor).includes(encoded));
+    }
+  });
+
+  it('maps UTF-8 bytes beside malformed escapes and masks both base64 alphabets', () => {
+    const secret = 'fake😃?/+';
+    const base64 = Buffer.from(secret).toString('base64');
+    const url = base64.replaceAll('+', '-').replaceAll('/', '_');
+    for (const value of [
+      'fake%f0%9F%98%83?/%2b',
+      base64,
+      url,
+      base64.replace(/=+$/, ''),
+      url.replace(/=+$/, ''),
+    ]) {
+      assert.equal(
+        scrubText(`ø%zz${value}!`, Infinity, secret),
+        'ø%zz[redacted]!'
+      );
+    }
+  });
+
+  it('masks Accounts representations and preserves surrounding text', () => {
+    const secret = 'fake+/key\nsecond';
+    const bytes = Buffer.from(secret);
+    for (const value of [
+      secret,
+      JSON.stringify(secret).slice(1, -1),
+      encodeURIComponent(secret),
+      bytes.toString('base64'),
+      bytes.toString('base64url'),
+      bytes.toString('hex'),
+    ]) {
+      assert.equal(
+        scrubText(`echo: ${value}`, Infinity, secret),
+        'echo: [redacted]'
+      );
+    }
+  });
+
+  it('masks PuTTY blocks through the MAC, including truncated keys', () => {
+    const key =
+      'PuTTY-User-Key-File-3: ssh-rsa\r\nPrivate-Lines: 1\r\nfakePrivate';
+    assert.equal(
+      scrubText(`${key}\r\nPrivate-MAC: fakeMac\r\nafter`),
+      '[redacted]\r\nafter'
+    );
+    assert.equal(scrubText(key), '[redacted]');
+  });
+
+  it('checks GitLab grants beyond the stored scope limit', async () => {
+    await using t = await createTestServices();
+    const host = createFakeHost({
+      'GET https://gitlab.com/api/v4/user': {
+        body: { username: 'tester', id: 1 },
+      },
+      'GET https://gitlab.com/api/v4/personal_access_tokens/self': {
+        body: { scopes: [...Array(256).fill('read_api'), 'api'] },
+      },
+    });
+    await t.services.git.createAccount({
+      label: 'lab',
+      host: 'gitlab.com',
+      hostType: 'gitlab',
+      method: 'token',
+      secret: 'fakeCredential',
+    });
+    const check = await testAccount(depsOf(t, host), 'lab');
+    assert.deepEqual(check.missing, []);
+    assert.equal(check.scopes?.at(-1), '[1 more]');
+    const saved = await t.services.git.getAccount('lab');
+    assert.equal(jobTools(saved).cli, 'glab');
+  });
+
+  it('discards opaque identities from successful legacy checks', async () => {
+    await using t = await createTestServices();
+    const secret = 'opaqueSuccessToken';
+    const git = t.services.git;
+    const account = await git.createAccount({
+      label: 'lab',
+      host: 'gitlab.com',
+      hostType: 'gitlab',
+      method: 'token',
+      secret,
+    });
+    for (const version of [undefined, 0]) {
+      await t.store.run('UPDATE git_accounts SET last_check = ?', [
+        JSON.stringify({
+          version,
+          status: 'ok',
+          at: NOW,
+          detail: secret,
+          login: 'obsolete',
+          scopes: [secret],
+        }),
+      ]);
+      const { lastCheck } = await git.getAccount('lab');
+      const doctor = await doctorChecks(t.services, NOW);
+      assert.doesNotMatch(
+        JSON.stringify([lastCheck, doctor]),
+        /opaqueSuccessToken|obsolete/
+      );
+      assert.deepEqual(lastCheck, {
+        status: 'ok',
+        at: NOW,
+        detail: 're-run check',
+      });
+    }
+    await git.recordAccountCheck(account.id, {
+      check: { status: 'ok', at: NOW, detail: secret },
+    });
+    const stored = await git.getAccount('lab');
+    assert.equal(stored.lastCheck?.detail, '[redacted]');
+    const row = await t.store.get('SELECT last_check FROM git_accounts');
+    assert.doesNotMatch(JSON.stringify(row), /opaqueSuccessToken/);
+    await t.store.run('UPDATE git_accounts SET last_check = ?', [
+      JSON.stringify({
+        version: 1,
+        status: 'ok',
+        at: NOW,
+        detail: secret,
+        login: secret,
+      }),
+    ]);
+    const current = await git.getAccount('lab');
+    const doctor = await doctorChecks(t.services, NOW);
+    assert.doesNotMatch(
+      JSON.stringify([current, doctor]),
+      /opaqueSuccessToken/
+    );
+  });
+
+  it('masks mixed-case percent escapes in host errors', async () => {
+    const response = await hostRequest(
+      async () =>
+        Response.json(
+          { message: 'fakeRefresh%2babc%2Fdef%3d' },
+          { status: 400 }
+        ),
+      'https://gitlab.com/oauth/token',
+      { form: { refresh_token: 'fakeRefresh+abc/def=' } }
+    );
+    assert.equal(hostError(response), 'HTTP 400: [redacted]');
+    assert.equal(response.body.message, '[redacted]');
+  });
+
+  it('preserves ordinary token diagnostics and bounds nested records', () => {
+    for (const text of [
+      'token rejected by server',
+      'token validation failed',
+    ]) {
+      assert.equal(scrubText(text), text);
+    }
+    let value = /** @type {unknown} */ ('secret');
+    for (let i = 0; i < 4000; i++) {
+      value = [value];
+    }
+    assert.match(JSON.stringify(scrubRecord(value)), /truncated/);
+  });
+
+  it('scrubs legacy checks including nested repository details on every read', async () => {
+    await using t = await createTestServices();
+    const { git } = t.services;
+    await git.createAccount({
+      label: 'lab',
+      host: 'gitlab.com',
+      hostType: 'gitlab',
+      method: 'token',
+      secret: 'fake',
+    });
+    const created = await git.createProfile({
+      name: 'plain',
+      userName: 'V',
+      userEmail: 'v@example.com',
+    });
+    const legacy = JSON.stringify({
+      status: 'fail',
+      at: NOW,
+      detail: 'PRIVATE-TOKEN: opaqueLegacy',
+      repos: [{ detail: 'token lettersOnlySecret' }],
+    });
+    await t.store.run('UPDATE git_accounts SET last_check = ?', [legacy]);
+    await t.store.run('UPDATE git_profiles SET last_check = ?', [legacy]);
+    const account = await git.getAccount('lab');
+    const profile = await git.getProfile(created.id);
+    const doctor = await doctorChecks(t.services, NOW);
+    const records = [account, profile, doctor];
+    assert.doesNotMatch(
+      JSON.stringify(records),
+      /opaqueLegacy|lettersOnlySecret/
+    );
+  });
+
+  it('rejects a host login that echoes the credential', async () => {
+    await using t = await createTestServices();
+    const secret = 'opaqueSuccessToken';
+    const host = createFakeHost({
+      'GET https://api.github.com/user': { body: { login: secret, id: 1 } },
+    });
+    await t.services.git.createAccount({
+      label: 'pat',
+      host: 'github.com',
+      hostType: 'github',
+      method: 'token',
+      secret,
+    });
+    const check = await testAccount(depsOf(t, host), 'pat');
+    assert.equal(check.status, 'fail');
+    assert.doesNotMatch(JSON.stringify(check), /opaqueSuccessToken/);
+  });
+
+  it('rejects credentials echoed as successful host metadata', async () => {
+    await using t = await createTestServices();
+    const secret = 'opaqueSuccessToken';
+    const host = createFakeHost({
+      'GET https://gitlab.com/api/v4/user': {
+        body: { username: 'tester', id: 1 },
+      },
+      'GET https://gitlab.com/api/v4/personal_access_tokens/self': {
+        body: {
+          scopes: [
+            'api',
+            secret,
+            { bad: secret },
+            ...Array(255).fill('read_api'),
+          ],
+        },
+      },
+    });
+    await t.services.git.createAccount({
+      label: 'lab',
+      host: 'gitlab.com',
+      hostType: 'gitlab',
+      method: 'token',
+      secret,
+    });
+    const check = await testAccount(depsOf(t, host), 'lab');
+    assert.equal(check.status, 'fail');
+    assert.ok(check.scopes?.includes('api'));
+    assert.equal(check.scopes?.at(-1), '[2 more]');
+    const stored = await t.store.get('SELECT last_check FROM git_accounts');
+    assert.doesNotMatch(JSON.stringify([check, stored]), /opaqueSuccessToken/);
+  });
+
+  it('masks serialized OAuth secrets in host errors', async () => {
+    const refresh_token = 'fake+secret /?&';
+    const form = { refresh_token };
+    const echoed = new URLSearchParams(form).toString().split('=')[1];
+    const response = await hostRequest(
+      async () => Response.json({ error_description: echoed }, { status: 400 }),
+      'https://gitlab.com/oauth/token',
+      { form, method: 'POST' }
+    );
+    assert.equal(response.body.error_description, '[redacted]');
+  });
+
+  it(
+    'scrubs raw Git stderr before storing a repository probe',
+    { skip: process.platform === 'win32' },
+    async () => {
+      await using t = await createTestServices();
+      await t.services.projects.create({
+        name: 'demo',
+        sourceKind: 'git',
+        source: 'https://example.org/org/repo.git',
+      });
+      await t.services.git.createAccount({
+        label: 'generic',
+        host: 'example.org',
+        hostType: 'generic',
+        method: 'token',
+        username: 'test',
+        secret: 'test',
+        isDefault: true,
+      });
+      const deps = depsOf(t, createFakeHost({}));
+      const git = join(t.paths.home, 'fake-git');
+      await writeFile(
+        git,
+        "#!/bin/sh\necho 'fatal: https://user:hide_this@example.org/org/repo token=hide_this' >&2\nexit 1\n",
+        { mode: 0o700 }
+      );
+      deps.host.git = git;
+      const check = await testAccount(deps, 'generic');
+      const stored = await t.services.git.getAccount('generic');
+      assert.match(check.repos?.[0]?.detail ?? '', /fatal/);
+      assert.doesNotMatch(
+        JSON.stringify([check, stored.lastCheck]),
+        /hide_this/
+      );
+    }
+  );
+
+  it('scrubs thrown account diagnostics before storage and display', async () => {
+    await using t = await createTestServices();
+    await t.services.git.createAccount({
+      label: 'broken',
+      host: 'github.com',
+      hostType: 'github',
+      method: 'token',
+      secret: 'test',
+    });
+    const deps = depsOf(t, createFakeHost({}));
+    deps.host.fetch = async () => {
+      throw new Error(
+        'https://user:hide_this@host.invalid/repo token=hide_this'
+      );
+    };
+    const check = await testAccount(deps, 'broken');
+    assert.equal(check.status, 'fail');
+    const stored = await t.services.git.getAccount('broken');
+    assert.doesNotMatch(JSON.stringify([check, stored.lastCheck]), /hide_this/);
+  });
+
   it('reports who a token is, its expiry, and the permissions it lacks per repository', async () => {
     await using t = await createTestServices();
     await t.services.projects.create({
@@ -42,6 +399,7 @@ describe('git account tests', () => {
       'GET https://api.github.com/user': {
         body: { login: 'octo', id: 1 },
         headers: {
+          'x-oauth-scopes': 'repo, Bearer github_pat_x',
           'github-authentication-token-expiration': '2026-12-20 08:00:00 UTC',
         },
       },
@@ -79,24 +437,39 @@ describe('git account tests', () => {
     const stored = await t.services.git.getAccount('pat');
     assert.equal(stored.expiresAt, Date.parse('2026-12-20T08:00:00Z'));
     assert.equal(stored.lastCheck?.status, 'fail');
+    assert.doesNotMatch(
+      JSON.stringify([check, stored.lastCheck]),
+      /github_pat_x/
+    );
   });
 
   it('reports a credential the host refuses, with what it needs', async () => {
     await using t = await createTestServices();
     const host = createFakeHost({
-      'GET https://gitlab.example.com/api/v4/user': {
+      'GET https://gitlab.example.com/api/v4/user': ({ headers }) => ({
         status: 401,
-        body: { message: '401 Unauthorized' },
-      },
+        headers: { 'x-oauth-scopes': String(headers.authorization) },
+        body: {
+          message: `401 Unauthorized: ${headers.authorization} ${'a'.repeat(142)} opaqueSecretValue1234567890 ${'b'.repeat(500)}`,
+        },
+      }),
     });
     await t.services.git.createAccount({
       label: 'lab',
       host: 'gitlab.example.com',
       hostType: 'gitlab',
       method: 'token',
-      secret: 'x',
+      secret: 'opaqueSecretValue1234567890',
     });
     const check = await testAccount(depsOf(t, host), 'lab');
+    const stored = await t.services.git.getAccount('lab');
+    const doctor = await doctorChecks(t.services, NOW);
+    assert.ok(check.detail.length <= 300);
+    assert.match(check.detail, /redacted/);
+    assert.doesNotMatch(
+      JSON.stringify([check, stored.lastCheck, doctor]),
+      /opaqueSecret/
+    );
     assert.equal(check.status, 'fail');
     assert.match(check.detail, /401/);
     assert.match(check.missing?.join() ?? '', /write_repository/);
@@ -178,7 +551,7 @@ describe('git profile checks', () => {
       method: 'token',
       secret: 'x',
     });
-    await t.services.git.createProfile({
+    const meProfile = await t.services.git.createProfile({
       name: 'me',
       userName: 'Me',
       userEmail: 'me@example.com',
@@ -186,11 +559,11 @@ describe('git profile checks', () => {
       publicKey: KEY,
       accountId: account.id,
     });
-    const missing = await checkProfile(depsOf(t, host), 'me');
+    const missing = await checkProfile(depsOf(t, host), meProfile.id);
     assert.equal(missing.status, 'fail');
     assert.match(missing.detail, /^key not on that account/);
     keys = [{ key: KEY.replace(' me', ' other comment') }];
-    const found = await checkProfile(depsOf(t, host), 'me');
+    const found = await checkProfile(depsOf(t, host), meProfile.id);
     assert.equal(found.status, 'ok');
     assert.match(found.detail, /me@example.com must be a verified email/);
   });
@@ -211,7 +584,7 @@ describe('git profile checks', () => {
       username: 'octo',
       secret: 'k',
     });
-    await t.services.git.createProfile({
+    const gpgProfile = await t.services.git.createProfile({
       name: 'gpg',
       userName: 'Me',
       userEmail: 'me@example.com',
@@ -221,7 +594,7 @@ describe('git profile checks', () => {
       keyId: 'C9B501A35C38EC86F9BCB335EFB07D0C08579088',
       accountId: app.id,
     });
-    const gpg = await checkProfile(depsOf(t, host), 'gpg');
+    const gpg = await checkProfile(depsOf(t, host), gpgProfile.id);
     assert.equal(gpg.status, 'ok', gpg.detail);
 
     await assert.rejects(
@@ -233,14 +606,14 @@ describe('git profile checks', () => {
       { code: 'E_INVALID' }
     );
 
-    await t.services.git.createProfile({
+    const loneProfile = await t.services.git.createProfile({
       name: 'lone',
       userName: 'V',
       userEmail: 'v@example.com',
       signing: 'signer',
       publicKey: KEY,
     });
-    const lone = await checkProfile(depsOf(t, host), 'lone');
+    const lone = await checkProfile(depsOf(t, host), loneProfile.id);
     assert.equal(lone.status, 'info');
     assert.match(lone.detail, /optional/);
   });

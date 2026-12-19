@@ -1,0 +1,6 @@
+{"type":"thread.started","thread_id":"test"}
+{"type":"item.completed","item":{"id":"item_0","type":"reasoning","text":"Check the build."}}
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/usr/sbin/bash -lc 'npm test'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/usr/sbin/bash -lc 'npm test'","aggregated_output":"10%\r100%\n\u001b[2mfailed\u001b[0m\n","exit_code":1,"status":"failed","duration_ms":42}}
+{"type":"item.completed","item":{"id":"item_2","type":"file_change","changes":[{"path":"app.js","kind":"update"}],"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_3","type":"agent_message","text":"Fixed **app.js**."}}

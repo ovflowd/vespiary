@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { z } from 'zod';
+
+import { runnersSchema } from '../../../../src/config/sections/runners.mjs';
 import {
   entryKeys,
   matchSummary,
@@ -72,20 +75,35 @@ describe('entryKeys', () => {
   it('links different groups and standalone settings to their tabs', () => {
     const messaging = object({
       ...SECTIONS.messaging.properties,
+      web: object({ enabled: flag }),
       channels: list,
     });
     assert.deepEqual(entryKeys(SECTIONS.messaging), ['progress', 'voice']);
-    assert.deepEqual(entryKeys(messaging), ['progress', 'voice', 'general']);
+    assert.deepEqual(entryKeys(messaging), [
+      'progress',
+      'voice',
+      'web',
+      'general',
+    ]);
     const items = settingsIndex({ messaging });
     for (const [query, tab] of [
       ['transcriber', 'voice'],
       ['channels', 'general'],
+      ['general channels', 'general'],
     ]) {
       const result = searchSettings(items, ['messaging'], query);
       assert.deepEqual(
         [...(result?.sections.get('messaging')?.entries ?? [])],
         [[tab, 1]]
       );
+    }
+    for (const tab of ['web', 'voice']) {
+      const result = searchSettings(items, ['messaging'], `messaging ${tab}`);
+      assert.deepEqual(result?.sections.get('messaging'), {
+        count: 0,
+        entries: new Map([[tab, 0]]),
+        named: true,
+      });
     }
     assert.equal(items.at(-1)?.path, 'messaging.channels');
   });
@@ -112,6 +130,18 @@ describe('settingsIndex', () => {
 });
 
 describe('searchSettings', () => {
+  it('keeps runners a section match despite both manifest hints', () => {
+    const runners = z.toJSONSchema(runnersSchema, { io: 'input' });
+    const items = settingsIndex({ runners });
+    const result = searchSettings(items, ['runners'], ' Runners ');
+    assert.deepEqual(result?.sections.get('runners'), {
+      count: 0,
+      entries: new Map(),
+      named: true,
+    });
+    assert.equal(result?.paths.size, 0);
+  });
+
   it('finds nothing to mark for an empty search', () => {
     assert.equal(search(''), null);
     assert.equal(search('   '), null);
@@ -239,14 +269,14 @@ describe('matchSummary', () => {
   });
 });
 
-it('finds Cluster and its tunnel group without a tab', () => {
+it('finds Cluster and its Tunnel tab', () => {
   const cluster = object({ tunnel: object({ pingSec: { type: 'integer' } }) });
   const found = searchSettings(
     settingsIndex({ cluster }),
     ['cluster'],
     'tunnel'
   );
-  assert.equal(entryKeys(cluster), null);
+  assert.deepEqual(entryKeys(cluster), ['tunnel']);
   assert.ok(found?.sections.get('cluster')?.named);
-  assert.ok(found.paths.has('cluster.tunnel'));
+  assert.ok(found.sections.get('cluster')?.entries.has('tunnel'));
 });

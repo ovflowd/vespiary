@@ -50,10 +50,15 @@ describe('progress reporter', () => {
       title: 'Signed change',
       branchNotPushed: true,
     });
+    await emit(h, 'job.succeeded', {
+      jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAE5',
+      title: 'Local change',
+      pushSkipped: 'project-disabled',
+    });
     await emit(h, 'job.failed', {
       jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAC3',
       title: 'Broken',
-      error: 'exit 1',
+      error: 'exit 1 Bearer dummy123',
     });
     await h.hub.progress.idle();
     await h.hub.progress.flush();
@@ -65,8 +70,9 @@ describe('progress reporter', () => {
       batch.text,
       /Done `AAAAD4` Signed change \(branch not pushed\)/
     );
+    assert.match(batch.text, /Local change .*keeps branches local/);
     assert.match(batch.text, /Failed `AAAAC3` Broken: exit 1/);
-    assert.doesNotMatch(batch.text, /Queued thing/);
+    assert.doesNotMatch(batch.text, /Queued thing|dummy123/);
     assert.equal(groups(h).length, 1);
   });
 
@@ -78,8 +84,13 @@ describe('progress reporter', () => {
       jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAA1',
       title: 'Queued thing',
     });
+    await emit(h, 'job.progress', {
+      jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAA1',
+      text: 'Bearer dummy123',
+    });
     await h.hub.progress.idle();
     await h.hub.progress.flush();
+    assert.match(groups(h)[0]?.text ?? '', /Bearer \[redacted\]/);
     assert.match(groups(h)[0]?.text ?? '', /Queued `AAAAA1` Queued thing/);
 
     await h.services.settings.update('messaging', {
@@ -185,13 +196,14 @@ describe('progress reporter', () => {
     await emit(h, 'alert', {
       level: 'error',
       kind: 'disk',
-      text: 'Disk 95% full',
+      text: 'Disk 95% full Bearer dummy123',
     });
     await emit(h, 'alert', { level: 'info', kind: 'chatter', text: 'fyi' });
     await h.settle();
     const alerts = groups(h);
     assert.equal(alerts.length, 1);
     assert.match(alerts[0]?.text ?? '', /Alert: disk/);
+    assert.doesNotMatch(alerts[0]?.text ?? '', /dummy123/);
     assert.deepEqual(
       alerts[0]?.mentions.map(mention => mention.name),
       ['Alice']

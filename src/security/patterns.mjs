@@ -90,6 +90,10 @@ export const DENY = [
     /\/api\/v1\/approvals\/[^/\s]+\/(?:approve|deny)\b/,
     'deciding an approval (only a human may)',
   ],
+  [
+    /\bvespiary\b[^|;&]*\bmerge[-_]?queue\b|\/api\/v1\/(?:settings\/)?merge[-_]?queue\b|\b(?:mcp__vespiary__)?merge_queue_(?:add|settings)\b/i,
+    'merge queue controls are disabled',
+  ],
   [/\bland-grants?\b/i, 'managing experimental Land grants'],
   [/vespiary\.sock\b/, REASONS.adminSocket],
   // `mcp serve` relays MCP to the socket, as an operator or any role asked.

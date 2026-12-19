@@ -17,6 +17,7 @@ import {
   Time,
 } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
+import { clusterPush, CLUSTER_PUSH_NOTE } from '../lib/branch-push.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
@@ -125,7 +126,7 @@ const ProjectRow = ({ project, icon, git, onEdit, onRemove }) =>
     </td>
     <td>
       <div class="row">
-        ${project.pushBranches ? html`<${Badge} tone="info" plain=${true}>pushes branches<//>` : null}
+        ${project.pushBranches || clusterPush(project.sourceKind) ? html`<${Badge} tone="info" plain=${true}>${clusterPush(project.sourceKind) ? CLUSTER_PUSH_NOTE : 'pushes branches'}<//>` : !isFileProject(project) && html`<span class="muted small">Branches stay local. Pushing is off by default without verified write access.</span>`}
         ${project.setupCommand ? html`<${Badge} plain=${true} detail=${html`<code>${project.setupCommand}</code>`}>setup command<//>` : null}
         ${project.labels.map((/** @type {string} */ label) => html`<${Badge} plain=${true}>${label}<//>`)}
       </div>
@@ -230,7 +231,7 @@ const ProjectsPanel = () => {
   };
   /** Closes both dialogs. */
   const close = () => {
-    setQuery({ import: null });
+    setQuery({ import: null, edit: null });
     setEditing(null);
   };
   /** Closes the dialogs and reloads. */
@@ -266,7 +267,7 @@ const ProjectsPanel = () => {
     <//>
     <${ProjectDialogs}
       adding=${adding}
-      editing=${editing}
+      editing=${editing ?? (isAdmin() && list.find(item => item.id === location.value.query.get('edit')))}
       iconOf=${iconOf}
       git=${git}
       close=${close}

@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 import { VespiaryError } from '#core/errors.mjs';
+import { scrubText, secretMatcher } from '#core/scrub.mjs';
+import { safeRemote } from '#git/remote.mjs';
 
 import {
   HOST_API_TIMEOUT_MS,
@@ -72,10 +74,13 @@ const hostReason = text => {
  * @returns {Promise<unknown>} The parsed body
  */
 const getJson = async (api, path) => {
+  const token = api.auth?.replace(/^\S+\s+/, '');
+  let text;
   let response;
 
   try {
     response = await api.fetch(`${api.base}${path}`, {
+      redirect: 'error',
       method: 'GET',
       headers: {
         accept: 'application/json',
@@ -84,19 +89,18 @@ const getJson = async (api, path) => {
       },
       signal: AbortSignal.timeout(HOST_API_TIMEOUT_MS),
     });
+    text = await response.text();
   } catch (error) {
     throw new VespiaryError(
       'E_UNAVAILABLE',
-      `${new URL(api.base).host} did not answer: ${/** @type {Error} */ (error).message}`
+      `${new URL(api.base).host} did not answer: ${scrubText(/** @type {Error} */ (error).message, ERROR_CHARS, token)}`
     );
   }
-
-  const text = await response.text();
 
   if (!response.ok) {
     throw new VespiaryError(
       response.status >= 500 ? 'E_UNAVAILABLE' : 'E_INVALID',
-      `${new URL(api.base).host} answered HTTP ${response.status}: ${hostReason(text).slice(0, ERROR_CHARS)}`
+      `${new URL(api.base).host} answered HTTP ${response.status}: ${scrubText(hostReason(text), ERROR_CHARS, token)}`
     );
   }
 
@@ -252,30 +256,71 @@ const branchPages = (kind, repo) => {
  *
  * @param {HostApi} api - fetch, the API base and the Authorization header
  * @param {'github' | 'github-app' | 'gitlab' | 'gitea'} kind - Which API
+ * @param {string[]} [credentials] - Other stored account credentials
  * @returns {Promise<HostRepo[]>} The repositories, by path
  */
-export const listRepos = async (api, kind) => {
+export const listRepos = async (api, kind, credentials = []) => {
   let repos;
 
   if (kind === 'gitlab') {
     const projects = await allPages(api, {
       path: `/projects?membership=true&min_access_level=30&order_by=path&sort=asc&per_page=${PAGE_SIZE}&page=`,
-      schema: gitlabProject,
+      schema: gitlabProject.nullable().catch(null),
       max: MAX_REPOS,
     });
-    repos = projects.map(fromGitlab);
+    repos = projects.map(item => item && fromGitlab(item));
   } else {
     const found = await allPages(api, {
       path: REPO_PAGES[kind],
-      schema: githubRepo,
+      schema: githubRepo.nullable().catch(null),
       pick: kind === 'github-app' ? installationItems : undefined,
       max: MAX_REPOS,
       untilEmpty: kind === 'gitea',
     });
-    repos = found.map(fromGithub);
+    repos = found.map(item => item && fromGithub(item));
   }
 
-  return repos.toSorted((a, b) => a.path.localeCompare(b.path));
+  const token = api.auth?.replace(/^\S+\s+/, '');
+  const secrets = [...new Set(token ? [token, ...credentials] : credentials)];
+  const origin = new URL(api.base).origin;
+  const matchesLong = secretMatcher(
+    secrets.filter(secret => secret.length >= 8)
+  );
+  const short = secrets.filter(secret => secret.length < 8);
+  const matches = short.length ? secretMatcher(secrets) : matchesLong;
+  const safe = repos.filter(
+    /**
+     * @param {HostRepo | null} repo - Null for a malformed listing entry
+     * @returns {repo is HostRepo} Whether the entry can be cached
+     */
+    repo => {
+      if (!repo) {
+        return false;
+      }
+      for (const url of [repo.cloneUrl, repo.sshUrl, repo.webUrl]) {
+        if (url !== null && !safeRemote(url, matches)) {
+          return false;
+        }
+      }
+      // A missing clone URL is built from the path.
+      if (!safeRemote(`${origin}/${repo.path}.git`, matchesLong)) {
+        return false;
+      }
+      // Match short values only as whole components in other cached fields.
+      return !Object.values(repo).some(
+        value =>
+          typeof value === 'string' &&
+          (matchesLong(value) ||
+            short.some(secret => value.split(/[:/@?#&=]/).includes(secret)))
+      );
+    }
+  );
+  if (safe.length < repos.length) {
+    process.emitWarning(
+      `Skipped ${repos.length - safe.length} unsafe or malformed repository entries`
+    );
+  }
+  return safe.toSorted((a, b) => a.path.localeCompare(b.path));
 };
 
 /**

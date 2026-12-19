@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
-import { startTestDaemon } from '#test/daemon.mjs';
+import { expectJson, startTestDaemon } from '#test/daemon.mjs';
 import {
   createFakeRemote,
   FAKE_HOST_KEY,
@@ -34,20 +34,6 @@ after(async () => {
   await d.stop();
   await server[Symbol.asyncDispose]();
 });
-
-/**
- * Reads a JSON response, checking its status.
- *
- * @param {Response} response - The response
- * @param {number} status - The status it must have
- * @returns {Promise<any>} The body
- */
-const expectJson = async (response, status) => {
-  const text = await response.text();
-  assert.equal(response.status, status, text);
-
-  return text ? JSON.parse(text) : null;
-};
 
 describe('project sources API', () => {
   it('adds a remote, pins its key, imports a folder and pulls it', async () => {

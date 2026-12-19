@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useMemo } from 'preact/hooks';
 
-import { plural } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { noLinesReason, parsePatch } from '../lib/patch.mjs';
 import { CopyButton } from './buttons.mjs';
+import { PagingFooter, useWindowedList } from './paging.mjs';
 import { StatusMark } from './tree-view.mjs';
 import { ErrorNotice, Loading } from './ui.mjs';
 
@@ -12,7 +12,7 @@ import { ErrorNotice, Loading } from './ui.mjs';
 /** @import { TreeFile } from '../lib/file-tree.mjs' */
 /** @import { PatchLine } from '../lib/patch.mjs' */
 
-/** Lines a patch shows before a button shows the rest. */
+/** Lines rendered per batch. */
 const PATCH_ROW_LIMIT = 3000;
 
 /** The sign each kind of line shows. */
@@ -50,47 +50,29 @@ const PatchRow = ({ line }) =>
 export const PatchTable = ({ patch, path }) => {
   const lines = useMemo(() => parsePatch(patch), [patch]);
 
-  const [limit, setLimit] = useState(PATCH_ROW_LIMIT);
+  const { items, paging } = useWindowedList(lines, path, PATCH_ROW_LIMIT);
 
   if (lines.length === 0) {
     return html`<p class="muted">${noLinesReason(patch)}</p>`;
   }
 
-  const hidden = lines.length - limit;
-
   return html`<table class="patch">
-    <caption class="sr-only">
-      Changes to ${path}
-    </caption>
-    <thead class="sr-only">
-      <tr>
-        <th scope="col">Old line</th>
-        <th scope="col">New line</th>
-        <th scope="col">Change</th>
-        <th scope="col">Text</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${lines.slice(0, limit).map(line => html`<${PatchRow} line=${line} />`)}
-    </tbody>
-    ${
-      hidden > 0
-        ? html`<tfoot>
-            <tr>
-              <td colspan="4">
-                <button
-                  type="button"
-                  class="small"
-                  onClick=${() => setLimit(lines.length)}
-                >
-                  Show ${plural(hidden, 'more line')}
-                </button>
-              </td>
-            </tr>
-          </tfoot>`
-        : null
-    }
-  </table>`;
+      <caption class="sr-only">
+        Changes to ${path}
+      </caption>
+      <thead class="sr-only">
+        <tr>
+          <th scope="col">Old line</th>
+          <th scope="col">New line</th>
+          <th scope="col">Change</th>
+          <th scope="col">Text</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${items.map(line => html`<${PatchRow} line=${line} />`)}
+      </tbody>
+    </table>
+    ${paging ? html`<${PagingFooter} paging=${paging} />` : null}`;
 };
 
 /**

@@ -1,5 +1,7 @@
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
+import { isVendorUrl } from '#core/net.mjs';
+import { scrubText } from '#services/logs.mjs';
 
 import {
   accountNamed,
@@ -10,6 +12,7 @@ import {
 import {
   CLI_LOGIN_POLL_MS,
   CLI_LOGIN_TIMEOUT_MS,
+  DEFAULT_SCOPES,
   DEVICE_DEFAULT_INTERVAL_SEC,
   DEVICE_MAX_ACTIVE,
   DEVICE_RETAIN_MS,
@@ -42,9 +45,13 @@ import { expectOk, hostRequest } from './http.mjs';
  */
 
 /**
+ * @typedef {{key:string, actor:string}} DeviceOwner
+ */
+
+/**
  * @typedef {object} DeviceSession
  * @property {string} id - Unguessable
- * @property {string} owner - Who started it; only they may read it
+ * @property {DeviceOwner} owner - Who started it; only they may read it
  * @property {DeviceStart} input - What to create
  * @property {DeviceSessionView['state']} state - Where it is
  * @property {string} deviceCode - Polled with
@@ -54,6 +61,8 @@ import { expectOk, hostRequest } from './http.mjs';
  * @property {number} expiresAt - When the code expires
  * @property {string | null} accountId - The account, once signed in
  * @property {string | null} detail - Why it failed
+ * @property {Promise<void>} [pending] - The shared poll
+ * @property {boolean} [saving] - Persistence has won the race with cancellation
  * @property {NodeJS.Timeout | null} timer - The next poll
  * @property {CliRun | null} cli - gh or glab, while it runs
  */
@@ -68,12 +77,6 @@ import { expectOk, hostRequest } from './http.mjs';
  * @property {number} [cliCodeWaitMs] - How long gh or glab may take to show
  * its code
  */
-
-/** The default scopes asked for: enough to clone, push and see the user. */
-const DEFAULT_SCOPES = {
-  github: 'repo read:user',
-  gitlab: 'read_user write_repository',
-};
 
 /**
  * The device and token endpoints of a host (RFC 8628).
@@ -97,12 +100,13 @@ const endpoints = input => {
  * and the CLI show: anything else could run script or leak the code.
  *
  * @param {unknown} value - The link as the host gave it
- * @returns {value is string} True for an https URL
+ * @param {string} host - Expected host and port
+ * @returns {value is string} True for an https URL on this host
  */
-const isHttps = value =>
+const isHttps = (value, host) =>
   typeof value === 'string' &&
   URL.canParse(value) &&
-  new URL(value).protocol === 'https:';
+  isVendorUrl(new URL(value), [host], { exact: true });
 
 /**
  * The session as its owner reads it: never the device code or the token.
@@ -160,14 +164,54 @@ const finish = (manager, session, { state, detail }) => {
  */
 const signedIn = async (manager, session, accountId) => {
   session.accountId = accountId;
+  const via = session.cli ? 'cli-login' : 'device-flow';
+  finish(manager, session, { state: 'done', detail: null });
   await manager.services.audit.record({
-    actor: session.owner,
-    via: session.cli ? 'cli-login' : 'device-flow',
+    actor: session.owner.actor,
+    via,
     action: 'git.account.signin',
     target: accountId,
     data: { host: session.input.host, method: session.input.method ?? 'oauth' },
   });
-  finish(manager, session, { state: 'done', detail: null });
+};
+
+/**
+ * Checks session ownership and expiry both before polling and after lookups.
+ *
+ * @param {Manager} manager - The sessions
+ * @param {DeviceSession} session - The original session
+ * @returns {boolean} Whether the sign-in still waits
+ */
+const stillWaiting = (manager, session) => {
+  if (
+    manager.sessions.get(session.id) !== session ||
+    session.state !== 'waiting'
+  ) {
+    return false;
+  }
+  if (manager.host.now() >= session.expiresAt) {
+    finish(manager, session, {
+      state: 'expired',
+      detail: 'the code expired before it was entered',
+    });
+    return false;
+  }
+  return true;
+};
+
+/**
+ * Claims the write synchronously so cancellation can no longer win.
+ *
+ * @param {Manager} manager - The sessions
+ * @param {DeviceSession} session - The original session
+ * @returns {boolean} Whether this poll owns the write
+ */
+const claimWrite = (manager, session) => {
+  if (session.saving) {
+    return false;
+  }
+  session.saving = stillWaiting(manager, session);
+  return session.saving;
 };
 
 /**
@@ -179,12 +223,12 @@ const signedIn = async (manager, session, accountId) => {
  * @returns {Promise<void>}
  */
 const pollCli = async (manager, session, run) => {
-  const outcome = await checkCliLogin(
-    manager,
-    session.input,
-    run,
-    () => session.state === 'waiting'
-  );
+  const outcome = await checkCliLogin(manager, session.input, run, {
+    /** Check before contacting the host. */
+    wanted: () => stillWaiting(manager, session),
+    /** Exclude cancellation once verification succeeds. */
+    claim: () => claimWrite(manager, session),
+  });
   if (session.state !== 'waiting') {
     return;
   }
@@ -206,7 +250,12 @@ const pollCli = async (manager, session, run) => {
  */
 const handleAnswer = async (manager, session, { status, body }) => {
   if (typeof body.access_token === 'string') {
-    const accountId = await storeToken(manager, session.input, body);
+    const accountId = await storeToken(manager, session.input, body, () =>
+      claimWrite(manager, session)
+    );
+    if (!accountId) {
+      return;
+    }
     await signedIn(manager, session, accountId);
   } else if (body.error === 'slow_down') {
     session.intervalMs += 5000;
@@ -218,7 +267,11 @@ const handleAnswer = async (manager, session, { status, body }) => {
   } else if (body.error !== 'authorization_pending') {
     finish(manager, session, {
       state: 'failed',
-      detail: body.error_description ?? body.error ?? `HTTP ${status}`,
+      detail: scrubText(
+        String(
+          body.error_description ?? body.error ?? `HTTP ${status}`
+        ).replaceAll(session.deviceCode, '[redacted]')
+      ),
     });
   }
 };
@@ -231,16 +284,25 @@ const handleAnswer = async (manager, session, { status, body }) => {
  * @returns {Promise<void>}
  */
 const poll = async (manager, session) => {
-  if (session.state !== 'waiting') {
-    return;
+  if (session.pending) {
+    return session.pending;
   }
+  session.pending = pollOnce(manager, session);
+  try {
+    await session.pending;
+  } finally {
+    delete session.pending;
+  }
+};
 
-  if (manager.host.now() >= session.expiresAt) {
-    finish(manager, session, {
-      state: 'expired',
-      detail: 'the code expired before it was entered',
-    });
-
+/**
+ * Shares one request and one account write across timer and manual polls.
+ *
+ * @param {Manager} manager - The sessions
+ * @param {DeviceSession} session - The sign-in
+ */
+const pollOnce = async (manager, session) => {
+  if (!stillWaiting(manager, session)) {
     return;
   }
 
@@ -264,11 +326,15 @@ const poll = async (manager, session) => {
         },
       }
     );
+    if (!stillWaiting(manager, session)) {
+      return;
+    }
     await handleAnswer(manager, session, {
       status: response.status,
       body: response.body ?? {},
     });
   } catch (error) {
+    session.saving = false;
     manager.log.warn(
       { err: error, host: session.input.host },
       'device flow poll failed'
@@ -290,18 +356,15 @@ const schedule = (manager, session) => {
     return;
   }
 
-  session.timer = setTimeout(
-    () => void poll(manager, session),
-    session.intervalMs
-  );
-  session.timer.unref();
+  const delay = session.intervalMs;
+  session.timer = setTimeout(() => void poll(manager, session), delay).unref();
 };
 
 /**
  * Starts a device sign-in, Vespiary's own or gh or glab's.
  *
  * @param {Manager} manager - The sessions and host access
- * @param {string} owner - Who starts it
+ * @param {string | DeviceOwner} owner - Who starts it
  * @param {DeviceStart} input - The host, method and account to create
  * @returns {Promise<DeviceSessionView>} The code to show
  */
@@ -320,7 +383,11 @@ const start = async (manager, owner, input) => {
   }
 
   const begin = input.method === 'cli' ? startCli : startOauth;
-  const session = await begin(manager, owner, input);
+  const session = await begin(
+    manager,
+    typeof owner === 'string' ? { key: owner, actor: owner } : owner,
+    input
+  );
 
   return session;
 };
@@ -329,7 +396,7 @@ const start = async (manager, owner, input) => {
  * Asks the host for a device code and starts polling for the token.
  *
  * @param {Manager} manager - The sessions and host access
- * @param {string} owner - Who starts it
+ * @param {DeviceOwner} owner - Who starts it
  * @param {DeviceStart} input - The host, client id and account to create
  * @returns {Promise<DeviceSessionView>} The code to show
  */
@@ -338,7 +405,7 @@ const startOauth = async (manager, owner, input) => {
     throw invalid('the device flow needs the client id of an app');
   }
 
-  const existing = await accountNamed(manager.services, input.label);
+  const existing = await accountNamed(manager.services, input);
   assertOauthLabel(existing, input.label);
 
   const response = await hostRequest(
@@ -367,7 +434,7 @@ const startOauth = async (manager, owner, input) => {
   const verificationUri = [
     body.verification_uri_complete,
     body.verification_uri,
-  ].find(isHttps);
+  ].find(value => isHttps(value, new URL(webBase(input)).host));
   if (!verificationUri) {
     throw invalid(`${input.host} returned no https link to enter the code at`);
   }
@@ -399,7 +466,7 @@ const startOauth = async (manager, owner, input) => {
  * its own, and shows the code it prints.
  *
  * @param {Manager} manager - The sessions and host access
- * @param {string} owner - Who starts it
+ * @param {DeviceOwner} owner - Who starts it
  * @param {DeviceStart} input - The host and account to create
  * @returns {Promise<DeviceSessionView>} The code to show
  */
@@ -438,7 +505,7 @@ const startCli = async (manager, owner, input) => {
  */
 const owned = (manager, id, owner) => {
   const session = manager.sessions.get(id);
-  if (!session || session.owner !== owner) {
+  if (!session || session.owner.key !== owner) {
     throw notFound(`device sign-in ${id} not found`);
   }
 
@@ -499,6 +566,9 @@ const pollNow = async (manager, id, owner) => {
  */
 const cancel = (manager, id, owner) => {
   const session = owned(manager, id, owner);
+  if (session.state === 'waiting' && session.saving) {
+    throw conflict('sign-in is already being stored');
+  }
   if (session.state === 'waiting') {
     finish(manager, session, { state: 'cancelled', detail: null });
   }
@@ -519,6 +589,9 @@ const stop = manager => {
     }
 
     if (session.cli) {
+      if (!session.saving) {
+        session.state = 'cancelled';
+      }
       void releaseCli(manager.log, session.cli, { keep: false });
       session.cli = null;
     }

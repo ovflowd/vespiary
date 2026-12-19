@@ -3,6 +3,7 @@ import { hash } from 'node:crypto';
 import { z } from 'zod';
 
 import { MAX_APPROVAL_WAIT_SEC } from '#api/constants.mjs';
+import { conflict } from '#core/errors.mjs';
 import { MCP_CONFIRM_KIND } from '#services/constants.mjs';
 
 import { approvalFor, onceApproved } from './gate.mjs';
@@ -21,7 +22,8 @@ import { audit, result } from './shared.mjs';
  * define the action (an approval covers exactly these)
  * @property {string} [ref] - The approval the caller presents
  * @property {number} waitSec - How long to wait for a decision
- * @property {() => Promise<ToolResult>} act - The action
+ * @property {{expected: string, count: number}} [snapshot] - Jobs shown at confirmation
+ * @property {(expected?: string) => Promise<ToolResult>} act - The action
  */
 
 /** The input fields of a tool that may wait for a human's approval. */
@@ -165,6 +167,20 @@ const askedBy = call => {
 };
 
 /**
+ * Rejects approvals issued before job sets were pinned.
+ *
+ * @param {unknown} expected - Stored job digest
+ * @returns {string} The digest to verify inside the write transaction
+ */
+export const approvedJobs = expected => {
+  if (typeof expected !== 'string') {
+    throw conflict('missing approved job set, confirm again');
+  }
+
+  return expected;
+};
+
+/**
  * Runs a destructive action once confirmed: by the person at the client
  * when it can ask (MCP elicitation), else by a human approving the approval
  * this files, after which the client calls again with `approval_ref`. One
@@ -184,7 +200,7 @@ export const confirmThen = async (call, action) => {
       });
     }
 
-    return action.act();
+    return action.act(action.snapshot?.expected);
   }
 
   const match = {
@@ -194,13 +210,24 @@ export const confirmThen = async (call, action) => {
   const approval = await approvalFor(call, {
     kind: MCP_CONFIRM_KIND,
     summary: `${action.summary}; ${askedBy(call)}`,
-    detail: { ...match, target: action.target },
+    detail: {
+      ...match,
+      target: action.target,
+      ...(action.snapshot && { ...action.snapshot, filter: action.args }),
+    },
     match,
     ref: action.ref,
     waitSec: action.waitSec,
   });
 
-  return onceApproved(call, approval, { tool: action.tool, act: action.act });
+  return onceApproved(call, approval, {
+    tool: action.tool,
+    /** Uses the original snapshot even on a later call. */
+    act: () =>
+      action.act(
+        action.snapshot ? approvedJobs(approval.detail.expected) : undefined
+      ),
+  });
 };
 
 /**

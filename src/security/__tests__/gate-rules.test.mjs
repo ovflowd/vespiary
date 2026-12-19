@@ -153,6 +153,17 @@ const NEW_CASES = [
   ['Bash', { command: 'sqlite3 /var/lib/vespiary/vespiary.db .dump' }, 'deny'],
   ['Bash', { command: 'ls -la /var/lib/vespiary/master.key' }, null],
   ['Bash', { command: 'git credential-store get' }, 'deny'],
+  ...['approve', 'grant', 'priority', 'remove', 'settings', 'up', 'down'].map(
+    action =>
+      /** @type {[string, Record<string,unknown>, 'deny']} */ ([
+        'Bash',
+        { command: `vespiary merge-queue ${action}` },
+        'deny',
+      ])
+  ),
+  ['mcp__vespiary__merge_queue_add', {}, 'deny'],
+  ['Bash', { command: 'mcp__vespiary__merge_queue_add' }, 'deny'],
+  ['Bash', { command: 'curl -X PATCH /api/v1/settings/mergeQueue' }, 'deny'],
   ['Bash', { command: 'vespiary jobs land-grants demo --hours 1' }, 'deny'],
   [
     'Bash',

@@ -8,12 +8,6 @@ Vespiary has two kinds of configuration:
 - [Settings](#settings) cover everything else. They live in the store, apply without a restart and
   are shared by every node of a cluster. Edit them in the dashboard, the CLI or the REST API.
 
-## Project merge queues
-
-Use **Settings → Merge queue** for defaults and project overrides. A Git project's edit
-form shows the same overrides. Enable branch pushes and set a default branch or configure
-explicit bases. See the [merge queue guide](merge-queue.md) for reviews and approvals.
-
 ## Bootstrap config
 
 `vespiary init` writes `$VESPIARY_HOME/config.yaml` with mode 0600. Every key is optional:
@@ -203,17 +197,18 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 
 ### swarm
 
-| Key                       | Default | Meaning                                                                                          |
-| ------------------------- | ------- | ------------------------------------------------------------------------------------------------ |
-| `swarm.provider`          | `codex` | Default provider for jobs; a job may name another                                                |
-| `swarm.model`             | `null`  | Default model for jobs                                                                           |
-| `swarm.maxConcurrentJobs` | `3`     | Jobs at once per node; `cluster.capacity` overrides it on one node                               |
-| `swarm.maxAttempts`       | `3`     | Tries before a failing job is parked                                                             |
-| `swarm.defaultMode`       | `rw`    | `rw` (worktree on a branch) or `ro` (read-only)                                                  |
-| `swarm.jobTimeoutMin`     | `240`   | A job running longer is stopped and fails                                                        |
-| `swarm.review.enabled`    | `true`  | The orchestrator reviews finished work with a review job                                         |
-| `swarm.review.provider`   | `null`  | Provider for review jobs; `null` uses the job's own. A different one catches different mistakes. |
-| `swarm.review.maxRounds`  | `5`     | Review rounds before the orchestrator stops and asks a human                                     |
+| Key                       | Default | Meaning                                                                                              |
+| ------------------------- | ------- | ---------------------------------------------------------------------------------------------------- |
+| `swarm.provider`          | `codex` | Default provider for jobs; a job may name another                                                    |
+| `swarm.fallbacks`         | `[]`    | Ordered targets for unpinned jobs when accounts are unavailable, each a provider or `provider:model` |
+| `swarm.model`             | `null`  | Default model for jobs                                                                               |
+| `swarm.maxConcurrentJobs` | `3`     | Jobs at once per node; `cluster.capacity` overrides it on one node                                   |
+| `swarm.maxAttempts`       | `3`     | Tries before a failing job is parked                                                                 |
+| `swarm.defaultMode`       | `rw`    | `rw` (worktree on a branch) or `ro` (read-only)                                                      |
+| `swarm.jobTimeoutMin`     | `240`   | A job running longer is stopped and fails                                                            |
+| `swarm.review.enabled`    | `true`  | The orchestrator reviews finished work with a review job                                             |
+| `swarm.review.provider`   | `null`  | Provider for review jobs; `null` uses the job's own. A different one catches different mistakes.     |
+| `swarm.review.maxRounds`  | `5`     | Review rounds before the orchestrator stops and asks a human                                         |
 
 ### providers
 
@@ -221,6 +216,7 @@ Each provider has a block. The `<id>` rows apply to every provider:
 
 | Key                                  | Default                  | Meaning                                                                                                             |
 | ------------------------------------ | ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `providers.<id>.preferredModels`     | `[]`                     | Ordered model names. The first is the default for new jobs.                                                         |
 | `providers.<id>.enabled`             | `true`                   | `false` refuses jobs and the orchestrator role for this provider                                                    |
 | `providers.<id>.extraArgs`           | `[]`                     | Arguments added to every run                                                                                        |
 | `providers.<id>.env`                 | `{}`                     | Non-secret environment variables for every run (keys go in accounts)                                                |
@@ -333,38 +329,17 @@ unlimited, the node admits one job at a time.
 
 ### mergeQueue
 
-```sh
-vespiary merge-queue settings
-vespiary config set mergeQueue.maxRetries 2
-vespiary merge-queue settings '{"checks":[["npm","test"],["npm","run","lint"],["npm","run","typecheck"]]}'
-vespiary merge-queue settings --project demo '{"baseBranches":["main","release"],"approvalMode":"standing"}'
-vespiary merge-queue add j_first --base release
-```
+The [merge queue](merge-queue.md) is off by default. Override defaults with
+`providerOverrides.mergeQueue` on a Git project. Configured `mergeQueue.baseBranches`
+remain protected from executor pushes. Only group size 1 is supported in 0.3.0.
 
-Omit the JSON patch to read defaults or a project's overrides. The admin MCP tool
-`merge_queue_settings` accepts optional `project` and `patch` fields and asks for confirmation
-before a write. Project overrides in `providerOverrides.mergeQueue` take precedence over
-legacy `providerOverrides.land` settings, which still opt into automatic enrollment by default.
-Clear overrides in the dashboard to inherit again. Changes to checks, history or approval
-policy can select a separate queue. Finish work and revoke any grants before switching.
-
-| Key                                | Default   | Meaning                                                                                                                                                              |
-| ---------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mergeQueue.enabled`               | true      | Allow queues for Git projects with branch pushes.                                                                                                                    |
-| `mergeQueue.baseBranches`          | []        | Up to 32 branches. Empty uses the project's default. Automatic and untargeted additions use the first.                                                               |
-| `mergeQueue.queueReviewedWork`     | false     | Add approved reviews automatically. A queue's manual or automatic switch takes precedence.                                                                           |
-| `mergeQueue.approvalMode`          | per-entry | Approve each candidate or select standing to allow a time-limited owner grant. Changing settings never authorizes a push.                                            |
-| `mergeQueue.approvalHours`         | 1         | Standing grant duration in hours, 1–168.                                                                                                                             |
-| `mergeQueue.requireSignature`      | true      | Verify every incoming commit.                                                                                                                                        |
-| `mergeQueue.checks`                | []        | Up to 64 commands, each an array of up to 100 strings starting with the program. No shell expansion.                                                                 |
-| `mergeQueue.allowBaselineFailures` | true      | Accept an identical failure on the base.                                                                                                                             |
-| `mergeQueue.mergeMethod`           | squash    | Use one commit, rebase a linear range for fast-forward, or keep the original commits under a merge commit.                                                           |
-| `mergeQueue.speculativeGroupSize`  | 1         | Prepare up to 16 candidates on preceding heads. One disables speculation.                                                                                            |
-| `mergeQueue.waitForRequiredCI`     | false     | Wait for GitHub.com branch protection checks. Requires API access to protection, check runs and statuses. Unsupported hosts and unreadable protection block landing. |
-| `mergeQueue.pauseOnRedBase`        | false     | Pause on failed baseline commands or, with host CI enabled, failed required base checks.                                                                             |
-| `mergeQueue.requeueOnMovedBase`    | true      | Reintegrate when the base moves before push.                                                                                                                         |
-| `mergeQueue.maxRetries`            | 3         | Maximum automatic retries on movement, 0–100.                                                                                                                        |
-| `mergeQueue.queueFixOnFailure`     | false     | Enqueue a fix round for failed work. The fix needs review.                                                                                                           |
+- Enrollment and authorization include `mergeQueue.enabled`, `mergeQueue.queueReviewedWork`,
+  `mergeQueue.approvalMode`, `mergeQueue.approvalHours` and `mergeQueue.requireSignature`.
+- Integration and checks include `mergeQueue.mergeMethod`, `mergeQueue.speculativeGroupSize`,
+  `mergeQueue.checks`, `mergeQueue.allowBaselineFailures`, `mergeQueue.waitForRequiredCI`
+  and `mergeQueue.pauseOnRedBase`.
+- Recovery includes `mergeQueue.requeueOnMovedBase`, `mergeQueue.maxRetries` and
+  `mergeQueue.queueFixOnFailure`.
 
 ### security
 

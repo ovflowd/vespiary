@@ -21,6 +21,22 @@ describe('claude', () => {
   const adapter = createClaudeAdapter();
   const settings = defaultSettings().providers.claude;
 
+  for (const scope of ['job', 'orchestrator']) {
+    it(`refuses a gated ${scope} without verified onFailure support`, () => {
+      const build =
+        scope === 'job' ? adapter.buildExec : adapter.buildInteractive;
+      assert.ok(build);
+      for (const version of [undefined, '2.1.294', '2.1.295-beta']) {
+        const opts = buildOptions({
+          settings,
+          gateCommand: ['/missing/node', '/missing/cli'],
+          detected: { installed: true, version },
+        });
+        assert.throws(() => build(opts), /Claude Code 2.1.295 or later/);
+      }
+    });
+  }
+
   it('runs print mode with stream-json and the prompt on stdin', () => {
     const run = adapter.buildExec(
       buildOptions({ settings, model: 'claude-sonnet-5' })

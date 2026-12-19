@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { conflict, invalid, unavailable } from '#core/errors.mjs';
 import { commandFailure, runCommand } from '#core/process.mjs';
 import { truncate } from '#core/text.mjs';
+import { scrubText } from '#services/logs.mjs';
 
 import {
   FINISHED_PULLS_KEPT,
@@ -44,7 +45,10 @@ const MAX_ERROR_LENGTH = 2000;
  * @returns {string} At most the last `MAX_ERROR_LENGTH` characters
  */
 const errorText = error => {
-  const message = String(/** @type {Error} */ (error)?.message ?? error);
+  const message = scrubText(
+    String(/** @type {Error} */ (error)?.message ?? error),
+    Infinity
+  );
 
   return message.length > MAX_ERROR_LENGTH
     ? `…${message.slice(-(MAX_ERROR_LENGTH - 1))}`
@@ -92,6 +96,7 @@ const pullLine = z.object({
  */
 const getJson = async (fetcher, url, schema) => {
   const response = await fetcher(url, {
+    redirect: 'error',
     signal: AbortSignal.timeout(RUNTIME_PROBE_TIMEOUT_MS),
   });
 
@@ -215,7 +220,7 @@ const applyLine = (pull, layers, line) => {
   }
 
   if (line.status) {
-    pull.status = truncate(line.status, MAX_STATUS_LENGTH);
+    pull.status = truncate(scrubText(line.status), MAX_STATUS_LENGTH);
   }
 
   if (line.digest && line.total !== undefined) {
@@ -242,6 +247,7 @@ const applyLine = (pull, layers, line) => {
  */
 const pullOllama = async (url, pull, { fetcher, signal }) => {
   const response = await fetcher(`${url}/api/pull`, {
+    redirect: 'error',
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ model: pull.model, stream: true }),
@@ -330,6 +336,7 @@ const pullMlx = async (settings, pull, { run, signal }) => {
  */
 const removeOllama = async (url, model, fetcher) => {
   const response = await fetcher(`${url}/api/delete`, {
+    redirect: 'error',
     method: 'DELETE',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ model }),
@@ -344,7 +351,7 @@ const removeOllama = async (url, model, fetcher) => {
     const text = await response.text();
 
     throw unavailable(
-      `Ollama refused to remove ${model}: ${text || response.status}`
+      `Ollama refused to remove ${model}: ${scrubText(text) || response.status}`
     );
   }
 

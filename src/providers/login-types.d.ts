@@ -8,6 +8,12 @@ import type { AuthKind } from './types.d.ts';
  */
 export type LoginFlowKind = 'device' | 'paste' | 'token';
 
+/** The session owns the staged login until verification or cancellation. */
+export interface LoginVerification {
+  verify(stage: string): Promise<boolean>;
+  active(): boolean;
+}
+
 /** One guided sign-in a provider's CLI supports. */
 export interface LoginFlow {
   method: string;
@@ -21,6 +27,7 @@ export interface LoginFlow {
   tty: boolean;
   /** Hosts a verification link may point at; any other link is ignored */
   urlHosts: string[];
+  exactHost?: boolean;
   /** Text the code follows (device flows), and the code itself */
   userCodeAfter?: RegExp;
   userCode?: RegExp;
@@ -33,7 +40,13 @@ export interface LoginFlow {
   /** The long-lived token a `token` flow prints */
   token?: RegExp;
   /** Configure the private home and return login-only environment overrides */
-  prepare?: (home: string) => Promise<Record<string, string>>;
+  prepare?: (home: string, stage: string) => Promise<Record<string, string>>;
+  install?: (
+    home: string,
+    stage: string,
+    output: string,
+    verification: LoginVerification
+  ) => Promise<void>;
   /** Known failure lines and the message shown for each */
   failures: { pattern: RegExp; message: string }[];
 }
@@ -70,6 +83,8 @@ export interface LoginTerminal {
   /** Null while it runs, else its exit code (null code when killed) */
   exit(): Promise<{ code: number | null } | null>;
   stop(): Promise<void>;
+  install?(verification: LoginVerification): Promise<void>;
+  cleanup?(): Promise<void>;
 }
 
 export interface LoginTerminalOptions {

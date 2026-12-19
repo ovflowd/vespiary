@@ -4,8 +4,12 @@ import { ActionButton } from '../components/buttons.mjs';
 import { confirmAction, Modal } from '../components/dialog.mjs';
 import { EnqueueForm } from '../components/forms/enqueue-form.mjs';
 import { Icon } from '../components/icons.mjs';
+import { PagingFooter } from '../components/paging.mjs';
+import { Tabs } from '../components/tabs.mjs';
 import {
+  ACTIONS_COLUMN,
   Card,
+  DataTable,
   Empty,
   ErrorNotice,
   Loaded,
@@ -19,39 +23,24 @@ import { mergeEntries } from '../lib/merge-queue.mjs';
 import { deniedReason, isAdmin, isProjectLimited } from '../lib/rights.mjs';
 import { location, setQuery } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
-import { useMergeQueue } from './merge-queue.mjs';
-import {
-  DeleteButtons,
-  HISTORY_STATES,
-  HistoryPager,
-} from './queue/history.mjs';
-import { JobsTable } from './queue/jobs-table.mjs';
+import { useMergeQueue, MergePanel } from './merge-queue.mjs';
+import { DeleteButtons, HISTORY_STATES } from './queue/history.mjs';
+import { JobRow } from './queue/job-row.mjs';
+import { useJobs } from './queue/jobs.mjs';
 import {
   ACTIVE_FILTER_STATES,
   filterChange,
-  jobsParams,
   readQuery,
 } from './queue/query.mjs';
 import { QueueFilters } from './queue/queue-filters.mjs';
-import { QueueViews } from './queue/views.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import { QueueQuery } from './queue/query.mjs' */
 
-/**
- * The jobs of a view: the queue in run order, or a page of finished jobs.
- *
- * @param {QueueQuery} query - View, filters and history cursor
- * @param {AbortSignal} signal - Cancels the request
- * @returns {Promise<any>} GET /queue or GET /jobs
- */
-const loadJobs = (query, signal) => {
-  const params = jobsParams(query);
-
-  return query.view === 'active'
-    ? api.get(`/queue?${params}`, { signal })
-    : api.get(`/jobs?${params}`, { signal });
-};
+const VIEW_TABS = [
+  { id: 'active', label: 'Active' },
+  { id: 'history', label: 'History' },
+];
 
 /** Why clearing the queue is off while a search narrows the list. */
 const SEARCH_BLOCKS_CLEAR =
@@ -61,16 +50,16 @@ const SEARCH_BLOCKS_CLEAR =
  * Cancels every queued (or parked) job, of one project or all, after a typed
  * confirmation.
  *
- * @param {{ project: string, state: string, count: number }} options - Project
- * filter, which state to clear, and how many jobs that is
+ * @param {{ project: string, name: string, state: string }} options - Project
+ * filter, its name and which state to clear
  * @returns {Promise<boolean>} False when the user backed out
  */
-const clearQueue = async ({ project, state, count }) => {
+const clearQueue = async ({ project, name, state }) => {
+  const filter = { state, ...(project ? { project } : {}) };
+  const data = await api.post('/queue/clear', { ...filter, preview: true });
   const ok = await confirmAction({
-    title: project
-      ? `Clear the queue of ${project}?`
-      : 'Clear the whole queue?',
-    body: `${plural(count, `${state} job`)} will be cancelled. Running jobs keep running.`,
+    title: project ? `Clear the queue of ${name}?` : 'Clear the whole queue?',
+    body: `${project ? `Project ID: ${project}. ` : ''}${plural(data.count, `${state} job`)} will be cancelled. Running jobs keep running.`,
     confirmLabel: 'Clear queue',
     danger: true,
     typed: 'clear',
@@ -80,8 +69,8 @@ const clearQueue = async ({ project, state, count }) => {
   }
 
   const result = await api.post('/queue/clear', {
-    state,
-    ...(project ? { project } : {}),
+    ...filter,
+    expected: data.expected,
   });
   toast(`Cancelled ${plural(result?.cancelled ?? 0, 'job')}.`, 'ok');
 
@@ -97,24 +86,106 @@ const clearQueue = async ({ project, state, count }) => {
  */
 
 /**
+ * The checkbox heading the selection column: picks or drops every job of the
+ * page.
+ *
+ * @param {{ list: any[], selection: Selection }} props - The jobs shown and
+ * the selection
+ * @returns {Markup} The checkbox
+ */
+const SelectAll = ({ list, selection }) => {
+  const picked = list.filter(job => selection.ids.has(job.id)).length;
+
+  return html`<input
+    type="checkbox"
+    aria-label="Select all loaded jobs"
+    checked=${list.length > 0 && picked === list.length}
+    indeterminate=${picked > 0 && picked < list.length}
+    onChange=${(/** @type {any} */ event) =>
+      selection.pickAll(
+        list.map(job => job.id),
+        event.currentTarget.checked
+      )}
+  />`;
+};
+
+/**
+ * The jobs table of a view; the history's rows can be picked.
+ *
+ * @param
+ * {{ active: boolean, busy:boolean, list: any[], projects: any[], reload: () => void, selection?: Selection }}
+ * props - Whether the active view is shown, the jobs, the projects, a reload
+ * and, in the history, the selection
+ * @returns {Markup} The table
+ */
+export const JobsTable = ({
+  active,
+  busy,
+  list,
+  projects,
+  reload,
+  selection,
+}) => {
+  /** @param {string} id - A project id */
+  const projectName = id => projects.find(item => item.id === id)?.name ?? id;
+
+  return html`<${DataTable}
+    busy=${busy}
+    detail
+    card=${true}
+    caption=${active ? 'Active jobs' : 'Finished jobs'}
+    columns=${[
+      selection
+        ? {
+            label: html`<${SelectAll} list=${list} selection=${selection} />`,
+            class: 'select-cell',
+          }
+        : null,
+      active ? { label: '#', class: 'num' } : null,
+      'Job',
+      'Project',
+      'State',
+      'Agent',
+      active ? 'Created' : 'Finished',
+      ACTIONS_COLUMN,
+    ]}
+  >
+    ${list.map(
+      job =>
+        html`<${JobRow}
+          job=${job}
+          active=${active}
+          project=${projectName(job.projectId)}
+          reload=${reload}
+          selected=${selection?.ids.has(job.id) ?? false}
+          onSelect=${selection?.pick}
+        />`
+    )}
+  <//>`;
+};
+
+/**
  * Cancels the waiting jobs of the active view: queued ones, or parked ones
  * when that filter is on. Off while a search narrows the list.
  *
  * @param
- * {{ list: any[], project: string, state: string, searching: boolean, reload: () => Promise<void> }}
+ * {{ clearable:number, name:string, project: string, state: string, searching: boolean, reload: () => Promise<void> }}
  * props - The jobs shown, the filters, whether a search is on, and a reload
  * @returns {Markup} The button
  */
-const ClearButton = ({ list, project, state, searching, reload }) => {
+const ClearButton = ({
+  clearable,
+  name,
+  project,
+  state,
+  searching,
+  reload,
+}) => {
   const clearState = state === 'parked' ? 'parked' : 'queued';
-  const clearable = list.filter(job => job.state === clearState).length;
+
   /** Clears the queue, then reloads. */
   const clear = async () => {
-    const cleared = await clearQueue({
-      project,
-      state: clearState,
-      count: clearable,
-    });
+    const cleared = await clearQueue({ project, state: clearState, name });
     if (cleared) {
       void reload();
     }
@@ -123,7 +194,7 @@ const ClearButton = ({ list, project, state, searching, reload }) => {
   return html`<${ActionButton}
     class="danger"
     onClick=${clear}
-    disabled=${clearable === 0}
+    disabled=${!clearable}
     denied=${searching ? SEARCH_BLOCKS_CLEAR : null}
   >
     <${Icon}
@@ -137,7 +208,7 @@ const ClearButton = ({ list, project, state, searching, reload }) => {
  * and can be picked from.
  *
  * @param
- * {{ query: QueueQuery, jobs: { data: any, error: Error | null, loading: boolean, reload: () => Promise<void> }, projects: any[], selection: Selection }}
+ * {{ query: QueueQuery, jobs:ReturnType<typeof useJobs>['jobs'], projects:any[], selection: Selection }}
  * props - The view and filters, the jobs resource, the projects and the
  * history's selection
  * @returns {Markup} The tab panel
@@ -155,7 +226,12 @@ const JobsPanel = ({ query, jobs, projects, selection }) => {
     search.current?.focus();
   };
 
-  return html`<div class="stack">
+  return html`<div
+    role="tabpanel"
+    id=${`panel-${view}`}
+    aria-labelledby=${`tab-${view}`}
+    class="stack"
+  >
     <${QueueFilters}
       projects=${projects}
       project=${project}
@@ -168,20 +244,20 @@ const JobsPanel = ({ query, jobs, projects, selection }) => {
     <//>
     <${ErrorNotice} error=${jobs.error} retry=${jobs.reload} />
     <${Loaded}
-      loading=${jobs.loading}
-      empty=${list.length === 0}
+      empty=${!jobs.loading && !list.length}
       fallback=${html`<${Card}
         ><${NoJobs} q=${q} active=${active} onClear=${clearSearch}
       /><//>`}
     >
       <${JobsTable}
+        busy=${jobs.loading || jobs.paging?.busy}
         active=${active}
         list=${list}
         projects=${projects}
         reload=${jobs.reload}
         selection=${active || !isAdmin() ? undefined : selection}
       />
-      ${active ? null : html`<${HistoryPager} page=${jobs.data} />`}
+      ${jobs.paging && list.length ? html`<${PagingFooter} paging=${jobs.paging} />` : null}
     <//>
   </div>`;
 };
@@ -270,39 +346,16 @@ const useSelection = deps => {
 };
 
 /**
- * Goes back to the first page of the history when a later page comes back
- * empty, as after deleting every job on it.
- *
- * @param {QueueQuery} query - The view and the cursors
- * @param {any} data - The loaded page
- * @returns {void}
- */
-const useEmptyPageReset = ({ view, before, after }, data) => {
-  const emptied = Boolean(
-    view === 'history' && (before || after) && data?.jobs.length === 0
-  );
-  useEffect(() => {
-    if (emptied) {
-      setQuery({ before: null, after: null });
-    }
-  }, [emptied]);
-};
-
-/**
  * How many jobs the filters match, at the end of the filter bar.
  *
  * @param {{ view: string, data: any }} props - The view and the loaded jobs
  * @returns {Markup} The count, once loaded
  */
 const MatchCount = ({ view, data }) => {
-  // Right after a switch of views the resource still holds the other view's
-  // response: GET /jobs counts in `total`, GET /queue has none.
-  const history = typeof data?.total === 'number';
-  if (!data || history !== (view === 'history')) {
+  if (!data) {
     return null;
   }
-
-  const count = history ? data.total : data.jobs.length;
+  const count = data.total;
   const text = plural(count, view === 'active' ? 'job' : 'finished job');
 
   return html`<span class="muted small">${text}</span>`;
@@ -328,25 +381,46 @@ const EnqueueDialog = ({ open, projects, onClose, onQueued }) =>
   <//>`;
 
 /**
+ * Shows another view, with its own state filter, from its first page.
+ *
+ * @param {string} next - The view's id
+ * @returns {void}
+ */
+const switchView = next =>
+  setQuery({
+    view: next === 'active' ? null : next,
+    state: null,
+    before: null,
+    after: null,
+  });
+
+/**
  * The page header's bulk actions: clearing the queue in the active view,
  * deleting finished jobs in the history. Both are an owner's.
  *
  * @param
- * {{ query: QueueQuery, jobs: { data: any, reload: () => Promise<void> }, selection: Selection }}
+ * {{ query: QueueQuery, projects:any[], jobs: { data: any, reload: () => Promise<void> }, selection: Selection }}
  * props - The view and filters, the jobs resource and the selection
  * @returns {Markup} The buttons
  */
-const HeaderActions = ({ query, jobs, selection }) => {
-  const { view, project, state, q } = query;
+const HeaderActions = ({ query, projects, jobs, selection }) => {
+  const { view, state, q } = query;
   if (!isAdmin()) {
     return null;
   }
 
   /** @type {any[]} */
   const list = jobs.data?.jobs ?? [];
+  // The jobs shown for a project filter carry its resolved id.
+  const project = query.project ? list[0]?.projectId : '';
+  const name = projects.find(item => item.id === project)?.name ?? project;
+  if (query.project && !project) {
+    return null;
+  }
   if (view === 'active') {
     return html`<${ClearButton}
-      list=${list}
+      name=${name}
+      clearable=${jobs.data?.waiting ?? 0}
       project=${project}
       state=${state}
       searching=${Boolean(q)}
@@ -367,6 +441,7 @@ const HeaderActions = ({ query, jobs, selection }) => {
 
   return html`<${DeleteButtons}
     selected=${selected}
+    name=${name}
     total=${jobs.data?.total ?? 0}
     project=${project}
     state=${state}
@@ -382,23 +457,17 @@ const HeaderActions = ({ query, jobs, selection }) => {
  */
 export const QueuePage = () => {
   const query = readQuery();
-  const { view, project, state, q, before, after } = query;
+  const { view } = query;
   const [enqueueing, setEnqueueing] = useState(false);
   const projects = useResource(signal => api.get('/projects', { signal }), []);
   /** @type {any[]} */
   const projectList = projects.data?.projects ?? [];
   const queueable = projectList.filter(item => !deniedReason('queue', item));
-  const jobs = useResource(
-    signal => loadJobs(query, signal),
-    [view, project, state, q, before, after],
-    { events: ['job.*', 'queue.*'] }
-  );
+  const { key, jobs } = useJobs(query);
   const merges = useMergeQueue();
-
-  const filtered = isAdmin() && location.value.query.get('view') === 'in-merge';
+  const entries = mergeEntries(merges.data);
   const merging = isAdmin() && location.value.query.get('view') === 'merge';
-  const selection = useSelection([view, project, state, q, before, after]);
-  useEmptyPageReset(query, jobs.data);
+  const selection = useSelection([key]);
   /** Closes the dialog and reloads. */
   const queued = () => {
     setEnqueueing(false);
@@ -413,7 +482,9 @@ export const QueuePage = () => {
           : 'Jobs for the swarm, in the order they will run.'
       }
     >
-      ${!merging && !filtered && html`<${HeaderActions} query=${query} jobs=${jobs} selection=${selection} />`}
+      <${HeaderActions}
+        ...${{ projects: projectList, query, jobs, selection }}
+      />
       <${ActionButton}
         class="primary"
         onClick=${() => setEnqueueing(true)}
@@ -423,20 +494,22 @@ export const QueuePage = () => {
         <${Icon} name="plus" />Queue job
       <//>
     <//>
-    <${QueueViews}
-      merging=${merging}
-      filtered=${filtered}
-      view=${view}
-      projectList=${projectList}
-      merges=${merges}
-    >
-      <${JobsPanel}
-        query=${query}
-        jobs=${withEntries(jobs, merges.data)}
-        projects=${projectList}
-        selection=${selection}
-      />
-    <//>
+    <${Tabs}
+      label="Queue views"
+      value=${merging ? 'merge' : view}
+      onChange=${switchView}
+      tabs=${isAdmin() ? [...VIEW_TABS, { id: 'merge', label: 'Merge queue' }] : VIEW_TABS}
+    />
+    ${
+      merging
+        ? html`<${MergePanel} resource=${merges} />`
+        : html`<${JobsPanel}
+            query=${query}
+            jobs=${{ ...jobs, data: jobs.data && { ...jobs.data, jobs: jobs.data.jobs.map((/** @type {any} */ job) => ({ ...job, merge: entries.find(e => e.id === job.id) })) } }}
+            projects=${projectList}
+            selection=${selection}
+          />`
+    }
     <${EnqueueDialog}
       open=${enqueueing}
       projects=${queueable}
@@ -444,22 +517,3 @@ export const QueuePage = () => {
       onQueued=${queued}
     />`;
 };
-
-/** @param {any} jobs - Job resource
- * @param {any[]} lanes - Visible merge queues */
-function withEntries(jobs, lanes) {
-  if (!jobs.data) {
-    return jobs;
-  }
-  const entries = mergeEntries(lanes);
-  return {
-    ...jobs,
-    data: {
-      ...jobs.data,
-      jobs: jobs.data.jobs.map((/** @type {any} */ job) => ({
-        ...job,
-        merge: entries.find(e => e.id === job.id),
-      })),
-    },
-  };
-}

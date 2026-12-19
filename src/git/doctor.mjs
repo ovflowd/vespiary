@@ -1,5 +1,7 @@
+import { scrubText } from '#core/scrub.mjs';
 import { DEFAULT_GIT_EMAIL } from '#executor/constants.mjs';
 
+import { cliHealth } from './cli-tokens.mjs';
 import { EXPIRY_WARNING_MS } from './constants.mjs';
 import { keySource } from './key-check.mjs';
 
@@ -50,7 +52,7 @@ const profileCheck = async (services, profile) => {
   if (profile.lastCheck) {
     const { status, detail } = profile.lastCheck;
 
-    return { id, label, status, detail };
+    return { id, label, status, detail: scrubText(detail, 500) };
   }
 
   return profile.signing === 'none'
@@ -96,7 +98,12 @@ const accountCheck = (account, now) => {
     };
   }
 
-  return { id, label, status: lastCheck.status, detail: lastCheck.detail };
+  return {
+    id,
+    label,
+    status: lastCheck.status,
+    detail: scrubText(lastCheck.detail),
+  };
 };
 
 /**
@@ -127,7 +134,7 @@ const fallbackCheck = executor => {
  * What `vespiary doctor` reports about git, from the stored checks: no
  * request reaches a host.
  *
- * @param {Pick<Services, 'git' | 'settings' | 'projects'>} services - Projects, profiles, accounts
+ * @param {Pick<Services, 'git' | 'settings' | 'secrets' | 'projects'>} services - Profiles, accounts
  * and the executor settings
  * @param {number} now - The time
  * @returns {Promise<DoctorCheck[]>} The checks
@@ -147,7 +154,24 @@ export const doctorChecks = async (services, now) => {
     checks.push(check);
   }
 
-  checks.push(...accounts.map(account => accountCheck(account, now)));
+  for (const account of accounts) {
+    if (account.method !== 'cli') {
+      checks.push(accountCheck(account, now));
+      continue;
+    }
+    const check = accountCheck({ ...account, expiresAt: null }, now);
+    const problem = await cliHealth(services, account, now);
+    if (problem) {
+      check.detail =
+        check.status === 'fail' ? `${check.detail}, ${problem}` : problem;
+      check.status =
+        check.status === 'fail' ||
+        (account.expiresAt !== null && account.expiresAt <= now)
+          ? 'fail'
+          : 'warn';
+    }
+    checks.push(check);
+  }
 
   const affected = await services.projects.credentialProjects();
   for (const name of affected) {

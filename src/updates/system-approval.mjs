@@ -55,7 +55,7 @@ export const fileSystemApproval = (ctx, { node, packages, by }) =>
  * the new version
  * @returns {string} The summary
  */
-export const nodeApprovalSummary = (node, { from, to }) =>
+const nodeApprovalSummary = (node, { from, to }) =>
   [
     `Update Node.js on ${node.name} (${node.id}) from nodejs.org: ${from ?? 'unknown'} → ${to}.`,
     'Root downloads the release, checks its SHASUMS256.txt against the Node.js release keys and the tarball against that, unpacks it beside the installed one and switches the links to it.',

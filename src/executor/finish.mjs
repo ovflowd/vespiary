@@ -1,59 +1,36 @@
 import { createHash } from 'node:crypto';
-import { join } from 'node:path';
 
 import { isVespiaryError } from '#core/errors.mjs';
-import { prepareTransport } from '#git/transport.mjs';
+import { scrubError, scrubText } from '#core/scrub.mjs';
 import {
+  MODEL_REJECTION,
   cooldownUntil,
   SHORT_RATE_LIMIT_PATTERN,
   usageLimitOf,
 } from '#providers/limits.mjs';
-import { scrubText } from '#services/logs.mjs';
 
 import { returnLogin } from './account-lending.mjs';
 import { cleanup } from './cleanup.mjs';
 import { RATE_LIMIT_NOTE_CHARS, SUMMARY_CHARS } from './constants.mjs';
 import { describeFailure, failureLog } from './failure.mjs';
-import { commitAccess, grantSigningConfig } from './git-access.mjs';
 import { readStatus } from './job-files.mjs';
 import { reap } from './reap.mjs';
 import { causedExit, wrapperOom } from './resource-events.mjs';
 import { bestEffort } from './runtime.mjs';
+import { alert, commitAndPush, reportBranchError } from './save-branch.mjs';
 import { settle } from './settle.mjs';
 import { proposeSourceWrite } from './sources.mjs';
 import { saveState } from './state.mjs';
 
 /** @import { UsageLimit } from '#providers/types.d.ts' */
-/** @import { Settings } from '#config/types.d.ts' */
+
 /**
  * @import {
  *   ExecutorRuntime,
- *   FinalizeResult,
  *   JobStatus,
  *   TrackedJob,
- *   Workspace,
  * } from './types.d.ts'
  */
-/** @typedef {Settings['executor']} ExecutorSettings */
-
-/**
- * Raises a warning alert about a job on the events log.
- *
- * @param {ExecutorRuntime} runtime - The executor runtime
- * @param {string} jobId - The job
- * @param {string} text - The alert
- * @returns {Promise<void>}
- */
-const alert = async (runtime, jobId, text) => {
-  try {
-    await runtime.ctx.services.eventsLog.append('alert', {
-      subject: { kind: 'job', id: jobId },
-      data: { level: 'warn', kind: 'job', jobId, text },
-    });
-  } catch (error) {
-    runtime.log.warn({ err: error }, 'could not raise alert');
-  }
-};
 
 /**
  * Records the job's usage once: a restart that finishes the job again must not
@@ -154,49 +131,6 @@ const afterExit = async (runtime, item, status) => {
 };
 
 /**
- * Commits as the job's git profile (else `executor.gitUser`) and pushes with
- * its account, from a grant asked for now: a short-lived token minted at
- * the start may have expired while the agent ran.
- *
- * @param {ExecutorRuntime} runtime - The executor runtime
- * @param {TrackedJob} item - The job
- * @param {ExecutorSettings} settings - The `executor` settings
- * @returns {Promise<FinalizeResult>} What was committed and pushed
- */
-const commitAndPush = async (runtime, item, settings) => {
-  const { workspace, job, push } = item.state;
-  const grant = await runtime.git.grant(item, 'push');
-  const signing = await grantSigningConfig(runtime, grant, settings.signing);
-  const held = grant.signing?.kind === 'ssh' || grant.signing?.kind === 'gpg';
-  const access = await commitAccess(runtime, item, held);
-  const transport = await prepareTransport(runtime.paths.home, grant.transport);
-  try {
-    const result = await runtime.workspaces.finalize({
-      workspace: /** @type {Workspace} */ (workspace),
-      job,
-      push,
-      branchRules: grant.branchRules,
-      messagePath: join(runtime.paths.job(item.id).scratch, 'commit-message'),
-      trailers: job.project?.providerOverrides.commitTrailers,
-      model: item.state.model,
-      gitUser: grant.identity ?? settings.gitUser,
-      signing,
-      commitEnv: access.env,
-      pushEnv: { ...runtime.gitEnvironment, ...transport.env },
-    });
-
-    return result;
-  } finally {
-    await transport.dispose();
-    await bestEffort(
-      runtime,
-      { what: 'revoke the commit token', jobId: item.id },
-      access.revoke
-    );
-  }
-};
-
-/**
  * Revokes the git tokens minted for the job before its lease goes: a
  * satellite's call is fenced by it. They expire on their own otherwise.
  *
@@ -213,25 +147,38 @@ const releaseGit = async (runtime, item) => {
 };
 
 /**
- * Commits and pushes what a successful read-write job left, recording the
- * outcome in `metadata`.
+ * Saves writable branches and reports unsaved detached changes in metadata.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
  * @param {Record<string, unknown>} metadata - The job's result metadata,
  * changed in place
- * @returns {Promise<void>}
+ * @returns {Promise<string | undefined>} Fatal security failure, if any
  */
 const saveBranch = async (runtime, item, metadata) => {
   const { workspace, job } = item.state;
-  if (!workspace || job.mode !== 'rw') {
+  if (
+    !workspace ||
+    (job.mode === 'ro' && (!workspace.isGit || workspace.branch))
+  ) {
     return;
   }
 
   const settings = await runtime.ctx.services.settings.get('executor');
   let git;
   try {
-    git = await commitAndPush(runtime, item, settings);
+    if (workspace.branch) {
+      git = await commitAndPush(runtime, item, settings);
+    } else {
+      git = await runtime.workspaces.finalize({
+        workspace,
+        job,
+        push: false,
+        gitUser: settings.gitUser,
+        signing: null,
+        pushEnv: {},
+      });
+    }
   } catch (error) {
     git = {
       commit: null,
@@ -241,24 +188,28 @@ const saveBranch = async (runtime, item, metadata) => {
       error: `no git credentials for this job: ${scrubText(/** @type {Error} */ (error).message)}`,
     };
   }
-  Object.assign(metadata, {
-    commit: git.commit,
-    subjectBody: git.subjectBody,
-    commits: git.commits,
-    committed: git.committed,
-    pushed: git.pushed,
-    // Null, not absent: completing merges into the old metadata, so a clean
-    // run must overwrite the error an earlier one left.
-    gitError: git.error,
-  });
-
-  if (git.error) {
-    await alert(
-      runtime,
-      item.id,
-      `Job ${item.id} finished, but its branch was not saved: ${git.error}`
-    );
+  const gitError = git.error
+    ? scrubText(git.error, Infinity, item.token)
+    : null;
+  if (job.mode === 'rw') {
+    Object.assign(metadata, {
+      repositoryIdentity: workspace.repositoryIdentity,
+      commit: git.commit,
+      subjectBody: git.subjectBody,
+      commits: git.commits,
+      committed: git.committed,
+      pushed: git.pushed,
+      pushSkipped:
+        item.state.localBranches && !git.error && git.commits > 0
+          ? 'project-disabled'
+          : null,
+    });
   }
+  // Null, not absent: completing merges into the old metadata, so a clean
+  // run must overwrite the error an earlier one left.
+  metadata.gitError = gitError;
+
+  return reportBranchError(runtime, item, gitError, git.securityAlert);
 };
 
 /**
@@ -274,13 +225,24 @@ const saveBranch = async (runtime, item, metadata) => {
 const succeed = async (runtime, item, { status, metadata }) => {
   item.state.model = status.usage.at(-1)?.model ?? item.state.model;
   metadata.model = item.state.model;
+
   metadata.baseCommit = item.state.workspace?.baseCommit;
   metadata.mergeBranch = item.state.workspace?.branch;
   metadata.mergeSource = createHash('sha256')
     .update(item.state.job.project?.source ?? '')
     .digest('hex');
   metadata.mergeReport = status.mergeReport;
-  await saveBranch(runtime, item, metadata);
+  const error = await saveBranch(runtime, item, metadata);
+  if (error) {
+    await releaseGit(runtime, item);
+    return settle(runtime, item, () =>
+      runtime.queue.fail(item.id, item.token, {
+        error,
+        retryable: false,
+        exitCode: 0,
+      })
+    );
+  }
   await proposeSourceWrite(runtime, item, metadata);
   await releaseGit(runtime, item);
   const result = status.resultText;
@@ -327,7 +289,7 @@ const coolAccount = async (runtime, item, { failure, output, limit, now }) => {
       () =>
         accounts.setCooldown(accountId, {
           until: cooldownUntil(limit, now),
-          error: `usage limit: ${limit.text.slice(0, RATE_LIMIT_NOTE_CHARS)}`,
+          error: `usage limit: ${scrubText(limit.text, RATE_LIMIT_NOTE_CHARS, item.token)}`,
         })
     );
   } else if (SHORT_RATE_LIMIT_PATTERN.test(output)) {
@@ -337,7 +299,7 @@ const coolAccount = async (runtime, item, { failure, output, limit, now }) => {
       () =>
         accounts.setError(
           accountId,
-          `rate limited: ${failure.slice(0, RATE_LIMIT_NOTE_CHARS)}`
+          `rate limited: ${scrubText(failure, RATE_LIMIT_NOTE_CHARS)}`
         )
     );
   }
@@ -375,13 +337,12 @@ const fail = async (runtime, item, status) => {
     : [...events].find(event => causedExit(event, status, stderrTail, killed));
   const context = events.size ? ` (unit event: ${[...events].join(', ')})` : '';
   const diagnosis = describeFailure(item, status, stderrTail);
-  const failure = resource ?? diagnosis + context;
+  const message = resource ?? diagnosis + context;
+  const failure = scrubText(message, Infinity, item.token);
   const output = `${diagnosis}\n${stderrTail}`;
   const now = runtime.ctx.clock.now();
-  const limit =
-    !resource && status && item.stopping === null
-      ? usageLimitOf(output, now)
-      : null;
+  const agentFailed = !resource && status && item.stopping === null;
+  const limit = agentFailed ? usageLimitOf(output, now) : null;
   if (!resource) {
     await coolAccount(runtime, item, { failure, output, limit, now });
   }
@@ -389,6 +350,11 @@ const fail = async (runtime, item, status) => {
   const done = await settle(runtime, item, () =>
     runtime.queue.fail(item.id, item.token, {
       error: failure,
+      modelRejected: Boolean(
+        agentFailed &&
+        status.reason !== 'setup-error' &&
+        MODEL_REJECTION.test(output)
+      ),
       retryable:
         !resource &&
         item.stopping !== 'timeout' &&
@@ -419,7 +385,8 @@ const fail = async (runtime, item, status) => {
  */
 const finishFailed = async (runtime, item, { error, metadata }) => {
   if (!isVespiaryError(error) || error.code !== 'E_CONFLICT') {
-    runtime.log.error({ jobId: item.id, err: error }, 'finishing a job failed');
+    const err = scrubError(error);
+    runtime.log.error({ jobId: item.id, err }, 'finishing a job failed');
 
     return;
   }

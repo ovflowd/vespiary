@@ -317,7 +317,7 @@ export const remoteBody = draft => {
  * @param {{ id: string }} account - The Git account
  * @param {{ path: string, url?: string }} repo - The repository, or the URL
  * typed for it
- * @param {{ name: string, branch: string, setupCommand: string, profile: string, labels: string[], push: boolean, tools: boolean }}
+ * @param {{ name: string, branch: string, setupCommand: string, profile: string, labels: string[], push: boolean | undefined, tools: boolean }}
  * draft - The settings
  * @returns {Record<string, unknown>} The body
  */

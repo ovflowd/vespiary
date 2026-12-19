@@ -1,6 +1,7 @@
-import { enc } from '../arguments.mjs';
+import { enc, intArg } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { jobToolsCell } from './git-accounts.mjs';
+import { profileOption } from './git-profiles.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, CommandContext, Io } from '../types.d.ts' */
@@ -74,6 +75,7 @@ export const importGitRepo = async (ctx, source, repo) => {
   const { opts } = ctx;
   const account = source.slice(GIT_SOURCE.length);
   const client = await ctx.client();
+  const profile = await profileOption(client, opts.profile);
   const project = await client.post('/projects/import', {
     account,
     repo,
@@ -82,7 +84,7 @@ export const importGitRepo = async (ctx, source, repo) => {
     ...(opts.setup ? { setupCommand: opts.setup } : {}),
     ...(opts.label ? { labels: opts.label } : {}),
     ...(opts.push === undefined ? {} : { pushBranches: opts.push }),
-    ...(opts.profile ? { profile: opts.profile } : {}),
+    ...(profile ? { profile } : {}),
     ...(opts.tools ? { tools: true } : {}),
   });
 
@@ -118,6 +120,15 @@ const listRepos = async (ctx, account) => {
 
   const query = new URLSearchParams();
 
+  if (ctx.opts.after) {
+    query.set('after', ctx.opts.after);
+    if (ctx.opts.generation) {
+      query.set('generation', ctx.opts.generation);
+    }
+  }
+  if (ctx.opts.limit) {
+    query.set('limit', String(ctx.opts.limit));
+  }
   if (ctx.opts.search) {
     query.set('search', ctx.opts.search);
   }
@@ -128,9 +139,17 @@ const listRepos = async (ctx, account) => {
 
   const body = await client.get(`/sources/git/${enc(account)}/repos?${query}`);
 
-  ctx.out.result(body, data =>
-    ctx.out.table(data.repos, REPO_COLUMNS, { empty: 'no repositories' })
-  );
+  ctx.out.result(body, data => {
+    if (data.restarted) {
+      ctx.out.warn(
+        'Repository listing changed or cursor is missing. Restarted at the top.'
+      );
+    }
+    ctx.out.table(data.repos, REPO_COLUMNS, { empty: 'no repositories' });
+    if (data.generation && data.matched > data.repos.length) {
+      ctx.out.line(`Generation ${data.generation}`);
+    }
+  });
 };
 
 /**
@@ -167,6 +186,12 @@ export const registerGitBrowseCommands = (io, projects) => {
   const repos = projects
     .command('repos')
     .argument('[account]', 'a git account; without one, the accounts')
+    .option(
+      '--generation <id>',
+      'use the repository generation returned with the previous page'
+    )
+    .option('--after <path>', 'continue after this repository')
+    .option('--limit <n>', 'maximum matches', intArg({ min: 1, max: 2000 }))
     .option('--search <words>', 'only repositories matching every word')
     .option('--refresh', 'ask the host again instead of the 10-minute cache')
     .description('list the repositories a git account can import');

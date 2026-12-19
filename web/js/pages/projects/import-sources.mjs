@@ -17,6 +17,8 @@ export const REMOTES = 'remotes';
  * Where an account's repository listing stands.
  *
  * @typedef {object} Listing
+ * @property {string} [generation] - Repository snapshot
+ * @property {boolean} [restarted] - Snapshot was replaced
  * @property {boolean} loading - The first page is on its way
  * @property {boolean} searching - A search is on its way
  * @property {Error | null} error - Why the first page could not be listed
@@ -25,7 +27,7 @@ export const REMOTES = 'remotes';
  * @property {any[]} repos - The first page: every repository when complete
  * @property {number} total - How many the account reaches
  * @property {boolean} complete - Whether `repos` holds all of them
- * @property {{ query: string, repos: any[], matched: number } | null} found -
+ * @property {{ query: string, repos: any[], generation?:string, matched: number } | null} found -
  * The daemon's matches for a search, for an account too large for one page
  */
 
@@ -110,12 +112,13 @@ export const listingQuery = ({ search = '', refresh = false } = {}) => {
 /**
  * An account's listing from the daemon's first page.
  *
- * @param {{ repos: any[], total: number }} body - The answer
+ * @param {{ repos: any[], generation?:string,total: number }} body - The answer
  * @returns {Listing} The listing, complete when the page holds them all
  */
 export const listingOf = body => ({
   ...NO_LISTING,
   loading: false,
+  generation: body.generation,
   repos: body.repos,
   total: body.total,
   complete: body.repos.length >= body.total,
@@ -345,6 +348,6 @@ export const partialNote = (account, listing, query) => {
   const found = /** @type {NonNullable<Listing['found']>} */ (listing.found);
 
   return found.matched > found.repos.length
-    ? `${account.label}: showing the first ${found.repos.length} of ${found.matched} matches. Type more to narrow them down.`
+    ? `${account.label}: showing the first ${found.repos.length} of ${found.matched} matches. Scroll for more matches.`
     : null;
 };

@@ -1,4 +1,5 @@
 import { hasErrorCode } from '#core/errors.mjs';
+import { scrubError, scrubText } from '#core/scrub.mjs';
 
 import { createGithubClient } from './client.mjs';
 import {
@@ -112,7 +113,9 @@ export class GithubPass {
       // the failure that started it still stands, for the alert and the
       // dashboard alike.
       this.lastError =
-        typeof previous.lastError === 'string' ? previous.lastError : null;
+        typeof previous.lastError === 'string'
+          ? scrubText(previous.lastError)
+          : null;
 
       if (
         Array.isArray(previous.problems) &&
@@ -178,7 +181,7 @@ export class GithubPass {
       const wait = Math.max(limited ? retry : 0, backoff(this.memo.failures));
 
       this.blockedUntil = this.now + wait;
-      this.lastError = error instanceof Error ? error.message : String(error);
+      this.lastError = scrubError(error);
 
       if (!limited) {
         this.problems.add('register');
@@ -227,7 +230,7 @@ export class GithubPass {
       memo.scope = null;
     } catch (error) {
       memo.client = null;
-      this.lastError = error instanceof Error ? error.message : String(error);
+      this.lastError = scrubError(error);
       this.problems.add('register');
     }
   }

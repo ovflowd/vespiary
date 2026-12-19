@@ -23,6 +23,14 @@ describe('runCommand', () => {
     assert.equal(commandFailure(result), 'broken');
   });
 
+  it('reports a broken input pipe even when the child exits successfully', async () => {
+    const result = await runCommand(node, ['-e', 'process.exit(0)'], {
+      input: 'x'.repeat(4 * 1024 * 1024),
+    });
+    assert.equal(result.code, null);
+    assert.match(String(result.errorCode), /^(EPIPE|ECONNRESET)$/);
+  });
+
   it('reports a command that cannot start as code null with the spawn error', async () => {
     const result = await runCommand('vespiary-no-such-command', []);
     assert.equal(result.code, null);

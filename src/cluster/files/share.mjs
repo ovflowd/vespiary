@@ -1,14 +1,14 @@
-import { appendFile, mkdir, stat } from 'node:fs/promises';
+import { appendFile, mkdir } from 'node:fs/promises';
 
 import { DAY_MS } from '#core/constants.mjs';
 import { conflict, forbidden, invalid } from '#core/errors.mjs';
-import { openNoFollow } from '#core/fs.mjs';
 
 import {
   FILE_CHUNK_BYTES,
   MAX_LS_DEPTH,
   READABLE_MODES,
 } from './constants.mjs';
+import { pinChild } from './directory.mjs';
 import { commitDrop, landDrop, writeChunk } from './drops.mjs';
 import {
   acceptHold,
@@ -21,7 +21,8 @@ import {
   describeRoot,
   resolveIn,
   rootFor,
-  sha256File,
+  openRegular,
+  sha256Of,
   shareState,
   spend,
   typeOf,
@@ -122,8 +123,9 @@ const allowedFetch = async (state, root, file) => {
  */
 const listFolder = async (state, params) => {
   const root = await rootFor(state, params.root, null);
-  const target = await resolveIn(state, root, params.path ?? '');
-  const info = await stat(target.real);
+  await using stack = new AsyncDisposableStack();
+  const target = await resolveIn(state, root, params.path ?? '', stack);
+  const { info } = target;
 
   if (!info.isDirectory()) {
     throw invalid(`${root.name}:${target.rel} is not a folder`);
@@ -131,8 +133,12 @@ const listFolder = async (state, params) => {
 
   /** @type {FileEntry[]} */
   const entries = [];
+  let dir = target.real;
+  if (!target.atRoot) {
+    dir = await pinChild(stack, dir, info);
+  }
   const complete = await walk(state, {
-    dir: target.real,
+    dir,
     rel: target.rel,
     depth: Math.min(params.depth ?? 1, MAX_LS_DEPTH),
     entries,
@@ -152,12 +158,14 @@ const listFolder = async (state, params) => {
  */
 const statEntry = async (state, params) => {
   const root = await rootFor(state, params.root, null);
-  const target = await resolveIn(state, root, params.path);
-  const info = await stat(target.real);
+  await using stack = new AsyncDisposableStack();
+  const target = await resolveIn(state, root, params.path, stack);
+  const { info } = target;
   const type = typeOf(info);
   let sha256 = null;
 
   if (params.hash && type === 'file' && info.size <= root.maxFileBytes) {
+    await using file = await openRegular(target.real, info);
     // A hash is what a fetch is approved for, so it waits for the person on
     // the node too: they allow it before anyone on the primary is asked.
     await allowedFetch(state, root, {
@@ -165,7 +173,7 @@ const statEntry = async (state, params) => {
       size: info.size,
       mtime: info.mtimeMs,
     });
-    sha256 = await sha256File(target.real);
+    sha256 = await sha256Of(file);
   }
 
   return {
@@ -192,53 +200,43 @@ const statEntry = async (state, params) => {
  */
 const readChunk = async (state, params) => {
   const root = await rootFor(state, params.root, READABLE_MODES);
-  const target = await resolveIn(state, root, params.path);
-  const info = await stat(target.real);
+  await using stack = new AsyncDisposableStack();
+  const target = await resolveIn(state, root, params.path, stack);
+  const { info } = target;
 
   // Windows refuses to open a folder with its own error, so ask first.
   if (!info.isFile()) {
     throw forbidden('not a regular file');
   }
 
-  const opened = await openNoFollow(target.real, 'file');
-
-  if (!opened) {
-    throw forbidden('not a regular file');
+  await using handle = await openRegular(target.real, info);
+  if (info.size > root.maxFileBytes) {
+    throw conflict(`${root.name}:${target.rel} is larger than the root allows`);
   }
 
-  try {
-    if (opened.size > root.maxFileBytes) {
-      throw conflict(
-        `${root.name}:${target.rel} is larger than the root allows`
-      );
-    }
+  await allowedFetch(state, root, {
+    rel: target.rel,
+    size: info.size,
+    mtime: info.mtimeMs,
+  });
 
-    await allowedFetch(state, root, {
-      rel: target.rel,
-      size: opened.size,
-      mtime: info.mtimeMs,
-    });
+  const wanted = params.length ?? FILE_CHUNK_BYTES;
+  const length = Math.max(
+    0,
+    Math.min(wanted, FILE_CHUNK_BYTES, info.size - params.offset)
+  );
 
-    const wanted = params.length ?? FILE_CHUNK_BYTES;
-    const length = Math.max(
-      0,
-      Math.min(wanted, FILE_CHUNK_BYTES, opened.size - params.offset)
-    );
+  spend(state, length);
 
-    spend(state, length);
+  const buffer = Buffer.alloc(length);
+  const read = await handle.read(buffer, 0, length, params.offset);
 
-    const buffer = Buffer.alloc(length);
-    const read = await opened.handle.read(buffer, 0, length, params.offset);
-
-    return {
-      data: buffer.subarray(0, read.bytesRead).toString('base64'),
-      size: opened.size,
-      eof: params.offset + read.bytesRead >= opened.size,
-      rel: target.rel,
-    };
-  } finally {
-    await opened.handle.close();
-  }
+  return {
+    data: buffer.subarray(0, read.bytesRead).toString('base64'),
+    size: info.size,
+    eof: params.offset + read.bytesRead >= info.size,
+    rel: target.rel,
+  };
 };
 
 /**

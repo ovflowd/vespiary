@@ -1,5 +1,9 @@
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { z } from 'zod';
 
+import { providersSchema } from '../../../../src/config/sections/agents.mjs';
+import { messagingSchema } from '../../../../src/config/sections/messaging.mjs';
+import { runnersSchema } from '../../../../src/config/sections/runners.mjs';
 import { html } from '../../lib/html.mjs';
 import { location, navigate } from '../../lib/router.mjs';
 import { SettingsPage } from '../../pages/settings.mjs';
@@ -21,37 +25,68 @@ const messaging = {
   type: 'object',
   properties: {
     channels: { type: 'array' },
+    prefix: { type: 'string' },
+    web: group('title'),
     progress: group('level'),
     voice: group('transcriber'),
   },
 };
 
+const schemas = {
+  messaging: messagingSchema,
+  providers: providersSchema,
+  runners: runnersSchema,
+};
+
+const save = fn();
+
 /** @type {Meta<typeof SettingsPage>} */
 export default {
   title: 'Pages/Settings',
   component: SettingsPage,
-  beforeEach: () => {
+  beforeEach: ({ args }) => {
+    const section = args.section ?? 'messaging';
+    const schema = schemas[/** @type {keyof typeof schemas} */ (args.section)];
     const real = globalThis.fetch;
     const previous = window.location.href;
     const route = location.value;
-    navigate('/settings/messaging/progress', { replace: true });
-    globalThis.fetch = async input => {
+    navigate(`/settings/${section}/${args.tab ?? 'progress'}`, {
+      replace: true,
+    });
+    save.mockClear();
+    const value = schema
+      ? schema.parse(undefined)
+      : {
+          channels: [],
+          prefix: 'chat',
+          web: { title: 'Inbox' },
+          progress: { level: 'normal' },
+          voice: { transcriber: 'none' },
+        };
+    globalThis.fetch = async (input, init) => {
       const url = new URL(String(input), window.location.href);
       if (url.pathname.endsWith('/settings/schema')) {
-        return Response.json({ sections: { messaging } });
+        const form = schema
+          ? z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' })
+          : messaging;
+        return Response.json({ sections: { [section]: form } });
       }
-      if (url.pathname.endsWith('/settings/messaging')) {
+      if (url.pathname.endsWith('/nodes')) {
+        return Response.json({ nodes: [] });
+      }
+      if (url.pathname.endsWith(`/settings/${section}`)) {
+        if (init?.method === 'PATCH') {
+          const patch = JSON.parse(String(init.body));
+          save(patch);
+          Object.assign(value, patch);
+        }
         return Response.json({
-          value: {
-            channels: [],
-            progress: { level: 'normal' },
-            voice: { transcriber: 'none' },
-          },
+          value,
           updatedBy: 'Robin',
           updatedAt: Date.now() - 3_600_000,
         });
       }
-      return real(input);
+      return real(input, init);
     };
 
     return () => {
@@ -62,7 +97,7 @@ export default {
   },
   render: () =>
     html`<${SettingsPage}
-      section="messaging"
+      section=${location.value.path.split('/')[2]}
       tab=${location.value.path.split('/')[3]}
     />`,
 };
@@ -107,64 +142,79 @@ export const General = {
 };
 
 /** @type {StoryObj<typeof SettingsPage>} */
-export const MergeQueue = {
-  beforeEach: () => {
-    const real = globalThis.fetch;
-    const value = {
-      enabled: true,
-      baseBranches: ['main'],
-      queueReviewedWork: true,
-      approvalMode: 'standing',
-      approvalHours: 2,
-      checks: [['npm', 'test']],
-      requireSignature: true,
-      allowBaselineFailures: true,
-      mergeMethod: 'squash',
-      speculativeGroupSize: 1,
-      waitForRequiredCI: false,
-      pauseOnRedBase: false,
-      requeueOnMovedBase: true,
-      maxRetries: 3,
-      queueFixOnFailure: false,
-    };
-    const properties = {
-      ...Object.fromEntries(
-        Object.entries(value).map(([name, v]) => [name, { type: typeof v }])
-      ),
-      approvalMode: { enum: ['standing', 'per-entry'] },
-      mergeMethod: { enum: ['rebase', 'squash', 'keep'] },
-      checks: {
-        type: 'array',
-        items: { type: 'array', items: { type: 'string' } },
-      },
-      baseBranches: { type: 'array', items: { type: 'string' } },
-    };
-    globalThis.fetch = async input => {
-      const path = new URL(String(input), window.location.href).pathname;
-      if (path.endsWith('/settings/schema')) {
-        return Response.json({
-          sections: { mergeQueue: { type: 'object', properties } },
-        });
-      }
-      if (path.endsWith('/settings/mergeQueue')) {
-        return Response.json({ value });
-      }
-      if (path.endsWith('/projects')) {
-        return Response.json({
-          projects: [{ id: 'p', name: 'Dashboard', sourceKind: 'git' }],
-        });
-      }
-      return real(input);
-    };
-    return () => {
-      globalThis.fetch = real;
-    };
-  },
-  render: () => html`<${SettingsPage} section="mergeQueue" />`,
+export const SectionAndTabSearch = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await canvas.findByText('Add check');
-    await userEvent.selectOptions(canvas.getByLabelText('Git project'), 'p');
-    await canvas.findByText('Clear overrides');
+    const search = await canvas.findByRole('searchbox');
+    for (const tab of ['web', 'voice']) {
+      await userEvent.clear(search);
+      await userEvent.type(search, `messaging ${tab}`);
+      await waitFor(() =>
+        expect(location.value.path).toBe(`/settings/messaging/${tab}`)
+      );
+      await expect(location.value.query.get('q')).toBe(`messaging ${tab}`);
+    }
+    await userEvent.clear(search);
+    await waitFor(() =>
+      expect(location.value.path).toBe('/settings/messaging/progress')
+    );
   },
 };
+
+/** @type {StoryObj<typeof SettingsPage>} */
+export const SaveAcrossTabs = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const level = await canvas.findByDisplayValue('normal');
+    await userEvent.clear(level);
+    await userEvent.type(level, 'quiet');
+    await userEvent.click(canvas.getByRole('tab', { name: 'Voice' }));
+    const transcriber = await canvas.findByDisplayValue('none');
+    await userEvent.clear(transcriber);
+    await userEvent.type(transcriber, 'local');
+    await userEvent.click(canvas.getByRole('tab', { name: 'General' }));
+    const prefix = await canvas.findByDisplayValue('chat');
+    await userEvent.type(prefix, '-bot');
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Save Messaging' })
+    );
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledExactlyOnceWith({
+        prefix: 'chat-bot',
+        web: { title: 'Inbox' },
+        progress: { level: 'quiet' },
+        voice: { transcriber: 'local' },
+      })
+    );
+  },
+};
+
+/**
+ * Check every prefix so a temporary tab switch cannot go unnoticed.
+ *
+ * @param {keyof typeof schemas} section - The section to type
+ * @param {string} tab - The initial deep link
+ * @returns {StoryObj<typeof SettingsPage>} The search interaction
+ */
+const sectionSearch = (section, tab) => ({
+  args: { section, tab },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const search = await canvas.findByRole('searchbox');
+    const selected = await canvas.findByRole('tab', { selected: true });
+    await expect(selected.id).toBe(`tab-${section}-${tab}`);
+    for (const letter of section) {
+      await userEvent.type(search, letter);
+      await new Promise(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve))
+      );
+      await expect(location.value.path).toBe(`/settings/${section}/${tab}`);
+      await expect(selected).toHaveAttribute('aria-selected', 'true');
+    }
+    await expect(location.value.query.get('q')).toBe(section);
+  },
+});
+
+export const MessagingSearch = sectionSearch('messaging', 'progress');
+export const ProvidersSearch = sectionSearch('providers', 'grok');
+export const RunnersSearch = sectionSearch('runners', 'approval');

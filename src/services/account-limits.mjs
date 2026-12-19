@@ -1,3 +1,5 @@
+import { scrubText } from '#core/scrub.mjs';
+
 import { ACCOUNT_ERROR_MAX } from './constants.mjs';
 
 /** @import { Account, ExhaustedProvider, ServiceDeps } from './types.d.ts' */
@@ -15,7 +17,7 @@ import { ACCOUNT_ERROR_MAX } from './constants.mjs';
 export const setCooldown = async ({ store, clock }, id, { until, error }) => {
   await store.run(
     'UPDATE accounts SET last_error = ?, last_error_at = ?, cooldown_until = ? WHERE id = ?',
-    [error.slice(0, ACCOUNT_ERROR_MAX), clock.now(), until, id]
+    [scrubText(error, ACCOUNT_ERROR_MAX), clock.now(), until, id]
   );
 };
 

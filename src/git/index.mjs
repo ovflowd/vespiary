@@ -2,6 +2,7 @@ import { isVespiaryError } from '#core/errors.mjs';
 import { every } from '#core/schedule.mjs';
 
 import { sweepCliLogins } from './cli-login.mjs';
+import { CLI_REFRESH_MS, refreshCliAccounts } from './cli-tokens.mjs';
 import { MIGRATED_KEY } from './constants.mjs';
 import { createDeviceFlows } from './device.mjs';
 import { hostDeps } from './host-deps.mjs';
@@ -65,7 +66,9 @@ export const migrateExecutorIdentity = async ctx => {
 export const createGitModule = (options = {}) => {
   /** @type {DeviceFlows | null} */
   let devices = null;
-  /** @type {NodeJS.Timeout|undefined} */ let timer;
+  /** @type {NodeJS.Timeout | undefined} */
+  let timer;
+  /** @type {NodeJS.Timeout|undefined} */ let queueTimer;
 
   return {
     name: 'git',
@@ -81,7 +84,21 @@ export const createGitModule = (options = {}) => {
       if (ctx.config.cluster.mode !== 'satellite') {
         await migrateExecutorIdentity(ctx);
         await sweepCliLogins(ctx.services, ctx.paths.home);
-        timer = every(
+        const deps = { services: ctx.services, host: hostDeps(ctx, options) };
+        /** Report store failures without including credential details. */
+        const warn = () =>
+          ctx.log.warn('could not list git accounts for CLI refresh');
+        timer = every(CLI_REFRESH_MS, () => refreshCliAccounts(deps), warn);
+        /** Resume after an outage without delaying daemon startup. */
+        const resume = async () => {
+          try {
+            await refreshCliAccounts(deps);
+          } catch {
+            warn();
+          }
+        };
+        void resume();
+        queueTimer = every(
           15000,
           () => tick(ctx),
           err => ctx.log.warn({ err }, 'Merge queue failed')
@@ -95,6 +112,7 @@ export const createGitModule = (options = {}) => {
      * @returns {Promise<void>}
      */
     async stop() {
+      clearInterval(queueTimer);
       devices?.stop();
       clearInterval(timer);
     },

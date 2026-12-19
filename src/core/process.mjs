@@ -10,6 +10,7 @@ import {
   MAX_COMMAND_OUTPUT_BYTES,
   PASSTHROUGH_ENV,
 } from './constants.mjs';
+import { redactUserinfo } from './url.mjs';
 
 /** @import { ChildProcess } from 'node:child_process' */
 /** @import { CommandResult, RunOptions } from './types.d.ts' */
@@ -91,6 +92,8 @@ export const runCommand = (command, args, options = {}) => {
   /** @type {PromiseWithResolvers<CommandResult>} */
   const { promise, resolve } = Promise.withResolvers();
 
+  /** @type {ExecFailure | undefined} */
+  let inputError;
   const child = execFile(
     command,
     args,
@@ -102,16 +105,25 @@ export const runCommand = (command, args, options = {}) => {
       windowsHide: true,
       signal: options.signal,
     },
-    (error, stdout, stderr) =>
+    (error, stdout, stderr) => {
+      // Keep spawn and timeout diagnostics even if stdin also broke.
+      const failure =
+        error && (error.killed || typeof error.code !== 'number')
+          ? error
+          : (inputError ?? error);
       resolve(
-        toResult(/** @type {ExecFailure | null} */ (error), {
+        toResult(/** @type {ExecFailure | null} */ (failure), {
           stdout: String(stdout ?? ''),
           stderr: String(stderr ?? ''),
           timeoutMs,
         })
-      )
+      );
+    }
   );
   if (options.input !== undefined) {
+    child.stdin?.on('error', error => {
+      inputError = error;
+    });
     child.stdin?.end(options.input);
   }
 
@@ -126,7 +138,9 @@ export const runCommand = (command, args, options = {}) => {
  * @returns {string} The reason
  */
 export const commandFailure = result =>
-  result.error ?? (result.stderr.trim() || `exit code ${result.code}`);
+  redactUserinfo(
+    result.error ?? (result.stderr.trim() || `exit code ${result.code}`)
+  );
 
 /**
  * `execFile` as a promise that rejects on a non-zero exit, for callers that

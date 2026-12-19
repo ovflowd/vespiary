@@ -89,6 +89,7 @@ const registerListing = (io, requests) => {
       'open (default), closed or all',
       choice(['open', 'closed', 'all'], 'status')
     )
+    .option('--before <id>', 'entries older than this id')
     .option('--limit <n>', 'how many', intArg({ min: 1, max: 1000 }))
     .description('list requests');
 
@@ -97,6 +98,7 @@ const registerListing = (io, requests) => {
     const status = ctx.opts.status ?? 'open';
     const body = await client.get('/requests', {
       status: status === 'all' ? undefined : status,
+      before: ctx.opts.before,
       limit: ctx.opts.limit,
     });
 

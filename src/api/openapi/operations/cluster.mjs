@@ -67,9 +67,9 @@ const CLUSTER = [
     path: `${V1}/cluster/tunnel`,
     id: 'getOwnTunnel',
     tag: 'Cluster',
-    summary: "Read a satellite's own tunnel",
+    summary: 'Read the local tunnel endpoint',
     description:
-      "On a satellite, its end of the tunnel to the primary, kept in memory only: `state` (`waiting` until the satellite first joins, then `connecting`, `connected` or `reconnecting`, and `stopped` once it stops), the primary's tunnel URL, since when it is up, the primary's pings (`heartbeat`), the reconnect backoff (`retry`: failures in a row, the wait and when the next try is), the last connection error, and the same `reconnects`, `disconnects`, `traffic`, `calls` and `requests` as `GET /nodes/:id/tunnel`. With `cluster.transport: https` only `transport` and `primary`. On a member or standalone node, a 409. A plain GET: the tunnel itself opens on the primary as a WebSocket upgrade of the same path.",
+      "On a satellite, its end of the tunnel to the primary, kept in memory only: `state` (`waiting` until the satellite first joins, then `connecting`, `connected` or `reconnecting`, and `stopped` once it stops), the primary's tunnel URL, since when it is up, the primary's pings (`heartbeat`), the reconnect backoff (`retry`: failures in a row, the wait and when the next try is), the last connection error, and the same `reconnects`, `disconnects`, `traffic`, `calls` and `requests` as `GET /nodes/:id/tunnel`. With `cluster.transport: https` only `transport` and `primary`. On a member or standalone node, `transport: hub` gives the listening state, WebSocket URL, authentication method, connected count, satellites with latency and last reconnect, recent connection events and traffic for the last hour and day in minute buckets since startup. A plain GET: the tunnel itself opens on the primary as a WebSocket upgrade of the same path.",
     roles: ADMIN,
   },
   protocol('join', {

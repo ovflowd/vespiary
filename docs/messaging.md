@@ -130,7 +130,7 @@ Vespiary checks each message in this order:
    is longer than the announcement shows can only be denied here: approve it on the dashboard or
    with `vespiary approvals approve`, where the whole list can be read.
 2. **Commands:** `/help`, `/status`, `/queue`, `/jobs`, `/job <id>`, `/cancel <id>`,
-   `/prio <id> up|down|top|bottom|<n>`, `/park <id>`, `/resume <id>`, `/clear [project] confirm`,
+   `/prio <id> up|down|top|bottom|<n>`, `/park <id>`, `/resume <id>`, `/clear [project]` (send the returned command to confirm),
    `/link <code>` and the owners' [people commands](#managing-people-from-chat), each allowed by
    role or permission as above.
 3. **Requests:** anything else in a direct message, or in the group when it mentions the bot or

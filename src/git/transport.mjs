@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { unavailable } from '#core/errors.mjs';
 import { writeFileAtomic } from '#core/fs.mjs';
 import { shellJoin } from '#core/shell.mjs';
 import { gitConfigEnv } from '#executor/git.mjs';
@@ -8,6 +9,7 @@ import { gitConfigEnv } from '#executor/git.mjs';
 import {
   ASKPASS_PASSWORD_ENV,
   ASKPASS_USER_ENV,
+  CLI_MARGIN_MS,
   GIT_DIR,
 } from './constants.mjs';
 import { rewriteConfig } from './remote.mjs';
@@ -50,6 +52,25 @@ const helperDir = async home => {
 };
 
 /**
+ * @param {Transport} transport - Grant credential
+ * @param {number} now - Local time
+ * @returns {void}
+ */
+export const checkTransportExpiry = (transport, now) => {
+  if (
+    transport.kind === 'https' &&
+    transport.expiresAt !== null &&
+    (!Number.isSafeInteger(transport.expiresAt) ||
+      transport.expiresAt <=
+        now + (transport.refreshDetail ? CLI_MARGIN_MS : 0))
+  ) {
+    throw unavailable(
+      `git credential expired or too close to expiry, ${transport.refreshDetail ?? 'request a fresh grant'}`
+    );
+  }
+};
+
+/**
  * The environment that makes the daemon's git use a grant's credential for
  * one command: a credential helper scoped to the grant's host for HTTPS (the
  * user's and the repository's helpers cleared, so the token is neither read
@@ -71,6 +92,7 @@ export const prepareTransport = async (home, transport) => {
     const helper = join(dir, 'credential');
     await writeFileAtomic(helper, CREDENTIAL_HELPER, { mode: 0o700 });
 
+    checkTransportExpiry(transport, Date.now());
     return {
       env: {
         [ASKPASS_USER_ENV]: transport.username,

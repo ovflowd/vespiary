@@ -17,7 +17,7 @@ export const LOG_SINK_DEDUPE_MS = 10 * MINUTE_MS;
 export const LOG_SINK_HOURLY = 60;
 
 /** How often the entries waiting are written. */
-export const LOG_SINK_FLUSH_MS = 5000;
+const LOG_SINK_FLUSH_MS = 5000;
 
 /** The most entries waiting for a write; more are dropped. */
 const MAX_PENDING = 100;

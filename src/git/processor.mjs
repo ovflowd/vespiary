@@ -1,133 +1,92 @@
-import { z } from 'zod';
-
 import { conflict, isVespiaryError } from '#core/errors.mjs';
-import { scrubText } from '#services/logs.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
-import { approver, remote, ciReady } from './land.mjs';
+import { compare, validateIntegration } from './evidence.mjs';
+import { UnknownSwap, approver, remote, ciReady } from './land.mjs';
 import { control, nextEntry, readLane, reviewed, saveLane } from './merge.mjs';
+import { leaseKey, leased } from './queue-lease.mjs';
 import { policyFor } from './queue-policy.mjs';
-import { invalidate, speculate } from './speculation.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {Lane,Entry} from './merge.mjs' */
 
-/** @param {string[]} baseline - One fingerprint per check
- * @param {string[]} result - Same commands on the proposed commit */
-export const regressions = (baseline, result) =>
-  result.flatMap((v, i) => (v === 'ok' || baseline[i] === v ? [] : [i + 1]));
-
-/** @param {import('#services/types.d.ts').Job} job - Finished integration
- * @param {Entry} e - Expected base
- * @param {string} sourceHash - Original remote
- * @param {string} method - History policy */
-function validateIntegration(job, e, sourceHash, method) {
-  const m = job.metadata;
-  if (
-    job.state !== 'succeeded' ||
-    !/^INTEGRATED(?:\r?\n|$)/.test(job.resultSummary ?? '') ||
-    m.committed !== true ||
-    m.pushed !== true ||
-    !z
-      .string()
-      .regex(/^[a-f0-9]{40}$/)
-      .safeParse(m.commit).success ||
-    (method === 'squash' ? m.commits !== 1 : !(m.commits > 0)) ||
-    m.baseCommit !== e.base ||
-    !z
-      .string()
-      .regex(/^(?!-)(?!.*\.\.)[\w./-]+$/)
-      .safeParse(m.mergeBranch).success ||
-    m.mergeSource !== sourceHash
-  ) {
-    throw conflict(
-      job.error ?? job.pushError ?? job.resultSummary ?? 'Integration failed'
-    );
-  }
-  e.branch = m.mergeBranch;
-  e.candidate = m.commit;
-}
-/** @param {ModuleContext} ctx - Leader
- * @param {Entry} e - Work
- * @param {Awaited<ReturnType<typeof policyFor>>} policy - Checks
- * @param {string} sourceHash - Original remote */
-async function compare(ctx, e, policy, sourceHash) {
-  const count = policy.checks.length;
-  const { jobs } = ctx.services;
-  if (count && e.checks?.length !== 2) {
-    throw conflict('Missing check jobs');
-  }
-  const reports = [];
-  for (const id of e.checks ?? []) {
-    const job = await jobs.get(id);
-    if (['queued', 'leased', 'running'].includes(job.state)) {
-      return;
-    }
-    const report = z
-      .array(z.string().regex(/^(?:ok|[1-9]\d*-[a-f0-9]{64})$/))
-      .length(count)
-      .safeParse(job.metadata.mergeReport);
-    if (
-      job.state !== 'succeeded' ||
-      !report.success ||
-      job.metadata.baseCommit !== [e.base, e.candidate][reports.length] ||
-      job.metadata.mergeSource !== sourceHash
-    ) {
-      throw conflict(job.error ?? 'Missing check results');
-    }
-    reports.push(report.data);
-  }
-  evaluate(e, reports, policy);
-}
-/** @param {Entry} e - Candidate
- * @param {string[][]} reports - Baseline and candidate
- * @param {Awaited<ReturnType<typeof policyFor>>} policy - Check requirements */
-function evaluate(e, reports, policy) {
-  e.baseline = reports[0] ?? [];
-  if (policy.pauseOnRedBase && e.baseline.some(v => v !== 'ok')) {
-    throw conflict('Base checks failed');
-  }
-  const failures = regressions(
-    policy.allowBaselineFailures ? e.baseline : [],
-    reports[1] ?? []
-  );
-  if (failures.length) {
-    throw conflict(`New failures in checks ${failures.join(', ')}`);
-  }
-  e.state = 'needs decision';
-}
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {Lane} lane - Working copy
  * @param {Entry} e - Next work */
 async function land(ctx, p, lane, e) {
+  const { jobs } = ctx.services;
+  const policy = await policyFor(ctx, p);
+  const source = await jobs.get(e.id);
+  if (e.checkedHead !== e.candidate || e.checkedBase !== e.base) {
+    return requeue(ctx, p, lane, e);
+  }
+  const integration = await jobs.get(e.integration ?? '');
+  const fresh = { ...e };
+  validateIntegration(
+    integration,
+    fresh,
+    source.metadata.mergeSource,
+    policy.mergeMethod
+  );
+  if (fresh.candidate !== e.candidate || fresh.branch !== e.branch) {
+    return requeue(ctx, p, lane, e);
+  }
+  await compare(ctx, fresh, policy, source.metadata.mergeSource);
+  if (fresh.state !== 'needs decision') {
+    throw conflict('Missing checks');
+  }
+  if (policy.waitForRequiredCI) {
+    const ready = await ciReady(ctx, p, lane, e);
+    if (!ready) {
+      throw conflict('Required checks no longer pass');
+    }
+  }
   const sha = await remote(ctx, p, lane, e);
   if (sha !== e.candidate) {
-    const policy = await policyFor(ctx, p);
-    const retries = (e.retries ?? 0) + 1;
-    if (!policy.requeueOnMovedBase || retries > policy.maxRetries) {
-      throw conflict('Base moved before landing');
-    }
-    lane.entries.splice(lane.entries.indexOf(e), 1);
-    lane.entries.unshift({
-      retries,
-      id: e.id,
-      head: e.head,
-      review: e.review,
-      reviewedAt: e.reviewedAt,
-      depends: e.depends,
-      priority: e.priority,
-      state: 'waiting',
-    });
-    return;
+    return requeue(ctx, p, lane, e);
   }
   await ctx.services.audit.record({
     actor: e.actor ?? 'unknown',
     via: 'merge-queue',
     action: 'merge.landed',
     target: e.id,
-    data: { old: e.base, new: sha, base: lane.base, project: p.id },
+    data: {
+      checks: e.checks,
+      results: e.results,
+      baseline: e.baseline,
+      review: e.review,
+      old: e.base,
+      new: sha,
+      base: lane.base,
+      project: p.id,
+    },
   });
   e.state = 'landed';
+}
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
+ * @param {Lane} lane - Current queue
+ * @param {Entry} e - Stale work */
+async function requeue(ctx, p, lane, e) {
+  const policy = await policyFor(ctx, p);
+  const retries = (e.retries ?? 0) + 1;
+  if (!policy.requeueOnMovedBase || retries > policy.maxRetries) {
+    throw conflict('Base or candidate changed too many times');
+  }
+  lane.entries.splice(lane.entries.indexOf(e), 1);
+  lane.entries.unshift({
+    retries,
+    requester: e.requester,
+    author: e.author,
+    id: e.id,
+    head: e.head,
+    review: e.review,
+    reviewedAt: e.reviewedAt,
+    depends: e.depends,
+    priority: e.priority,
+    state: 'waiting',
+  });
 }
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
@@ -170,20 +129,23 @@ async function check(ctx, p, source, e) {
 async function advance(ctx, p, lane, e) {
   const { jobs } = ctx.services;
   const policy = await policyFor(ctx, p);
-  if (e.state === 'landing') {
-    return land(ctx, p, lane, e);
-  }
+
   const source = await jobs.get(e.id);
   const review = await reviewed(ctx, p, source);
   if (review.id !== e.review || source.metadata.commit !== e.head) {
     throw conflict('Reviewed work changed');
   }
+  if (e.state === 'landing') {
+    return land(ctx, p, lane, e);
+  }
   if (e.state === 'waiting') {
-    if (!e.predecessor) {
-      e.base = await remote(ctx, p, lane, e);
-    }
+    e.base = await remote(ctx, p, lane, e);
     await integrate(ctx, e, policy, source);
     return;
+  }
+  const current = await remote(ctx, p, lane, e);
+  if (current !== e.base) {
+    return requeue(ctx, p, lane, e);
   }
   if (e.state === 'rebasing') {
     return check(ctx, p, source, e);
@@ -220,34 +182,58 @@ async function advance(ctx, p, lane, e) {
  * @param {Project} p - One project
  * @param {string} [base] - Branch */
 export async function processProject(ctx, p, base) {
-  const old = await readLane(ctx, p, base);
+  const policy = await policyFor(ctx, p);
+  const target = base ?? policy.bases[0];
+  return leased(ctx, leaseKey(p.source, target), id =>
+    processLane(ctx, p, { base: target, id })
+  );
+}
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Project
+ * @param {{base:string,id:string}} claim - Leased branch */
+async function processLane(ctx, p, { base, id }) {
+  let old = await readLane(ctx, p, base);
   const lane = structuredClone(old);
   const policy = await policyFor(ctx, p);
-  invalidate(lane);
-  let entry = nextEntry(lane);
+
+  const entry = nextEntry(lane);
   if (!entry) {
     return;
   }
   try {
-    await advance(ctx, p, lane, entry);
-    if (JSON.stringify(old) === JSON.stringify(lane)) {
-      const next = speculate(lane, policy.speculativeGroupSize);
-      if (next) {
-        entry = next;
-        await advance(ctx, p, lane, next);
-      }
+    if (entry.inFlight) {
+      throw new UnknownSwap();
     }
+    if (entry.state === 'landing') {
+      entry.inFlight = id;
+      await saveLane(ctx, old, lane);
+      old = structuredClone(lane);
+    }
+    await advance(ctx, p, lane, entry);
   } catch (error) {
     if (policy.pauseOnRedBase && entry.baseline?.some(v => v !== 'ok')) {
       lane.paused = true;
     }
-    entry.state = 'failed';
+    entry.state = error instanceof UnknownSwap ? 'unknown: verify' : 'failed';
+    if (error instanceof UnknownSwap) {
+      lane.paused = true;
+    }
+    delete entry.approved;
     entry.reason = scrubText(String(error)).slice(0, 500);
   }
+  delete entry.inFlight;
   if (JSON.stringify(old) === JSON.stringify(lane)) {
     return;
   }
   await saveLane(ctx, old, lane);
+  await notify(ctx, p, lane, entry);
+}
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Project} p - Git project
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Processed work */
+async function notify(ctx, p, lane, entry) {
+  const policy = await policyFor(ctx, p);
   if (entry.state === 'failed' && policy.queueFixOnFailure) {
     await control(
       ctx,
@@ -256,11 +242,11 @@ export async function processProject(ctx, p, base) {
       true
     );
   }
-  if (['landed', 'failed'].includes(entry.state)) {
+  if (['landed', 'failed', 'unknown: verify'].includes(entry.state)) {
     await ctx.services.eventsLog.append('alert', {
       subject: { kind: 'job', id: entry.id },
       data: {
-        level: entry.state === 'failed' ? 'warn' : 'info',
+        level: entry.state === 'landed' ? 'info' : 'warn',
         kind: 'job',
         jobId: entry.id,
         text: `${p.name} ${entry.id} ${entry.state} ${entry.reason ?? entry.candidate}`,
@@ -270,6 +256,12 @@ export async function processProject(ctx, p, base) {
 }
 /** @param {ModuleContext} ctx - Daemon */
 export async function tick(ctx) {
+  if (ctx.isLeader()) {
+    await leased(ctx, 'worker', () => drain(ctx));
+  }
+}
+/** @param {ModuleContext} ctx - Leader */
+async function drain(ctx) {
   if (!ctx.isLeader()) {
     return;
   }

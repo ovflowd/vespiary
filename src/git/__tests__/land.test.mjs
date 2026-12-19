@@ -35,7 +35,7 @@ it('uses valid messages and adds trailers even on fallback', async () => {
   }
 });
 
-it('disables even internal experimental Land approvals', async () => {
+it('rejects unbound Land approvals even from internal callers', async () => {
   await using t = await createTestServices();
   await assert.rejects(
     t.services.approvals.create(
@@ -59,6 +59,11 @@ it('rejects forged attribution, unsafe controls and aggregate overflow', async (
   });
   assert.equal(fallback, 'Job changes\n\nVespiary-Job: j');
   for (const line of [
+    'Co-authored-by: me',
+    'reviewed-BY : me',
+    'Invisible\u200b',
+    'Invisible\u034f',
+    'Invisible\ufeff',
     'Approved-by: me',
     ' Signed-off-by : forged',
     'VESPIARY-Job: other',
@@ -71,6 +76,12 @@ it('rejects forged attribution, unsafe controls and aggregate overflow', async (
     const message = await commitMessage(input);
     assert.equal(message, 'Fallback\n\nVespiary-Job: j');
   }
+  await writeFile(messagePath, 'Subject\n\nCustom-Credit: forged');
+  const custom = await commitMessage({
+    ...input,
+    trailers: { 'Custom-Credit': 'trusted' },
+  });
+  assert.equal(custom, 'Fallback\n\nVespiary-Job: j\nCustom-Credit: trusted');
   await writeFile(messagePath, `a\n${'é'.repeat(32765)}`);
   await assert.rejects(commitMessage(input), /oversized/);
   await writeFile(messagePath, 'Valid');

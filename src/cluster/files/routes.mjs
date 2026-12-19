@@ -1,5 +1,3 @@
-import { createReadStream } from 'node:fs';
-
 import { z } from 'zod';
 
 import { requireAdmin } from '#api/auth/guard.mjs';
@@ -9,6 +7,7 @@ import { invalid } from '#core/errors.mjs';
 import { MAX_LS_DEPTH } from './constants.mjs';
 import { createNodeFiles } from './primary.mjs';
 import { requesterOf } from './requester.mjs';
+import { verifiedFile } from './transfer.mjs';
 import { waitingFileRoutes } from './waiting-routes.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
@@ -152,7 +151,8 @@ const download = async (ctx, request, reply) => {
   reply.header('cache-control', 'no-store');
   reply.type('application/octet-stream');
 
-  return reply.send(createReadStream(saved.path));
+  const handle = await verifiedFile(saved.path, saved.sha256);
+  return reply.send(handle.createReadStream({ start: 0 }));
 };
 
 /**

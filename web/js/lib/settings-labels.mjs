@@ -11,7 +11,7 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'Leave empty for the project default. Automatic enrollment uses the first branch.',
   'mergeQueue.approvalMode':
     'Standing approval still requires an owner grant on Approvals.',
-  'mergeQueue.speculativeGroupSize': 'Set to 1 to turn speculation off.',
+  'mergeQueue.speculativeGroupSize': 'Only 1 is supported in 0.3.0.',
   'mergeQueue.mergeMethod':
     'Rebase for a fast-forward, squash into one commit or keep the job’s commits.',
   'mergeQueue.queueReviewedWork':
@@ -32,6 +32,14 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'Restart the orchestrator with --continue when it stays idle this long.',
   'orchestrator.guard.heartbeatAfterMin':
     'Send people a heartbeat message after this many minutes of silence.',
+  'swarm.fallbacks':
+    'Try in order when no account is available. Enter a provider or provider:model, such as ollama:qwen3:8b.',
+  ...Object.fromEntries(
+    PROVIDERS.map(({ id }) => [
+      `providers.${id}.preferredModels`,
+      'The first model is the default for new jobs. Remove and add again to move a model to the end.',
+    ])
+  ),
   'swarm.maxConcurrentJobs':
     'Per node. A node can override it with its own capacity.',
   'swarm.review.provider':

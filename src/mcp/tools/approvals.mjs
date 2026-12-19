@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { jobFor } from '#api/auth/guard.mjs';
 import { MAX_APPROVAL_WAIT_SEC } from '#api/constants.mjs';
 import { forbidden } from '#core/errors.mjs';
+import { idCursor } from '#services/utils.mjs';
 
 import { audit, clip, defineTool, result } from './shared.mjs';
 
@@ -102,9 +103,15 @@ export const approvalTools = [
     name: 'approvals_pending',
     title: 'Pending approvals',
     description:
-      "Approvals still waiting for a human decision, oldest first; pass ref to check one approval's state.",
+      "Approvals still waiting for a human decision, oldest first; pass ref to check one approval's state. Set limit to page by deadline, then pass the last expiresAt as fromExpiry and id as before.",
     access: 'read',
-    input: z.strictObject({ ref: approvalRef.optional() }),
+    input: z.strictObject({
+      ref: approvalRef.optional(),
+      jobId: z.string().min(1).max(100).optional(),
+      fromExpiry: z.number().int().nonnegative().optional(),
+      before: idCursor.optional(),
+      limit: z.number().int().min(1).max(1000).optional(),
+    }),
     annotations: { readOnlyHint: true, openWorldHint: false },
     /**
      * Runs `approvals_pending`.
@@ -120,7 +127,21 @@ export const approvalTools = [
         return result(approvalLine(approval), { approvals: [approval] });
       }
 
-      const approvals = await call.services.approvals.pending();
+      const approvals = await (args.limit ||
+      args.before ||
+      args.fromExpiry !== undefined ||
+      args.jobId
+        ? call.services.approvals.list({
+            state: 'pending',
+            jobId: args.jobId,
+            limit: args.limit,
+            before: args.before,
+            fromExpiry: Math.max(
+              args.fromExpiry ?? 0,
+              call.ctx.clock.now() + 1
+            ),
+          })
+        : call.services.approvals.pending());
 
       return result(
         approvals.map(approvalLine).join('\n') || 'No pending approvals.',

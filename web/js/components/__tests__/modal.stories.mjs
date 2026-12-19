@@ -4,6 +4,7 @@ import { expect, waitFor } from 'storybook/test';
 import { html } from '../../lib/html.mjs';
 import { DialogActions, Modal } from '../dialog.mjs';
 import { TextField } from '../fields.mjs';
+import { opened } from './opened.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -18,19 +19,6 @@ const Opener = props => {
 
   return html`<button type="button" onClick=${() => setOpen(true)}>Open</button>
     <${Modal} ...${props} open=${open} onClose=${() => setOpen(false)} />`;
-};
-
-/**
- * Waits for the modal to open: it opens in an effect after the render, and
- * axe would otherwise check a closed, hidden dialog.
- *
- * @param {{ canvasElement: HTMLElement }} context - The story's root
- * @returns {Promise<void>} Settles once the dialog is open
- */
-const opened = async ({ canvasElement }) => {
-  await waitFor(() =>
-    expect(canvasElement.querySelector('dialog')?.open).toBe(true)
-  );
 };
 
 /** @type {Meta<typeof Modal>} */

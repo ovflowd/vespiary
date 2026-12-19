@@ -3,12 +3,11 @@ import { z } from 'zod';
 import { nodeHealth } from '#cluster/health.mjs';
 import { jobFileSource } from '#cluster/job-files.mjs';
 import { notFound } from '#core/errors.mjs';
-import { every } from '#core/schedule.mjs';
 import { launchLimits } from '#executor/controls.mjs';
 import { waitingForMemory } from '#executor/limits.mjs';
-import { control, controls, lanes } from '#git/merge.mjs';
-import { FINISHED_STATES, JOB_STATES } from '#services/constants.mjs';
+import { JOB_STATES } from '#services/constants.mjs';
 import { removeSchema } from '#services/jobs.mjs';
+import { idCursor } from '#services/utils.mjs';
 
 import {
   requireAdmin,
@@ -16,7 +15,6 @@ import {
   requireReadOrOwnJob,
 } from '../auth/guard.mjs';
 import {
-  accessHolds,
   assertSeesJob,
   readScope,
   visibleJob,
@@ -26,7 +24,6 @@ import {
 import {
   AUDIT_DELETED_IDS,
   DEFAULT_TAIL_LINES,
-  FOLLOW_POLL_MS,
   MAX_JOB_PAGE,
   MAX_TAIL_LINES,
 } from '../constants.mjs';
@@ -41,15 +38,15 @@ import {
   samplesQuery,
   validate,
 } from '../helpers.mjs';
-import { openSse } from '../sse.mjs';
+import { follow } from '../job-follow.mjs';
+import { PUSH_ROUTES } from './job-push.mjs';
+import { MERGE_ROUTES } from './merge-queue.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
 /** @import { Job } from '#services/types.d.ts' */
 /** @import { JobFileKind } from '#cluster/types.d.ts' */
-
-const FINISHED = new Set(/** @type {readonly string[]} */ (FINISHED_STATES));
 
 export const listQuery = z
   .object({
@@ -60,87 +57,22 @@ export const listQuery = z
     project: z.string().min(1).optional(),
     parent: z.string().min(1).optional(),
     q: jobSearchQuery,
-    before: z.string().min(1).optional(),
-    after: z.string().min(1).optional(),
+    before: idCursor.optional(),
+    after: idCursor.optional(),
     limit: z.coerce.number().int().min(1).max(MAX_JOB_PAGE).optional(),
   })
   .refine(query => !(query.before && query.after), {
     message: 'pass before or after, not both',
   });
 
-export const tailQuery = z.object({
-  tail: z.coerce.number().int().min(0).max(MAX_TAIL_LINES).optional(),
-  follow: queryFlag,
-});
-
-/**
- * Streams a job file as SSE `chunk` events (initial tail, then appended
- * complete lines) until the job is finished and fully read, then sends `end`.
- * A satellite's job is read over its tunnel. It ends early once the caller's
- * session, token or permissions change (`accessHolds`).
- *
- * @param {RouteContext} ctx - The route context
- * @param
- * {{ request: FastifyRequest, reply: FastifyReply, jobId: string, kind: JobFileKind, tail: number }}
- * target - The request and reply, the job, which file and how many lines to
- * start with
- * @returns {Promise<void>}
- */
-const follow = async (ctx, { request, reply, jobId, kind, tail }) => {
-  const { jobs } = ctx.services;
-  const source = await jobFileSource(ctx, jobId, kind);
-  const initial = await source.tail(tail);
-  const holds = await accessHolds(ctx.services, authOf(request));
-  const stream = openSse(request, reply, { streams: ctx.streams });
-
-  if (initial.text) {
-    stream.send({ event: 'chunk', data: { text: initial.text } });
-  }
-
-  let offset = initial.size ?? 0;
-
-  /**
-   * Sends appended lines, or ends the stream once the job finished and
-   * nothing is left to read.
-   *
-   * @returns {Promise<void>}
-   */
-  const poll = async () => {
-    const holding = await holds();
-
-    if (!holding) {
-      stream.close();
-    }
-
-    if (stream.closed()) {
-      return;
-    }
-
-    const chunk = await source.from(offset);
-
-    offset = chunk.offset ?? offset;
-
-    if (chunk.text) {
-      stream.send({ event: 'chunk', data: { text: chunk.text } });
-
-      return;
-    }
-
-    const job = await jobs.get(jobId);
-
-    if (FINISHED.has(job.state)) {
-      stream.send({ event: 'end', data: { state: job.state } });
-      stream.close();
-    }
-  };
-
-  const timer = every(FOLLOW_POLL_MS, poll, error => {
-    request.log.warn({ err: error, jobId }, 'follow failed');
-    stream.close();
-  });
-
-  stream.onClose(() => clearInterval(timer));
-};
+export const tailQuery = z
+  .object({
+    before: z.coerce.number().int().positive().optional(),
+    tail: z.coerce.number().int().min(0).max(MAX_TAIL_LINES).optional(),
+    paged: queryFlag,
+    follow: queryFlag,
+  })
+  .refine(q => !q.follow || !q.before, 'cannot follow an older page');
 
 /**
  * Jobs filtered by state, project, parent and search text, paged with `before` (older) or
@@ -199,11 +131,17 @@ const deleteJob = async (ctx, request) => {
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ deleted: number, ids: string[] }>} The deleted jobs
+ * @returns {Promise<{ deleted: number, ids: string[] } | {count: number, expected: string}>} The deleted jobs
  */
 const deleteJobs = async (ctx, request) => {
   const body = validate(removeSchema, request.body, 'body');
-  const result = await ctx.services.jobs.remove(body, actorOf(request));
+  if (body.preview) {
+    return ctx.services.jobs.preview(body);
+  }
+
+  const result = await ctx.services.jobs.remove(body, actorOf(request), {
+    idOnly: true,
+  });
 
   await audit(ctx.services, request, {
     action: 'jobs.delete',
@@ -342,12 +280,28 @@ const readJobFile = kind =>
     await assertSeesJob(ctx.services, authOf(request), id);
 
     if (query.follow) {
-      await follow(ctx, { request, reply, jobId: id, kind, tail });
+      await follow(ctx, {
+        request,
+        reply,
+        jobId: id,
+        kind,
+        paged: query.paged,
+        tail,
+      });
 
       return;
     }
 
     const source = await jobFileSource(ctx, id, kind);
+    if (query.before !== undefined || query.paged) {
+      return source.tail(
+        tail,
+        false,
+        typeof query.before === 'number'
+          ? query.before
+          : Number.MAX_SAFE_INTEGER
+      );
+    }
     const result = await source.tail(tail);
 
     reply.type('text/plain; charset=utf-8');
@@ -425,33 +379,8 @@ const ownJob = requireReadOrOwnJob();
 
 /** @type {RouteSpec[]} */
 const ROUTES = [
-  {
-    method: 'GET',
-    url: '/merge-queue',
-    preHandler: requireAdmin(),
-    /**
-     * Lists queues.
-     * @param ctx - Daemon
-     */
-    handler: ctx => lanes(ctx),
-  },
-  {
-    method: 'POST',
-    url: '/merge-queue',
-    preHandler: requireAdmin(),
-    /**
-     * Changes the queue.
-     * @param ctx - Daemon
-     * @param request - Queue command
-     */
-    handler: async (ctx, request) => {
-      const auth = authOf(request);
-      const input = validate(controls, request.body, 'body');
-      await control(ctx, input, auth.actor, auth.via !== 'token');
-      return { ok: true };
-    },
-  },
-
+  ...PUSH_ROUTES,
+  ...MERGE_ROUTES,
   { method: 'GET', url: '/jobs', preHandler: requireRead(), handler: listJobs },
   {
     method: 'POST',

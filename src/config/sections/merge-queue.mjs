@@ -8,7 +8,7 @@ export const baseBranch = z
   );
 
 export const landPolicy = z.strictObject({
-  enabled: z.boolean().default(true),
+  enabled: z.boolean().default(false),
   baseBranches: z.array(baseBranch).max(32).default([]),
   queueReviewedWork: z.boolean().default(false),
   approvalMode: z.enum(['per-entry', 'standing']).default('per-entry'),
@@ -31,7 +31,7 @@ export const landPolicy = z.strictObject({
     .default([]),
   allowBaselineFailures: z.boolean().default(true),
   mergeMethod: z.enum(['squash', 'rebase', 'keep']).default('squash'),
-  speculativeGroupSize: z.int().min(1).max(16).default(1),
+  speculativeGroupSize: z.int().min(1).max(1).default(1),
   waitForRequiredCI: z.boolean().default(false),
   pauseOnRedBase: z.boolean().default(false),
   requeueOnMovedBase: z.boolean().default(true),

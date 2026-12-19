@@ -5,6 +5,7 @@ import {
   MAX_JOB_ATTEMPTS,
   PROVIDER_IDS,
 } from '#config/constants.mjs';
+import { modelId } from '#config/fields.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, forbidden, invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
@@ -16,6 +17,8 @@ import {
 } from '../constants.mjs';
 import { checkRequestedBranch } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
+import { checkJobs } from '../job-set.mjs';
+import { pinReview } from '../merge-policy.mjs';
 import {
   forUpdate,
   fromJson,
@@ -28,6 +31,10 @@ import {
   toJson,
   whereClause,
 } from '../utils.mjs';
+import { linkWork } from './continuation.mjs';
+import { queueCursor } from './cursor.mjs';
+import { initialMetadata } from './metadata.mjs';
+import { defaultModel } from './model.mjs';
 import {
   endRank,
   jobSubject,
@@ -47,7 +54,7 @@ export const enqueueSchema = z.strictObject({
   kind: z.enum(['agent', 'review']).default('agent'),
   parentId: z.string().min(1).nullable().optional(),
   provider: z.enum(PROVIDER_IDS).optional(),
-  model: z.string().min(1).max(200).nullable().optional(),
+  model: modelId.nullable().optional(),
   accountId: z.string().min(1).nullable().optional(),
   mode: z.enum(['rw', 'ro']).optional(),
   baseRef: z.string().min(1).max(200).nullable().optional(),
@@ -70,27 +77,6 @@ export const enqueueSchema = z.strictObject({
 });
 
 /**
- * Rejects a parent job id that does not exist.
- *
- * @param {QueueDeps} deps - The store
- * @param {string | null | undefined} parentId - The parent job id
- * @returns {Promise<void>}
- */
-const assertParentExists = async ({ store }, parentId) => {
-  if (!parentId) {
-    return;
-  }
-
-  const parent = await store.get('SELECT id FROM jobs WHERE id = ?', [
-    parentId,
-  ]);
-
-  if (!parent) {
-    throw invalid(`parent job ${parentId} not found`);
-  }
-};
-
-/**
  * The labels a job needs: its own, its project's, and the GPU label when it
  * asked for the GPU.
  *
@@ -106,23 +92,6 @@ const jobLabels = (data, projectLabels) => [
   ]),
 ];
 
-/** @param {QueueDeps['store']} store - Job store
- * @param {z.output<typeof enqueueSchema>} data - Validated job */
-async function pinReview(store, data) {
-  if (data.kind === 'review' && data.parentId) {
-    data.mode ??= 'ro';
-  }
-  if (data.kind === 'review' && data.parentId && !data.baseRef) {
-    const parent = await store.get(
-      "SELECT metadata FROM jobs WHERE id = ? AND state = 'succeeded'",
-      [data.parentId]
-    );
-    const head = fromJson(parent?.metadata, {}).commit;
-    if (typeof head === 'string' && /^[a-f0-9]{40}$/.test(head)) {
-      data.baseRef = head;
-    }
-  }
-}
 /**
  * Queues a job at the end of its priority. Fields left out come from the
  * swarm settings and the project.
@@ -144,8 +113,12 @@ export const enqueue = async (deps, input, actor) => {
     data.kind === 'review' ? swarm.review.provider : undefined;
   const provider = data.provider ?? kindProvider ?? swarm.provider;
 
+  if (data.model === undefined) {
+    data.model = await defaultModel(deps, project.providerOverrides, provider);
+  }
   await tx.run(async () => {
-    await assertParentExists(deps, data.parentId);
+    data.mode ??= data.kind === 'review' ? 'ro' : swarm.defaultMode;
+    await linkWork(deps, project.id, data);
 
     const now = clock.now();
     const rank = await endRank(deps, data.priority);
@@ -163,9 +136,9 @@ export const enqueue = async (deps, input, actor) => {
         data.kind,
         data.parentId ?? null,
         provider,
-        data.model ?? (provider === swarm.provider ? swarm.model : null),
+        data.model ?? null,
         data.accountId ?? null,
-        data.mode ?? swarm.defaultMode,
+        data.mode,
         data.baseRef ?? project.defaultBranch,
         data.branch ?? null,
         toJson(jobLabels(data, project.labels)),
@@ -176,23 +149,34 @@ export const enqueue = async (deps, input, actor) => {
         actor.by,
         now,
         now,
-        toJson(data.metadata),
+        toJson(initialMetadata(data.metadata)),
       ]
     );
-    await tx.append(
-      'job.queued',
-      { kind: 'job', id },
-      {
-        jobId: id,
-        projectId: project.id,
-        title: data.title,
-        priority: data.priority,
-        by: actor.by,
-      }
-    );
+    await tx.append('job.queued', jobSubject({ id }), {
+      jobId: id,
+      projectId: project.id,
+      title: data.title,
+      priority: data.priority,
+      by: actor.by,
+    });
   });
 
   return reload(deps, id);
+};
+
+/**
+ * @typedef {{ state?: JobState | JobState[], project?: string, projectIds?: readonly string[] | null, q?: string, after?:string, limit?:number }} QueueFilters
+ */
+
+/**
+ * Reads the default scheduling snapshot for internal callers.
+ * @param {QueueDeps} deps - Queue services
+ * @param {QueueFilters} [query] - Scope and filters
+ * @returns {Promise<(Job & { position?: number })[]>} Matching jobs
+ */
+export const list = async (deps, query = {}) => {
+  const result = await page(deps, query);
+  return result.jobs;
 };
 
 /**
@@ -203,14 +187,10 @@ export const enqueue = async (deps, input, actor) => {
  * the jobs have in the whole queue.
  *
  * @param {QueueDeps} deps - The store and projects
- * @param
- * {{ state?: JobState | JobState[], project?: string, projectIds?: readonly string[] | null, q?: string }}
- * [query] - States (default queued, leased, running and parked), a project,
- * the projects a person may read, and text the title, prompt, id or branch
- * contains
- * @returns {Promise<(Job & { position?: number })[]>} The jobs
+ * @param {QueueFilters} [query] - Filters and last job seen in scheduling order
+ * @returns A page and counts for actions covering the entire selection
  */
-export const list = async (deps, query = {}) => {
+export const page = async (deps, query = {}) => {
   const states =
     query.state === undefined ? [...QUEUE_STATES] : [query.state].flat();
   let projectId = null;
@@ -227,12 +207,49 @@ export const list = async (deps, query = {}) => {
     inProjects('project_id', query.projectIds),
     jobSearch(query.q),
   ]);
+  const limit = query.limit ?? QUEUE_LIST_LIMIT;
+  const { key, encode } = queueCursor(query, states, projectId);
+  // Count the whole selection before seeking past the saved scheduling key.
   const rows = await deps.store.all(
-    `SELECT * FROM jobs ${where}
-     ORDER BY CASE state WHEN 'queued' THEN 1 WHEN 'parked' THEN 2 ELSE 0 END, priority DESC, rank ASC, created_at ASC
-     LIMIT ${QUEUE_LIST_LIMIT}`,
-    params
+    `WITH ranked AS (
+       SELECT id, CASE state WHEN 'queued' THEN 1 WHEN 'parked' THEN 2 ELSE 0 END AS bucket,
+         COUNT(*) OVER () AS matched,
+         SUM(CASE WHEN state = ? THEN 1 ELSE 0 END) OVER () AS waiting
+       FROM jobs ${where}
+     )
+     SELECT jobs.*, ranked.matched, ranked.waiting, ranked.bucket
+     FROM ranked JOIN jobs ON jobs.id = ranked.id
+     ${key.length ? 'WHERE (bucket, -priority, rank, created_at, jobs.id) > (?, ?, ?, ?, ?)' : ''}
+     ORDER BY bucket, priority DESC, rank, created_at, jobs.id LIMIT ?`,
+    [
+      query.state === 'parked' ? 'parked' : 'queued',
+      ...params,
+      ...key,
+      limit + 1,
+    ]
   );
+  const more = rows.length > limit;
+  if (more) {
+    rows.pop();
+  }
+  const jobs = await positioned(deps, rows, query);
+  const last = rows.at(-1);
+  return {
+    jobs,
+    total: Number(rows[0]?.matched ?? 0),
+    waiting: Number(rows[0]?.waiting ?? 0),
+    next: last && more ? encode(last) : null,
+  };
+};
+
+/**
+ * Positions use the whole visible queue, even when a search narrows a page.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Row[]} rows - One page
+ * @param {QueueFilters} query - Caller scope
+ * @returns {Promise<(Job & { position?: number })[]>} Ranked jobs
+ */
+const positioned = async (deps, rows, query) => {
   const allQueued = await queuedOrder(deps);
   const queued = query.projectIds
     ? allQueued.filter(row =>
@@ -347,7 +364,7 @@ export const releaseHold = (row, options) => {
     metadata.runnerHold
   );
 
-  if (!hold || hold.released) {
+  if (!hold || hold.released === true) {
     return metadata;
   }
 
@@ -450,13 +467,14 @@ export const retry = async (deps, id, actor, options = {}) => {
  * Cancels every queued (or parked) job, optionally of one project.
  *
  * @param {QueueDeps} deps - The store, transactor, clock and projects
- * @param {{ project?: string, state?: 'queued' | 'parked' }} filter - The
+ * @param {{ project?: string, expected?: string, state?: 'queued' | 'parked' }} filter - The
  * state to clear (default queued) and a project
  * @param {Actor} actor - Who cleared the queue
+ * @param {{ idOnly?: boolean }} [options] - Require a resolved project id
  * @returns {Promise<{ cancelled: number, ids: string[] }>} The cancelled
  * jobs
  */
-export const clear = async (deps, filter, actor) => {
+export const clear = async (deps, filter, actor, options) => {
   const { store, tx, clock } = deps;
   const state = filter.state ?? 'queued';
 
@@ -467,7 +485,7 @@ export const clear = async (deps, filter, actor) => {
   let project = null;
 
   if (filter.project) {
-    project = await deps.projects.get(filter.project);
+    project = await deps.projects.get(filter.project, options);
   }
 
   return tx.run(async () => {
@@ -478,6 +496,7 @@ export const clear = async (deps, filter, actor) => {
     const now = clock.now();
     const ids = rows.map(row => /** @type {string} */ (row.id));
 
+    checkJobs(ids, filter.expected);
     for (const jobId of ids) {
       await store.run(
         "UPDATE jobs SET state = 'cancelled', finished_at = ?, updated_at = ?, error = ? WHERE id = ? AND state = ?",

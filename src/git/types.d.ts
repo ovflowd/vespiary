@@ -1,3 +1,10 @@
+import type { Project } from '#services/types.d.ts';
+
+export type PushProject = Pick<
+  Project,
+  'sourceKind' | 'source' | 'defaultBranch'
+>;
+
 export type HostType = 'github' | 'gitlab' | 'gitea' | 'generic';
 export type AccountMethod = 'github-app' | 'token' | 'oauth' | 'ssh' | 'cli';
 export type SigningKind = 'none' | 'signer' | 'ssh' | 'gpg';
@@ -17,7 +24,7 @@ export interface GitCheck {
   /** Permissions the host or method needs that the credential lacks. */
   missing?: string[];
   /** Per mapped repository: whether it can be written. */
-  repos?: { repo: string; ok: boolean; detail: string }[];
+  repos?: { repo: string; canWrite?: boolean; ok: boolean; detail: string }[];
 }
 
 /** A git account as the API shows it: never its secret. */
@@ -121,6 +128,7 @@ export type Transport =
       username: string;
       password: string;
       expiresAt: number | null;
+      refreshDetail?: string;
     }
   | { kind: 'ssh'; host: string; privateKey: string };
 
@@ -133,6 +141,8 @@ export interface GrantSigning {
 
 /** What one job gets to clone, commit and push with. */
 export interface GitGrant {
+  /** Current project from the primary, including for a satellite push. */
+  pushProject?: PushProject;
   branchRules?: string[];
   identity: { name: string; email: string } | null;
   signing: GrantSigning | null;
@@ -164,9 +174,11 @@ export type FetchLike = (
   url: string,
   init?: {
     method?: string;
+    redirect?: RequestRedirect;
     headers?: Record<string, string>;
     body?: string;
     signal?: AbortSignal;
+    redirect?: RequestRedirect;
   }
 ) => Promise<Response>;
 
@@ -195,6 +207,8 @@ export interface KeyListing {
 
 /** What the host clients and checks need. */
 export interface HostDeps {
+  node?: string;
+  nodeId?: string;
   fetch: FetchLike;
   now: () => number;
   /** Reuses public key listings across checks; none in most tests. */

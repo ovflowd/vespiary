@@ -142,9 +142,7 @@ const updateProject = async (ctx, request) => {
  */
 const deleteProject = async (ctx, request, reply) => {
   const { id } = validate(idParams, request.params, 'params');
-  const project = await ctx.services.projects.get(id);
-
-  await ctx.services.projects.remove(project.id);
+  const project = await ctx.services.projects.remove(id);
   await audit(ctx.services, request, {
     action: 'project.delete',
     target: project.id,

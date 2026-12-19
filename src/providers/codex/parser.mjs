@@ -1,3 +1,5 @@
+import { parseItem } from '#web/lib/provider-lines.mjs';
+
 import { count, parseJsonLine, usageEntry } from '../utils.mjs';
 
 /** @import { ProviderEvent } from '../types.d.ts' */
@@ -27,44 +29,6 @@ const parseTurnUsage = usage => {
       ],
     },
   };
-};
-
-/**
- * A completed item, by its type.
- *
- * @param {Record<string, any>} item - The event's `item`
- * @returns {ProviderEvent | null} The event, or null for item types Vespiary
- * ignores
- */
-const parseItem = item => {
-  switch (item.type) {
-    case 'agent_message':
-      return { type: 'text', text: String(item.text ?? '') };
-    case 'command_execution':
-      return {
-        type: 'tool',
-        name: 'shell',
-        input: { command: item.command, exitCode: item.exit_code },
-      };
-    case 'file_change':
-      return {
-        type: 'tool',
-        name: 'apply_patch',
-        input: { changes: item.changes },
-      };
-    case 'mcp_tool_call':
-      return {
-        type: 'tool',
-        name: `${item.server}.${item.tool}`,
-        input: item.arguments,
-      };
-    case 'web_search':
-      return { type: 'tool', name: 'web_search', input: { query: item.query } };
-    case 'error':
-      return { type: 'notice', message: String(item.message ?? 'error') };
-    default:
-      return null;
-  }
 };
 
 /**

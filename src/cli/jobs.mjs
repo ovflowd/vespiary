@@ -1,6 +1,13 @@
+import { invalid } from '#core/errors.mjs';
 import { namesById } from '#core/text.mjs';
 
-import { formatBytes, formatProvider, formatTime } from './format.mjs';
+import { enc } from './arguments.mjs';
+import {
+  escapeLines,
+  formatBytes,
+  formatProvider,
+  formatTime,
+} from './format.mjs';
 import { onInterrupt } from './interrupt.mjs';
 
 /**
@@ -40,6 +47,26 @@ const QUEUE_COLUMNS = [
   { key: 'position', label: '#', align: 'right' },
   ...JOB_COLUMNS,
 ];
+
+/**
+ * Pins a destructive job filter to one project before counting and confirming.
+ *
+ * @param {Client} client - API client
+ * @param {string} [ref] - Project id or name
+ * @returns {Promise<{project?: string}>} The project filter
+ */
+export const projectFilter = async (client, ref) => {
+  if (!ref) {
+    return {};
+  }
+  const project = await client.get(`/projects/${enc(ref)}`);
+
+  if (!project.id) {
+    throw invalid(`project ${ref} not found`);
+  }
+
+  return { project: project.id };
+};
 
 /**
  * Project names by id from the daemon, for showing jobs.
@@ -83,7 +110,7 @@ export const withPosition = async (client, job) => {
  * @returns {string} The styled state
  */
 const stateText = (out, job) => {
-  if (job.pushError) {
+  if (job.pushError || job.pushSkipped) {
     return out.style('yellow', `${job.state}, not pushed`);
   }
 
@@ -135,6 +162,21 @@ export const printPageNote = (out, { jobs, total, offset = 0 }) => {
 };
 
 /**
+ * Explains why a branch stayed local.
+ *
+ * @param {any} job - The job
+ * @returns {[string, unknown][]} Push details
+ */
+const pushDetails = job => {
+  const reason =
+    job.pushError ??
+    (job.pushSkipped
+      ? "this project keeps branches local. Turn on pushing in the project's settings."
+      : null);
+  return reason ? [['push', `branch not pushed: ${reason}`]] : [];
+};
+
+/**
  * Prints one job in detail.
  *
  * @param {Output} out - The output
@@ -166,15 +208,6 @@ export const printJob = (out, job, names) => {
     job.state === 'queued'
       ? [/** @type {[string, unknown]} */ (['position', job.position])]
       : [];
-  const push = job.pushError
-    ? [
-        /** @type {[string, unknown]} */ ([
-          'push',
-          `branch not pushed: ${job.pushError}`,
-        ]),
-      ]
-    : [];
-
   out.pairs([
     ['id', job.id],
     ['title', job.title],
@@ -182,6 +215,14 @@ export const printJob = (out, job, names) => {
     ['project', names.get(job.projectId) ?? job.projectId],
     ['kind', job.kind],
     ['provider', formatProvider(job)],
+    ...(typeof job.metadata?.fallback?.reason === 'string'
+      ? [
+          /** @type {[string, unknown]} */ ([
+            'fallback',
+            job.metadata.fallback.reason,
+          ]),
+        ]
+      : []),
     ['mode', job.mode],
     ['priority', job.priority],
     ...position,
@@ -196,7 +237,7 @@ export const printJob = (out, job, names) => {
     ['finished', formatTime(job.finishedAt)],
     ['exit code', job.exitCode],
     ['error', job.error],
-    ...push,
+    ...pushDetails(job),
     ['summary', job.resultSummary],
     ...(job.metadata?.rerunOf
       ? [/** @type {[string, unknown]} */ (['rerun of', job.metadata.rerunOf])]
@@ -227,9 +268,14 @@ export const showJob = async (ctx, route) => {
  * @param {CommandContext} ctx - The command context
  * @param {{ client: Client, path: string, tail: number }} options - The
  * daemon, the file's route and how many lines to start with
+ * @param {(text:string)=>void} [write] - Optional stream renderer
  * @returns {Promise<void>}
  */
-export const followFile = async (ctx, { client, path, tail }) => {
+export const followFile = async (
+  ctx,
+  { client, path, tail },
+  write = text => ctx.io.stdout.write(escapeLines(text))
+) => {
   using interrupt = onInterrupt();
   const events = client.stream(path, {
     query: { tail, follow: true },
@@ -242,7 +288,7 @@ export const followFile = async (ctx, { client, path, tail }) => {
     }
 
     if (event.event === 'chunk') {
-      ctx.io.stdout.write(JSON.parse(event.data).text);
+      write(JSON.parse(event.data).text);
     }
   }
 };

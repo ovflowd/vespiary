@@ -11,6 +11,7 @@ import { MAX_LOG_TEXT, parseCursor, safeLogData, scrubText } from '../logs.mjs';
 
 it('strips through the last authority @, including malformed URLs', () => {
   for (const info of [
+    'test@example.org:dummy @secret',
     'test@example.org:dummysecret',
     'test@example.org:dummy@secret',
   ]) {
@@ -22,8 +23,13 @@ it('strips through the last authority @, including malformed URLs', () => {
     );
   }
   assert.equal(
+    scrubText('https://host\ncontact a@b'),
+    'https://host\ncontact a@b'
+  );
+  assert.equal(
     scrubText('https://host?user=a@b https://host#x@y'),
-    'https://host https://host'
+    // Main also masks ambiguous userinfo with an unescaped ? or #.
+    'https:// https://'
   );
 });
 
@@ -79,7 +85,7 @@ describe('safe log data', () => {
 
     assert.equal(data.token, '[redacted]');
     assert.equal(data.error, 'fetch https://example.com/repo.git failed');
-    assert.equal(data.header, 'Authorization: Bearer [redacted]');
+    assert.equal(data.header, 'Authorization: [redacted]');
     assert.equal(/** @type {string} */ (data.long).length, MAX_LOG_TEXT);
     assert.equal(
       /** @type {{ list: number[] }} */ (data.nested).list.length,
@@ -88,6 +94,9 @@ describe('safe log data', () => {
   });
 
   it('takes out tokens in other forms', () => {
+    const echoed =
+      'Authorization: hidden Bearer hidden Basic hidden x-access-token:hidden https://hidden:hidden@host ghp_hidden gho_hidden ghu_hidden ghs_hidden github_pat_hidden glpat-hidden-more';
+    assert.doesNotMatch(JSON.stringify(safeLogData({ echoed })), /hidden/);
     const text = scrubText(
       'GITHUB_TOKEN=ghp_abc123 token ghp_def456 api_key=s3cret ' +
         'https://api.telegram.org/bot123:AAbb-cc/getMe ' +
@@ -112,6 +121,45 @@ describe('safe log data', () => {
       scrubText('the token expired for job j_1'),
       'the token expired for job j_1'
     );
+  });
+
+  it('masks GitLab and Hugging Face tokens and quoted credentials', () => {
+    const text = scrubText(
+      'vsp_t_test_private1234567890123456 glpat-private-123 hf_private123 {"password":"private phrase"} PRIVATE-TOKEN: private'
+    );
+    assert.doesNotMatch(text, /private/);
+  });
+
+  it('removes whole headers and both dashboard cookies', () => {
+    for (const header of [
+      `Authorization: token ${'a'.repeat(40)}`,
+      'AUTHORIZATION: Custom dummy123',
+      'Cookie: vsp_session=dummy123; other=dummy123',
+      'vsp_session=dummy123',
+      '__Host-vsp_session=dummy123',
+    ]) {
+      assert.doesNotMatch(scrubText(header), /aaaa|dummy123/);
+    }
+  });
+  it('scrubs audit fields on disk and when reading old rows', async () => {
+    await using t = await createTestServices();
+    const secret = 'Bearer dummy123';
+    const id = await t.services.audit.record({
+      actor: secret,
+      target: secret,
+      via: 'cli',
+      action: 'test',
+      data: { nested: [secret] },
+    });
+    const rows = await t.store.all('SELECT * FROM audit WHERE id = ?', [id]);
+    assert.doesNotMatch(JSON.stringify(rows), /dummy123/);
+    await t.store.run(
+      'UPDATE audit SET actor = ?, target = ?, data = ? WHERE id = ?',
+      [secret, secret, JSON.stringify({ message: secret }), id]
+    );
+    const entries = await t.services.audit.list();
+    assert.equal(entries.length, 1);
+    assert.doesNotMatch(JSON.stringify(entries), /dummy123/);
   });
 
   it('clips at a given length', () => {
@@ -157,6 +205,28 @@ for (const driver of DRIVERS) {
       t.clock.advance(1);
       await t.services.eventsLog.append(type, { data, subject });
     };
+
+    it('cannot display or search credentials in ordinary events or audit errors', async () => {
+      const data = { error: 'Bearer hidden123' };
+      await append('job.failed', data);
+      await t.services.audit.record({
+        actor: 'cli',
+        via: 'socket',
+        action: 'models.remove',
+        target: 'node',
+        data,
+      });
+      const all = await t.services.logs.list({ includeAudit: true });
+      assert.equal(all.entries.length, 2);
+      assert.doesNotMatch(JSON.stringify(all.entries), /hidden123/);
+      const found = await t.services.logs.list({
+        includeAudit: true,
+        q: 'hidden123',
+        limit: 1,
+      });
+      assert.deepEqual(found.entries, []);
+      assert.equal(found.next, null);
+    });
 
     it('stores each event with its level', async () => {
       await append('job.progress', { text: 'step' });
