@@ -12,6 +12,7 @@ import { pageRefusal } from './lib/rights.mjs';
 import { href, location, match, navigate } from './lib/router.mjs';
 import { authError, authState, refreshAuth } from './lib/session.mjs';
 import { stopStatus, trackStatus } from './lib/status.mjs';
+import { TunnelContext, useTunnel } from './lib/tunnel.mjs';
 import { ApprovalsPage } from './pages/approvals.mjs';
 import { InvitePage, LoginPage, UnreachablePage } from './pages/auth.mjs';
 import { IntegrationsPage } from './pages/integrations.mjs';
@@ -30,6 +31,7 @@ import { SecurityPage } from './pages/security.mjs';
 import { SettingsPage } from './pages/settings.mjs';
 import { SetupPage } from './pages/setup.mjs';
 import { FirstPasskeyPage } from './pages/setup/first-passkey.mjs';
+import { TunnelPage } from './pages/tunnel.mjs';
 import { UpdatesPage } from './pages/updates.mjs';
 import { UsagePage } from './pages/usage.mjs';
 
@@ -78,6 +80,7 @@ const ROUTES = [
   ['/usage', 'Usage', () => html`<${UsagePage} />`],
   ['/logs', 'Logs', () => html`<${LogsPage} />`],
   ['/nodes', 'Nodes', () => html`<${NodesPage} />`],
+  ['/tunnel', 'Tunnel', () => html`<${TunnelPage} />`],
   ['/updates', 'Updates', () => html`<${UpdatesPage} />`],
   ['/projects', 'Projects', () => html`<${ProjectsPage} />`],
   ['/integrations', 'Integrations', () => html`<${IntegrationsPage} />`],
@@ -209,6 +212,7 @@ const recheckSession = () => {
  * @returns {Markup} The shell
  */
 const SignedIn = () => {
+  const tunnel = useTunnel();
   useEffect(() => {
     connectLive({ dropped: recheckSession });
     trackStatus();
@@ -224,7 +228,9 @@ const SignedIn = () => {
     document.title = `${title} · ${name && name !== 'vespiary' ? name : 'Vespiary'}`;
   }, [title]);
 
-  return html`<${Shell}>${view}<//>`;
+  return html`<${TunnelContext.Provider} value=${tunnel}
+    ><${Shell}>${view}<//><//
+  >`;
 };
 
 /**

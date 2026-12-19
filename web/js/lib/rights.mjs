@@ -33,6 +33,7 @@ export const DENIED = /** @type {Record<Right, string>} */ ({
  */
 const ADMIN_PAGES = [
   '/runners',
+  '/tunnel',
   '/updates',
   '/integrations',
   '/accounts',

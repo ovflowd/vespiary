@@ -19,6 +19,7 @@ import { authState, signOut } from '../lib/session.mjs';
 import { status } from '../lib/status.mjs';
 import { cycleTheme, theme } from '../lib/theme.mjs';
 import { toastError } from '../lib/toast.mjs';
+import { useTunnelBadge } from '../lib/tunnel.mjs';
 import { chatShortcut } from './chat/dock.mjs';
 import { ChatButton, ChatDock } from './chat/panel.mjs';
 import { Icon } from './icons.mjs';
@@ -86,6 +87,7 @@ const NAV = [
   { path: '/logs', label: 'Logs', icon: 'logs', group: 'Observe' },
   { path: '/usage', label: 'Usage', icon: 'usage', group: 'Observe' },
   { path: '/nodes', label: 'Nodes', icon: 'nodes', group: 'Observe' },
+  { path: '/tunnel', label: 'Tunnel', icon: 'link', group: 'Observe' },
   { path: '/updates', label: 'Updates', icon: 'updates', group: 'Observe' },
   {
     path: '/projects',
@@ -169,16 +171,17 @@ const isCurrent = path => {
  */
 const NavLink = ({ item }) => {
   const current = status.value;
-  const count = current && item.count ? item.count(current) : 0;
+  const { state, connected, showZero } = useTunnelBadge(item.path);
+  const count = connected ?? (current && item.count?.(current)) ?? 0;
 
   return html`<li>
     <a
       href=${href(item.path)}
       aria-current=${isCurrent(item.path) ? 'page' : undefined}
     >
-      <${Icon} name=${item.icon} />
+      ${state ? html`<i class="tunnel-icon" data-state=${state}><${Icon} name=${item.icon} /><span class="sr-only">${state}</span></i>` : html`<${Icon} name=${item.icon} />`}
       <span>${item.label}</span>
-      ${count > 0 ? html`<span class="count" aria-label=${`${count} active`}>${count}</span>` : null}
+      ${count > 0 || showZero ? html`<span class="count" aria-label=${`${count} active`}>${count}</span>` : null}
     </a>
   </li>`;
 };

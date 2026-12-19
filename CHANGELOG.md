@@ -497,9 +497,6 @@ Each release's notes are its section of this file (see
 - Dashboard activity and log pages now use opaque cursors so scrolling through older entries
   keeps hidden event IDs private. Queue pages also reject altered cursors.
 
-- Nodes now shows the Tunnel endpoint, connections, traffic and a link to Tunnel settings
-  before the first satellite joins. Run `vespiary nodes tunnel` for the same overview.
-
 - Web chat slides in between navigation and the page and remembers whether you left it
   open. Below 760 pixels it fills the screen.
 
@@ -516,6 +513,9 @@ Each release's notes are its section of this file (see
 
 - Models and Add integration now share a searchable catalogue with compact rows and detail pages.
   Compare variants against a node’s memory or review connections before adding another.
+
+- Tunnel now has its own sidebar page with a connected count, compact status tiles, traffic
+  bars and recent connections. Run `vespiary nodes tunnel` for the same overview.
 
 ## 0.3.0-rc.3 (2026-12-18)
 
