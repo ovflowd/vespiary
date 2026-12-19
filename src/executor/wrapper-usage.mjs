@@ -27,11 +27,12 @@ export const collectJobOutput = async (run, runChildren) => {
   /**
    * Prefer the stream's completed turn over its cumulative log counterpart.
    *
+   * @param {boolean} [final] - Drain any unread rollout events at exit
    * @returns {Promise<CollectedOutput>} The current output
    */
-  const snapshot = async () => {
+  const snapshot = async (final = false) => {
     const output = collector.result();
-    const logged = await readUsage?.(output.sessionId).catch(() => null);
+    const logged = await readUsage?.(output.sessionId, final).catch(() => null);
     if (logged) {
       if (output.usage.length === 0) {
         output.usage = [logged];
@@ -74,6 +75,6 @@ export const collectJobOutput = async (run, runChildren) => {
     clearInterval(timer);
     await pending.catch(() => {});
   }
-  const output = await snapshot();
+  const output = await snapshot(true);
   return { ended, output };
 };

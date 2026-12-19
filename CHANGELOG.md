@@ -625,6 +625,9 @@ Each release's notes are its section of this file (see
   estimated API cost in a tooltip when prices are available.
 - Cancelled satellite jobs now report their final token counts, even when cancellation
   happens before the first live update.
+- Satellite jobs recover delayed final token counts after completion, retry or a hook refresh.
+  Older satellites can report job usage only while they hold the job.
+- Cancelled Codex jobs retain token counts from review accounts and large session logs.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

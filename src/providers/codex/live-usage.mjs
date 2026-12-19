@@ -2,7 +2,7 @@ import { join } from 'node:path';
 
 import { z } from 'zod';
 
-import { readFrom } from '#core/fs.mjs';
+import { lstatOrNull, readFrom } from '#core/fs.mjs';
 
 import { CODEX_WINDOW_SCAN } from '../constants.mjs';
 import { findCodexRollout } from '../usage-windows.mjs';
@@ -26,10 +26,9 @@ const totals = z.object({
  * incomplete writes and long stretches of tool output.
  *
  * @param {Record<string,string>} env - The wrapper environment
- * @returns {(thread: string | null) => Promise<UsageEntry | null>} Latest totals
+ * @returns {(thread: string | null, final?: boolean) => Promise<UsageEntry | null>} Latest totals
  */
 export const codexUsageReader = env => {
-  const home = env.CODEX_HOME ?? (env.HOME ? join(env.HOME, '.codex') : null);
   /** @type {string | null} */
   let file = null;
   /** @type {UsageEntry | null} */
@@ -64,7 +63,37 @@ export const codexUsageReader = env => {
     }
   };
 
-  return async thread => {
+  /**
+   * Bound live polls. At exit drain only through the observed end, even
+   * if another process keeps appending to the rollout.
+   * @param {string} path - Matching rollout
+   * @param {boolean} final - Whether the agent has exited
+   */
+  const readPages = async (path, final) => {
+    let limit = Infinity;
+    if (final) {
+      const info = await lstatOrNull(path);
+      limit = info?.size ?? 0;
+      if (limit < offset) {
+        offset = 0;
+      }
+    }
+    const pages = final ? Infinity : 8;
+    for (let page = 0; offset < limit && page < pages; page++) {
+      const chunk = await readFrom(path, offset, {
+        maxBytes: Math.min(CODEX_WINDOW_SCAN.bytes, limit - offset),
+      });
+      if (chunk.offset === offset || (final && chunk.offset < offset)) {
+        break;
+      }
+      offset = chunk.offset;
+      chunk.text.split('\n').slice(0, -1).forEach(observe);
+    }
+  };
+
+  return async (thread, final = false) => {
+    // Review setup can redirect CODEX_HOME before the agent starts.
+    const home = env.CODEX_HOME ?? (env.HOME ? join(env.HOME, '.codex') : null);
     if (!thread || !home) {
       return null;
     }
@@ -74,17 +103,7 @@ export const codexUsageReader = env => {
     if (!file) {
       return null;
     }
-    // Bound the work on a burst of tool output, resuming at the next tick.
-    for (let page = 0; page < 8; page++) {
-      const chunk = await readFrom(file, offset, {
-        maxBytes: CODEX_WINDOW_SCAN.bytes,
-      });
-      if (chunk.offset === offset) {
-        break;
-      }
-      offset = chunk.offset;
-      chunk.text.split('\n').forEach(observe);
-    }
+    await readPages(file, final);
     return last;
   };
 };

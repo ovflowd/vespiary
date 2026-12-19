@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { it } from 'node:test';
+
+import { createPaths } from '#core/paths.mjs';
+import { codexUsageReader } from '#providers/codex/live-usage.mjs';
+import { getProvider } from '#providers/registry.mjs';
+
+import { ACCOUNT_DIR } from '../constants.mjs';
+import { stageReviewAccount } from '../review-account.mjs';
+import { launchSpecSchema } from '../schemas.mjs';
+import { collectJobOutput } from '../wrapper-usage.mjs';
+
+for (const staged of [true, false]) {
+  const scenario = staged ? 'a staged review account' : 'a rollout over 5 MiB';
+  it(`recovers cancelled Codex usage from ${scenario} before the first tick`, async () => {
+    await using home = await mkdtempDisposable(join(tmpdir(), 'wrapper-'));
+    const files = createPaths(home.path).job('j_test');
+    await mkdir(files.scratch, { recursive: true });
+    const adapter = getProvider('codex');
+    const spec = launchSpecSchema.parse({
+      version: 1,
+      jobId: 'j_test',
+      attempt: 'first',
+      provider: 'codex',
+      parser: 'codex',
+      command: 'codex',
+      model: null,
+      args: [],
+      cwd: files.scratch,
+      review: { root: home.path, commit: 'a'.repeat(40), account: staged },
+      stdin: 'ignore',
+      timeoutMs: 30000,
+    });
+    const run = {
+      files,
+      spec,
+      adapter,
+      parseOutputLine: adapter.parseOutputLine,
+      mode: 0o600,
+      env: { CODEX_HOME: join(files.dir, ACCOUNT_DIR) },
+      pidInfo: { pid: 1, startTime: null },
+    };
+    const { output } = await collectJobOutput(run, async (child, collector) => {
+      if (staged) {
+        await stageReviewAccount(child);
+      }
+      collector.push(
+        Buffer.from('{"type":"thread.started","thread_id":"thread"}\n')
+      );
+      const day = join(child.env.CODEX_HOME, 'sessions', '2026', '12', '17');
+      await mkdir(day, { recursive: true });
+      const path = join(day, 'rollout-2026-12-17T10-00-00-thread.jsonl');
+      const tool = JSON.stringify({
+        type: 'response_item',
+        payload: { output: 'x'.repeat(1024) },
+      });
+      const padding = staged ? '' : `${tool}\n`.repeat(5120);
+      const event = JSON.stringify({
+        type: 'event_msg',
+        payload: {
+          type: 'token_count',
+          info: { total_token_usage: { input_tokens: 25, output_tokens: 0 } },
+        },
+      });
+      // A trailing event without its newline may still be in progress.
+      const unfinished = event.replace('25', '99');
+      await writeFile(path, `${padding}${event}\n${unfinished}`);
+      if (!staged) {
+        const live = await codexUsageReader(child.env)('thread');
+        assert.equal(live, null);
+      }
+      return {
+        reason: 'cancelled',
+        exit: { code: null, signal: 'SIGTERM', spawnError: null },
+        setupError: null,
+      };
+    });
+    assert.equal(output.usage[0]?.inputTokens, 25);
+  });
+}
