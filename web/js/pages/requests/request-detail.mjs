@@ -1,3 +1,4 @@
+import { signal as observable } from '@preact/signals';
 import { useState } from 'preact/hooks';
 
 import { ActionButton } from '../../components/buttons.mjs';
@@ -20,6 +21,7 @@ import { isAdmin } from '../../lib/rights.mjs';
 import { setQuery } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
 
+/** @import { Signal } from '@preact/signals' */
 /** @import { Markup } from '../../types.d.ts' */
 
 /**
@@ -49,17 +51,32 @@ const Replies = ({ replies }) => {
     ${paging ? html`<${PagingFooter} paging=${paging} />` : null}`;
 };
 
+/** @typedef {{ text: string, close: boolean, busy: boolean }} ReplyDraft */
+/** @typedef {Map<string, Signal<ReplyDraft>>} ReplyDrafts */
+
 /**
  * Replies to an open request and optionally closes it.
  *
- * @param {{ id: string, onSent: (closed: boolean) => Promise<void> | void }}
- * props - The request id and a callback told whether the reply closed it
+ * @param {{ id: string, drafts?: ReplyDrafts, onSent: (closed: boolean) => Promise<void> | void }}
+ * props - Request id, optional inbox drafts and callback told whether the reply closed it
  * @returns {Markup} The form
  */
-export const ReplyForm = ({ id, onSent }) => {
-  const [text, setText] = useState('');
-  const [close, setClose] = useState(false);
-  const [busy, setBusy] = useState(false);
+export const ReplyForm = ({ id, drafts, onSent }) => {
+  const [draft] = useState(
+    () => drafts?.get(id) ?? observable({ text: '', close: false, busy: false })
+  );
+  const { text, close, busy } = draft.value;
+
+  /** @param {Partial<ReplyDraft>} changes - Edits or submission state */
+  const update = changes => {
+    const next = { ...draft.peek(), ...changes };
+    draft.value = next;
+    if (next.text || next.close || next.busy) {
+      drafts?.set(id, draft);
+    } else {
+      drafts?.delete(id);
+    }
+  };
 
   /** @param {SubmitEvent} event - The form's submit */
   const reply = async event => {
@@ -69,7 +86,7 @@ export const ReplyForm = ({ id, onSent }) => {
       return;
     }
 
-    setBusy(true);
+    update({ busy: true });
 
     try {
       await api.post(`/requests/${encodeURIComponent(id)}/reply`, {
@@ -77,13 +94,12 @@ export const ReplyForm = ({ id, onSent }) => {
         close,
       });
       toast(close ? 'Replied and closed.' : 'Reply sent.', 'ok');
-      setText('');
-      setClose(false);
+      update({ text: '', close: false });
       await onSent(close);
     } catch (error) {
       toast(/** @type {Error} */ (error).message, 'danger');
     } finally {
-      setBusy(false);
+      update({ busy: false });
     }
   };
 
@@ -91,7 +107,7 @@ export const ReplyForm = ({ id, onSent }) => {
     <${TextField}
       label="Reply"
       value=${text}
-      onInput=${setText}
+      onInput=${(/** @type {string} */ value) => update({ text: value })}
       multiline=${true}
       rows=${4}
       hint="Delivered to where the request came from (same chat, DM stays DM)."
@@ -100,7 +116,7 @@ export const ReplyForm = ({ id, onSent }) => {
       <${CheckField}
         label="Close the request"
         checked=${close}
-        onChange=${setClose}
+        onChange=${(/** @type {boolean} */ checked) => update({ close: checked })}
       />
       <button
         type="submit"

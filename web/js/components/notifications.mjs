@@ -27,6 +27,7 @@ import { PagingFooter, useOlderPages } from './paging.mjs';
 import { Skeleton } from './skeleton.mjs';
 import { ErrorNotice } from './ui.mjs';
 
+/** @import {ReplyDrafts} from '../pages/requests/request-detail.mjs' */
 /** @import {Markup} from '../types.d.ts' */
 /** @typedef {{key:string,title:string,detail:string,kind:string,severity:string,at:number,path:string,ref?:string,read:boolean,occurrences?:number,update?:any}} Entry */
 /** @typedef {(action:string,key?:string)=>void} Change */
@@ -65,10 +66,10 @@ export const Bell = () => {
 };
 
 /**
- * @param {{row:Entry,change:Change}} props - Notice and state writer
+ * @param {{row:Entry,change:Change,drafts:ReplyDrafts}} props - Notice, state writer and inbox drafts
  * @returns {Markup} A single destination with independent controls
  */
-const Row = ({ row, change }) => {
+const Row = ({ row, change, drafts }) => {
   const [review, setReview] = useState(false);
   const action = ['critical', 'warning'].includes(row.severity);
   const reply = row.kind === 'request' && isAdmin();
@@ -104,7 +105,7 @@ const Row = ({ row, change }) => {
         <${More} row=${row} change=${change} />
       </div>
     </div>
-    ${review && html`<div class="inbox-review">${reply ? html`<${ReplyForm} id=${row.path.split('/').at(-1)} onSent=${() => setReview(false)} />` : html`<${SingleView} reference=${row.ref} />`}</div>`}
+    ${review && html`<div class="inbox-review">${reply ? html`<${ReplyForm} id=${row.path.split('/').at(-1)} drafts=${drafts} onSent=${() => setReview(false)} />` : html`<${SingleView} reference=${row.ref} />`}</div>`}
   </li>`;
 };
 
@@ -124,12 +125,15 @@ const day = at => {
 
 /** @param {{items:Entry[],change:Change}} props - Visible rows
  * @returns {Markup} Newest first */
-export const Inbox = ({ items, change }) =>
-  items.length
+export const Inbox = ({ items, change }) => {
+  // A refresh discards older pages even when their requests are still open.
+  const [drafts] = useState(() => /** @type {ReplyDrafts} */ (new Map()));
+  return items.length
     ? html`<ul class="inbox-list" role="list" aria-label="Notification feed">
-        ${items.map((row, i) => html`<${Fragment} key=${row.key}>${(!i || day(items[i - 1].at) !== day(row.at)) && html`<li role="presentation" class="inbox-day">${day(row.at)}</li>`}<${Row} row=${row} change=${change} /><//>`)}
+        ${items.map((row, i) => html`<${Fragment} key=${row.key}>${(!i || day(items[i - 1].at) !== day(row.at)) && html`<li role="presentation" class="inbox-day">${day(row.at)}</li>`}<${Row} row=${row} change=${change} drafts=${drafts} /><//>`)}
       </ul>`
     : html`<p class="muted inbox-empty">You're all caught up here.</p>`;
+};
 
 /** @param {string} query - Applied filters
  * @param {string} cursor - Start offset

@@ -169,7 +169,8 @@ export const Center = {
 /** @param {typeof items} initial - Initial inbox */
 const liveFeed = initial => {
   let rows = initial;
-  const { get, stream } = api;
+  const { get, post, stream } = api;
+  api.post = fn(async () => ({}));
   const events = new EventTarget();
   Object.assign(events, { close: fn() });
   api.stream = () => /** @type {EventSource} */ (events);
@@ -200,7 +201,7 @@ const liveFeed = initial => {
     cleanup() {
       disconnectLive();
       inboxOpen.value = false;
-      Object.assign(api, { get, stream });
+      Object.assign(api, { get, post, stream });
     },
   };
 };
@@ -243,6 +244,7 @@ export const RevokedProject = {
 
 const request = {
   ...items[0],
+  key: 'one',
   kind: 'request',
   title: 'Choose a branch',
   path: '/requests/one',
@@ -279,6 +281,64 @@ export const LiveReply = {
       'Use main'
     );
     await expect(editor).toHaveFocus();
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const LiveReplyOnPageTwo = {
+  ...RevokedProject,
+  beforeEach: () => {
+    feed = liveFeed([...parked.slice(0, 30), request]);
+    return feed.cleanup;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole('button', { name: /Notifications,/ })
+    );
+    const job = await canvas.findByText('Private job 29');
+    job.scrollIntoView();
+    const reply = await canvas.findByRole('button', { name: 'Reply' });
+    await userEvent.click(reply);
+    const editor = await canvas.findByRole('textbox', { name: 'Reply' });
+    await userEvent.type(editor, 'Use main');
+    await expect(editor).toHaveValue('Use main');
+    const close = { name: 'Close the request' };
+    await userEvent.click(canvas.getByRole('checkbox', close));
+
+    feed.refresh([
+      { ...parked[0], title: 'Updated job' },
+      ...parked.slice(1, 30),
+      request,
+    ]);
+    await canvas.findByText('Updated job', {}, { timeout: 3000 });
+    const last = await canvas.findByText('Private job 30');
+    last.scrollIntoView();
+    const reopened = await canvas.findByRole('button', { name: 'Reply' });
+    await userEvent.click(reopened);
+    await expect(canvas.getByRole('textbox', { name: 'Reply' })).toHaveValue(
+      'Use main'
+    );
+    await expect(canvas.getByRole('checkbox', close)).toBeChecked();
+    await userEvent.click(canvas.getByRole('button', { name: 'Send reply' }));
+    await expect(api.post).toHaveBeenCalledWith('/requests/one/reply', {
+      text: 'Use main',
+      close: true,
+    });
+    await userEvent.click(reopened);
+    await expect(canvas.getByRole('textbox', { name: 'Reply' })).toHaveValue(
+      ''
+    );
+    await expect(canvas.getByRole('checkbox', close)).not.toBeChecked();
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const LiveReplyMovedToPageTwo = {
+  ...LiveReplyOnPageTwo,
+  beforeEach: () => {
+    feed = liveFeed([...parked.slice(1, 30), request]);
+    return feed.cleanup;
   },
 };
 

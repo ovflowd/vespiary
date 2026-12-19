@@ -619,7 +619,10 @@ Each release's notes are its section of this file (see
   notifications appear first, with repeated alerts combined, inline actions and unread filters.
 
 - Notifications and web chat digests hide project details when access is revoked. Live
-  updates keep unsent notification replies and keyboard focus in place.
+  updates keep keyboard focus in replies that stay on the first page.
+
+- When notifications refresh, reopening a request on an older page restores your
+  unsent reply, even if a new notification moved the request there.
 
 ## 0.3.0-rc.3 (2026-12-18)
 
