@@ -262,13 +262,14 @@ export const createSecrets = key => {
      * Fingerprints a value with a key derived from the master key.
      *
      * @param {string | Buffer} value - The value to fingerprint
-     * @returns {string} 8 hex characters
+     * @param {boolean} [full] - Keep the full digest for internal identity checks
+     * @returns {string} Eight hex characters for display by default
      */
-    fingerprint: value =>
+    fingerprint: (value, full = false) =>
       createHmac('sha256', fingerprintKey)
         .update(value)
         .digest('hex')
-        .slice(0, 8),
+        .slice(0, full ? 64 : 8),
 
     /**
      * Encrypts a value with AES-256-GCM under the key, bound to `aad`.

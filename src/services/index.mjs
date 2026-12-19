@@ -51,7 +51,7 @@ export const createServices = options => {
   const git = createGitService(deps, { secrets: secretsService });
   const projectDeps = { ...deps, paths, git, secretsService };
   const projects = createProjectsService(projectDeps);
-  const accounts = createAccountsService(deps, { secrets: secretsService });
+  const accounts = createAccountsService(deps, secretsService, paths.home);
   const usageWindows = createUsageWindowsService(deps);
   const services = { settings, projects, accounts, usageWindows };
   const queue = createQueueService(deps, services, options.queue);
@@ -85,7 +85,7 @@ export const createServices = options => {
     integrationCache: createIntegrationCacheService(deps),
     webChat: createWebChatService(deps),
     usage: createUsageService(deps),
-    usageRefresh: createUsageRefresh(deps, services, paths.home),
+    usageRefresh: createUsageRefresh(deps, services),
     samples: createSamplesService(deps),
     nodes: createNodesService(deps),
     tokens: createTokensService(deps),

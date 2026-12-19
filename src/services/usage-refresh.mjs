@@ -2,45 +2,40 @@ import { MINUTE_MS } from '#core/constants.mjs';
 import { canProbe, probeUsage } from '#providers/usage-probe.mjs';
 
 import { USAGE_WINDOW_DEFAULT_MINUTES } from './constants.mjs';
+import { reserveUsage } from './usage-limiter.mjs';
 import { peakPercent } from './usage-windows.mjs';
 
 /** @import {Account,AccountsService,ServiceDeps,SettingsService,UsageWindowsService} from './types.d.ts' */
 /** @typedef {{id:string,status:string,error?:string}} Outcome */
+/** @typedef {{attemptedAt:number,windows:import('#providers/types.d.ts').ObservedWindow[],ids:Set<string>}} Reading */
+/** @typedef {{status:string,error?:string,reading?:Reading}} ProbeResult */
 
 /**
- * One in-flight request and retry deadline per account, shared by scheduled
+ * One in-flight request and retry deadline per credential, shared by scheduled
  * and interactive refreshes. Probe failures never become execution errors.
  * @param {ServiceDeps} deps - Store and clock
  * @param {{accounts:AccountsService,settings:SettingsService,usageWindows:UsageWindowsService}} services - Account services
- * @param {string} home - Daemon home
+ * @param {number} [concurrency] - Maximum calls per provider
  */
-export const createUsageRefresh = (deps, services, home) =>
-  new UsageRefresh({ ...services, ...deps, home });
+export const createUsageRefresh = (deps, services, concurrency = 2) =>
+  new UsageRefresh({ ...services, ...deps, concurrency });
 /** Shared refresh state for this daemon. */
 class UsageRefresh {
   /**
-   * @param {ServiceDeps & {accounts:AccountsService,settings:SettingsService,usageWindows:UsageWindowsService,home:string}} deps - Dependencies
+   * @param {ServiceDeps & {accounts:AccountsService,settings:SettingsService,usageWindows:UsageWindowsService,concurrency:number}} deps - Dependencies
    */
   constructor(deps) {
     this.deps = deps;
   }
 
-  /** @type {Map<string,{at:number,next:number,failures:number,error?:string,fingerprint?:string}>} */
+  /** @type {Map<string,{fingerprint?:string,error?:string}>} */
   history = new Map();
-  /** @type {Map<string,Promise<Outcome>>} */
+  /** @type {Map<string,Promise<ProbeResult>>} */
   pending = new Map();
+  /** @type {Map<string,Reading>} */
+  cache = new Map();
   controller = new AbortController();
 
-  /**
-   * Read the last result for the current credential.
-   * @param {Account} account - Account metadata
-   */
-  previous = account => {
-    const entry = this.history.get(account.id);
-    return entry?.fingerprint === account.secret.fingerprint
-      ? entry
-      : undefined;
-  };
   /**
    * Public diagnostic for account and usage views.
    * @param {Account} account - Account metadata
@@ -49,7 +44,10 @@ class UsageRefresh {
   status = (account, interval) => ({
     supported: canProbe(account),
     interval,
-    error: this.previous(account)?.error,
+    error:
+      this.history.get(account.id)?.fingerprint === account.secret.fingerprint
+        ? this.history.get(account.id)?.error
+        : undefined,
   });
 
   /**
@@ -80,17 +78,16 @@ class UsageRefresh {
     };
   };
 
-  /** @type {Map<string,number>} */
-  cooldowns = new Map();
   /**
-   * Release only a cooldown this probe set, preserving independent limits
-   * reported by a running job.
-   * @param {Account} account - Account at the time of the response
-   * @param {import('#providers/types.d.ts').ObservedWindow[]} windows - Merged measurements
+   * @param {Account} account - Verified account
+   * @param {import('#providers/types.d.ts').ObservedWindow[]} measured - Provider observations
    */
-  applyCooldown = async (account, windows) => {
-    const { clock, store } = this.deps;
-    const { id, cooldownUntil } = account;
+  save = async ({ provider, id }, measured) => {
+    const { clock, accounts, usageWindows } = this.deps;
+    const { windows } = await usageWindows.record(
+      { provider, accountId: id, windows: measured },
+      true
+    );
     const until = Math.max(
       0,
       ...windows
@@ -102,98 +99,104 @@ class UsageRefresh {
               (w.windowMinutes ?? USAGE_WINDOW_DEFAULT_MINUTES) * MINUTE_MS
         )
     );
-    if (until === (cooldownUntil ?? 0)) {
-      return;
-    }
-    if (
-      until < (cooldownUntil ?? 0) &&
-      this.cooldowns.get(id) !== cooldownUntil
-    ) {
-      return;
-    }
-    await store.run(
-      'UPDATE accounts SET cooldown_until = ? WHERE id = ? AND COALESCE(cooldown_until, 0) = ?',
-      [until || null, id, cooldownUntil ?? 0]
-    );
-    if (until) {
-      this.cooldowns.set(id, until);
-    } else {
-      this.cooldowns.delete(id);
-    }
+    await accounts.setCooldown(id, { source: 'probe', until: until || null });
   };
 
   /**
-   * Check again after I/O in case the account changed mid-request.
+   * @param {string} provider - Provider name
+   * @param {Awaited<ReturnType<AccountsService['credential']>>} credential - Resolved login
+   * @param {{key:string,interval:number,request:typeof fetch,signal:AbortSignal}} options - Refresh context
+   * @returns {Promise<ProbeResult>} Shared result
+   */
+  probe = async (provider, credential, { key, interval, request, signal }) => {
+    const { clock, concurrency } = this.deps;
+    const reservation = await reserveUsage(
+      this.deps,
+      provider,
+      credential.generation,
+      { interval, concurrency }
+    );
+    if (!reservation.finish) {
+      const cached = this.cache.get(key);
+      const reading =
+        reservation.status === 'recent' &&
+        cached?.attemptedAt === reservation.attemptedAt
+          ? cached
+          : undefined;
+      return { status: reservation.status, error: reservation.error, reading };
+    }
+    const result = await probeUsage(provider, credential, {
+      request,
+      signal,
+      now: clock.now,
+    });
+    await reservation.finish(result.error, result.retryMs);
+    if (!result.windows) {
+      return { status: 'failed', error: result.error };
+    }
+    const observedAt = clock.now();
+    const windows = result.windows.map(window => ({ ...window, observedAt }));
+    return {
+      status: 'refreshed',
+      reading: {
+        attemptedAt: reservation.attemptedAt,
+        windows,
+        ids: new Set(),
+      },
+    };
+  };
+
+  /**
+   * Share the HTTP result, then verify each label independently before saving.
    * @param {Account} account - Eligible account
+   * @param {number} interval - Scheduled minutes
    * @param {typeof fetch} request - HTTP transport
    * @returns {Promise<Outcome>} Safe result
    */
-  run = async (account, request) => {
-    const { accounts, clock, usageWindows, home } = this.deps;
+  run = async (account, interval, request) => {
+    const { accounts } = this.deps;
     const { id, provider } = account;
     const signal = this.controller.signal;
-    const fingerprint = account.secret.fingerprint;
-    const at = clock.now();
     try {
-      const secret = await accounts.credential(id);
-      const result = await probeUsage(home, account, secret, {
-        request,
-        signal,
-      });
-      const current = await accounts.get(id);
-      if (
-        signal.aborted ||
-        !current.enabled ||
-        current.secret.fingerprint !== fingerprint
-      ) {
-        return { id, status: 'skipped' };
-      }
-      if (result.windows) {
-        const saved = await usageWindows.record(
-          {
-            provider,
-            accountId: id,
-            windows: result.windows.map(window => ({
-              ...window,
-              observedAt: at,
-            })),
-          },
-          true
-        );
-        await this.applyCooldown(current, saved.windows);
+      const credential = await accounts.credential(id, 'usage');
+      const key = `${provider}:${credential.generation}`;
+      const task =
+        this.pending.get(key) ??
+        this.probe(provider, credential, { key, interval, request, signal });
+      this.pending.set(key, task);
+      try {
+        const { status, error, reading } = await task;
+        const current = await accounts.get(id);
+        const after = await accounts.credential(id, 'usage');
+        if (
+          signal.aborted ||
+          !current.enabled ||
+          after.generation !== credential.generation
+        ) {
+          return { id, status: 'skipped' };
+        }
+        if (reading && !reading.ids.has(id)) {
+          reading.ids.add(id);
+          await this.save(current, reading.windows);
+          if (account.authKind !== 'cli_login') {
+            this.cache.set(key, reading);
+          }
+        }
         this.history.set(id, {
-          at,
-          next: at + 30000,
-          failures: 0,
-          fingerprint,
+          fingerprint: current.secret.fingerprint,
+          error,
         });
-        return { id, status: 'refreshed' };
+        return { id, status, error };
+      } finally {
+        if (this.pending.get(key) === task) {
+          this.pending.delete(key);
+        }
       }
-      return this.failed(account, result.error, result.retryMs);
     } catch {
-      return this.failed(account, 'Could not read login or save usage');
+      const error = 'Could not read login or save usage';
+      this.history.set(id, { fingerprint: account.secret.fingerprint, error });
+      return { id, status: 'failed', error };
     }
-  };
-  /**
-   * Honor Retry-After even when longer than local exponential backoff.
-   * @param {Account} account - Failed account
-   * @param {string} error - Safe reason
-   * @param {number} [retry] - Server delay
-   * @returns {Outcome} Diagnostic
-   */
-  failed = (account, error, retry = 0) => {
-    const { clock } = this.deps;
-    const failures = (this.previous(account)?.failures ?? 0) + 1;
-    const at = clock.now();
-    const next = at + Math.max(retry, Math.min(60, 2 ** failures) * MINUTE_MS);
-    this.history.set(account.id, {
-      at,
-      next,
-      failures,
-      error,
-      fingerprint: account.secret.fingerprint,
-    });
-    return { id: account.id, status: 'failed', error };
   };
   /**
    * Scheduled checks skip recently probed accounts. All callers share backoff.
@@ -202,7 +205,7 @@ class UsageRefresh {
    * @param {typeof fetch} [request] - HTTP transport
    */
   refresh = async (id, interval = 0, request = fetch) => {
-    const { accounts, clock } = this.deps;
+    const { accounts } = this.deps;
     let list;
     if (id) {
       const selected = await accounts.get(id);
@@ -217,27 +220,14 @@ class UsageRefresh {
       if (signal.aborted) {
         break;
       }
-      const prior = this.previous(account);
-      const now = clock.now();
+
       if (!account.enabled || !canProbe(account)) {
         results.push({
           id: account.id,
           status: account.enabled ? 'unsupported' : 'disabled',
         });
-      } else if (
-        prior &&
-        (now < prior.next || now < prior.at + interval * MINUTE_MS)
-      ) {
-        results.push({
-          id: account.id,
-          status: prior.error ? 'backoff' : 'recent',
-          error: prior.error,
-        });
       } else {
-        const work = this.pending.get(account.id) ?? this.run(account, request);
-        this.pending.set(account.id, work);
-        const result = await work;
-        this.pending.delete(account.id);
+        const result = await this.run(account, interval, request);
         results.push(result);
       }
     }

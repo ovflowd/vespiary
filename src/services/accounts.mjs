@@ -6,6 +6,7 @@ import { conflict, invalid, notFound, unavailable } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
+import { resolveCredential, storeCredential } from './account-credential.mjs';
 import { exhausted, limitedNow, setCooldown } from './account-limits.mjs';
 import {
   ACCOUNT_COOLDOWN_MS,
@@ -15,7 +16,6 @@ import {
   MAX_ACCOUNT_WEIGHT,
   SECRET_MAX_BYTES,
 } from './constants.mjs';
-import { refToId } from './secrets.mjs';
 import { forgetAccountWindows, rankByHeadroom } from './usage-windows.mjs';
 import {
   bindOperations,
@@ -122,24 +122,6 @@ const getRow = async ({ store }, id) => {
   }
 
   return row;
-};
-
-/**
- * Stores a plaintext credential (or checks an existing ref).
- *
- * @param {SecretsService} secrets - The secrets service
- * @param {string} value - The plaintext or a `secret:<id>` ref
- * @param {{ authKind: string, name: string }} owner - The account's auth
- * kind and `provider/label`
- * @returns {Promise<string>} The secret id
- */
-const storeCredential = async (secrets, value, { authKind, name }) => {
-  const ref = await secrets.toRef(value, {
-    kind: `account.${authKind}`,
-    label: name,
-  });
-
-  return refToId(ref);
 };
 
 /**
@@ -283,9 +265,8 @@ const credentialChange = async ({ secretsService }, row, value) => {
   }
 
   sets.push(
-    'last_error = NULL',
-    'last_error_at = NULL',
-    'cooldown_until = NULL'
+    'last_error = NULL, last_error_at = NULL',
+    'execution_until = NULL, manual_until = NULL, probe_until = NULL, cooldown_until = NULL'
   );
 
   return { sets, params };
@@ -593,11 +574,12 @@ const test = async (deps, id, stage) => {
  * one.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
- * @param {{ secrets: SecretsService }} services - The secrets service
+ * @param {SecretsService} secrets - The secrets service
+ * @param {string} home - Daemon home
  * @returns The accounts service
  */
-export const createAccountsService = (deps, { secrets }) =>
-  bindOperations(
+export const createAccountsService = (deps, secrets, home) => {
+  const operations = bindOperations(
     { ...deps, secretsService: secrets, testers: new Map() },
     {
       list,
@@ -616,3 +598,7 @@ export const createAccountsService = (deps, { secrets }) =>
       test,
     }
   );
+
+  const credentialFor = resolveCredential(deps, home, operations);
+  return { ...operations, credential: credentialFor };
+};

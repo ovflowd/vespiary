@@ -5,21 +5,42 @@ import { ACCOUNT_ERROR_MAX } from './constants.mjs';
 /** @import { Account, ExhaustedProvider, ServiceDeps } from './types.d.ts' */
 
 /**
- * Rules an account out until a usage limit resets, keeping why. A short rate
- * limit only sets the last error, which the fixed cooldown reads.
- *
+ * Update one source under the account row lock. Queue queries read the
+ * materialized maximum, including when two sources have equal deadlines.
  * @param {ServiceDeps} deps - The store and clock
- * @param {string} id - The account id
- * @param {{ until: number, error: string }} cooldown - When it may be used
- * again, and the error that said so
- * @returns {Promise<void>}
+ * @param {string} id - Account id
+ * @param {{until:number|null, error?:string,source?:'execution'|'manual'|'probe'}} cooldown - Source deadline
  */
-export const setCooldown = async ({ store, clock }, id, { until, error }) => {
-  await store.run(
-    'UPDATE accounts SET last_error = ?, last_error_at = ?, cooldown_until = ? WHERE id = ?',
-    [scrubText(error, ACCOUNT_ERROR_MAX), clock.now(), until, id]
-  );
-};
+export const setCooldown = (
+  { store, clock, tx },
+  id,
+  { until, error, source = 'execution' }
+) =>
+  tx.run(async () => {
+    const now = clock.now();
+    const column = {
+      execution: 'execution_until',
+      manual: 'manual_until',
+      probe: 'probe_until',
+    }[source];
+    const diagnostic =
+      error === undefined ? [] : [scrubText(error, ACCOUNT_ERROR_MAX), now];
+    await store.run(
+      `UPDATE accounts SET ${column} = ?${diagnostic.length ? ', last_error = ?, last_error_at = ?' : ''} WHERE id = ?`,
+      [until, ...diagnostic, id]
+    );
+    const row = await store.get(
+      'SELECT execution_until,manual_until,probe_until FROM accounts WHERE id = ?',
+      [id]
+    );
+    if (row) {
+      const effective = Math.max(...Object.values(row).map(Number));
+      await store.run('UPDATE accounts SET cooldown_until = ? WHERE id = ?', [
+        effective > now ? effective : null,
+        id,
+      ]);
+    }
+  });
 
 /**
  * Whether an account waits for a usage limit to reset.

@@ -368,10 +368,23 @@ export const observed = (windows, observedAt) =>
  * @returns {ObservedWindow} What to keep
  */
 const mergeWindow = (known, next) => {
+  if (next.resetsAt !== null && next.resetsAt <= next.observedAt) {
+    return known;
+  }
   const sameWindow =
     next.resetsAt === null ||
     (known.resetsAt !== null &&
       Math.abs(next.resetsAt - known.resetsAt) < SAME_RESET_MS);
+  if (
+    sameWindow &&
+    known.resetsAt !== null &&
+    known.resetsAt > next.observedAt &&
+    next.usedPercent !== null &&
+    known.usedPercent !== null &&
+    next.usedPercent < known.usedPercent
+  ) {
+    return known;
+  }
   if (next.usedPercent !== null || known.usedPercent === null || !sameWindow) {
     return next;
   }

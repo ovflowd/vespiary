@@ -1,13 +1,8 @@
-import { realpath } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
-
 import { z } from 'zod';
 
-import { readTextFile } from '#core/fs.mjs';
+import { MINUTE_MS } from '#core/constants.mjs';
 
-import { accountHome } from './accounts.mjs';
 import { CLAUDE_WINDOW_KINDS } from './constants.mjs';
-import { parseState, stagedLogin } from './copilot/login.mjs';
 import { codexRateLimitWindows } from './usage-windows.mjs';
 
 /** @import {Account} from '#services/types.d.ts' */
@@ -19,7 +14,7 @@ const endpoints = {
   grok: 'https://cli-chat-proxy.grok.com/v1/billing?format=credits',
   copilot: 'https://api.github.com/copilot_internal/user',
 };
-const token = z.string().trim().min(1);
+
 const percent = z.number().min(0).max(1000);
 const slot = z.object({
   used_percent: percent,
@@ -35,69 +30,6 @@ export const canProbe = ({ provider, authKind }) =>
   provider === 'copilot' ||
   (provider === 'claude' && authKind !== 'api_key') ||
   (['codex', 'grok'].includes(provider) && authKind === 'cli_login');
-
-/**
- * Read only the selected account's local login, never a global keychain.
- * @param {string} root - Daemon home
- * @param {Account} account - Selected account
- * @returns {Promise<{access:string,headers?:Record<string,string>}>} Request credentials
- */
-const login = async (root, account) => {
-  const home = accountHome(root, account.id);
-  const actual = await realpath(home);
-  if (actual !== resolve(home)) {
-    return { access: '' };
-  }
-  const file =
-    new Map([
-      ['claude', '.credentials.json'],
-      ['codex', 'auth.json'],
-      ['grok', 'auth.json'],
-    ]).get(account.provider) ?? 'config.json';
-  const text = await readTextFile(join(home, file));
-  const state = parseState(text);
-  if (account.provider === 'claude') {
-    const data = z.object({ accessToken: token }).parse(state.claudeAiOauth);
-    return { access: data.accessToken };
-  }
-  if (account.provider === 'codex') {
-    const data = z
-      .object({ access_token: token, account_id: token.optional() })
-      .parse(state.tokens);
-    return {
-      access: data.access_token,
-      headers: data.account_id
-        ? { 'ChatGPT-Account-Id': data.account_id }
-        : undefined,
-    };
-  }
-  if (account.provider === 'grok') {
-    // Only the production CLI's own OAuth scope, never a custom issuer.
-    const scope = 'https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828';
-    const data = z
-      .object({
-        key: token,
-        auth_mode: z.literal('oidc'),
-        user_id: token,
-        principal_type: z
-          .string()
-          .nullish()
-          .refine(value => value !== 'Team'),
-      })
-      .parse(state[scope]);
-    return {
-      access: data.key,
-      headers: { 'X-XAI-Token-Auth': 'xai-grok-cli', 'x-userid': data.user_id },
-    };
-  }
-  const {
-    loggedInUsers: [user],
-    authTokens,
-  } = stagedLogin.parse(state);
-  return {
-    access: authTokens[`${user.host}:${user.login}:github`]?.token ?? '',
-  };
-};
 
 /**
  * Map the ChatGPT response to Codex session slot names.
@@ -130,14 +62,15 @@ const codexQuota = limitsData => {
 /**
  * Read a delay in seconds or an HTTP date.
  * @param {string|null} retry - Retry-After header
+ * @param {number} now - Response time
  */
-const retryDelay = retry => {
+const retryDelay = (retry, now) => {
   if (!retry) {
     return 0;
   }
   return /^\d+$/.test(retry)
     ? Number(retry) * 1000
-    : Date.parse(retry) - Date.now() || 0;
+    : Date.parse(retry) - now || 0;
 };
 
 /**
@@ -173,7 +106,7 @@ const grokQuota = config => {
  * @param {unknown} body - JSON response
  * @returns {UsageWindow[]} Reported limits
  */
-export const parseQuota = (provider, body) => {
+const quota = (provider, body) => {
   const data = z.looseObject({}).parse(body);
   if (provider === 'codex') {
     return codexQuota(data.rate_limit);
@@ -234,37 +167,42 @@ export const parseQuota = (provider, body) => {
 };
 
 /**
+ * @param {string} provider - Provider name
+ * @param {unknown} body - JSON response
+ * @param {number} [now] - Response time
+ */
+export const parseQuota = (provider, body, now = Date.now()) =>
+  quota(provider, body).filter(({ resetsAt, windowMinutes, kind }) => {
+    const limit = ['monthly', 'premium'].includes(kind)
+      ? 31 * 1440
+      : Math.min(windowMinutes ?? 8 * 1440, 8 * 1440);
+    return (
+      resetsAt !== null && resetsAt > now && resetsAt <= now + limit * MINUTE_MS
+    );
+  });
+
+/**
  * Never return exception messages, response bodies or login data.
- * @param {string} root - Daemon home
- * @param {Account} account - Selected account
- * @param {string|null} secret - Stored credential
- * @param {{request:typeof fetch,signal:AbortSignal}} options - Transport and cancellation
+ * @param {string} name - Selected provider
+ * @param {{access:string,headers?:Record<string,string>}} credentials - Resolved credential
+ * @param {{request:typeof fetch,signal:AbortSignal,now:()=>number}} options - Transport, cancellation and clock
  */
 export const probeUsage = async (
-  root,
-  account,
-  secret,
-  { request, signal }
+  name,
+  { access, headers },
+  { request, signal, now }
 ) => {
   let error = 'No readable private login';
   try {
-    let credentials;
-    if (account.authKind === 'cli_login') {
-      credentials = await login(root, account);
-    }
-    const access = credentials ? credentials.access : secret;
-
     if (!access) {
       return { error };
     }
-    const provider = z
-      .enum(['claude', 'codex', 'copilot', 'grok'])
-      .parse(account.provider);
+    const provider = z.enum(['claude', 'codex', 'copilot', 'grok']).parse(name);
     error = 'Usage request timed out or failed';
     const response = await request(endpoints[provider], {
       headers: {
         Authorization: `Bearer ${access}`,
-        ...credentials?.headers,
+        ...headers,
         ...(provider === 'claude' && { 'anthropic-beta': 'oauth-2025-04-20' }),
         ...(provider === 'copilot' && {
           'X-GitHub-Api-Version': '2025-05-01',
@@ -279,12 +217,12 @@ export const probeUsage = async (
       await response.body?.cancel();
       return {
         error: `Usage request failed (HTTP ${response.status})`,
-        retryMs: retryDelay(retry),
+        retryMs: retryDelay(retry, now()),
       };
     }
     error = 'No usable quota in provider response';
     const body = await response.json();
-    const windows = parseQuota(provider, body);
+    const windows = parseQuota(provider, body, now());
     return windows.length ? { windows } : { error };
   } catch {
     return { error };

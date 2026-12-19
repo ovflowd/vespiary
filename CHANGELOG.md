@@ -506,6 +506,9 @@ Each release's notes are its section of this file (see
 - Claude, Codex, Grok and Copilot accounts can refresh usage on a schedule or on demand. The dashboard
   flags stale readings and shows when a refresh failed.
 
+- Usage refreshes share provider limits and retry delays across accounts and restarts. Stale
+  readings and replaced CLI logins can no longer clear active limits.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

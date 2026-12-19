@@ -258,10 +258,10 @@ const record = async (deps, input, direct = false) => {
       direct && ['monthly', 'premium'].includes(window.kind)
     )
   );
-  const windows = newestWindows(known?.windows ?? [], reported).slice(
-    0,
-    USAGE_WINDOWS_MAX
-  );
+  const windows = newestWindows(
+    known?.windows ?? [],
+    reported.filter(window => window.resetsAt === null || window.resetsAt > now)
+  ).slice(0, USAGE_WINDOWS_MAX);
   /** @type {UsageWindowsRecord} */
   const next = { provider: data.provider, accountId: data.accountId, windows };
   await setValue(deps, { namespace: USAGE_WINDOWS_KV, key, value: next });

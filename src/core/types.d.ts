@@ -41,11 +41,11 @@ export interface Secrets {
   /** The first 8 hex characters of sha256(key). */
   keyId: string;
   /**
-   * 8 hex characters that tell two values apart without revealing either:
+   * Eight hex characters by default, or the full digest for internal use,
    * keyed with the master key, so nobody can test a guessed (or reused)
    * secret against it offline, and it differs between instances.
    */
-  fingerprint(value: string | Buffer): string;
+  fingerprint(value: string | Buffer, full?: boolean): string;
 }
 
 export interface MasterKeySource {
