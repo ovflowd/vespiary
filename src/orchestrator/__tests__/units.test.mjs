@@ -13,12 +13,14 @@ import {
   HEARTBEAT_TEXT,
   nudgeText,
   ownerChatMessage,
+  pendingNudge,
 } from '../messages.mjs';
 import {
   classifyPane,
   submittedLine,
   typeableLine,
   paneSignature,
+  promptInput,
   viewableCapture,
 } from '../pane.mjs';
 import {
@@ -143,6 +145,20 @@ describe('typed messages', () => {
     assert.doesNotMatch(text, /ignore/);
     assert.match(text, /list_requests/);
   });
+  it('recognizes complete wrapped automatic input and rejects edits and scrollback', () => {
+    const text = nudgeText({
+      requests: [{ id: 'r_0000000000000000000001', title: '' }],
+      jobs: [{ id: 'j_0000000000000000000001', state: 'failed', title: '' }],
+      approvals: [{ ref: 'A777', state: 'approved', summary: '' }],
+    });
+    const pane = `❯ ${text.replace('request(s)', 'requ\n  est(s)')}\n────\n  5h 5% · week 94%\n  ⏵⏵ auto mode on (shift+tab to cycle)`;
+    assert.equal(pendingNudge(promptInput(pane)), true);
+    assert.equal(pendingNudge(promptInput(`${pane}\n❯ `)), false);
+    assert.equal(pendingNudge(promptInput(`❯ ${text}\n  keep this`)), false);
+    assert.equal(pendingNudge(text.replace('A777', 'my draft')), false);
+    assert.equal(pendingNudge(`please check ${text}`), false);
+  });
+
   it('lists the waiting work in a nudge, capped', () => {
     const text = nudgeText({
       requests: Array.from({ length: 7 }, (_, index) => ({
@@ -557,19 +573,7 @@ describe('tmux control', () => {
       ],
       ['capture-pane', '-p', '-J', '-t', '=orch:', '-S', '-30'],
       ['capture-pane', '-p', '-J', '-e', '-t', '=orch:', '-S', '-2000'],
-      [
-        'send-keys',
-        '-t',
-        '=orch:',
-        '-l',
-        '--',
-        '-hello; Enter',
-        ';',
-        'send-keys',
-        '-t',
-        '=orch:',
-        'Enter',
-      ],
+      ['send-keys', '-t', '=orch:', '-l', '--', '-hello; Enter'],
       ['load-buffer', '-b', 'vespiary-message-orch', '-'],
       [
         'paste-buffer',

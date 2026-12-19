@@ -13,6 +13,7 @@ import {
 } from './constants.mjs';
 import { evaluateGuard, initialGuardState } from './guard.mjs';
 import { launchTarget } from './instances.mjs';
+import { pendingNudge } from './messages.mjs';
 import * as panes from './pane.mjs';
 import { submitLine } from './tmux-input.mjs';
 import {
@@ -201,14 +202,15 @@ export class TmuxDriver {
 
   /**
    * @param {string} text - Message or automatic wake
+   * @param {string} [recover] - Stuck input fingerprint
    */
-  async typeLine(text) {
+  async typeLine(text, recover) {
     const { session } = this.runtime;
     const hints = session
       ? this.runtime.getProvider(session.provider).paneHints
       : NO_PANE_HINTS;
 
-    const delivery = await submitLine(this, hints, text);
+    const delivery = await submitLine(this, hints, text, recover);
     // Direct messages can observe activity between guard passes too.
     if (delivery !== 'sent') {
       this.runtime.guard.nudgesInRow = 0;
@@ -370,6 +372,7 @@ export class TmuxDriver {
     const text = await this.tmux.capture({ lines: PANE_LINES });
     const now = runtime.clock.now();
     const provider = runtime.getProvider(session.provider);
+    const input = panes.promptInput(text);
     const view = panes.classifyPane(text, provider.paneHints, now);
     const pending = await runtime.gatherPending();
     const accountReady = await runtime.accountReady(session, view.screen);
@@ -379,6 +382,8 @@ export class TmuxDriver {
       observation: {
         alive: true,
         ready: view.ready,
+        stuckInput:
+          input && pendingNudge(input) ? panes.paneSignature(input) : undefined,
         busy: view.busy,
         dialog: view.dialog,
         signature: panes.paneSignature(text),
@@ -471,7 +476,13 @@ export class TmuxDriver {
       !view.busy &&
       !view.ready &&
       result.idleMs < STARTING_GRACE_MS;
-    await runtime.setState(starting ? 'starting' : result.status);
+    if (runtime.guard.wakeReason === 'nudge pending submit') {
+      await runtime.setState('nudge pending submit');
+      return;
+    }
+    const status =
+      result.status === 'nudge pending submit' ? 'idle' : result.status;
+    await runtime.setState(starting ? 'starting' : status);
   }
 
   /**

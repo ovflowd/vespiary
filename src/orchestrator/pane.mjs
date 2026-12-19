@@ -465,22 +465,14 @@ export const maskedCapture = async (tmux, lines, ansi) => {
   return maskPane(text);
 };
 
-/** @param {string} pane - Snapshot including the input box */
-export const emptyPrompt = pane => {
-  const prompt = liveTail(pane)
-    .split('\n')
-    .findLast(line => /^\s*[>❯›]/u.test(line));
-  return prompt !== undefined && /^[>❯›]$/u.test(prompt.trim());
-};
-
 /** Standalone decorations next to the live prompt, never arbitrary output. */
 const INPUT_DECORATIONS = [
   /^$/u,
   /^[─━═╌]{3,}$/u,
   /^\? for shortcuts(?:\s+\d+% context left)?$/iu,
   /^\d+% context left$/iu,
-  /^5h \d+% · week \d+%$/u,
-  /^⏵⏵ (?:auto mode on|accept edits on|bypass permissions on) \(shift\+tab to cycle\)$/iu,
+  /^(?:5h \d+% · )?week \d+%$/u,
+  /^⏵⏵ (?:auto mode on|accept edits on|bypass permissions on)(?: \(shift\+tab to cycle\))?$/iu,
   /^(?:tab agents\s+)?ctrl\+p commands$|^tab agents$/iu,
 ];
 
@@ -514,6 +506,41 @@ const matchesTurn = (turn, text) => {
   }
   return joined === text;
 };
+
+/**
+ * Only the last input box counts. Keep wrapped drafts and discard known
+ * status rows below the box.
+ * @param {string} pane - Captured terminal
+ * @returns {string | null} Live input, or null during a redraw
+ */
+export const promptInput = pane => {
+  const lines = pane.trimEnd().split('\n');
+  const index = lines.findLastIndex(line => /^[ \t]*[>❯›]/u.test(line));
+  if (index < 0) {
+    return null;
+  }
+  while (
+    lines.length > index + 1 &&
+    matchesAny(INPUT_DECORATIONS, lines.at(-1)?.trim() ?? '')
+  ) {
+    lines.pop();
+  }
+  return lines
+    .slice(index)
+    .join('\n')
+    .replace(/^[ \t]*[>❯›][ \t]?/u, '')
+    .trimEnd();
+};
+
+/** @param {string} pane - Snapshot including the input box */
+export const emptyPrompt = pane => promptInput(pane) === '';
+
+/**
+ * @param {string} pane - Captured terminal
+ * @param {string} text - Literal line just typed
+ */
+export const typedLine = (pane, text) =>
+  matchesTurn(promptInput(pane) ?? '', text);
 
 /**
  * A draft or an old copy in scrollback is insufficient. Require a new user

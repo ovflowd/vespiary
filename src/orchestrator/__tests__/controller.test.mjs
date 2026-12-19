@@ -474,7 +474,7 @@ describe('orchestrator controller (tmux mode)', () => {
     assert.equal(alertsOf(h, 'orchestrator.stale').length, 1);
   });
 
-  it('nudges an idle orchestrator with waiting work: literal text and Enter together', async () => {
+  it('nudges an idle orchestrator with waiting work: literal text then Enter', async () => {
     await h.orchestrator.tick();
     const request = await postRequest(h);
     await settle();
@@ -884,9 +884,9 @@ describe('orchestrator controller (tmux mode)', () => {
         assert.deepEqual(h.tmux.typed, []);
       }
     }
-    const send = h.tmux.sendLine;
-    h.tmux.sendLine = async text => {
-      await send(text);
+    const send = h.tmux.sendKeys;
+    h.tmux.sendKeys = async (...keys) => {
+      await send(...keys);
       h.tmux.state.pane += 'esc to interrupt\n';
     };
     await h.orchestrator.tick();
@@ -901,9 +901,10 @@ describe('orchestrator controller (tmux mode)', () => {
   for (const reaction of ['✻ Thinking… (esc to interrupt)', '⏺ Done']) {
     it(`accepts a manual message followed by ${reaction}`, async () => {
       await h.orchestrator.tick();
-      const send = h.tmux.sendLine;
-      h.tmux.sendLine = async text => {
-        await send(text);
+      const send = h.tmux.sendKeys;
+      h.tmux.sendKeys = async (...keys) => {
+        await send(...keys);
+        const text = typedLines(h).at(-1);
         h.tmux.state.pane = `> ${text}\n${reaction}\n`;
       };
       await h.orchestrator.nudge({ by: 'user:admin', text: 'hello' });
@@ -911,7 +912,7 @@ describe('orchestrator controller (tmux mode)', () => {
     });
   }
 
-  for (const race of ['unchanged pane', 'busy only', 'appended draft']) {
+  for (const race of ['missing prompt', 'appended draft']) {
     it(`never escalates repeated uncertain sends with ${race}`, async () => {
       await h.services.settings.update('orchestrator', {
         guard: {
@@ -924,15 +925,13 @@ describe('orchestrator controller (tmux mode)', () => {
       await settle();
       await h.orchestrator.tick();
       await postRequest(h);
-      const send = h.tmux.sendLine;
-      h.tmux.sendLine = async text => {
-        await send(race === 'appended draft' ? `${text} user draft` : text);
-        if (race === 'unchanged pane') {
-          h.tmux.state.pane = READY_PANE;
-        } else if (race === 'busy only') {
-          h.tmux.captures.push('esc to interrupt\n> ');
-          h.tmux.state.pane = READY_PANE;
-        }
+      const send = h.tmux.sendKeys;
+      h.tmux.sendKeys = async (...keys) => {
+        await send(...keys);
+        h.tmux.captures.push(
+          race === 'missing prompt' ? 'redrawing' : '> user draft',
+          race === 'missing prompt' ? 'redrawing' : '> user draft'
+        );
       };
       for (let attempt = 0; attempt < 4; attempt++) {
         h.clock.advance(5 * MIN);
@@ -946,6 +945,109 @@ describe('orchestrator controller (tmux mode)', () => {
       assert.equal(h.tmux.state.kills, 0);
     });
   }
+
+  for (const pane of [READY_PANE, 'esc to interrupt', '> my draft']) {
+    it(`withholds Enter if the literal line never settles into the box (${pane.trim()})`, async () => {
+      await h.orchestrator.tick();
+      await postRequest(h);
+      const send = h.tmux.sendLine;
+      h.tmux.sendLine = async text => {
+        await send(text);
+        h.tmux.state.pane = pane;
+      };
+      await h.orchestrator.tick();
+      assert.equal(typedLines(h).length, 1);
+      assert.equal(enterPresses(h), 0);
+      assert.equal(h.countOf('orchestrator.nudged'), 0);
+    });
+  }
+
+  it('retries Enter after a redraw without typing a second copy', async () => {
+    await h.orchestrator.tick();
+    const calls = claudePane(h);
+    await postRequest(h);
+    const send = h.tmux.sendKeys;
+    let swallowed = false;
+    h.tmux.sendKeys = async (...keys) => {
+      if (!swallowed) {
+        swallowed = true;
+        assert.match(h.tmux.state.pane, /> Resume your loop:/u);
+        h.tmux.captures.push('redrawing');
+        return;
+      }
+      await send(...keys);
+    };
+    await h.orchestrator.tick();
+    assert.equal(swallowed, true);
+    assert.deepEqual(
+      calls.map(call => call[0]),
+      ['sendLine', 'sendKeys']
+    );
+    assert.equal(h.countOf('orchestrator.nudged'), 1);
+  });
+
+  for (const copies of [1, 2]) {
+    it(`recovers ${copies} stuck Claude nudge(s) once, leaving human drafts alone`, async () => {
+      await h.orchestrator.tick();
+      claudePane(h);
+      await postRequest(h);
+      const nudge =
+        "Resume your loop: 1 open request(s) without a reply (r_…). Use list_requests and answer every open request with reply, read each finished job's result (job_result) and act on it act on the decided approvals, queue the next work and set_status. (automatic nudge from Vespiary: you were idle with work waiting)";
+      const pane = `✻ Cooked for 10s · done\n❯ ${nudge.repeat(copies)}`;
+      h.tmux.state.pane = `${pane} my draft`;
+      await h.orchestrator.tick();
+      h.clock.advance(MIN);
+      await h.orchestrator.tick();
+      h.tmux.state.pane =
+        copies === 1 ? `${pane}\nweek 94%\n⏵⏵ auto mode on` : pane;
+      await h.orchestrator.tick();
+      h.clock.advance(MIN - 1);
+      await h.orchestrator.tick();
+      assert.deepEqual(h.tmux.typed, []);
+      const status = await h.orchestrator.status();
+      assert.equal(status.state, 'nudge pending submit');
+      assert.equal(status.wakeReason, 'nudge pending submit');
+      h.clock.advance(1);
+      await h.orchestrator.tick();
+      assert.deepEqual(h.tmux.typed[0], ['C-u']);
+      assert.equal(typedLines(h).length, 1);
+      assert.equal(enterPresses(h), 1);
+      assert.equal(h.countOf('orchestrator.nudged'), 1);
+      for (let hour = 1; hour <= 2; hour++) {
+        h.clock.advance(60 * MIN);
+        await h.orchestrator.tick();
+      }
+      assert.equal(alertsOf(h, 'orchestrator.stale').length, 0);
+    });
+  }
+
+  it('alerts once if Enter is swallowed even after clearing and resending', async () => {
+    await h.orchestrator.tick();
+    await postRequest(h);
+    const send = h.tmux.sendKeys;
+    h.tmux.sendKeys = async (...keys) => {
+      if (keys[0] === 'Enter') {
+        h.tmux.typed.push(keys);
+        return;
+      }
+      await send(...keys);
+    };
+    await h.orchestrator.tick();
+    assert.equal(enterPresses(h), 3);
+    const stuck = await h.orchestrator.status();
+    assert.equal(stuck.state, 'nudge pending submit');
+    h.clock.advance(MIN);
+    await h.orchestrator.tick();
+    assert.equal(enterPresses(h), 6);
+    assert.equal(alertsOf(h, 'orchestrator.nudge_pending').length, 0);
+    for (let hour = 1; hour <= 3; hour++) {
+      h.clock.advance(60 * MIN);
+      await h.orchestrator.tick();
+    }
+    assert.equal(typedLines(h).length, 2);
+    assert.equal(alertsOf(h, 'orchestrator.nudge_pending').length, 1);
+    assert.equal(alertsOf(h, 'orchestrator.stale').length, 0);
+  });
 
   it('delivers the sixth decision on a later wake', async () => {
     await h.orchestrator.tick();
@@ -990,7 +1092,12 @@ describe('orchestrator controller (tmux mode)', () => {
     await h.orchestrator.tick();
     const signInPaste =
       '> [message from user:admin via Vespiary admin] the CLI said\nSelect login method:\n  1. Claude account with subscription\n';
-    h.tmux.captures.push(READY_PANE, READY_PANE, signInPaste);
+    const send = h.tmux.sendKeys;
+    h.tmux.sendKeys = async (...keys) => {
+      await send(...keys);
+      h.tmux.captures.push(signInPaste);
+      h.tmux.sendKeys = send;
+    };
     await assert.rejects(
       h.orchestrator.nudge({
         by: 'user:admin',

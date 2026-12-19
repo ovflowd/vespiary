@@ -44,6 +44,7 @@ import {
   ignoredRestart,
   planBatch,
   trackWaiting,
+  watchSubmission,
 } from './wake.mjs';
 
 /**
@@ -68,6 +69,8 @@ import {
  * @returns {GuardState} A fresh state
  */
 export const initialGuardState = now => ({
+  recoveredKeys: [],
+  submission: null,
   signature: null,
   lastActivityAt: now,
   selfTyped: false,
@@ -525,6 +528,8 @@ const pausedResult = (state, input, earlier) => {
 const stoppedResult = (state, pending) => ({
   state: {
     ...state,
+    recoveredKeys: [],
+    submission: null,
     signature: null,
     dialog: null,
     screen: null,
@@ -577,9 +582,18 @@ export const evaluateGuard = ({
 
   const idleMs = now - state.lastActivityAt;
   const { fresh, waitMs } = trackWaiting(state, observation, pending, now);
-  const stale = waitMs >= STALE_PENDING_MS;
-
   const quiet = !observation.busy && !observation.dialog && !observation.prompt;
+  if (quiet && observation.stuckInput) {
+    const actions = watchSubmission(
+      state,
+      pending,
+      observation.stuckInput,
+      now
+    );
+    return { state, status: 'nudge pending submit', idleMs, pending, actions };
+  }
+  state.submission = null;
+  const stale = waitMs >= STALE_PENDING_MS;
   const actions = [
     limitAlert,
     watchDialog(state, observation, { now, dialogAlertMs }),

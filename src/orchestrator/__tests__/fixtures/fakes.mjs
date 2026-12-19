@@ -91,12 +91,10 @@ export function createFakeTmux() {
       return captures.shift() ?? state.pane;
     },
     async sendLine(text) {
-      typed.push(text, ['Enter']);
+      typed.push(text);
       const lines = state.pane.split('\n');
-      const index = lines.findLastIndex(line => /^[>❯›]\s*$/u.test(line));
-      // Submitted turns appear above the input box.
-      const framed = /^─+$/u.test(lines[index - 1] ?? '');
-      lines.splice(framed ? index - 1 : index, 0, `> ${text}`, '');
+      const index = lines.findLastIndex(line => /^[>❯›]/u.test(line));
+      lines[index] = `${(lines[index] ?? '').trimEnd()} ${text}`;
       state.pane = lines.join('\n');
     },
     async pasteText(text) {
@@ -104,6 +102,18 @@ export function createFakeTmux() {
     },
     async sendKeys(...keys) {
       const last = typed.at(-1);
+      const lines = state.pane.split('\n');
+      const index = lines.findLastIndex(line => /^[>❯›]/u.test(line));
+      if (keys[0] === 'C-u') {
+        lines[index] = '> ';
+        state.pane = lines.join('\n');
+      } else if (keys[0] === 'Enter' && typeof last === 'string') {
+        const framed = /^─+$/u.test(lines[index - 1] ?? '');
+        const turn = lines[index] ?? '';
+        lines[index] = '> ';
+        lines.splice(framed ? index - 1 : index, 0, turn, '');
+        state.pane = lines.join('\n');
+      }
       if (
         last &&
         typeof last === 'object' &&

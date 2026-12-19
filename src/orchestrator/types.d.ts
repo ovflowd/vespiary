@@ -82,6 +82,7 @@ export type OrchestratorState =
   | 'working'
   | 'idle'
   | 'stale'
+  | 'nudge pending submit'
   | 'needs_login'
   | 'needs_setup'
   | 'stopped'
@@ -141,6 +142,8 @@ export interface GuardState {
   awaitingSince: number | null;
   lastBatchAt: number | null;
   waitingSince: Record<string, number>;
+  recoveredKeys: string[];
+  submission: { since: number; attempted: boolean; alerted: boolean } | null;
   wakeReason: string | null;
   lastNudgeAt: number;
   lastHeartbeatAt: number;
@@ -182,6 +185,7 @@ export interface UsageLimited extends UsageLimit {
 /** What the guard sees of the session at one tick. */
 export interface PaneObservation {
   ready?: boolean;
+  stuckInput?: string;
   alive: boolean;
   busy: boolean;
   dialog: boolean;
@@ -205,7 +209,13 @@ export interface PaneObservation {
 }
 
 export type GuardAction =
-  | { type: 'nudge'; text: string; jobIds: string[]; approvalRefs: string[] }
+  | {
+      type: 'nudge';
+      recover?: string;
+      text: string;
+      jobIds: string[];
+      approvalRefs: string[];
+    }
   | { type: 'heartbeat'; text: string }
   | { type: 'restart'; reason: string }
   | {
@@ -221,6 +231,7 @@ export type GuardStatus =
   | 'working'
   | 'idle'
   | 'stale'
+  | 'nudge pending submit'
   | 'needs_login'
   | 'needs_setup'
   | 'stopped';

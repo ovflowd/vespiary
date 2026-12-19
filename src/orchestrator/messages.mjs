@@ -46,6 +46,11 @@ export const hasPendingWork = pending =>
   pending.jobs.length > 0 ||
   pending.approvals.length > 0;
 
+const NUDGE_END =
+  ". Use list_requests and answer every open request with reply, read each finished job's " +
+  'result (job_result) and act on it, then ack_jobs, act on the decided approvals, queue the next work and ' +
+  'set_status. (automatic nudge from Vespiary: you were idle with work waiting)';
+
 /**
  * The nudge for waiting work: what waits, and the loop to work through it.
  *
@@ -66,11 +71,7 @@ export const nudgeText = pending => {
       : null,
   ].filter(part => part !== null);
 
-  return typeableLine(
-    `Resume your loop: ${parts.join('; ')}. Use list_requests and answer every open request with reply, read each finished job's ` +
-      'result (job_result) and act on it, then ack_jobs, act on the decided approvals, queue the next work and ' +
-      'set_status. (automatic nudge from Vespiary: you were idle with work waiting)'
-  );
+  return typeableLine(`Resume your loop: ${parts.join('; ')}${NUDGE_END}`);
 };
 
 /**
@@ -186,4 +187,65 @@ export const teamChangedText = ({ self, peers, fileName }) => {
       'notice from Vespiary)',
     MAX_TYPED_LINE
   );
+};
+
+// Claude wraps both between words and inside identifiers.
+const compactEnd = NUDGE_END.replaceAll(/\s+/gu, '');
+const legacyEnd = compactEnd.replace(',thenack_jobs,', '');
+
+/**
+ * @param {string} part - One category of work without whitespace
+ * @returns {boolean} Whether every item has the generated form
+ */
+const generatedPart = part => {
+  const requests = /^\d+openrequest\(s\)withoutareply\((.+)\)$/u.exec(part);
+  if (requests?.[1]) {
+    return requests[1]
+      .split(',')
+      .every(id => /^r_(?:[0-9a-hjkmnp-tv-z]{22}|…)$/u.test(id));
+  }
+  const jobs = /^\d+finishedjob\(s\)notacknowledged\((.+)\)$/u.exec(part);
+  if (jobs?.[1]) {
+    return jobs[1]
+      .split(',')
+      .every(job =>
+        /^j_[0-9a-hjkmnp-tv-z]{22}(?:succeeded|failed|cancelled|parked)$/u.test(
+          job
+        )
+      );
+  }
+  return (
+    part.startsWith('approvalsdecided:') &&
+    part
+      .slice('approvalsdecided:'.length)
+      .split(',')
+      .every(item =>
+        /^[A-HJKMNP-TV-Z2-9]{4}(?:[A-HJKMNP-TV-Z2-9]{2})?(?:approved|denied|expired|cancelled)$/u.test(
+          item
+        )
+      )
+  );
+};
+
+/**
+ * Accept only complete automatic lines, including concatenated copies.
+ * A marker alone could be a human quote.
+ * @param {string | null} input - Live input without the pane footer
+ */
+export const pendingNudge = input => {
+  const prefix = 'Resumeyourloop:';
+  const compact = input?.replaceAll(/\s+/gu, '');
+  if (!compact?.startsWith(prefix)) {
+    return false;
+  }
+  return compact
+    .slice(prefix.length)
+    .split(prefix)
+    .every(copy => {
+      const end = copy.endsWith(compactEnd) ? compactEnd : legacyEnd;
+      return (
+        copy.endsWith(end) &&
+        copy.slice(0, -end.length).split(';').every(generatedPart)
+      );
+    });
 };

@@ -185,13 +185,17 @@ the next pass. The idle threshold and cooldown govern repeat nudges. After three
 of idle waiting on the same work, the guard raises `orchestrator.stale` at most once an hour.
 The status reports `wakeReason` when a wake has to wait.
 
-The guard requires two idle observations 500 ms apart with an empty input prompt. It sends
-the literal nudge and Enter in one tmux invocation without clearing input. Capture and send
-cannot be atomic. A pane that changes after the last capture can still receive the keys.
-If the next capture is busy, unavailable or lacks a new submitted user turn, the guard reports
-`delivery uncertain` in `wakeReason`. A fast response can also look busy. The guard keeps
-the cooldown to limit duplicates, retains approval decisions and excludes uncertain attempts
-from ignored-nudge escalation.
+The guard checks for an empty prompt twice, 500 ms apart. It lets the nudge settle before
+sending Enter separately. If the same nudge remains in the input, it retries Enter up to
+twice. The status shows `nudge pending submit` while the nudge remains. After 60 seconds
+the guard rechecks that the input contains only complete automatic nudges, clears it with
+Ctrl-U and checks for an empty prompt before resending once. It leaves human drafts alone.
+Capture and send cannot be atomic. A pane that changes after the last capture can still
+receive the keys.
+
+If the nudge remains after recovery, the guard raises one `orchestrator.nudge_pending`
+alert. Successful recovery stops stale alerts for those waiting items. An ambiguous
+delivery keeps the cooldown and approval decisions and does not count toward a restart.
 
 If the agent stays idle after confirmed nudges, the guard restarts it with
 its session continued. An idle orchestrator with nothing to do gets periodic heartbeats. The

@@ -266,14 +266,14 @@ export const createTmux = (options = {}) => {
       ]),
 
     /**
-     * Submits a literal line in one tmux invocation.
+     * Types literal text without submitting it.
      *
      * @param {string} text - The text
      * @returns {Promise<void>}
      */
     async sendLine(text) {
       const send = ['send-keys', '-t', pane];
-      await run([...send, '-l', '--', literalArg(text), ';', ...send, 'Enter']);
+      await run([...send, '-l', '--', literalArg(text)]);
     },
 
     /**

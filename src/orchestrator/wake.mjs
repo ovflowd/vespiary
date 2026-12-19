@@ -134,8 +134,51 @@ export const trackWaiting = (state, observation, pending, now) => {
       : Object.fromEntries(
           keys.map(key => [key, state.waitingSince[key] ?? now])
         );
-  const waitMs = now - Math.min(now, ...Object.values(state.waitingSince));
+  state.recoveredKeys = state.recoveredKeys.filter(key => live.has(key));
+  const waits = Object.entries(state.waitingSince)
+    .filter(([key]) => !state.recoveredKeys.includes(key))
+    .map(([, since]) => since);
+  const waitMs = now - Math.min(now, ...waits);
   return { fresh, waitMs };
+};
+
+/**
+ * A stuck input cannot count toward an ignored-response restart. Rebuild
+ * the wake from current work so resolved requests are never replayed.
+ * @param {GuardState} state - Guard snapshot
+ * @param {PendingWork} pending - Work below the job cap
+ * @param {string} recover - Fingerprint of the live automatic input
+ * @param {number} now - Observation time
+ * @returns {GuardAction[]} One recovery, then one alert if still stuck
+ */
+export const watchSubmission = (state, pending, recover, now) => {
+  const episode = {
+    ...(state.submission ?? { since: now, attempted: false, alerted: false }),
+  };
+  state.submission = episode;
+  state.wakeReason = 'nudge pending submit';
+  state.awaitingSince = null;
+  state.nudgesInRow = 0;
+  /** @type {GuardAction[]} */
+  const actions = [];
+  if (now - episode.since >= 60_000) {
+    if (!episode.attempted && hasPendingWork(pending)) {
+      const batch = planBatch(state, pending, now, 0);
+      if (batch?.type === 'nudge') {
+        actions.push({ ...batch, recover });
+        episode.attempted = true;
+      }
+    } else if (!episode.alerted) {
+      episode.alerted = true;
+      actions.push({
+        type: 'alert',
+        kind: 'orchestrator.nudge_pending',
+        level: 'warn',
+        text: 'The orchestrator has a nudge pending submit. Attach to check its input (vespiary orchestrator attach).',
+      });
+    }
+  }
+  return actions;
 };
 
 /**
@@ -153,12 +196,20 @@ export const sendWake = async (driver, action, previous) => {
   /** @type {'sent'|'deferred'|'uncertain'} */
   let delivery = 'deferred';
   try {
-    delivery = await driver.typeLine(action.text);
+    delivery = await driver.typeLine(
+      action.text,
+      action.type === 'nudge' ? action.recover : undefined
+    );
   } finally {
     if (delivery !== 'sent') {
       const cooldown = delivery === 'uncertain' ? planned : previous;
+      const reason =
+        delivery === 'uncertain'
+          ? 'delivery uncertain'
+          : 'could not send to pane';
       runtime.guard = {
         ...previous,
+        submission: planned.submission,
         nudgesInRow: 0,
         awaitingSince: null,
         lastActivityAt: runtime.clock.now(),
@@ -168,10 +219,7 @@ export const sendWake = async (driver, action, previous) => {
         deliveredAt: cooldown.deliveredAt,
         lastBatchAt: cooldown.lastBatchAt,
         lastHeartbeatAt: cooldown.lastHeartbeatAt,
-        wakeReason:
-          delivery === 'uncertain'
-            ? 'delivery uncertain'
-            : 'could not send to pane',
+        wakeReason: planned.submission ? 'nudge pending submit' : reason,
       };
     }
   }
@@ -179,6 +227,18 @@ export const sendWake = async (driver, action, previous) => {
     return;
   }
   if (action.type === 'nudge') {
+    if (action.recover) {
+      runtime.guard.submission = null;
+      runtime.guard.wakeReason = null;
+      const recovered = Object.keys(runtime.guard.waitingSince).filter(
+        key => runtime.guard.deliveredAt[key] === runtime.guard.lastBatchAt
+      );
+      runtime.guard.recoveredKeys = [
+        ...new Set([...runtime.guard.recoveredKeys, ...recovered]),
+      ];
+
+      runtime.guard.lastActivityAt = runtime.clock.now();
+    }
     // Measure the final response interval from confirmation, after both captures.
     runtime.guard.lastNudgeAt = runtime.clock.now();
     for (const ref of action.approvalRefs) {
