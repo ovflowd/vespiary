@@ -211,7 +211,7 @@ const Hub = ({ view, add }) => {
                   Tracked since <${Time} at=${view.trackedSince} />. Errors
                   include timeouts.
                 </p>`
-            : 'Traffic unavailable.'
+            : html`<p>Traffic unavailable.</p>`
         }<//
       >
     </div>

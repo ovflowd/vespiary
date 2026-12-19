@@ -1,5 +1,9 @@
+import { expect } from 'storybook/test';
+
 import { html } from '../../lib/html.mjs';
-import { Card } from '../ui.mjs';
+import { ItemCard } from '../item-card.mjs';
+import { Card, DataTable } from '../ui.mjs';
+import { expectCardPadding } from './card-padding.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -27,6 +31,52 @@ export const WithActions = {
 /** @type {StoryObj<typeof Card>} */
 export const Untitled = {
   args: { title: undefined, label: 'Logs and result' },
+};
+
+/** @type {StoryObj<typeof Card>} */
+export const EvenPadding = {
+  render: () =>
+    html`<div class="stack">
+      <div class="grid">
+        <${Card} title="Recent connections">
+          <p class="muted small">No connection events yet.</p>
+        <//>
+        <${Card} title="Projects">
+          <p>Import a repository to start queueing work.</p>
+          <div class="row"><button type="button">Import project</button></div>
+        <//>
+        <${ItemCard} title="Team chat">
+          <p>Waiting for a message.</p>
+        <//>
+      </div>
+      <div class="overview-panels">
+        <${Card} title="Running jobs">
+          <div class="overview-scroll">
+            <p class="muted small">Nothing is running.</p>
+          </div>
+        <//>
+        <${Card} label="Status"><p>Connected</p><//>
+      </div>
+      <${DataTable} card=${true} caption="Projects" columns=${['Project']}>
+        <tr>
+          <td>Dashboard</td>
+        </tr>
+      <//>
+      <${Card} title="Recent decisions" flush=${true}>
+        <${DataTable} caption="Command gate" columns=${['Decision']}>
+          <tr>
+            <td>Allowed</td>
+          </tr>
+        <//>
+      <//>
+    </div>`,
+  play: async ({ canvasElement }) => {
+    const cards = canvasElement.querySelectorAll('.card');
+    await expect(cards).toHaveLength(7);
+    for (const card of cards) {
+      await expectCardPadding(card);
+    }
+  },
 };
 
 /** @type {StoryObj<typeof Card>} */

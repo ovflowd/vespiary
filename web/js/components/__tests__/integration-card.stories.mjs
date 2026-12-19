@@ -9,6 +9,7 @@ import {
 import { IntegrationItem } from '../../pages/integrations/card.mjs';
 import { EmptyIntegrationCard, IntegrationCard } from '../integration-card.mjs';
 import { InlineCode } from '../markdown.mjs';
+import { expectCardPadding } from './card-padding.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -304,6 +305,9 @@ export const AllGroups = {
 
     const cards = canvasElement.querySelectorAll('.integration-card');
     await expect(cards).toHaveLength(3);
+    for (const item of cards) {
+      await expectCardPadding(item);
+    }
     const card = cards[0].getBoundingClientRect();
     for (const group of groups) {
       const bounds = group.getBoundingClientRect();
@@ -331,6 +335,7 @@ export const NarrowGroups = {
     const width = grid?.getBoundingClientRect().width;
     let bottom = 0;
     for (const card of cards) {
+      await expectCardPadding(card);
       const rect = card.getBoundingClientRect();
       await expect(rect.width).toBe(width);
       await expect(rect.top).toBeGreaterThanOrEqual(bottom);

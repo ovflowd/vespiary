@@ -6,6 +6,7 @@ import { NodeActions } from '../../pages/nodes/node-actions.mjs';
 import { reachBadge } from '../../pages/nodes/reach.mjs';
 import { NodeCard } from '../node-card.mjs';
 import { Badge } from '../ui.mjs';
+import { expectCardPadding } from './card-padding.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -140,6 +141,13 @@ export const Grid = {
     const [first, second] = /** @type {HTMLElement[]} */ ([
       ...canvasElement.querySelectorAll('.node-card'),
     ]);
+    for (const card of [first, second]) {
+      const actions = card.querySelector('.row-actions');
+      await expect(actions).toContainElement(
+        within(card).getByRole('button', { name: 'Model settings' })
+      );
+      await expectCardPadding(card);
+    }
     if (first && second && first.offsetTop === second.offsetTop) {
       await expect(Math.abs(chartTop(first) - chartTop(second))).toBeLessThan(
         1
