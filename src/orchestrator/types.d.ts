@@ -97,6 +97,7 @@ export interface Session {
   reason: string;
   /** Started with the PreToolUse gate, which only a new session can add or drop. */
   gated: boolean;
+  staleHooks?: boolean;
 }
 
 /** What the last guard pass saw, for the status. */

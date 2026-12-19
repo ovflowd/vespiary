@@ -1,4 +1,9 @@
 import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { GATE_CONFIG_FILE } from '#security/constants.mjs';
+import { commandsOf, hookProblem } from '#security/deployed-hooks.mjs';
+import { gateHookArgv } from '#security/gate.mjs';
 
 import { cleanup, failPreparation } from './cleanup.mjs';
 import { finish } from './finish.mjs';
@@ -76,6 +81,53 @@ const resume = async (runtime, item) => {
 };
 
 /**
+ * @param {ExecutorRuntime} runtime - The executor
+ * @param {TrackedJob} item - Live attempt
+ * @returns {Promise<boolean>} Whether a retry replaces this attempt
+ */
+const stopIfStale = async (runtime, item) => {
+  const { state } = item;
+  const { job } = state;
+  if (job.provider !== 'claude' || item.stopping) {
+    return false;
+  }
+  const saved = state.hookCommands;
+  const expected = commandsOf({
+    gateCommand: saved?.gate
+      ? gateHookArgv({
+          scope: 'job',
+          configFile: join(runtime.paths.home, GATE_CONFIG_FILE),
+        })
+      : null,
+  });
+  const messaging = await runtime.ctx.services.settings.get('messaging');
+  const problem = await hookProblem(
+    join(runtime.paths.job(job.id).dir, 'claude-settings.json'),
+    {
+      home: runtime.paths.home,
+      scope: 'job',
+      expected,
+      user: runtime.isolation?.user,
+      approvalTimeoutSec: messaging.approvals.timeoutSec,
+    }
+  );
+  if (!saved || saved.gate !== expected.gate || problem) {
+    runtime.log.warn(
+      { jobId: job.id, problem },
+      'retrying job with refreshed Claude hooks'
+    );
+    // Transfer the lease to the replacement. The monitor renews deferred
+    // leases and release() launches only after the old wrapper has exited.
+    if (!item.stopping) {
+      runtime.deferred.set(job.id, job);
+      stopJob(runtime, item, 'lost');
+    }
+    return true;
+  }
+  return false;
+};
+
+/**
  * A job this node held when the daemon stopped. Alive ones are monitored again,
  * finished ones are settled, and ones that died without a status are failed
  * (retryable). State left by an earlier lease of the job is stopped first.
@@ -128,6 +180,10 @@ const adopt = async (runtime, job) => {
   }
 
   await resume(runtime, item);
+  const stale = await stopIfStale(runtime, item);
+  if (stale) {
+    return;
+  }
   await watchResources(item);
 };
 

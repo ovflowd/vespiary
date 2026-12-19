@@ -7,12 +7,13 @@ import { PassThrough, Readable } from 'node:stream';
 import { describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
+import { hookEntry } from '#security/hook-entry.mjs';
+import { mockHookHost } from '#test/hook-host.mjs';
+
 import { createClaudeAdapter } from '../index.mjs';
-import {
-  readStatusLineWindows,
-  runStatusLine,
-  STATUS_LINE_ENTRY,
-} from '../status-line.mjs';
+import { readStatusLineWindows, runStatusLine } from '../status-line.mjs';
+
+mockHookHost();
 
 const NOW = Date.UTC(2026, 11, 17, 10, 0);
 
@@ -104,13 +105,14 @@ describe('claude status line', () => {
     assert.deepEqual(none, []);
   });
 
-  it('runs as its own entry point, without the CLI', async t => {
+  it('runs through the stable CLI entry without PATH', async t => {
     const dir = await mkdtemp(join(tmpdir(), 'vespiary-status-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const out = join(dir, 'status-line.json');
+    const [node, cli] = hookEntry(dir);
     const child = promisify(execFile)(
-      process.execPath,
-      [STATUS_LINE_ENTRY, '--out', out],
+      node,
+      [cli, 'status-line', '--out', out],
       { env: {}, timeout: 10_000 }
     );
     child.child.stdin?.end(

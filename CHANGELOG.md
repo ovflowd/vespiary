@@ -482,6 +482,8 @@ Each release's notes are its section of this file (see
   filter by UTC date in Security, the CLI and MCP.
 - Jobs can supply commit messages and project trailers. Pushes protect base branches, and
   protected-branch landing and merge queue controls remain disabled.
+- `vespiary doctor` now checks that the orchestrator gate hook starts, even on services with
+  a restricted `PATH`.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

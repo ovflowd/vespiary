@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { shellJoin } from '#core/shell.mjs';
 import { claudeGateSettings } from '#security/gate.mjs';
+import { compareVersions } from '#updates/versions.mjs';
 
 import { PRIVATE_FILE_MODE } from '../constants.mjs';
 import { accountEnv } from '../utils.mjs';
@@ -212,6 +213,17 @@ export const claudeCredentialEnv = (authKind, secret, home) => {
  * @returns {Invocation} The invocation, without a trailing prompt argument
  */
 const invocation = (opts, shape) => {
+  if (opts.gateCommand?.length) {
+    const version = opts.detected?.version ?? '';
+    if (
+      !/^\d+\.\d+\.\d+(?:\+[\w.-]+)?$/.test(version) ||
+      compareVersions(version, '2.1.295') < 0
+    ) {
+      throw new Error(
+        `Gated sessions require Claude Code 2.1.295 or later for onFailure: block (detected ${version || 'unknown'}). Upgrade Claude Code and restart Vespiary.`
+      );
+    }
+  }
   const common = commonFlags(opts, shape);
 
   return {

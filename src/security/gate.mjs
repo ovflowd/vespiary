@@ -1,6 +1,7 @@
+import { dirname } from 'node:path';
 import { text } from 'node:stream/consumers';
 
-import { CLI_ENTRY, shellJoin } from '#core/shell.mjs';
+import { shellJoin } from '#core/shell.mjs';
 
 import { requestApproval } from './approval-client.mjs';
 import { writeAudit } from './audit.mjs';
@@ -17,6 +18,7 @@ import {
   rulesFromConfig,
 } from './gate-config.mjs';
 import { classifyTool, maskSecrets } from './gate-rules.mjs';
+import { hookPaths } from './hook-entry.mjs';
 
 /**
  * @import {
@@ -284,16 +286,16 @@ export const runGate = async ({ scope, configFile, stdin, stdout, env }) => {
  * @param {object} options - The hook's invocation
  * @param {string} options.scope - Which agent the hook runs for
  * @param {string} options.configFile - The gate config file
- * @param {string} [options.nodePath] - The Node.js binary
- * @param {string} [options.cliPath] - The Vespiary CLI entry
- * @returns {string[]} The argv
+ * @returns {[string, ...string[]]} The executable and its arguments
  */
-export const gateHookArgv = ({
+export const gateHookArgv = ({ scope, configFile }) => [
+  ...hookPaths(dirname(configFile)),
+  'gate',
+  '--scope',
   scope,
+  '--config',
   configFile,
-  nodePath = process.execPath,
-  cliPath = CLI_ENTRY,
-}) => [nodePath, cliPath, 'gate', '--scope', scope, '--config', configFile];
+];
 
 /**
  * Claude Code settings fragment that installs the gate as a PreToolUse hook

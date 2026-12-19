@@ -1,5 +1,3 @@
-import { join } from 'node:path';
-
 import { z } from 'zod';
 
 import { readJsonFile, writeJsonAtomic } from '#core/fs.mjs';
@@ -13,15 +11,6 @@ import { STATUS_LINE_INPUT_MAX } from './constants.mjs';
 
 /** The variable that names the status line's file in the session's env. */
 export const STATUS_LINE_FILE_ENV = 'VESPIARY_STATUS_LINE_FILE';
-
-/**
- * The status line's own entry point: Claude Code runs it on every refresh, so
- * it skips loading the CLI.
- */
-export const STATUS_LINE_ENTRY = join(
-  import.meta.dirname,
-  'status-line-entry.mjs'
-);
 
 const savedSchema = z.object({
   observedAt: z.number().int().min(0),

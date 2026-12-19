@@ -78,6 +78,10 @@ async function agentOf(h, jobId, notPid) {
 describe('executor resilience', () => {
   it('starts a job leased again while its previous attempt still stops only once that attempt is gone', async t => {
     const h = await createExecutorHarness();
+    // Leave room for both leases even on a memory-limited test host.
+    await h.services.settings.update('executor', {
+      limits: { memoryMax: '128M' },
+    });
     const job = await enqueueJob(h, { FAKE_AGENT_SLEEP_MS: '1500' });
     const executor = h.executor({ heartbeatMs: 60_000 });
     t.after(async () => {

@@ -51,6 +51,7 @@ export interface LentLogin {
  * restarted daemon can pick the job up again. Holds the lease token, which is why it is deleted when the job ends.
  */
 export interface JobState {
+  hookCommands?: import('#security/deployed-hooks.mjs').Commands;
   job: ExecJob;
   /** This launch: status and pid files of another one are ignored. */
   attempt: string;

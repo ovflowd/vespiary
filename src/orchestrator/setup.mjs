@@ -5,11 +5,12 @@ import { missingCliMessage } from '#core/cli-missing.mjs';
 import { invalid } from '#core/errors.mjs';
 import { minimalEnv } from '#core/process.mjs';
 import { accountCredential } from '#providers/accounts.mjs';
-import { STATUS_LINE_ENTRY } from '#providers/claude/status-line.mjs';
 import { createDetector } from '#providers/detector.mjs';
 import { adapterRoleProblem } from '#providers/roles.mjs';
 import { GATE_CONFIG_FILE } from '#security/constants.mjs';
+import { commandsOf, hookProblem } from '#security/deployed-hooks.mjs';
 import { gateHookArgv } from '#security/gate.mjs';
+import { hookEntry, hookPaths } from '#security/hook-entry.mjs';
 
 import { STATUS_LINE_FILE } from './constants.mjs';
 import { orchestratorSpecs } from './instances.mjs';
@@ -43,11 +44,11 @@ import { buildInstructions, writeInstructions } from './prompt.mjs';
  * line, and its windows come only from jobs and headless turns.
  *
  * @param {SessionMode} mode - How the orchestrator runs
- * @param {{ filesDir: string, enabled: boolean }} options - The session's
+ * @param {{ home: string, filesDir: string, enabled: boolean }} options - The session's
  * own files, and `orchestrator.statusLine`
  * @returns {{ argv: string[], file: string } | null} The command and its file
  */
-const statusLineFor = (mode, { filesDir, enabled }) => {
+const statusLineFor = (mode, { home, filesDir, enabled }) => {
   if (mode !== 'tmux' || !enabled) {
     return null;
   }
@@ -55,7 +56,7 @@ const statusLineFor = (mode, { filesDir, enabled }) => {
   const file = join(filesDir, STATUS_LINE_FILE);
 
   return {
-    argv: [process.execPath, STATUS_LINE_ENTRY, '--out', file],
+    argv: [...hookPaths(home), 'status-line', '--out', file],
     file,
   };
 };
@@ -75,7 +76,7 @@ const statusLineFor = (mode, { filesDir, enabled }) => {
  */
 const detectProvider = async ({ adapter, all, mode, detector, redetect }) => {
   const detected = await detector.detect(adapter.id, all.providers, {
-    force: redetect,
+    force: redetect || (adapter.id === 'claude' && all.security.gate.enabled),
   });
   if (!detected.installed) {
     if (detected.errorCode === 'ENOENT') {
@@ -276,6 +277,58 @@ export class SessionSetup {
   }
 
   /**
+   * @param {SessionMode} mode - Session kind
+   * @param {boolean} enabled - Gate enabled
+   * @param {boolean} statusLine - Status line enabled
+   * @returns {Pick<BuildOptions,'gateCommand'|'statusLine'>} Session hooks
+   */
+  #hooks(mode, enabled, statusLine) {
+    return {
+      gateCommand: enabled
+        ? gateHookArgv({
+            scope: 'orchestrator',
+            configFile: this.gateConfigFile,
+          })
+        : null,
+      statusLine: statusLineFor(mode, {
+        home: this.paths.home,
+        filesDir: this.filesDir,
+        enabled: statusLine,
+      }),
+    };
+  }
+
+  /**
+   * @param {Settings['orchestrator']} settings - Current preferences
+   * @param {import('#security/deployed-hooks.mjs').Commands|undefined} saved - Last launch
+   * @returns {Promise<boolean>} Whether adoption requires a fresh session
+   */
+  async staleHooks(settings, saved) {
+    if (settings.provider !== 'claude') {
+      return false;
+    }
+    const security = await this.services.settings.get('security');
+    const expected = commandsOf(
+      this.#hooks('tmux', security.gate.enabled, settings.statusLine)
+    );
+    const messaging = await this.services.settings.get('messaging');
+    const problem = await hookProblem(
+      join(this.filesDir, 'orchestrator-claude-settings.json'),
+      {
+        home: this.paths.home,
+        scope: 'orchestrator',
+        expected,
+        approvalTimeoutSec: messaging.approvals.timeoutSec,
+      }
+    );
+    return (
+      Boolean(problem) ||
+      saved?.gate !== expected.gate ||
+      saved?.statusLine !== expected.statusLine
+    );
+  }
+
+  /**
    * Prepares a session or a turn.
    *
    * @param {SessionMode} mode - How the orchestrator runs
@@ -306,10 +359,6 @@ export class SessionSetup {
     await mkdir(this.filesDir, { recursive: true, mode: 0o700 });
     const providerSettings =
       all.providers[/** @type {keyof Settings['providers']} */ (adapter.id)];
-    const statusLine = statusLineFor(mode, {
-      filesDir: this.filesDir,
-      enabled: settings.statusLine,
-    });
     // The last session's windows may be another account's: the poll would
     // read them before the new TUI draws its first status line.
     await rm(join(this.filesDir, STATUS_LINE_FILE), { force: true });
@@ -321,18 +370,15 @@ export class SessionSetup {
       allProviders: all.providers,
       model: settings.model,
       mcp: { url: `${this.apiUrl}/mcp`, token: bearer },
-      gateCommand: all.security.gate.enabled
-        ? gateHookArgv({
-            scope: 'orchestrator',
-            configFile: this.gateConfigFile,
-          })
-        : null,
+      ...this.#hooks(mode, all.security.gate.enabled, settings.statusLine),
       approvalTimeoutSec: all.messaging.approvals.timeoutSec,
       filesDir: this.filesDir,
       account,
       detected,
-      statusLine,
     };
+    if (adapter.id === 'claude' && (build.gateCommand || build.statusLine)) {
+      hookEntry(this.paths.home);
+    }
     const vespiary = {
       VESPIARY_URL: this.apiUrl,
       VESPIARY_TOKEN: bearer,
