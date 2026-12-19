@@ -34,9 +34,9 @@ const ROWS = [
   {
     id: 'a3',
     category: 'Admin',
-    event: 'settings.set',
+    event: 'Settings set',
     type: 'settings.set',
-    description: 'cli via socket: janitor',
+    description: 'the CLI changed janitor settings',
     level: 'notice',
     node: '',
     at: Date.now() - 30 * MINUTE,

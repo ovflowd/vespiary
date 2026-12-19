@@ -1,6 +1,6 @@
-import { bytes } from '../../lib/format.mjs';
-import { describeEvent } from '../overview/event-lines.mjs';
-
+import { dataId } from '../security/names.mjs';
+import { message } from './messages.mjs';
+import { fields, label, words } from './references.mjs';
 /** @import { LogRow } from '../../components/log-table.mjs' */
 /** @import { LiveEvent } from '../../types.d.ts' */
 
@@ -47,149 +47,67 @@ export const LEVELS = [
   'critical',
 ];
 
-/** The longest description kept, which the tooltip shows whole. */
-const DESCRIPTION_MAX = 600;
-
-/**
- * An event type in words: `node.capabilities` reads `Node capabilities`.
- *
- * @param {string} type - The type
- * @returns {string} The words
- */
-const words = type => {
-  const text = type.replaceAll(/[._]/g, ' ');
-
-  return text.charAt(0).toUpperCase() + text.slice(1);
-};
-
-/**
- * Text an event's data carries for people, else its data in short.
- *
- * @param {Record<string, any>} data - The data
- * @returns {string} The text
- */
-const dataText = data => {
-  const text = [data.text, data.msg, data.title, data.error, data.summary].find(
-    value => typeof value === 'string' && value
-  );
-
-  if (text) {
-    return text;
-  }
-
-  if (typeof data.state === 'string') {
-    return data.previous ? `${data.previous} → ${data.state}` : data.state;
-  }
-
-  return Object.keys(data).length > 0 ? JSON.stringify(data) : '';
-};
-
-/**
- * What a daemon error says: where, what and why.
- *
- * @param {Record<string, any>} data - A `daemon.log` event's data
- * @returns {{ event: string, description: string }} The words
- */
-const daemonWords = data => ({
-  event: data.level === 'fatal' ? 'Daemon failed' : 'Daemon error',
-  description: [
-    data.component ? `${data.component}:` : '',
-    data.msg,
-    data.error ? `(${data.error})` : '',
-  ]
-    .filter(Boolean)
-    .join(' '),
-});
-
-/**
- * What a janitor pass deleted.
- *
- * @param {Record<string, any>} data - A `janitor.pass` event's data
- * @returns {{ event: string, description: string }} The words
- */
-const janitorWords = data => {
-  const rows = Object.values(data.pruned ?? {}).reduce(
-    (sum, count) => sum + (typeof count === 'number' ? count : 0),
-    0
-  );
-
-  return {
-    event: 'Janitor pass',
-    description: `Deleted ${rows} rows and ${data.actions ?? 0} files or folders, freed ${bytes(data.freedBytes ?? 0)}`,
-  };
-};
-
-/**
- * What and about what, for the events the activity feed has no words for.
- *
- * @param {LogEntry} entry - An event
- * @param {(id: string) => string} nodeName - A node's name from its id
- * @returns {{ event: string, description: string } | null} The words, null
- * for the feed's
- */
-const ownWords = (entry, nodeName) => {
-  const data = entry.data ?? {};
-
-  switch (entry.type) {
-    case 'daemon.log':
-      return daemonWords(data);
-    case 'node.tunnel':
-      return {
-        event: data.state === 'down' ? 'Tunnel down' : 'Tunnel up',
-        description: `${nodeName(String(data.nodeId ?? entry.subject?.id ?? ''))}${data.resumed ? ', resumed' : ''}`,
-      };
-    case 'janitor.pass':
-      return janitorWords(data);
-    default:
-      return null;
-  }
-};
-
 /**
  * A log entry as the table shows it.
- *
- * @param {LogEntry} entry - The entry
- * @param {(id: string) => string} nodeName - A node's name from its id
+ * @param {LogEntry} entry - The record
+ * @param {Map<string,string>} names - Display names
  * @returns {LogRow} The row
  */
-export const toRow = (entry, nodeName) => {
-  const base = {
+export const toRow = (entry, names) => {
+  try {
+    return formatRow(entry, names);
+  } catch {
+    const event = words(entry.type);
+    return {
+      id: entry.id,
+      at: entry.at,
+      category: entry.category,
+      type: entry.type,
+      level: entry.level,
+      node: '',
+      event,
+      description: event,
+      parts: [event],
+      tooltip: event,
+    };
+  }
+};
+
+/**
+ * @param {LogEntry} entry - The record
+ * @param {Map<string,string>} names - Display names
+ * @returns {LogRow} The row
+ */
+const formatRow = (entry, names) => {
+  const formatted = message(entry, names);
+  const parts = formatted?.parts ?? [
+    fields(entry.data, names) || words(entry.type),
+  ];
+  const description = parts
+    .map(part => (typeof part === 'string' ? part : part.text))
+    .join('');
+  const details = [
+    entry.actor?.name,
+    entry.actor?.via,
+    entry.subject?.id,
+    entry.nodeId,
+    fields(entry.data),
+  ].filter(Boolean);
+  return {
     id: entry.id,
     category: CATEGORY_LABELS[entry.category] ?? entry.category,
     type: entry.type,
     level: entry.level,
-    node: entry.nodeId ? nodeName(entry.nodeId) : '',
+    node: entry.nodeId
+      ? (label(names, dataId('nodeId', entry.nodeId)) ?? 'Unknown node')
+      : '',
     at: entry.at,
     fresh: entry.fresh,
-  };
-
-  if (entry.source === 'audit') {
-    const who = entry.actor ? `${entry.actor.name} via ${entry.actor.via}` : '';
-    const target = entry.subject ? ` on ${entry.subject.id}` : '';
-
-    return {
-      ...base,
-      event: words(entry.type),
-      description: `${who}${target}`,
-    };
-  }
-
-  const own = ownWords(entry, nodeName);
-  const line = describeEvent(
-    /** @type {LiveEvent} */ (/** @type {unknown} */ (entry))
-  );
-  const known = line.label !== entry.type;
-  const description =
-    own?.description ??
-    [known ? (line.text ?? line.name) : dataText(entry.data ?? {}), line.note]
-      .filter(Boolean)
-      .join(' · ');
-
-  return {
-    ...base,
-    event: own?.event ?? (known ? line.label : words(entry.type)),
-    description: description.slice(0, DESCRIPTION_MAX),
-    href: line.href,
+    event: formatted?.label ?? words(entry.type),
+    description,
+    parts,
+    tooltip: [description, ...details].join('\n'),
+    href: formatted?.href,
   };
 };
 

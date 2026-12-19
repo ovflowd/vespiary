@@ -17,8 +17,10 @@ import { plural } from '../lib/format.mjs';
 import { useDebounced, useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { subscribe } from '../lib/live.mjs';
+import { scrubText } from '../lib/log-text.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { location, setQuery } from '../lib/router.mjs';
+import { useLogNames } from './logs/references.mjs';
 import {
   CATEGORY_LABELS,
   cursorOf,
@@ -106,7 +108,10 @@ const SearchField = ({ value }) => {
  */
 const pickOptions = (every, items) => [
   { value: '', label: every },
-  ...items.map(item => ({ value: item.id, label: item.name ?? item.id })),
+  ...items.map(item => ({
+    value: item.id,
+    label: scrubText(item.name ?? item.id),
+  })),
 ];
 
 /** The severity select's options: each level and those above it. */
@@ -381,11 +386,11 @@ const useLog = filters => {
  * entries.
  *
  * @param
- * {{ log: ReturnType<typeof useLog>, filters: LogFilters, nodeName: (id: string) => string }}
- * props - The log, the filters and a node's name from its id
+ * {{ log: ReturnType<typeof useLog>, filters: LogFilters, names: Map<string,string> }}
+ * props - The log, the filters and resolved display names
  * @returns {Markup} The list
  */
-const LogList = ({ log, filters, nodeName }) => {
+const LogList = ({ log, filters, names }) => {
   const filtered = Boolean(
     filters.category ||
     filters.level !== 'info' ||
@@ -410,7 +415,7 @@ const LogList = ({ log, filters, nodeName }) => {
     >`;
   }
   return html`<${LogTable}
-      rows=${log.entries.map(entry => toRow(entry, nodeName))}
+      rows=${log.entries.map(entry => toRow(entry, names))}
       busy=${log.loading || log.paging.busy}
     />
     ${log.loading ? null : html`<${PagingFooter} paging=${log.paging} />`}`;
@@ -440,11 +445,10 @@ export const LogsPage = () => {
   const projects = useResource(signal => api.get('/projects', { signal }), []);
   /** @type {any[]} */
   const nodeList = nodes.data?.nodes ?? [];
-  /** @type {Map<string, string>} */
-  const names = new Map(nodeList.map(node => [node.id, node.name ?? node.id]));
-  /** @param {string} id - A node's id */
-  const nodeName = id => names.get(id) ?? id;
-
+  const names = useLogNames(log.entries, [
+    ...nodeList,
+    ...(projects.data?.projects ?? []),
+  ]);
   return html`<${PageHeader}
       title="Logs"
       description="Events, alerts and errors from every node, newest first."
@@ -471,5 +475,5 @@ export const LogsPage = () => {
       >${log.waiting.length > 0 ? waitingText(log.waiting.length) : ''}</span
     >
     <${ErrorNotice} error=${log.error} retry=${log.retry} />
-    <${LogList} log=${log} filters=${filters} nodeName=${nodeName} />`;
+    <${LogList} log=${log} filters=${filters} names=${names} />`;
 };
