@@ -21,6 +21,32 @@ export default {
   args: { items: items.slice(0, 3), change: fn() },
 };
 export const Mixed = {};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const AccountFailures = {
+  args: {
+    items: ['auth', 'network'].map((lastErrorClass, i) => ({
+      ...items[i],
+      kind: 'account',
+      path: '/accounts',
+      title: lastErrorClass,
+      account: { authKind: 'cli_login', provider: 'codex', lastErrorClass },
+    })),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() =>
+      expect(canvas.getByRole('link', { name: 'Sign in' })).toBeVisible()
+    );
+    await expect(
+      canvas.getByRole('link', { name: 'Sign in' }).closest('article')
+    ).toHaveTextContent('auth');
+    await expect(
+      canvas.getByRole('link', { name: 'Open' }).closest('article')
+    ).toHaveTextContent('network');
+  },
+};
+
 export const Empty = { args: { items: [] } };
 export const LongList = { args: { items } };
 export const Snoozed = { args: { items: items.slice(1, 3) } };

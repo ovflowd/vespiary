@@ -4494,7 +4494,11 @@ svg.brand-icon {
   margin-top: auto;
 }
 /* Pinned to the bottom so the actions line up across a row of cards. */
+.integration-card > .integration-actions > button.small {
+  padding-inline: 0.4rem;
+}
 .integration-card > .integration-actions {
+  gap: 0.375rem;
   margin-top: auto;
   padding-top: 0.25rem;
 }

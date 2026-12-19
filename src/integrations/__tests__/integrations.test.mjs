@@ -264,7 +264,9 @@ describe('integrations', () => {
   it("runs each group's own test and keeps the outcome", async () => {
     let accepted = true;
     d.services.accounts.registerTester('claude', async () =>
-      accepted ? { ok: true } : { ok: false, detail: 'invalid x-api-key' }
+      accepted
+        ? { ok: true }
+        : { ok: false, status: 401, detail: 'invalid x-api-key' }
     );
     const ok = await runTest(`agent:${made.claude.id}`);
     assert.equal(ok.ok, true);
@@ -273,6 +275,7 @@ describe('integrations', () => {
     const bad = await runTest(`agent:${made.claude.id}`);
     assert.equal(bad.ok, false);
     assert.equal(bad.integration.status, 'failing');
+    assert.equal(bad.integration.lastErrorClass, 'auth');
     assert.match(bad.integration.detail, /invalid x-api-key/);
 
     const ollama = await runTest('agent:ollama');

@@ -1,4 +1,4 @@
-import { expect, within } from 'storybook/test';
+import { expect, fn, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import {
@@ -6,6 +6,7 @@ import {
   INTEGRATION_KINDS,
   INTEGRATION_STATUSES,
 } from '../../lib/integration-kinds.mjs';
+import { IntegrationItem } from '../../pages/integrations/card.mjs';
 import { EmptyIntegrationCard, IntegrationCard } from '../integration-card.mjs';
 import { InlineCode } from '../markdown.mjs';
 
@@ -14,19 +15,16 @@ import { InlineCode } from '../markdown.mjs';
 /**
  * The details and actions the Integrations page puts below the tags.
  *
- * @param {{ signIn?: boolean, step?: 'pair' | 'setup' }} props - Whether it
- * has a sign-in, and the step it has left
+ * @param {{ step?: 'pair' | 'setup' }} props - The step left
  * @returns The details and actions
  */
-const Body = ({ signIn = false, step }) =>
+const Body = ({ step }) =>
   html`<p class="muted small">Used by project acme-web · checked 2 hours ago</p>
     <div class="row integration-actions">
       ${step === 'pair' ? html`<button type="button" class="small primary">Pair</button>` : null}
       ${step === 'setup' ? html`<a class="button small primary" href="#/integrations/files">Set up</a>` : null}
-      ${signIn ? html`<button type="button" class="small">Sign in</button>` : null}
       <button type="button" class="small">Test</button>
-      ${step === 'setup' ? null : html`<a class="button small" href="#/integrations/git">Manage</a>`}
-      <button type="button" class="small danger">Disconnect</button>
+      <button type="button" class="small">Manage</button>
     </div>`;
 
 /** @type {Meta<typeof IntegrationCard>} */
@@ -49,23 +47,57 @@ export default {
 };
 
 /** @type {StoryObj<typeof IntegrationCard>} */
-export const Connected = {};
+export const Connected = {
+  render: () => agent('ok'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByText('Sign in')).toBeNull();
+    await expect(canvas.queryByText('Disconnect')).toBeNull();
+    const manage = canvas.getByRole('button', { name: 'Manage' });
+    for (const name of ['Test', 'Preferred models']) {
+      await expect(canvas.getByRole('button', { name }).offsetTop).toBe(
+        manage.offsetTop
+      );
+    }
+    await userEvent.click(manage);
+    const dialog = within(canvas.getByRole('dialog'));
+    await expect(dialog.getByText('Disconnect')).toBeVisible();
+    await userEvent.click(dialog.getByText('Sign in again'));
+    await expect(onSignIn).toHaveBeenCalled();
+  },
+};
+
+const onSignIn = fn();
+
+/**
+ * Render the live actions in the integrations grid.
+ * @param {string} status - Account status
+ * @returns The integration card
+ */
+const agent = status =>
+  html`<div class="integration-grid">
+    <${IntegrationItem}
+      item=${{ name: 'Work', kind: 'codex', group: 'agent', status, signIn: true, removable: true, lastErrorClass: status === 'failing' ? 'auth' : null, detail: 'Codex CLI login', acceptance: { person: 'Owner', at: 1 } }}
+      onSignIn=${onSignIn}
+      onPair=${fn()}
+      reload=${fn()}
+    />
+  </div>`;
 
 /** @type {StoryObj<typeof IntegrationCard>} */
 export const Failing = {
-  args: {
-    kind: 'claude',
-    group: 'agent',
-    name: 'night-shift',
-    description:
-      'Claude Code CLI login · not logged in: run the CLI’s login with CLAUDE_CONFIG_DIR, then test it again so the card picks the new login up',
-    tags: ['Agent provider'],
-    status: INTEGRATION_STATUSES.failing,
+  render: () => agent('failing'),
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByRole('button', { name: 'Sign in' })
+    ).toBeVisible();
   },
-  render: args =>
-    html`<div class="integration-grid">
-      <${IntegrationCard} ...${args}><${Body} signIn=${true} /><//>
-    </div>`,
+};
+
+/** @type {StoryObj<typeof IntegrationCard>} */
+export const NeedsLogin = {
+  render: () => agent('untested'),
+  play: Failing.play,
 };
 
 /**
@@ -96,7 +128,7 @@ export const NeedsPairing = {
 };
 
 /**
- * An SFTP remote whose host key is not pinned yet: Set up instead of Manage,
+ * An SFTP remote whose host key is not pinned yet: Set up before Manage,
  * and the command in its detail as code, not backticks.
  *
  * @type {StoryObj<typeof IntegrationCard>}

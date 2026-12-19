@@ -44,6 +44,10 @@ export interface Integration {
   checkedAt: number | null;
   /** Whether `integrations login` has a sign-in for it. */
   signIn: boolean;
+  /** Absent for CLI homes and integrations without stored credentials. */
+  hasSecret?: boolean;
+  lastErrorClass?: import('#services/models.d.ts').AccountFailure | null;
+  cooldownUntil?: number | null;
   /** False for what ships with Vespiary, such as a local model runtime. */
   removable: boolean;
 }

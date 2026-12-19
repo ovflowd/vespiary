@@ -93,6 +93,9 @@ export const testedStatus = last => {
  * @property {string} stamp - What its tests depend on, from `stampOf`
  * @property {IntegrationUser[]} [users] - What depends on it
  * @property {number | null} [checkedAt] - When it was last tested
+ * @property {boolean} [hasSecret] - Whether a required credential is stored
+ * @property {ListedIntegration['lastErrorClass']} [lastErrorClass] - Account failure category
+ * @property {number | null} [cooldownUntil] - When a provider limit resets
  * @property {boolean} [signIn] - Whether it has a sign-in
  * @property {boolean} [removable] - False for what ships with Vespiary
  */
@@ -117,6 +120,9 @@ export const integration = fields => {
     usedBy: users.length,
     users,
     checkedAt: fields.checkedAt ?? null,
+    hasSecret: fields.hasSecret,
+    lastErrorClass: fields.lastErrorClass,
+    cooldownUntil: fields.cooldownUntil,
     signIn: fields.signIn ?? false,
     removable: fields.removable ?? true,
     stamp: fields.stamp,

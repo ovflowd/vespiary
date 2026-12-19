@@ -41,6 +41,7 @@ export interface GitAccount {
   /** SSH accounts: the public key to register (deploy key or user key). */
   publicKey: string | null;
   hasSecret: boolean;
+  lastErrorClass?: import('#services/models.d.ts').AccountFailure;
   isDefault: boolean;
   expiresAt: number | null;
   lastCheck: GitCheck | null;

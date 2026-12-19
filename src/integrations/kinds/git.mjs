@@ -172,6 +172,11 @@ const list = async (services, { now }) => {
     const { status, detail } = accountStatus(account, now);
 
     return integration({
+      hasSecret: account.hasSecret,
+      lastErrorClass:
+        account.expiresAt !== null && account.expiresAt <= now
+          ? 'auth'
+          : account.lastErrorClass,
       group: 'git',
       ref: account.id,
       kind: account.hostType === 'generic' ? 'git' : account.hostType,
