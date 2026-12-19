@@ -51,7 +51,7 @@ const controls = named => {
       ...common,
       summary: `Read the tmux pane of ${which}`,
       description:
-        "Its last `lines` lines, from the node that runs it. A headless orchestrator has no pane. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows.",
+        "A credential-masked snapshot from the node that runs it. Returns the last `lines` terminal lines, the saved exit snapshot or the latest headless turn. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows.",
       query: paneQuery,
     },
     {
@@ -61,7 +61,7 @@ const controls = named => {
       ...common,
       summary: `Follow the terminal of ${which}`,
       description:
-        'Server-sent JSON frames with mode, terminal columns when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero.',
+        'Server-sent JSON frames with mode, terminal columns when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero. Returns 429 when the per-principal or server-wide stream limit is reached.',
       produces: 'sse',
     },
     ...Object.entries(SESSION).map(([action, [verb, summary]]) => ({

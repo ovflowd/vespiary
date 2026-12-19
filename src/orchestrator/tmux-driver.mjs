@@ -13,7 +13,7 @@ import {
   STARTING_GRACE_MS,
 } from './constants.mjs';
 import { evaluateGuard, initialGuardState, markTyped } from './guard.mjs';
-import { blocksTyping, classifyPane, paneSignature } from './pane.mjs';
+import * as panes from './pane.mjs';
 import {
   buildInteractiveInvocation,
   describeQuickExit as quickExit,
@@ -215,7 +215,7 @@ export class TmuxDriver {
       ? this.runtime.getProvider(session.provider).paneHints
       : NO_PANE_HINTS;
 
-    return classifyPane(text, hints, this.runtime.clock.now());
+    return panes.classifyPane(text, hints, this.runtime.clock.now());
   }
 
   /**
@@ -229,7 +229,7 @@ export class TmuxDriver {
    */
   async typeLine(text) {
     const before = await this.tmux.capture({ lines: PANE_LINES });
-    if (blocksTyping(this.#classify(before))) {
+    if (panes.blocksTyping(this.#classify(before))) {
       return false;
     }
 
@@ -249,7 +249,7 @@ export class TmuxDriver {
 
     await this.sleep(this.typeDelayMs);
     const typed = await this.tmux.capture({ lines: PANE_LINES });
-    if (blocksTyping(this.#classify(typed))) {
+    if (panes.blocksTyping(this.#classify(typed))) {
       // The typed text itself can read as a screen (a pasted sign-in menu
       // hides the prompt), and left in the input box it would block every
       // later try, so clear it; C-u only edits a line, it answers nothing.
@@ -265,7 +265,7 @@ export class TmuxDriver {
       .catch(() => null);
     this.runtime.guard = markTyped(
       this.runtime.guard,
-      after === null ? null : paneSignature(after)
+      after === null ? null : panes.paneSignature(after)
     );
 
     return true;
@@ -432,7 +432,7 @@ export class TmuxDriver {
     const text = await this.tmux.capture({ lines: PANE_LINES });
     const now = runtime.clock.now();
     const provider = runtime.getProvider(session.provider);
-    const view = classifyPane(text, provider.paneHints, now);
+    const view = panes.classifyPane(text, provider.paneHints, now);
     const pending = await runtime.gatherPending();
     const accountReady = await runtime.accountReady(session, view.screen);
     const result = evaluateGuard({
@@ -442,7 +442,7 @@ export class TmuxDriver {
         alive: true,
         busy: view.busy,
         dialog: view.dialog,
-        signature: paneSignature(text),
+        signature: panes.paneSignature(text),
         limited: view.limited,
         activity,
         screen: view.screen,
@@ -479,8 +479,8 @@ export class TmuxDriver {
 
     if (pane) {
       this.#exitProvider = this.runtime.session?.provider ?? null;
-      this.#exitText = await this.tmux
-        .capture({ lines: EXIT_LINES })
+      this.#exitText = await panes
+        .maskedCapture(this.tmux, EXIT_LINES)
         .catch(() => '');
       await this.tmux.killSession();
     }

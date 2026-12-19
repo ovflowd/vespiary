@@ -110,6 +110,8 @@ describe('settings schema', () => {
       rpId: null,
       rpName: 'Vespiary',
       origins: [],
+      paneStreamsPerPrincipal: 3,
+      paneStreamsTotal: 20,
       sessionTtlHours: 168,
     });
     assert.deepEqual(settings.executor, {

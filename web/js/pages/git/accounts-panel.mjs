@@ -9,6 +9,7 @@ import { html } from '../../lib/html.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import { AccountCard } from './account-card.mjs';
 import { AccountForm } from './account-form.mjs';
+import { runAccountTest } from './shared.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -27,9 +28,7 @@ const TOAST_TONES = /** @type {Record<string, 'ok' | 'info' | 'danger'>} */ ({
  */
 const testAccount = async account => {
   try {
-    const check = await api.post(
-      `/git/accounts/${encodeURIComponent(account.id)}/test`
-    );
+    const check = await runAccountTest(account.id);
     toast(
       `${account.label}: ${check.status}: ${check.detail}`,
       TOAST_TONES[check.status] ?? 'info'

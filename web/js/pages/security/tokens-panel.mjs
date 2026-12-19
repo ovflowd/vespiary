@@ -33,7 +33,7 @@ import { TOKEN_ROLES } from '../../lib/constants.mjs';
 import { useDraft, useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
-import { scopeId, Reference, useNames } from './names.mjs';
+import { scopeId, useNames } from './names.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -61,11 +61,10 @@ const ROLE_HINTS = /** @type {Record<string, string>} */ ({
  */
 export const TokenRow = ({ token, names, onRevoke }) => {
   const id = token.job ? null : scopeId(token.scope);
+  const job = id ? { id, title: names.get(id) ?? 'Job' } : token.job;
   return html`<tr>
-    <th data-label="Label" scope="row">
-      <${TokenLabel} token=${id ? { ...token, scope: null } : token} />
-      <div class="muted small">${token.id}</div>
-      ${id && html`<div class="small"><${Reference} id=${id} value=${token.scope} names=${names} /></div>`}
+    <th data-label="Label" scope="row" title=${token.id}>
+      <${TokenLabel} token=${{ ...token, job }} />
     </th>
     <td data-label="Role">
       <${Badge}
@@ -74,13 +73,17 @@ export const TokenRow = ({ token, names, onRevoke }) => {
         >${token.role}<//
       >
     </td>
-    <td data-label="Created"><${Time} at=${token.createdAt} /></td>
-    <td data-label="Last used"><${Time} at=${token.lastUsedAt} /></td>
-    <td data-label="Expires">
+    <td class="muted small" data-label="Created">
+      <${Time} at=${token.createdAt} />
+    </td>
+    <td class="muted small" data-label="Last used">
+      <${Time} at=${token.lastUsedAt} />
+    </td>
+    <td class="muted small" data-label="Expires">
       ${token.expiresAt ? html`<${Time} at=${token.expiresAt} />` : 'never'}
     </td>
     <${ActionsCell} label="Actions">
-      ${token.revoked ? html`<${Badge}>revoked<//>` : html`<${ActionButton} class="small danger" onClick=${() => onRevoke(token)}><${Icon} name="trash" />Revoke<//>`}
+      ${token.revoked ? html`<${Badge}>revoked<//>` : html`<${ActionButton} class="small icon danger" label=${`Revoke ${job?.title ?? token.label}`} onClick=${() => onRevoke(token)}><${Icon} name="trash" /><//>`}
     <//>
   </tr>`;
 };

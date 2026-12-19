@@ -62,6 +62,7 @@ export interface SseStream {
   /** Runs `listener` when the stream closes (at once when already closed). */
   onClose(listener: () => void): void;
   closed(): boolean;
+  ready(): boolean;
 }
 
 /** A registered route, as Fastify's `onRoute` hook saw it. */

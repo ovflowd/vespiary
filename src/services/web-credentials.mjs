@@ -272,8 +272,8 @@ export const removeAccessOf = async (deps, person, options) => {
  * @param {{ keepLast?: boolean }} [options] - Refuse to remove the last one
  * @returns {Promise<WebAuthnCredential>} The removed credential
  */
-export const removeCredential = (deps, id, options = {}) =>
-  deps.tx.run(async () => {
+export const removeCredential = async (deps, id, options = {}) => {
+  const removed = await deps.tx.run(async () => {
     await lockPeople(deps);
 
     const credential = await getCredential(deps, id);
@@ -305,3 +305,6 @@ export const removeCredential = (deps, id, options = {}) =>
 
     return credential;
   });
+  deps.events.revoke(`credential:${id}`);
+  return removed;
+};

@@ -4493,6 +4493,18 @@
                           "type": "string"
                         }
                       },
+                      "paneStreamsPerPrincipal": {
+                        "default": 3,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
+                      "paneStreamsTotal": {
+                        "default": 20,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
                       "sessionTtlHours": {
                         "default": 168,
                         "type": "integer",
@@ -9325,7 +9337,7 @@
           "Orchestrators"
         ],
         "summary": "Read the tmux pane of the `main` orchestrator",
-        "description": "Roles: `admin`.\n\nIts last `lines` lines, from the node that runs it. A headless orchestrator has no pane. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows.",
+        "description": "Roles: `admin`.\n\nA credential-masked snapshot from the node that runs it. Returns the last `lines` terminal lines, the saved exit snapshot or the latest headless turn. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows.",
         "parameters": [
           {
             "name": "lines",
@@ -9377,7 +9389,7 @@
           "Orchestrators"
         ],
         "summary": "Follow the terminal of the `main` orchestrator",
-        "description": "Roles: `admin`.\n\nServer-sent JSON frames with mode, terminal columns when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero.",
+        "description": "Roles: `admin`.\n\nServer-sent JSON frames with mode, terminal columns when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero. Returns 429 when the per-principal or server-wide stream limit is reached.",
         "responses": {
           "200": {
             "description": "OK",
@@ -9824,7 +9836,7 @@
           "Orchestrators"
         ],
         "summary": "Read the tmux pane of an orchestrator",
-        "description": "Roles: `admin`.\n\nIts last `lines` lines, from the node that runs it. A headless orchestrator has no pane. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows.",
+        "description": "Roles: `admin`.\n\nA credential-masked snapshot from the node that runs it. Returns the last `lines` terminal lines, the saved exit snapshot or the latest headless turn. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows.",
         "parameters": [
           {
             "name": "id",
@@ -9885,7 +9897,7 @@
           "Orchestrators"
         ],
         "summary": "Follow the terminal of an orchestrator",
-        "description": "Roles: `admin`.\n\nServer-sent JSON frames with mode, terminal columns when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero.",
+        "description": "Roles: `admin`.\n\nServer-sent JSON frames with mode, terminal columns when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero. Returns 429 when the per-principal or server-wide stream limit is reached.",
         "parameters": [
           {
             "name": "id",

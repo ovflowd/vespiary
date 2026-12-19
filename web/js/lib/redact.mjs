@@ -110,6 +110,105 @@ const urls = (text, spans) => {
 
 const sensitive =
   /token|secret|password|passwd|credential|(?:api|private|master)[-_]?key|(?:^|[-_])key(?:$|[-_])/i;
+const credentialHeader =
+  /^(?:(?:proxy-)?authorization|cookie|x-api-key|private-token)$/i;
+
+/**
+ * @param {string} quote - Current shell quote
+ * @param {string} next - Character after a backslash
+ * @returns {boolean} Whether the backslash escapes the next character
+ */
+const shellEscape = (quote, next) =>
+  quote !== "'" && (!quote || /["`$\\\n]/u.test(next));
+
+/**
+ * Decode the name through the first colon and track the source range of
+ * the value across adjacent quoted and escaped segments.
+ * @param {string} text - Unmodified input view
+ * @param {number} offset - Start of word
+ * @returns {{name: string, start: number, closing: number, end: number}} Word offsets
+ */
+const shellWord = (text, offset) => {
+  let i = offset;
+  const boundary = /[ \t\n|&;()<>]/u;
+  let name = '';
+  let quote = '';
+  let start = 0;
+  let closing = -1;
+  while (i < text.length && (quote || !boundary.test(text[i]))) {
+    let char = text[i++];
+    if (char === quote) {
+      quote = '';
+      if (closing === 0) {
+        closing = i - 1;
+      }
+      continue;
+    }
+    if (!quote && /["']/u.test(char)) {
+      quote = char;
+      continue;
+    }
+    if (char === '\\' && i < text.length && shellEscape(quote, text[i])) {
+      char = text[i++];
+      if (char === '\n') {
+        continue;
+      }
+    }
+    if (!start) {
+      if (char === ':') {
+        start = i;
+        closing = quote ? 0 : -1;
+      } else {
+        name += char;
+      }
+    }
+  }
+  return { name, start, closing, end: i };
+};
+
+/**
+ * @param {string} text - Unmodified input view
+ * @param {Uint8Array} spans - Per-character union
+ */
+const shellHeaders = (text, spans) => {
+  for (let i = 0; i < text.length; i++) {
+    const { name, closing, end, start: value } = shellWord(text, i);
+    let start = value;
+    i = end;
+    if (
+      start &&
+      credentialHeader.test(name.replace(/^(?:-H|--header=?)/u, ''))
+    ) {
+      while (start < end && /[ \t]/u.test(text[start])) {
+        start++;
+      }
+      // Preserve a closing quote around the header or just its name and colon.
+      if (closing === start) {
+        start++;
+      }
+      spans.fill(MASK, start, closing === end - 1 ? closing : end);
+    }
+  }
+};
+
+const option =
+  /--(?:password|passwd|token|secret|api-key|apikey|auth|bearer|authorization|cookie|key)\b(?:[ \t]*=[ \t]*|\s+)/gi;
+
+/**
+ * @param {string} text - Printable command
+ * @param {Uint8Array} spans - Per-character union
+ */
+const shellOptions = (text, spans) => {
+  let covered = 0;
+  for (const match of text.matchAll(option)) {
+    const start = match.index + match[0].length;
+    if (start >= covered) {
+      covered = shellWord(text, start).end;
+      spans.fill(MASK, start, covered);
+    }
+  }
+};
+
 const schemeValue =
   /(?:bearer|basic|token|digest|negotiate|ntlm|oauth2?|apikey|aws4-hmac-sha256)[ \t]+[^\s&;,]+/iy;
 
@@ -143,8 +242,9 @@ const valueEnd = (text, start) => {
 /** @param {string} text - Unmodified input view
  * @param {Uint8Array} spans - Per-character union
  * @param {Uint8Array} removed - URL delimiters
+ * @param {boolean} pane - Match shell assignments across rows
  */
-const assignments = (text, spans, removed) => {
+const assignments = (text, spans, removed, pane) => {
   const keys = /\b([\w-]+)(?:["']?[ \t]*([=:])[ \t]*)?/g;
   let covered = 0;
   for (const match of text.matchAll(keys)) {
@@ -161,7 +261,13 @@ const assignments = (text, spans, removed) => {
     if (removed[start] === USERINFO) {
       continue;
     }
-    let end = valueEnd(text, start);
+    let end =
+      start < covered
+        ? covered
+        : Math.max(
+            valueEnd(text, start),
+            pane ? shellWord(text, start).end : start
+          );
     // Nested unquoted keys share a suffix. Visit and mark it only once.
     end = Math.max(end, covered);
     while (end < text.length && !/[\s&;,]/u.test(text[end])) {
@@ -185,13 +291,16 @@ const credentials = [
 /**
  * Each rule sees the same text. A dense span union avoids sorting matches.
  * @param {string} text - Input view
+ * @param {boolean} pane - Match shell assignments across rows
  * @returns {Uint8Array} Rendering action at each offset
  */
-const collect = text => {
+const collect = (text, pane) => {
   const spans = new Uint8Array(text.length);
   const removed = new Uint8Array(text.length);
   urls(text, removed);
-  assignments(text, spans, removed);
+  shellHeaders(text, spans);
+  shellOptions(text, spans);
+  assignments(text, spans, removed, pane);
   for (const match of text.matchAll(known)) {
     spans.fill(MASK, match.index, match.index + match[0].length);
   }
@@ -231,15 +340,16 @@ export const awaitsCredential = line =>
 /**
  * Union the original and terminal-cleaned matches before emitting any text.
  * @param {unknown} value - Provider or log text
+ * @param {{pane?: boolean}} [options] - Scan terminal rows together
  * @returns {string} Redacted text
  */
-export const redactText = value => {
+export const redactText = (value, { pane = false } = {}) => {
   if (typeof value !== 'string') {
     return '';
   }
   const { text, offsets } = printableText(value);
-  const spans = collect(text);
-  const raw = offsets && collect(value);
+  const spans = collect(text, pane);
+  const raw = offsets && collect(value, pane);
   let result = '';
   let masked = false;
   let line = '';
@@ -248,7 +358,7 @@ export const redactText = value => {
     if (action === REMOVE) {
       continue;
     }
-    if (action === MASK) {
+    if (action === MASK && text[i] !== '\n') {
       if (!masked) {
         line += '[redacted]';
       }

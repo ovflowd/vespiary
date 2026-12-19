@@ -218,9 +218,11 @@ const registerControls = (app, ctx, fleet, { prefix, idOf }) => {
     async (request, reply) => {
       const id = idOf(request);
       runningOf(fleet, id);
-      await streamPane(request, reply, ctx, () =>
-        runningOf(fleet, id).pane({ ansi: true, lines: 2000 })
-      );
+      await streamPane(request, reply, ctx, {
+        id,
+        /** Capture the current session even after a restart. */
+        capture: () => runningOf(fleet, id).pane({ ansi: true, lines: 2000 }),
+      });
     }
   );
 

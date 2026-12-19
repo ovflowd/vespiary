@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { createPaneReader, paneLines } from '../../../lib/pane-lines.mjs';
+import { paneLines } from '../../../lib/pane-lines.mjs';
 import {
   atEnd,
   terminalRows,
@@ -68,7 +68,37 @@ it('masks split credentials before rendering, removes OSC links and bounds histo
 });
 
 it('rechecks continued headers when unchanged lines move', () => {
-  const read = createPaneReader();
-  assert.deepEqual(read('Ready\nvalue'), ['Ready', 'value']);
-  assert.deepEqual(read('Bearer\nvalue'), ['Bearer', '[redacted]']);
+  assert.deepEqual(paneLines('Ready\nvalue'), ['Ready', 'value']);
+  assert.deepEqual(paneLines('Bearer\nvalue'), ['Bearer', '[redacted]']);
+});
+
+it('masks complete shell words across SGR, escapes and newlines', () => {
+  for (const name of [
+    'password',
+    'passwd',
+    'token',
+    'secret',
+    'api-key',
+    'apikey',
+    'auth',
+    'bearer',
+    'authorization',
+    'cookie',
+    'key',
+  ]) {
+    assert.deepEqual(paneLines(`--\x1b[32m${name} one\\ tw\x1b[m o`), [
+      `\x1b[m--${name} [redacted] o`,
+    ]);
+  }
+  assert.deepEqual(
+    paneLines(
+      'TOKEN=one\\ two\nTOKEN=left"right tail"\nTOKEN=\'first\nsecond\' ok'
+    ),
+    [
+      'TOKEN=[redacted]',
+      'TOKEN=[redacted]',
+      'TOKEN=[redacted]',
+      '[redacted] ok',
+    ]
+  );
 });

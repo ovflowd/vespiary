@@ -1424,6 +1424,9 @@ dialog {
   max-height: calc(100vh - 2rem);
   box-shadow: 0 10px 40px rgb(0 0 0 / 0.3);
 }
+dialog:focus-visible {
+  outline: none;
+}
 dialog.wide {
   width: min(52rem, calc(100vw - 2rem));
 }
@@ -1463,6 +1466,69 @@ dialog header h2 {
 }
 .security-table tbody :is(td, th) {
   overflow-wrap: anywhere;
+}
+.security-table:is(.sessions-table, .tokens-table) tbody :is(td, th),
+.access-passkey {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.security-table .reference {
+  display: block;
+}
+.security-name {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.security-name > :is(svg, .badge) {
+  flex: none;
+}
+.security-name > .badge {
+  margin-inline-end: 0;
+}
+@container (54rem <= width < 68rem) {
+  .sessions-table :is(th, td) {
+    padding-inline: 0.4rem;
+  }
+  .sessions-table .security-name > .badge {
+    width: 0.65rem;
+    height: 0.65rem;
+    padding: 0;
+    overflow: hidden;
+    background: var(--info);
+    text-indent: 1rem;
+    order: -1;
+  }
+  .sessions-table thead th:nth-child(4) {
+    width: 8rem;
+  }
+}
+.sessions-table thead th:first-child {
+  width: 26%;
+}
+.sessions-table thead th:nth-child(2) {
+  width: 21%;
+}
+.tokens-table thead th:first-child {
+  width: 35%;
+}
+:is(.sessions-table, .tokens-table) thead th:last-child {
+  width: 4rem;
+}
+.tokens-table .token-name {
+  max-width: 100%;
+}
+.access-passkey {
+  grid-column: span 2;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+.passkey-details {
+  min-width: 0;
 }
 .audit-table thead th:first-child {
   width: 7rem;
@@ -2249,6 +2315,24 @@ button.identity-name {
   gap: 0.15rem;
   min-width: 0;
   padding-top: 0.15rem;
+}
+.check-body:has(> button) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 0.5rem;
+}
+.check-body > button {
+  grid-column: 2;
+  grid-row: 1 / span 4;
+}
+.check-body > :not(button) {
+  grid-column: 1;
+}
+button.checks-toggle {
+  white-space: normal;
+  padding-inline: 0.25rem;
+}
+.checks-toggle[aria-expanded='true'] > svg:last-child {
+  transform: rotate(180deg);
 }
 .check-name {
   font-weight: 600;
@@ -3418,8 +3502,53 @@ button.meter-detail {
   background: transparent;
   padding: 0;
 }
-ol.guide .snippet {
-  margin-top: 0.4rem;
+.snippet-file {
+  grid-template-columns: minmax(0, 1fr);
+}
+.snippet-file figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.4rem;
+}
+.snippet-file pre {
+  position: relative;
+  overflow-x: auto;
+  white-space: pre;
+  font-size: 0.875rem;
+}
+.snippet-file pre code {
+  font-size: inherit;
+}
+.setup-steps {
+  display: grid;
+  gap: 1.25rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  min-width: 0;
+}
+.setup-steps li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.75rem;
+}
+.setup-steps strong {
+  line-height: 1.6rem;
+  font-size: 0.95rem;
+}
+.setup-steps p {
+  margin: 0.25rem 0 0.75rem;
+}
+.setup-steps .notice {
+  margin-top: 0.75rem;
+}
+.files-enabled {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--ok);
 }
 /* The count of updates in a node's Update button. */
 button .count {

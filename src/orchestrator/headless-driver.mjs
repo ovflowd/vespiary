@@ -2,6 +2,7 @@ import { invalid } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 import { usageLimitOf } from '#providers/limits.mjs';
+import { maskPane } from '#web/lib/pane-lines.mjs';
 
 import { RESUME_REASONS, TURN_TIMEOUT_MS } from './constants.mjs';
 import { evaluateGuard, holdsWakes } from './guard.mjs';
@@ -200,11 +201,12 @@ export class HeadlessDriver {
       lastActivityAt: runtime.clock.now(),
       nudgesInRow: 0,
     };
+    result.error = result.error && maskPane(result.error);
     this.#lastTurn = {
       at: runtime.clock.now(),
       exitCode: result.exitCode,
       error: result.error,
-      text: result.text,
+      text: maskPane(result.text),
     };
 
     return result;

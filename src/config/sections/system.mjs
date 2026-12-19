@@ -25,6 +25,8 @@ export const dashboardSchema = z
       .default(null),
     rpName: z.string().min(1).max(64).default('Vespiary'),
     origins: z.array(origin).max(16).default([]),
+    paneStreamsPerPrincipal: positiveInt.default(3),
+    paneStreamsTotal: positiveInt.default(20),
     sessionTtlHours: positiveInt.max(24 * 365).default(168),
   })
   .prefault({});

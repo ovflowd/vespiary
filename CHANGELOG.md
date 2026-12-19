@@ -503,8 +503,22 @@ Each release's notes are its section of this file (see
 - Web chat slides in between navigation and the page and remembers whether you left it
   open. Below 760 pixels it fills the screen.
 
+- The Files dialog now guides you through sharing folders and shows when Files is on.
+
+- Git checks now appear above the tabs with links and individual retries. Git and runner checks
+  expand automatically when they need attention.
+
+- Security shows people, devices and short browser names, with IDs in tooltips. You can copy
+  credential IDs from Sessions and People.
+
+- Diagnostics now mask credentials across mixed URL, JSON and HTML escapes even when a
+  decoded line break belongs to the credential.
+
 - Follow the orchestrator in a read-only colour console with scrollback, adjustable text,
   fullscreen viewing and credential masking when reading or copying output.
+
+- The server masks credentials in console snapshots and live output. Live views share
+  captures, limit concurrent readers and stop when admin access ends.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

@@ -2,6 +2,7 @@ import { hash } from 'node:crypto';
 
 import { collapseWhitespace, truncate } from '#core/text.mjs';
 import { parseResetsAt } from '#providers/limits.mjs';
+import { maskPane } from '#web/lib/pane-lines.mjs';
 
 import { LIVE_LINES, MAX_LINE, NOTICE_LINES } from './constants.mjs';
 
@@ -443,3 +444,14 @@ export const typeableLine = (text, max = MAX_LINE) =>
     collapseWhitespace(text.replaceAll(/[\p{Cc}\u2028\u2029]+/gu, ' ')),
     max
   );
+
+/**
+ * @param {import('./types.d.ts').Tmux} tmux - Live terminal
+ * @param {number} lines - Requested history
+ * @param {boolean} [ansi] - Keep terminal colours
+ * @returns {Promise<string>} Snapshot safe for storage or delivery
+ */
+export const maskedCapture = async (tmux, lines, ansi) => {
+  const text = await tmux.capture({ lines, ansi });
+  return maskPane(text);
+};
