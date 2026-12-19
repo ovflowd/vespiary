@@ -61,23 +61,13 @@ it('requeues a host refusal even when the base is unchanged', async () => {
       status: 422,
     },
   });
-  const error = await swap({ env: {} }, target('github.com'), host.fetch).catch(
-    cause => cause
+  await assert.rejects(swap({ env: {} }, target('github.com'), host.fetch));
+  const tip = await reconcile(
+    async () => expected,
+    { env: {} },
+    target('github.com')
   );
-  const tip = await reconcile(async () => expected, head, error);
   assert.equal(tip, expected);
-  const landed = await reconcile(async () => head, head, error);
-  assert.equal(landed, head);
-  await assert.rejects(
-    reconcile(
-      async () => {
-        throw new Error('offline');
-      },
-      head,
-      error
-    ),
-    UnknownSwap
-  );
 });
 
 it('reads back a lost reply and never resends an ambiguous update', async () => {
@@ -88,16 +78,26 @@ it('reads back a lost reply and never resends an ambiguous update', async () => 
     },
   });
   await assert.rejects(swap({ env: {} }, target('github.com'), host.fetch));
-  const landed = await reconcile(async () => head, head);
-  assert.equal(landed, head);
-  await assert.rejects(
-    reconcile(async () => expected, head),
-    UnknownSwap
+  const landed = await reconcile(
+    async () => head,
+    { env: {} },
+    target('github.com')
   );
+  assert.equal(landed, head);
+  const unchanged = await reconcile(
+    async () => expected,
+    { env: {} },
+    target('github.com')
+  );
+  assert.equal(unchanged, expected);
   await assert.rejects(
-    reconcile(async () => {
-      throw new Error('offline');
-    }, head),
+    reconcile(
+      async () => {
+        throw new Error('offline');
+      },
+      { env: {} },
+      target('github.com')
+    ),
     UnknownSwap
   );
   assert.equal(host.calls.length, 2);

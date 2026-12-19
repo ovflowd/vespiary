@@ -86,6 +86,12 @@ async function repository(home) {
   return { source: `file://${cwd}`, run, head, base, moved };
 }
 for (const scenario of [
+  'exit1',
+  'exit255',
+  'refused',
+  'unreadable',
+  'cleanup',
+  'postmove',
   'move',
   'lease',
   'land',
@@ -223,6 +229,18 @@ for (const scenario of [
         await set(...args);
       };
     }
+    const unreadable = ['unreadable', 'cleanup'].includes(scenario);
+    let cleanupFailed = false;
+    if (scenario === 'cleanup') {
+      const get = kv.get;
+      kv.get = async (...args) => {
+        if (args[0] === 'git.minted') {
+          cleanupFailed = true;
+          throw new Error('cleanup unavailable');
+        }
+        return get(...args);
+      };
+    }
     /** Simulate concurrent changes to the remote. */
     async function changeRemote() {
       if (scenario === 'delete') {
@@ -234,7 +252,34 @@ for (const scenario of [
       if (scenario === 'diverge') {
         await run('branch', '-f', 'main', moved);
       }
-      if (['move', 'unknown'].includes(scenario)) {
+      if (unreadable || ['exit1', 'exit255', 'refused'].includes(scenario)) {
+        const bin = join(t.paths.home, 'bin');
+        await mkdir(bin);
+        ctx.env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+        await writeFile(
+          join(bin, 'git'),
+          `#!/bin/sh
+PATH=\${PATH#*:}
+if [ "$1" = push ]; then
+  ${scenario === 'refused' ? 'exit 1' : 'git "$@" || exit 99'}
+  touch attempted
+  exit ${scenario === 'exit255' ? 255 : 1}
+fi
+${unreadable ? 'if [ -f attempted ]; then exit 128; fi' : ''}
+exec git "$@"
+`,
+          { mode: 0o700 }
+        );
+      }
+      if (['move', 'postmove', 'unknown', 'exit255'].includes(scenario)) {
+        const tree = await run('rev-parse', `${head}^{tree}`);
+        let next = moved;
+        if (scenario === 'unknown') {
+          next = await run('commit-tree', tree, '-m', 'unrelated');
+        }
+        if (scenario === 'exit255') {
+          next = await run('commit-tree', tree, '-p', head, '-m', 'later');
+        }
         await writeFile(
           join(
             t.paths.home,
@@ -243,7 +288,7 @@ for (const scenario of [
             move ? 'pre-receive' : 'post-receive'
           ),
           `#!/bin/sh
-echo ${moved} >refs/heads/main
+echo ${next} >refs/heads/main
 `,
           { mode: 0o700 }
         );
@@ -255,6 +300,34 @@ echo ${moved} >refs/heads/main
       processProject(ctx, p, 'main'),
     ]);
     const final = await readLane(ctx, p);
+    if (unreadable) {
+      assert.equal(cleanupFailed, scenario === 'cleanup');
+      assert.equal(final.entries[0].state, 'unknown: verify');
+      assert.equal(final.paused, true);
+      const alerts = await t.services.eventsLog.list({ types: ['alert'] });
+      assert.ok(
+        alerts.some(row =>
+          String(row.data.text).includes(`${id} unknown: verify`)
+        )
+      );
+      return;
+    }
+    if (['exit1', 'exit255'].includes(scenario)) {
+      await verifyLanding();
+      return;
+    }
+    async function verifyLanding() {
+      const reason = `landed (read-back), git exit ${scenario.slice(4)}`;
+      assert.equal(final.entries[0].state, 'landed', final.entries[0].reason);
+      assert.equal(final.entries[0].reason, reason);
+      const events = await audit.list({ action: 'merge.landed' });
+      assert.equal(events[0].data.reason, reason);
+      const revision = await run(
+        'rev-parse',
+        scenario === 'exit1' ? 'main' : 'main^'
+      );
+      assert.equal(revision, head);
+    }
     if (['unknown', 'uncertain'].includes(scenario)) {
       await verifyOutcome();
       return;
@@ -334,7 +407,7 @@ echo ${moved} >refs/heads/main
     }
     assert.equal(
       sha,
-      ['move', 'lease', 'diverge'].includes(scenario) ? moved : base
+      ['move', 'postmove', 'lease', 'diverge'].includes(scenario) ? moved : base
     );
     assert.equal(final.entries[0].approved, undefined);
     await tick(ctx);

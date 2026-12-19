@@ -19,6 +19,7 @@ export async function saveOutcome(ctx, old, lane, { entry: e, operator }) {
     action: e.state === 'landed' ? 'merge.landed' : 'merge.not-landed',
     target: e.id,
     data: {
+      reason: e.reason,
       checks: e.checks,
       results: e.results,
       baseline: e.baseline,

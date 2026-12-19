@@ -65,11 +65,10 @@ export async function swap(options, target, request = globalThis.fetch) {
     ],
     options
   );
-  if (result.code === 1) {
-    throw conflict('Git refused the base update');
-  }
   if (result.code !== 0) {
-    throw new VespiaryError('E_UNAVAILABLE', 'Git push outcome unavailable');
+    throw new VespiaryError('E_UNAVAILABLE', 'Git push outcome unavailable', {
+      details: result.code,
+    });
   }
 }
 /** @param {Transport|null|undefined} transport - Scoped grant

@@ -173,6 +173,21 @@ export async function processProject(ctx, p, base) {
     processLane(ctx, p, { base: target, id })
   );
 }
+/** Native disposal puts the original failure in suppressed.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Entry} entry - Current job
+ * @param {unknown} error - Possibly nested disposal failure
+ * @returns {unknown} Landing failure */
+function landingError(ctx, entry, error) {
+  if (!(error instanceof SuppressedError)) {
+    return error;
+  }
+  ctx.log.warn({ err: error, job: entry.id }, 'Merge cleanup failed');
+  const primary = landingError(ctx, entry, error.error);
+  return primary instanceof UnknownSwap
+    ? primary
+    : landingError(ctx, entry, error.suppressed);
+}
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
  * @param {{base:string,id:string}} claim - Leased branch */
@@ -195,7 +210,8 @@ async function processLane(ctx, p, { base, id }) {
       old = structuredClone(lane);
     }
     await advance(ctx, p, lane, entry);
-  } catch (error) {
+  } catch (caught) {
+    const error = landingError(ctx, entry, caught);
     if (policy.pauseOnRedBase && entry.baseline?.some(v => v !== 'ok')) {
       lane.paused = true;
     }
