@@ -3,6 +3,10 @@ import { boardBody } from '#api/routes/board.mjs';
 import { recentQuery, streamQuery } from '#api/routes/events.mjs';
 import { logsQuery } from '#api/routes/logs.mjs';
 import { usageQuery } from '#api/routes/usage.mjs';
+import {
+  notificationChange,
+  notificationQuery,
+} from '#services/notifications.mjs';
 
 import { V1 } from '../constants.mjs';
 import { ADMIN, ORCHESTRATOR, READ } from '../roles.mjs';
@@ -21,6 +25,27 @@ const DOCS_CLOCK = {
 
 /** @type {Operation[]} */
 export const STATUS_OPERATIONS = [
+  {
+    method: 'GET',
+    path: `${V1}/notifications`,
+    id: 'listNotifications',
+    tag: 'Status',
+    summary: 'List personal notifications and action counts',
+    roles: READ,
+    projects: 'scoped',
+    query: notificationQuery,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/notifications`,
+    id: 'changeNotifications',
+    tag: 'Status',
+    summary: 'Read, dismiss or snooze personal notifications',
+    roles: READ,
+    projects: 'scoped',
+    body: notificationChange,
+    query: notificationQuery,
+  },
   {
     method: 'GET',
     path: `${V1}/status`,

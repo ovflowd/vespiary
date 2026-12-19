@@ -16,6 +16,7 @@ import {
 } from './constants.mjs';
 import { formatMessage } from './format.mjs';
 import { createNotifyIntake } from './intake.mjs';
+import { deliverInbox } from './notification-delivery.mjs';
 import { createNotifier } from './notifier.mjs';
 import { createOutboxDrain } from './outbox-drain.mjs';
 import { internalNotifySchema } from './outbox.mjs';
@@ -77,6 +78,7 @@ export class Hub {
   #timers = [];
   /** @type {{ deliver: (message: OutboundMessage, done: Set<string>) => Promise<DeliveryResult> }} */
   #notifier;
+  #digest;
   /** @type {{ sweep: () => Promise<void> }} */
   #relay;
   /** @type {Router} */
@@ -120,6 +122,7 @@ export class Hub {
         resolveSecret: ref => services.secrets.resolve(ref),
       });
 
+    this.#digest = deliverInbox.bind(null, deps);
     this.#notifier = createNotifier(deps);
     this.#relay = createReplyRelay(deps);
     this.#router = createRouter({ ...deps, transcriber, paths });
@@ -650,21 +653,15 @@ export class Hub {
    * @returns {void}
    */
   #startLoops() {
-    const intervals = this.#intervals;
+    const { outboxMs, repliesMs, briefMs, superviseMs, pruneMs } =
+      this.#intervals;
 
-    this.#repeat('outbox', () => this.drainOutbox(), intervals.outboxMs);
-    this.#repeat('reply relay', () => this.sweepReplies(), intervals.repliesMs);
-    this.#repeat('daily brief', () => this.sendBrief(), intervals.briefMs);
-    this.#repeat(
-      'channel supervision',
-      () => this.supervise(),
-      intervals.superviseMs
-    );
-    this.#repeat(
-      'message map pruning',
-      () => this.#pruneMessageMaps(),
-      intervals.pruneMs
-    );
+    this.#repeat('outbox', () => this.drainOutbox(), outboxMs);
+    this.#repeat('reply relay', () => this.sweepReplies(), repliesMs);
+    this.#repeat('daily brief', () => this.sendBrief(), briefMs);
+    this.#repeat('inbox', this.#digest, 60000);
+    this.#repeat('channel supervision', () => this.supervise(), superviseMs);
+    this.#repeat('map pruning', () => this.#pruneMessageMaps(), pruneMs);
   }
 
   /**

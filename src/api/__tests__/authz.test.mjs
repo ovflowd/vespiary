@@ -72,6 +72,7 @@ const AGENT = {
  * @type {Record<string, string>}
  */
 const OBSERVER = {
+  'POST /api/v1/notifications': 'only personal notification state',
   'POST /mcp': 'read-only tools; the MCP server checks each tool',
   'POST /api/v1/security/gate/check':
     'asks what the gate would decide, changes nothing',
@@ -86,6 +87,7 @@ const OBSERVER = {
  * observer may see what it serves.
  */
 const READS = new Set([
+  'GET /api/v1/notifications',
   'GET /api/docs/openapi.json',
   'GET /api/docs/redoc.standalone.js',
   'GET /api/docs/reference.mjs',

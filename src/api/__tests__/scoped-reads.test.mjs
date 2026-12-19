@@ -545,6 +545,12 @@ describe('reads of a person limited to some projects', () => {
     );
     const child = await get(sessions.scoped, `/api/v1/jobs/${ids.childJob}`);
     assert.equal(child.body.parentId, null, 'its parent is of the other');
+    const inbox = await get(sessions.scoped, '/api/v1/notifications');
+    assert.equal(inbox.body.count, 2);
+    assert.deepEqual(
+      inbox.body.items.map((/** @type {any} */ row) => row.kind).toSorted(),
+      ['approval', 'request']
+    );
     const approvals = await get(sessions.scoped, '/api/v1/approvals');
     assert.deepEqual(
       approvals.body.approvals.map((/** @type {any} */ item) => item.ref),

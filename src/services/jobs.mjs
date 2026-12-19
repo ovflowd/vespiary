@@ -19,6 +19,7 @@ import {
 import { toJob } from './job-model.mjs';
 import { recordPush } from './job-push.mjs';
 import { checkJobs, jobDigest } from './job-set.mjs';
+import { jobNotices as notices } from './notification-query.mjs';
 import {
   bindOperations,
   clampLimit,
@@ -585,6 +586,7 @@ export const createJobsService = (deps, { projects }) =>
     {
       get,
       list,
+      notices,
       count,
       page,
       counts,

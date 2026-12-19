@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 
+import { createLogger } from '#core/logger.mjs';
+
 import {
   APPROVAL_MESSAGES_NAMESPACE,
   OUTBOX_NAMESPACE,
 } from '../constants.mjs';
+import { deliverInbox } from '../notification-delivery.mjs';
 import { enqueueInternal, enqueueNotification } from '../outbox.mjs';
 import { createHarness, GROUP, PHONES } from './fixtures/harness.mjs';
 
@@ -37,6 +40,40 @@ async function notify(harness, input) {
 }
 
 describe('notifications', () => {
+  it('sends an opted-in personal digest once, only while leading', async () => {
+    h = await createHarness({ messaging: { web: { enabled: true } } });
+    const { services, clock, hub } = h;
+    const people = await services.people.list();
+    const owner = people.find(p => p.name === 'Alice');
+    assert.ok(owner);
+    const deps = {
+      services,
+      clock,
+      hub,
+      log: createLogger({ level: 'silent' }),
+    };
+    await services.requests.post({
+      fromLabel: 'test',
+      source: 'cli',
+      text: 'choose a branch',
+    });
+    await services.kv.set('notification-delivery', `person:${owner.id}`, {
+      action: 'delivery',
+      kinds: ['request'],
+      channels: ['web'],
+      start: 0,
+      end: 0,
+    });
+    h.setLeader(false);
+    await deliverInbox(deps);
+    const before = await services.webChat.list(owner.id);
+    assert.equal(before.length, 0);
+    h.setLeader(true);
+    await deliverInbox(deps);
+    await deliverInbox(deps);
+    const after = await services.webChat.list(owner.id);
+    assert.equal(after.length, 1);
+  });
   it('mentions only the named people, never everyone', async () => {
     h = await createHarness();
     await notify(h, { kind: 'info', text: 'deploy finished', to: ['bob'] });

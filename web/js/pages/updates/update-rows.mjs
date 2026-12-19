@@ -43,7 +43,7 @@ const STATE_LABELS = {
  * @param {any} item - The CLI
  * @returns {Promise<boolean>} False when the owner backed out
  */
-const requestUpdate = async (node, item) => {
+export const requestUpdate = async (node, item) => {
   const helper = item.id === SYSTEM_NODE_TARGET;
   const ok = await confirmAction({
     title: `Update ${item.label} on ${node.name}?`,

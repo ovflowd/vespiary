@@ -1,0 +1,365 @@
+import { signal as observable } from '@preact/signals';
+import { useEffect, useState } from 'preact/hooks';
+
+import { api } from '../lib/api.mjs';
+import { ago } from '../lib/format.mjs';
+import { useResource } from '../lib/hooks.mjs';
+import { html } from '../lib/html.mjs';
+import { isAdmin } from '../lib/rights.mjs';
+import { href } from '../lib/router.mjs';
+import { toastError } from '../lib/toast.mjs';
+import { SingleView } from '../pages/approvals/single.mjs';
+import { ReplyForm } from '../pages/requests/request-detail.mjs';
+import { requestUpdate } from '../pages/updates/update-rows.mjs';
+import { ActionButton } from './buttons.mjs';
+import { Icon } from './icons.mjs';
+import { Skeleton } from './skeleton.mjs';
+import { ErrorNotice } from './ui.mjs';
+
+/** @import {Markup} from '../types.d.ts' */
+/** @typedef {{key:string,title:string,detail:string,kind:string,severity:string,at:number,path:string,ref?:string,read:boolean,leaving?:boolean,update?:any}} Entry */
+/** @typedef {(action:string,key?:string)=>void} Change */
+const open = observable(false);
+const totals = observable({ count: 0, critical: 0 });
+/** @type {Record<string,string>} */
+const icons = {
+  job: 'queue',
+  approval: 'approvals',
+  request: 'requests',
+  node: 'nodes',
+  doctor: 'settings',
+  usage: 'usage',
+  account: 'accounts',
+  update: 'updates',
+  security: 'updates',
+};
+
+/**
+ * Toggle both bell controls together.
+ * @returns {void}
+ */
+const toggle = () => {
+  open.value = !open.value;
+};
+
+/**
+ * Display only the number of outstanding actions.
+ * @returns {Markup} Bell
+ */
+export const Bell = () => {
+  const { count, critical } = totals.value;
+  return html`<button
+    class="ghost small inbox-bell"
+    aria-label=${`Notifications, ${count} need action`}
+    aria-expanded=${open.value}
+    aria-keyshortcuts="Alt+N"
+    data-tone=${critical ? 'critical' : (count && 'warning') || ''}
+    onClick=${toggle}
+  >
+    <${Icon} name="bell" />${count || null}
+  </button>`;
+};
+
+/**
+ * Load successive pages while the panel is visible.
+ * @param {AbortSignal} signal - Cancellation
+ * @returns {Promise<{expanded:boolean,delivery?:any,items:Entry[],count:number,critical:number}>} Inbox
+ */
+const load = async signal => {
+  const size = open.value ? 500 : 1;
+  const data = await api.get(`/notifications?limit=${size}`, { signal });
+  while (open.value && data.next !== null && data.next < 50000) {
+    const more = await api.get(`/notifications?limit=500&cursor=${data.next}`, {
+      signal,
+    });
+    data.items.push(...more.items);
+    data.next = more.next;
+  }
+  return { ...data, expanded: size === 500 };
+};
+
+/**
+ * Show a summary and expand the existing decision form on demand.
+ * @param {{row:Entry,change:Change}} props - Notice and state writer
+ * @returns {Markup} Row
+ */
+const Row = ({ row, change }) => {
+  const [review, setReview] = useState(false);
+  return html`<article
+    class="inbox-row"
+    inert=${row.leaving}
+    data-exit=${row.leaving}
+  >
+    <div class="inbox-line">
+      <${Icon} name=${icons[row.kind] ?? 'bell'} /><strong title=${row.title}
+        >${row.title}</strong
+      ><span class="count" data-tone=${row.severity}>${row.severity}</span>
+    </div>
+    <p class="small muted">
+      ${row.detail} · ${ago(row.at)}${row.read ? ' · Read' : ''}
+    </p>
+    <div class="inbox-buttons">
+      <a href=${href(row.path)} onClick=${toggle}
+        >${row.kind === 'account' ? 'Sign in' : 'Open'}</a
+      >
+      ${row.update && isAdmin() ? html`<${ActionButton} class="small" onClick=${() => requestUpdate(row.update.node, row.update.item)}>Update<//>` : null}
+      ${row.kind === 'request' && isAdmin() ? html`<button class="small" onClick=${() => setReview(!review)}>Reply</button>` : null}
+      ${row.ref ? html`<button class="small" onClick=${() => setReview(!review)}>Review</button>` : null}
+      ${row.read ? null : html`<button class="small ghost" onClick=${() => change('read', row.key)}>Mark read</button>`}
+      <select
+        aria-label="Snooze or dismiss"
+        onChange=${(/** @type {any} */ e) => {
+          change(e.target.value, row.key);
+          e.target.value = '';
+        }}
+      >
+        <option value="" disabled selected>More</option>
+        <option value="1h">Snooze 1h</option>
+        <option value="1d">Snooze 1d</option>
+        <option value="dismiss">Dismiss</option>
+      </select>
+    </div>
+    ${review && row.kind === 'request' ? html`<${ReplyForm} id=${row.path.split('/').at(-1)} closed=${false} onSent=${() => setReview(false)} />` : null}
+    ${review && row.ref ? html`<${SingleView} reference=${row.ref} />` : null}
+  </article>`;
+};
+
+/**
+ * Match a row against all three controls.
+ * @param {Entry} row - Notification
+ * @param {string} kind - Source
+ * @param {string} severity - Level
+ * @param {string} query - Search text
+ * @returns {boolean} Whether visible
+ */
+const matches = (row, kind, severity, query) =>
+  (!kind || row.kind === kind) &&
+  (!severity || row.severity === severity) &&
+  [row.title, row.detail].join(' ').toLowerCase().includes(query.toLowerCase());
+
+/**
+ * Keep disappearing rows inert through their short exit animation.
+ * @param {Entry[]} items - Latest snapshot
+ * @returns {Entry[]} Current rows plus exits
+ */
+const useExits = items => {
+  const [previous, remember] = useState(items);
+  useEffect(() => {
+    const timer = setTimeout(() => remember(items), 180);
+    return () => clearTimeout(timer);
+  }, [items]);
+  if (previous === items) {
+    return items;
+  }
+  const live = new Set(items.map(row => row.key));
+  return [
+    ...items,
+    ...previous
+      .filter(row => !live.has(row.key))
+      .map(row => ({ ...row, leaving: true })),
+  ];
+};
+
+/**
+ * Filter the complete list locally so counts stay independent of filters.
+ * @param {{items:Entry[],change:Change}} props - Current page
+ * @returns {Markup} Groups
+ */
+export const Inbox = ({ items, change }) => {
+  const [query, search] = useState('');
+  const [kind, setKind] = useState('');
+  const [severity, setSeverity] = useState('');
+  const filtered = useExits(items).filter(r =>
+    matches(r, kind, severity, query)
+  );
+  const actions = filtered.filter(r => r.severity !== 'info');
+  const info = filtered.filter(r => r.severity === 'info');
+  return html`<div class="stack">
+    <input
+      type="search"
+      aria-label="Search notifications"
+      placeholder="Search notifications"
+      value=${query}
+      onInput=${(/** @type {any} */ e) => search(e.target.value)}
+    />
+    <div class="inbox-buttons">
+      <select
+        aria-label="Kind"
+        value=${kind}
+        onChange=${(/** @type {any} */ e) => setKind(e.target.value)}
+      >
+        <option value="">All kinds</option>
+        ${[...new Set(items.map(r => r.kind))].map(k => html`<option>${k}</option>`)}
+      </select>
+      <select
+        aria-label="Severity"
+        value=${severity}
+        onChange=${(/** @type {any} */ e) => setSeverity(e.target.value)}
+      >
+        <option value="">All severities</option>
+        <option>critical</option>
+        <option>warning</option>
+        <option>info</option>
+      </select>
+      <button
+        class="small"
+        disabled=${!items.length}
+        onClick=${() => change('readAll')}
+      >
+        Mark all read
+      </button>
+    </div>
+    <h3>Needs your action (${actions.length})</h3>
+    ${
+      actions.length
+        ? Object.entries(Object.groupBy(actions, r => r.kind)).map(
+            ([name, list]) =>
+              html`<details key=${name} open>
+                <summary>${name} (${list?.length})</summary>
+                ${list?.map(row => html`<${Row} key=${row.key} row=${row} change=${change} />`)}
+              </details>`
+          )
+        : html`<p class="muted">No pending actions</p>`
+    }
+    <h3>For your information</h3>
+    ${info.length ? info.map(row => html`<${Row} key=${row.key} row=${row} change=${change} />`) : html`<p class="muted">No recent notices</p>`}
+  </div>`;
+};
+
+/**
+ * Register the bell shortcut for the current identity.
+ * @returns {void}
+ */
+const useShortcut = () => {
+  useEffect(() => {
+    /**
+     * Handle the global shortcut.
+     * @param {KeyboardEvent} event - Key
+     * @returns {void}
+     */
+    const shortcut = event => {
+      if (event.altKey && event.key.toLowerCase() === 'n') {
+        event.preventDefault();
+        toggle();
+      }
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => {
+      window.removeEventListener('keydown', shortcut);
+      totals.value = { count: 0, critical: 0 };
+      open.value = false;
+    };
+  }, []);
+};
+
+/**
+ * Manage optional direct messages without affecting shared channels.
+ * @param {{delivery:any,reload:()=>Promise<void>}} props - Personal settings
+ * @returns {Markup} Editor
+ */
+const Delivery = ({ delivery, reload }) => {
+  /**
+   * Save the selected kinds, destinations and quiet hours.
+   * @param {SubmitEvent} event - Form submission
+   * @returns {Promise<void>}
+   */
+  const save = async event => {
+    event.preventDefault();
+    const values = new FormData(
+      /** @type {HTMLFormElement} */ (event.currentTarget)
+    );
+    try {
+      await api.post('/notifications', {
+        action: 'delivery',
+        kinds: values.getAll('kinds'),
+        channels: values.getAll('channels'),
+        start: Number(values.get('start')),
+        end: Number(values.get('end')),
+      });
+      await reload();
+    } catch (error) {
+      toastError(error);
+    }
+  };
+  return html`<details>
+    <summary>Chat delivery</summary>
+    <form class="stack" onSubmit=${save}>
+      ${Object.entries({
+        channels: ['web', 'telegram', 'discord'],
+        kinds: [...Object.keys(icons), 'alert', 'store'],
+      }).map(
+        ([name, options]) =>
+          html`<fieldset>
+            <legend>${name}</legend>
+            <div class="inbox-buttons">
+              ${options.map(value => html`<label><input type="checkbox" name=${name} value=${value} checked=${delivery?.[name]?.includes(value) ?? false} /> ${value}</label>`)}
+            </div>
+          </fieldset>`
+      )}
+      <p>Quiet hours (UTC, equal hours disable)</p>
+      ${['start', 'end'].map(name => html`<label>${name}<input type="number" name=${name} value=${delivery?.[name] ?? 0} min="0" max="23" required /></label>`)}
+      <button type="submit">Save delivery</button>
+    </form>
+  </details>`;
+};
+
+/**
+ * Follow source events and check time-dependent conditions.
+ * @returns {Markup} Live region and optional dock
+ */
+export const Notifications = () => {
+  const { data, error, reload } = useResource(load, [open.value], {
+    events: [
+      'approval.*',
+      'job.*',
+      'request.*',
+      'alert',
+      'node.*',
+      'orchestrator.state',
+      'settings.changed',
+    ],
+    debounceMs: 1000,
+    intervalMs: 60000,
+  });
+  useEffect(() => {
+    if (data) {
+      totals.value = { count: data.count, critical: data.critical };
+    }
+  }, [data]);
+  useShortcut();
+  /**
+   * Save personal state without changing the source record.
+   * @param {string} action - Operation
+   * @param {string} [key] - Item
+   * @returns {Promise<void>}
+   */
+  const change = async (action, key) => {
+    try {
+      await api.post('/notifications', { action, key });
+    } catch (err) {
+      toastError(err);
+    }
+    await reload();
+  };
+  return html`<span class="sr-only" aria-live="assertive"
+      >${totals.value.critical ? `${totals.value.critical} critical notifications` : ''}</span
+    >
+    ${
+      open.value
+        ? html`<aside class="inbox" aria-label="Notifications">
+            <div class="inbox-line">
+              <h2>Notifications</h2>
+              <button
+                class="ghost icon"
+                aria-label="Close notifications"
+                onClick=${toggle}
+              >
+                <${Icon} name="close" />
+              </button>
+            </div>
+            <${ErrorNotice} error=${error} retry=${reload} />
+            ${data?.expanded ? html`<${Delivery} delivery=${data.delivery} reload=${reload} /><${Inbox} items=${data.items} change=${change} />` : !error && html`<${Skeleton} />`}
+          </aside>`
+        : null
+    }`;
+};

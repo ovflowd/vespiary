@@ -541,6 +541,8 @@ describe('CLI parity with the dashboard', () => {
     { timeout: 120_000 },
     async () => {
       await run(['status'], { check: true });
+      await run(['notifications'], { check: true });
+      await run(['notifications', '--action', 'readAll'], { check: true });
       await run(['events', '--since', '0', '--limit', '1'], { check: true });
       await run(
         ['events', '--recent', '--limit', '5', '--type', 'job.queued'],

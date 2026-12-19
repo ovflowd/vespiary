@@ -503,6 +503,9 @@ Each release's notes are its section of this file (see
 - Web chat slides in between navigation and the page and remembers whether you left it
   open. Below 760 pixels it fills the screen.
 
+- Open the notification center with the bell or Alt+N to review approvals, requests, jobs and
+  fleet warnings. Snooze individual items or opt into private chat digests with quiet hours.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

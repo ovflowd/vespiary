@@ -4,10 +4,15 @@ import { isTrusted } from '#messaging/model.mjs';
 import { webChatOn } from '#messaging/web-chat.mjs';
 import { orchestratorSpecs } from '#orchestrator/instances.mjs';
 import { USAGE_LIMITED_KV } from '#services/constants.mjs';
+import {
+  notificationChange,
+  notificationQuery,
+  notifications,
+} from '#services/notifications.mjs';
 
 import { requireRead } from '../auth/guard.mjs';
 import { readScope, requestPosterOf } from '../auth/scope.mjs';
-import { authOf, mountRoutes } from '../helpers.mjs';
+import { authOf, mountRoutes, validate } from '../helpers.mjs';
 
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
@@ -203,8 +208,50 @@ const getStatus = async (ctx, request) => {
   };
 };
 
+/**
+ * Resolve visibility before reading personal state.
+ * @param {RouteContext} ctx - Daemon
+ * @param {FastifyRequest} request - Caller
+ * @returns The scoped page
+ */
+const inbox = async (ctx, request) => {
+  const auth = authOf(request);
+  const projectIds = await readScope(ctx.services, auth);
+  return notifications(
+    ctx.services,
+    {
+      projectIds,
+      personId: requestPosterOf(auth),
+      owner: auth.personId
+        ? `person:${auth.personId}`
+        : (auth.tokenId ?? auth.actor),
+      admin: auth.role === 'admin',
+    },
+    ctx.clock.now(),
+    {
+      ...validate(notificationQuery, request.query, 'query'),
+      change:
+        request.method === 'POST'
+          ? validate(notificationChange, request.body, 'body')
+          : undefined,
+    }
+  );
+};
+
 /** @type {RouteSpec[]} */
 const ROUTES = [
+  {
+    method: 'GET',
+    url: '/notifications',
+    preHandler: requireRead(),
+    handler: inbox,
+  },
+  {
+    method: 'POST',
+    url: '/notifications',
+    preHandler: requireRead(),
+    handler: inbox,
+  },
   {
     method: 'GET',
     url: '/status',

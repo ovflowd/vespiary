@@ -55,7 +55,7 @@ const Replies = ({ replies }) => {
  * told whether the reply closed it
  * @returns {Markup} The form
  */
-const ReplyForm = ({ id, closed, onSent }) => {
+export const ReplyForm = ({ id, closed, onSent }) => {
   const [text, setText] = useState('');
   const [close, setClose] = useState(false);
   const [busy, setBusy] = useState(false);

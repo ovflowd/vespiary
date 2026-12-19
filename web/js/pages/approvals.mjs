@@ -79,7 +79,7 @@ export const ApprovalsPage = () => {
 
   if (ref) {
     return html`${header}
-      <div class="stack"><${SingleView} ref=${ref} /></div>`;
+      <div class="stack"><${SingleView} reference=${ref} /></div>`;
   }
 
   return html`${header}

@@ -64,6 +64,7 @@ const WORKER = [
   'job_result',
 ];
 const READ = [
+  'list_notifications',
   ...WORKER,
   'get_live_status',
   'queue_list',
