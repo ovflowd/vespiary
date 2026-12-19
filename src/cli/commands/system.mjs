@@ -6,6 +6,7 @@ import { runDoctor } from '../doctor/index.mjs';
 import { formatTime } from '../format.mjs';
 import { requestSetupCode } from '../init/daemon.mjs';
 import { CliExit } from '../prompts.mjs';
+import { registerHome } from './home.mjs';
 import { registerInstallCommands } from './install.mjs';
 import { registerInternalCommands } from './internal.mjs';
 
@@ -252,6 +253,7 @@ export const registerSystemCommands = (io, program) => {
   registerStatus(io, program);
   registerDoctor(io, program);
   registerSetupAndVersion(io, program);
+  registerHome(io, program);
   registerInstallCommands(io, program);
   registerInternalCommands(io, program);
 };

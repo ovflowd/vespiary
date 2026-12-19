@@ -1,8 +1,9 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
 import { posix, dirname, join } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
+import { pathExists, writeFileAtomic } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
 import { CLI_ENTRY } from '#core/shell.mjs';
 
@@ -68,11 +69,36 @@ export const logonTask = ({ home, node, entry, user }) => {
 export const launchctl = args =>
   runCommand('/bin/launchctl', args, { env: process.env, timeoutMs: 15000 });
 
+/** The login agent may be installed but unloaded during migration. */
+const agentFile = () =>
+  join(homedir(), 'Library', 'LaunchAgents', `${LABEL}.plist`);
+
+/** Checks registration without starting or creating a service. */
+export const desktopInstalled = async () => {
+  if (process.platform !== 'win32') {
+    return pathExists(agentFile());
+  }
+  const result = await runCommand(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      "$ErrorActionPreference='Stop'; if (Get-ScheduledTask -TaskPath '\\' | Where-Object TaskName -eq $env:VSP_TASK) { 'installed' }",
+    ],
+    { env: { ...process.env, VSP_TASK: taskName() }, timeoutMs: 30000 }
+  );
+  if (result.code !== 0) {
+    throw invalid(result.stderr || 'Cannot check logon task');
+  }
+  return result.stdout.trim() === 'installed';
+};
+
 /** @param {{windows:boolean,home:string,print:boolean,start:boolean}} options - Service options */
 export const desktopService = async ({ windows, home, print, start }) => {
   const library = join(homedir(), 'Library');
   const logs = join(library, 'Logs', 'Vespiary');
-  const file = join(library, 'LaunchAgents', `${LABEL}.plist`);
+  const file = agentFile();
   const settings = { home, node: process.execPath, entry: CLI_ENTRY };
   const user = [
     process.env.USERDOMAIN,
@@ -99,7 +125,7 @@ export const desktopService = async ({ windows, home, print, start }) => {
   }
   await mkdir(logs, { recursive: true, mode: 0o700 });
   await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, definition, { mode: 0o600 });
+  await writeFileAtomic(file, definition, { mode: 0o600 });
   const domain = `gui/${process.getuid?.()}`;
   await launchctl(['bootout', `${domain}/${LABEL}`]);
   if (start) {

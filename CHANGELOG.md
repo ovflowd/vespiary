@@ -506,6 +506,9 @@ Each release's notes are its section of this file (see
 - Add node now offers per-user file satellites for macOS and Windows. Doctor checks the login
   service and shared folders.
 
+- Desktop upgrades keep existing homes. `vespiary doctor` explains the selection and
+  `vespiary home migrate` previews a switch to the new location with a backup.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

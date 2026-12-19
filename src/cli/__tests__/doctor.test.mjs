@@ -254,6 +254,7 @@ describe('vespiary doctor', () => {
     const byId = Object.fromEntries(
       report.checks.map((/** @type {any} */ check) => [check.id, check])
     );
+    assert.equal(byId.home.detail, `${d.home} (VESPIARY_HOME)`);
     assert.equal(byId.node.status, 'ok');
     assert.equal(byId.git.status, 'ok');
     assert.equal(byId.daemon.status, 'ok', byId.daemon.detail);

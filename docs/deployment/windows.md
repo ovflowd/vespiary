@@ -23,6 +23,12 @@ and service installation for a different home. Local admin requests use a named 
 to your Windows account. The satellite connects outbound to the primary over HTTPS. No Windows
 service, admin rights, Defender exclusions or inbound rules are needed.
 
+Upgrades keep an existing `$XDG_DATA_HOME/vespiary` or `~/.local/share/vespiary` unless
+`VESPIARY_HOME` overrides it. Run `vespiary doctor` to see which home was selected.
+To switch, stop the daemon and run `vespiary home migrate` to preview. Run
+`vespiary home migrate --apply` to copy into an unused default location, keep the old home
+as a backup and update the installed login service. Sign in again to start it.
+
 ## Folders and permissions
 
 Only Files is available. Create private folders and edit `config.yaml` in the home. Use single

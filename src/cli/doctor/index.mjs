@@ -1,4 +1,6 @@
-import { resolveHome } from '#core/paths.mjs';
+import { existsSync } from 'node:fs';
+
+import { homeSelection, resolveHome } from '#core/paths.mjs';
 import { jobTotal } from '#executor/capacity.mjs';
 
 import { advisoriesCheck } from './advisories.mjs';
@@ -128,6 +130,32 @@ const checkDeployed = (config, home, env, daemon) =>
   );
 
 /**
+ * Explains the local selection even when the daemon is offline.
+ * @param {ReturnType<typeof homeSelection>} selection - CLI default
+ * @param {string} [home] - Bootstrap home
+ * @param {string} [flag] - Explicit CLI override
+ * @returns {Check} Home and any competing desktop directory
+ */
+export const homeCheck = (selection, home = selection.home, flag) => {
+  const reason =
+    home === selection.home ? selection.reason : 'bootstrap config';
+  const both =
+    !flag &&
+    selection.legacy &&
+    home === selection.home &&
+    existsSync(selection.target);
+  const warning = both
+    ? `. Also found ${selection.target}. Using the legacy home.`
+    : '';
+  return {
+    id: 'home',
+    label: 'data home',
+    status: both ? 'warn' : 'ok',
+    detail: `${home} (${flag ? '--home' : reason})${warning}`,
+  };
+};
+
+/**
  * Runs every check of this installation, in a fixed order: the platform, the
  * environment the checks use, the tools, the config and its files, the
  * daemon and its store, the agent CLIs, what the daemon reports, and the
@@ -138,15 +166,16 @@ const checkDeployed = (config, home, env, daemon) =>
  * @returns {Promise<Check[]>} The checks
  */
 export const runDoctor = async ({ env, home, configFile, client }) => {
-  const loaded = await configCheck({ env, home, configFile });
-  const daemon = await daemonChecks(client, loaded.config);
+  const { config: local, check } = await configCheck({ env, home, configFile });
+  const daemon = await daemonChecks(client, local);
   const environment = resolveEnvironment({
     env,
-    config: loaded.config,
+    config: local,
     daemon,
   });
   const { config } = environment;
-  const desktop = await checkLoginService(environment, daemon, loaded.check);
+  daemon.checks.push(homeCheck(homeSelection(env), local?.home ?? home, home));
+  const desktop = await checkLoginService(environment, daemon, check);
   if (desktop) {
     return desktop;
   }
@@ -163,7 +192,7 @@ export const runDoctor = async ({ env, home, configFile, client }) => {
     ...tools,
     gate,
     updates,
-    loaded.check,
+    check,
   ];
 
   if (config) {
