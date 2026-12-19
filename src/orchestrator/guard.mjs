@@ -404,7 +404,7 @@ const trackUsageLimit = (state, observation, { now, settings }) => {
  * @param {UsageLimitEpisode} episode - The pause
  * @returns {number} The time
  */
-const retryAt = episode =>
+export const retryAt = episode =>
   episode.resetsAt ?? episode.since + USAGE_LIMIT_FALLBACK_MS;
 
 /**

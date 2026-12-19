@@ -3,11 +3,14 @@ import { describe, it } from 'node:test';
 
 import { defaultSettings } from '#config/settings.mjs';
 import { createMlxAdapter } from '#providers/local/index.mjs';
+import { createExecutorHarness } from '#test/executor.mjs';
+import { createProject } from '#test/services.mjs';
 
 import { selectAccount } from '../account-lending.mjs';
 import { PermanentJobError } from '../errors.mjs';
 import { nodeAvailability, providerLimits } from '../leasing.mjs';
 import { chooseModel } from '../prepare.mjs';
+import { createRuntime } from '../runtime.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { ExecutorRuntime, TrackedJob } from '../types.d.ts' */
@@ -70,6 +73,40 @@ describe('local model routing', () => {
       assert.equal(report?.codex, 'is unavailable');
       assert.equal(report?.claude, 'is unverified');
     }
+  });
+
+  it('leases a verified pin even when the highest weight Claude key is unverified', async () => {
+    await using h = await createExecutorHarness();
+    const runtime = createRuntime(h.ctx, {}, { release: () => {} });
+    const { accounts, queue } = h.services;
+    const project = await createProject(h.services);
+    const key = /** @type {const} */ ({
+      provider: 'claude',
+      authKind: 'api_key',
+      secret: 'synthetic',
+    });
+    const a = await accounts.create({ ...key, label: 'A', weight: 2 });
+    const b = await accounts.create({ ...key, label: 'B', weight: 1 });
+    await accounts.verifyRun('claude', b.id, true);
+    for (const account of [a, b]) {
+      await queue.enqueue(
+        {
+          project: project.name,
+          title: account.label,
+          prompt: 'test',
+          provider: 'claude',
+          accountId: account.id,
+        },
+        { by: 'test' }
+      );
+    }
+    const unavailable = await nodeAvailability(runtime);
+    const request = { nodeId: h.ctx.nodeId, unavailable };
+    const leased = await queue.lease(request);
+    assert.equal(leased?.accountId, b.id);
+    assert.equal(unavailable.claude, undefined);
+    const blocked = await queue.lease(request);
+    assert.equal(blocked, null);
   });
 
   it('checks original Grok jobs again after the lease', async () => {

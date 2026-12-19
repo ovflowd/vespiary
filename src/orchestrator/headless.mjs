@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline';
 
 import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { AUTH_FAILURE, usageLimitOf } from '#providers/limits.mjs';
 import {
   newestWindows,
   observed,
@@ -296,13 +297,6 @@ export const recordHeadlessTurn = async (
   { sessionId, saved }
 ) => {
   const accountId = account?.id ?? null;
-  if (runtime.active && !runtime.switching) {
-    await runtime.services.accounts.verifyRun(
-      adapter.id,
-      accountId,
-      !result.error
-    );
-  }
   const usage = adapter.sessionUsage
     ? turnUsage(result, sessionId, saved)
     : { spent: result.usage, baseline: undefined };
@@ -322,6 +316,47 @@ export const recordHeadlessTurn = async (
     accountId,
     model: settings.model,
   });
+};
+
+/**
+ * Only a successful turn or an authentication failure changes verification.
+ * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
+ * @param {import('./types.d.ts').Prepared} prepared - Credential used
+ * @param {TurnResult} result - Provider response
+ * @param {string|undefined} resumed - Session the provider tried to resume
+ */
+export const settleHeadlessTurn = async (
+  runtime,
+  { adapter, account },
+  result,
+  resumed
+) => {
+  const provider = adapter.id;
+  const accountId = account?.id ?? null;
+  const { error } = result;
+  const auth = error && AUTH_FAILURE.test(error);
+  if (!error || auth) {
+    await runtime.services.accounts.verifyRun(provider, accountId, !error);
+  }
+  runtime.lastError = error;
+  if (!error) {
+    await runtime.setState('idle');
+    return null;
+  }
+
+  runtime.log.warn(
+    { error, exitCode: result.exitCode },
+    'headless orchestrator turn failed'
+  );
+  const limit = auth ? null : usageLimitOf(error, runtime.clock.now());
+  if (resumed && !result.sessionId && !limit && !auth) {
+    // An unopened conversation says nothing about the account.
+    await runtime.kvDelete(`session:${runtime.nodeId}:${provider}`);
+  } else if (accountId) {
+    await runtime.blameAccount(accountId, error, limit);
+  }
+  await runtime.setState('failed', { error });
+  return limit;
 };
 
 /**

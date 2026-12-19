@@ -1,20 +1,20 @@
 import { invalid } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
-import { usageLimitOf } from '#providers/limits.mjs';
 
 import { RESUME_REASONS, TURN_TIMEOUT_MS } from './constants.mjs';
-import { queueWakeSave } from './failover.mjs';
-import { evaluateGuard, holdsWakes } from './guard.mjs';
+import { queueWakeSave, saveWakes } from './failover.mjs';
+import { evaluateGuard, holdsWakes, retryAt } from './guard.mjs';
 import {
   runHeadlessTurn,
   recordHeadlessTurn,
+  settleHeadlessTurn,
   resumeSession,
   wakePrompt,
 } from './headless.mjs';
 import { buildResumePrompt } from './resume.mjs';
 
-/** @import { Invocation, UsageEntry } from '#providers/types.d.ts' */
+/** @import { Invocation, UsageLimit } from '#providers/types.d.ts' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
 /** @import { SessionSetup } from './setup.mjs' */
 /**
@@ -49,7 +49,7 @@ export class HeadlessDriver {
   /** @type {LastTurn | null} */
   #lastTurn = null;
 
-  /** @type {ReturnType<typeof usageLimitOf>} The limit its last turn hit. */
+  /** @type {UsageLimit | null} The limit its last turn hit. */
   #limited = null;
 
   /** A turn got through since the last guard pass. */
@@ -135,48 +135,6 @@ export class HeadlessDriver {
   }
 
   /**
-   * Records how a turn ended: idle on success; on failure, the error, and
-   * either the session or the account blamed.
-   *
-   * @param {TurnResult} result - The turn's result
-   * @param
-   * {{ providerId: string, account: { id: string } | null, resumed: boolean }}
-   * turnInfo - What the turn ran with
-   * @returns {Promise<void>}
-   */
-  async #settle(result, { providerId, account, resumed }) {
-    const { runtime } = this;
-    if (!runtime.active || runtime.switching) {
-      return;
-    }
-    if (!result.error) {
-      runtime.lastError = null;
-      this.#limited = null;
-      this.#activity = true;
-      await runtime.setState('idle');
-
-      return;
-    }
-
-    runtime.lastError = result.error;
-    runtime.log.warn(
-      { error: result.error, exitCode: result.exitCode },
-      'headless orchestrator turn failed'
-    );
-
-    this.#limited = usageLimitOf(result.error, runtime.clock.now());
-    if (resumed && !result.sessionId) {
-      // The CLI could not open the saved session, which says nothing about the
-      // account: the next turn starts afresh.
-      await runtime.kvDelete(this.#sessionKey(providerId));
-    } else if (account) {
-      await runtime.blameAccount(account.id, result.error, this.#limited);
-    }
-
-    await runtime.setState('failed', { error: result.error });
-  }
-
-  /**
    * Runs the provider for one turn and records that it ran.
    *
    * @param {Prepared} prepared - The prepared turn
@@ -187,18 +145,20 @@ export class HeadlessDriver {
    */
   async #execute({ adapter, envFor }, invocation, { text, reason }) {
     const { runtime } = this;
-    this.#turnAbort = new AbortController();
     await runtime.setState('working', { reason });
+    this.#turnAbort?.signal.throwIfAborted();
+    if (reason === 'nudge' && runtime.guard.usageLimit) {
+      runtime.guard.usageLimit.retriedFor = retryAt(runtime.guard.usageLimit);
+    }
     const result = await runHeadlessTurn({
       invocation: { ...invocation, env: envFor(invocation) },
       adapter,
       cwd: runtime.dir,
       prompt: text,
       timeoutMs: TURN_TIMEOUT_MS,
-      signal: this.#turnAbort.signal,
+      signal: this.#turnAbort?.signal,
       spawn: this.spawn,
     });
-    this.#turnAbort = null;
     this.#turns += 1;
     runtime.guard = {
       ...runtime.guard,
@@ -270,11 +230,15 @@ export class HeadlessDriver {
     };
     const result = await this.#execute(prepared, invocation, { text, reason });
     await recordHeadlessTurn(runtime, prepared, result, { sessionId, saved });
-    await this.#settle(result, {
-      providerId: adapter.id,
-      account,
-      resumed: Boolean(sessionId),
-    });
+    if (runtime.active && !runtime.switching) {
+      this.#limited = await settleHeadlessTurn(
+        runtime,
+        prepared,
+        result,
+        sessionId
+      );
+      this.#activity = !result.error;
+    }
 
     return result;
   }
@@ -285,12 +249,20 @@ export class HeadlessDriver {
    *
    * @param {string} prompt - The turn's prompt
    * @param {string} reason - Why it runs
+   * @param {number} wakeCount - Queued lines included in this prompt
    * @returns {Promise<TurnResult | null>} The result; null when no turn ran
    */
-  async #runGuarded(prompt, reason) {
+  async #runGuarded(prompt, reason, wakeCount) {
     const { runtime } = this;
+    let delivered = false;
     try {
-      return await this.#runTurn(prompt, reason);
+      const result = await this.#runTurn(prompt, reason);
+      delivered = Boolean(result && !result.error);
+      if (delivered && wakeCount) {
+        runtime.wakes.splice(0, wakeCount);
+        await saveWakes(runtime);
+      }
+      return result;
     } catch (error) {
       runtime.lastError = scrubText(
         error instanceof Error ? error.message : String(error)
@@ -308,9 +280,10 @@ export class HeadlessDriver {
 
       return null;
     } finally {
+      this.#turnAbort = null;
       this.#turn = null;
 
-      if (this.runtime.wakes.length > 0) {
+      if (delivered && runtime.wakes.length > 0) {
         this.#scheduleWake();
       }
     }
@@ -322,50 +295,49 @@ export class HeadlessDriver {
    *
    * @param {string} prompt - The turn's prompt
    * @param {string} reason - Why it runs
+   * @param {number} wakeCount - Queued lines included in this prompt
    * @returns {boolean} True when the turn started
    */
-  startTurn(prompt, reason) {
+  startTurn(prompt, reason, wakeCount = 0) {
     if (this.#turn || this.runtime.switching) {
       return false;
     }
 
-    this.#turn = this.#runGuarded(prompt, reason);
+    this.#turnAbort = new AbortController();
+    this.#turn = this.#runGuarded(prompt, reason, wakeCount);
 
     return true;
   }
 
   /**
    * Starts a turn with the wake lines gathered so far.
+   * @param {boolean} manual - An admin can wake a session before the first tick.
    *
    * @returns {void}
    */
-  #flushWake() {
+  #flushWake(manual = false) {
+    clearTimeout(this.#wakeTimer);
     this.#wakeTimer = undefined;
 
-    if (
-      this.runtime.switching ||
-      this.runtime.session?.mode !== 'headless' ||
-      this.runtime.manualStop
-    ) {
-      return;
-    }
-
     // Turns fail until a usage limit resets: the lines wait for the retry.
-    const { guard, clock } = this.runtime;
-    const held = holdsWakes(guard.usageLimit, clock.now());
+    const { session, manualStop, active, wakes, guard, clock } = this.runtime;
     if (
-      !this.runtime.active ||
+      !active ||
+      manualStop ||
+      (!manual && session?.mode !== 'headless') ||
       this.#turn ||
-      !this.runtime.wakes.length ||
-      held
+      !wakes.length ||
+      this.#limited ||
+      holdsWakes(guard.usageLimit, clock.now())
     ) {
       return;
     }
 
-    const lines = this.runtime.wakes;
-    this.runtime.wakes = [];
-    this.startTurn(wakePrompt(lines), 'event');
-    void queueWakeSave(this.runtime);
+    if (manual && wakes.length === 1) {
+      this.startTurn(wakes[0], 'manual', 1);
+    } else {
+      this.startTurn(wakePrompt(wakes), 'event', wakes.length);
+    }
   }
 
   /**
@@ -382,6 +354,17 @@ export class HeadlessDriver {
       this.#flushWake();
     }, this.wakeDebounceMs);
     this.#wakeTimer.unref?.();
+  }
+
+  /**
+   * Persist a manual message before acknowledging it, even on an idle session.
+   * @param {string} line - Admin message
+   */
+  async nudge(line) {
+    const { runtime } = this;
+    runtime.wakes.push(line);
+    await saveWakes(runtime);
+    this.#flushWake(true);
   }
 
   /**
@@ -461,6 +444,11 @@ export class HeadlessDriver {
       runtime.decidedApprovals.clear();
     }
 
+    const retry = nudge && runtime.guard.usageLimit;
+    if (retry) {
+      // Only a provider invocation consumes the guard's one reset retry.
+      retry.retriedFor = null;
+    }
     this.startTurn(action.text, action.type);
     await runtime.logNudge({
       reason: nudge ? 'work' : 'heartbeat',
@@ -520,6 +508,9 @@ export class HeadlessDriver {
       await this.#perform(action, session);
     }
 
+    if (!this.#turn && runtime.wakes.length && !runtime.guard.usageLimit) {
+      this.#flushWake();
+    }
     if (!this.#turn) {
       await runtime.setState(
         result.status === 'working' ? 'idle' : result.status

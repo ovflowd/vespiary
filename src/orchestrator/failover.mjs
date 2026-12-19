@@ -1,3 +1,4 @@
+import { PROVIDER_IDS } from '#config/constants.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { verifiedLogin } from '#providers/login.mjs';
 
@@ -56,24 +57,30 @@ const readyTargets = async (controller, chain, primary) => {
 };
 /**
  * @param {Orchestrator} controller - Session owner
+ * @param {boolean} settling - Require a quiet interval before leaving an alternate
  */
-const idle = async ({ runtime, headless, tmux }) => {
-  if (
-    headless.running ||
-    runtime.wakes.length ||
-    runtime.lastObservation.busy ||
-    runtime.lastObservation.dialog ||
-    runtime.clock.now() -
-      Math.max(runtime.guard.lastActivityAt, runtime.guard.lastNudgeAt) <
-      30000
-  ) {
-    return false;
-  }
-  const pending = await runtime.gatherPending();
-  if (pending.requests.length) {
-    return false;
+const idle = async ({ runtime, tmux }, settling) => {
+  if (settling) {
+    if (
+      runtime.wakes.length ||
+      runtime.lastObservation.busy ||
+      runtime.lastObservation.dialog ||
+      runtime.clock.now() -
+        Math.max(runtime.guard.lastActivityAt, runtime.guard.lastNudgeAt) <
+        30000
+    ) {
+      return false;
+    }
+    const pending = await runtime.gatherPending();
+    if (pending.requests.length) {
+      return false;
+    }
   }
   if (runtime.session?.mode === 'tmux') {
+    const live = await tmux.hasSession();
+    if (!live) {
+      return true;
+    }
     const text = await tmux.capture({ lines: PANE_LINES });
     const view = classifyPane(
       text,
@@ -83,7 +90,7 @@ const idle = async ({ runtime, headless, tmux }) => {
     return (
       !view.busy &&
       !view.dialog &&
-      paneSignature(text) === runtime.guard.signature
+      (!settling || paneSignature(text) === runtime.guard.signature)
     );
   }
   return true;
@@ -126,6 +133,7 @@ export const routeSession = async controller => {
     primary,
     reason,
     ready,
+    disallowed,
   });
 };
 /**
@@ -134,34 +142,37 @@ export const routeSession = async controller => {
  */
 const postpone = async (controller, { removed, disallowed }) => {
   const { runtime } = controller;
-  if (runtime.alternate && !disallowed && controller.headless.running) {
-    return true;
-  }
-  if (
-    !runtime.alternate ||
-    disallowed ||
-    runtime.guard.usageLimit ||
-    runtime.state === 'failed'
-  ) {
+  if (disallowed) {
     return false;
   }
-  if (!removed && runtime.clock.now() < runtime.since + 5 * MINUTE_MS) {
+  const settling = Boolean(
+    runtime.alternate && !runtime.guard.usageLimit && runtime.state !== 'failed'
+  );
+  if (
+    settling &&
+    !removed &&
+    runtime.clock.now() < runtime.since + 5 * MINUTE_MS
+  ) {
     return true;
   }
   if (!runtime.session) {
-    return controller.tmux.hasSession();
+    return settling && controller.tmux.hasSession();
   }
-  const settled = await idle(controller);
-  return !settled || controller.headless.running || runtime.wakes.length > 0;
+  const settled = await idle(controller, settling);
+  return !settled || (settling && runtime.wakes.length > 0);
 };
 /**
  * @param {Orchestrator} controller - Session owner
- * @param {{primary:Primary,current:string,target:Primary['provider']|undefined,reason:string,ready:Map<Primary["provider"],string|null>}} plan - Selected credential
+ * @param {{primary:Primary,current:string,disallowed:boolean,target:Primary['provider']|undefined,reason:string,ready:Map<Primary["provider"],string|null>}} plan - Selected credential
  */
 const move = async (
   controller,
-  { current, target, primary, reason, ready }
+  { current, target, primary, reason, ready, disallowed }
 ) => {
+  // A wake can start during the last asynchronous readiness check.
+  if (!disallowed && controller.headless.running) {
+    return;
+  }
   const { runtime } = controller;
   const now = runtime.clock.now();
   runtime.switching = true;
@@ -356,7 +367,10 @@ const movementReason = (ready, failed, removed) => {
  * @param {Account[]} accounts - Configured credentials
  */
 const prohibited = (runtime, providers, swarm, accounts) => {
-  const id = runtime.alternate;
+  const id =
+    runtime.alternate ??
+    PROVIDER_IDS.find(name => name === runtime.session?.provider);
+  const accountId = runtime.session?.accountId ?? runtime.alternateAccount;
   if (!id) {
     return false;
   }
@@ -367,10 +381,8 @@ const prohibited = (runtime, providers, swarm, accounts) => {
     return true;
   }
   return Boolean(
-    runtime.alternateAccount &&
-    !accounts.some(
-      a => a.id === runtime.alternateAccount && a.enabled && a.provider === id
-    )
+    accountId &&
+    !accounts.some(a => a.id === accountId && a.enabled && a.provider === id)
   );
 };
 

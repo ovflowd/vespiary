@@ -71,38 +71,54 @@ const waitingResets = (candidate, accounts, options) => {
 };
 
 /**
- * @param {Row} row - Waiting job
- * @param {string[]} providers - Targets this node can verify
- * @param {Parameters<typeof routeJob>[2]} options - Node report
+ * @param {Row} previous - Previous verification wait
+ * @param {string} id - Target on this node
+ * @param {number} now - Lease time
  */
-const verificationDeadlines = (row, providers, options) => {
-  const { now } = options;
-  const previous = schedulingMetadata(row).waitingForCapacity;
-  const targets = { ...previous?.targets };
+const verificationDeadline = (previous, id, now) => {
+  const saved =
+    previous?.targets?.[id] ??
+    (Array.isArray(previous?.providers) && previous.providers.includes(id)
+      ? previous
+      : null);
+  const since = Number.isSafeInteger(saved?.since) ? saved.since : now;
   const interval = 15 * MINUTE_MS;
-  for (const id of providers) {
-    const saved =
-      targets[id] ??
-      (Array.isArray(previous?.providers) && previous.providers.includes(id)
-        ? previous
-        : null);
-    const since = Number.isSafeInteger(saved?.since) ? saved.since : now;
-    const until = since + (Math.floor((now - since) / interval) + 1) * interval;
-    targets[id] = { since, until };
-  }
-  const since = Math.max(...providers.map(id => targets[id].since));
-  const until = Math.min(...providers.map(id => targets[id].until));
-  return { targets, since, until };
+  const until = since + (Math.floor((now - since) / interval) + 1) * interval;
+  return { since, until };
 };
 
 /**
- * Keep each target’s deadline across node reports and daemon restarts.
+ * Alert only the node that wins the transition to parked.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Row} row - Waiting job
+ * @param {number} now - Lease time
+ * @param {string} text - Verification failure
+ */
+const parkUnverified = async (deps, row, now, text) => {
+  const result = await deps.store.run(
+    "UPDATE jobs SET state='parked', error=?,finished_at=?,updated_at=? WHERE id=? AND state='queued'",
+    [text, now, now, row.id]
+  );
+  if (result.changes) {
+    await deps.tx.append(
+      'alert',
+      { kind: 'job', id: row.id },
+      { kind: 'provider.unverified', level: 'error', text }
+    );
+  }
+};
+
+/**
+ * Collect each target's deadline across node reports and daemon restarts.
  * @param {QueueDeps} deps - Queue services
  * @param {Row} row - Waiting job
  * @param {Parameters<typeof routeJob>[2]} options - Node report
  * @param {string} reason - Current provider's exclusion
  */
 const verificationWait = async (deps, row, options, reason) => {
+  if (reason === 'invalid provider policy') {
+    return;
+  }
   const { now, reasons } = options;
   const { allowed, chain } = policyFor(options.swarm, row);
   const ids = new Set(
@@ -111,11 +127,11 @@ const verificationWait = async (deps, row, options, reason) => {
       ...(row.account_id ? [] : chain.map(s => s.split(/[:@]/)[0])),
     ].filter(allowed)
   );
+  const previous = schedulingMetadata(row).waitingForCapacity;
+  /** @type {Record<string,{since:number,until:number}>} */
+  const targets = {};
   const providers = [];
   for (const id of ids) {
-    if (reason === 'invalid provider policy') {
-      continue;
-    }
     const exclusion = id === row.provider ? reason : reasons.get(id);
     let unverified = exclusion === 'is unverified';
     if ([undefined, 'is signed out', 'is unavailable'].includes(exclusion)) {
@@ -123,30 +139,25 @@ const verificationWait = async (deps, row, options, reason) => {
       unverified = !eligible;
     }
     if (unverified) {
+      targets[id] = verificationDeadline(previous, id, now);
       providers.push(id);
+    } else if (
+      exclusion === 'is disabled' &&
+      Number.isSafeInteger(previous?.targets?.[id]?.since)
+    ) {
+      // A disabled node has no evidence that another node's login recovered.
+      targets[id] = previous.targets[id];
     }
   }
-  if (!providers.length) {
+  const waiting = Object.keys(targets);
+  if (!waiting.length) {
     return;
   }
-  const { targets, since, until } = verificationDeadlines(
-    row,
-    providers,
-    options
-  );
-  const text = `waiting for verification of ${providers.join(', ')}`;
-  if (now - since >= 2 * HOUR_MS && providers.length === ids.size) {
-    const result = await deps.store.run(
-      "UPDATE jobs SET state='parked', error=?,finished_at=?,updated_at=? WHERE id=? AND state='queued'",
-      [text, now, now, row.id]
-    );
-    if (result.changes) {
-      await deps.tx.append(
-        'alert',
-        { kind: 'job', id: row.id },
-        { kind: 'provider.unverified', level: 'error', text }
-      );
-    }
+  const since = Math.max(...waiting.map(id => targets[id].since));
+  const until = Math.min(...waiting.map(id => targets[id].until));
+  const text = `waiting for verification of ${waiting.join(', ')}`;
+  if (now - since >= 2 * HOUR_MS && waiting.length === ids.size) {
+    await parkUnverified(deps, row, now, text);
     return null;
   }
   return {
@@ -170,13 +181,6 @@ export const recordWait = async (deps, candidate, options, reason) => {
   const resets = waitingResets(candidate, accounts, options);
   const verification = await verificationWait(deps, candidate, options, reason);
   if (verification === null) {
-    return;
-  }
-  if (
-    !verification &&
-    Number.isSafeInteger(metadata.waitingForCapacity?.since) &&
-    reason !== 'invalid provider policy'
-  ) {
     return;
   }
   // Each executor throttles its own probes against its own credentials.

@@ -139,6 +139,43 @@ const availableSlots = async (runtime, budget) => {
 };
 
 /**
+ * Local leases verify stored keys against the actual job pin. Only CLI homes
+ * need per-account login checks before the transaction. A satellite reports
+ * its default selection without sending account ids to the primary.
+ * @param {ExecutorRuntime['ctx']['services']['accounts']} accounts - Node accounts
+ * @param {string} id - Provider
+ * @param {boolean} own - Has configured accounts
+ * @param {boolean} local - Leases against this store
+ */
+const loginChecks = async (accounts, id, own, local) => {
+  if (!own) {
+    return [undefined];
+  }
+  const free = await accounts.candidates(id);
+  const checks = local ? free.filter(a => !a.secret.set) : free.slice(0, 1);
+  return checks.length ? checks : [undefined];
+};
+
+/**
+ * Check only the credential matching this login.
+ * @param {ExecutorRuntime} runtime - The executor
+ * @param {string} id - Provider
+ * @param {import('#services/types.d.ts').Account|undefined} selected - Selected account
+ * @param {import('#providers/types.d.ts').ProviderStatus} status - Detected login
+ */
+const loginReason = async ({ ctx }, id, selected, { detected, login }) => {
+  if (login.authenticated === false) {
+    return 'is signed out';
+  }
+  const swarm = await ctx.services.settings.get('swarm');
+  const verified = await ctx.services.accounts.verified(id, selected, {
+    hours: swarm.verificationHours,
+    allowLogin: login.authenticated === true || Boolean(detected.local),
+  });
+  return verifiedLogin(login, selected, verified) ? null : 'is unverified';
+};
+
+/**
  * A satellite cannot see the primary's policy. Send exclusions for all
  * providers, without credentials or raw detector diagnostics.
  * @param {ExecutorRuntime} runtime - The executor
@@ -147,6 +184,7 @@ export const nodeAvailability = async runtime => {
   const { services } = runtime.ctx;
   const providers = await services.settings.get('providers');
   const accounts = await services.accounts.list({ enabled: true });
+  const local = runtime.ctx.config.cluster.mode !== 'satellite';
   const reasons = new Map();
   await accountReasons(services.accounts, reasons);
   await Promise.all(
@@ -155,29 +193,31 @@ export const nodeAvailability = async runtime => {
         reasons.set(id, 'is disabled');
         return;
       }
-      const own = accounts.filter(a => a.provider === id);
-      let selected;
-      if (own.length) {
-        const free = await services.accounts.candidates(id);
-        selected = free[0];
-      }
-      const { detected, login } = await runtime.detector.status(id, providers, {
-        accounts: selected ? [selected] : [],
-        selectedOnly: true,
-        home: runtime.paths.home,
-      });
-      if (detected.installed === false || detected.local?.running === false) {
-        reasons.set(id, 'is unavailable');
-      } else if (login.authenticated === false) {
-        reasons.set(id, 'is signed out');
-      } else if (!reasons.has(id)) {
-        const swarm = await services.settings.get('swarm');
-        const verified = await services.accounts.verified(id, selected, {
-          hours: swarm.verificationHours,
-          allowLogin: login.authenticated === true || Boolean(detected.local),
+      const own = accounts.some(a => a.provider === id);
+      const checks = await loginChecks(services.accounts, id, own, local);
+      for (const selected of checks) {
+        const { detected, login } = await runtime.detector.status(
+          id,
+          providers,
+          {
+            accounts: selected ? [selected] : [],
+            selectedOnly: true,
+            home: runtime.paths.home,
+          }
+        );
+        if (detected.installed === false || detected.local?.running === false) {
+          reasons.set(id, 'is unavailable');
+          return;
+        }
+        if (reasons.has(id) || (local && own && !selected)) {
+          return;
+        }
+        const reason = await loginReason(runtime, id, selected, {
+          detected,
+          login,
         });
-        if (!verifiedLogin(login, selected, verified)) {
-          reasons.set(id, 'is unverified');
+        if (reason) {
+          reasons.set(local && selected ? selected.id : id, reason);
         }
       }
     })

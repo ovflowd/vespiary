@@ -916,8 +916,9 @@ for (const driver of DRIVERS) {
       const job = await enqueue('waiting', { provider: 'claude' });
       const since = t.clock.now();
       const due = new Set();
-      for (const minute of [0, 10, 20]) {
-        const first = minute !== 10;
+      /** @param {number} minute - Time since enqueue */
+      const poll = async minute => {
+        const first = minute % 20 === 0;
         await queue.lease({
           nodeId: first ? 'n1' : 'n2',
           unavailable: {
@@ -927,6 +928,9 @@ for (const driver of DRIVERS) {
           verificationDue: id => due.add(id),
         });
         t.clock.advance(10 * 60000);
+      };
+      for (const minute of [0, 10, 20]) {
+        await poll(minute);
       }
       const waiting = await jobs.get(job.id);
       assert.deepEqual(waiting.metadata.waitingForCapacity.targets, {
@@ -934,6 +938,46 @@ for (const driver of DRIVERS) {
         grok: { since: since + 10 * 60000, until: since + 25 * 60000 },
       });
       assert.deepEqual([...due], ['claude']);
+      for (let minute = 30; minute <= 360; minute += 10) {
+        await poll(minute);
+        const current = await jobs.get(job.id);
+        assert.equal(current.state, minute < 130 ? 'queued' : 'parked');
+      }
+      const alerts = t.eventsOf('alert');
+      assert.equal(alerts.length, 1);
+      assert.equal(alerts[0].data.kind, 'provider.unverified');
+      assert.match(String(alerts[0].data.text), /claude, grok/);
+    });
+
+    it('clears a recovered target deadline even while its slots are full', async () => {
+      const { queue, jobs, settings } = t.services;
+      await settings.update('swarm', { fallbacks: ['grok'] });
+      const job = await enqueue('waiting', { provider: 'claude' });
+      await queue.lease({
+        nodeId: 'n1',
+        unavailable: { claude: 'is unverified', grok: 'is unverified' },
+      });
+      t.clock.advance(120 * 60000);
+      const full = {
+        nodeId: 'n2',
+        unavailable: { claude: 'is unverified' },
+        providerLimits: { grok: 0 },
+      };
+      await queue.lease(full);
+      const waiting = await jobs.get(job.id);
+      assert.equal(waiting.state, 'queued');
+      assert.equal(waiting.metadata.waitingForCapacity.targets.grok, undefined);
+      await queue.lease({
+        nodeId: 'n1',
+        unavailable: { claude: 'is unverified', grok: 'is disabled' },
+      });
+      const leased = await queue.lease({
+        ...full,
+        providerLimits: { grok: 1 },
+      });
+      assert.equal(leased?.id, job.id);
+      assert.equal(leased?.provider, 'grok');
+      assert.equal(t.eventsOf('alert').length, 0);
     });
 
     it('checks original Grok jobs at every lease and bounds the wait', async () => {

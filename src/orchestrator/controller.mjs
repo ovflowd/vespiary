@@ -477,8 +477,8 @@ export class Orchestrator {
     const line = nudgeLine({ by, text }, pending);
     if (settings.mode !== 'headless') {
       await typeNudge(this.tmuxDriver, line);
-    } else if (!this.headless.startTurn(line, 'manual')) {
-      this.headless.wake(line);
+    } else {
+      await this.headless.nudge(line);
     }
 
     await this.runtime.logNudge({ reason: text ? 'message' : 'manual', by });

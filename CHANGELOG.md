@@ -525,6 +525,11 @@ Each release's notes are its section of this file (see
 - If a running orchestrator pane changes identity, Vespiary holds messages and alerts the owner
   to restart it. Nodes that disable a fallback no longer reset its verification deadline.
 
+- Orchestrators wait for busy sessions before switching providers and keep headless messages
+  until delivery succeeds. Quota and temporary failures preserve account verification.
+- Jobs pinned to a verified account can run even when another account needs verification.
+  Nodes checking different providers now share the two-hour verification deadline for each.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

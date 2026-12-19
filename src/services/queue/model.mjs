@@ -98,20 +98,23 @@ export const setModel = async (deps, id, input, actor) => {
  * @param {QueueDeps} deps - Services
  * @param {Row} row - Job
  * @param {string} provider - Candidate provider
- * @param {{swarm:{verificationHours:number},remote?:string[]|null}} options - Policy and satellite verification
+ * @param {{swarm:{verificationHours:number},remote?:string[]|null,reasons?:Map<string,string>}} options - Policy and satellite verification
  */
 export const eligibleAccount = async (
   deps,
   row,
   provider,
-  { swarm, remote }
+  { swarm, remote, reasons }
 ) => {
   if (row.account_id && provider !== row.provider) {
     return false;
   }
   const free = await deps.accounts.candidates(provider);
   const selected = free.find(a => !row.account_id || a.id === row.account_id);
-  if (row.account_id && !selected) {
+  if (
+    (row.account_id && !selected) ||
+    (selected && reasons?.has(selected.id))
+  ) {
     return false;
   }
   // Older satellites report signed-out providers but no verified alternatives.

@@ -116,6 +116,21 @@ describe('orchestrator controller (tmux mode)', () => {
     await h.close();
   });
 
+  it('keeps a busy primary pane when its verification expires', async () => {
+    await expiringPrimary(h);
+    await h.orchestrator.tick();
+    h.tmux.state.pane = 'working (esc to interrupt)';
+    h.clock.advance(61 * MIN);
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.state.kills, 0);
+    assert.equal(h.orchestrator.runtime.session?.provider, 'claude');
+    h.tmux.state.pane = READY_PANE;
+    await h.orchestrator.tick();
+    h.clock.advance(MIN);
+    await h.orchestrator.tick();
+    assert.equal(h.orchestrator.runtime.session?.provider, 'codex');
+  });
+
   it('moves a limited session and waits five minutes before returning', async () => {
     await h.services.settings.update('orchestrator', { fallbacks: ['codex'] });
     await h.services.accounts.verifyRun('codex', null, true);
@@ -1317,6 +1332,123 @@ describe('orchestrator controller (headless mode)', () => {
     await h.close();
   });
 
+  it('keeps an accepted nudge running across primary verification expiry', async () => {
+    await expiringPrimary(h);
+    await h.orchestrator.tick();
+    await idle(h);
+    h.clock.advance(59 * MIN);
+    nextScript(h, 'setInterval(() => {}, 1000)');
+    const accepted = await h.orchestrator.nudge({
+      by: 'owner',
+      text: 'keep planning',
+    });
+    assert.deepEqual(accepted, { ok: true });
+    await waitUntil(() => h.provider.turns.length === 2, { what: 'the nudge' });
+    h.clock.advance(2 * MIN);
+    await h.orchestrator.tick();
+    const { runtime } = h.orchestrator;
+    assert.equal(runtime.session?.provider, 'claude');
+    assert.equal(h.orchestrator.headless.running, true);
+    assert.equal(h.provider.turns.length, 2);
+    const saved = await runtime.kvGet('wakes');
+    assert.match(saved.join(' '), /keep planning/);
+
+    await h.services.settings.update('swarm', { allowedProviders: ['codex'] });
+    await h.orchestrator.tick();
+    assert.equal(runtime.alternate, 'codex');
+    await waitUntil(
+      () => h.provider.turns.length >= 4 && !h.orchestrator.headless.running,
+      {
+        what: 'the revoked primary’s pending nudge',
+      }
+    );
+    assert.match(
+      String(h.provider.turns.at(-1)?.initialPrompt),
+      /keep planning/
+    );
+    const delivered = await runtime.kvGet('wakes');
+    assert.deepEqual(delivered, []);
+  });
+
+  it('replays interrupted messages after explicit revocation and clears only delivered lines', async () => {
+    await h.services.settings.update('orchestrator', { fallbacks: ['codex'] });
+    await h.services.accounts.verifyRun('codex', null, true);
+    const { runtime, headless } = h.orchestrator;
+    runtime.state = 'failed';
+    await h.orchestrator.tick();
+    await idle(h);
+    assert.equal(runtime.alternate, 'codex');
+    nextScript(h, 'setInterval(() => {}, 1000)');
+    headless.wake('first message');
+    await waitUntil(() => h.provider.turns.length === 2, { what: 'the wake' });
+    await h.orchestrator.nudge({ by: 'owner', text: 'second message' });
+    h.clock.advance(6 * MIN);
+    await h.services.settings.update('swarm', { allowedProviders: ['claude'] });
+    await h.orchestrator.tick();
+    assert.equal(runtime.alternate, null);
+    await waitUntil(() => h.provider.turns.length >= 4 && !headless.running, {
+      what: 'handoff and delivery',
+    });
+    const prompt = String(h.provider.turns.at(-1)?.initialPrompt);
+    assert.match(prompt, /first message/);
+    assert.match(prompt, /second message/);
+    const saved = await runtime.kvGet('wakes');
+    assert.deepEqual(saved, []);
+  });
+
+  for (const preparationFails of [false, true]) {
+    it(`retries a verified API key after the 05:00 quota reset${preparationFails ? ' even if preparation fails once' : ''}`, async t => {
+      const account = await addAccount(h, 'limited');
+      nextScript(
+        h,
+        `process.stderr.write("You've hit your usage limit · resets 5am (UTC)"); process.exitCode = 1;`
+      );
+      const { headless, runtime, setup } = h.orchestrator;
+      await h.orchestrator.tick();
+      await idle(h);
+      await h.orchestrator.tick();
+      const reset = Date.UTC(2026, 0, 1, 5);
+      assert.equal(runtime.guard.usageLimit?.resetsAt, reset);
+      h.clock.set(reset + MIN);
+      if (preparationFails) {
+        const prepare = t.mock.method(setup, 'prepare');
+        prepare.mock.mockImplementationOnce(async () => {
+          throw new Error('temporary preparation failure');
+        });
+        await h.orchestrator.tick();
+        await waitUntil(() => !headless.running, {
+          what: 'failed preparation',
+        });
+        assert.equal(h.provider.turns.length, 1);
+      }
+      await h.orchestrator.tick();
+      await waitUntil(() => !headless.running, { what: 'reset retry' });
+      await h.orchestrator.tick();
+      assert.equal(h.provider.turns.length, 2);
+      assert.equal(h.provider.turns[1].account?.id, account.id);
+      assert.equal(runtime.guard.usageLimit, null);
+      assert.equal(runtime.state, 'idle');
+    });
+  }
+
+  for (const [error, expected] of /** @type {const} */ ([
+    ['connection reset', true],
+    ['invalid API key', false],
+  ])) {
+    it(`records verification as ${expected} after ${error}`, async () => {
+      const account = await addAccount(h, 'main');
+      nextScript(h, `process.stderr.write("${error}"); process.exitCode = 1;`);
+      await h.orchestrator.tick();
+      await idle(h);
+      const verified = await h.services.accounts.verified(
+        'claude',
+        account,
+        24
+      );
+      assert.equal(verified, expected);
+    });
+  }
+
   it('resumes a legacy headless session without a route record', async () => {
     const { runtime } = h.orchestrator;
     await runtime.kvSet(`session:${runtime.nodeId}:claude`, { id: 'legacy' });
@@ -1580,6 +1712,33 @@ const addAccount = async (h, label) => {
   });
   await h.services.accounts.verifyRun('claude', account.id, true);
   return account;
+};
+
+/**
+ * Give Claude a key that expires an hour into a session.
+ * @param {Harness} h - Test controller
+ */
+const expiringPrimary = async h => {
+  await addAccount(h, 'primary');
+  await h.services.settings.update('swarm', { verificationHours: 1 });
+  await h.services.settings.update('orchestrator', { fallbacks: ['codex'] });
+  await h.services.accounts.verifyRun('codex', null, true);
+};
+
+/**
+ * Change just the next fake provider process.
+ * @param {Harness} h - Test controller
+ * @param {string} script - Node program
+ */
+const nextScript = (h, script) => {
+  const build = h.provider.buildHeadlessTurn;
+  assert.ok(build);
+  h.provider.buildHeadlessTurn = opts => {
+    h.provider.buildHeadlessTurn = build;
+    const invocation = build(opts);
+    invocation.args[1] = script;
+    return invocation;
+  };
 };
 
 /** @param {Harness} h */
