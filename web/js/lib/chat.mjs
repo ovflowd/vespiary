@@ -16,7 +16,7 @@ export const WIDTH_KEY = 'vespiary.chat.width';
 
 /** The panel's narrowest and default widths, in pixels. */
 export const MIN_WIDTH = 320;
-export const DEFAULT_WIDTH = 400;
+export const DEFAULT_WIDTH = 384;
 
 /** The share of the window the panel may take at most. */
 const MAX_SHARE = 0.6;
@@ -25,6 +25,8 @@ const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
 
 const dayFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+
+export const OPEN_KEY = 'vespiary.chat.open';
 
 /** Whether the panel is open. */
 export const chatOpen = signal(false);
@@ -336,6 +338,64 @@ export const shortcutLabel = (
  */
 const lastId = () => chatMessages.value.at(-1)?.id ?? 0;
 
+/** Invalidates asynchronous work from a previous session. */
+export let chatGeneration = 0;
+
+/**
+ * Drop every trace of the previous thread.
+ * @returns {void}
+ */
+export const resetChat = () => {
+  chatGeneration += 1;
+  chatOpen.value = false;
+  clearChatDraft();
+  chatMessages.value = [];
+  chatReadId.value = 0;
+  chatLoading.value = false;
+  chatSending.value = false;
+  chatCommands.value = null;
+  chatError.value = null;
+};
+
+export const chatIdentity = computed(() => {
+  const user = authState.value?.user;
+  return JSON.stringify([user?.person?.id, user?.credentialId, user?.rights]);
+});
+let preferenceOwner = /** @type {string | undefined} */ (undefined);
+
+chatIdentity.subscribe(() => {
+  resetChat();
+  if (typeof window !== 'undefined') {
+    for (const key of [OPEN_KEY, WIDTH_KEY]) {
+      localStorage.removeItem(key);
+      if (preferenceOwner) {
+        localStorage.removeItem(`${key}.${preferenceOwner}`);
+      }
+    }
+  }
+  preferenceOwner = authState.peek()?.user?.person?.id;
+});
+
+/**
+ * Read a panel preference for the current person.
+ * @param {string} key - Preference name
+ * @returns {string | null} Saved value
+ */
+export const chatPreference = key =>
+  preferenceOwner ? localStorage.getItem(`${key}.${preferenceOwner}`) : null;
+
+/**
+ * Save a panel preference for the current person.
+ * @param {string} key - Preference name
+ * @param {string} value - New value
+ * @returns {void}
+ */
+export const saveChatPreference = (key, value) => {
+  if (preferenceOwner) {
+    localStorage.setItem(`${key}.${preferenceOwner}`, value);
+  }
+};
+
 /**
  * One page of the thread.
  *
@@ -355,6 +415,7 @@ const readPage = after =>
  * @returns {Promise<void>}
  */
 export const loadChat = async after => {
+  const generation = chatGeneration;
   const first = chatMessages.value.length === 0 && after === undefined;
 
   if (first) {
@@ -364,13 +425,24 @@ export const loadChat = async after => {
   try {
     const answer = await readPage(after);
 
-    chatMessages.value = mergeMessages(chatMessages.value, answer.messages);
+    if (generation !== chatGeneration) {
+      return;
+    }
+    chatMessages.value =
+      after === undefined
+        ? answer.messages
+        : mergeMessages(chatMessages.value, answer.messages);
     chatReadId.value = Math.max(chatReadId.value, answer.readId);
     chatError.value = null;
   } catch (error) {
+    if (generation !== chatGeneration) {
+      return;
+    }
     chatError.value = /** @type {Error} */ (error);
   } finally {
-    chatLoading.value = false;
+    if (generation === chatGeneration) {
+      chatLoading.value = false;
+    }
   }
 };
 
@@ -380,6 +452,7 @@ export const loadChat = async after => {
  * @returns {Promise<void>}
  */
 export const loadCommands = async () => {
+  const generation = chatGeneration;
   if (chatCommands.value) {
     return;
   }
@@ -387,9 +460,13 @@ export const loadCommands = async () => {
   try {
     const answer = await api.get('/messaging/web/commands');
 
-    chatCommands.value = answer.commands;
+    if (generation === chatGeneration) {
+      chatCommands.value = answer.commands;
+    }
   } catch {
-    chatCommands.value = [];
+    if (generation === chatGeneration) {
+      chatCommands.value = [];
+    }
   }
 };
 
@@ -401,9 +478,12 @@ export const loadCommands = async () => {
  * @returns {Promise<void>}
  */
 export const sendChat = async (text, uploads) => {
+  const generation = chatGeneration;
   const answer = await api.post('/messaging/web/messages', { text, uploads });
 
-  chatMessages.value = mergeMessages(chatMessages.value, [answer.message]);
+  if (generation === chatGeneration) {
+    chatMessages.value = mergeMessages(chatMessages.value, [answer.message]);
+  }
 };
 
 /**
@@ -442,6 +522,7 @@ export const deleteChatUpload = async id => {
  */
 export const toggleChat = (open = !chatOpen.value) => {
   chatOpen.value = open;
+  saveChatPreference(OPEN_KEY, String(open));
 };
 
 /**
@@ -476,9 +557,13 @@ export const markChatRead = async () => {
  * @returns {() => void} Stops following
  */
 export const followChat = () => {
+  const generation = chatGeneration;
   void loadChat();
 
   const unsubscribe = subscribe(CHAT_EVENT, event => {
+    if (generation !== chatGeneration) {
+      return;
+    }
     const messageId = Number(event.data?.messageId ?? 0);
     const from = Math.max(0, Math.min(lastId(), messageId - 1));
 
@@ -488,14 +573,18 @@ export const followChat = () => {
   const stopReconnect = effect(() => {
     const open = connection.value === 'open';
 
-    if (open && !wasOpen) {
+    if (generation === chatGeneration && open && !wasOpen) {
       void loadChat(lastId());
     }
 
     wasOpen = open;
   });
   const stopRead = effect(() => {
-    if (chatOpen.value && chatUnread.value > 0) {
+    if (
+      generation === chatGeneration &&
+      chatOpen.value &&
+      chatUnread.value > 0
+    ) {
       void markChatRead();
     }
   });
@@ -552,3 +641,13 @@ export const chatPaste = data => {
   }
   return { files };
 };
+
+/**
+ * Why sending or uploading failed, in a sentence.
+ *
+ * @param {unknown} error - What it threw
+ * @returns {string} The sentence
+ */
+export const failureText = error =>
+  rateLimitText(error) ??
+  (sentence(/** @type {Error} */ (error)?.message ?? '') || 'Failed.');

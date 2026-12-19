@@ -180,7 +180,7 @@ hr {
 
 .shell {
   display: grid;
-  grid-template-columns: var(--sidebar) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar) auto minmax(0, 1fr);
   min-height: 100vh;
 }
 
@@ -385,6 +385,8 @@ button.footer-who {
 }
 
 .main {
+  grid-column: -2;
+  container: page / inline-size;
   min-width: 0;
   padding: 1.5rem clamp(1rem, 3vw, 2.5rem) 3rem;
   max-width: 1400px;
@@ -432,7 +434,7 @@ button.footer-who {
 
 @media (max-width: 900px) {
   .shell {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr);
     align-content: start;
   }
   .sidebar {
@@ -455,6 +457,8 @@ button.footer-who {
     border: 0;
   }
   .topbar {
+    grid-column: 1 / -1;
+    height: 3.5rem;
     position: sticky;
     top: 0;
     z-index: 30;
@@ -641,7 +645,7 @@ th.select-cell {
 .overview-stats > :last-child {
   grid-column: span 2;
 }
-@media (min-width: 1360px) {
+@container page (min-width: 64rem) {
   .overview-stats {
     grid-template-columns: repeat(7, minmax(0, 1fr));
   }
@@ -649,7 +653,7 @@ th.select-cell {
     grid-column: auto;
   }
 }
-@media (max-width: 600px) {
+@container page (max-width: 34rem) {
   .overview-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1914,7 +1918,7 @@ dialog header h2 {
   gap: 1.5rem;
   align-items: start;
 }
-@media (max-width: 760px) {
+@container page (max-width: 47.5rem) {
   .wizard {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1936,6 +1940,7 @@ dialog header h2 {
 /* Settings: the search above the section menu, and the settings it matched. */
 .settings-menu {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
   min-width: 0;
 }
@@ -4563,29 +4568,46 @@ button.copy-compact:hover {
 .topbar-chat {
   margin-left: auto;
 }
-.chat-dock {
-  position: fixed;
-  inset: 0 0 0 auto;
-  z-index: 35;
+.chat-slot {
+  position: sticky;
+  top: 0;
   display: flex;
-  width: var(--chat-width, 400px);
-  background: var(--surface);
-  border-left: 1px solid var(--border);
+  justify-content: flex-end;
+  overflow: clip;
+  width: 0;
+  height: 100dvh;
+  transition: width 200ms ease-out;
 }
-@media (min-width: 901px) {
-  .shell[data-chat='open'] {
-    margin-right: var(--chat-width, 400px);
+.chat-slot[data-open='true'] {
+  width: var(--chat-width, 384px);
+}
+@starting-style {
+  .chat-slot[data-open='true'] {
+    width: 0;
   }
+}
+.chat-slot:has(.chat-resize:active, .chat-resize:focus-visible) {
+  transition: none;
 }
 @media (max-width: 900px) {
-  .chat-dock {
-    box-shadow: var(--shadow);
+  .chat-slot {
+    top: 3.5rem;
+    height: calc(100dvh - 3.5rem);
   }
+}
+.chat-dock {
+  display: flex;
+  flex: none;
+  width: var(--chat-width, min(384px, 100vw));
+  height: 100%;
+  max-height: 100dvh;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
 }
 .chat-resize {
   flex: none;
   width: 6px;
-  margin-left: -3px;
+  margin-right: -3px;
   cursor: col-resize;
   touch-action: none;
 }
@@ -4608,7 +4630,13 @@ button.copy-compact:hover {
 .chat-dock .chat-panel {
   padding: 0.75rem 0.75rem 0.5rem;
 }
+@starting-style {
+  dialog.chat-sheet[open] {
+    transform: translateX(-100%);
+  }
+}
 dialog.chat-sheet {
+  transition: transform 200ms ease-out;
   width: 100vw;
   max-width: 100vw;
   height: 100dvh;
@@ -4616,6 +4644,9 @@ dialog.chat-sheet {
   margin: 0;
   border: 0;
   border-radius: 0;
+}
+[data-motion='reduce'] :is(.chat-slot, .chat-sheet) {
+  transition: none;
 }
 dialog.chat-sheet > .dialog-body {
   grid-template-rows: auto minmax(0, 1fr);

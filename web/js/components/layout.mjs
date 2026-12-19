@@ -2,9 +2,12 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import {
   chatAvailable,
+  chatIdentity,
   chatOpen,
-  clearChatDraft,
+  chatPreference,
   followChat,
+  OPEN_KEY,
+  resetChat,
 } from '../lib/chat.mjs';
 import { RELEASES_URL } from '../lib/constants.mjs';
 import { actorLabel } from '../lib/format.mjs';
@@ -16,6 +19,7 @@ import { authState, signOut } from '../lib/session.mjs';
 import { status } from '../lib/status.mjs';
 import { cycleTheme, theme } from '../lib/theme.mjs';
 import { toastError } from '../lib/toast.mjs';
+import { chatShortcut } from './chat/dock.mjs';
 import { ChatButton, ChatDock } from './chat/panel.mjs';
 import { Icon } from './icons.mjs';
 import { Tooltip } from './tooltip.mjs';
@@ -389,7 +393,12 @@ const useEscapeCloses = (navOpen, setNavOpen) => {
 
     /** @param {KeyboardEvent} event - Any key press */
     const onKey = event => {
-      if (event.key === 'Escape') {
+      if (
+        event.key === 'Escape' &&
+        !event.defaultPrevented &&
+        !document.querySelector('dialog[open]')
+      ) {
+        event.preventDefault();
         setNavOpen(false);
       }
     };
@@ -418,32 +427,23 @@ const skipToContent = event => {
  * @returns {void}
  */
 const useChat = available => {
+  const identity = chatIdentity.value;
   useEffect(() => {
     if (!available) {
-      chatOpen.value = false;
-      clearChatDraft();
+      resetChat();
 
       return undefined;
     }
 
+    chatOpen.value = chatPreference(OPEN_KEY) === 'true';
     const stop = followChat();
-    /** @param {KeyboardEvent} event - Any key press */
-    const onKey = event => {
-      const modifier = event.ctrlKey || event.metaKey;
-
-      if (modifier && event.shiftKey && event.code === 'Period') {
-        event.preventDefault();
-        chatOpen.value = !chatOpen.value;
-      }
-    };
-
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', chatShortcut);
 
     return () => {
       stop();
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', chatShortcut);
     };
-  }, [available]);
+  }, [available, identity]);
 };
 
 /**
@@ -492,7 +492,7 @@ export const Shell = ({ children }) => {
       <${Navigation} />
       <${SidebarFooter} />
     </aside>
+    ${chat ? html`<${ChatDock} key=${chatIdentity.value} />` : null}
     <main class="main" id="main" tabindex="-1">${children}</main>
-    ${chat ? html`<${ChatDock} />` : null}
   </div>`;
 };
