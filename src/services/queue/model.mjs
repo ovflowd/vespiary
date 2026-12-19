@@ -111,6 +111,44 @@ export const validateFallbacks = (config, overrides, nodeAffinity) => {
 };
 
 /**
+ * Read the routing defaults once for all targets in a write.
+ * @param {QueueDeps['settings']} settings - Current routing settings
+ */
+const routing = async settings => {
+  const providers = await settings.get('providers');
+  const swarm = await settings.get('swarm');
+  return { providers, swarm };
+};
+
+/**
+ * Reject incompatible base and node choices before persisting them.
+ * @type {typeof candidateTarget}
+ */
+const checkedTarget = (config, overrides, provider, input) => {
+  const target = candidateTarget(config, overrides, provider, input);
+  if (target.problem) {
+    throw invalid(`Unsupported effort for ${provider}: ${target.problem}`);
+  }
+  return target;
+};
+
+/**
+ * Check every provider a job can select, including inherited efforts.
+ * @param {QueueDeps['settings']} settings - Current routing settings
+ * @param {Record<string, unknown>} [overrides] - Proposed project preferences
+ */
+export const validateProjectTargets = async (settings, overrides) => {
+  if (!overrides) {
+    return;
+  }
+  const config = await routing(settings);
+  for (const provider of PROVIDER_IDS) {
+    checkedTarget(config, overrides, provider, {});
+  }
+  validateFallbacks(config, overrides);
+};
+
+/**
  * Reject invalid snapshots before saving a job.
  * @param {QueueDeps} deps - Queue services
  * @param {Record<string, unknown>} overrides - Project preferences
@@ -118,13 +156,8 @@ export const validateFallbacks = (config, overrides, nodeAffinity) => {
  * @param {Parameters<typeof candidateTarget>[3]} input - Job fields
  */
 export const resolveTarget = async (deps, overrides, provider, input) => {
-  const providers = await deps.settings.get('providers');
-  const swarm = await deps.settings.get('swarm');
-  const config = { providers, swarm };
-  const target = candidateTarget(config, overrides, provider, input);
-  if (target.problem) {
-    throw invalid(`Unsupported effort for ${provider}: ${target.problem}`);
-  }
+  const config = await routing(deps.settings);
+  const target = checkedTarget(config, overrides, provider, input);
   validateFallbacks(config, overrides, input.nodeAffinity);
   return target;
 };

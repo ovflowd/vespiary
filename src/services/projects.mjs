@@ -5,31 +5,30 @@ import { z } from 'zod';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
-import { scrubText } from '#core/scrub.mjs';
-import { safeRemote } from '#git/remote.mjs';
 import { FILE_REMOTE_KINDS } from '#sources/constants.mjs';
 import { rootProblem } from '#sources/names.mjs';
 
 import { SOURCE_WRITE_KIND } from './constants.mjs';
 import {
-  storedOverrides,
   overrideSchema,
   validSettings,
   invalidSettings,
 } from './merge-policy.mjs';
+import { toProject } from './project-model.mjs';
 import { credentialProjects, gitSource } from './project-source.mjs';
 import { pushDefault } from './push-default.mjs';
+import { validateProjectTargets } from './queue/model.mjs';
 import {
   bindOperations,
-  fromFlag,
-  fromJson,
+  forUpdate,
   parseInput,
   toFlag,
   toJson,
 } from './utils.mjs';
 
-/** @import { Row, SqlValue } from '#store/types.d.ts' */
-/** @import { Project, ProjectsService, ServiceDeps } from './types.d.ts' */
+/** @import { SqlValue } from '#store/types.d.ts' */
+/** @import { Project, ProjectsService, ServiceDeps, SettingsService } from './types.d.ts' */
+/** @typedef {import('./push-default.mjs').ProjectDeps & {settings: SettingsService}} ProjectDeps */
 
 export const PROJECT_NAME = /^[a-z0-9][a-z0-9._-]{0,62}$/;
 
@@ -110,34 +109,13 @@ export const createSchema = z.discriminatedUnion('sourceKind', [
 ]);
 
 export const updateSchema = z.strictObject({
+  expectedVersion: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   source: z.string().min(1).max(4000).optional(),
   sync: syncSchema.optional(),
   ...fields,
-});
-
-/**
- * Maps a `projects` row.
- *
- * @param {Row} row - The row
- * @returns {Project} The project
- */
-const toProject = row => ({
-  id: row.id,
-  name: row.name,
-  sourceKind: row.source_kind,
-  source:
-    row.source_kind === 'git' && !safeRemote(row.source)
-      ? scrubText(row.source, Infinity)
-      : row.source,
-  defaultBranch: row.default_branch ?? null,
-  setupCommand: row.setup_command ?? null,
-  reviewInstall: fromFlag(row.review_install),
-  pushBranches: fromFlag(row.push_branches),
-  labels: fromJson(row.labels, []),
-  providerOverrides: storedOverrides(row.provider_overrides),
-  remoteId: row.remote_id ?? null,
-  sync: fromJson(row.sync, {}),
-  createdAt: Number(row.created_at),
 });
 
 /**
@@ -239,14 +217,15 @@ const list = async ({ store }) => {
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} idOrName - The project id or name
- * @param {{ idOnly?: boolean }} [options] - Require a resolved project id
+ * @param {{ idOnly?: boolean, lock?: boolean }} [options] - Require an id or lock for update
  * @returns {Promise<Project | null>} The project, or null
  */
 const find = async ({ store, tx }, idOrName, options = {}) => {
+  const lock = options.lock ? forUpdate(store) : '';
   const row = await store.get(
     options.idOnly
-      ? 'SELECT * FROM projects WHERE id = ?'
-      : 'SELECT * FROM projects WHERE id = ? OR name = ? ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END LIMIT 1',
+      ? `SELECT * FROM projects WHERE id = ?${lock}`
+      : `SELECT * FROM projects WHERE id = ? OR name = ? ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END LIMIT 1${lock}`,
     options.idOnly ? [idOrName] : [idOrName, idOrName, idOrName]
   );
 
@@ -267,7 +246,7 @@ const find = async ({ store, tx }, idOrName, options = {}) => {
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} idOrName - The project id or name
- * @param {{ idOnly?: boolean }} [options] - Require a resolved project id
+ * @param {{ idOnly?: boolean, lock?: boolean }} [options] - Require an id or lock for update
  * @returns {Promise<Project>} The project
  */
 const get = async (deps, idOrName, options) => {
@@ -284,7 +263,7 @@ const get = async (deps, idOrName, options) => {
  * Registers a project: a git URL to clone, a local path, or a folder on a
  * file remote.
  *
- * @param {import('./push-default.mjs').ProjectDeps} deps - Project and Git services
+ * @param {ProjectDeps} deps - Project and Git services
  * @param {z.input<typeof createSchema>} input - Name, source and defaults
  * @returns {Promise<Project>} The project
  */
@@ -310,6 +289,7 @@ const create = async (deps, input) => {
       throw conflict(`project ${data.name} already exists`);
     }
 
+    await validateProjectTargets(deps.settings, data.providerOverrides);
     await store.run(
       `INSERT INTO projects (id, name, source_kind, source, default_branch, setup_command, review_install, push_branches, labels,
          provider_overrides, remote_id, sync, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -340,15 +320,38 @@ const create = async (deps, input) => {
 /**
  * Changes a project's fields; a new source must suit its source kind.
  *
- * @param {ServiceDeps} deps - The store
+ * @param {ProjectDeps} deps - Project services
  * @param {string} idOrName - The project id or name
  * @param {z.input<typeof updateSchema>} patch - The fields to change
  * @returns {Promise<Project>} The updated project
  */
-const update = async (deps, idOrName, patch) => {
-  const data = parseInput(updateSchema, patch, 'project update');
-  const current = await get(deps, idOrName);
+const update = (deps, idOrName, patch) =>
+  deps.tx.run(async () => {
+    const data = parseInput(updateSchema, patch, 'project update');
+    const current = await get(deps, idOrName, { lock: true });
+    if (data.expectedVersion && data.expectedVersion !== current.version) {
+      throw conflict('Project changed. Reload the page and retry your edit.');
+    }
+    validateSource(current, data);
+    await validateProjectTargets(deps.settings, data.providerOverrides);
+    const changes = changedColumns(data);
 
+    if (changes.length > 0) {
+      await deps.store.run(
+        `UPDATE projects SET ${changes.map(([column]) => `${column} = ?`).join(', ')} WHERE id = ?`,
+        [...changes.map(([, value]) => value), current.id]
+      );
+    }
+
+    return get(deps, current.id, { idOnly: true });
+  });
+
+/**
+ * Check source-specific fields against the existing project kind.
+ * @param {Project} current - Stored project
+ * @param {z.output<typeof updateSchema>} data - Requested changes
+ */
+const validateSource = (current, data) => {
   const file = isFileProject(current);
 
   if (data.source !== undefined) {
@@ -375,17 +378,6 @@ const update = async (deps, idOrName, patch) => {
   if (!file && data.sync !== undefined) {
     throw invalid('only file projects have sync options');
   }
-
-  const changes = changedColumns(data);
-
-  if (changes.length > 0) {
-    await deps.store.run(
-      `UPDATE projects SET ${changes.map(([column]) => `${column} = ?`).join(', ')} WHERE id = ?`,
-      [...changes.map(([, value]) => value), current.id]
-    );
-  }
-
-  return get(deps, current.id);
 };
 
 /**
@@ -480,7 +472,7 @@ const remove = (deps, id) =>
 /**
  * The repositories and directories jobs run in.
  *
- * @param {import('./push-default.mjs').ProjectDeps} deps - Project and Git services
+ * @param {ProjectDeps} deps - Project and Git services
  * @returns The projects service
  */
 export const createProjectsService = deps =>

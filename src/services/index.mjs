@@ -53,6 +53,7 @@ export const createServices = options => {
 
   const projects = createProjectsService({
     ...deps,
+    settings,
     paths,
     git,
     secretsService,

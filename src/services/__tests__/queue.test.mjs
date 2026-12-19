@@ -87,6 +87,27 @@ for (const driver of DRIVERS) {
     const high = { fallbacks: ['claude'], fallbackEfforts: { claude: 'high' } };
     const incompatible = /effort high not supported by claude-haiku-4-5/;
 
+    it('checks project models against inherited node effort on create and update', async () => {
+      const { settings, projects } = t.services;
+      await settings.update('swarm', {
+        nodeModels: [
+          { nodeId: 'n1', provider: 'claude', model: 'opus', effort: 'high' },
+        ],
+      });
+      await assert.rejects(
+        projects.create({
+          name: 'invalid',
+          sourceKind: 'path',
+          source: '/srv/invalid',
+          ...haiku,
+        }),
+        incompatible
+      );
+      await assert.rejects(projects.update(project.id, haiku), incompatible);
+      const current = await projects.get(project.id);
+      assert.deepEqual(current.providerOverrides, {});
+    });
+
     it('validates provider-only fallback effort against project and node models on save', async () => {
       const { settings, projects } = t.services;
       await assert.rejects(
@@ -118,7 +139,7 @@ for (const driver of DRIVERS) {
     for (const rejected of [false, true]) {
       for (const alternative of [false, true]) {
         it(`handles incompatible effort after ${rejected ? 'model rejection' : 'provider outage'} with ${alternative ? 'another fallback' : 'no fallback left'}`, async () => {
-          const { settings, projects, queue, jobs } = t.services;
+          const { settings, queue, jobs } = t.services;
           await settings.update(
             'swarm',
             alternative
@@ -127,7 +148,11 @@ for (const driver of DRIVERS) {
           );
           const first = await enqueue('stale fallback');
           const good = await enqueue('healthy', { provider: 'grok' });
-          await projects.update(project.id, haiku);
+          // Older releases allowed incompatible defaults to be stored.
+          await t.store.run(
+            'UPDATE projects SET provider_overrides = ? WHERE id = ?',
+            [JSON.stringify(haiku.providerOverrides), project.id]
+          );
           await assert.rejects(enqueue('invalid fallback'), incompatible);
           if (rejected) {
             const lease = await queue.lease({ nodeId: 'n1' });

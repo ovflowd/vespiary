@@ -27,17 +27,32 @@ const selection = entry => ({
 });
 
 /**
+ * A reset can resolve to an inherited model with different effort levels.
+ * @param {string} id - Job id
+ * @param {string} provider - Provider id
+ * @param {Selection} next - Requested preference
+ * @returns {Promise<Selection>} Resolved job selection
+ */
+const saveJobModel = async (id, provider, next) => {
+  const updated = await api.post(`/jobs/${encodeURIComponent(id)}/model`, {
+    provider,
+    ...next,
+  });
+  return selection(updated);
+};
+
+/**
  * Preserve unrelated policies and other providers when changing one default.
- * @param {string} project - Project id
+ * @param {any} project - The project snapshot shown in the picker
  * @param {string} provider - Provider id
  * @param {Selection} next - New preference
  * @returns {Promise<any>} Updated project
  */
-const saveProjectModel = async (project, provider, next) => {
-  const current = await api.get(`/projects/${encodeURIComponent(project)}`);
-  const overrides = current.providerOverrides ?? {};
+const saveProjectModel = (project, provider, next) => {
+  const overrides = project.providerOverrides ?? {};
   const previous = overrides[provider];
-  return api.patch(`/projects/${encodeURIComponent(project)}`, {
+  return api.patch(`/projects/${encodeURIComponent(project.id)}`, {
+    expectedVersion: project.version,
     providerOverrides: {
       ...overrides,
       [provider]: {
@@ -125,22 +140,22 @@ export const JobModelButton = ({ job, reload, denied }) => {
    */
   const save = async (next, agent = provider) => {
     if (project) {
-      await saveProjectModel(job.projectId, agent, next);
-      void defaults.reload();
+      try {
+        await saveProjectModel(defaults.data, agent, next);
+      } finally {
+        await defaults.reload();
+      }
     } else {
       setSwitching(agent !== provider);
       try {
-        await api.post(`/jobs/${encodeURIComponent(job.id)}/model`, {
-          provider: agent,
-          ...next,
-        });
+        const resolved = await saveJobModel(job.id, agent, next);
+        update(resolved);
         reload();
       } finally {
         setSwitching(false);
       }
     }
     select(agent);
-    update(next);
   };
   return html`<${ModelPicker}
     label=${`Model of ${job.title}`}
@@ -253,10 +268,10 @@ export const TargetFields = ({ target, onChange, node, fixed, apply }) => {
 
 /**
  * Edit one provider's defaults while retaining the other providers.
- * @param {{values:any,onChange:(next:any)=>void,node?:string,project?:string}} props - Preferences by provider
+ * @param {{values:any,onChange:(next:any)=>void,node?:string}} props - Preferences by provider
  * @returns {Markup} Provider-specific preferences
  */
-export const ModelPreferences = ({ values, onChange, node, project }) => {
+export const ModelPreferences = ({ values, onChange, node }) => {
   const [provider, select] = useState('claude');
   const nodes = useNodes();
   const entry = values[provider];
@@ -273,14 +288,6 @@ export const ModelPreferences = ({ values, onChange, node, project }) => {
       target=${{ ...target, provider }}
       node=${node}
       fixed=${true}
-      apply=${
-        project
-          ? async (/** @type {Selection} */ next) => {
-              const updated = await saveProjectModel(project, provider, next);
-              onChange(updated.providerOverrides);
-            }
-          : undefined
-      }
       onChange=${(/** @type {any} */ next) => onChange({ ...values, [provider]: { ...target, model: next.model, effort: next.effort } })}
     />
   </fieldset>`;

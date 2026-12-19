@@ -71,6 +71,7 @@ export function MergeProjects() {
   const save = async () => {
     const fresh = await api.get(`/projects/${encodeURIComponent(id)}`);
     await api.patch(`/projects/${encodeURIComponent(id)}`, {
+      expectedVersion: fresh.version,
       providerOverrides: { ...fresh.providerOverrides, mergeQueue: patch },
     });
     await projects.reload();

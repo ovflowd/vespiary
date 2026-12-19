@@ -133,6 +133,7 @@ export type FailureOutcome = 'requeued' | 'parked' | 'failed';
 
 export interface Project {
   id: string;
+  version: string;
   name: string;
   /** `sftp`, `scp` and `smb` are file projects, pulled into a snapshot. */
   sourceKind: 'git' | 'path' | 'sftp' | 'scp' | 'smb';

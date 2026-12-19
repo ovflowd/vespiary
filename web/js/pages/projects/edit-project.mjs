@@ -93,32 +93,31 @@ const BranchAndSync = ({ project, draft, set }) => {
  * option and the labels
  * @returns {Record<string, unknown>} The PATCH body
  */
-const patchBody = (project, draft, { pushBranches, labels, policy }) => ({
-  providerOverrides: draft.preferences,
-  ...(policy !== project.providerOverrides?.mergeQueue
-    ? {
-        providerOverrides: { ...draft.preferences, mergeQueue: policy },
-      }
-    : {}),
-  source: draft.source.trim(),
-  ...(draft.policy !==
-  JSON.stringify(project.providerOverrides?.gitPolicy ?? {}, null, 2)
-    ? {
-        providerOverrides: {
-          ...draft.preferences,
-          mergeQueue: policy,
-          gitPolicy: JSON.parse(draft.policy),
-        },
-      }
-    : {}),
-  // A file project's jobs start from its snapshot, never a branch.
-  ...(isFileProject(project)
-    ? { sync: syncBody(draft) }
-    : { defaultBranch: draft.defaultBranch.trim() || null }),
-  setupCommand: draft.setupCommand.trim() || null,
-  pushBranches,
-  labels,
-});
+const patchBody = (project, draft, { pushBranches, labels, policy }) => {
+  let overrides = draft.preferences;
+  if (policy !== project.providerOverrides?.mergeQueue) {
+    overrides = { ...overrides, mergeQueue: policy };
+  }
+  if (
+    draft.policy !==
+    JSON.stringify(project.providerOverrides?.gitPolicy ?? {}, null, 2)
+  ) {
+    overrides = { ...overrides, gitPolicy: JSON.parse(draft.policy) };
+  }
+  return {
+    expectedVersion: project.version,
+    providerOverrides:
+      overrides === project.providerOverrides ? undefined : overrides,
+    source: draft.source.trim(),
+    // A file project's jobs start from its snapshot, never a branch.
+    ...(isFileProject(project)
+      ? { sync: syncBody(draft) }
+      : { defaultBranch: draft.defaultBranch.trim() || null }),
+    setupCommand: draft.setupCommand.trim() || null,
+    pushBranches,
+    labels,
+  };
+};
 
 /**
  * The repository URL a git project's form holds.
@@ -239,7 +238,6 @@ export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
     <${BranchAndSync} project=${project} draft=${draft} set=${set} />
     <${ChipsField} label="Labels" values=${labels} onChange=${setLabels} />
     <${ModelPreferences}
-      project=${project.id}
       values=${draft.preferences}
       onChange=${set('preferences')}
     />

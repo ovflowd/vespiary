@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { expect, within, userEvent } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
+import { EditProject } from '../../pages/projects/edit-project.mjs';
 import {
   ModelPicker,
   JobModelButton,
@@ -200,6 +201,8 @@ export const Scopes = {
     const real = globalThis.fetch;
     const writes = /** @type {any[]} */ ([]);
     const project = {
+      id: 'demo',
+      version: 'a'.repeat(64),
       providerOverrides: { claude: 'opus', codex: { model: 'gpt-4.1' } },
     };
     globalThis.fetch = async (input, init) => {
@@ -207,7 +210,16 @@ export const Scopes = {
       if (init?.body) {
         writes.push([path, JSON.parse(String(init.body))]);
       }
+      if (path.endsWith('/jobs/one/model')) {
+        const body = JSON.parse(String(init?.body));
+        return Response.json({ ...body, model: body.model ?? 'gpt-4.1' });
+      }
       if (path.endsWith('/projects/demo')) {
+        if (init?.body) {
+          project.providerOverrides = JSON.parse(
+            String(init.body)
+          ).providerOverrides;
+        }
         return Response.json(project);
       }
       return Response.json(
@@ -232,12 +244,24 @@ export const Scopes = {
       await expect(writes[1]).toEqual([
         '/api/v1/projects/demo',
         {
+          expectedVersion: project.version,
           providerOverrides: {
             claude: 'opus',
             codex: { model: null, effort: null },
           },
         },
       ]);
+      const reset = await canvas.findByRole('button', {
+        name: 'Provider default',
+      });
+      await expect(reset).toBeVisible();
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'This job only' })
+      );
+      await userEvent.click(canvas.getByRole('button', { name: /Reset/ }));
+      const inherited = await canvas.findByRole('button', { name: 'GPT 4.1' });
+      await expect(inherited).toBeVisible();
+      await expect(canvas.queryByRole('slider')).toBeNull();
     } finally {
       globalThis.fetch = real;
     }
@@ -287,6 +311,89 @@ export const NodeDefault = {
       await userEvent.click(canvas.getByRole('button', { name: /Reset/ }));
       await expect(rows).toEqual([other]);
       await expect(versions).toEqual(['"7"', '"8"']);
+    } finally {
+      globalThis.fetch = real;
+    }
+  },
+};
+
+const demo = {
+  id: 'demo',
+  version: 'a'.repeat(64),
+  sourceKind: 'path',
+  source: '/srv/demo',
+  labels: [],
+  createdAt: 1,
+  providerOverrides: { claude: 'opus' },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const ProjectDraft = {
+  render: () => {
+    const [editing, edit] = useState(false);
+    const close = () => edit(false);
+    return editing
+      ? html`<${EditProject}
+          project=${demo}
+          icon="path"
+          git=${{ accounts: [], rows: new Map(), remotes: new Map() }}
+          onCancel=${close}
+          onDone=${close}
+        />`
+      : html`<button onClick=${() => edit(true)}>Edit Project</button>`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const real = globalThis.fetch;
+    const writes = /** @type {any[]} */ ([]);
+    let project = demo;
+    globalThis.fetch = async (input, init) => {
+      const path = new URL(String(input), location.href).pathname;
+      if (path.endsWith('/projects/demo')) {
+        if (init?.body) {
+          const patch = JSON.parse(String(init.body));
+          writes.push(patch);
+          project = { ...project, ...patch };
+        }
+        return Response.json(project);
+      }
+      return Response.json(
+        path.endsWith('/models')
+          ? { models: [{ name: 'opus' }, { name: 'sonnet' }] }
+          : { nodes: [] }
+      );
+    };
+    /** @param {string} name - Button label */
+    const click = async name => {
+      const button = await canvas.findByRole('button', { name });
+      await userEvent.click(button);
+    };
+    try {
+      await click('Edit Project');
+      await click('Model and effort');
+      await click('opus');
+      await click('sonnet');
+      await userEvent.keyboard('{Escape}');
+      await click('Cancel');
+      await click('Edit Project');
+      await userEvent.type(canvas.getByLabelText('Setup command'), 'npm ci');
+      await click('Save');
+      await expect(writes).toHaveLength(1);
+      await expect(writes[0].setupCommand).toBe('npm ci');
+      await expect(writes[0].providerOverrides).toBeUndefined();
+      await expect(project.providerOverrides.claude).toBe('opus');
+
+      await click('Edit Project');
+      await click('Model and effort');
+      await click('opus');
+      await click('sonnet');
+      await userEvent.keyboard('{Escape}');
+      await expect(writes).toHaveLength(1);
+      await click('Save');
+      await expect(writes[1]).toMatchObject({
+        expectedVersion: demo.version,
+        providerOverrides: { claude: { model: 'sonnet', effort: null } },
+      });
     } finally {
       globalThis.fetch = real;
     }

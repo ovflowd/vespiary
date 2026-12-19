@@ -618,6 +618,10 @@ Each release's notes are its section of this file (see
 - Pick a model and adjust supported effort levels from one popover. Queued jobs can also
   set a project default when you have permission.
 
+- Edit Project keeps model choices pending until Save. The dashboard warns about
+  conflicting project edits, and Vespiary rejects project defaults that would make
+  a job or fallback use an unsupported effort.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,
