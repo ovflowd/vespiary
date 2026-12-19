@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { accountState, needsSignIn } from '../../components/account-status.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { AccountForm } from '../../components/forms/account-form.mjs';
 import { Icon } from '../../components/icons.mjs';
@@ -51,8 +52,19 @@ const GitItem = ({ account, onRenew }) => {
   const login = account.username ?? account.lastCheck?.login;
   const expired = account.expiresAt && account.expiresAt <= Date.now();
   const failed = account.lastCheck?.status === 'fail';
-  const issue = expired ? 'Expired' : failed && 'Check failed';
-  const canRenew = issue && ['cli', 'oauth'].includes(account.method);
+  let issue = failed && 'Check failed';
+  if (expired) {
+    issue = 'Expired';
+  } else if (account.hasSecret === false) {
+    issue = 'Missing credential';
+  }
+  const canRenew = needsSignIn({
+    ...account,
+    status: issue ? 'failing' : 'ok',
+    signIn:
+      account.method === 'cli' ||
+      (account.method === 'oauth' && Boolean(account.clientId)),
+  });
   return html`<${AccountItem}
     account=${account}
     icon=${accountIcon(account)}
@@ -143,12 +155,14 @@ const AddedAccounts = ({ list, onSignIn, completed }) => {
         account.authKind === 'cli_login'
           ? 'CLI login'
           : AUTH_KIND_LABELS[account.authKind];
+      const health = { ...account, connected };
+      const state = accountState(health);
       let status = null;
-      if (account.enabled === false) {
+      if (state.text === 'disabled') {
         status = html`<${Badge}>Disabled<//>`;
-      } else if (connected) {
+      } else if (state.text === 'ok') {
         status = html`<${Badge} tone="ok">Connected<//>`;
-      } else if (canSignIn(account) && !providers.loading) {
+      } else if (needsSignIn(health, state) && !providers.loading) {
         status = html`<${LoginTool} id=${account.provider}
           ><button
             type="button"
@@ -158,6 +172,8 @@ const AddedAccounts = ({ list, onSignIn, completed }) => {
             <${Icon} name="login" />Sign in
           </button><//
         >`;
+      } else if (state.text === 'failing' || state.text === 'cooldown') {
+        status = html`<${Badge} tone=${state.tone}>${state.text}<//>`;
       }
       return html`<${AccountItem}
         key=${account.id}

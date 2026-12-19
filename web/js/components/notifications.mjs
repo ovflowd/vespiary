@@ -11,13 +11,14 @@ import { toastError } from '../lib/toast.mjs';
 import { SingleView } from '../pages/approvals/single.mjs';
 import { ReplyForm } from '../pages/requests/request-detail.mjs';
 import { requestUpdate } from '../pages/updates/update-rows.mjs';
+import { needsSignIn } from './account-status.mjs';
 import { ActionButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { Skeleton } from './skeleton.mjs';
 import { ErrorNotice } from './ui.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
-/** @typedef {{key:string,title:string,detail:string,kind:string,severity:string,at:number,path:string,ref?:string,read:boolean,leaving?:boolean,update?:any}} Entry */
+/** @typedef {{key:string,title:string,detail:string,kind:string,severity:string,at:number,path:string,ref?:string,read:boolean,account?:any,leaving?:boolean,update?:any}} Entry */
 /** @typedef {(action:string,key?:string)=>void} Change */
 const open = observable(false);
 export const notificationTotals = observable({ count: 0, critical: 0 });
@@ -102,7 +103,7 @@ const Row = ({ row, change }) => {
     </p>
     <div class="inbox-buttons">
       <a href=${href(row.path)} onClick=${toggle}
-        >${row.kind === 'account' ? 'Sign in' : 'Open'}</a
+        >${row.account && needsSignIn(row.account) ? 'Sign in' : 'Open'}</a
       >
       ${row.update && isAdmin() ? html`<${ActionButton} class="small" onClick=${() => requestUpdate(row.update.node, row.update.item)}>Update<//>` : null}
       ${row.kind === 'request' && isAdmin() ? html`<button class="small" onClick=${() => setReview(!review)}>Reply</button>` : null}

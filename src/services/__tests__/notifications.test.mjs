@@ -172,6 +172,9 @@ it('resolves tunnel, account and usage conditions without exposing errors', asyn
     'usage',
   ]);
   assert.doesNotMatch(JSON.stringify(data), /sensitive reason/);
+  const notice = data.items.find(row => row.kind === 'account');
+  assert.equal(notice?.account?.lastErrorClass, 'other');
+  assert.equal(notice?.account?.authKind, 'api_key');
   await s.accounts.setError(account.id, null);
   await s.eventsLog.append('node.tunnel', { subject, data: { state: 'up' } });
   const cleared = await notifications(s, all, now + 2000, page);
