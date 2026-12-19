@@ -10,14 +10,19 @@ import {
 } from '#providers/limits.mjs';
 
 import { returnLogin } from './account-lending.mjs';
-import { cleanup } from './cleanup.mjs';
+import { cleanup, removeCredentials } from './cleanup.mjs';
 import { RATE_LIMIT_NOTE_CHARS, SUMMARY_CHARS } from './constants.mjs';
 import { describeFailure, failureLog } from './failure.mjs';
 import { readStatus } from './job-files.mjs';
 import { reap } from './reap.mjs';
 import { causedExit, wrapperOom } from './resource-events.mjs';
 import { bestEffort } from './runtime.mjs';
-import { alert, commitAndPush, reportBranchError } from './save-branch.mjs';
+import {
+  alert,
+  commitAndPush,
+  deliverBranch,
+  reportBranchError,
+} from './save-branch.mjs';
 import { settle } from './settle.mjs';
 import { proposeSourceWrite } from './sources.mjs';
 import { saveState } from './state.mjs';
@@ -117,6 +122,7 @@ const afterExit = async (runtime, item, status) => {
     { what: "return the job's login", jobId: item.id },
     () => returnLogin(runtime, item)
   );
+  await removeCredentials(runtime, item);
   await recordUsage(runtime, item, status);
   await recordWindows(runtime, item, status);
   const findings = await runtime.workspaces.repair({
@@ -243,6 +249,7 @@ const succeed = async (runtime, item, { status, metadata }) => {
       })
     );
   }
+  await deliverBranch(runtime, item, metadata);
   await proposeSourceWrite(runtime, item, metadata);
   await releaseGit(runtime, item);
   const result = status.resultText;

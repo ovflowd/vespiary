@@ -52,6 +52,31 @@ export const removeReview = async (runtime, jobId, attempt) => {
 };
 
 /**
+ * Remove credentials after login refresh, retrying during final cleanup.
+ * @param {ExecutorRuntime} runtime - The executor
+ * @param {TrackedJob} item - Finished agent
+ */
+export const removeCredentials = async (runtime, item) => {
+  const jobId = item.id;
+  const files = runtime.paths.job(jobId);
+  for (const file of item.state.secretFiles) {
+    await bestEffort(
+      runtime,
+      { what: 'remove a credentials file', jobId },
+      () => rm(file, { force: true })
+    );
+  }
+
+  if (item.state.lentLogin) {
+    await bestEffort(
+      runtime,
+      { what: "remove the job's account home", jobId },
+      () => rm(join(files.dir, ACCOUNT_DIR), { recursive: true, force: true })
+    );
+  }
+};
+
+/**
  * Removes what a job leaves behind on this node (credential files, its account
  * home, scratch, its state), revokes its token and releases its slot. Each step
  * is best effort.
@@ -68,22 +93,7 @@ export const cleanup = async (runtime, item) => {
       collectCalls(runtime, item)
     );
   }
-  for (const file of item.state.secretFiles) {
-    await bestEffort(
-      runtime,
-      { what: 'remove a credentials file', jobId },
-      () => rm(file, { force: true })
-    );
-  }
-
-  if (item.state.lentLogin) {
-    await bestEffort(
-      runtime,
-      { what: "remove the job's account home", jobId },
-      () => rm(join(files.dir, ACCOUNT_DIR), { recursive: true, force: true })
-    );
-  }
-
+  await removeCredentials(runtime, item);
   await bestEffort(
     runtime,
     { what: 'remove the scratch directory', jobId },

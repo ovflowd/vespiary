@@ -371,8 +371,7 @@ enables [npm setup for read-only reviews](design/project-sources.md#security).
 Use `false` to restore the default. An explicit setup command takes precedence.
 
 The project clones with the account (its HTTPS URL for a token, GitHub App or OAuth account, its SSH
-URL for a key) and is mapped to it, with the profile and `--tools` given (refused, before anything
-is created, unless the account can give jobs gh or glab, as for `git map set`). Token and OAuth
+URL for a key) and is mapped to it with the selected profile. Token and OAuth
 accounts list what the credential reaches on GitHub, GitLab (projects with Developer access) and
 Gitea or Forgejo; a GitHub App lists every installation's repositories, with a read-only token
 minted for the listing and revoked right after. The list is cached ten minutes per account
@@ -505,7 +504,7 @@ vespiary git profiles check bot     # is the key listed on the account?
 # A profile with no account that is its user (none, or a GitHub App) is checked on GitHub
 vespiary git profiles set default --github-user octocat
 
-vespiary git map set web --account app --profile bot --tools   # gh in this project's jobs
+vespiary git map set web --account app --profile bot
 vespiary git map ls
 ```
 
@@ -525,9 +524,7 @@ A `cli` account cannot take a token with `git accounts set --secret`: sign it in
 again instead, and `--cli-login` refuses `--secret`, `--from-gh`, `--from-glab`, `--method` and the
 other secret flags. glab signs in to a self-managed GitLab only with glab's own OAuth application
 registered there or the client id of one the instance has (`--client-id`), and with `--api-url`
-it is told the API's host. Like other GitHub sign-ins, a gh account gives jobs no gh, since its
-token reaches everything the person can; a glab account gives them glab once a test shows its token
-has the `api` scope.
+it is told the API's host. Only the daemon uses these sign-ins.
 
 `git profiles check` reads the signing keys the host lists publicly for the user who signs. When the
 profile's account (its own, or its first host's default) is on GitHub, or it has none, that is the
@@ -550,15 +547,8 @@ a warning, as it does for a host that does not answer.
 
 `git accounts test` and `git profiles check` exit 1 when the check fails and list the permissions
 missing for that host and method. `git doctor` shows the stored results without asking the hosts.
-`--tools` needs the project's account (its own or its host's default) to be a GitHub App, which
-gives jobs gh, or a GitLab token or OAuth account, which gives them glab, on the host of the
-project's repository: the `tools` column of `git accounts ls` says which. Any other account is
-refused with the reason, and so is one whose last test found it without the App's Pull requests
-permission or the token's `api` scope. A GitLab OAuth account needs `git accounts test` first, to
-read its scopes, and for glab a sign-in with `git accounts login --scope "api read_user
-write_repository"`. The `tools` column of `git map ls` shows the CLI a project's jobs get, or
-`gh/glab off` when its account cannot mint the token. gh or glab are signed in only for read-write
-jobs.
+The legacy `--tools` mapping flag no longer gives jobs gh or glab credentials. The daemon
+uses the configured account for Git transport and pull request delivery.
 
 ## `vespiary init`
 

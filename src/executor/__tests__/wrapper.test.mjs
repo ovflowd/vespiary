@@ -15,7 +15,8 @@ import {
 
 import { checkOutput } from '../check-output.mjs';
 import { LAUNCH_FILE } from '../constants.mjs';
-import { clearScratch, readResultFile, runExecWrapper } from '../wrapper.mjs';
+import { clearScratch } from '../job-files.mjs';
+import { readResultFile, runExecWrapper } from '../wrapper.mjs';
 
 it('preserves the shared commit message while clearing scratch', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-message-'));
@@ -148,4 +149,36 @@ const result = (name, time) => {
 it('matches Node failures across timing changes and keeps new test names distinct', () => {
   assert.equal(result('one', 1), result('one', 2));
   assert.notEqual(result('one', 1), result('two', 1));
+});
+
+it('turns an otherwise successful launch into a failure on a blocking hook', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-pre-push-'));
+  const home = dir.path;
+  const jobId = 'hooks';
+  const files = createPaths(home).job(jobId);
+  await mkdir(files.scratch, { recursive: true });
+  await writeJsonAtomic(join(files.dir, LAUNCH_FILE), {
+    version: 1,
+    jobId,
+    attempt: 'first',
+    provider: 'claude',
+    parser: 'claude',
+    model: null,
+    command: process.execPath,
+    args: ['-e', 'process.exit(0)'],
+    cwd: home,
+    stdin: 'ignore',
+    timeoutMs: 10000,
+    shared: true,
+    prePush: [{ command: [process.execPath, '-e', 'process.exit(1)'] }],
+  });
+  const mask = process.umask();
+  try {
+    const code = await runExecWrapper({ home, jobId, env: {} });
+    const status = await readJson(files.status, null);
+    assert.equal(code, 1);
+    assert.equal(status.exitCode, 1);
+  } finally {
+    process.umask(mask);
+  }
 });

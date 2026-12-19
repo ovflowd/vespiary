@@ -73,3 +73,16 @@ it('masks spaced userinfo through the last @ in git diagnostics', async () => {
     }
   );
 });
+
+it('distinguishes HTTP status codes from digits in a scratch path', async () => {
+  for (const [path, reason] of [
+    ['job37403y/scratch', 'rejected'],
+    ['HTTP 403', 'authentication failed'],
+    ['403 Forbidden', 'authentication failed'],
+  ]) {
+    await assert.rejects(
+      git(['-C', path, 'ls-remote'], { env: gitEnv(process.env) }),
+      { message: `git transport failed: ${reason}` }
+    );
+  }
+});

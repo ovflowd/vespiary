@@ -1,9 +1,11 @@
 import { isVespiaryError } from '#core/errors.mjs';
 import { every } from '#core/schedule.mjs';
 
+import { sweepBranches } from './cleanup.mjs';
 import { sweepCliLogins } from './cli-login.mjs';
 import { CLI_REFRESH_MS, refreshCliAccounts } from './cli-tokens.mjs';
 import { MIGRATED_KEY } from './constants.mjs';
+import { refreshPulls } from './delivery.mjs';
 import { createDeviceFlows } from './device.mjs';
 import { hostDeps } from './host-deps.mjs';
 import { tick } from './processor.mjs';
@@ -88,7 +90,15 @@ export const createGitModule = (options = {}) => {
         /** Report store failures without including credential details. */
         const warn = () =>
           ctx.log.warn('could not list git accounts for CLI refresh');
-        timer = every(CLI_REFRESH_MS, () => refreshCliAccounts(deps), warn);
+        timer = every(
+          CLI_REFRESH_MS,
+          async () => {
+            await refreshCliAccounts(deps);
+            await refreshPulls({ ...ctx, host: deps.host });
+            await sweepBranches({ ...ctx, host: deps.host });
+          },
+          warn
+        );
         /** Resume after an outage without delaying daemon startup. */
         const resume = async () => {
           try {

@@ -59,8 +59,9 @@ export interface RepairInput {
 }
 
 export interface FinalizeInput {
+  observe?: import('#git/ownership.mjs').Observer;
   project?: PushProject;
-  account?: Pick<Transport, 'host' | 'kind'> | null;
+  account?: Transport | null;
   branchRules?: string[];
   messagePath?: string;
   trailers?: unknown;
@@ -78,6 +79,7 @@ export interface FinalizeInput {
 
 export interface FinalizeResult {
   subjectBody?: string;
+  createdBranch?: string;
   securityAlert?: boolean;
   commit: string | null;
   commits: number;

@@ -15,6 +15,7 @@ export const initialMetadata = input => {
   delete metadata.fallback;
   delete metadata.runnerHold;
   delete metadata.parkReason;
+  delete metadata.pullRequest;
   return metadata;
 };
 

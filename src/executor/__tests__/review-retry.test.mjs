@@ -118,7 +118,7 @@ exec "$@"
   assert.equal(refreshed.trim(), 'new');
 });
 
-it('keeps node HOME and managed credential directories for review providers', async t => {
+it('uses scratch HOME and preserves managed credential directories for review providers', async t => {
   const h = await createExecutorHarness();
   t.after(() => h.cleanup());
   const { home } = h.paths;
@@ -153,7 +153,7 @@ it('keeps node HOME and managed credential directories for review providers', as
         })
       );
       const actual = await agentEnv(runtime, input);
-      assert.equal(actual.HOME, home);
+      assert.equal(actual.HOME, files.scratch);
       assert.equal(actual[key], env[key]);
       assert.equal(actual.npm_config_cache, join(files.scratch, '.npm'));
     }

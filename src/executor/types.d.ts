@@ -236,8 +236,6 @@ export interface AgentEnvInput {
   signing: GitConfigPair[] | null;
   /** `user.name` and `user.email` from the job's git profile. */
   identity: GitConfigPair[];
-  /** gh/glab's short-lived token, when the project allows them. */
-  tools: Record<string, string> | null;
   invocation: Invocation;
 }
 

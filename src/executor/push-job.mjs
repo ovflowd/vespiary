@@ -5,6 +5,8 @@ import { pathExists } from '#core/fs.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
 import { buildGrant, releaseGrants } from '#git/grant.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
+import { watchPush } from '#git/ownership.mjs';
+import { effectivePolicy } from '#git/policy.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { scrubText } from '#services/logs.mjs';
 import { isFileProject } from '#services/projects.mjs';
@@ -50,6 +52,11 @@ const savedCommit = job => {
  * @returns The verified target and git options
  */
 const pushTarget = async (ctx, project, commit) => {
+  const defaults = await ctx.services.settings.get('gitPolicy');
+  const policy = effectivePolicy(defaults, project.providerOverrides);
+  if (policy.prePush.length || policy.repoPrePush) {
+    throw conflict('Pre-push hooks require a new isolated job');
+  }
   const cwd =
     project.sourceKind === 'git'
       ? ctx.paths.repo(project.name)
@@ -126,9 +133,8 @@ const pushOnce = async (ctx, id, destination) => {
   }
   const commit = savedCommit(job);
   if (job.leaseNode !== ctx.nodeId) {
-    throw conflict(
-      `push this branch on the node that ran the job: ${job.leaseNode}`
-    );
+    const node = job.leaseNode;
+    throw conflict(`push this branch on the node that ran the job: ${node}`);
   }
   const project = await services.projects.get(job.projectId);
   checkDestination(job, project, destination);
@@ -152,6 +158,7 @@ const pushOnce = async (ctx, id, destination) => {
       }
       await publish({
         project: grant.pushProject,
+        observe: watchPush(services, project.id, id, grant),
         branchRules: grant.branchRules,
         account: grant.transport,
         identity,

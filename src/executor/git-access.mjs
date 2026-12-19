@@ -266,17 +266,11 @@ export const grantSigningConfig = async (runtime, grant, legacy) => {
 };
 
 /**
- * What the agent's environment gets from the grant: its identity and the
- * gh/glab token.
- *
+ * Keep CLI credentials out even for grants from older primaries.
  * @param {GitGrant} grant - The job's grant
- * @returns {{ identity: GitConfigPair[], tools: Record<string, string> | null }}
- * The identity config and the tools' environment
+ * @returns {{ identity: GitConfigPair[] }} The profile identity
  */
-export const agentGit = grant => ({
-  identity: identityConfig(grant),
-  tools: grant.tools,
-});
+export const agentGit = grant => ({ identity: identityConfig(grant) });
 
 /**
  * The identity config agents commit with, when the grant names a profile.

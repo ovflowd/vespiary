@@ -1,4 +1,5 @@
 import { invalid } from '#core/errors.mjs';
+import { effectivePolicy } from '#git/policy.mjs';
 
 import { enc, list } from '../arguments.mjs';
 import { PROJECT_KEYS } from '../constants.mjs';
@@ -215,6 +216,60 @@ const registerListAndAdd = (io, projects) => {
 };
 
 /**
+ * Register project policy reads, writes and cleanup.
+ * @param {Io} io - Streams
+ * @param {Command} projects - Parent command
+ */
+const registerPolicy = (io, projects) => {
+  const policy = projects
+    .command('policy')
+    .argument('[project]', 'project name, omitted for global defaults')
+    .option(
+      '--set <json>',
+      'replace project overrides or patch global defaults'
+    )
+    .option('--cleanup', 'preview merged branch cleanup')
+    .option('--confirm <digest>', 'apply the reviewed cleanup plan')
+    .description('inspect or change Git policy');
+  bind(io, clientOptions(policy), async (ctx, name) => {
+    const client = await ctx.client();
+    const { cleanup, confirm, set } = ctx.opts;
+    if (cleanup || confirm) {
+      if (!name || set) {
+        throw invalid('Cleanup requires a project and no --set');
+      }
+      const plan = await client.post('/git/cleanup', {
+        project: name,
+        confirm,
+      });
+      ctx.out.result(plan);
+      return;
+    }
+    let project;
+    if (name) {
+      project = await client.get(`/projects/${enc(name)}`);
+    }
+    if (set !== undefined) {
+      const value = projectValue('providerOverrides', set);
+      let saved;
+      if (project) {
+        saved = await client.patch(`/projects/${enc(name)}`, {
+          providerOverrides: { ...project.providerOverrides, gitPolicy: value },
+        });
+      } else {
+        saved = await client.patch('/settings/gitPolicy', value);
+      }
+      ctx.out.result(saved);
+      return;
+    }
+    const entry = await client.get('/settings/gitPolicy');
+    ctx.out.result(
+      effectivePolicy(entry.value, project?.providerOverrides ?? {})
+    );
+  });
+};
+
+/**
  * Registers `vespiary projects`: repositories and folders the swarm works on.
  *
  * @param {Io} io - The process streams and environment
@@ -226,6 +281,7 @@ export const registerProjectCommands = (io, program) => {
     .command('projects')
     .description('repositories and folders the swarm works on');
 
+  registerPolicy(io, projects);
   registerListAndAdd(io, projects);
   registerImportCommands(io, projects);
   registerWriteCommand(io, projects);

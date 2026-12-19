@@ -214,7 +214,7 @@ export const registerImportCommands = (io, projects) => {
     .option('--profile <name>', 'git: commit profile (default: the host’s)')
     .option(
       '--tools',
-      'git: give jobs gh (GitHub App) or glab (GitLab token) with a per-job token'
+      'legacy mapping flag, jobs receive no gh or glab credentials'
     )
     .option('--push', 'git: push job branches')
     .option('--no-push', 'git: keep job branches local')

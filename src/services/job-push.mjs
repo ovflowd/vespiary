@@ -40,3 +40,31 @@ export const recordPush = async (deps, job, error) => {
     return reload(deps, job.id);
   });
 };
+
+/**
+ * Update the host snapshot without overwriting a subsequent delivery.
+ * @param {JobsDeps} deps - Services
+ * @param {string} id - Job
+ * @param {number} number - PR
+ * @param {'merged'|'closed'} state - Host state
+ */
+export const recordPullState = async (deps, id, number, state) =>
+  deps.tx.run(async () => {
+    const row = await lockJob(deps, id);
+    const { metadata } = toJob(row);
+    if (
+      metadata.pullRequest?.number !== number ||
+      metadata.pullRequest.state === state
+    ) {
+      return false;
+    }
+    await deps.store.run(
+      'UPDATE jobs SET metadata = ?, updated_at = ? WHERE id = ?',
+      [
+        toJson({ ...metadata, pullRequest: { number, state } }),
+        deps.clock.now(),
+        id,
+      ]
+    );
+    return true;
+  });

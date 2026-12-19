@@ -183,6 +183,15 @@ export const doctorChecks = async (services, now) => {
     checks.push(check);
   }
 
+  const damaged = await services.projects.invalidSettings();
+  for (const name of damaged) {
+    checks.push({
+      id: `git-settings-${name}`,
+      label: `git project ${name}`,
+      status: 'warn',
+      detail: `Invalid stored project settings for ${name}. Repair provider_overrides.`,
+    });
+  }
   const affected = await services.projects.credentialProjects();
   for (const name of affected) {
     checks.push({

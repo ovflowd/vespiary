@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { ago } from '#core/time.mjs';
 import { resolveProject } from '#git/grant.mjs';
+import { effectivePolicy } from '#git/policy.mjs';
 import { CLAIM_PREFIX } from '#orchestrator/constants.mjs';
 import { orchestratorSpecs } from '#orchestrator/instances.mjs';
 import { publicView } from '#services/git.mjs';
@@ -9,6 +10,7 @@ import { idCursor } from '#services/utils.mjs';
 import { securitySummary } from '#updates/advisories/view.mjs';
 import { getReport, getRequest } from '#updates/state.mjs';
 
+import { gitPolicyTools } from './git-policy.mjs';
 import { clip, defineTool, isoTime, result } from './shared.mjs';
 
 /** @import { ToolCall } from '../types.d.ts' */
@@ -36,6 +38,7 @@ const claimCounts = async call => {
 };
 
 export const fleetTools = [
+  ...gitPolicyTools,
   defineTool({
     name: 'orchestrators_list',
     title: 'Orchestrators',
@@ -188,6 +191,7 @@ export const fleetTools = [
       const accounts = await call.services.git.listAccounts();
       const profiles = await call.services.git.listProfiles();
       const projects = await call.services.projects.list();
+      const defaults = await call.services.settings.get('gitPolicy');
       const rows = [];
 
       for (const project of projects) {
@@ -196,6 +200,7 @@ export const fleetTools = [
         rows.push({
           project: project.name,
           repo: resolution.repo,
+          gitPolicy: effectivePolicy(defaults, project.providerOverrides),
           accountId: resolution.account?.id ?? null,
           accountFrom: resolution.accountFrom,
           profileId: resolution.profile?.id ?? null,

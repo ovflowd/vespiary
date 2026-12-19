@@ -192,6 +192,8 @@ describe('MCP server', () => {
         'audit_list',
         'merge_queue_settings',
         'merge_queue_manage',
+        'git_policy',
+        'git_cleanup',
       ].toSorted()
     );
     const orchestrator = await toolNames(clients.orchestrator);

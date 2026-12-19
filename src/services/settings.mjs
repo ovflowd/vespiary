@@ -78,8 +78,14 @@ const read = async ({ store }, section, replace = false) => {
 
   // Falling back to an empty list would silently unprotect stored bases.
   const parsed = schema.safeParse(
-    fromJson(row.value, section === 'mergeQueue' ? null : {})
+    fromJson(
+      row.value,
+      ['gitPolicy', 'mergeQueue'].includes(section) ? null : {}
+    )
   );
+  if (section === 'gitPolicy' && !parsed.success) {
+    throw invalid('Cannot determine Git policy');
+  }
   if (section === 'mergeQueue' && !parsed.success && !replace) {
     throw invalid('Cannot determine protected merge queue bases');
   }

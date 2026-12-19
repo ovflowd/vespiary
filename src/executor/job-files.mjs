@@ -1,7 +1,12 @@
-import { rename, rm } from 'node:fs/promises';
+import { readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { pathExists, readJsonFile } from '#core/fs.mjs';
+import {
+  pathExists,
+  readJsonFile,
+  readTextFile,
+  writeFileAtomic,
+} from '#core/fs.mjs';
 
 import { STOP_FILE } from './constants.mjs';
 import { jobStatusSchema } from './schemas.mjs';
@@ -112,5 +117,25 @@ export const resetAttempt = async (paths, job) => {
     if (exists) {
       await rename(file, `${file}.${previous}`);
     }
+  }
+};
+
+/**
+ * Preserve bounded, untrusted message input with daemon-readable permissions.
+ *
+ * @param {string} dir - The directory to empty
+ * @returns {Promise<void>}
+ */
+export const clearScratch = async dir => {
+  const path = join(dir, 'commit-message');
+  const message = await readTextFile(path, { maxBytes: 65537 }).catch(
+    () => null
+  );
+  const names = await readdir(dir).catch(() => []);
+  for (const name of names) {
+    await rm(join(dir, name), { recursive: true, force: true }).catch(() => {});
+  }
+  if (message) {
+    await writeFileAtomic(path, message, { mode: 0o660 });
   }
 };

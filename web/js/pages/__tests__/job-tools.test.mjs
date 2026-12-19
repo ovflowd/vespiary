@@ -130,74 +130,14 @@ const rowOf = fields => ({
   ...fields,
 });
 
-const CONNECT =
-  /\. Connect a GitHub App or a GitLab token in \[#\/integrations\/git\] Integrations → Git\.$/;
-
 describe('gh/glab option in the project forms', () => {
-  it('offers gh for a GitHub App and glab for a GitLab token', () => {
-    const gh = optionFor(app);
-    assert.equal(gh.label, 'Give jobs gh');
-    assert.equal(gh.disabled, undefined);
-    assert.equal(gh.checked, true);
-    assert.match(gh.hint, /minted for this repository and the job only/);
-    const glab = /** @type {any} */ (
-      JobToolsField({ tools: lab.jobTools, checked: false, onChange: () => {} })
-    );
-    assert.equal(glab.props.label, 'Give jobs glab');
-    assert.equal(glab.props.checked, false);
-    assert.match(glab.props.hint, /project access token/);
-  });
-
-  it('turns it off for every other account, with the reason and what to do', () => {
-    const cases = [
-      [pat, /^pat is a personal access token, .*/, CONNECT],
-      [deploy, /^deploy is an SSH key, which reaches git only/, CONNECT],
-      [forge, /^forge is a plain git account/, CONNECT],
-      [
-        account('app', 'github', 'github-app', {
-          scopes: ['contents:write', 'metadata:read'],
-        }),
-        /^app's last test found it without the Pull requests: read and write permission\./,
-        /\. Grant that, then test the account again in \[#\/integrations\/git\] Integrations → Git\.$/,
-      ],
-      [
-        account('signin', 'gitlab', 'oauth', { host: 'github.com' }),
-        /^signin is a GitLab sign-in, and no test has shown it has the api scope\./,
-        /\. Test the account in \[#\/integrations\/git\] Integrations → Git\.$/,
-      ],
-      [
-        null,
-        /^No account is picked, and github\.com has no default account\./,
-        CONNECT,
-      ],
-      [
-        lab,
-        /^lab is an account on gitlab\.com, and the repository is on github\.com\./,
-        CONNECT,
-      ],
-    ];
-    for (const [picked, reason, step] of cases) {
+  it('keeps job credentials disabled even with a legacy mapping', () => {
+    for (const picked of [...accounts, null]) {
       const props = optionFor(picked);
-      assert.equal(props.label, 'Give jobs gh or glab');
       assert.equal(props.disabled, true);
-      assert.equal(props.checked, false, 'never shown ticked');
-      const hint = text(props.hint);
-      assert.match(hint, /** @type {RegExp} */ (reason));
-      assert.match(hint, /** @type {RegExp} */ (step));
+      assert.equal(props.checked, false);
+      assert.match(props.hint, /Only the daemon/);
     }
-
-    const local = /** @type {any} */ (
-      JobToolsField({
-        tools: toolsFor(app, null),
-        checked: true,
-        onChange() {},
-      })
-    );
-    assert.equal(
-      text(local.props.hint),
-      'This project has no remote repository, so its jobs use no git account.',
-      'no account would help, so no link'
-    );
   });
 
   it('follows the account the project resolves to', () => {
@@ -266,21 +206,13 @@ describe('gh/glab option in the project forms', () => {
     assert.equal(withAccount(unticked, 'ga_app2', context).tools, false);
   });
 
-  it('shows the CLI a project gets, and the reason when its account cannot', () => {
+  it('marks legacy mappings as off', () => {
     assert.equal(JobToolsBadge({ tools: false, jobTools: app.jobTools }), null);
-    assert.equal(
-      text(JobToolsBadge({ tools: true, jobTools: app.jobTools })),
-      'gh'
-    );
-    assert.equal(
-      text(JobToolsBadge({ tools: true, jobTools: lab.jobTools })),
-      'glab'
-    );
-    const badge = /** @type {any} */ (
-      JobToolsBadge({ tools: true, jobTools: pat.jobTools })
-    );
-    assert.equal(text(badge), 'gh/glab off');
-    assert.equal(badge.props.tone, 'warn');
-    assert.match(badge.props.detail, /^pat is a personal access token/);
+    for (const { jobTools } of accounts) {
+      assert.equal(
+        text(JobToolsBadge({ tools: true, jobTools })),
+        'gh/glab off'
+      );
+    }
   });
 });
