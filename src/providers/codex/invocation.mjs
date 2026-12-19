@@ -52,7 +52,10 @@ export const codexCanCommit = settings =>
  */
 const sandboxFlags = opts => {
   const policy = opts.mode === 'ro' ? 'read-only' : opts.settings.sandbox;
-  const sandbox = opts.reviewExport ? 'workspace-write' : policy;
+  // A review of a private export always runs under the executor's own
+  // bubblewrap, writable only in its scratch; Codex's inner sandbox cannot be
+  // built inside it ("Read-only file system") and would confine nothing more.
+  const sandbox = opts.reviewExport ? 'danger-full-access' : policy;
   const args = [CODEX_FLAGS.sandbox, sandbox, CODEX_FLAGS.cd, opts.cwd];
   if (sandbox !== 'workspace-write') {
     return args;
