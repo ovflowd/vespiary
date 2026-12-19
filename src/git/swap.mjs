@@ -1,5 +1,5 @@
-import { conflict } from '#core/errors.mjs';
-import { git } from '#executor/git.mjs';
+import { conflict, VespiaryError } from '#core/errors.mjs';
+import { runCommand } from '#core/process.mjs';
 
 import { hostRequest } from './http.mjs';
 import { parseRemote } from './remote.mjs';
@@ -27,8 +27,18 @@ export async function swap(options, target, request = globalThis.fetch) {
         `https://api.github.com/repos/${repo.path}/git/refs/heads/${base}`,
         { token, method: 'PATCH', body: { sha: head, force: false } }
       );
+      if (
+        response.status >= 400 &&
+        response.status < 500 &&
+        response.status !== 408
+      ) {
+        throw conflict('GitHub refused the requested update');
+      }
       if (!matches(response, head, true)) {
-        throw conflict('GitHub did not confirm the requested update');
+        throw new VespiaryError(
+          'E_UNAVAILABLE',
+          'GitHub did not confirm the requested update'
+        );
       }
       return;
     }
@@ -43,7 +53,8 @@ export async function swap(options, target, request = globalThis.fetch) {
       }
     }
   }
-  await git(
+  const result = await runCommand(
+    'git',
     [
       'push',
       '--no-follow-tags',
@@ -54,6 +65,12 @@ export async function swap(options, target, request = globalThis.fetch) {
     ],
     options
   );
+  if (result.code === 1) {
+    throw conflict('Git refused the base update');
+  }
+  if (result.code !== 0) {
+    throw new VespiaryError('E_UNAVAILABLE', 'Git push outcome unavailable');
+  }
 }
 /** @param {Transport|null|undefined} transport - Scoped grant
  * @param {string|undefined} host - Exact remote host */

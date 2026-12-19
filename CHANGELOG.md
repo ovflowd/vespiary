@@ -532,6 +532,9 @@ Each release's notes are its section of this file (see
   passkey to allow unsigned skills per hub, with approval for each pin.
   Updates preserve project settings. Jobs warn and continue if a skill cannot be written.
 
+- The merge queue requeues refused updates after checking the remote base, even
+  when Git reports a commit ID containing 401 or 403.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { conflict } from '#core/errors.mjs';
+import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { runCommand } from '#core/process.mjs';
 import { git, gitEnvironmentFrom } from '#executor/git.mjs';
 import { assertJobBranch } from '#services/job-branch.mjs';
@@ -152,7 +152,7 @@ export async function remote(ctx, project, lane, entry) {
     if (!attempted) {
       throw error;
     }
-    const resolved = await reconcile(current, expected, head, error);
+    const resolved = await reconcile(current, head, error);
     if (resolved !== head) {
       return resolved;
     }
@@ -272,24 +272,13 @@ async function readBase(source, base, options) {
   return sha;
 }
 /** @param {()=>Promise<string>} current - Read back the base
- * @param {string} expected - Tested base
  * @param {string} head - Approved candidate
  * @param {unknown} [error] - Transport outcome */
-export async function reconcile(current, expected, head, error) {
+export async function reconcile(current, head, error) {
   const latest = await current().catch(() => null);
-  if (latest === head) {
-    return head;
-  }
-  if (
-    !latest ||
-    latest === expected ||
-    !(
-      error instanceof Error &&
-      /git transport failed: (rejected|non-fast-forward|hook declined)|GitLab base changed|GitHub did not confirm/.test(
-        error.message
-      )
-    )
-  ) {
+  // A lost reply can precede a late write, even if the old tip is visible.
+  const refused = isVespiaryError(error) && error.code === 'E_CONFLICT';
+  if (!latest || (latest !== head && !refused)) {
     throw new UnknownSwap();
   }
   return latest;

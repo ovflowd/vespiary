@@ -66,6 +66,9 @@ async function repository(home) {
       env: {
         PATH: process.env.PATH ?? '',
         HOME: home,
+        // The competing commit contains 401, which can look like an HTTP error.
+        GIT_AUTHOR_DATE: '1700000044 +0000',
+        GIT_COMMITTER_DATE: '1700000044 +0000',
         GIT_AUTHOR_NAME: 'Test',
         GIT_AUTHOR_EMAIL: 't@example.org',
         GIT_COMMITTER_NAME: 'Test',
@@ -84,6 +87,7 @@ async function repository(home) {
 }
 for (const scenario of [
   'move',
+  'lease',
   'land',
   'delete',
   'rewrite',
@@ -99,7 +103,12 @@ for (const scenario of [
       /** @type {unknown} */ ({
         ...t,
         isLeader: () => true,
-        verifyLeader: async () => true,
+        verifyLeader: async () => {
+          if (scenario === 'lease') {
+            await run('push', source, `${moved}:refs/heads/main`);
+          }
+          return true;
+        },
         log: console,
       })
     );
@@ -323,7 +332,10 @@ echo ${moved} >refs/heads/main
       assert.deepEqual(drained, []);
       return;
     }
-    assert.equal(sha, move || scenario === 'diverge' ? moved : base);
+    assert.equal(
+      sha,
+      ['move', 'lease', 'diverge'].includes(scenario) ? moved : base
+    );
     assert.equal(final.entries[0].approved, undefined);
     await tick(ctx);
     const retried = await readLane(ctx, p);

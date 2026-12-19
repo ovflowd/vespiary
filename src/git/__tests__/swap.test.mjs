@@ -54,6 +54,32 @@ it('refuses a changed GitLab target before receive-pack', async () => {
   assert.equal(host.calls.length, 1);
 });
 
+it('requeues a host refusal even when the base is unchanged', async () => {
+  const host = createFakeHost({
+    ...protection,
+    'PATCH https://api.github.com/repos/org/repo/git/refs/heads/main': {
+      status: 422,
+    },
+  });
+  const error = await swap({ env: {} }, target('github.com'), host.fetch).catch(
+    cause => cause
+  );
+  const tip = await reconcile(async () => expected, head, error);
+  assert.equal(tip, expected);
+  const landed = await reconcile(async () => head, head, error);
+  assert.equal(landed, head);
+  await assert.rejects(
+    reconcile(
+      async () => {
+        throw new Error('offline');
+      },
+      head,
+      error
+    ),
+    UnknownSwap
+  );
+});
+
 it('reads back a lost reply and never resends an ambiguous update', async () => {
   const host = createFakeHost({
     ...protection,
@@ -62,20 +88,16 @@ it('reads back a lost reply and never resends an ambiguous update', async () => 
     },
   });
   await assert.rejects(swap({ env: {} }, target('github.com'), host.fetch));
-  const landed = await reconcile(async () => head, expected, head);
+  const landed = await reconcile(async () => head, head);
   assert.equal(landed, head);
   await assert.rejects(
-    reconcile(async () => expected, expected, head),
+    reconcile(async () => expected, head),
     UnknownSwap
   );
   await assert.rejects(
-    reconcile(
-      async () => {
-        throw new Error('offline');
-      },
-      expected,
-      head
-    ),
+    reconcile(async () => {
+      throw new Error('offline');
+    }, head),
     UnknownSwap
   );
   assert.equal(host.calls.length, 2);
