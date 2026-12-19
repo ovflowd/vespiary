@@ -5,21 +5,22 @@ import {
   ADOPTED,
   EXIT_LINES,
   FAILED_STARTS_ALERT,
-  MAX_TYPED_LINE,
   NO_PANE_HINTS,
   PANE_LINES,
   QUICK_EXIT_MS,
   START_BACKOFF_MS,
   STARTING_GRACE_MS,
 } from './constants.mjs';
-import { evaluateGuard, initialGuardState, markTyped } from './guard.mjs';
+import { evaluateGuard, initialGuardState } from './guard.mjs';
 import * as panes from './pane.mjs';
+import { submitLine } from './tmux-input.mjs';
 import {
   buildInteractiveInvocation,
   describeQuickExit as quickExit,
   startTmuxSession,
 } from './tmux-launch.mjs';
 import { TranscriptUsage } from './transcript-usage.mjs';
+import { sendWake } from './wake.mjs';
 
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
 /** @import { SessionSetup } from './setup.mjs' */
@@ -27,6 +28,7 @@ import { TranscriptUsage } from './transcript-usage.mjs';
  * @import {
  *   GuardAction,
  *   GuardResult,
+ *   GuardState,
  *   PaneState,
  *   PaneView,
  *   Prepared,
@@ -204,71 +206,22 @@ export class TmuxDriver {
   }
 
   /**
-   * What the pane shows, read with the running provider's hints.
-   *
-   * @param {string} text - A pane snapshot
-   * @returns {PaneView} What it shows
+   * @param {string} text - Message or automatic wake
    */
-  #classify(text) {
+  async typeLine(text) {
     const { session } = this.runtime;
     const hints = session
       ? this.runtime.getProvider(session.provider).paneHints
       : NO_PANE_HINTS;
 
-    return panes.classifyPane(text, hints, this.runtime.clock.now());
-  }
-
-  /**
-   * Types a message and presses Enter, unless a dialog or a sign-in or
-   * first-run screen is (or becomes) visible: a keypress could answer it. A
-   * short single line is typed; longer or multi-line text is pasted whole, so
-   * newlines don't press Enter early and nothing is cut.
-   *
-   * @param {string} text - The message
-   * @returns {Promise<boolean>} True when it was sent
-   */
-  async typeLine(text) {
-    const before = await this.tmux.capture({ lines: PANE_LINES });
-    if (panes.blocksTyping(this.#classify(before))) {
-      return false;
+    const delivery = await submitLine(this, hints, text);
+    // Direct messages can observe activity between guard passes too.
+    if (delivery !== 'sent') {
+      this.runtime.guard.nudgesInRow = 0;
+      this.runtime.guard.awaitingSince = null;
+      this.runtime.guard.lastActivityAt = this.runtime.clock.now();
     }
-
-    const leading = await this.runtime.stillLeader(
-      'typing into the orchestrator'
-    );
-    if (!leading) {
-      return false;
-    }
-
-    await this.tmux.sendKeys('C-u');
-    if (text.includes('\n') || text.length > MAX_TYPED_LINE) {
-      await this.tmux.pasteText(text);
-    } else {
-      await this.tmux.sendLiteral(text);
-    }
-
-    await this.sleep(this.typeDelayMs);
-    const typed = await this.tmux.capture({ lines: PANE_LINES });
-    if (panes.blocksTyping(this.#classify(typed))) {
-      // The typed text itself can read as a screen (a pasted sign-in menu
-      // hides the prompt), and left in the input box it would block every
-      // later try, so clear it; C-u only edits a line, it answers nothing.
-      await this.tmux.sendKeys('C-u');
-
-      return false;
-    }
-
-    await this.tmux.sendKeys('Enter');
-    await this.sleep(this.typeDelayMs);
-    const after = await this.tmux
-      .capture({ lines: PANE_LINES })
-      .catch(() => null);
-    this.runtime.guard = markTyped(
-      this.runtime.guard,
-      after === null ? null : panes.paneSignature(after)
-    );
-
-    return true;
+    return delivery;
   }
 
   /**
@@ -288,9 +241,10 @@ export class TmuxDriver {
    * Carries out one guard action.
    *
    * @param {GuardAction} action - The action
+   * @param {GuardState} previous - Before the guard scheduled a wake
    * @returns {Promise<void>}
    */
-  async #perform(action) {
+  async #perform(action, previous) {
     if (action.type === 'alert') {
       await this.runtime.raise(action);
 
@@ -307,20 +261,7 @@ export class TmuxDriver {
       return;
     }
 
-    const typed = await this.typeLine(action.text);
-    if (!typed) {
-      return;
-    }
-
-    const nudge = action.type === 'nudge';
-    if (nudge) {
-      this.runtime.decidedApprovals.clear();
-    }
-
-    await this.runtime.logNudge({
-      reason: nudge ? 'work' : 'heartbeat',
-      jobIds: nudge ? action.jobIds : [],
-    });
+    await sendWake(this, action, previous);
   }
 
   /**
@@ -440,6 +381,7 @@ export class TmuxDriver {
       state: runtime.guard,
       observation: {
         alive: true,
+        ready: view.ready,
         busy: view.busy,
         dialog: view.dialog,
         signature: panes.paneSignature(text),
@@ -459,7 +401,7 @@ export class TmuxDriver {
     });
     runtime.guard = result.state;
     await runtime.publishUsageLimit();
-    runtime.observe(result.idleMs, result.pending, {
+    runtime.observe(result.idleMs, pending, {
       busy: view.busy,
       dialog: view.dialog || view.prompt !== null,
     });
@@ -517,9 +459,10 @@ export class TmuxDriver {
     }
 
     const activity = await this.usage.collect();
+    const previous = runtime.guard;
     const { result, view } = await this.#watch(session, activity);
     for (const action of result.actions) {
-      await this.#perform(action);
+      await this.#perform(action, previous);
     }
 
     if (result.actions.some(action => action.type === 'restart')) {

@@ -79,8 +79,7 @@ export class Orchestrator {
    * @param {OrchestratorDeps} deps - What the controller works with
    */
   constructor(deps) {
-    const { ctx, tmux } = deps;
-    const getProvider = deps.getProvider ?? defaultGetProvider;
+    const { ctx, tmux, getProvider = defaultGetProvider } = deps;
     const identity = identityOf(deps.id ?? MAIN_ORCHESTRATOR, ctx.paths);
     const coordinator = deps.coordinator ?? soloCoordinator(ctx);
     const runtime = new OrchestratorRuntime({
@@ -352,6 +351,7 @@ export class Orchestrator {
       screen: lastObservation.screen,
       idleSec: Math.round(lastObservation.idleMs / 1000),
       pending: lastObservation.pending,
+      wakeReason: guard.wakeReason,
       lastNudgeAt: guard.lastNudgeAt || null,
       lastHeartbeatAt: guard.lastHeartbeatAt || null,
       lastRestartAt: guard.lastRestartAt || null,
@@ -473,9 +473,11 @@ export class Orchestrator {
 
       return this.tmuxDriver.typeLine(line);
     });
-    if (!typed) {
+    if (typed !== 'sent') {
       throw conflict(
-        "a dialog is open in the orchestrator's session, or a sign-in or setup screen; answer it first (vespiary orchestrator attach)"
+        typed === 'uncertain'
+          ? 'Delivery uncertain. Check the orchestrator pane before retrying.'
+          : 'the prompt is busy or nonempty, a dialog is open, or a sign-in or setup screen is visible (vespiary orchestrator attach)'
       );
     }
   }
@@ -500,6 +502,7 @@ export class Orchestrator {
     const line = nudgeLine({ by, text }, pending);
     if (settings.mode !== 'headless') {
       await this.#typeNudge(line);
+      this.runtime.guard.lastNudgeAt = this.runtime.clock.now();
     } else if (!this.headless.startTurn(line, 'manual')) {
       this.headless.wake(line);
     }

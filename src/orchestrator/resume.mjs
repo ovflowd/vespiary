@@ -1,24 +1,21 @@
 import { agoInWords } from '#core/time.mjs';
-import { ACTIVE_STATES } from '#services/constants.mjs';
+import { ACTIVE_STATES, FINISHED_STATES } from '#services/constants.mjs';
 
 import {
-  BOARD_CHARS,
   MAX_ITEMS,
   RECENT_TYPES,
-  RESUME_CUTS,
   RESUME_EVENT_LIMIT,
   RESUME_JOB_LIMIT,
   RESUME_MEMORY,
   RESUME_NEXT_STEPS,
   RESUME_SECURITY_NOTE,
 } from './constants.mjs';
-import { typeableLine } from './pane.mjs';
+import { validRef, wakeId } from './messages.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /**
  * @import {
  *   Approval,
- *   Board,
  *   HumanRequest,
  *   Job,
  * } from '#services/types.d.ts'
@@ -47,20 +44,22 @@ const list = (items, render) => {
   return lines.join('\n');
 };
 
-/**
- * The board section: when it was published, and its text cut when long.
- *
- * @param {Board} board - The board the orchestrator published
- * @param {number} now - The current time
- * @returns {string} The section
- */
-const boardSection = (board, now) => {
-  const age = board.updatedAt ? `, ${agoInWords(now - board.updatedAt)}` : '';
-  const trimmed = board.text.trim();
-  const cut = board.text.length > BOARD_CHARS ? '\n  ...(truncated)' : '';
-  const text = trimmed ? `${trimmed.slice(0, BOARD_CHARS)}${cut}` : '(empty)';
+/** @param {string} id - A node identifier */
+const validNode = id => /^n_[a-z0-9]{1,62}$/u.test(id);
 
-  return `Your board (set_status${age}):\n${text}`;
+/** @param {string} reason - Start reasons may contain actor or guard text. */
+const startReason = reason => {
+  if (
+    [
+      'the Vespiary daemon started',
+      'its session ended (exit or crash)',
+      'its previous session could not be resumed',
+    ].includes(reason) ||
+    /^of a leader failover from node n_[a-z0-9]{1,62}$/u.test(reason)
+  ) {
+    return reason;
+  }
+  return 'a session start was requested';
 };
 
 /**
@@ -74,9 +73,8 @@ const requestsSection = (requests, now) => {
   const lines = list(requests, request => {
     const answered = request.replies?.length ? ', answered' : '';
     const age = agoInWords(now - request.createdAt);
-    const title = typeableLine(request.title, RESUME_CUTS.request);
 
-    return `${request.id} from ${request.fromLabel}${answered} (${age}): ${title}`;
+    return `${wakeId(request.id)}${answered} (${age}), see list_requests`;
   });
 
   return `Open requests (${requests.length}):\n${lines}`;
@@ -92,15 +90,8 @@ const requestsSection = (requests, now) => {
  */
 const queueSection = (counts, running, queued) => {
   const total = `${counts.running + counts.leased} running, ${counts.queued} queued, ${counts.parked} parked`;
-  const runningLines = list(
-    running,
-    job => `${job.id} ${typeableLine(job.title, RESUME_CUTS.job)}`
-  );
-  const queuedLines = list(
-    queued,
-    job =>
-      `${job.id} p${job.priority} ${typeableLine(job.title, RESUME_CUTS.job)}`
-  );
+  const runningLines = list(running, job => wakeId(job.id));
+  const queuedLines = list(queued, job => wakeId(job.id));
 
   return `Queue: ${total}.\n  Running:\n${runningLines}\n  Next queued:\n${queuedLines}`;
 };
@@ -113,13 +104,14 @@ const queueSection = (counts, running, queued) => {
  */
 const unackedSection = unacked => {
   const lines = list(unacked, job => {
-    const outcome = job.resultSummary ?? job.error ?? job.title;
+    const state =
+      FINISHED_STATES.find(value => value === job.state) ?? 'finished';
     const failure = job.pushError ? ' (branch not pushed)' : '';
     const push = job.pushSkipped
       ? ' (branch not pushed: this project keeps branches local)'
       : failure;
 
-    return `${job.id} ${job.state}${push}: ${typeableLine(outcome, RESUME_CUTS.result)}`;
+    return `${wakeId(job.id)} ${state}${push}`;
   });
 
   return `Finished jobs not acknowledged (${unacked.length}):\n${lines}`;
@@ -132,10 +124,8 @@ const unackedSection = unacked => {
  * @returns {string} The section
  */
 const approvalsSection = approvals => {
-  const lines = list(
-    approvals,
-    approval =>
-      `${approval.ref} ${typeableLine(approval.summary, RESUME_CUTS.approval)}`
+  const lines = list(approvals, approval =>
+    validRef(approval.ref) ? approval.ref : '(unknown ref)'
   );
 
   return `Pending approvals (${approvals.length}):\n${lines}`;
@@ -186,11 +176,15 @@ const withoutLeaderRepeats = recent => {
  * @returns {string} The section
  */
 const eventsSection = (recent, now) => {
-  const lines = list(recent, event => {
-    const subject = event.subjectId ? ` ${event.subjectId}` : '';
+  const lines = list(
+    recent.filter(event => RECENT_TYPES.includes(event.type)),
+    event => {
+      const id = event.subjectId;
+      const subject = id && validNode(id) ? ` ${id}` : '';
 
-    return `${agoInWords(now - event.at)} ${event.type}${subject}`;
-  });
+      return `${agoInWords(now - event.at)} ${event.type}${subject}`;
+    }
+  );
 
   return `Recent events:\n${lines}`;
 };
@@ -198,7 +192,7 @@ const eventsSection = (recent, now) => {
 /**
  * The first message of a (re)started orchestrator. On failover the new node
  * has no transcript of the old one, so the state it needs is rebuilt from
- * the database: the board it published, open requests, the queue,
+ * the database: open requests, the queue,
  * unacknowledged results, pending approvals and recent events.
  *
  * @param {ResumeOptions} options - Why it started, and where the state comes
@@ -209,10 +203,10 @@ export const buildResumePrompt = async ({
   services,
   now,
   reason,
-  nodeName,
+  nodeId,
   continued,
 }) => {
-  const board = await services.board.get();
+  const node = validNode(nodeId) ? nodeId : '(unknown node)';
   const requests = await services.requests.listOpen();
   const running = await services.jobs.list({
     state: [...ACTIVE_STATES],
@@ -229,8 +223,8 @@ export const buildResumePrompt = async ({
   const memory = continued ? RESUME_MEMORY.continued : RESUME_MEMORY.fresh;
 
   return [
-    `AUTOMATIC RESUME: Vespiary (re)started this orchestrator session on node ${nodeName} because ${reason}. Jobs run as separate processes and survive restarts; nothing on disk is lost. ${memory}`,
-    boardSection(board, now),
+    `AUTOMATIC RESUME: Vespiary (re)started this orchestrator session on node ${node} because ${startReason(reason)}. Jobs run as separate processes and survive restarts; nothing on disk is lost. ${memory}`,
+    'Read your published board with get_status.',
     requestsSection(requests, now),
     queueSection(counts, running, queued),
     unackedSection(unacked),

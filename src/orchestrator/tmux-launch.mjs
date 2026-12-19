@@ -46,12 +46,11 @@ export const buildInteractiveInvocation = async (
   { adapter, build },
   { reason, continued }
 ) => {
-  const nodeName = await runtime.nodeName();
   const prompt = await buildResumePrompt({
     services: runtime.services,
     now: runtime.clock.now(),
     reason,
-    nodeName,
+    nodeId: runtime.nodeId,
     continued,
   });
   const invocation = adapter.buildInteractive({

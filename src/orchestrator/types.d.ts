@@ -119,7 +119,7 @@ export interface DecidedApproval {
 
 export interface PendingWork {
   /** Open requests nobody replied to. */
-  requests: { id: string; from: string; title: string }[];
+  requests: { id: string; from?: string; revision?: number; title: string }[];
   /** Finished jobs not acknowledged (ack_jobs). */
   jobs: { id: string; state: string; title: string }[];
   /** Decided approvals it asked for. */
@@ -135,10 +135,15 @@ export interface GuardState {
   lastActivityAt: number;
   /** We typed without a fresh snapshot: the next change is ours. */
   selfTyped: boolean;
+  deliveredAt: Record<string, number>;
+  awaitingSince: number | null;
+  lastBatchAt: number | null;
+  waitingSince: Record<string, number>;
+  wakeReason: string | null;
   lastNudgeAt: number;
   lastHeartbeatAt: number;
   lastRestartAt: number;
-  /** Nudges since the agent last did something. */
+  /** Unanswered response windows since the last activity. */
   nudgesInRow: number;
   /** Heartbeats since work was last flagged. */
   heartbeatsInRow: number;
@@ -174,6 +179,7 @@ export interface UsageLimited extends UsageLimit {
 
 /** What the guard sees of the session at one tick. */
 export interface PaneObservation {
+  ready?: boolean;
   alive: boolean;
   busy: boolean;
   dialog: boolean;
@@ -197,7 +203,7 @@ export interface PaneObservation {
 }
 
 export type GuardAction =
-  | { type: 'nudge'; text: string; jobIds: string[] }
+  | { type: 'nudge'; text: string; jobIds: string[]; approvalRefs: string[] }
   | { type: 'heartbeat'; text: string }
   | { type: 'restart'; reason: string }
   | {
@@ -281,7 +287,7 @@ export interface Tmux {
   }) => Promise<void>;
   killSession: () => Promise<void>;
   capture: (options?: { lines?: number; ansi?: boolean }) => Promise<string>;
-  sendLiteral: (text: string) => Promise<void>;
+  sendLine: (text: string) => Promise<void>;
   /** Pastes text of any length, newlines included, as one bracketed paste. */
   pasteText: (text: string) => Promise<void>;
   sendKeys: (...keys: string[]) => Promise<void>;
@@ -395,6 +401,7 @@ export interface OrchestratorStatus {
   screen: SetupScreen | null;
   idleSec: number;
   pending: Observation['pending'];
+  wakeReason: string | null;
   lastNudgeAt: number | null;
   lastHeartbeatAt: number | null;
   lastRestartAt: number | null;
@@ -421,7 +428,7 @@ export interface ResumeOptions {
   /** Why it (re)started, e.g. "the daemon started", "failover to node x". */
   reason: string;
   /** The node it runs on. */
-  nodeName: string;
+  nodeId: string;
   /** The provider resumes the previous conversation on this node. */
   continued: boolean;
 }

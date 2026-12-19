@@ -86,6 +86,7 @@ const toRequest = row => ({
   repliesSeen: Number(row.replies_seen),
   createdAt: Number(row.created_at),
   updatedAt: Number(row.updated_at),
+  revision: Number(row.revision),
   closedAt: num(row.closed_at),
   closedBy: row.closed_by ?? null,
 });
@@ -327,7 +328,7 @@ const reply = async ({ store, tx, clock }, id, text, options) => {
     const closing = Boolean(options.close);
 
     await store.run(
-      `UPDATE requests SET updated_at = ?${closing ? ", status = 'closed', closed_at = ?, closed_by = ?" : ''} WHERE id = ?`,
+      `UPDATE requests SET answered_revision = revision, updated_at = ?${closing ? ", status = 'closed', closed_at = ?, closed_by = ?" : ''} WHERE id = ?`,
       closing ? [now, now, options.by, id] : [now, id]
     );
     await tx.append(
@@ -377,10 +378,11 @@ const setStatus = async (deps, id, actor, status) => {
   await tx.run(async () => {
     const now = clock.now();
     const { changes } = await store.run(
-      `UPDATE requests SET status = ?, updated_at = ?, closed_at = ?, closed_by = ?
+      `UPDATE requests SET status = ?, revision = revision + ?, updated_at = ?, closed_at = ?, closed_by = ?
        WHERE id = ? AND status = ?`,
       [
         status,
+        closing ? 0 : 1,
         now,
         closing ? now : null,
         closing ? actor.by : null,
@@ -491,8 +493,8 @@ const mine = async (deps, who) => {
  */
 const unanswered = async ({ store, clock }, olderThanMs) => {
   const rows = await store.all(
-    `SELECT * FROM requests r WHERE r.status = 'open' AND r.created_at <= ?
-       AND NOT EXISTS (SELECT 1 FROM replies p WHERE p.request_id = r.id)
+    `SELECT * FROM requests r WHERE r.status = 'open' AND r.updated_at <= ?
+       AND (r.answered_revision IS NULL OR r.answered_revision <> r.revision)
      ORDER BY r.priority DESC, r.created_at ASC LIMIT 1000`,
     [clock.now() - olderThanMs]
   );
@@ -536,10 +538,8 @@ const countOpen = async ({ store }, query = {}) => {
     ["status = 'open'"],
     query.personId && ['person_id = ?', query.personId],
   ]);
-  const row = await store.get(
-    `SELECT COUNT(*) AS n FROM requests ${where}`,
-    params
-  );
+  const sql = `SELECT COUNT(*) AS n FROM requests ${where}`;
+  const row = await store.get(sql, params);
 
   return Number(row?.n ?? 0);
 };

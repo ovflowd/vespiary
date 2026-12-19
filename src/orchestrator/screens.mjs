@@ -71,6 +71,7 @@ const trackScreen = (state, { screen = null, prompt = null }, now) => {
       state.screen = null;
       state.lastActivityAt = now;
       state.nudgesInRow = 0;
+      state.awaitingSince = null;
     }
 
     return null;

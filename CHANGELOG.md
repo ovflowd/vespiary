@@ -568,6 +568,10 @@ Each release's notes are its section of this file (see
   hide sensitive values and digests recheck access before delivery. To confirm a Telegram
   or Discord account, even one already linked, send `/link` in a private chat with the bot.
   Satellites also support package versions such as Debian’s `3.3a-3+deb12u1`.
+- The orchestrator wakes at a ready prompt for new or reopened requests, approval decisions
+  and finished jobs or reviews. Its dashboard shows why a wake is waiting, and an alert
+  reports work left waiting for three idle minutes. Tmux orchestrators count nudges and
+  messages as delivered when the agent starts working or replies immediately.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

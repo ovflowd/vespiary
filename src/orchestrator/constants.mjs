@@ -167,12 +167,8 @@ export const SEEN_LIMIT = 500;
 /** The most a transcript read takes in one go. */
 export const MAX_READ_BYTES = 8 * 1024 * 1024;
 
-/**
- * The most entries each list of the resume prompt shows, and the most of the
- * board.
- */
+/** The most entries each list of the resume prompt shows. */
 export const MAX_ITEMS = 10;
-export const BOARD_CHARS = 3000;
 
 /** The events the resume prompt lists as recent. */
 export const RECENT_TYPES = [
@@ -191,12 +187,8 @@ export const RECENT_TYPES = [
   'alert',
 ];
 
-/**
- * The guard's thresholds: work waiting this long is stale, and alerted on after
- * the second.
- */
-export const STALE_PENDING_MS = 15 * 60_000;
-export const STALE_ALERT_MS = 30 * 60_000;
+/** How long work may wait while the orchestrator sits idle. */
+export const STALE_PENDING_MS = 3 * 60_000;
 
 /** The least time between two alerts of one kind. */
 export const ALERT_COOLDOWN_MS = 60 * 60_000;
@@ -238,14 +230,6 @@ export const RESUME_JOB_LIMIT = 50;
 
 /** How many recent events the resume prompt reads. */
 export const RESUME_EVENT_LIMIT = 15;
-
-/** How long each resume prompt line may make a title, summary or result. */
-export const RESUME_CUTS = Object.freeze({
-  request: 120,
-  job: 100,
-  result: 160,
-  approval: 140,
-});
 
 /** What the resume prompt asks the orchestrator to do first. */
 export const RESUME_NEXT_STEPS =

@@ -4,7 +4,12 @@ import { collapseWhitespace, truncate } from '#core/text.mjs';
 import { parseResetsAt } from '#providers/limits.mjs';
 import { maskPane } from '#web/lib/pane-lines.mjs';
 
-import { LIVE_LINES, MAX_LINE, NOTICE_LINES } from './constants.mjs';
+import {
+  LIVE_LINES,
+  MAX_LINE,
+  NOTICE_LINES,
+  NO_PANE_HINTS,
+} from './constants.mjs';
 
 /**
  * @import {
@@ -367,12 +372,16 @@ export const classifyPane = (text, hints, now = Date.now()) => {
   const prompt = ready
     ? null
     : selectPrompt(hints, tail, { dialog, screen, known });
+  // The cancel hint on a quoted select menu above a live prompt is not a spinner.
+  const activityTail = ready
+    ? tail.replaceAll(/enter to confirm · esc to cancel/giu, '')
+    : tail;
   // A named offer's own options can read as a dialog (the renderer offer's
   // "❯ 1. Yes, try it"); it is the prompt, not a confirmation dialog.
   const offer = known !== null && known.screen === undefined;
 
   return {
-    busy: prompt === null && matchesAny(hints.busy, tail),
+    busy: prompt === null && matchesAny(hints.busy, activityTail),
     ready,
     dialog: dialog && !offer,
     screen,
@@ -389,7 +398,7 @@ export const classifyPane = (text, hints, now = Date.now()) => {
  * @returns {boolean} True when nothing may be typed
  */
 export const blocksTyping = view =>
-  view.dialog || view.screen !== null || view.prompt !== null;
+  view.busy || view.dialog || view.screen !== null || view.prompt !== null;
 
 /**
  * Fingerprint of what the pane shows, without any whitespace: a resized pane
@@ -454,4 +463,92 @@ export const typeableLine = (text, max = MAX_LINE) =>
 export const maskedCapture = async (tmux, lines, ansi) => {
   const text = await tmux.capture({ lines, ansi });
   return maskPane(text);
+};
+
+/** @param {string} pane - Snapshot including the input box */
+export const emptyPrompt = pane => {
+  const prompt = liveTail(pane)
+    .split('\n')
+    .findLast(line => /^\s*[>❯›]/u.test(line));
+  return prompt !== undefined && /^[>❯›]$/u.test(prompt.trim());
+};
+
+/** Standalone decorations next to the live prompt, never arbitrary output. */
+const INPUT_DECORATIONS = [
+  /^$/u,
+  /^[─━═╌]{3,}$/u,
+  /^\? for shortcuts(?:\s+\d+% context left)?$/iu,
+  /^\d+% context left$/iu,
+  /^5h \d+% · week \d+%$/u,
+  /^⏵⏵ (?:auto mode on|accept edits on|bypass permissions on) \(shift\+tab to cycle\)$/iu,
+  /^(?:tab agents\s+)?ctrl\+p commands$|^tab agents$/iu,
+];
+
+/**
+ * @param {string} turn - Between two prompt markers
+ * @param {string} text - Expected submission
+ * @returns {boolean} Whether only the expected text precedes the input frame
+ */
+const matchesTurn = (turn, text) => {
+  const lines = turn.trimEnd().split('\n');
+  const expectedLines = text.split('\n').length;
+  while (
+    lines.length > expectedLines &&
+    matchesAny(INPUT_DECORATIONS, lines.at(-1)?.trim() ?? '')
+  ) {
+    lines.pop();
+  }
+  const body = lines.join('\n').trimEnd();
+  if (expectedLines > 1) {
+    return body === text;
+  }
+
+  // A soft wrap can replace a space or split a word. Only restore a space
+  // where the submitted text has one.
+  let joined = '';
+  for (const part of body.split(/\n[ \t]*/u)) {
+    if (joined && text[joined.length] === ' ') {
+      joined += ' ';
+    }
+    joined += part.trimEnd();
+  }
+  return joined === text;
+};
+
+/**
+ * A draft or an old copy in scrollback is insufficient. Require a new user
+ * line followed by another prompt or by provider activity.
+ *
+ * @param {string} before - Last idle snapshot
+ * @param {string} after - Snapshot following Enter
+ * @param {string} text - Submitted message or wake
+ * @param {PaneHints} [hints] - Provider activity and reply markers
+ * @returns {boolean} Whether the pane shows a new submitted turn
+ */
+export const submittedLine = (before, after, text, hints = NO_PANE_HINTS) => {
+  const activity = [...hints.busy, ...hints.reply];
+  const expectedLines = text.split('\n').length;
+  /** @param {string} pane - Captured turns */
+  const turns = pane => {
+    const parts = pane.split(/^[ \t]*[>❯›][ \t]?/mu).slice(1);
+    const last = parts.length - 1;
+    if (emptyPrompt(pane)) {
+      parts.pop();
+    }
+    return parts.map((turn, index) => {
+      const lines = turn.split('\n');
+      const reply = lines.findIndex(
+        (line, i) => i >= expectedLines && matchesAny(activity, line)
+      );
+      if (reply !== -1) {
+        return matchesTurn(lines.slice(0, reply).join('\n'), text);
+      }
+      return index < last && matchesTurn(turn, text);
+    });
+  };
+  const submitted = turns(after);
+  return (
+    submitted.at(-1) === true &&
+    submitted.filter(Boolean).length > turns(before).filter(Boolean).length
+  );
 };

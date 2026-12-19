@@ -86,13 +86,31 @@ export function createFakeTmux() {
       }
       return captures.shift() ?? state.pane;
     },
-    async sendLiteral(text) {
-      typed.push(text);
+    async sendLine(text) {
+      typed.push(text, ['Enter']);
+      const lines = state.pane.split('\n');
+      const index = lines.findLastIndex(line => /^[>❯›]\s*$/u.test(line));
+      // Submitted turns appear above the input box.
+      const framed = /^─+$/u.test(lines[index - 1] ?? '');
+      lines.splice(framed ? index - 1 : index, 0, `> ${text}`, '');
+      state.pane = lines.join('\n');
     },
     async pasteText(text) {
       typed.push({ paste: text });
     },
     async sendKeys(...keys) {
+      const last = typed.at(-1);
+      if (
+        last &&
+        typeof last === 'object' &&
+        'paste' in last &&
+        keys[0] === 'Enter'
+      ) {
+        state.pane = state.pane.replace(
+          /> \n$/u,
+          () => `> ${last.paste}\n\n> \n`
+        );
+      }
       typed.push(keys);
     },
   };

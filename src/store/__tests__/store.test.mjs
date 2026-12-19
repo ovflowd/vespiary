@@ -59,7 +59,7 @@ for (const driver of DRIVERS) {
       }
       const review = first.indexOf('016_review_install');
       assert.ok(review >= 0);
-      assert.deepEqual(first.slice(review + 1, review + 9), [
+      assert.deepEqual(first.slice(review + 1, review + 10), [
         '017_paging',
         '018_serial_queue',
         '019_account_verification',
@@ -68,6 +68,7 @@ for (const driver of DRIVERS) {
         '022_request_followups',
         '023_notification_access',
         '024_notification_roles',
+        '025_request_revision',
       ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
