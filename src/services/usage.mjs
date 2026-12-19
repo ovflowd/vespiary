@@ -26,6 +26,16 @@ import {
 
 const tokens = z.number().int().min(0).default(0);
 
+const usageFields = {
+  model: z.string().min(1).max(200).nullable().optional(),
+  inputTokens: tokens,
+  outputTokens: tokens,
+  cacheReadTokens: tokens,
+  cacheWriteTokens: tokens,
+  reasoningTokens: tokens,
+  costUsd: z.number().min(0).nullable().optional(),
+};
+
 export const usageSchema = z.strictObject({
   /**
    * Idempotency key: a record whose key was already stored is dropped, so a
@@ -39,15 +49,15 @@ export const usageSchema = z.strictObject({
   nodeId: z.string().min(1).optional(),
   provider: z.string().min(1).max(64),
   accountId: z.string().min(1).nullable().optional(),
-  model: z.string().min(1).max(200).nullable().optional(),
   effort,
   role: z.enum(['orchestrator', 'swarm']),
-  inputTokens: tokens,
-  outputTokens: tokens,
-  cacheReadTokens: tokens,
-  cacheWriteTokens: tokens,
-  reasoningTokens: tokens,
-  costUsd: z.number().min(0).nullable().optional(),
+  ...usageFields,
+  snapshot: z
+    .strictObject({
+      attempt: z.string().regex(/^[\w.-]{1,80}$/),
+      entries: z.array(z.strictObject(usageFields)).min(1).max(1000),
+    })
+    .optional(),
   at: z.number().int().optional(),
 });
 
@@ -62,9 +72,54 @@ const GROUP_COLUMNS = {
   role: 'role',
 };
 
-const SUMS = `SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens,
+// Standard short-context USD per million tokens, with the short cache TTL.
+// https://developers.openai.com/api/docs/pricing
+// https://platform.claude.com/docs/en/about-claude/pricing
+// https://docs.grok.com/developers/pricing
+const PRICED_USAGE = `WITH prices(model_id, prompt, completion, cache_read, cache_write) AS (VALUES
+  ('grok-4.7', 2, 6, 0.5, 2),
+  ('grok-4.6', 2, 6, 0.5, 2),
+  ('grok-4.3', 1.25, 2.5, 0.2, 1.25),
+  ('gpt-6.3-astra', 8, 40, 0.4, 10),
+  ('gpt-6.2-sol', 2, 10, 0.1, 2.5),
+  ('gpt-6.1-terra', 1, 5, 0.05, 1.25),
+  ('gpt-5.5', 5, 30, 0.5, 5),
+  ('gpt-5.4', 2.5, 15, 0.25, 2.5),
+  ('gpt-5.4-mini', 0.75, 4.5, 0.075, 0.75),
+  ('gpt-5.3-codex', 1.75, 14, 0.175, 1.75),
+  ('gpt-5.2-codex', 1.75, 14, 0.175, 1.75),
+  ('gpt-5-codex', 1.25, 10, 0.125, 1.25),
+  ('claude-opus-5-5', 4, 20, 0.2, 5),
+  ('claude-sonnet-5-5', 2, 10, 0.1, 2.5),
+  ('claude-opus-4-8', 5, 25, 0.5, 6.25),
+  ('claude-opus-4-7', 5, 25, 0.5, 6.25),
+  ('claude-opus-4-6', 5, 25, 0.5, 6.25),
+  ('claude-sonnet-4-6', 3, 15, 0.3, 3.75),
+  ('claude-sonnet-4-5', 3, 15, 0.3, 3.75),
+  ('claude-haiku-4-5', 1, 5, 0.1, 1.25)
+), priced AS (
+  SELECT u.*,
+    CASE WHEN u.provider IN ('codex', 'claude', 'grok', 'copilot')
+      AND (a.auth_kind IN ('cli_login', 'oauth_token')
+        OR (u.account_id IS NULL AND COALESCE(u.cost_usd, 0) = 0))
+      THEN 1 ELSE 0 END AS included,
+    (input_tokens * prompt + output_tokens * completion +
+      cache_read_tokens * cache_read + cache_write_tokens * cache_write) / 1000000.0 AS estimate
+  FROM usage u LEFT JOIN accounts a ON u.account_id = a.id
+  LEFT JOIN prices ON u.model = prices.model_id
+)`;
+
+// Stored output includes reasoning across all adapters and historical rows.
+// Expose disjoint categories so callers can add them without double counting.
+const SUMS = `SUM(input_tokens) AS input_tokens,
+  SUM(CASE WHEN output_tokens > reasoning_tokens THEN output_tokens - reasoning_tokens ELSE 0 END) AS output_tokens,
   SUM(cache_read_tokens) AS cache_read_tokens, SUM(cache_write_tokens) AS cache_write_tokens,
-  SUM(reasoning_tokens) AS reasoning_tokens, SUM(cost_usd) AS cost_usd, COUNT(*) AS records`;
+  SUM(reasoning_tokens) AS reasoning_tokens, COUNT(*) AS records,
+  SUM(cost_usd) FILTER (WHERE included = 0) AS cost_usd,
+  COUNT(cost_usd) FILTER (WHERE included = 0) AS reported_records,
+  SUM(included) AS subscription_records,
+  CASE WHEN COUNT(estimate) FILTER (WHERE included = 1) = SUM(included)
+    THEN SUM(estimate) FILTER (WHERE included = 1) END AS estimated_cost_usd`;
 
 /**
  * Maps a row of sums.
@@ -73,15 +128,21 @@ const SUMS = `SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_to
  * @param {string | null} key - The group the sums belong to
  * @returns {UsageTotals} The totals
  */
-const toTotals = (row, key) => ({
+const toTotals = (row = {}, key) => ({
   key,
-  inputTokens: Number(row?.input_tokens ?? 0),
-  outputTokens: Number(row?.output_tokens ?? 0),
-  cacheReadTokens: Number(row?.cache_read_tokens ?? 0),
-  cacheWriteTokens: Number(row?.cache_write_tokens ?? 0),
-  reasoningTokens: Number(row?.reasoning_tokens ?? 0),
-  costUsd: Number(row?.cost_usd ?? 0),
-  records: Number(row?.records ?? 0),
+  inputTokens: Number(row.input_tokens ?? 0),
+  outputTokens: Number(row.output_tokens ?? 0),
+  cacheReadTokens: Number(row.cache_read_tokens ?? 0),
+  cacheWriteTokens: Number(row.cache_write_tokens ?? 0),
+  reasoningTokens: Number(row.reasoning_tokens ?? 0),
+  costUsd: Number(row.cost_usd ?? 0),
+  records: Number(row.records ?? 0),
+  reportedRecords: Number(row.reported_records ?? 0),
+  subscriptionRecords: Number(row.subscription_records ?? 0),
+  estimatedCostUsd:
+    row.estimated_cost_usd === null || row.estimated_cost_usd === undefined
+      ? null
+      : Number(row.estimated_cost_usd),
 });
 
 /**
@@ -123,8 +184,43 @@ const usageWhere = query =>
  * @param {z.input<typeof usageSchema>} input - The usage
  * @returns {Promise<string>} The usage row id
  */
-const record = async ({ store, clock, nodeId }, input) => {
+const record = async (deps, input) => {
   const data = parseInput(usageSchema, input, 'usage');
+  const { snapshot, jobId } = data;
+  if (!snapshot) {
+    return insert(deps, data);
+  }
+
+  if (!jobId || !/^[\w.-]{1,100}$/.test(jobId) || data.role !== 'swarm') {
+    throw invalid('a usage snapshot requires a swarm job');
+  }
+
+  // The final model list may shrink or change order. Replace only this
+  // attempt's rows atomically, retaining earlier attempts and other nodes.
+  const prefix = `${jobId}:${snapshot.attempt}:`;
+  const start = `${ID_PREFIX.usage}_key_${prefix}`;
+  const at = deps.clock.now();
+  await deps.tx.run(async () => {
+    await deps.store.run(
+      'DELETE FROM usage WHERE job_id = ? AND node_id = ? AND substr(id, 1, ?) = ?',
+      [jobId, data.nodeId ?? deps.nodeId, start.length, start]
+    );
+    for (const [index, entry] of snapshot.entries.entries()) {
+      await insert(deps, { ...data, ...entry, key: `${prefix}${index}`, at });
+    }
+  });
+
+  return `${start}0`;
+};
+
+/**
+ * Inserts a validated usage row, tolerating a replay of the same key.
+ *
+ * @param {ServiceDeps} deps - Store and clock
+ * @param {z.output<typeof usageSchema>} data - One row
+ * @returns {Promise<string>} The row id
+ */
+const insert = async ({ store, clock, nodeId }, data) => {
   const id = data.key
     ? `${ID_PREFIX.usage}_key_${data.key}`
     : newId(ID_PREFIX.usage);
@@ -176,7 +272,7 @@ const summary = async ({ store }, query = {}) => {
   // is built here, not in SQL.
   const key = by === 'day' ? `(at / ${DAY_MS})` : GROUP_COLUMNS[by];
   const rows = await store.all(
-    `SELECT ${key} AS k, ${SUMS} FROM usage ${where} GROUP BY ${key} ORDER BY ${key}`,
+    `${PRICED_USAGE} SELECT ${key} AS k, ${SUMS} FROM priced ${where} GROUP BY ${key} ORDER BY ${key}`,
     params
   );
 
@@ -192,7 +288,10 @@ const summary = async ({ store }, query = {}) => {
  */
 const totals = async ({ store }, query = {}) => {
   const { where, params } = usageWhere(query);
-  const row = await store.get(`SELECT ${SUMS} FROM usage ${where}`, params);
+  const row = await store.get(
+    `${PRICED_USAGE} SELECT ${SUMS} FROM priced ${where}`,
+    params
+  );
 
   return toTotals(row, null);
 };

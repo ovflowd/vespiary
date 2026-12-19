@@ -355,6 +355,9 @@ export interface UsageTotals {
   cacheWriteTokens: number;
   reasoningTokens: number;
   costUsd: number;
+  reportedRecords: number;
+  subscriptionRecords: number;
+  estimatedCostUsd: number | null;
   records: number;
 }
 

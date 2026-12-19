@@ -2229,6 +2229,16 @@ button.identity-name {
   width: 100%;
   min-height: 10rem;
 }
+.job-load-card {
+  padding: 1rem;
+}
+.job-load {
+  grid-template-columns: minmax(0, 1fr);
+}
+.job-load .chart {
+  min-height: 0;
+  height: 7rem;
+}
 .chart.spark {
   min-height: 3rem;
 }

@@ -1,0 +1,113 @@
+{
+  "codex": [
+    { "type": "thread.started", "thread_id": "fake" },
+    {
+      "type": "turn.completed",
+      "usage": {
+        "input_tokens": 6104199,
+        "cached_input_tokens": 5981766,
+        "output_tokens": 13984,
+        "reasoning_output_tokens": 2427
+      }
+    }
+  ],
+  "claude": [
+    {
+      "type": "assistant",
+      "message": {
+        "id": "m1",
+        "model": "claude-sonnet-4-6",
+        "content": [],
+        "usage": {
+          "input_tokens": 100,
+          "output_tokens": 5,
+          "cache_read_input_tokens": 40,
+          "cache_creation_input_tokens": 4
+        }
+      }
+    },
+    {
+      "type": "assistant",
+      "message": {
+        "id": "m1",
+        "model": "claude-sonnet-4-6",
+        "content": [],
+        "usage": {
+          "input_tokens": 100,
+          "output_tokens": 10,
+          "cache_read_input_tokens": 40,
+          "cache_creation_input_tokens": 4
+        }
+      }
+    },
+    {
+      "type": "result",
+      "subtype": "success",
+      "modelUsage": {
+        "claude-sonnet-4-6": {
+          "inputTokens": 100,
+          "outputTokens": 10,
+          "cacheReadInputTokens": 40,
+          "cacheCreationInputTokens": 4,
+          "costUSD": 0.19
+        }
+      }
+    }
+  ],
+  "grok": [
+    {
+      "type": "usage",
+      "messageId": "m1",
+      "usage": {
+        "input_tokens": 100,
+        "output_tokens": 10,
+        "reasoning_tokens": 3,
+        "cache_read_input_tokens": 40,
+        "cache_creation_input_tokens": 4
+      }
+    },
+    {
+      "type": "end",
+      "stopReason": "end_turn",
+      "usage": {
+        "input_tokens": 100,
+        "output_tokens": 10,
+        "reasoning_tokens": 3,
+        "cache_read_input_tokens": 40,
+        "cache_creation_input_tokens": 4
+      }
+    }
+  ],
+  "opencode": [
+    {
+      "type": "step_finish",
+      "sessionID": "s1",
+      "part": {
+        "messageID": "m1",
+        "reason": "stop",
+        "cost": 0.01,
+        "tokens": {
+          "input": 100,
+          "output": 7,
+          "reasoning": 3,
+          "cache": { "read": 40, "write": 4 }
+        }
+      }
+    }
+  ],
+  "copilot": [
+    {
+      "type": "assistant.usage",
+      "id": "e1",
+      "data": {
+        "model": "gpt-5.4",
+        "inputTokens": 144,
+        "outputTokens": 10,
+        "cacheReadTokens": 40,
+        "cacheWriteTokens": 4,
+        "cost": 1
+      }
+    },
+    { "type": "result", "exitCode": 0, "usage": { "premiumRequests": 1 } }
+  ]
+}

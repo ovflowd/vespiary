@@ -1,15 +1,16 @@
 import { LineChart } from '../../components/chart.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { Card, ErrorNotice, Loading } from '../../components/ui.mjs';
+import { UsageCost } from '../../components/usage-cost.mjs';
 import { api } from '../../lib/api.mjs';
-import { bytes, num, pct, totalTokens, usd } from '../../lib/format.mjs';
+import { bytes, num, pct, totalTokens } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
 /** How often an active job's usage and samples reload. */
-const ACTIVE_REFRESH_MS = 15_000;
+const ACTIVE_REFRESH_MS = 10_000;
 
 /**
  * Token counts and cost of a job, and the split by model when it used several.
@@ -27,7 +28,7 @@ const TokenTotals = ({ totals, byModel }) =>
         ${num(totals.cacheReadTokens)} / ${num(totals.cacheWriteTokens)}
       <//>
       <${Entry} term="Reasoning">${num(totals.reasoningTokens)}<//>
-      <${Entry} term="Cost">${usd(totals.costUsd)}<//>
+      <${Entry} term="Cost"><${UsageCost} totals=${totals} /><//>
     <//>
     ${
       byModel.length > 1
@@ -54,49 +55,70 @@ const LoadCharts = ({ points, active }) => {
   const last = points.at(-1);
   const x = points.map(point => point.at);
 
-  return html`<${LineChart}
+  return html`<div class="card-flow job-load">
+    <${LineChart}
       x=${x}
       series=${[{ label: 'CPU %', values: points.map(point => point.cpuPct) }]}
       summary=${`CPU over the job's run, now ${pct(last?.cpuPct)}`}
-      height=${90}
+      height="auto"
       format=${(/** @type {number} */ value) => `${value.toFixed(0)}%`}
     />
     <${LineChart}
       x=${x}
       series=${[{ label: 'RSS', values: points.map(point => point.rssBytes) }]}
       summary=${`Memory over the job's run, now ${bytes(last?.rssBytes)}`}
-      height=${90}
+      height="auto"
       format=${bytes}
     />
     <p class="small muted">
       Now: ${pct(last?.cpuPct)} CPU · ${bytes(last?.rssBytes)}
       RSS${last?.diskBytes ? ` · ${bytes(last.diskBytes)} worktree` : ''}
-    </p>`;
+    </p>
+  </div>`;
 };
 
 /**
  * Token usage and CPU/memory of a job, reloaded while it is active.
  *
- * @param {{ jobId: string, active: boolean }} props - The job, and whether it
+ * @param {{ jobId: string, active: boolean, running: boolean }} props - The job, and whether it
  * is active
  * @returns {Markup} The two cards
  */
-export const UsageAndLoad = ({ jobId, active }) => {
+export const UsageAndLoad = ({ jobId, active, running }) => {
   const id = encodeURIComponent(jobId);
   const intervalMs = active ? ACTIVE_REFRESH_MS : undefined;
   const usage = useResource(
     signal => api.get(`/jobs/${id}/usage`, { signal }),
-    [jobId],
-    { intervalMs }
+    [jobId, active],
+    { intervalMs, events: active ? ['job.*'] : undefined }
   );
   const samples = useResource(
     signal => api.get(`/jobs/${id}/samples?limit=720`, { signal }),
-    [jobId],
+    [jobId, active],
     { intervalMs }
   );
+  return html`<${UsageCards}
+    usage=${usage}
+    samples=${samples}
+    active=${active}
+    running=${running}
+  />`;
+};
+
+/**
+ * The job's usage and resource samples, including the wait for the first report.
+ *
+ * @param {{ usage: {data?: any, error?: Error | null}, samples: {data?: any, error?: Error | null}, active: boolean, running: boolean }} props - The two resources and job state
+ * @returns {Markup} The cards
+ */
+export const UsageCards = ({ usage, samples, active, running }) => {
   const totals = usage.data?.totals;
   let tokens = null;
-  if (totals) {
+  if (totals?.records === 0) {
+    tokens = html`<p class="muted small">
+      ${active ? 'Waiting for the first usage report.' : 'The provider reported no token usage.'}
+    </p>`;
+  } else if (totals) {
     tokens = html`<${TokenTotals}
       totals=${totals}
       byModel=${usage.data?.byModel ?? []}
@@ -116,11 +138,14 @@ export const UsageAndLoad = ({ jobId, active }) => {
   }
 
   return html`<div class="grid pair top">
-    <${Card} title="Tokens">
+    <${Card}
+      title="Tokens"
+      actions=${running ? html`<span class="row small live-indicator open"><span class="live-dot" aria-hidden="true"></span>live</span>` : null}
+    >
       <${ErrorNotice} error=${usage.error} />
       ${tokens}
     <//>
-    <${Card} title="CPU and memory">
+    <${Card} title="CPU and memory" class="job-load-card">
       <${ErrorNotice} error=${samples.error} />
       ${load}
     <//>

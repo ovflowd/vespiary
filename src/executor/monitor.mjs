@@ -4,6 +4,7 @@ import { hasErrorCode } from '#core/errors.mjs';
 import { NO_PID_GRACE_MS } from './constants.mjs';
 import { finish } from './finish.mjs';
 import { readPid, readStatus } from './job-files.mjs';
+import { syncUsage } from './job-usage.mjs';
 import { isProcessAlive } from './proc.mjs';
 import { track } from './runtime.mjs';
 import { saveState } from './state.mjs';
@@ -99,6 +100,8 @@ const checkLaunched = async (runtime, item, now) => {
 
     return;
   }
+
+  syncUsage(runtime, item, now);
 
   const { timeoutAt } = item.state;
   if (!item.stopping && timeoutAt !== null && now > timeoutAt) {

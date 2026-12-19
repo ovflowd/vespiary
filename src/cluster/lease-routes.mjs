@@ -291,6 +291,9 @@ const recordRows = collection =>
     const ids = [];
 
     for (const record of records) {
+      if ('snapshot' in record && record.snapshot && record.jobId) {
+        await assertLeasedBy(ctx.services, { jobId: record.jobId, nodeId });
+      }
       if ('subjectKind' in record && record.subjectKind === 'job') {
         await assertLeasedBy(ctx.services, { jobId: record.subjectId, nodeId });
       }

@@ -427,3 +427,31 @@ export const readWrittenWindows = async (adapter, env) => {
     return [];
   }
 };
+
+/**
+ * Locates the rollout for a particular exec thread. Other jobs and subagents
+ * may write newer logs in the same home.
+ *
+ * @param {string} home - The account's CODEX_HOME
+ * @param {string} thread - The id from thread.started
+ * @returns {Promise<string | null>} The matching session file
+ */
+export const findCodexRollout = async (home, thread) => {
+  const days = await newestDays(
+    join(home, CODEX_SESSIONS_DIR),
+    CODEX_WINDOW_SCAN.days
+  );
+  for (const day of days) {
+    const names = await namesNewestFirst(day);
+    const file = names.find(
+      name =>
+        /^rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-(.+)\.jsonl$/.exec(
+          name
+        )?.[1] === thread
+    );
+    if (file) {
+      return join(day, file);
+    }
+  }
+  return null;
+};

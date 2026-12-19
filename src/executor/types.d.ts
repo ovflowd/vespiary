@@ -84,6 +84,9 @@ export interface JobState {
 
 /** A job this node runs, with what only lives in memory. */
 export interface TrackedJob {
+  usageWrite?: Promise<void>;
+  nextUsageAt?: number;
+  lastUsage?: string;
   limits?: import('zod').output<typeof import('./controls.mjs').launchLimits>;
   resourceError?: string;
   oomGroup?: string;

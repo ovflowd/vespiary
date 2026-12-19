@@ -99,7 +99,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'Report tokens and cost',
     description:
-      'Grouped by provider, account, model or day, with totals. `since` and `until` take ms, an ISO date or a duration like `24h`; the default is the last 30 days.',
+      'Grouped by provider, account, model or day, with totals. Input excludes cache and output excludes reasoning. Add input, output and reasoning for total tokens. `costUsd` sums reported charges, while `estimatedCostUsd` estimates subscription usage separately when every model has a known price. `since` and `until` take ms, an ISO date or a duration like `24h`; the default is the last 30 days.',
     roles: READ,
     projects: 'scoped',
     query: usageQuery(DOCS_CLOCK),

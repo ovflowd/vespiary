@@ -104,6 +104,7 @@ const modelUsageEntries = modelUsage => {
       model,
       inputTokens: value?.inputTokens,
       outputTokens: value?.outputTokens,
+      reasoningTokens: value?.reasoningTokens,
       cacheReadTokens: value?.cacheReadInputTokens,
       cacheWriteTokens: value?.cacheCreationInputTokens,
       costUsd: value?.costUSD,
@@ -123,6 +124,9 @@ const modelUsageEntries = modelUsage => {
 export const runTotalUsage = event => {
   const perModel = modelUsageEntries(event.modelUsage);
   if (perModel) {
+    if (perModel.length === 1 && perModel[0]) {
+      perModel[0].costUsd ??= money(event.total_cost_usd);
+    }
     return { scope: 'total', entries: perModel };
   }
 

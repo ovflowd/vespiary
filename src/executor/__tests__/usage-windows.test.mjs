@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
@@ -9,6 +9,7 @@ import {
   FAKE_AGENT,
   waitForState,
 } from '#test/executor.mjs';
+import { waitUntil } from '#test/wait.mjs';
 
 describe('executor usage windows', () => {
   it("records the usage windows a job's stream reported for its account", async t => {
@@ -76,7 +77,7 @@ describe('executor usage windows', () => {
     );
   });
 
-  it('records the usage windows a Codex job wrote to its session logs', async t => {
+  it('records Codex tokens before exit and preserves the session windows', async t => {
     const h = await createExecutorHarness();
     const source = await createSourceRepo();
     h.track(source);
@@ -88,7 +89,14 @@ describe('executor usage windows', () => {
       type: 'event_msg',
       payload: {
         type: 'token_count',
-        info: null,
+        info: {
+          total_token_usage: {
+            input_tokens: 6104199,
+            cached_input_tokens: 5981766,
+            output_tokens: 13984,
+            reasoning_output_tokens: 2427,
+          },
+        },
         rate_limits: {
           primary: {
             used_percent: 37.5,
@@ -106,13 +114,14 @@ describe('executor usage windows', () => {
     const lines = join(h.paths.home, 'codex-lines.jsonl');
     await writeFile(
       lines,
-      `${JSON.stringify({ type: 'turn.completed', usage: {} })}\n`
+      `${JSON.stringify({ type: 'thread.started', thread_id: 'fake' })}\n`
     );
     await h.services.settings.update('providers', {
       codex: {
         command: FAKE_AGENT,
         env: {
           CODEX_HOME: codexHome,
+          FAKE_AGENT_PAUSE_FILE: lines,
           FAKE_AGENT_LINES_FILE: lines,
           FAKE_AGENT_CODEX_ROLLOUT: rollout,
         },
@@ -133,12 +142,28 @@ describe('executor usage windows', () => {
       { by: 'test' }
     );
     await executor.start();
+    await waitUntil(
+      async () => {
+        const current = await h.services.usage.totals({ jobId: job.id });
+        return current.records > 0;
+      },
+      { what: 'a live Codex snapshot', timeoutMs: 45000 }
+    );
+    const running = await h.services.jobs.get(job.id);
+    assert.equal(running.state, 'running');
+    const live = await h.services.usage.totals({ jobId: job.id });
+    assert.equal(live.inputTokens, 122433);
+    assert.equal(live.outputTokens, 11557);
+    assert.equal(live.reasoningTokens, 2427);
+    await rm(lines);
     const done = await waitForState(h.services, job.id, [
       'succeeded',
       'failed',
       'parked',
     ]);
     assert.equal(done.state, 'succeeded', done.error ?? '');
+    const final = await h.services.usage.totals({ jobId: job.id });
+    assert.deepEqual(final, live);
     const record = await h.services.usageWindows.get({
       provider: 'codex',
       accountId: null,

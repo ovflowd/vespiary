@@ -180,6 +180,7 @@ const JobView = ({ job, reload, tab, setTab }) =>
       <${UsageAndLoad}
         jobId=${job.id}
         active=${ACTIVE_STATES.includes(job.state)}
+        running=${job.state === 'running'}
       />
       <${JobFiles} job=${job} tab=${tab} setTab=${setTab} />
     </div>`;

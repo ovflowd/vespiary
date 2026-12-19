@@ -14,6 +14,7 @@ import { cleanup, removeCredentials } from './cleanup.mjs';
 import { RATE_LIMIT_NOTE_CHARS, SUMMARY_CHARS } from './constants.mjs';
 import { describeFailure, failureLog } from './failure.mjs';
 import { readStatus } from './job-files.mjs';
+import { saveUsage } from './job-usage.mjs';
 import { reap } from './reap.mjs';
 import { causedExit, wrapperOom } from './resource-events.mjs';
 import { bestEffort } from './runtime.mjs';
@@ -51,27 +52,12 @@ const recordUsage = async (runtime, item, status) => {
     return;
   }
 
-  const { state } = item;
-  for (const [index, entry] of status.usage.entries()) {
-    const row = {
-      ...entry,
-      // A crash between recording and saving `usageRecorded` replays these with
-      // the same keys.
-      key: `${item.id}:${state.attempt}:${index}`,
-      jobId: item.id,
-      provider: state.job.provider,
-      accountId: state.accountId,
-      model: entry.model ?? state.model,
-      effort: state.effort,
-      role: /** @type {const} */ ('swarm'),
-      nodeId: runtime.ctx.nodeId,
-    };
-    await bestEffort(runtime, { what: 'record usage', jobId: item.id }, () =>
-      runtime.usage.record(row)
-    );
-  }
+  await item.usageWrite;
+  await bestEffort(runtime, { what: 'record usage', jobId: item.id }, () =>
+    saveUsage(runtime, item, status.usage)
+  );
 
-  state.usageRecorded = true;
+  item.state.usageRecorded = true;
   await saveState(runtime.paths, item);
 };
 

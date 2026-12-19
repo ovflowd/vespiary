@@ -126,7 +126,9 @@ For each job, the executor:
    previous attempt to stop. The wrapper runs the project's setup command in a new worktree, with
    its output in `jobs/<id>/setup.log`, then the agent CLI, with its stderr in `stderr.log`. It
    streams the output to `jobs/<id>/output.jsonl`, counts tokens and writes
-   `status.json` when the agent exits.
+   `status.json` when the agent exits. Every ten seconds it saves changed counts to
+   `usage.json`, using the matching session log for Codex. The executor replaces the current
+   attempt’s usage with each snapshot and reconciles it with the final report.
 5. Renews the lease every 15 seconds while the agent runs. Then it records usage, keeps the first
    lines of `result.md` as the summary, pushes the branch if the project says so, completes or
    fails the job, and revokes its token. A commit or push that fails does not fail the job: the job

@@ -1,4 +1,4 @@
-import { parseJsonLine } from '../utils.mjs';
+import { count, parseJsonLine, usageEntry } from '../utils.mjs';
 
 /** @import { ProviderEvent } from '../types.d.ts' */
 
@@ -37,10 +37,45 @@ const parseAgentEvent = event => {
 };
 
 /**
+ * Copilot includes cache reads and writes in its input count.
+ *
+ * @param {Record<string, any>} data - One API call's usage
+ * @param {string} id - The event id
+ * @returns {ProviderEvent | null} Token usage if available
+ */
+const parseUsage = (data, id) => {
+  if (
+    typeof data.inputTokens !== 'number' ||
+    typeof data.outputTokens !== 'number'
+  ) {
+    return null;
+  }
+  const cacheReadTokens = count(data.cacheReadTokens);
+  const cacheWriteTokens = count(data.cacheWriteTokens);
+  return {
+    type: 'usage',
+    usage: {
+      scope: 'partial',
+      id,
+      entries: [
+        usageEntry({
+          model: typeof data.model === 'string' ? data.model : null,
+          inputTokens: data.inputTokens - cacheReadTokens - cacheWriteTokens,
+          outputTokens: data.outputTokens,
+          reasoningTokens: data.reasoningTokens,
+          cacheReadTokens,
+          cacheWriteTokens,
+        }),
+      ],
+    },
+  };
+};
+
+/**
  * Parses `copilot --output-format json`: the session's events (`type` and
  * `data`, as the Copilot SDK documents them) and a final `result` record with
- * the session and exit code. Token counts are not in the stream
- * (github/copilot-cli#4107), so a run reports no usage.
+ * the session and exit code. Only streams with assistant.usage report
+ * tokens. Copilot's cost is a request multiplier, not a USD amount.
  *
  * @param {string} line - One line of the stream
  * @returns {ProviderEvent | null} The event, or null for lines Vespiary ignores
@@ -60,6 +95,8 @@ export const parseCopilotLine = line => {
     case 'assistant.message':
     case 'tool.execution_start':
       return parseAgentEvent({ ...event, data });
+    case 'assistant.usage':
+      return parseUsage(data, event.id);
     case 'session.error':
       return { type: 'error', message: String(data.message ?? 'error') };
     case 'session.warning':
