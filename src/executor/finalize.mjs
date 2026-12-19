@@ -10,7 +10,7 @@ import { assertJobBranch } from '#services/job-branch.mjs';
 import { scrubText } from '#services/logs.mjs';
 
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
-import { publish, repositoryIdentity } from './publish.mjs';
+import { publish, UNKNOWN_REPOSITORY } from './publish.mjs';
 import { PushSecurityError } from './push.mjs';
 
 /**
@@ -109,23 +109,6 @@ export const commitMessage = async input => {
 };
 
 /**
- * A job the previous release started, then picked up again after an upgrade,
- * never recorded its origin: record it now, as that release pushed to
- * whatever origin was. An origin found unsafe at the start is recorded as
- * null and still refused.
- *
- * @param {FinalizeInput['workspace']} workspace - The job's workspace
- * @param {NonNullable<FinalizeInput['project']>} project - The job's project
- * @param {GitOptions} options - git options for the worktree
- * @returns {Promise<void>}
- */
-const recordLegacyIdentity = async (workspace, project, options) => {
-  if (workspace.repositoryIdentity === undefined) {
-    workspace.repositoryIdentity = await repositoryIdentity(project, options);
-  }
-};
-
-/**
  * Commits whatever the agent left uncommitted, as the configured user and
  * signed when signing is on.
  *
@@ -188,6 +171,16 @@ const detachedError = async (context, options) => {
 };
 
 /**
+ * @param {FinalizeInput['workspace']} workspace - Workspace saved at job start
+ */
+const recordedIdentity = workspace => {
+  if (workspace.repositoryIdentity === undefined) {
+    throw conflict(UNKNOWN_REPOSITORY);
+  }
+  return workspace.repositoryIdentity;
+};
+
+/**
  * Commits what the agent left uncommitted and pushes the branch when asked. A
  * git failure is reported in the result, not thrown: the job's own result still
  * gets recorded.
@@ -237,13 +230,12 @@ export const finalizeWorkspace = async (context, input) => {
       if (!input.project || !input.branchRules) {
         throw conflict('missing project or branch rules for push');
       }
-      await recordLegacyIdentity(workspace, input.project, options);
       await publish({
         project: input.project,
         context,
         branchRules: input.branchRules,
         account: input.account,
-        identity: workspace.repositoryIdentity,
+        identity: recordedIdentity(workspace),
         id: input.job.id,
         recordedBranch: input.job.branch,
         branch: workspace.branch,

@@ -17,6 +17,9 @@ import { inspectBranch, verifyCreation } from './push.mjs';
 /** @import { PushProject, Transport } from '#git/types.d.ts' */
 /** @import { GitConfigPair, GitOptions, WorkspaceContext } from './types.d.ts' */
 
+export const UNKNOWN_REPOSITORY =
+  'Push refused: no recorded repository identity. An owner must confirm the destination via POST /api/v1/jobs/:id/recover-push.';
+
 /**
  * Bind both project and effective destination before the agent starts.
  * A local-only path project need not have an origin.

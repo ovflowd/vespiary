@@ -165,7 +165,13 @@ To release:
    (a test checks it), run `node --run docs:api` for the version the OpenAPI document carries, and
    turn the Unreleased section of `CHANGELOG.md` into `## 0.3.0 (date)` above a new, empty
    Unreleased. Commit that to `main`.
-2. Tag that commit with a signed tag and push the tag:
+2. Run `npm run test:upgrade` with the `v0.3.0-rc.3` tag available locally. This extracts the
+   tagged source with `git archive`, uses the checkout's installed dependencies and restarts a
+   daemon while fake agents are running. It exercises historical source against current
+   dependencies and does not reproduce the tagged lockfile or test dependency upgrades.
+   Set `VESPIARY_TEST_PG_URL` as above to include PostgreSQL
+   locally. The upgrade test must pass on both SQLite and PostgreSQL in CI before release.
+3. Tag that commit with a signed tag and push the tag:
    `git tag -s v0.3.0 -m v0.3.0 && git push origin v0.3.0`.
 
 A release after pre-releases gets one section, since `release.yml` publishes only the lines under

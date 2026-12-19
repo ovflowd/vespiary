@@ -487,6 +487,11 @@ Each release's notes are its section of this file (see
 - A push that changes a protected branch still fails the job and alerts the owner if Git
   transport cleanup fails. A base configured as `origin/foo` protects both `origin/foo` and `foo`.
 
+- Jobs started on 0.3.0-rc.3 without a repository fingerprint keep unpublished commits
+  local after upgrade. An owner can [authorize recovery](docs/security.md) to a named
+  Git repository from a dashboard session. Release checks now verify that running and queued
+  jobs, reviews, fixes and unpublished commits survive the upgrade on SQLite and PostgreSQL.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

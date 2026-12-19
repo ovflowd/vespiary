@@ -191,7 +191,7 @@ const saveBranch = async (runtime, item, metadata) => {
     : null;
   if (job.mode === 'rw') {
     Object.assign(metadata, {
-      repositoryIdentity: workspace.repositoryIdentity ?? null,
+      repositoryIdentity: workspace.repositoryIdentity,
       commit: git.commit,
       commits: git.commits,
       committed: git.committed,

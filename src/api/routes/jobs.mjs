@@ -5,10 +5,8 @@ import { jobFileSource } from '#cluster/job-files.mjs';
 import { notFound } from '#core/errors.mjs';
 import { launchLimits } from '#executor/controls.mjs';
 import { waitingForMemory } from '#executor/limits.mjs';
-import { pushJob } from '#executor/push-job.mjs';
 import { JOB_STATES } from '#services/constants.mjs';
 import { removeSchema } from '#services/jobs.mjs';
-import { scrubText } from '#services/logs.mjs';
 import { idCursor } from '#services/utils.mjs';
 
 import {
@@ -41,6 +39,7 @@ import {
   validate,
 } from '../helpers.mjs';
 import { follow } from '../job-follow.mjs';
+import { PUSH_ROUTES } from './job-push.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
@@ -379,35 +378,7 @@ const ownJob = requireReadOrOwnJob();
 
 /** @type {RouteSpec[]} */
 const ROUTES = [
-  {
-    method: 'POST',
-    url: '/jobs/:id/push',
-    preHandler: requireAdmin(),
-    /**
-     * Publishes one saved branch with the project's current account.
-     *
-     * @param {RouteContext} ctx - Daemon
-     * @param {FastifyRequest} request - Job id and actor
-     * @returns {Promise<import('#services/types.d.ts').Job>} Updated job
-     */
-    async handler(ctx, request) {
-      const { id } = validate(idParams, request.params, 'params');
-      let job;
-      try {
-        job = await pushJob(ctx, id);
-      } catch (error) {
-        const reason = scrubText(/** @type {Error} */ (error).message);
-        await audit(ctx.services, request, {
-          action: 'job.push.failed',
-          target: id,
-          data: { reason },
-        });
-        throw error;
-      }
-      await audit(ctx.services, request, { action: 'job.push', target: id });
-      return job;
-    },
-  },
+  ...PUSH_ROUTES,
   { method: 'GET', url: '/jobs', preHandler: requireRead(), handler: listJobs },
   {
     method: 'POST',
