@@ -7,6 +7,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { createCodexDriver } from '#test/codex-driver.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { acknowledge } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { createRunnerFiles } from '../../files.mjs';
@@ -85,9 +86,15 @@ describe('codex runner routes', () => {
   });
 
   it('refuses Codex pools while the experimental setting is off', async () => {
+    const review = await acknowledge(d, 'codex');
     const added = await call('', {
       method: 'POST',
-      body: { kind: 'codex', node: d.daemon.ctx.nodeId, instances: 1 },
+      body: {
+        ...review,
+        kind: 'codex',
+        node: d.daemon.ctx.nodeId,
+        instances: 1,
+      },
     });
 
     assert.equal(added.status, 409);
@@ -107,9 +114,11 @@ describe('codex runner routes', () => {
   it('adds, starts and pairs an instance; audits the pairing, never the code', async () => {
     await d.services.settings.update('runners', { codex: { enabled: true } });
 
+    const secretReview = await acknowledge(d, 'codex');
     const withSecret = await call('', {
       method: 'POST',
       body: {
+        ...secretReview,
         kind: 'codex',
         node: d.daemon.ctx.nodeId,
         instances: 1,
@@ -120,9 +129,11 @@ describe('codex runner routes', () => {
 
     assert.equal(withSecret.status, 400);
 
+    const review = await acknowledge(d, 'codex');
     const added = await call('', {
       method: 'POST',
       body: {
+        ...review,
         kind: 'codex',
         node: d.daemon.ctx.nodeId,
         instances: 1,

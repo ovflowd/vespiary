@@ -5,6 +5,7 @@ import { bind, clientOptions } from '../context.mjs';
 import { formatBytes } from '../format.mjs';
 import { onInterrupt } from '../interrupt.mjs';
 import { CliExit } from '../prompts.mjs';
+import { askTerms } from '../terms.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Client, Column, CommandContext, Io, Output } from '../types.d.ts' */
@@ -281,36 +282,44 @@ const registerPull = (io, models) => {
     .option('--no-wait', 'start the pull and return')
     .description('download a model onto a node');
 
-  bind(io, clientOptions(pull), async (ctx, model) => {
-    const client = await ctx.client();
-    const runtime = ctx.opts.runtime ?? 'ollama';
-    const started = await client.post('/models/pull', {
-      node: ctx.opts.node,
-      runtime,
-      model,
-    });
-    let finished = started.pull;
-
-    if (ctx.opts.wait) {
-      finished = await followPull(ctx, {
-        client,
-        node: started.node.id,
-        pull: started.pull,
+  bind(
+    io,
+    clientOptions(
+      pull.option('--accept-terms', 'accept model and service terms')
+    ),
+    async (ctx, model) => {
+      const client = await ctx.client();
+      const runtime = ctx.opts.runtime ?? 'ollama';
+      const receipt = await askTerms(ctx, runtime);
+      const started = await client.post('/models/pull', {
+        ...receipt,
+        node: ctx.opts.node,
+        runtime,
+        model,
       });
-    }
+      let finished = started.pull;
 
-    if (finished.state === 'failed') {
-      throw new CliExit(1, `pulling ${model} failed: ${finished.error}`);
-    }
+      if (ctx.opts.wait) {
+        finished = await followPull(ctx, {
+          client,
+          node: started.node.id,
+          pull: started.pull,
+        });
+      }
 
-    ctx.out.result({ pull: finished }, () =>
-      ctx.out.success(
-        ctx.opts.wait
-          ? `${model} is ready: vespiary swarm use ${runtime}:${model}`
-          : `pulling ${model}: see vespiary models ls`
-      )
-    );
-  });
+      if (finished.state === 'failed') {
+        throw new CliExit(1, `pulling ${model} failed: ${finished.error}`);
+      }
+
+      ctx.out.result({ pull: finished }, () =>
+        ctx.out.success(
+          ctx.opts.wait
+            ? `${model} is ready: vespiary swarm use ${runtime}:${model}`
+            : `pulling ${model}: see vespiary models ls`
+        )
+      );
+    }
+  );
 };
 
 /**

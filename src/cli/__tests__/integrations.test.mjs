@@ -121,10 +121,29 @@ describe('integrations add', () => {
 });
 
 describe('vespiary integrations', () => {
+  it('rejects unattended creation without explicit consent', async () => {
+    const result = await run(
+      ['integrations', 'add', 'codex', '--cli-login', '--json'],
+      { code: 1 }
+    );
+    assert.match(result.stderr, /--accept-terms/);
+  });
+
   it('adds through the group command, lists, tests and removes', async () => {
-    await run(['integrations', 'add', 'github', 'work', '--secret', '-'], {
-      stdin: 'github_pat_11AAAAAAAAAAAAAAAAAAAAAAAAAA\n',
-    });
+    await run(
+      [
+        'integrations',
+        'add',
+        'github',
+        '--accept-terms',
+        'work',
+        '--secret',
+        '-',
+      ],
+      {
+        stdin: 'github_pat_11AAAAAAAAAAAAAAAAAAAAAAAAAA\n',
+      }
+    );
     const accounts = await d.services.git.listAccounts();
     assert.deepEqual(
       accounts.map(account => [account.label, account.host, account.hostType]),
@@ -249,6 +268,7 @@ describe('vespiary integrations', () => {
       'integrations',
       'login',
       'git:app',
+      '--accept-terms',
       '--scope',
       'repo read:org',
     ]);

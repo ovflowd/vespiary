@@ -19,6 +19,7 @@ ARG CODEX_VERSION=""
 ARG OPENCODE_VERSION=""
 ARG GROK_VERSION=""
 ARG COPILOT_VERSION=""
+ARG ACCEPT_AGENT_TERMS="false"
 RUN set -eu; \
   mkdir -p /opt/agents/bin /etc/claude-code; \
   set --; \
@@ -31,6 +32,7 @@ RUN set -eu; \
   if [ -n "$GROK_VERSION" ]; then set -- "$@" "@xai-official/grok@$GROK_VERSION"; fi; \
   if [ -n "$COPILOT_VERSION" ]; then set -- "$@" "@github/copilot@$COPILOT_VERSION"; fi; \
   if [ "$#" -gt 0 ]; then \
+    [ "$ACCEPT_AGENT_TERMS" = true ] || { echo "Review agent terms before setting ACCEPT_AGENT_TERMS=true" >&2; exit 1; }; \
     npm install --global --prefix /opt/agents --no-audit --no-fund "$@"; \
     npm cache clean --force; \
   fi
@@ -47,7 +49,7 @@ WORKDIR /opt/vespiary
 COPY --from=deps /opt/vespiary/node_modules ./node_modules
 COPY --from=agents /opt/agents /opt/agents
 COPY --from=agents /etc/claude-code /etc/claude-code
-COPY package.json LICENSE README.md ./
+COPY package.json LICENSE THIRD_PARTY_NOTICES README.md ./
 COPY bin ./bin
 COPY src ./src
 COPY web ./web

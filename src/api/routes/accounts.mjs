@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { requireTerms, recordTerms } from '#integrations/terms.mjs';
+
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import { audit, idParams, mountRoutes, validate } from '../helpers.mjs';
 
@@ -46,10 +48,12 @@ const getAccount = (ctx, request) => {
  * @returns {Promise<unknown>} The account (201)
  */
 const createAccount = async (ctx, request, reply) => {
+  const receipt = await requireTerms(ctx.services, request, '/accounts');
   const account = await ctx.services.accounts.create(
     /** @type {any} */ (request.body ?? {})
   );
 
+  await recordTerms(ctx.services, receipt, account.id);
   await audit(ctx.services, request, {
     action: 'account.create',
     target: account.id,

@@ -611,6 +611,10 @@ Each release's notes are its section of this file (see
   take effect on restart. Messages stay with the active session until it ends, and
   recovery waits for confirmed exit before starting a replacement.
 
+- Review integration terms in the dashboard or run `vespiary terms` before using
+  `--accept-terms` with the reviewed version. Acknowledgements expire after ten minutes
+  and work once. Releases include third-party notices, and CI checks licenses and assets.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

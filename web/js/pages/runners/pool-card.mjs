@@ -3,6 +3,7 @@ import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { RowActions } from '../../components/row-actions.mjs';
+import { TermsStatus } from '../../components/terms.mjs';
 import { Card, StateBadge, Time } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
 import { removePool, runAction } from './actions.mjs';
@@ -152,6 +153,10 @@ export const PoolCard = ({ pool, kind, reload, configure }) => {
     actions=${html`<${StateBadge} state=${pool.status?.state} />`}
   >
     ${view.Note ? html`<${view.Note} pool=${pool} />` : null}
+    <${TermsStatus}
+      item=${{ id: `runner:${pool.id}`, kind: pool.kind === 'github' ? 'github-actions' : pool.kind, acceptance: pool.acceptance }}
+      reload=${reload}
+    />
     <${PoolFacts} pool=${pool} kind=${kind} view=${view} />
     <${PoolActions}
       pool=${pool}

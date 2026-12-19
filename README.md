@@ -308,9 +308,16 @@ node --run typecheck
 The tests use a fake agent CLI and an in-memory chat platform, so they need no
 account, network or real agent. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## License
+## Licenses and credits
 
-[MIT](LICENSE). The agent CLIs Vespiary runs are installed separately, under
-their vendors' terms, with your own accounts. Vespiary is not affiliated with
-Anthropic, OpenAI, xAI, Perplexity, the OpenCode project, Ollama, Apple or any
-chat platform, and their names are trademarks of their owners.
+Vespiary uses the [MIT license](LICENSE) and comes as is, without warranty.
+Thanks to Node.js, Fastify, Preact, Simple Icons and the other projects listed in
+[third-party notices](THIRD_PARTY_NOTICES) and [credits](docs/legal.md).
+
+## Responsibility and terms of use
+
+Vespiary runs your own accounts and CLIs. You are responsible for service terms, usage
+policies, rate limits and the content you process. Review the terms before connecting.
+Vespiary has no affiliation with or endorsement from Anthropic, OpenAI, xAI, GitHub, GitLab,
+Perplexity, Telegram, Discord or other providers. Names and marks belong to their owners
+and identify compatibility only. See [integration safeguards](docs/legal.md).

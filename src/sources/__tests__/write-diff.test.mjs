@@ -11,6 +11,7 @@ import {
   FAKE_PRIVATE_KEY,
   TEST_COMMIT,
 } from '#test/remote.mjs';
+import { acknowledge } from '#test/terms.mjs';
 
 import { MAX_DIFF_INPUT_BYTES, MAX_PATCH_BYTES } from '../constants.mjs';
 import { fingerprintOf } from '../credentials.mjs';
@@ -122,9 +123,11 @@ before(async () => {
     ],
   });
 
+  const review = await acknowledge(d, 'sftp');
   const remote = await admin('/api/v1/sources/remotes', 201, {
     method: 'POST',
     body: {
+      ...review,
       name: 'web',
       kind: 'sftp',
       host: 'files.example',

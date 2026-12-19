@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
 import { ownerPost, startTestDaemon } from '#test/daemon.mjs';
+import { acknowledge } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { createMessagingModule } from '../index.mjs';
@@ -88,18 +89,24 @@ describe('messaging routes', () => {
   });
 
   it('refuses a channel without its required secrets', async () => {
+    const review = await acknowledge(d, 'telegram');
     const { status, body } = await call('/channels', {
       method: 'POST',
-      body: { platform: 'telegram' },
+      body: {
+        ...review,
+        platform: 'telegram',
+      },
     });
     assert.equal(status, 400);
     assert.match(JSON.stringify(body), /botToken/);
   });
 
   it('adds a channel, stores its token as a secret and connects it', async () => {
+    const review = await acknowledge(d, 'telegram');
     const created = await call('/channels', {
       method: 'POST',
       body: {
+        ...review,
         platform: 'telegram',
         label: 'Team',
         secrets: { botToken: '123:plain' },
@@ -112,14 +119,21 @@ describe('messaging routes', () => {
     const listed = await call('/channels');
     assert.equal(listed.body.channels[0].status, 'connected');
     assert.doesNotMatch(JSON.stringify(listed.body), /123:plain/);
+    const secondReview = await acknowledge(d, 'telegram');
     const second = await call('/channels', {
       method: 'POST',
-      body: { platform: 'telegram', secrets: { botToken: 'x' } },
+      body: {
+        ...secondReview,
+        platform: 'telegram',
+        secrets: { botToken: 'x' },
+      },
     });
     assert.equal(second.body.id, 'telegram-2');
+    const duplicateReview = await acknowledge(d, 'telegram');
     const duplicate = await call('/channels', {
       method: 'POST',
       body: {
+        ...duplicateReview,
         id: 'telegram',
         platform: 'telegram',
         secrets: { botToken: 'x' },
@@ -237,9 +251,15 @@ describe('messaging routes', () => {
   });
 
   it('pairs a channel and renders its QR code for the dashboard and the terminal', async () => {
+    const review = await acknowledge(d, 'whatsapp');
     await call('/channels', {
       method: 'POST',
-      body: { id: 'wa', platform: 'whatsapp', options: { needsPairing: true } },
+      body: {
+        ...review,
+        id: 'wa',
+        platform: 'whatsapp',
+        options: { needsPairing: true },
+      },
     });
     await statusIs('wa', 'needs_pairing');
     const paired = await call('/channels/wa/pair', {

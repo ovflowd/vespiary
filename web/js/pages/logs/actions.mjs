@@ -49,6 +49,7 @@ const ACTIONS = new Map([
   ['git.profile.update', 'updated Git profile @'],
   ['git.profile.delete', 'removed Git profile @'],
   ['git.sign', 'signed with Git profile @'],
+  ['integration.terms', 'acknowledged integration terms'],
   ['integration.test', 'tested an integration'],
   ['janitor.run', 'ran cleanup'],
   ['job.enqueue', 'queued @'],

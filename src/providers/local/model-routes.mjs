@@ -9,6 +9,7 @@ import { audit, validate } from '#api/helpers.mjs';
 import { nodeByRef } from '#cluster/node-ref.mjs';
 import { getTunnelHub } from '#cluster/tunnel-hub.mjs';
 import { conflict, unavailable } from '#core/errors.mjs';
+import { requireTerms, recordTerms } from '#integrations/terms.mjs';
 
 import { searchCatalogue } from './catalogue.mjs';
 import { CATALOGUE_TAGS } from './constants.mjs';
@@ -302,12 +303,14 @@ export const registerModelRoutes = (app, ctx) => {
     '/models/pull',
     { preHandler: requireAdmin() },
     async (request, reply) => {
+      const receipt = await requireTerms(ctx.services, request, '/models/pull');
       const { node, answer: pull } = await modelAction(
         ctx,
         request,
         'models.pull'
       );
 
+      await recordTerms(ctx.services, receipt, receipt.kind);
       reply.status(202);
 
       return { node, pull };

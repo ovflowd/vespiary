@@ -2,12 +2,15 @@ import { createClock } from '#core/clock.mjs';
 import { createEventBus } from '#core/events.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
+import { recordTerms } from '#integrations/terms.mjs';
 import { createServices } from '#services/index.mjs';
 import { openStore } from '#store/index.mjs';
 import { migrate } from '#store/migrate.mjs';
+import { settingsConnections } from '#web/lib/terms.mjs';
 
 import { createApiServices } from '../api-services.mjs';
 import { createClient } from '../client.mjs';
+import { challenged } from '../terms.mjs';
 import { requestSetupCode } from './daemon.mjs';
 import { seedAccounts, seedAll } from './seed.mjs';
 
@@ -78,7 +81,14 @@ export const seedThroughDaemon = async ({
   };
 
   const client = createClient({ kind: 'socket', socket: config.socket });
-  const services = createApiServices(client);
+  const services = createApiServices(client, input.reviews);
+  for (const { name: kind } of input.installAgents ?? []) {
+    const review = input.reviews?.get(kind);
+    if (review) {
+      const body = await challenged(client, kind, review);
+      await client.post('/integrations/terms/install', { kind, ...body });
+    }
+  }
 
   if (satellite) {
     outcome.seed = await seedAccounts(services, input, env);
@@ -144,13 +154,14 @@ export const seedThroughStore = async context => {
     if (satellite) {
       onStep('seeding accounts');
       outcome.seed = await seedAccounts(services, input, env);
-
+      await saveReviews(services, input);
       return outcome;
     }
 
     onStep('seeding settings, projects, people and accounts');
     outcome.seed = await seedAll(services, input, env);
 
+    await saveReviews(services, input);
     const state = await services.webSessions.setupState();
 
     outcome.setupCompleted = state.completed;
@@ -158,5 +169,54 @@ export const seedThroughStore = async context => {
     return outcome;
   } finally {
     await store.close();
+  }
+};
+
+/** @param {import('#services/types.d.ts').Services} services - Local services
+ * @param {import('../types.d.ts').InitInput} input - Reviewed installation
+ */
+const saveReviews = async (services, input) => {
+  const seed = input.file?.bootstrap.seed;
+  const entries = [
+    ...(input.installAgents ?? []).map(agent => ({
+      kind: agent.name,
+      ref: null,
+    })),
+    ...settingsConnections(seed?.settings),
+    ...settingsConnections(input),
+    ...input.channels.map(item => ({ kind: item.platform, ref: item.id })),
+  ];
+  const accounts = await services.accounts.list();
+  for (const spec of [...input.accounts, ...(seed?.accounts ?? [])]) {
+    const account = accounts.find(
+      a => a.provider === spec.provider && a.label === spec.label
+    );
+    if (account) {
+      entries.push({ kind: account.provider, ref: account.id });
+    }
+  }
+  for (const { kind, ref } of entries) {
+    const review = input.reviews?.get(kind);
+    if (review?.accepted) {
+      const session = 'local installer';
+      const { challengeId } = await services.terms.issue({
+        kind,
+        version: review.termsVersion,
+        session,
+      });
+      const receipt = /** @type {const} */ ({
+        challengeId,
+        via: 'socket',
+        kind,
+        person: session,
+        personId: null,
+        termsAccepted: true,
+        version: review.termsVersion,
+      });
+      await services.terms.consume(session, [receipt]);
+      if (ref !== null) {
+        await recordTerms(services, receipt, ref);
+      }
+    }
   }
 };

@@ -9,6 +9,7 @@ import {
   FAKE_HOST_KEY,
   FAKE_PRIVATE_KEY,
 } from '#test/remote.mjs';
+import { acknowledge } from '#test/terms.mjs';
 
 import { fingerprintOf } from '../credentials.mjs';
 import { createSourcesModule } from '../index.mjs';
@@ -37,9 +38,11 @@ after(async () => {
 
 describe('project sources API', () => {
   it('adds a remote, pins its key, imports a folder and pulls it', async () => {
+    const review = await acknowledge(d, 'sftp');
     const created = await d.adminFetch('/api/v1/sources/remotes', {
       method: 'POST',
       body: {
+        ...review,
         name: 'web',
         kind: 'sftp',
         host: 'files.example',

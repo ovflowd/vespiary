@@ -14,6 +14,7 @@ import {
   validate,
 } from '#api/helpers.mjs';
 import { notFound } from '#core/errors.mjs';
+import { TERMS } from '#web/lib/terms.mjs';
 
 import { integrationKinds } from './catalog.mjs';
 import { INTEGRATION_GROUPS } from './constants.mjs';
@@ -24,6 +25,12 @@ import {
   testIntegration,
   visibleTo,
 } from './registry.mjs';
+import {
+  currentReceipt,
+  termsOwner,
+  requireTerms,
+  recordTerms,
+} from './terms.mjs';
 
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
@@ -51,7 +58,9 @@ const list = async (ctx, request) => {
     now: ctx.clock.now(),
   });
 
-  return { integrations: visibleTo(integrations, authOf(request).role) };
+  const visible = visibleTo(integrations, authOf(request).role);
+  const items = await Promise.all(visible.map(item => withReceipt(ctx, item)));
+  return { integrations: items };
 };
 
 /**
@@ -70,7 +79,7 @@ const show = async (ctx, request) => {
     throw notFound(`integration ${id} not found`);
   }
 
-  return visible;
+  return withReceipt(ctx, visible);
 };
 
 /**
@@ -131,10 +140,29 @@ const remove = async (ctx, request) => {
  *
  * @returns {{ kinds: unknown[] }} The kinds
  */
-const kinds = () => ({ kinds: integrationKinds() });
+const kinds = () => ({
+  kinds: integrationKinds().map(item => ({ ...item, terms: TERMS[item.kind] })),
+});
 
 /** @type {RouteSpec<IntegrationsRouteContext>[]} */
 const ROUTES = [
+  {
+    method: 'POST',
+    url: '/integrations/:id/terms',
+    preHandler: requireAdmin(),
+    /** Renew a receipt for a verified integration.
+     * @param {IntegrationsRouteContext} ctx - Services
+     * @param {FastifyRequest} request - Owner request
+     */
+    handler: async (ctx, request) => {
+      termsOwner(request);
+      const { id } = validate(integrationIdParams, request.params, 'params');
+      const item = await termsTarget(ctx, id);
+      const receipt = await requireTerms(ctx.services, request, '', item.kind);
+      await recordTerms(ctx.services, receipt, item.ref);
+      return receipt;
+    },
+  },
   {
     method: 'GET',
     url: '/integrations',
@@ -179,4 +207,27 @@ const ROUTES = [
  */
 export const registerIntegrationRoutes = (app, ctx) => {
   mountRoutes(app, ctx, ROUTES);
+};
+
+/** @param {IntegrationsRouteContext} ctx - Services
+ * @param {{kind:string,ref:string}} item - Visible integration
+ */
+const withReceipt = async (ctx, item) => {
+  const acceptance = await currentReceipt(ctx.services, item);
+  return { ...item, acceptance };
+};
+
+/** Claude and Codex pools only appear in the Runners section.
+ * @param {IntegrationsRouteContext} ctx - Services
+ * @param {string} id - Integration or runner pool
+ */
+const termsTarget = async (ctx, id) => {
+  if (id.startsWith('runner:')) {
+    const pool = await ctx.services.runners.getPool(id.slice(7));
+    return {
+      kind: pool.kind === 'github' ? 'github-actions' : pool.kind,
+      ref: pool.id,
+    };
+  }
+  return getIntegration(ctx.services, id, ctx.clock.now());
 };

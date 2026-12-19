@@ -1,5 +1,7 @@
 # Security policy
 
+See [Licenses and credits](docs/legal.md) for account responsibility and service terms.
+
 ## Reporting a vulnerability
 
 Please report a vulnerability privately, through

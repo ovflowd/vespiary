@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { SECTION_SCHEMAS, SETTINGS_SECTIONS } from '#config/settings.mjs';
 import { invalid } from '#core/errors.mjs';
+import { reviewSettings } from '#integrations/terms.mjs';
 import { refuseCodexOffWhileLive } from '#runners/codex/settings-guard.mjs';
 
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
@@ -119,6 +120,7 @@ const getSection = async (ctx, request, reply) => {
 const patchSettings = async (ctx, request) => {
   const patches = validate(objectBody, request.body, 'body');
   const { force } = validate(writeQuery, request.query, 'query');
+  const save = await reviewSettings(ctx.services, request, patches);
   const sections = Object.keys(patches);
 
   if (sections.length === 0) {
@@ -139,6 +141,7 @@ const patchSettings = async (ctx, request) => {
     actorOf(request)
   );
 
+  await save();
   await audit(ctx.services, request, {
     action: 'settings.update',
     target: sections.join(','),
@@ -158,6 +161,7 @@ const writeSection = ({ replace }) =>
   async function writeSectionHandler(ctx, request, reply) {
     const { section } = validate(sectionParams, request.params, 'params');
     const value = validate(objectBody, request.body, 'body');
+    const save = await reviewSettings(ctx.services, request, value, section);
     const { force } = validate(writeQuery, request.query, 'query');
 
     await refuseCodexOffWhileLive(ctx.services, {
@@ -173,6 +177,7 @@ const writeSection = ({ replace }) =>
       ...(replace ? { replace: true } : {}),
     });
 
+    await save();
     await audit(ctx.services, request, {
       action: replace ? 'settings.replace' : 'settings.update',
       target: section,

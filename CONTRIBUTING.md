@@ -186,6 +186,12 @@ change, and for having read it.
 
 ## License of contributions
 
+Read [Licenses and credits](docs/legal.md). Only contribute material you can license.
+Do not copy code, text, prompts or assets without compatible terms and attribution.
+Retain upstream notices and SPDX headers. Original files inherit the root license. If adding
+an SPDX header use `SPDX-License-Identifier: MIT` for original Vespiary code. Record asset
+sources and licenses, regenerate notices and update the terms table for each new connector.
+
 By contributing, you agree that your work is licensed under the [MIT license](LICENSE). This project
 follows a [code of conduct](CODE_OF_CONDUCT.md).
 

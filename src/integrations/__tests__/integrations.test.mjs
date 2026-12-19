@@ -10,6 +10,7 @@ import {
   FAKE_HOST_KEY,
   FAKE_PRIVATE_KEY,
 } from '#test/remote.mjs';
+import { acknowledge } from '#test/terms.mjs';
 
 import { createIntegrationsModule } from '../index.mjs';
 
@@ -654,4 +655,47 @@ describe('integrations', () => {
     assert.deepEqual(removed.detached, []);
     await d.services.projects.remove(project.id);
   });
+});
+
+it('keeps grandfathered accounts usable and asks again after the terms version changes', async () => {
+  const account = await d.services.accounts.create({
+    provider: 'codex',
+    label: 'legacy',
+    authKind: 'cli_login',
+  });
+  const id = `agent:${account.id}`;
+  const old = await listed('agent');
+  assert.equal(old.get(id).acceptance, null);
+  const path = `/api/v1/integrations/${id}/terms`;
+  const review = await acknowledge(d, 'codex');
+  const stale = await d.adminFetch(path, {
+    method: 'POST',
+    body: { ...review, termsVersion: 'old' },
+  });
+  assert.equal(stale.status, 409);
+  const submit = () => d.adminFetch(path, { method: 'POST', body: review });
+  const results = await Promise.all([submit(), submit()]);
+  assert.deepEqual(results.map(r => r.status).toSorted(), [200, 409]);
+  const replay = await submit();
+  assert.equal(replay.status, 409);
+  const error = await replay.json();
+  assert.equal(
+    /** @type {any} */ (error).error.message,
+    'this acknowledgement was already used'
+  );
+  const audits = await d.services.audit.list({ action: 'integration.terms' });
+  assert.equal(
+    audits.filter(entry => entry.data.challengeId === review.challengeId)
+      .length,
+    1
+  );
+  const current = await listed('agent');
+  const receipt = current.get(id).acceptance;
+  assert.equal(receipt.kind, 'codex');
+  await d.services.kv.set('integration.terms', `codex:${account.id}`, {
+    ...receipt,
+    version: 'old',
+  });
+  const renewed = await listed('agent');
+  assert.equal(renewed.get(id).acceptance, null);
 });

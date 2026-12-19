@@ -6,6 +6,7 @@ import { choice, enc, examples, keyValue, list } from '../arguments.mjs';
 import { PLATFORM_SECRETS } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { readSecret, readValueArg } from '../input.mjs';
+import { askTerms } from '../terms.mjs';
 import { CHANNEL_ID, registerChannelCommands } from './messaging-channels.mjs';
 import { registerPairingCommands } from './messaging-pairing.mjs';
 import { registerMessagingSettings } from './messaging-settings.mjs';
@@ -115,7 +116,9 @@ const addChannel = async (ctx, platform) => {
   const { opts } = ctx;
   const secrets = await channelSecrets(ctx, platform);
   const client = await ctx.client();
+  const receipt = await askTerms(ctx, platform);
   const channel = await client.post('/messaging/channels', {
+    ...receipt,
     ...(opts.id ? { id: opts.id } : {}),
     platform,
     enabled: !opts.disabled,
@@ -200,6 +203,7 @@ const registerListAndAdd = (io, messaging) => {
     'vespiary messaging add whatsapp && vespiary messaging pair whatsapp',
     'vespiary messaging add slack --bot-token @/run/keys/slack-bot --app-token -',
   ]);
+  add.option('--accept-terms', 'accept service terms and usage policies');
   bind(io, clientOptions(add), addChannel);
 };
 

@@ -4,6 +4,7 @@ import { findKind, removalText, RUNNER_KIND_IDS } from '#runners/kinds.mjs';
 import { choice, enc, examples, intArg, keyValue } from '../arguments.mjs';
 import { CHECK_MARKS } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
+import { askTerms } from '../terms.mjs';
 import { parseBoolean } from '../values.mjs';
 import { registerCodexRunnerCommands } from './runners-codex.mjs';
 import { githubFlags, printWarnings } from './runners-github.mjs';
@@ -180,7 +181,12 @@ const addPool = async (ctx, kind) => {
 
   const secret = await secretOption(ctx);
   const client = await ctx.client();
+  const receipt = await askTerms(
+    ctx,
+    kind === 'github' ? 'github-actions' : kind
+  );
   const pool = await client.post('/runners', {
+    ...receipt,
     kind,
     node: ctx.opts.node,
     instances,
@@ -254,7 +260,13 @@ const registerChanges = (io, runners) => {
     'vespiary runners add github --node n_abc --scope repo:acme/api --count 1 --github-token env:GITHUB_RUNNER_TOKEN',
     'vespiary runners add github --node n_gpusat --scope org:acme --labels gpu --count 2 --account acme-ci   # on a satellite',
   ]);
-  bind(io, clientOptions(add), addPool);
+  bind(
+    io,
+    clientOptions(
+      add.option('--accept-terms', 'accept service terms and usage policies')
+    ),
+    addPool
+  );
 };
 
 /**

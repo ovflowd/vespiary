@@ -312,6 +312,10 @@ vespiary config edit orchestrator           # YAML in $EDITOR, applied with vers
 
 ## Integrations
 
+Review [service terms](legal.md) before adding a connection. Interactive commands ask for
+confirmation. For unattended use, supply `--accept-terms` explicitly after review, including
+with `init` and provider installs. Use `vespiary integrations accept <id>` to renew a receipt. For a runner pool use `runner:<pool name>` as its id.
+
 `vespiary integrations` lists every connection to something outside: provider accounts and the
 local model runtimes in use (`agent`), git accounts (`git`), SFTP, SCP and Samba remotes
 (`file`), GitHub Actions runner pools (`ci`) and chat channels (`chat`). It adds no second way to
