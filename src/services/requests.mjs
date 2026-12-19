@@ -10,9 +10,11 @@ import {
   MINE_LIMIT,
   REQUEST_TITLE_MAX,
 } from './constants.mjs';
+import { markDelivered, parentOf } from './request-delivery.mjs';
 import {
   bindOperations,
   clampLimit,
+  forUpdate,
   num,
   parseInput,
   prioritySchema,
@@ -40,6 +42,7 @@ export const postSchema = z.strictObject({
   title: z.string().trim().min(1).max(200).optional(),
   text: requestTextSchema,
   source: z.enum(['mcp', 'chat', 'web', 'cli']),
+  quotedMessageId: z.string().optional(),
   channelId: z.string().min(1).nullable().optional(),
   chatKind: z.enum(['group', 'dm']).nullable().optional(),
   chatId: z.string().min(1).nullable().optional(),
@@ -51,6 +54,18 @@ export const postSchema = z.strictObject({
 });
 
 /**
+ * @param {Row} row - The request or a reply joined to its request
+ * @returns The request's routing fields
+ */
+const routing = row => ({
+  source: row.source,
+  channelId: row.channel_id ?? null,
+  chatKind: row.chat_kind ?? null,
+  chatId: row.chat_id ?? null,
+  personId: row.person_id ?? null,
+});
+
+/**
  * Maps a `requests` row, without its replies.
  *
  * @param {Row} row - The row
@@ -59,12 +74,9 @@ export const postSchema = z.strictObject({
 const toRequest = row => ({
   id: row.id,
   title: row.title,
+  parentRequestId: row.parent_request_id ?? null,
   text: row.text,
-  source: row.source,
-  channelId: row.channel_id ?? null,
-  chatKind: row.chat_kind ?? null,
-  chatId: row.chat_id ?? null,
-  personId: row.person_id ?? null,
+  ...routing(row),
   fromLabel: row.from_label,
   sessionId: row.session_id ?? null,
   accountRef: row.account_ref ?? null,
@@ -194,10 +206,11 @@ const post = async (deps, input) => {
       await assertUnderOpenLimit(deps, data.accountRef);
     }
 
+    const parentRequestId = await parentOf(deps, data);
     await store.run(
       `INSERT INTO requests (id, title, text, source, channel_id, chat_kind, chat_id, person_id, from_label,
-         session_id, account_ref, status, priority, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)`,
+         session_id, account_ref, status, priority, created_at, updated_at, parent_request_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)`,
       [
         id,
         title,
@@ -213,6 +226,7 @@ const post = async (deps, input) => {
         data.priority,
         now,
         now,
+        parentRequestId,
       ]
     );
     await tx.append(
@@ -290,17 +304,26 @@ const reply = async ({ store, tx, clock }, id, text, options) => {
   const now = clock.now();
 
   await tx.run(async () => {
-    const row = await store.get('SELECT * FROM requests WHERE id = ?', [id]);
+    const row = await store.get(
+      `SELECT * FROM requests WHERE id = ?${forUpdate(store)}`,
+      [id]
+    );
 
     if (!row) {
       throw notFound(`request ${id} not found`);
+    }
+
+    if (row.status !== 'open') {
+      throw conflict(
+        'the request is closed. An admin or orchestrator can reopen it before you reply'
+      );
     }
 
     await store.run(
       'INSERT INTO replies (id, request_id, text, by, at) VALUES (?, ?, ?, ?, ?)',
       [replyId, id, body, options.by, now]
     );
-    const closing = Boolean(options.close) && row.status === 'open';
+    const closing = Boolean(options.close);
 
     await store.run(
       `UPDATE requests SET updated_at = ?${closing ? ", status = 'closed', closed_at = ?, closed_by = ?" : ''} WHERE id = ?`,
@@ -313,12 +336,8 @@ const reply = async ({ store, tx, clock }, id, text, options) => {
         requestId: id,
         replyId,
         by: options.by,
-        source: row.source,
-        channelId: row.channel_id ?? null,
-        chatKind: row.chat_kind ?? null,
-        chatId: row.chat_id ?? null,
-        personId: row.person_id ?? null,
-        closed: Boolean(options.close),
+        ...routing(row),
+        closed: closing,
       }
     );
 
@@ -355,24 +374,29 @@ const setStatus = async (deps, id, actor, status) => {
   const closing = status === 'closed';
 
   await tx.run(async () => {
-    const row = await store.get('SELECT status FROM requests WHERE id = ?', [
-      id,
-    ]);
+    const now = clock.now();
+    const { changes } = await store.run(
+      `UPDATE requests SET status = ?, updated_at = ?, closed_at = ?, closed_by = ?
+       WHERE id = ? AND status = ?`,
+      [
+        status,
+        now,
+        closing ? now : null,
+        closing ? actor.by : null,
+        id,
+        closing ? 'open' : 'closed',
+      ]
+    );
 
-    if (!row) {
-      throw notFound(`request ${id} not found`);
-    }
+    if (changes !== 1) {
+      const row = await store.get('SELECT id FROM requests WHERE id = ?', [id]);
+      if (!row) {
+        throw notFound(`request ${id} not found`);
+      }
 
-    if (row.status === status) {
       throw conflict(`request ${id} is already ${status}`);
     }
 
-    const now = clock.now();
-
-    await store.run(
-      'UPDATE requests SET status = ?, updated_at = ?, closed_at = ?, closed_by = ? WHERE id = ?',
-      [status, now, closing ? now : null, closing ? actor.by : null, id]
-    );
     await tx.append(
       closing ? 'request.closed' : 'request.reopened',
       { kind: 'request', id },
@@ -495,26 +519,8 @@ const undeliveredReplies = async ({ store }, options = {}) => {
 
   return rows.map(row => ({
     ...toReply(row),
-    source: row.source,
-    channelId: row.channel_id ?? null,
-    chatKind: row.chat_kind ?? null,
-    chatId: row.chat_id ?? null,
-    personId: row.person_id ?? null,
+    ...routing(row),
   }));
-};
-
-/**
- * Marks a reply delivered to its chat.
- *
- * @param {ServiceDeps} deps - The store and clock
- * @param {string} replyId - The reply id
- * @returns {Promise<void>}
- */
-const markDelivered = async ({ store, clock }, replyId) => {
-  await store.run(
-    'UPDATE replies SET delivered_at = ? WHERE id = ? AND delivered_at IS NULL',
-    [clock.now(), replyId]
-  );
 };
 
 /**

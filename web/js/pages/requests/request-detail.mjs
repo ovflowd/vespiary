@@ -47,19 +47,16 @@ const Replies = ({ replies }) => {
 };
 
 /**
- * Replies to a request. An open one can be closed with the reply; a closed one
- * stays closed.
+ * Replies to an open request and optionally closes it.
  *
- * @param {{ id: string, closed: boolean, onSent: (closed: boolean) => Promise<void> | void }}
- * props - The request, whether it is closed, and what to do after a reply,
- * told whether the reply closed it
+ * @param {{ id: string, onSent: (closed: boolean) => Promise<void> | void }}
+ * props - The request id and a callback told whether the reply closed it
  * @returns {Markup} The form
  */
-const ReplyForm = ({ id, closed, onSent }) => {
+const ReplyForm = ({ id, onSent }) => {
   const [text, setText] = useState('');
   const [close, setClose] = useState(false);
   const [busy, setBusy] = useState(false);
-  const closing = close && !closed;
 
   /** @param {SubmitEvent} event - The form's submit */
   const reply = async event => {
@@ -74,12 +71,12 @@ const ReplyForm = ({ id, closed, onSent }) => {
     try {
       await api.post(`/requests/${encodeURIComponent(id)}/reply`, {
         text: text.trim(),
-        close: closing,
+        close,
       });
-      toast(closing ? 'Replied and closed.' : 'Reply sent.', 'ok');
+      toast(close ? 'Replied and closed.' : 'Reply sent.', 'ok');
       setText('');
       setClose(false);
-      await onSent(closing);
+      await onSent(close);
     } catch (error) {
       toast(/** @type {Error} */ (error).message, 'danger');
     } finally {
@@ -94,22 +91,14 @@ const ReplyForm = ({ id, closed, onSent }) => {
       onInput=${setText}
       multiline=${true}
       rows=${4}
-      hint=${
-        closed
-          ? 'Delivered to where the request came from (same chat, DM stays DM). The request stays closed unless you reopen it.'
-          : 'Delivered to where the request came from (same chat, DM stays DM).'
-      }
+      hint="Delivered to where the request came from (same chat, DM stays DM)."
     />
-    <div class=${closed ? 'row end' : 'row between'}>
-      ${
-        closed
-          ? null
-          : html`<${CheckField}
-              label="Close the request"
-              checked=${close}
-              onChange=${setClose}
-            />`
-      }
+    <div class="row between">
+      <${CheckField}
+        label="Close the request"
+        checked=${close}
+        onChange=${setClose}
+      />
       <button
         type="submit"
         class="primary"
@@ -134,13 +123,7 @@ const ReplyForm = ({ id, closed, onSent }) => {
 export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
   const closed = data.status === 'closed';
   const actions = closed
-    ? html`<${StateBadge} state="closed" />${
-          isAdmin()
-            ? html`<${ActionButton} class="small" onClick=${onReopen}>
-                <${Icon} name="refresh" />Reopen
-              <//>`
-            : null
-        }`
+    ? html`<${StateBadge} state="closed" />`
     : isAdmin() &&
       html`<${ActionButton} class="small" onClick=${onClose}>Close<//>`;
 
@@ -151,28 +134,29 @@ export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
       <${Time} at=${data.createdAt} />
       ${data.priority > 0 ? html` · <${Badge} tone="warn" plain=${true}>priority ${data.priority}<//>` : null}
     </p>
-    ${
-      closed
-        ? html`<p class="muted small">
-            Closed${data.closedBy ? ` by ${data.closedBy}` : ''}${
-              data.closedAt ? html` · <${Time} at=${data.closedAt} />` : null
-            }
-          </p>`
-        : null
-    }
     <${Markdown} text=${data.text} />
     <hr />
     <h3>Replies</h3>
     <${Replies} replies=${data.replies} />
     ${
-      isAdmin()
-        ? html`<${ReplyForm}
+      closed
+        ? html`<div class="row between">
+            <p class="muted small">
+              Closed${data.closedAt ? html` <${Time} at=${data.closedAt} />` : null}${data.closedBy ? ` by ${data.closedBy}` : ''}.${isAdmin() ? ' Reopen it to reply.' : ''}
+            </p>
+            ${
+              isAdmin() &&
+              html`<${ActionButton} onClick=${onReopen}>
+                <${Icon} name="refresh" />Reopen
+              <//>`
+            }
+          </div>`
+        : isAdmin() &&
+          html`<${ReplyForm}
             key=${data.id}
             id=${data.id}
-            closed=${closed}
             onSent=${onReplied}
           />`
-        : null
     }
   <//>`;
 };

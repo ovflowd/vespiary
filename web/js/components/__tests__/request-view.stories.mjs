@@ -1,4 +1,4 @@
-import { expect, within } from 'storybook/test';
+import { expect, fn, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { RequestView } from '../../pages/requests/request-detail.mjs';
@@ -38,7 +38,7 @@ export default {
   args: {
     data: OPEN,
     onClose: async () => {},
-    onReopen: async () => {},
+    onReopen: fn(async () => {}),
     onReplied: () => {},
   },
   render: args => html`<${RequestView} ...${args} />`,
@@ -48,6 +48,10 @@ export default {
 export const Open = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await expect(canvas.getByRole('textbox', { name: 'Reply' })).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Send reply' })
+    ).toBeVisible();
     await expect(
       canvas.getByRole('checkbox', { name: 'Close the request' })
     ).toBeInTheDocument();
@@ -65,15 +69,20 @@ export const Closed = {
       closedBy: 'orchestrator',
     },
   },
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     await expect(
       canvas.queryByRole('checkbox', { name: 'Close the request' })
     ).toBeNull();
     await expect(canvas.getByRole('button', { name: 'Reopen' })).toBeVisible();
-    await expect(canvas.getByText(/Closed by orchestrator/)).toBeVisible();
     await expect(
-      canvas.getByText(/stays closed unless you reopen it/)
-    ).toBeInTheDocument();
+      canvas.getByText(/by orchestrator\. Reopen it to reply\./)
+    ).toBeVisible();
+    await expect(canvas.queryByRole('textbox', { name: 'Reply' })).toBeNull();
+    await expect(
+      canvas.queryByRole('button', { name: 'Send reply' })
+    ).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: 'Reopen' }));
+    await expect(args.onReopen).toHaveBeenCalledOnce();
   },
 };

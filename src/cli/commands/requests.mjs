@@ -1,3 +1,5 @@
+import { isVespiaryError } from '#core/errors.mjs';
+import { shellQuote } from '#core/shell.mjs';
 import { MAX_PRIORITY } from '#services/constants.mjs';
 
 import { choice, enc, intArg } from '../arguments.mjs';
@@ -74,6 +76,35 @@ const addRequest = async (ctx, textArg) => {
 };
 
 /**
+ * Sends a reply and shows how to reopen a closed request.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {string} id - The request id
+ * @param {string} textArg - The text, `-` or `@file`
+ * @returns {Promise<void>}
+ */
+const replyToRequest = async (ctx, id, textArg) => {
+  const text = await readValueArg(ctx.io, textArg);
+  const client = await ctx.client();
+  let body;
+  try {
+    body = await client.post(`/requests/${enc(id)}/reply`, {
+      text,
+      close: Boolean(ctx.opts.close),
+    });
+  } catch (error) {
+    if (isVespiaryError(error) && error.code === 'E_CONFLICT') {
+      error.message += `. Run vespiary requests reopen ${shellQuote(id)}`;
+    }
+    throw error;
+  }
+
+  ctx.out.result(body, () =>
+    ctx.out.success(`replied to ${id}${ctx.opts.close ? ' and closed it' : ''}`)
+  );
+};
+
+/**
  * Registers `requests ls` and `requests show`.
  *
  * @param {Io} io - The process streams and environment
@@ -141,23 +172,10 @@ export const registerRequestCommands = (io, program) => {
     .argument('<text>', 'reply text; - reads stdin, @file reads a file')
     .option('--close', 'close the request with this reply')
     .description(
-      'reply to a request (delivered back to the chat it came from)'
+      'reply to an open request (delivered back to the chat it came from)'
     );
 
-  bind(io, clientOptions(reply), async (ctx, id, textArg) => {
-    const text = await readValueArg(ctx.io, textArg);
-    const client = await ctx.client();
-    const body = await client.post(`/requests/${enc(id)}/reply`, {
-      text,
-      close: Boolean(ctx.opts.close),
-    });
-
-    ctx.out.result(body, () =>
-      ctx.out.success(
-        `replied to ${id}${ctx.opts.close ? ' and closed it' : ''}`
-      )
-    );
-  });
+  bind(io, clientOptions(reply), replyToRequest);
 
   const close = requests
     .command('close')

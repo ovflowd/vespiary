@@ -78,6 +78,8 @@ export interface Operation {
   form?: boolean;
   /** The status of a success, 200 when left out; several when it varies. */
   status?: number | number[];
+  /** Error statuses to document explicitly alongside the default error. */
+  errors?: readonly number[];
   /** The success statuses that carry no body, besides 204, which never does. */
   empty?: readonly number[];
   /** What a success carries, JSON when left out; several for a choice. */

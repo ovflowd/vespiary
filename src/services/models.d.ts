@@ -402,6 +402,7 @@ export interface UndeliveredReply extends Reply {
 }
 
 export interface HumanRequest {
+  parentRequestId: string | null;
   id: string;
   title: string;
   text: string;

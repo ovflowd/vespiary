@@ -655,6 +655,15 @@ describe('API server', () => {
     const withReplies = await expectJson(fetched, 200);
     assert.equal(withReplies.status, 'closed');
     assert.equal(withReplies.closedBy, 'cli');
+    const blocked = await d.adminFetch(`/api/v1/requests/${request.id}/reply`, {
+      method: 'POST',
+      body: { text: 'another reply' },
+    });
+    const conflict = await expectJson(blocked, 409);
+    assert.equal(
+      conflict.error.message,
+      'the request is closed. An admin or orchestrator can reopen it before you reply'
+    );
     const reopened = await d.adminFetch(
       `/api/v1/requests/${request.id}/reopen`,
       { method: 'POST' }

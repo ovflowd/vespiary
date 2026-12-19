@@ -244,8 +244,7 @@ Each release's notes are its section of this file (see
   **Priority** in its actions sets it in a small dialog. The move buttons say that passing a job
   of another priority takes its priority. The CLI, chat and API are unchanged.
 
-- A closed request no longer offers "Close the request" with a reply: its page says who closed it and
-  when, and has a Reopen button. A reply to a closed request is still delivered and leaves it closed.
+- Closed requests show who closed them and when, with a Reopen button.
   `POST /api/v1/requests/:id/reopen` and `vespiary requests reopen` reopen one and wake the
   orchestrator; requests store who closed them and when, in new `closed_at` and `closed_by` columns
   that the upgrade fills in for requests closed before.
@@ -546,6 +545,8 @@ Each release's notes are its section of this file (see
 
 - Memory admission now reserves each running or deferred job’s full budget so that releasing
   memory or counting file cache twice cannot cause the node to start too many jobs.
+
+- Reopen a closed request before replying. The CLI shows the command to run.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

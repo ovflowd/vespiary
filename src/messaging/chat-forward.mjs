@@ -285,7 +285,7 @@ export const forwardToOrchestrator = async (deps, sent) => {
   const isDm = message.chatKind === 'dm';
   let context = '';
 
-  if (isDm) {
+  if (isDm && !message.quoted) {
     context = await dmContext(deps, sent);
   }
 
@@ -294,6 +294,7 @@ export const forwardToOrchestrator = async (deps, sent) => {
     title: `${label} ${isDm ? 'DM' : 'message'} from ${person.name}`,
     text: `${text}${quoteOf(sent)}${context}`.slice(0, REQUEST_TEXT_LIMIT),
     source: 'chat',
+    quotedMessageId: message.quoted?.messageId,
     channelId: runtime.id,
     chatKind: message.chatKind,
     chatId: message.chatId,

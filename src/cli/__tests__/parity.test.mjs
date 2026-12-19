@@ -675,6 +675,15 @@ describe('CLI parity with the dashboard', () => {
         check: true,
       });
       await run(['requests', 'close', request.id], { check: true });
+      const blocked = await run(['requests', 'reply', request.id, 'again']);
+      assert.equal(blocked.code, 1);
+      assert.match(
+        blocked.stderr,
+        /the request is closed. An admin or orchestrator can reopen it before you reply/
+      );
+      assert.ok(
+        blocked.stderr.includes(`vespiary requests reopen ${request.id}`)
+      );
       await run(['requests', 'reopen', request.id], { check: true });
 
       /** @param {string} summary */
