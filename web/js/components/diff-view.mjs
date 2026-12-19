@@ -5,6 +5,7 @@ import { html } from '../lib/html.mjs';
 import { noLinesReason, parsePatch } from '../lib/patch.mjs';
 import { CopyButton } from './buttons.mjs';
 import { PagingFooter, useWindowedList } from './paging.mjs';
+import { Skeleton } from './skeleton.mjs';
 import { StatusMark } from './tree-view.mjs';
 import { ErrorNotice, Loading } from './ui.mjs';
 
@@ -70,9 +71,10 @@ export const PatchTable = ({ patch, path }) => {
       </thead>
       <tbody>
         ${items.map(line => html`<${PatchRow} line=${line} />`)}
+        ${paging?.next ? html`<${Skeleton} columns=${4} />` : null}
       </tbody>
     </table>
-    ${paging ? html`<${PagingFooter} paging=${paging} />` : null}`;
+    ${paging ? html`<${PagingFooter} table paging=${paging} />` : null}`;
 };
 
 /**

@@ -120,6 +120,11 @@ const registerListing = (io, requests) => {
       'open (default), closed or all',
       choice(['open', 'closed', 'all'], 'status')
     )
+    .option(
+      '--offset <n>',
+      'skip matching entries',
+      intArg({ min: 0, max: 2147483647 })
+    )
     .option('--before <id>', 'entries older than this id')
     .option('--limit <n>', 'how many', intArg({ min: 1, max: 1000 }))
     .description('list requests');
@@ -129,13 +134,19 @@ const registerListing = (io, requests) => {
     const status = ctx.opts.status ?? 'open';
     const body = await client.get('/requests', {
       status: status === 'all' ? undefined : status,
+      offset: ctx.opts.offset,
       before: ctx.opts.before,
       limit: ctx.opts.limit,
     });
 
-    ctx.out.result(body, data =>
-      ctx.out.table(data.requests, REQUEST_COLUMNS, { empty: 'no requests' })
-    );
+    ctx.out.result(body, data => {
+      ctx.out.table(data.requests, REQUEST_COLUMNS, { empty: 'no requests' });
+      if (data.total !== undefined) {
+        ctx.out.line(
+          `Showing ${data.requests.length} of ${data.total} requests`
+        );
+      }
+    });
   });
 
   const show = requests

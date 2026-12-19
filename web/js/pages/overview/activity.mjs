@@ -83,6 +83,6 @@ export const Activity = () => {
             }
           />`
     }
-    ${more.busy ? html`<${Skeleton} />` : null}${entries.length || more.next ? html`<${PagingFooter} paging=${more} />` : null}
+    ${entries.length || more.next ? html`<${PagingFooter} paging=${more} />` : null}
   <//>`;
 };

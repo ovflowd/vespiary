@@ -60,5 +60,5 @@ export const JobApprovals = ({ jobId }) => {
       retry=${pending.reload}
     /><${ApprovalNotice}
       approvals=${pending.items}
-    />${pending.loading || pending.paging.busy ? html`<${Skeleton} count=${1} />` : null}${pending.items.length ? html`<${PagingFooter} paging=${pending.paging} />` : null}`;
+    />${pending.loading ? html`<${Skeleton} count=${1} />` : null}${pending.items.length ? html`<${PagingFooter} paging=${pending.paging} />` : null}`;
 };

@@ -73,14 +73,15 @@ const LogLine = ({ row }) =>
  * to one line, shows whole on hover. On a phone the category and node
  * columns go.
  *
- * @param {{ rows: LogRow[], busy?:boolean, caption?: string }} props - The lines, and the
+ * @param {{ rows: LogRow[], busy?:boolean, paging?:import('./paging.mjs').Paging, caption?: string }} props - The lines, and the
  * table's accessible name
  * @returns {Markup} The table
  */
-export const LogTable = ({ rows, busy, caption = 'Log' }) =>
+export const LogTable = ({ rows, busy, paging, caption = 'Log' }) =>
   html`<div class="log-table">
     <${DataTable}
       busy=${busy}
+      paging=${paging}
       detail
       card=${true}
       caption=${caption}

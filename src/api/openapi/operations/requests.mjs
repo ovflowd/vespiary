@@ -44,7 +44,8 @@ export const REQUEST_OPERATIONS = [
     id: 'listRequests',
     tag: 'Requests',
     summary: 'List requests',
-    description: 'By status, newest first, paged with `before` and `limit`.',
+    description:
+      'By status, newest first, use `offset` or `before` with `limit`. `total` counts all visible matches before paging.',
     roles: READ,
     projects: 'scoped',
     query: listQuery,

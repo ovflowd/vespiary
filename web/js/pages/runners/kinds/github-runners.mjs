@@ -1,6 +1,6 @@
 import { ActionButton } from '../../../components/buttons.mjs';
 import { Icon } from '../../../components/icons.mjs';
-import { PagingFooter, useWindowedList } from '../../../components/paging.mjs';
+import { useWindowedList } from '../../../components/paging.mjs';
 import { ActionsCell } from '../../../components/row-actions.mjs';
 import { Skeleton } from '../../../components/skeleton.mjs';
 import {
@@ -138,22 +138,23 @@ export const JobHistory = ({ jobs }) => {
   return jobs.length === 0
     ? html`<p class="small">No jobs yet.</p>`
     : html`<${DataTable}
-          caption="Recent jobs"
-          columns=${['Started', 'Slot', 'Job', 'For', 'Result']}
-        >
-          ${items.map(
-            job =>
-              html`<tr>
-                <td><${Time} at=${job.startedAt} /></td>
-                <td>${job.slot}</td>
-                <td><${JobLink} job=${job} /></td>
-                <td>${ranFor(job)}</td>
-                <td>
-                  ${job.result}${job.cancelledBy ? ` (${job.cancelledBy})` : ''}
-                </td>
-              </tr>`
-          )} <//
-        >${paging ? html`<${PagingFooter} paging=${paging} />` : null}`;
+        paging=${paging}
+        caption="Recent jobs"
+        columns=${['Started', 'Slot', 'Job', 'For', 'Result']}
+      >
+        ${items.map(
+          job =>
+            html`<tr>
+              <td><${Time} at=${job.startedAt} /></td>
+              <td>${job.slot}</td>
+              <td><${JobLink} job=${job} /></td>
+              <td>${ranFor(job)}</td>
+              <td>
+                ${job.result}${job.cancelledBy ? ` (${job.cancelledBy})` : ''}
+              </td>
+            </tr>`
+        )}
+      <//>`;
 };
 
 /**

@@ -24,6 +24,7 @@ import {
 
 export const listQuery = z.object({
   status: z.enum(['open', 'closed']).optional(),
+  offset: z.coerce.number().int().min(0).max(2147483647).optional(),
   before: idCursor.optional(),
   limit: z.coerce.number().int().min(1).max(1000).optional(),
 });
@@ -46,16 +47,17 @@ export const replyBody = z.strictObject({
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ requests: unknown[] }>} The requests
+ * @returns {Promise<{ requests: unknown[],total:number }>} The requests
  */
 const listRequests = async (ctx, request) => {
   const query = validate(listQuery, request.query, 'query');
-  const requests = await ctx.services.requests.list({
+  const filters = {
     ...query,
     personId: requestPosterOf(authOf(request)),
-  });
-
-  return { requests };
+  };
+  const requests = await ctx.services.requests.list(filters);
+  const total = await ctx.services.requests.count(filters);
+  return { requests, total };
 };
 
 /**

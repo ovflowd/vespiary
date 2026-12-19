@@ -4,7 +4,7 @@ import { ActionButton } from '../components/buttons.mjs';
 import { DialogActions, Modal } from '../components/dialog.mjs';
 import { TextField } from '../components/fields.mjs';
 import { Icon } from '../components/icons.mjs';
-import { PagingFooter, useIdList } from '../components/paging.mjs';
+import { readPage, usePagination } from '../components/pagination.mjs';
 import { Skeleton } from '../components/skeleton.mjs';
 import { Tabs } from '../components/tabs.mjs';
 import {
@@ -17,6 +17,7 @@ import {
 } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { truncate } from '../lib/format.mjs';
+import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { deniedReason, isProjectLimited } from '../lib/rights.mjs';
 import { href, location, navigate, setQuery } from '../lib/router.mjs';
@@ -46,7 +47,7 @@ export const RequestList = ({ items, status, selected }) =>
       item =>
         html`<li>
           <a
-            href=${href(`/requests/${item.id}${status === 'closed' ? '?status=closed' : ''}`)}
+            href=${href(`/requests/${item.id}${location.value.query.size ? `?${location.value.query}` : ''}`)}
             aria-current=${item.id === selected ? 'page' : undefined}
           >
             <span>
@@ -129,20 +130,21 @@ const ComposeButton = ({ onClick }) =>
     <${Icon} name="plus" />Message the orchestrator
   <//>`;
 
-/**
- * Keeps each status on its own cursor.
- * @param {string} status - Open or closed
- * @returns Matching requests
- */
-const useRequests = status =>
-  useIdList(
-    status,
-    (params, signal) =>
-      api.get(`/requests?status=${status}&${params}`, { signal }),
-    'requests',
-    ['request.*']
+/** @param {string} status - Open or closed */
+const useRequests = status => {
+  const { size, offset } = readPage(location.value.query);
+  const list = useResource(
+    signal =>
+      api.get(`/requests?status=${status}&limit=${size}&offset=${offset}`, {
+        signal,
+      }),
+    [status, size, offset],
+    { events: ['request.*'] }
   );
-
+  const { anchor, footer } = usePagination(list.data?.total);
+  const items = list.data?.requests ?? [];
+  return { list, items, anchor, footer };
+};
 /**
  * Messages for the orchestrator from people and agents, and the answers.
  *
@@ -153,8 +155,7 @@ export const RequestsPage = ({ id }) => {
   const status =
     location.value.query.get('status') === 'closed' ? 'closed' : 'open';
   const [composing, setComposing] = useState(false);
-  const list = useRequests(status);
-  const { items } = list;
+  const { list, items, anchor, footer } = useRequests(status);
   return html`<${PageHeader}
       title="Requests"
       description=${
@@ -168,7 +169,7 @@ export const RequestsPage = ({ id }) => {
     <${Tabs}
       label="Request status"
       value=${status}
-      onChange=${(/** @type {string} */ next) => setQuery({ status: next === 'open' ? null : next })}
+      onChange=${(/** @type {string} */ next) => setQuery({ page: null, status: next === 'open' ? null : next })}
       tabs=${STATUS_TABS}
     />
     <div
@@ -178,7 +179,7 @@ export const RequestsPage = ({ id }) => {
       aria-labelledby=${`tab-${status}`}
     >
       <${Card} flush=${true}>
-        <${ErrorNotice} error=${list.error} retry=${list.reload} />
+        ${anchor}<${ErrorNotice} error=${list.error} retry=${list.reload} />
         <${Loaded}
           loading=${list.loading}
           skeleton=${html`<${Skeleton} />`}
@@ -186,9 +187,7 @@ export const RequestsPage = ({ id }) => {
           fallback=${html`<${Empty} title=${status === 'open' ? 'No open requests' : 'No closed requests'} />`}
         >
           <${RequestList} items=${items} status=${status} selected=${id} />
-          ${list.paging.busy ? html`<${Skeleton} />` : null}<${PagingFooter}
-            paging=${list.paging}
-          />
+          ${footer}
         <//>
       <//>
       <div>

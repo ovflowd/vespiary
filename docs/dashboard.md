@@ -99,16 +99,25 @@ dialog offers only the projects they may queue in. They can't see or manage thei
 sessions, or add a passkey for a new device: an owner sends them an invite for that
 ([security](security.md#the-dashboard)).
 
+## Lists
+
+Use numbered pages for records you compare or return to, including Queue history, open and
+closed requests, tokens, people, accounts, runner pools, passkeys, sessions and model catalogue
+results. Choose 25, 50 or 100 rows per page. The address remembers the page and size, so links
+and Back work. In Queue history, the header checkbox selects the current page. **Select all**
+includes every matching job across pages. Changing the filters clears the selection.
+
+Chronological streams load ahead as you scroll, with skeleton rows while you wait. This includes
+logs, audit and live activity, job events and transcripts, approval history and request replies.
+Tab reaches the loading control. Scroll up for earlier chat messages and job output.
+Short lists such as active jobs, nodes, projects, integration cards and settings sections show
+everything together.
+
 ## Queue and jobs
 
-The Queue's Active tab lists running, queued and parked jobs; History loads finished jobs as you scroll,
-with filters. Both tabs search titles, prompts, job ids and branches. The address keeps the
-filters and search. Clear the search before clearing the queue, since that action affects all
-waiting jobs in scope.
-
-Scroll down for more results in long lists, including open and closed requests and pending
-approvals. Tab reaches the hidden paging button. In web chat and job output, scroll up to read
-earlier messages or lines without losing your place.
+The Active tab lists running, queued and parked jobs. History lists finished jobs.
+Both tabs search titles, prompts, job ids and branches. The address keeps the filters and search.
+Clear the search before clearing the queue, since that action affects all waiting jobs in scope.
 
 You can queue a job, move one up, down, to the top or bottom (passing a job of another
 priority takes its priority), set its priority with **Priority** (a job above or below 0 has a

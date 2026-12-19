@@ -303,6 +303,7 @@ export const requestTools = [
       'not allowed to request jobs in that project. open_only defaults to true.',
     access: 'read',
     input: z.strictObject({
+      offset: z.number().int().min(0).max(2147483647).default(0),
       before: idCursor
         .optional()
         .describe('Older than this request id when open_only is false'),
@@ -327,11 +328,15 @@ export const requestTools = [
     async run(args, call) {
       const self = orchestratorOfScope(call.auth.scope);
       let requests;
+      let total;
       if (args.open_only) {
         requests = await call.services.requests.listOpen();
       } else {
+        const holder = args.all ? undefined : (self ?? undefined);
+        total = await call.services.requests.count({ holder });
         requests = await call.services.requests.list({
-          holder: args.all ? undefined : (self ?? undefined),
+          holder,
+          offset: args.offset,
           before: args.before,
           limit: args.limit,
         });
@@ -346,7 +351,8 @@ export const requestTools = [
               return !claim || claim.holder === self;
             })
           : requests;
-      const shown = visible.slice(0, args.limit);
+      const start = args.open_only ? args.offset : 0;
+      const shown = visible.slice(start, start + args.limit);
       const senders = await sendersOf(call.services, shown);
       const now = call.ctx.clock.now();
       const lines = shown.map(request => {
@@ -368,6 +374,7 @@ export const requestTools = [
       });
 
       return result(lines.join('\n\n') || 'No requests.', {
+        total: total ?? visible.length,
         requests: shown.map(request => ({
           ...request,
           sender: request.personId

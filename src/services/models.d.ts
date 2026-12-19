@@ -62,6 +62,7 @@ export interface Job {
 export type LeasedJob = Job & { leaseToken: string };
 
 export interface JobQuery {
+  offset?: number;
   state?: JobState | JobState[];
   project?: string;
   /** Only jobs of these projects, by id: what a person may read. */

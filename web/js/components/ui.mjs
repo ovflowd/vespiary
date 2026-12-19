@@ -5,6 +5,7 @@ import { useTick } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { Icon } from './icons.mjs';
 import { Notice } from './notice.mjs';
+import { PagingFooter } from './paging.mjs';
 import { Skeleton } from './skeleton.mjs';
 import { Tooltip } from './tooltip.mjs';
 
@@ -361,7 +362,7 @@ export const ACTIONS_COLUMN = { label: 'Actions', hidden: true };
  * A data table with an accessible caption, inside a scroll container.
  *
  * @param
- * {{ caption: Markup, columns: (Column | null)[], busy?: boolean, detail?: boolean, card?: boolean, class?: string, children: Markup }}
+ * {{ caption: Markup, columns: (Column | null)[], busy?: boolean, paging?: import('./paging.mjs').Paging | null, detail?: boolean, card?: boolean, class?: string, children: Markup }}
  * props - Caption, column headers (null ones are skipped), `card` to sit in a
  * card of its own edge to edge, the wrapper's classes otherwise, and the rows
  * @returns {Markup} The table
@@ -372,11 +373,12 @@ export const DataTable = ({
   card,
   class: wrapper = 'table-wrap',
   busy,
+  paging,
   detail,
   children,
-}) =>
-  html`<div class=${card ? 'card flush table-wrap' : wrapper}>
-    <table aria-busy=${busy}>
+}) => {
+  const table = html`<div class=${card ? 'card flush table-wrap' : wrapper}>
+    <table aria-busy=${busy || paging?.busy}>
       <caption class="sr-only">
         ${caption}
       </caption>
@@ -387,10 +389,14 @@ export const DataTable = ({
       </thead>
       <tbody>
         ${children}
-        ${busy ? html`<${Skeleton} columns=${columns.filter(Boolean).length} detail=${detail} />` : null}
+        ${busy || paging?.next ? html`<${Skeleton} columns=${columns.filter(Boolean).length} detail=${detail} />` : null}
       </tbody>
     </table>
   </div>`;
+  return paging
+    ? html`${table}<${PagingFooter} table paging=${paging} />`
+    : table;
+};
 
 // Moved to its own module with KeyValues; pages written before still import it
 // from here.

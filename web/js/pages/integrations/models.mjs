@@ -286,16 +286,16 @@ const NodeSelector = ({ reachable, node }) =>
       />`
     : html`<span class="muted">No reachable node</span>`;
 
+/** @param {AbortSignal} signal - Cancellation signal */
+const loadCatalogue = signal => api.get('/models/catalogue', { signal });
+
 /**
  * @param {{ nodes:any[], reload:()=>Promise<void>, name?:string }} props - Inventory and selected family
  * @returns {Markup} Catalogue or family details
  */
 const Catalogue = ({ nodes, reload, name }) => {
   const query = browseQuery(location.value.query, RUNTIME_LABELS, FILTERS);
-  const catalogue = useResource(
-    signal => api.get('/models/catalogue', { signal }),
-    []
-  );
+  const catalogue = useResource(loadCatalogue, []);
   const reachable = nodes.filter(entry => !entry.error);
   const node = query.has('node')
     ? reachable.find(entry => entry.node.id === query.get('node'))
@@ -338,6 +338,7 @@ const Catalogue = ({ nodes, reload, name }) => {
             <//>`
         : html`<${Marketplace}
             path=${PATH}
+            paginated=${true}
             items=${models.map(item => modelListing(item, nodes, node))}
             loading=${catalogue.loading}
             target=${target}

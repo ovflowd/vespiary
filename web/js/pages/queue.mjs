@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 
 import { ActionButton } from '../components/buttons.mjs';
 import { confirmAction, Modal } from '../components/dialog.mjs';
 import { EnqueueForm } from '../components/forms/enqueue-form.mjs';
 import { Icon } from '../components/icons.mjs';
-import { PagingFooter } from '../components/paging.mjs';
 import { Tabs } from '../components/tabs.mjs';
 import {
   ACTIONS_COLUMN,
@@ -33,8 +32,10 @@ import {
   readQuery,
 } from './queue/query.mjs';
 import { QueueFilters } from './queue/queue-filters.mjs';
+import { useMatching, useSelection } from './queue/selection.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
+/** @import { Selection } from './queue/selection.mjs' */
 /** @import { QueueQuery } from './queue/query.mjs' */
 
 const VIEW_TABS = [
@@ -78,14 +79,6 @@ const clearQueue = async ({ project, name, state }) => {
 };
 
 /**
- * @typedef {object} Selection
- * @property {Set<string>} ids - The picked jobs
- * @property {(id: string, on: boolean) => void} pick - Picks or drops one
- * @property {(ids: string[], on: boolean) => void} pickAll - Picks or drops
- * the jobs of a page
- */
-
-/**
  * The checkbox heading the selection column: picks or drops every job of the
  * page.
  *
@@ -98,7 +91,7 @@ const SelectAll = ({ list, selection }) => {
 
   return html`<input
     type="checkbox"
-    aria-label="Select all loaded jobs"
+    aria-label="Select all jobs on this page"
     checked=${list.length > 0 && picked === list.length}
     indeterminate=${picked > 0 && picked < list.length}
     onChange=${(/** @type {any} */ event) =>
@@ -232,7 +225,7 @@ const JobsPanel = ({ query, jobs, projects, selection }) => {
     aria-labelledby=${`tab-${view}`}
     class="stack"
   >
-    <${QueueFilters}
+    ${jobs.anchor}<${QueueFilters}
       projects=${projects}
       project=${project}
       state=${state}
@@ -250,15 +243,14 @@ const JobsPanel = ({ query, jobs, projects, selection }) => {
       /><//>`}
     >
       <${JobsTable}
-        busy=${jobs.loading || jobs.paging?.busy}
+        busy=${jobs.loading}
         active=${active}
         list=${list}
         projects=${projects}
         reload=${jobs.reload}
         selection=${active || !isAdmin() ? undefined : selection}
-      />
-      ${jobs.paging && list.length ? html`<${PagingFooter} paging=${jobs.paging} />` : null}
-    <//>
+      /> <//
+    >${jobs.footer}
   </div>`;
 };
 
@@ -290,59 +282,6 @@ const NoJobs = ({ q, active, onClear }) => {
       Show all ${active ? 'active' : 'finished'} jobs
     </button>
   <//>`;
-};
-
-/**
- * A copy of a set with ids added or removed.
- *
- * @param {Set<string>} ids - The set
- * @param {string[]} changed - The ids to add or remove
- * @param {boolean} on - Add them, else remove them
- * @returns {Set<string>} The new set
- */
-const toggled = (ids, changed, on) => {
-  const next = new Set(ids);
-  for (const id of changed) {
-    if (on) {
-      next.add(id);
-    } else {
-      next.delete(id);
-    }
-  }
-
-  return next;
-};
-
-/**
- * The picked jobs of the history, dropped whenever the page or the filters
- * change.
- *
- * @param {unknown[]} deps - What starts a new selection
- * @returns {Selection} The selection
- */
-const useSelection = deps => {
-  const [ids, setIds] = useState(() => new Set(/** @type {string[]} */ ([])));
-  useEffect(() => setIds(new Set()), deps);
-
-  return {
-    ids,
-    /**
-     * Picks or drops one job.
-     *
-     * @param {string} id - The job
-     * @param {boolean} on - Pick it, else drop it
-     * @returns {void}
-     */
-    pick: (id, on) => setIds(current => toggled(current, [id], on)),
-    /**
-     * Picks or drops several jobs.
-     *
-     * @param {string[]} all - The jobs
-     * @param {boolean} on - Pick them, else drop them
-     * @returns {void}
-     */
-    pickAll: (all, on) => setIds(current => toggled(current, all, on)),
-  };
 };
 
 /**
@@ -392,6 +331,7 @@ const switchView = next =>
     state: null,
     before: null,
     after: null,
+    page: null,
   });
 
 /**
@@ -405,6 +345,7 @@ const switchView = next =>
  */
 const HeaderActions = ({ query, projects, jobs, selection }) => {
   const { view, state, q } = query;
+
   if (!isAdmin()) {
     return null;
   }
@@ -428,26 +369,39 @@ const HeaderActions = ({ query, projects, jobs, selection }) => {
     />`;
   }
 
-  // Picked jobs that left the page (deleted or changed elsewhere) no longer
-  // count.
-  const selected = list
-    .filter(job => selection.ids.has(job.id))
-    .map(job => job.id);
+  return html`<${HistoryActions}
+    ...${{ query, jobs, selection, name, project }}
+  />`;
+};
+
+/**
+ * @param {{query:QueueQuery,jobs:{data:any,reload:()=>Promise<void>},selection:Selection,name:string,project:string}} props - Matching history and its selection
+ */
+const HistoryActions = ({ query, jobs, selection, name, project }) => {
+  const { busy, selectAll } = useMatching(query, selection);
+  const { state, q } = query;
+  const selected = [...selection.ids];
+  const total = jobs.data?.total ?? 0;
   /** Drops the selection and reloads after a delete. */
   const deleted = () => {
     selection.pickAll(selected, false);
     void jobs.reload();
   };
 
-  return html`<${DeleteButtons}
-    selected=${selected}
-    name=${name}
-    total=${jobs.data?.total ?? 0}
-    project=${project}
-    state=${state}
-    searching=${Boolean(q)}
-    onDeleted=${deleted}
-  />`;
+  return html`<div class="row" role="group" aria-label="History selection">
+    <span role="status">${selected.length} selected</span>
+    ${selected.length < total ? html`<button type="button" disabled=${busy} onClick=${selectAll}>Select all ${total} matching</button>` : null}
+    ${selected.length ? html`<button type="button" onClick=${() => selection.pickAll(selected, false)}>Clear selection</button>` : null}
+    <${DeleteButtons}
+      selected=${selected}
+      name=${name}
+      total=${total}
+      project=${project}
+      state=${state}
+      searching=${Boolean(q)}
+      onDeleted=${deleted}
+    />
+  </div>`;
 };
 
 /**

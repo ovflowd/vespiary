@@ -4871,7 +4871,7 @@ dialog.chat-sheet > .dialog-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 0.25rem 0 0;
+  padding: 0 0.25rem 2rem 0;
 }
 .chat-list {
   display: flex;
@@ -5190,6 +5190,9 @@ button.chat-thumb {
   background: var(--danger-soft);
   color: var(--danger);
 }
+.sk-row {
+  overflow-anchor: none;
+}
 .sk-row td {
   height: 2.45em;
 }
@@ -5242,10 +5245,29 @@ button.chat-thumb {
     background-position: 0 0;
   }
 }
+.table-wrap,
+.card.flush.table-wrap,
+.diff-body,
+.picker-list,
+.choice-list,
+.transcript {
+  padding-bottom: 1rem;
+}
+.paging-rows {
+  text-align: start;
+}
+.paging-rows > .sk-line {
+  margin: 0.85rem 0;
+  width: 85%;
+}
+.paging-rows > .sk-line:nth-child(even) {
+  width: 60%;
+}
 .paging-footer {
+  overflow-anchor: none;
   min-height: 2rem;
   text-align: center;
-  padding: 0.5rem;
+  padding: 0.5rem 0.5rem 2rem;
 }
 .boot-shell {
   display: grid;

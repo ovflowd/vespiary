@@ -115,14 +115,16 @@ const registerListing = (io, jobs) => {
     .alias('list')
     .option('--state <states>', 'comma-separated states', list)
     .option('--project <name>', 'only this project')
-    .option(
-      '--search <text>',
-      'only jobs whose title, prompt, id or branch contains this'
-    )
+    .option('--search <text>', 'search title, prompt, id or branch')
     .option(
       '--limit <n>',
       'how many (default 50)',
       intArg({ min: 1, max: 1000 })
+    )
+    .option(
+      '--offset <n>',
+      'skip matching entries',
+      intArg({ min: 0, max: 2147483647 })
     )
     .option('--before <id>', 'page: jobs older than this id')
     .option('--after <id>', 'page: jobs newer than this id')
@@ -143,6 +145,7 @@ const registerListing = (io, jobs) => {
       project: ctx.opts.project,
       q: ctx.opts.search,
       limit: ctx.opts.limit ?? DEFAULT_LIMIT,
+      offset: ctx.opts.offset,
       before: ctx.opts.before,
       after: ctx.opts.after,
     });

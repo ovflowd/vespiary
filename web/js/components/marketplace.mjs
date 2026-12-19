@@ -5,6 +5,7 @@ import { SearchField, SelectField } from './fields.mjs';
 import { FilterChips } from './filter-chips.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
 import { FilterBar } from './list-controls.mjs';
+import { useRecords } from './pagination.mjs';
 import { Skeleton } from './skeleton.mjs';
 import { Badge, Card, Empty, Loaded } from './ui.mjs';
 
@@ -30,6 +31,7 @@ export const changeFilter = key => value => {
   const next = new URLSearchParams(query);
   if (key !== 'node') {
     next.delete('limit');
+    next.delete('modelpage');
   }
   if (value) {
     next.set(key, value);
@@ -64,6 +66,7 @@ const Tags = ({ item }) =>
  * @property {string} path
  * @property {Record<string,string>} categories
  * @property {boolean} [loading]
+ * @property {boolean} [paginated]
  * @property {Markup} [target]
  * @property {string} [categoryLabel]
  * @property {Record<string,{label:string,values:Record<string,string>}>} [filters]
@@ -82,7 +85,8 @@ export const browseQuery = (raw, categories, filters) => {
     if (
       key === 'q' ||
       key === 'node' ||
-      (key === 'limit' && /^[1-9][0-9]{0,5}$/.test(value)) ||
+      (['limit', 'modelpage', 'modelsize'].includes(key) &&
+        /^[1-9][0-9]{0,5}$/.test(value)) ||
       (key === 'category' && Object.hasOwn(categories, value)) ||
       (Object.hasOwn(filters, key) && Object.hasOwn(filters[key].values, value))
     ) {
@@ -137,6 +141,7 @@ export const Marketplace = ({
   path,
   categories,
   loading,
+  paginated = false,
   target,
   categoryLabel = 'Category',
   filters = {
@@ -153,10 +158,12 @@ export const Marketplace = ({
 }) => {
   const query = browseQuery(raw, categories, filters);
   const results = browse(items, query);
+  // The model catalogue already uses size for its download filter.
+  const page = useRecords(results, 'model', loading || !paginated);
   const limit = Math.max(12, Number(query.get('limit')));
   return html`<div class="stack">
     <${FilterBar}
-      summary=${html`<span class="small muted" aria-live="polite">${Math.min(limit, results.length)} of ${results.length} results</span>`}
+      summary=${html`<span class="small muted" aria-live="polite">${paginated ? page.items.length : Math.min(limit, results.length)} of ${results.length} results</span>`}
     >
       <${SearchField}
         label="Search"
@@ -179,12 +186,13 @@ export const Marketplace = ({
       empty=${!results.length}
       fallback=${html`<${Empty} title="No matches"><a href=${href(path)}>Clear filters</a><//>`}
     >
-      <${Results}
-        items=${results.slice(0, limit)}
+      ${paginated ? page.anchor : null}<${Results}
+        items=${paginated ? page.items : results.slice(0, limit)}
         path=${path}
         query=${query}
       />
-      ${results.length > limit ? html`<button type="button" onClick=${showMore(limit)}>Show more</button>` : null}
+      ${paginated ? page.footer : null}
+      ${!paginated && results.length > limit ? html`<button type="button" onClick=${showMore(limit)}>Show more</button>` : null}
     <//>
   </div>`;
 };

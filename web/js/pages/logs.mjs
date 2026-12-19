@@ -10,7 +10,7 @@ import { FilterChips } from '../components/filter-chips.mjs';
 import { Icon } from '../components/icons.mjs';
 import { FilterBar } from '../components/list-controls.mjs';
 import { LogTable } from '../components/log-table.mjs';
-import { PagingFooter, usePaging } from '../components/paging.mjs';
+import { usePaging } from '../components/paging.mjs';
 import { Card, Empty, ErrorNotice, PageHeader } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { plural } from '../lib/format.mjs';
@@ -415,10 +415,10 @@ const LogList = ({ log, filters, names }) => {
     >`;
   }
   return html`<${LogTable}
-      rows=${log.entries.map(entry => toRow(entry, names))}
-      busy=${log.loading || log.paging.busy}
-    />
-    ${log.loading ? null : html`<${PagingFooter} paging=${log.paging} />`}`;
+    rows=${log.entries.map(entry => toRow(entry, names))}
+    busy=${log.loading}
+    paging=${log.loading ? null : log.paging}
+  /> `;
 };
 
 /**

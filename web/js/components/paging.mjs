@@ -93,12 +93,30 @@ export const useOlderPages = (key, first, read) => {
 };
 
 /**
+ * Finds the scrollport that would clip a viewport observer's margin.
+ * @param {HTMLElement} marker - Continuation
+ * @returns {HTMLElement|null} Nearest scroll container or viewport
+ */
+const scrollRoot = marker => {
+  for (let node = marker.parentElement; node; node = node.parentElement) {
+    if (['auto', 'scroll'].includes(getComputedStyle(node).overflowY)) {
+      return node;
+    }
+  }
+  return null;
+};
+
+/** @typedef {ReturnType<typeof usePaging>} Paging */
+
+/**
  * Re-observes after each page so short lists can fill a tall viewport.
- * @param {{up?:boolean,paging:ReturnType<typeof usePaging>}} props - Current paging state
+ * @param {{up?:boolean,table?:boolean,grid?:string,paging:Paging}} props - Current paging state
  * @returns {Markup} Status and keyboard fallback
  */
 export const PagingFooter = ({
   up = false,
+  table = false,
+  grid,
   paging: { busy, failed, message, next, load },
 }) => {
   const marker = useRef(/** @type {HTMLDivElement|null} */ (null));
@@ -112,6 +130,11 @@ export const PagingFooter = ({
     ) {
       return undefined;
     }
+    const root = scrollRoot(marker.current);
+    const margin = Math.max(
+      600,
+      Math.ceil((root?.clientHeight || window.innerHeight) * 1.5)
+    );
     let active = true;
     const observer = new IntersectionObserver(
       entries => {
@@ -119,14 +142,14 @@ export const PagingFooter = ({
           void load();
         }
       },
-      { rootMargin: up ? '320px 0px 0px' : '0px 0px 320px' }
+      { root, rootMargin: up ? `${margin}px 0px 0px` : `0px 0px ${margin}px` }
     );
     observer.observe(marker.current);
     return () => {
       active = false;
       observer.disconnect();
     };
-  }, [next, busy, failed, load]);
+  }, [next, busy, failed, load, up]);
   const fallback = next
     ? html`<button
         type="button"
@@ -145,7 +168,7 @@ export const PagingFooter = ({
         No older entries
       </button>`;
   return html`<div ref=${marker} class="paging-footer">
-    ${up && busy ? html`<${Skeleton} count=${1} />` : null}
+    ${next && !table ? html`<div class="paging-rows" aria-hidden="true"><${Skeleton} grid=${grid} /></div>` : null}
     <span class="sr-only" aria-live="polite">${message}</span>
     ${failed ? html`<span role="alert">Could not load older entries.</span> <button type="button" class="small" onClick=${load}>Retry</button>` : fallback}
   </div>`;

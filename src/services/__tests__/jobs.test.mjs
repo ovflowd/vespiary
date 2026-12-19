@@ -146,6 +146,8 @@ for (const driver of DRIVERS) {
         newest.slice(2, 4)
       );
       assert.equal(second.offset, 2);
+      const numbered = await t.services.jobs.page({ ...query, offset: 2 });
+      assert.deepEqual(numbered, second);
 
       const back = await t.services.jobs.page({
         ...query,

@@ -91,8 +91,6 @@ export const PendingView = () => {
             />`
         )}
       </div>
-      ${pending.paging.busy ? html`<${Skeleton} grid="grid wide approvals" />` : null}<${PagingFooter}
-        paging=${pending.paging}
-      />
+      <${PagingFooter} grid="grid wide approvals" paging=${pending.paging} />
     <//>`;
 };

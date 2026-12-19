@@ -12,6 +12,7 @@ import {
 } from './constants.mjs';
 import { requestNotices as notices } from './notification-query.mjs';
 import { markDelivered, parentOf } from './request-delivery.mjs';
+import { countMatching, requestFilter } from './request-query.mjs';
 import {
   bindOperations,
   clampLimit,
@@ -23,6 +24,7 @@ import {
   whereClause,
 } from './utils.mjs';
 
+/** @import { RequestQuery } from './request-query.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
 /**
  * @import {
@@ -250,27 +252,15 @@ const post = async (deps, input) => {
 };
 
 /**
- * Lists requests with their replies, newest first.
- *
- * @param {ServiceDeps} deps - The store
- * @param
- * {{ status?: 'open' | 'closed', limit?: number, before?: string, personId?: string, holder?:string }}
- * [query] - A status filter, a page cursor, and the person who posted them
- * @returns {Promise<HumanRequest[]>} The requests
+ * @param {ServiceDeps} deps - Store
+ * @param {RequestQuery} [query] - Filters and page
+ * @returns {Promise<HumanRequest[]>} Requests with replies
  */
 const list = async (deps, query = {}) => {
-  const { where, params } = whereClause([
-    query.status && ['status = ?', query.status],
-    query.personId && ['person_id = ?', query.personId],
-    query.before && ['id < ?', query.before],
-    query.holder && [
-      `NOT EXISTS (SELECT 1 FROM leases l WHERE l.name = 'orchestrator.claim:request:' || requests.id AND l.holder <> ?)`,
-      query.holder,
-    ],
-  ]);
+  const { where, params } = requestFilter(query);
   const rows = await deps.store.all(
-    `SELECT * FROM requests ${where} ORDER BY id DESC LIMIT ?`,
-    [...params, clampLimit(query.limit)]
+    `SELECT * FROM requests ${where} ORDER BY id DESC LIMIT ? OFFSET ?`,
+    [...params, clampLimit(query.limit), query.offset ?? 0]
   );
 
   return withReplies(deps, rows);
@@ -533,16 +523,8 @@ const undeliveredReplies = async ({ store }, options = {}) => {
  * @param {{ personId?: string }} [query] - Only those this person posted
  * @returns {Promise<number>} The count
  */
-const countOpen = async ({ store }, query = {}) => {
-  const { where, params } = whereClause([
-    ["status = 'open'"],
-    query.personId && ['person_id = ?', query.personId],
-  ]);
-  const sql = `SELECT COUNT(*) AS n FROM requests ${where}`;
-  const row = await store.get(sql, params);
-
-  return Number(row?.n ?? 0);
-};
+const countOpen = (deps, query = {}) =>
+  countMatching(deps, { status: 'open', personId: query.personId });
 
 /**
  * Requests are messages for the orchestrator (from humans over chat or the
@@ -556,6 +538,7 @@ export const createRequestsService = deps =>
     post,
     get,
     list,
+    count: countMatching,
     listOpen,
     reply,
     close,

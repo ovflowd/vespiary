@@ -5,7 +5,7 @@ import { TextField } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { FilterBar } from '../../components/list-controls.mjs';
-import { PagingFooter, useOlderPages } from '../../components/paging.mjs';
+import { useOlderPages } from '../../components/paging.mjs';
 import {
   Card,
   DataTable,
@@ -178,18 +178,17 @@ export const AuditPanel = () => {
   return html`<div class="stack">
     <${AuditFilters} key=${key} filters=${filters} />
     <${ErrorNotice} error=${audit.error} retry=${audit.reload} />
-    ${audit.loading || items.length ? html`<${AuditTable} entries=${items} busy=${audit.loading || paging.busy} />` : empty}
-    ${items.length ? html`<${PagingFooter} paging=${paging} />` : null}
+    ${audit.loading || items.length ? html`<${AuditTable} entries=${items} busy=${audit.loading} paging=${audit.loading ? null : paging} />` : empty}
   </div>`;
 };
 
 /**
  * The audit records with their available display names.
  *
- * @param {{entries:any[],busy?:boolean}} props - Records and labels
+ * @param {{entries:any[],busy?:boolean, paging?:import('../../components/paging.mjs').Paging}} props - Records and labels
  * @returns {Markup} The table
  */
-export const AuditTable = ({ entries, busy }) => {
+export const AuditTable = ({ entries, busy, paging }) => {
   const names = useNames(
     entries.flatMap(entry => [
       actorId(entry.actor),
@@ -201,6 +200,7 @@ export const AuditTable = ({ entries, busy }) => {
   );
   return html`<${DataTable}
     busy=${busy}
+    paging=${paging}
     detail
     class="card flush table-wrap security-table audit-table"
     caption="Audit log"

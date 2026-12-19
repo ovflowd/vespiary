@@ -572,6 +572,12 @@ describe('reads of a person limited to some projects', () => {
       'a search stays in their projects'
     );
     const requests = await get(sessions.scoped, '/api/v1/requests');
+    assert.equal(requests.body.total, 1);
+    const pastEnd = await get(
+      sessions.scoped,
+      '/api/v1/requests?offset=1&limit=1'
+    );
+    assert.deepEqual(pastEnd.body, { requests: [], total: 1 });
     assert.deepEqual(
       requests.body.requests.map((/** @type {any} */ item) => item.id),
       [ids.ownRequest]

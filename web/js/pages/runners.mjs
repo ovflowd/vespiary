@@ -4,6 +4,8 @@ import { ChecksCard } from '../components/checks-card.mjs';
 import { CliCommands } from '../components/cli-commands.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
+import { useRecords } from '../components/pagination.mjs';
+import { Skeleton } from '../components/skeleton.mjs';
 import {
   Card,
   Empty,
@@ -128,6 +130,7 @@ export const RunnersPanel = () => {
   const [form, setForm] = useState(/** @type {{ pool: any } | null} */ (null));
   /** @type {any[]} */
   const pools = runners.data?.pools ?? [];
+  const { items, anchor, footer } = useRecords(pools, '', runners.loading);
   /** @type {RunnerKind[]} */
   const kinds = runners.data?.kinds ?? [];
 
@@ -160,11 +163,13 @@ export const RunnersPanel = () => {
     <${ErrorNotice} error=${runners.error} retry=${runners.reload} />
     <${Loaded}
       loading=${runners.loading}
+      skeleton=${html`<${Skeleton} />`}
       empty=${pools.length === 0}
       fallback=${html`<${NoPools} add=${() => setForm({ pool: null })} />`}
     >
+      ${anchor}
       <div class="stack">
-        ${pools.map(
+        ${items.map(
           pool =>
             html`<${PoolCard}
               pool=${pool}
@@ -175,6 +180,7 @@ export const RunnersPanel = () => {
             />`
         )}
       </div>
+      ${footer}
     <//>
     <${DoctorCard} />
     <${PoolDialog} form=${form} kinds=${kinds} close=${close} />
