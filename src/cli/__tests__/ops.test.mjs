@@ -176,6 +176,7 @@ describe('node and provider views', () => {
     );
     const again = await json(['accounts', 'login', account.id, '--print']);
     assert.equal(again.command, account.login.command);
+    assert.equal(again.flows[0].command, `${again.command} --device-auth`);
     const keyed = await cli(
       ['accounts', 'add', 'perplexity', '--api-key', '-'],
       {

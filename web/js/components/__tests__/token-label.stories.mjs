@@ -56,3 +56,56 @@ export const McpClient = {
     await expect(canvasElement.textContent).not.toContain('oc_01demo');
   },
 };
+
+/** @type {StoryObj<typeof TokenLabel>} */
+export const Commit = {
+  args: {
+    token: {
+      label: `job ${id} commit`,
+      scope: `job:${id}`,
+      job: { id, title: 'commit', state: 'running' },
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('link', { name: 'commit' })).toBeVisible();
+    await expect(canvas.getByText('commit', { selector: 'div' })).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof TokenLabel>} */
+export const DeletedJob = {
+  args: { token: { label: `job ${id} commit`, scope: `job:${id}` } },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvas.queryByRole('link')).toBeNull();
+    await expect(canvasElement.textContent?.trim()).toBe(`job ${id} commit`);
+  },
+};
+
+/** @type {StoryObj<typeof TokenLabel>} */
+export const MisleadingLabel = {
+  args: { token: { label: `job ${id} commit`, scope: 'project:dashboard' } },
+  play: async ({ canvas }) => {
+    await expect(canvas.queryByRole('link')).toBeNull();
+    await expect(canvas.getByText('project:dashboard')).toBeVisible();
+  },
+};
+
+const title = '"><img src=x onerror=alert(1)>';
+
+/** @type {StoryObj<typeof TokenLabel>} */
+export const HostileTitle = {
+  args: {
+    token: {
+      label: `job ${id}`,
+      scope: `job:${id}`,
+      job: { id, title, state: 'running' },
+    },
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByRole('link', { name: title })).toHaveAttribute(
+      'title',
+      `${title} (${id})`
+    );
+    await expect(canvasElement.querySelector('img')).toBeNull();
+  },
+};

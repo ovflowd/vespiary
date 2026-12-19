@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { publicView } from '#services/git.mjs';
+import { hostName, publicView } from '#services/git.mjs';
 import { git as runGit } from '#test/executor.mjs';
 import { createTestServices } from '#test/services.mjs';
 
@@ -11,6 +11,16 @@ const SSH_KEY =
   'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOsQWzXhKpH/2u1ZwxsVuEGKAB3epAsGI7y8VsOQxlUI test';
 
 describe('git service', () => {
+  it('rejects option-like hosts and out-of-range ports', () => {
+    for (const host of ['-git.example', '--help', 'git.example:65536']) {
+      assert.equal(hostName.safeParse(host).success, false);
+    }
+    assert.equal(
+      hostName.parse('Git-host.example:65535'),
+      'git-host.example:65535'
+    );
+  });
+
   it('keeps account secrets encrypted and out of the public view', async () => {
     await using t = await createTestServices();
     const { git, secrets } = t.services;

@@ -594,6 +594,9 @@ Each release's notes are its section of this file (see
 - Queue audit summaries show project names and original job titles for reruns when the
   referenced records are accessible.
 
+- WhatsApp pairing uses one live region, and API tokens keep the commit indicator even for jobs
+  named `commit`. Git account hosts reject leading dashes and ports above 65535.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

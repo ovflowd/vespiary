@@ -430,6 +430,23 @@ describe('guided sign-in', () => {
     assert.doesNotMatch(JSON.stringify([done, t.audits]), /gho_fake/);
   });
 
+  it('leaves unreadable Copilot settings intact and releases the sign-in', async () => {
+    const t = setup();
+    const account = await makeAccount({
+      provider: 'copilot',
+      authKind: 'cli_login',
+    });
+    const settings = join(accountHome(home, account.id), 'settings.json');
+    await writeFile(settings, '{broken');
+    await assert.rejects(t.start(account), /cannot read Copilot settings/);
+    const saved = await readFile(settings, 'utf8');
+    assert.equal(saved, '{broken');
+    await writeFile(settings, '{}');
+    const started = await t.start(account);
+    await t.logins.cancelAccount(account.id);
+    assert.ok(started.id);
+  });
+
   it('rejects a successful Copilot exit without a stored token', async () => {
     const t = setup();
     const account = await makeAccount(

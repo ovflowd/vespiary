@@ -316,9 +316,10 @@ approvals. Vespiary's MCP server goes in `--additional-mcp-config`, its token in
   private staging directory and enables `storeTokenPlaintext` in the account and staged settings
   so the CLI can save a token without a terminal or system keychain. Guided sign-in requires a
   fresh, nonempty `authTokens` entry for the GitHub user reported by the CLI. Vespiary tests the
-  staged login before atomically replacing the account's `config.json`. General detection still
-  recognizes legacy `logged_in_users` for existing keychain installs, but that list alone cannot
-  complete guided sign-in. Isolated jobs get a copy of `config.json`. Their changes never
+  staged login before atomically replacing the account's `config.json`. For legacy keychain installs,
+  detection accepts a nonempty `logged_in_users` list only when both `authTokens` and `loggedInUsers`
+  are absent. That list alone cannot complete guided sign-in. Isolated jobs get a copy of
+  `config.json`. Their changes never
   go back to the account because the file also holds the folders Copilot trusts.
 
 Copilot prefers `GH_TOKEN` over its saved login. A job with a GitHub git grant gets `GH_TOKEN`, so

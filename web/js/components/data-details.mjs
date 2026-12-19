@@ -206,16 +206,16 @@ export const DataCell = ({
   record,
 }) => {
   const [open, setOpen] = useState(false);
-  const shown = withoutRedacted(data);
-  const empty =
-    shown.value === null ||
-    shown.value === undefined ||
-    (isRecord(shown.value) && Object.keys(shown.value).length === 0);
-
-  if (!record && empty && shown.hidden === 0) {
+  if (
+    !record &&
+    (data === null ||
+      data === undefined ||
+      (isRecord(data) && Object.keys(data).length === 0))
+  ) {
     return DASH;
   }
 
+  const shown = open ? withoutRedacted(data) : { value: data, hidden: 0 };
   return html`<span class="data-cell">
     ${dataSummary(shown.value).map(([key, value]) => html`<${Badge} plain=${true} title=${`${key}=${value}`}>${key}=${summaryLabel?.(key, value) ?? value}<//>`)}
     <${Tooltip} content="Details">

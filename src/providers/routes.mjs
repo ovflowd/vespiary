@@ -270,14 +270,14 @@ const loginInstructions = async (ctx, account) => {
   const env = adapter.credentialEnvFor('cli_login', null, home);
   const args =
     account.authKind === 'cli_login' ? adapter.login.args : ['setup-token'];
-  /** @param {string[]} flags - Arguments for the selected login method */
+  const prefix = Object.entries(env).map(
+    ([name, value]) => `${name}=${shellQuote(value)}`
+  );
+  /** @param {readonly string[]} flags - Arguments for the selected login method */
   const command = flags =>
-    [
-      ...Object.entries(env).map(
-        ([name, value]) => `${name}=${shellQuote(value)}`
-      ),
-      shellJoin([settings.command ?? adapter.id, ...flags]),
-    ].join(' ');
+    [...prefix, shellJoin([settings.command ?? adapter.id, ...flags])].join(
+      ' '
+    );
 
   return {
     accountId: account.id,

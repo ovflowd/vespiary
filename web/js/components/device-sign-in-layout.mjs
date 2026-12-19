@@ -10,11 +10,12 @@ import { Badge } from './ui.mjs';
  * prompt or actions. Pairing can supply a QR code without a link.
  *
  * @param {{ status?: { label: string, text: string, tone: Tone }, url?: string | null,
- * qr?: string | null, alt?: string, code?: string | null, children?: Markup }} props
+ * live?: boolean, qr?: string | null, alt?: string, code?: string | null, children?: Markup }} props
  * - The current state, verification details and remaining controls
  * @returns {Markup} The sign-in column
  */
 export const DeviceSignInLayout = ({
+  live = true,
   status,
   url,
   qr,
@@ -22,7 +23,10 @@ export const DeviceSignInLayout = ({
   code,
   children,
 }) =>
-  html`<div class="stack device-sign-in" aria-live="polite">
+  html`<div
+    class="stack device-sign-in"
+    aria-live=${live ? 'polite' : undefined}
+  >
     ${
       status
         ? html`<p class="device-status">

@@ -28,8 +28,9 @@ const isClient = (scope, label) =>
 export const TokenLabel = ({ token: { id, label, scope, job } }) => {
   const title = id ? `${label} (${id})` : label;
   const jobLabel = scope?.startsWith('job:') ? scope.replace(':', ' ') : null;
+  const commit = jobLabel !== null && label === `${jobLabel} commit`;
   if (job) {
-    const purpose = label === `${jobLabel} commit` ? 'commit' : label;
+    const purpose = commit ? 'commit' : label;
 
     return html`<div class="row">
         <a
@@ -41,7 +42,7 @@ export const TokenLabel = ({ token: { id, label, scope, job } }) => {
         ${job.state && html`<${StateBadge} state=${job.state} />`}
       </div>
       ${
-        purpose !== jobLabel && purpose !== job.title && purpose !== scope
+        commit || ![jobLabel, job.title, scope].includes(label)
           ? html`<div class="muted small truncate" title=${title}>
               ${purpose}
             </div>`
@@ -58,7 +59,7 @@ export const TokenLabel = ({ token: { id, label, scope, job } }) => {
     </div>`;
   }
 
-  const extra = scope && scope !== label && jobLabel !== label;
+  const extra = scope && !commit && ![scope, jobLabel].includes(label);
   return html`<div class="token-name truncate" title=${title}>${label}</div>
     ${extra ? html`<div class="token-name truncate muted small" title=${scope}>${scope}</div>` : null}`;
 };
