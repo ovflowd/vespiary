@@ -47,15 +47,19 @@ export const receiveActivity = (feed, event, limit) => {
 };
 
 /**
- * Older events can supply a missing subject title without displacing any
- * of the eight newest events.
+ * Look beyond the visible rows for missing subject titles.
  * @param {LiveEvent[]} events - Newest first
  * @param {Set<number>} [fresh] - Live arrivals
+ * @param {number} [rows] - Complete rows that fit in the card
  * @returns {TimelineEntry[]} Visible entries
  */
-export const activityTimeline = (events, fresh = new Set()) => {
+export const activityTimeline = (
+  events,
+  fresh = new Set(),
+  rows = events.length
+) => {
   const lines = events.map(describeEvent);
-  return events.slice(0, 8).map(({ id, at }, index) => {
+  return events.slice(0, rows).map(({ id, at }, index) => {
     const line = /** @type {Line} */ (lines[index]);
     const title =
       line.group &&

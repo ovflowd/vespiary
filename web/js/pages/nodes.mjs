@@ -4,6 +4,7 @@ import { LineChart } from '../components/chart.mjs';
 import { CliCommands } from '../components/cli-commands.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
+import { LiveBadge } from '../components/live-badge.mjs';
 import { NodeCard } from '../components/node-card.mjs';
 import { Skeleton } from '../components/skeleton.mjs';
 import { TunnelSettings } from '../components/tunnel-summary.mjs';
@@ -272,7 +273,11 @@ export const NodesHeader = ({ description, admin, mode, onAdd }) => {
   const view = tunnel?.data;
   const degraded = tunnelState(view, tunnel?.error) === 'degraded';
   const canAdd = admin && mode && mode !== 'satellite';
-  return html`<${PageHeader} title="Nodes" description=${description}>
+  return html`<${PageHeader}
+    title="Nodes"
+    badge=${html`<${LiveBadge} />`}
+    description=${description}
+  >
     ${canAdd && (view?.satellites?.length || degraded) ? html`<a class="button small" href=${href('/tunnel')}>Tunnel · ${degraded ? 'degraded' : `${view.connected} connected`}</a>` : null}
     ${admin && mode === 'satellite' ? html`<${TunnelSettings} />` : null}
     ${

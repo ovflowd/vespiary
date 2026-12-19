@@ -3,6 +3,7 @@ import { expect, within } from 'storybook/test';
 import { html } from '../../lib/html.mjs';
 import { TunnelContext } from '../../lib/tunnel.mjs';
 import { NodesHeader } from '../../pages/nodes.mjs';
+import { expectLiveAlignment, openStream } from './live-alignment.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -10,6 +11,7 @@ import { NodesHeader } from '../../pages/nodes.mjs';
 export default {
   title: 'Pages/NodesHeader',
   component: NodesHeader,
+  beforeEach: openStream,
   args: {
     description: 'Machines in this Vespiary.',
     admin: true,
@@ -44,6 +46,10 @@ export const Member = {
 export const Standalone = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await expectLiveAlignment(
+      canvasElement,
+      canvas.getByRole('heading', { name: 'Nodes' })
+    );
     await expect(
       canvas.getByRole('button', { name: 'Add node' })
     ).toBeVisible();

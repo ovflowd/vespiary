@@ -120,15 +120,17 @@ describe('activity feed', () => {
 });
 
 describe('activity timeline', () => {
-  it('keeps eight distinct events even for a burst on one job', () => {
+  it('fits the newest events even for a burst on one job', () => {
     const entries = activityTimeline(
       Array.from({ length: 12 }, (_, i) =>
         jobEvent(12 - i, 'job.started', 'j1')
-      )
+      ),
+      new Set(),
+      10
     );
     assert.deepEqual(
       entries.map(row => row.key),
-      [12, 11, 10, 9, 8, 7, 6, 5]
+      [12, 11, 10, 9, 8, 7, 6, 5, 4, 3]
     );
   });
 
@@ -166,10 +168,14 @@ describe('activity timeline', () => {
   });
 
   it('names a job by its title from any of its events, its id otherwise', () => {
-    const [titled] = activityTimeline([
-      jobEvent(2, 'job.cancelled', 'j1', { by: 'passkey:Demo laptop' }),
-      jobEvent(1, 'job.queued', 'j1', { title: 'Translate the docs' }),
-    ]);
+    const [titled] = activityTimeline(
+      [
+        jobEvent(2, 'job.cancelled', 'j1', { by: 'passkey:Demo laptop' }),
+        jobEvent(1, 'job.queued', 'j1', { title: 'Translate the docs' }),
+      ],
+      new Set(),
+      1
+    );
     assert.equal(titled?.text, 'Translate the docs');
     assert.equal(titled?.note, 'Cancelled by Demo laptop');
     const [bare] = activityTimeline([jobEvent(1, 'job.cancelled', 'j9')]);

@@ -14,10 +14,7 @@ import { Tooltip } from './tooltip.mjs';
 /** Share of a meter above which it shows as high. */
 export const METER_HIGH = 0.9;
 
-/**
- * Badge tone of each state of jobs, approvals, requests, the orchestrator and
- * channels.
- */
+/** Badge tones shared by jobs, approvals, requests, agents and channels. */
 const STATE_TONES = /** @type {Record<string, Tone>} */ ({
   queued: 'neutral',
   leased: 'info',
@@ -56,25 +53,24 @@ const STATE_TONES = /** @type {Record<string, Tone>} */ ({
 });
 
 /**
- * A stable unique id for label and description wiring: Preact's `useId`
- * behind a readable prefix.
- *
+ * A stable, prefixed id for labels and descriptions.
  * @param {string} [prefix] - Readable start of the id
  * @returns {string} e.g. `f-P0-1`, the same on every render
  */
 export const usePrefixedId = (prefix = 'f') => `${prefix}-${useId()}`;
 
 /**
- * Title of a page, with an optional description and actions on the right.
- *
- * @param {{ title: string, description?: Markup, children?: Markup }} props
- * - Title, description and actions
+ * Page title with optional status, description and actions.
+ * @param {{ title: string, badge?: Markup, description?: Markup, children?: Markup }} props - Header content
  * @returns {Markup} The page header
  */
-export const PageHeader = ({ title, description, children }) =>
+export const PageHeader = ({ title, badge, description, children }) =>
   html`<header class="page-header">
     <div>
-      <h1 id="page-title" tabindex="-1">${title}</h1>
+      <div class="row">
+        <h1 id="page-title" tabindex="-1">${title}</h1>
+        ${badge}
+      </div>
       ${description ? html`<p>${description}</p>` : null}
     </div>
     ${children ? html`<div class="row">${children}</div>` : null}

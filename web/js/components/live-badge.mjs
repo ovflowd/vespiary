@@ -1,5 +1,5 @@
 import { classes, html } from '../lib/html.mjs';
-import { CONNECTION_TEXT } from '../lib/live.mjs';
+import { connection, CONNECTION_TEXT } from '../lib/live.mjs';
 import { Tooltip } from './tooltip.mjs';
 
 /** @import { ConnectionState, Markup } from '../types.d.ts' */
@@ -19,10 +19,10 @@ const DETAILS = Object.freeze({
  * for the same state, so the state never rests on colour or motion alone. What
  * the state means is its tooltip, which a tap and the keyboard reach too.
  *
- * @param {{ state: ConnectionState }} props - The state of the event stream
+ * @param {{ state?: ConnectionState }} props - The state of the event stream
  * @returns {Markup} The indicator
  */
-export const LiveIndicator = ({ state }) => {
+export const LiveBadge = ({ state = connection.value }) => {
   const known = Object.hasOwn(CONNECTION_TEXT, state) ? state : 'connecting';
 
   return html`<${Tooltip} content=${DETAILS[known]}>
