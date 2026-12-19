@@ -78,6 +78,10 @@ export const orchestratorSchema = z
 
 export const swarmSchema = z
   .strictObject({
+    memoryTokens: z.number().int().min(0).max(16000).default(1500),
+    memoryAutoProject: z.boolean().default(true),
+    memoryAutoShared: z.boolean().default(false),
+    memoryAutoPerson: z.boolean().default(false),
     provider: providerId.default('codex'),
     model: modelId.nullable().default(null),
     fallbacks: z

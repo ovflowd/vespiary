@@ -116,6 +116,7 @@ The rest are groups of subcommands:
 - `requests` to the orchestrator: `ls`, `show`, `reply`, `close`, `reopen`, `add`
 - `approvals`: `ls`, `show`, `approve`, `deny`, `cancel`
 - `board`, the orchestrator's status board: `show`, `set`
+- `memory` to [search, export, import and manage notes](memories.md#cli-and-rest)
 - `integrations`, [everything Vespiary connects to](#integrations) in one place: `ls`, `kinds`,
   `show`, `test`, `rm`, and `add`, `login`, `repos` and `pin`, which hand off to the group
   commands below

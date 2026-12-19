@@ -787,6 +787,21 @@ describe('queue, jobs, requests, approvals and board', () => {
     assert.match(missing, /not found/);
   });
 
+  it('round trips memory JSON and searches the imported copy', async () => {
+    const note = { scope: 'shared', title: 'Build', body: 'Run the compiler' };
+    const created = await json(['memory', 'create', JSON.stringify(note)]);
+    const data = await json(['memory', 'export']);
+    await ok(['memory', 'delete', JSON.stringify({ id: created.ids[0] })]);
+    await ok(['memory', 'import', JSON.stringify(data)]);
+    const result = await json([
+      'memory',
+      'search',
+      JSON.stringify({ search: 'compiler' }),
+    ]);
+    assert.equal(result.items[0].source, 'import');
+    assert.equal(result.items[0].body, note.body);
+  });
+
   it('sets and shows the board', async () => {
     await ok(['board', 'set', '## Today\n- shipping the CLI']);
     const board = await json(['board', 'show']);

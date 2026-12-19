@@ -151,6 +151,7 @@ The instance at a glance, the orchestrator board, usage, the audit log and backu
 
 | Route               | Who          | What                                                  |
 | ------------------- | ------------ | ----------------------------------------------------- |
+| `POST /memories`    | read, agent  | Search, export, import or manage memories             |
 | `GET /status`       | read         | Show the instance at a glance                         |
 | `GET /board`        | read         | Read the status board and each orchestrator's section |
 | `PUT /board`        | orchestrator | Replace the board's text                              |

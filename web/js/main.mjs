@@ -17,6 +17,7 @@ import { InvitePage, LoginPage, UnreachablePage } from './pages/auth.mjs';
 import { IntegrationsPage } from './pages/integrations.mjs';
 import { JobPage } from './pages/job.mjs';
 import { LogsPage } from './pages/logs.mjs';
+import { MemoryPage } from './pages/memory.mjs';
 import { MessagingPage } from './pages/messaging.mjs';
 import { NodesPage } from './pages/nodes.mjs';
 import { OrchestratorPage } from './pages/orchestrator.mjs';
@@ -66,6 +67,7 @@ const ROUTES = [
     'Orchestrator',
     params => html`<${OrchestratorPage} id=${params.id} />`,
   ],
+  ['/memory', 'Memory', () => html`<${MemoryPage} />`],
   ['/requests', 'Requests', () => html`<${RequestsPage} />`],
   [
     '/requests/:id',

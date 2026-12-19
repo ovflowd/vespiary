@@ -3,9 +3,10 @@ import { boardBody } from '#api/routes/board.mjs';
 import { recentQuery, streamQuery } from '#api/routes/events.mjs';
 import { logsQuery } from '#api/routes/logs.mjs';
 import { usageQuery } from '#api/routes/usage.mjs';
+import { memoryInput } from '#services/memories.mjs';
 
 import { V1 } from '../constants.mjs';
-import { ADMIN, ORCHESTRATOR, READ } from '../roles.mjs';
+import { ADMIN, ORCHESTRATOR, READ, READ_OR_OWN_JOB } from '../roles.mjs';
 
 /** @import { Operation } from '../types.d.ts' */
 
@@ -21,6 +22,18 @@ const DOCS_CLOCK = {
 
 /** @type {Operation[]} */
 export const STATUS_OPERATIONS = [
+  {
+    method: 'POST',
+    path: `${V1}/memories`,
+    id: 'memoryCommand',
+    tag: 'Status',
+    summary: 'Search, export, import or manage memories',
+    description:
+      'Use action list with search, tags, scope or jobId. Writes require ownership or admin access. Agents and orchestrators propose changes.',
+    roles: READ_OR_OWN_JOB,
+    projects: 'scoped',
+    body: memoryInput,
+  },
   {
     method: 'GET',
     path: `${V1}/status`,

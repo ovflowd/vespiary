@@ -49,7 +49,7 @@ describe('MCP for people: the operator role and its tools', () => {
 
   it('declares on every tool whether it only reads or may destroy, and if it reaches outside', () => {
     // Denying refuses what waits on an approval, the safe way: it acts at once.
-    const unconfirmed = new Set(['approval_deny']);
+    const unconfirmed = new Set(['approval_deny', 'memory_forget']);
     for (const tool of TOOLS) {
       const { readOnlyHint, destructiveHint, openWorldHint } = tool.annotations;
       assert.ok(

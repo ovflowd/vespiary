@@ -16,6 +16,7 @@ import { JobHeader, PromptCard } from './job/job-header.mjs';
 import { LogView } from './job/log-view.mjs';
 import { PushNotice } from './job/push-notice.mjs';
 import { UsageAndLoad } from './job/usage-and-load.mjs';
+import { MemoryLinks } from './memory.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -168,6 +169,7 @@ const JobView = ({ job, reload, tab, setTab }) =>
         <${JobTimeline} job=${job} />
       </div>
       <${PromptCard} prompt=${job.prompt} />
+      <${MemoryLinks} job=${job} />
       <${UsageAndLoad}
         jobId=${job.id}
         active=${ACTIVE_STATES.includes(job.state)}

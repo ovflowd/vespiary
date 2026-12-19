@@ -1,0 +1,81 @@
+import { forbidden } from '#core/errors.mjs';
+import { memoryInput } from '#services/memories.mjs';
+
+import { requireRole } from '../auth/guard.mjs';
+import { readScope } from '../auth/scope.mjs';
+import { READ_ROLES } from '../constants.mjs';
+import { authOf, mountRoutes, validate } from '../helpers.mjs';
+
+/** @import {Auth,RouteContext} from '../types.d.ts' */
+/** @import {Services} from '#services/types.d.ts' */
+/** @import {FastifyInstance} from 'fastify' */
+
+/**
+ * Never accept a person id, author or agent job from command arguments.
+ * @param {Services} services - Application services
+ * @param {Auth} auth - Authenticated principal
+ * @param {unknown} input - Command
+ * @param {boolean} [tool] - Limit MCP writes to proposals
+ */
+export const memoryCommand = async (services, auth, input, tool = false) => {
+  const { role, scope, tokenId, personId } = auth;
+  const job =
+    role === 'agent' && scope?.startsWith('job:') ? scope.slice(4) : undefined;
+  if ((role === 'agent' && !job) || ['runner', 'node'].includes(role)) {
+    throw forbidden('Memory unavailable');
+  }
+  let actor = auth.actor;
+  if (personId) {
+    actor = `person:${personId}`;
+  }
+  if (tokenId) {
+    actor = `token:${tokenId}`;
+  }
+  let proposal = /** @type {"agent"|"orchestrator"|undefined} */ (undefined);
+  if (tool || job) {
+    proposal = 'agent';
+  }
+  if (role === 'orchestrator') {
+    proposal = 'orchestrator';
+  }
+  const projects = await readScope(services, auth);
+  return services.memories.execute(
+    {
+      projects,
+      job,
+      actor,
+      tokenId,
+      via: tool ? 'mcp' : auth.via,
+      admin: role === 'admin',
+      person: auth.via === 'web' ? personId : null,
+      proposal,
+    },
+    input
+  );
+};
+
+/**
+ * Use POST for queries too so private search terms stay out of URLs.
+ * @param {FastifyInstance} app - API
+ * @param {RouteContext} ctx - Services
+ */
+export const registerMemoryRoutes = async (app, ctx) => {
+  mountRoutes(app, ctx, [
+    {
+      method: 'POST',
+      url: '/memories',
+      preHandler: requireRole(...READ_ROLES, 'agent'),
+      /**
+       * Dispatch the validated command.
+       * @param context - Services
+       * @param request - HTTP request
+       */
+      handler: (context, request) =>
+        memoryCommand(
+          context.services,
+          authOf(request),
+          validate(memoryInput, request.body)
+        ),
+    },
+  ]);
+};

@@ -1235,3 +1235,19 @@ What Scorecard's Pinned-Dependencies check still flags, on purpose:
   release, so Vespiary checks the transport instead: redirects are followed one at a time and the
   URL and every hop must be https, and the script is saved to a private temporary file and run
   with bash, never piped. The default agent install, npm, needs no script at all.
+
+## Memory privacy
+
+Only a person's passkey session can directly manage their personal memories.
+There is no administrator support override. Authorized readers see shared and
+permitted project memories. Owners and admins manage them. Job workers and
+the daemon's orchestrator can receive personal context for the requester.
+The orchestrator uses a shared session, so only save information suitable for
+the relevant provider and worker. Agents may repeat context in output or logs.
+An administrator who controls the host and master key can read stored data.
+
+Titles, tags and bodies use authenticated encryption under the master key.
+Audit entries carry actions and identifiers. Known credential patterns are
+rejected, but detection is incomplete. Never save secrets. Context is untrusted
+reference data. Review proposals before relying on them, especially project
+proposals which are accepted automatically by default.

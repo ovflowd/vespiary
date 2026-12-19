@@ -203,6 +203,10 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | `swarm.fallbacks`         | `[]`    | Ordered targets for unpinned jobs when accounts are unavailable, each a provider or `provider:model` |
 | `swarm.model`             | `null`  | Default model for jobs                                                                               |
 | `swarm.maxConcurrentJobs` | `3`     | Jobs at once per node; `cluster.capacity` overrides it on one node                                   |
+| `swarm.memoryTokens`      | `1500`  | Context budget per job or direct message, zero disables injection                                    |
+| `swarm.memoryAutoProject` | `true`  | Accept project proposals immediately                                                                 |
+| `swarm.memoryAutoShared`  | `false` | Accept shared proposals immediately                                                                  |
+| `swarm.memoryAutoPerson`  | `false` | Accept personal proposals immediately                                                                |
 | `swarm.maxAttempts`       | `3`     | Tries before a failing job is parked                                                                 |
 | `swarm.defaultMode`       | `rw`    | `rw` (worktree on a branch) or `ro` (read-only)                                                      |
 | `swarm.jobTimeoutMin`     | `240`   | A job running longer is stopped and fails                                                            |
