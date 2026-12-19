@@ -1,4 +1,5 @@
 import { html } from '../lib/html.mjs';
+import { href, jobPath } from '../lib/router.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { Card, Empty } from './ui.mjs';
 
@@ -23,6 +24,7 @@ export const MemoryList = ({ items, editable, edit, change }) =>
                   >
                 </div>
                 ${item.projectName ? html`<strong>${item.projectName}</strong>` : null}
+                ${item.sourceJobId ? html`<a href=${href(jobPath(item.sourceJobId))}>Source job ${item.sourceJobId}</a>` : null}
                 <pre>${item.body}</pre>
                 ${item.tags.length ? html`<div class="muted small">${item.tags.join(' · ')}</div>` : null}
                 ${

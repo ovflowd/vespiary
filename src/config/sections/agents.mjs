@@ -79,6 +79,10 @@ export const orchestratorSchema = z
 export const swarmSchema = z
   .strictObject({
     memoryTokens: z.number().int().min(0).max(16000).default(1500),
+    memoryEmbeddingModel: modelId.nullable().default('nomic-embed-text:v1.5'),
+    memorySuggestionModels: z
+      .record(z.string().min(1).max(128), modelId)
+      .default({}),
     memoryAutoProject: z.boolean().default(true),
     memoryAutoShared: z.boolean().default(false),
     memoryAutoPerson: z.boolean().default(false),

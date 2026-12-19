@@ -502,6 +502,9 @@ Each release's notes are its section of this file (see
 
 - Save shared, project or personal reference notes in Memory, review agent proposals and see which notes a job used.
 
+- Rank memories with local Ollama embeddings and opt projects into suggestions from successful jobs.
+- Preview Markdown files or folders, import unique notes for review and export memories as Markdown.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

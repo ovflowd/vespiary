@@ -1251,3 +1251,9 @@ Audit entries carry actions and identifiers. Known credential patterns are
 rejected, but detection is incomplete. Never save secrets. Context is untrusted
 reference data. Review proposals before relying on them, especially project
 proposals which are accepted automatically by default.
+
+Embedding and suggestion requests require a loopback Ollama origin, local
+model weights and no redirects. Only use a trusted local server. Vectors are
+encrypted with the memory and excluded from exports. File imports and
+automatic job suggestions always require review. Check files before uploading
+and keep plaintext exports private.

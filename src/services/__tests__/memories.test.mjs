@@ -128,7 +128,7 @@ it('reviews proposals, auto accepts project notes and bounds ranked context', as
     action: 'export',
     tags: ['unit'],
   });
-  assert.ok('items' in exported);
+  assert.ok('items' in exported && exported.items);
   assert.equal(exported.items.length, 1);
   await memoryCommand(s, owner, { action: 'import', items: exported.items });
 });
@@ -201,6 +201,6 @@ it('filters projects, archives and expiry, and honors review settings', async ()
     action: 'list',
     jobId: job.id,
   });
-  assert.ok('items' in history);
+  assert.ok('items' in history && history.items);
   assert.equal(history.items[0]?.uses, 1);
 });

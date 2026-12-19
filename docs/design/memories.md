@@ -18,5 +18,8 @@ data and keep private context out of shared conversations.
 
 1. Ship storage, scoped operations and review, bounded lexical retrieval,
    job links, dashboard, CLI, REST and MCP in 0.3.0.
-2. Plan local Ollama embeddings, suggestions after jobs and file imports
-   including CLAUDE.md.
+2. Ship [local ranking, job suggestions and Markdown import](../memories.md)
+   in 0.3.0. Use the same access checks before decryption and ranking.
+   Bind cached vectors to the encrypted content and guard background writes
+   with the previous nonce so a concurrent edit wins. Keep suggestion source
+   jobs separate from retrieval history. Recheck duplicates on import.

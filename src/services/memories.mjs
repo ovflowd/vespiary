@@ -2,136 +2,18 @@ import { forbidden, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 
 import { createAuditService } from './audit.mjs';
-import {
-  fields,
-  clean,
-  decode,
-  rankContext,
-  memoryInput,
-} from './memory-content.mjs';
+import { grant, assigned, resolve, read } from './memory-access.mjs';
+import { fields, clean, rankContext, memoryInput } from './memory-content.mjs';
+import { similarities, unchangedEmbedding } from './memory-embeddings.mjs';
+import { preview, markdown } from './memory-markdown.mjs';
+import { proposals } from './memory-suggestions.mjs';
 import { bindOperations } from './utils.mjs';
 
 export { memoryInput };
 
-/** @import {ServiceDeps, SettingsService,Job} from './types.d.ts' */
-/** @typedef {{actor:string,via:string,admin:boolean,projects:string[]|null,person?:string|null,job?:string,tokenId?:string,proposal?:'agent'|'orchestrator'}} Principal */
+/** @import {ServiceDeps, SettingsService,Job,QueueDeps} from './types.d.ts' */
+/** @import {Principal,Deps} from './memory-access.mjs' */
 /** @import {Input,Memory} from './memory-content.mjs' */
-/** @typedef {ServiceDeps & {settings:SettingsService}} Deps */
-
-/** Only the daemon can mark a token as assigned to a running worker.
- * @param {ServiceDeps} deps - Store
- * @param {string} tokenId - Token minted at launch
- */
-const grant = async ({ store }, tokenId) => {
-  await store.run('UPDATE api_tokens SET memory_access=1 WHERE id=?', [
-    tokenId,
-  ]);
-};
-
-/** A user-created token may have the same scope string as a worker.
- * @param {ServiceDeps} deps - Store
- * @param {string|undefined} tokenId - Verified id
- */
-const assigned = async ({ store }, tokenId) => {
-  if (!tokenId) {
-    return false;
-  }
-  const found = await store.get(
-    'SELECT id FROM api_tokens WHERE id=? AND memory_access=1 AND revoked=0',
-    [tokenId]
-  );
-  return Boolean(found);
-};
-
-/** Resolve a worker from its issued job token.
- * @param {Deps} deps - Services
- * @param {Principal} caller - Verified identity
- */
-const resolve = async (deps, caller) => {
-  const { store } = deps;
-  if (!caller.job) {
-    return caller;
-  }
-  const job = await store.get(
-    'SELECT project_id,requester_id FROM jobs WHERE id=?',
-    [caller.job]
-  );
-  if (!job) {
-    throw forbidden('Missing job');
-  }
-  const trusted = await assigned(deps, caller.tokenId);
-  return {
-    ...caller,
-    projects: [job.project_id],
-    person: trusted ? job.requester_id : null,
-  };
-};
-
-/** Apply ownership before search, counts or export.
- * @param {Deps} deps - Services
- * @param {Principal} p - Resolved caller
- * @param {Input} q - Filters
- */
-const read = async (deps, p, q) => {
-  const { store, clock } = deps;
-  let projects = '1=1';
-  if (p.projects) {
-    projects = p.projects.length
-      ? `project_id IN (${p.projects.map(() => '?').join(',')})`
-      : '1=0';
-  }
-  const clauses = [
-    `(scope='shared' OR (scope='person' AND person_id=?) OR (scope='project' AND ${projects}))`,
-  ];
-  const params = [p.person ?? null, ...(p.projects ?? [])];
-  for (const [column, value] of [
-    ['id', q.id],
-    ['scope', q.scope],
-    ['project_id', q.projectId],
-    ['status', q.status],
-  ]) {
-    if (value) {
-      clauses.push(`${column}=?`);
-      params.push(value);
-    }
-  }
-  if (q.jobId) {
-    if (p.job && q.jobId !== p.job) {
-      throw forbidden('Outside job scope');
-    }
-    if (p.projects) {
-      const job = await store.get('SELECT project_id FROM jobs WHERE id=?', [
-        q.jobId,
-      ]);
-      if (!job || !p.projects.includes(job.project_id)) {
-        throw notFound('Job unavailable');
-      }
-    }
-    clauses.push('id IN (SELECT memory_id FROM memory_jobs WHERE job_id=?)');
-    params.push(q.jobId);
-  }
-  if (p.proposal) {
-    clauses.push(
-      "((status='active' AND (expires_at IS NULL OR expires_at>?)) OR (status='pending' AND author=?))"
-    );
-    params.push(String(clock.now()), p.actor);
-  }
-  const rows = await store.all(
-    `SELECT m.*, (SELECT name FROM projects WHERE id=m.project_id) AS project_name, (SELECT count(*) FROM memory_jobs WHERE memory_id=m.id) AS uses FROM memories m WHERE ${clauses.join(' AND ')} ORDER BY updated_at DESC,id DESC`,
-    params
-  );
-  return rows
-    .map(row => decode(deps, row))
-    .filter(
-      m =>
-        (!q.search ||
-          `${m.title} ${m.body}`
-            .toLowerCase()
-            .includes(q.search.toLowerCase())) &&
-        q.tags?.every(tag => m.tags.includes(tag)) !== false
-    );
-};
-
 /** Resolve immutable scope keys on updates and check write permissions.
  * @param {Principal} p - Caller
  * @param {Input} q - Command
@@ -193,6 +75,9 @@ const review = async ({ settings }, p, q, { old, kind }) => {
   if (old) {
     return old.status;
   }
+  if (p.sourceJobId) {
+    return 'pending';
+  }
   if (q.action === 'import') {
     return q.status ?? 'active';
   }
@@ -207,6 +92,14 @@ const review = async ({ settings }, p, q, { old, kind }) => {
   };
   return accept[kind] ? 'active' : 'pending';
 };
+
+/** Preserve pin state across agent edits.
+ * @param {Principal} p - Caller
+ * @param {Input} q - Command
+ * @param {Memory|undefined} old - Existing memory
+ */
+const pinValue = (p, q, old) =>
+  p.proposal ? old?.pinned : (q.pinned ?? (q.action === 'pin' || old?.pinned));
 
 /** Seal content before binding any SQL parameters.
  * @param {Deps} deps - Key and store
@@ -227,11 +120,13 @@ const save = async (deps, p, q, { old, id }) => {
     body: clean(data.data.body),
     tags: (data.data.tags ?? []).map(clean),
   };
-  const sealed = secrets.seal(JSON.stringify(value), `memory:${id}`);
+  const embedding = unchangedEmbedding(old, value);
+  const sealed = secrets.seal(
+    JSON.stringify({ ...value, embedding }),
+    `memory:${id}`
+  );
   const state = await review(deps, p, q, { old, kind });
-  const pinned = p.proposal
-    ? old?.pinned
-    : (q.pinned ?? (q.action === 'pin' || old?.pinned));
+  const pinned = pinValue(p, q, old);
   const values = [
     sealed.nonce,
     sealed.ciphertext,
@@ -250,8 +145,9 @@ const save = async (deps, p, q, { old, id }) => {
     return;
   }
   const source = p.proposal ?? (q.action === 'import' ? 'import' : 'person');
+
   await store.run(
-    'INSERT INTO memories(nonce,ciphertext,tag,status,pinned,expires_at,updated_at,id,scope,project_id,person_id,author,source,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    'INSERT INTO memories(nonce,ciphertext,tag,status,pinned,expires_at,updated_at,id,scope,project_id,person_id,author,source,created_at,source_job_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     [
       ...values,
       kind,
@@ -260,6 +156,7 @@ const save = async (deps, p, q, { old, id }) => {
       p.actor,
       source,
       now,
+      p.sourceJobId ?? null,
     ]
   );
 };
@@ -297,6 +194,44 @@ const write = async (deps, p, q) => {
   });
   return id;
 };
+/** Recheck duplicates at commit even if the caller previewed earlier.
+ * @param {Deps} deps - Services
+ * @param {Principal} p - Caller
+ * @param {Input} q - File command
+ */
+const importFiles = async (deps, p, q) => {
+  if (p.proposal) {
+    throw forbidden('Only people can import files');
+  }
+  const { kind, project } = destination(p, q, undefined);
+  return deps.tx.run(
+    async () => {
+      const rows = await read(deps, p, {
+        action: 'list',
+        scope: kind,
+        projectId: project,
+      });
+      const plan = preview(q, rows);
+      if (q.action === 'preview') {
+        return plan;
+      }
+      const ids = [];
+      for (const section of plan.sections) {
+        const id = await write(deps, p, {
+          ...section,
+          action: 'import',
+          status: 'pending',
+          scope: kind,
+          projectId: project,
+        });
+        ids.push(id);
+      }
+      return { ids, duplicates: plan.duplicates };
+    },
+    { serializable: true }
+  );
+};
+
 /** Validate even non-HTTP calls.
  * @param {Deps} deps - Services
  * @param {Principal} caller - Verified identity
@@ -313,6 +248,9 @@ const execute = async (deps, caller, input) => {
   if (q.action === 'list' || q.action === 'export') {
     const rows = await read(deps, p, q);
     if (q.action === 'export') {
+      if (q.format === 'markdown') {
+        return { markdown: markdown(rows) };
+      }
       return { items: rows };
     }
     const start = q.offset ?? 0;
@@ -324,7 +262,10 @@ const execute = async (deps, caller, input) => {
       personal: Boolean(p.person),
     };
   }
-  return tx.run(
+  if (q.action === 'preview' || (q.action === 'import' && q.files)) {
+    return importFiles(deps, p, q);
+  }
+  const result = await tx.run(
     async () => {
       const ids = [];
       if (q.action === 'import') {
@@ -343,6 +284,11 @@ const execute = async (deps, caller, input) => {
     },
     { serializable: true }
   );
+  if (['create', 'update', 'approve'].includes(q.action)) {
+    const items = await read(deps, p, { action: 'list', id: result.ids[0] });
+    await similarities(deps, items);
+  }
+  return result;
 };
 
 /** Build transient reference data without changing the saved prompt.
@@ -367,11 +313,9 @@ const context = async (deps, job) => {
     proposal: 'agent',
   });
   const items = await read(deps, p, { action: 'list', status: 'active' });
-  const { text, ids } = rankContext(
-    items,
-    [...job.labels, job.title, job.prompt].join(' '),
-    config.memoryTokens
-  );
+  const query = [...job.labels, job.title, job.prompt].join(' ');
+  const scores = await similarities(deps, items, query);
+  const { text, ids } = rankContext(items, query, config.memoryTokens, scores);
   if (ids.length) {
     await tx.run(async () => {
       for (const id of ids) {
@@ -408,7 +352,11 @@ const chat = async (deps, person, text) => {
     },
     { action: 'list', status: 'active' }
   );
-  return rankContext(items, text, config.memoryTokens).text;
+  if (!config.memoryTokens) {
+    return '';
+  }
+  const scores = await similarities(deps, items, text);
+  return rankContext(items, text, config.memoryTokens, scores).text;
 };
 
 /** Keep access, review and audit identical across transports.
@@ -420,3 +368,40 @@ export const createMemoriesService = (deps, settings) =>
     { ...deps, settings },
     { execute, context, grant, assigned, chat }
   );
+
+/** Keep generated project notes pending even with agent auto-accept enabled.
+ * @param {QueueDeps} deps - Services
+ * @param {Job} job - Successful job
+ * @param {string} result - Result text
+ */
+export const suggestMemories = async (deps, job, result) => {
+  try {
+    const items = await proposals(deps, job, result);
+    if (!items.length) {
+      return;
+    }
+    await deps.tx.run(async () => {
+      for (const item of items) {
+        await write(
+          deps,
+          {
+            actor: 'local-model',
+            via: 'job',
+            admin: false,
+            projects: [job.projectId],
+            sourceJobId: job.id,
+            proposal: 'agent',
+          },
+          {
+            ...item,
+            action: 'create',
+            scope: 'project',
+            projectId: job.projectId,
+          }
+        );
+      }
+    });
+  } catch {
+    deps.log.warn({ jobId: job.id }, 'Memory suggestions unavailable');
+  }
+};

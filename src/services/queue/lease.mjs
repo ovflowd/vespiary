@@ -13,6 +13,7 @@ import {
 } from '../constants.mjs';
 import { completionOutcome, toLeasedJob } from '../job-model.mjs';
 import { getValue, setValue } from '../kv.mjs';
+import { suggestMemories } from '../memories.mjs';
 import { runsProviderJobs } from '../nodes.mjs';
 import { fromJson, sqlList, toJson } from '../utils.mjs';
 import { applyFailure } from './failure.mjs';
@@ -513,7 +514,10 @@ export const complete = async (deps, id, token, result = {}) => {
     });
   });
 
-  return reload(deps, id);
+  const job = await reload(deps, id);
+  const summary = result.resultText || result.resultSummary || '';
+  void suggestMemories(deps, job, summary);
+  return job;
 };
 
 /**

@@ -61,7 +61,7 @@ the reference lists every command, setting and route.
 - [Contributing](../CONTRIBUTING.md): the development setup, code style, tests and releases
 - [Writing the docs](contributing/documentation.md): how these pages are organized, the page
   template, what is generated from the code, and the checks
-- [Memory design](design/memories.md) and planned retrieval improvements
+- [Memory design](design/memories.md) and local retrieval
 - [Several orchestrators](design/multi-orchestrator.md): design of how orchestrators share requests
   and finished jobs through leases in the store ([built](architecture.md#several-orchestrators))
 - [Unified nodes](design/unified-nodes.md): design of one kind of node with optional agents,

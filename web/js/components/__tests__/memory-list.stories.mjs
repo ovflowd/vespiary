@@ -24,6 +24,7 @@ export default {
       {
         ...note,
         id: 'two',
+        sourceJobId: 'j_example',
         projectName: 'Dashboard',
         source: 'agent',
         title: 'Package layout',

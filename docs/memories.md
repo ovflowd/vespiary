@@ -37,5 +37,65 @@ up to 500 records per batch). Imports create copies. Supply an id for
 `reject`. The CLI uses these action names too.
 
 See [security](security.md#memory-privacy) and [settings](configuration.md).
-Local Ollama embeddings, suggestions after jobs and file imports including
-CLAUDE.md are planned.
+
+## Local ranking
+
+In **Integrations → Models**, install `nomic-embed-text:v1.5` on the node
+handling retrieval. Check the installed list there or run these commands
+with your node name.
+
+```sh
+vespiary models pull nomic-embed-text:v1.5 --node workstation
+vespiary models ls
+```
+
+Set `swarm.memoryEmbeddingModel` to another installed embedding model or
+`null` to disable embeddings. Vespiary checks the local Ollama inventory
+and weights before inference. It encrypts vectors with the text, refreshes
+them on edits and indexes up to 32 missing vectors per retrieval. A cosine
+similarity of at least 0.5 adds up to four points. A matching tag adds five
+and a matching word adds one. Pins always come first. Scored notes need a
+match to appear. Missing vectors, incompatible responses and unavailable
+models fall back to tag, word and recency ranking within the same budget.
+
+## Suggestions from jobs
+
+Install a local generation model and enable it for selected project IDs.
+For example, replace the example ID with the ID from your project list.
+
+```sh
+vespiary config set swarm.memorySuggestionModels '{"p_example":"qwen3:4b"}'
+```
+
+After a successful job the daemon can use its scrubbed result or summary
+to suggest up to three project decisions, conventions or gotchas. It tries
+once per five minutes per project and skips jobs linked to personal notes.
+Suggestions are off by default and never target Shared or Mine. Generation
+runs in the background. If the model fails, the job still succeeds.
+
+Open **Project → Pending review** in Memory to follow the source job, edit,
+approve or reject a suggestion. The agent auto-accept settings do not apply.
+
+## Markdown files
+
+Choose one destination in Memory. **Import Markdown** accepts individual
+files such as CLAUDE.md, AGENTS.md and MEMORY.md or a folder of notes.
+Review the preview, then select **Import for review**. **Export Markdown**
+downloads the selected scope and status as MEMORY.md. It includes titles
+and bodies only. Use JSON for tags and lifecycle settings.
+
+```sh
+vespiary memory preview '{"scope":"shared"}' AGENTS.md
+vespiary memory preview '{"scope":"shared"}' ./notes
+vespiary memory import '{"scope":"shared"}' ./notes
+vespiary memory export '{"scope":"shared","status":"active","format":"markdown"}' > MEMORY.md
+```
+
+The CLI reads local Markdown files recursively and skips hidden entries and
+symlinks. For REST, send `preview` and then `import` with `scope`, `projectId`
+for projects, and `files` containing objects with `name` and `text`. Each
+heading starting with one to six hashes starts a section outside fenced
+code. Leading text uses the filename. Keep batches within 800 KB and 500
+sections, with at most 160 characters per title and 8,000 per body.
+Matching bodies in the destination or batch count as duplicates regardless
+of case and whitespace. File imports always start pending.

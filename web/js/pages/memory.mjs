@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { Modal, DialogActions } from '../components/dialog.mjs';
 import { SelectField, TextField } from '../components/fields.mjs';
+import { MemoryFiles } from '../components/memory-files.mjs';
 import { MemoryList } from '../components/memory-list.mjs';
 import { Skeleton } from '../components/skeleton.mjs';
 import { Tabs, TabPanel } from '../components/tabs.mjs';
@@ -119,6 +120,7 @@ export const MemoryPage = () => {
     <${TabPanel} id=${scope}
       ><div class="stack">
         <${Filters} page=${page} />
+        <${Files} page=${page} />
         <${ErrorNotice} error=${list.error} retry=${list.reload} />
         ${list.loading ? html`<${Skeleton} />` : html`<${MemoryList} items=${list.data?.items ?? []} editable=${editable} edit=${setEditing} change=${change} />`}
         ${offset || list.data?.total > limit ? html`<div class="actions"><button type="button" disabled=${!offset} onClick=${() => setOffset(offset - limit)}>Previous</button>Page ${1 + offset / limit}<button type="button" disabled=${offset + limit >= list.data.total} onClick=${() => setOffset(offset + limit)}>Next</button></div>` : null}
@@ -247,4 +249,27 @@ const Filters = ({ page }) => {
     />
     ${id ? html`<button type="button" onClick=${() => setId(null)}>Show all</button>` : null}
   </div> `;
+};
+
+/** Bind file actions to a single writable destination.
+ * @param {{page:ReturnType<typeof useMemoryPage>}} props - Page state
+ */
+const Files = ({ page }) => {
+  const { editable, scope, projectId, list } = page;
+  return html`
+    ${
+      editable && (scope !== 'project' || projectId)
+        ? html`<${MemoryFiles}
+            key=${projectId ?? scope}
+            scope=${scope}
+            projectId=${projectId}
+            status=${page.status}
+            done=${() => {
+              page.filter(page.setStatus)('pending');
+              void list.reload();
+            }}
+          />`
+        : null
+    }
+  `;
 };

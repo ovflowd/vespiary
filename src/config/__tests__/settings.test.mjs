@@ -78,6 +78,8 @@ describe('settings schema', () => {
       model: null,
       maxConcurrentJobs: 3,
       memoryTokens: 1500,
+      memoryEmbeddingModel: 'nomic-embed-text:v1.5',
+      memorySuggestionModels: {},
       memoryAutoShared: false,
       memoryAutoProject: true,
       memoryAutoPerson: false,

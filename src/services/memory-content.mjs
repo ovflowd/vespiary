@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { invalid } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
+import { cache, embedding } from './memory-embeddings.mjs';
 import { toBuffer } from './utils.mjs';
 /** @import {ServiceDeps} from './types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
@@ -16,6 +17,7 @@ export const fields = z.object({
   pinned: z.boolean().optional(),
   expiresAt: z.number().int().positive().nullable().optional(),
 });
+const storedFields = fields.extend({ embedding: embedding.optional() });
 const portable = fields.extend({
   scope,
   projectId: key.nullable().optional(),
@@ -26,6 +28,7 @@ export const memoryInput = z.strictObject({
     'list',
     'export',
     'import',
+    'preview',
     'create',
     'update',
     'archive',
@@ -40,6 +43,17 @@ export const memoryInput = z.strictObject({
   search: z.string().max(300).optional(),
   offset: z.number().int().nonnegative().optional(),
   limit: z.number().int().min(1).max(100).optional(),
+  format: z.literal('markdown').optional(),
+  files: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(255),
+        text: z.string().max(800000),
+      })
+    )
+    .min(1)
+    .max(500)
+    .optional(),
   items: z.array(portable).max(500).optional(),
 });
 /** @typedef {z.infer<typeof memoryInput>} Input */
@@ -74,8 +88,9 @@ export const decode = ({ secrets }, row) => {
     },
     `memory:${row.id}`
   );
-  const content = fields.parse(JSON.parse(plain.toString()));
-  return {
+  const content = storedFields.parse(JSON.parse(plain.toString()));
+  const item = {
+    sourceJobId: row.source_job_id ?? null,
     id: String(row.id),
     scope: scope.parse(row.scope),
     projectId: row.project_id ?? null,
@@ -93,6 +108,8 @@ export const decode = ({ secrets }, row) => {
     lastUsed: row.last_used === null ? null : Number(row.last_used),
     uses: Number(row.uses),
   };
+  cache.set(item, { nonce: toBuffer(row.nonce), embedding: content.embedding });
+  return item;
 };
 /** @typedef {ReturnType<typeof decode>} Memory */
 
@@ -102,8 +119,9 @@ export const decode = ({ secrets }, row) => {
  * @param {Memory[]} items - Newest first
  * @param {string} query - Job text
  * @param {number} budget - Token ceiling
+ * @param {Map<string,number>} [scores] - Cosine similarity by id
  */
-export const rankContext = (items, query, budget) => {
+export const rankContext = (items, query, budget, scores = new Map()) => {
   const words = new Set(query.toLowerCase().match(/[\p{L}\p{N}_-]+/gu));
   const terms = [...words].slice(0, 100);
   const ranked = items
@@ -112,8 +130,17 @@ export const rankContext = (items, query, budget) => {
       const score =
         item.tags.filter(tag => words.has(tag.toLowerCase())).length * 5 +
         terms.filter(word => word.length > 2 && text.includes(word)).length;
-      return { item, score };
+      const similarity = scores.get(item.id);
+      return {
+        item,
+        score:
+          score +
+          (similarity !== undefined && similarity >= 0.5 ? similarity * 4 : 0),
+      };
     })
+    .filter(
+      ({ item, score }) => item.pinned || score > 0 || !scores.has(item.id)
+    )
     .toSorted(
       (a, b) =>
         Number(b.item.pinned) - Number(a.item.pinned) || b.score - a.score

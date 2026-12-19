@@ -1,0 +1,121 @@
+import { forbidden, notFound } from '#core/errors.mjs';
+
+import { decode } from './memory-content.mjs';
+/** @import {ServiceDeps,SettingsService} from './types.d.ts' */
+/** @typedef {{actor:string,via:string,admin:boolean,projects:string[]|null,person?:string|null,job?:string,sourceJobId?:string,tokenId?:string,proposal?:'agent'|'orchestrator'}} Principal */
+/** @import {Input} from './memory-content.mjs' */
+/** @typedef {ServiceDeps & {settings:SettingsService}} Deps */
+
+/** Only the daemon can mark a token as assigned to a running worker.
+ * @param {ServiceDeps} deps - Store
+ * @param {string} tokenId - Token minted at launch
+ */
+export const grant = async ({ store }, tokenId) => {
+  await store.run('UPDATE api_tokens SET memory_access=1 WHERE id=?', [
+    tokenId,
+  ]);
+};
+
+/** A user-created token may have the same scope string as a worker.
+ * @param {ServiceDeps} deps - Store
+ * @param {string|undefined} tokenId - Verified id
+ */
+export const assigned = async ({ store }, tokenId) => {
+  if (!tokenId) {
+    return false;
+  }
+  const found = await store.get(
+    'SELECT id FROM api_tokens WHERE id=? AND memory_access=1 AND revoked=0',
+    [tokenId]
+  );
+  return Boolean(found);
+};
+
+/** Resolve a worker from its issued job token.
+ * @param {Deps} deps - Services
+ * @param {Principal} caller - Verified identity
+ */
+export const resolve = async (deps, caller) => {
+  const { store } = deps;
+  if (!caller.job) {
+    return caller;
+  }
+  const job = await store.get(
+    'SELECT project_id,requester_id FROM jobs WHERE id=?',
+    [caller.job]
+  );
+  if (!job) {
+    throw forbidden('Missing job');
+  }
+  const trusted = await assigned(deps, caller.tokenId);
+  return {
+    ...caller,
+    projects: [job.project_id],
+    person: trusted ? job.requester_id : null,
+  };
+};
+
+/** Apply ownership before search, counts or export.
+ * @param {Deps} deps - Services
+ * @param {Principal} p - Resolved caller
+ * @param {Input} q - Filters
+ */
+export const read = async (deps, p, q) => {
+  const { store, clock } = deps;
+  let projects = '1=1';
+  if (p.projects) {
+    projects = p.projects.length
+      ? `project_id IN (${p.projects.map(() => '?').join(',')})`
+      : '1=0';
+  }
+  const clauses = [
+    `(scope='shared' OR (scope='person' AND person_id=?) OR (scope='project' AND ${projects}))`,
+  ];
+  const params = [p.person ?? null, ...(p.projects ?? [])];
+  for (const [column, value] of [
+    ['id', q.id],
+    ['scope', q.scope],
+    ['project_id', q.projectId],
+    ['status', q.status],
+  ]) {
+    if (value) {
+      clauses.push(`${column}=?`);
+      params.push(value);
+    }
+  }
+  if (q.jobId) {
+    if (p.job && q.jobId !== p.job) {
+      throw forbidden('Outside job scope');
+    }
+    if (p.projects) {
+      const job = await store.get('SELECT project_id FROM jobs WHERE id=?', [
+        q.jobId,
+      ]);
+      if (!job || !p.projects.includes(job.project_id)) {
+        throw notFound('Job unavailable');
+      }
+    }
+    clauses.push('id IN (SELECT memory_id FROM memory_jobs WHERE job_id=?)');
+    params.push(q.jobId);
+  }
+  if (p.proposal) {
+    clauses.push(
+      "((status='active' AND (expires_at IS NULL OR expires_at>?)) OR (status='pending' AND author=?))"
+    );
+    params.push(String(clock.now()), p.actor);
+  }
+  const rows = await store.all(
+    `SELECT m.*, (SELECT name FROM projects WHERE id=m.project_id) AS project_name, (SELECT count(*) FROM memory_jobs WHERE memory_id=m.id) AS uses FROM memories m WHERE ${clauses.join(' AND ')} ORDER BY updated_at DESC,id DESC`,
+    params
+  );
+  return rows
+    .map(row => decode(deps, row))
+    .filter(
+      m =>
+        (!q.search ||
+          `${m.title} ${m.body}`
+            .toLowerCase()
+            .includes(q.search.toLowerCase())) &&
+        q.tags?.every(tag => m.tags.includes(tag)) !== false
+    );
+};
