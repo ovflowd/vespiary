@@ -262,7 +262,8 @@ const getJob = async (ctx, request) => {
   const [shown] = await withVisibleParents(ctx.services, auth, [job]);
 
   const resources = await jobResources(ctx, job);
-  return { ...shown, resources };
+  const catalog = await ctx.services.kv.get('catalog-jobs', id);
+  return { ...shown, resources, ...(catalog ? { catalog } : {}) };
 };
 
 /**

@@ -11,6 +11,7 @@ import {
   APPROVAL_REF_ATTEMPTS,
   APPROVAL_SHORT_REF_ATTEMPTS,
   APPROVAL_SHORT_REF_LENGTH,
+  CATALOG_APPROVAL_KINDS as catalog,
   SYSTEM_APPROVAL_KINDS,
 } from './constants.mjs';
 import { assertLandDecision } from './land-decision.mjs';
@@ -336,13 +337,12 @@ const projectOf = async ({ store }, approval) => {
  */
 const assertMayDecide = async (deps, approval, decision) => {
   assertLandDecision(approval, decision);
-  const decider = {
-    roles: decision.roles,
-    permissions: decision.permissions ?? null,
-  };
+  if (catalog.includes(approval.kind) && !decision.roles.includes('owner')) {
+    throw forbidden('Only owners can decide catalog approvals');
+  }
   const project = await projectOf(deps, approval);
 
-  if (!may(decider, 'approve', { project })) {
+  if (!may(decision, 'approve', { project })) {
     throw forbidden(
       `${decision.by} may not decide approvals ${project ? `for ${project.name}` : 'outside their projects'}`
     );

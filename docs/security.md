@@ -1242,3 +1242,20 @@ What Scorecard's Pinned-Dependencies check still flags, on purpose:
   release, so Vespiary checks the transport instead: redirects are followed one at a time and the
   URL and every hop must be https, and the script is saved to a private temporary file and run
   with bash, never piped. The default agent install, npm, needs no script at all.
+
+## Job tools and skills
+
+Treat [server declarations](mcp-servers.md), tool schemas, results and
+[skill files](skills.md) as untrusted prompt input. Check for instructions to
+ignore rules or disclose data even when the dashboard shows no warning.
+Only add HTTPS indexes the daemon should contact. Refresh runs from the
+daemon and rejects redirects. Skills require a trusted signing key by default. An owner
+with a passkey session can [allow unsigned skills](skills.md#trusting-a-skill)
+per hub. This is audited and requires owner approval for each unsigned pin. An admin API
+credential can approve servers. Protect it like the owner session.
+
+The tool filter controls discovery and calls through the bridge. Sandbox
+policy still governs direct commands and network requests. Call reports
+come from job-writable files and are advisory. A compromised job can alter
+them. Skill scripts are text files and can run through an interpreter in
+the sandbox. No server executable is installed or verified by Vespiary.

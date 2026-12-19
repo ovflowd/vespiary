@@ -3,6 +3,7 @@ import { registerApprovalCommands } from './approvals.mjs';
 import { registerAuthCommands } from './auth.mjs';
 import { registerBackupCommand } from './backup.mjs';
 import { registerBoardCommands } from './board.mjs';
+import { registerCatalogCommands } from './catalog.mjs';
 import { registerConfigCommands } from './config.mjs';
 import { registerEventCommands } from './events.mjs';
 import { registerGitCommands } from './git.mjs';
@@ -64,6 +65,7 @@ const COMMAND_GROUPS = [
   registerTokenCommands,
   registerAuthCommands,
   registerSecretCommands,
+  registerCatalogCommands,
   registerReportCommands,
   registerEventCommands,
   registerLogCommands,

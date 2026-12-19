@@ -374,6 +374,16 @@ export const approvalEffect = (approval, context = {}) => {
         text: `Vespiary drains ${node}, and once no job runs there its root helper upgrades ${packageNames(detail.packages)} with apt.`,
         tone: 'warn',
       };
+    case 'unsigned-skill':
+      return {
+        text: `Agents can follow instructions from ${detail.name} ${detail.version} in enabled projects. No trusted publisher vouches for this pin. Checksum ${detail.checksum}.`,
+        tone: 'danger',
+      };
+    case 'mcp-server':
+      return {
+        text: mcpEffect(detail),
+        tone: 'danger',
+      };
     case 'mcp.confirm':
       return {
         text: `The MCP client can call ${detail.tool ?? 'the tool'} once more with the same arguments, and the call runs.`,
@@ -405,3 +415,13 @@ export const byDeadline = approvals =>
  * @returns {string} The dashboard path
  */
 export const approvalPath = ref => `/approvals?ref=${encodeURIComponent(ref)}`;
+
+/** @param {Record<string,unknown>} detail - Declaration or call */
+function mcpEffect(detail) {
+  if (!detail.tool) {
+    return 'Jobs in the selected scope can start this server and call its tools under the listed policies.';
+  }
+  return detail.policy === 'once'
+    ? 'This job can call this tool again with different arguments without another prompt.'
+    : 'The bridge forwards this call with the arguments shown.';
+}

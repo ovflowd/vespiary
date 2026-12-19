@@ -162,6 +162,8 @@ describe('API server', () => {
     });
     const { token } = await expectJson(created, 201);
     const read = await d.httpFetch('/api/v1/queue', { token });
+    const catalog = await d.httpFetch('/api/v1/mcp-servers', { token });
+    await expectJson(catalog, 403);
     await expectJson(read, 200);
     const write = await d.httpFetch('/api/v1/queue/clear', {
       token,

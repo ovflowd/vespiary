@@ -294,6 +294,8 @@ export const STATUS_EVENTS = [
  * own wording of the action, never a caller's.
  */
 export const SYSTEM_APPROVAL_KINDS = [
+  'mcp-server',
+  'unsigned-skill',
   'queue.clear',
   'runner.job',
   'node.files.fetch',
