@@ -10,7 +10,7 @@ import { createTestServices } from '#test/services.mjs';
 import { regressions } from '../evidence.mjs';
 import { fastForward } from '../fast-forward.mjs';
 import { approver } from '../land.mjs';
-import { control, nextEntry, readLane } from '../merge.mjs';
+import { control, controls, nextEntry, readLane, saveLane } from '../merge.mjs';
 import { processProject, tick } from '../processor.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Lane} from '../merge.mjs' */
@@ -36,6 +36,10 @@ it('orders eligible work, skips failed dependencies and gates standing approvals
     entries: [dependent, first, { ...first, id: 'c' }],
   };
   assert.equal(nextEntry(lane), first);
+  for (const state of ['unknown: verify', 'needs verification']) {
+    first.state = state;
+    assert.equal(nextEntry(lane), undefined);
+  }
   first.state = 'failed';
   assert.equal(nextEntry(lane)?.id, 'c');
   first.state = 'landed';
@@ -48,6 +52,12 @@ it('orders eligible work, skips failed dependencies and gates standing approvals
   delete lane.grant;
   assert.equal(approver(lane, dependent, 15), undefined);
 });
+it('rejects unsupported cancel, edit and bulk commands before dispatch', () => {
+  for (const action of ['cancel', 'edit', 'bulk']) {
+    assert.equal(controls.safeParse({ action, id: 'a' }).success, false);
+  }
+});
+
 it('accepts fixed or identical baseline failures and blocks new failures', () => {
   assert.deepEqual(
     regressions(['1-a', '1-b', 'ok', '1-d'], ['ok', '1-b', '1-c', '1-e']),
@@ -180,6 +190,12 @@ for (const scenario of [
     const pending = await readLane(ctx, p);
     if (scenario === 'failure') {
       assert.equal(pending.entries[0].state, 'failed');
+      await control(ctx, { action: 'remove', id }, 'agent', false);
+      await assert.rejects(
+        control(ctx, { action: 'retry', id }, 'owner', true)
+      );
+      const removed = await readLane(ctx, p);
+      assert.equal(removed.entries[0].state, 'removed');
       return;
     }
     assert.equal(pending.entries[0].state, 'needs decision');
@@ -341,6 +357,46 @@ echo ${next} >refs/heads/main
       await tick(ctx);
       const paused = await readLane(ctx, p);
       assert.deepEqual(paused, final);
+      if (scenario === 'unreadable') {
+        assert.equal(tip, head);
+        await verifyBlocked();
+        await tick(ctx);
+        const blocked = await readLane(ctx, p);
+        assert.deepEqual(blocked, final);
+        await control(
+          ctx,
+          { action: 'reconcile', id, candidate: head, outcome: 'landed' },
+          'owner',
+          true
+        );
+        const reconciled = await readLane(ctx, p);
+        assert.equal(reconciled.entries[0].state, 'landed');
+      }
+    }
+    /** An interrupted push may already have landed on the remote. */
+    async function verifyBlocked() {
+      for (const owner of [false, true]) {
+        const actor = owner ? 'owner' : 'agent';
+        for (const action of /** @type {const} */ ([
+          'remove',
+          'retry',
+          'priority',
+          'up',
+          'down',
+          'add',
+          'fix',
+          'approve',
+        ])) {
+          await assert.rejects(
+            control(ctx, { action, id }, actor, owner),
+            /needs reconciliation/
+          );
+        }
+      }
+      await assert.rejects(
+        control(ctx, { action: 'resume', id: p.id }, 'owner', true),
+        /needs reconciliation/
+      );
     }
     if (scenario === 'exit1') {
       assert.equal(cleanupState, 'landed');
@@ -374,6 +430,11 @@ echo ${next} >refs/heads/main
       };
       await assert.rejects(control(ctx, decision, 'agent', false));
       if (scenario === 'unknown') {
+        const legacy = structuredClone(final);
+        legacy.entries[0].state = 'needs verification';
+        await saveLane(ctx, final, legacy);
+        await verifyBlocked();
+        const tip = await run('rev-parse', 'main');
         await assert.rejects(
           control(ctx, decision, 'owner', true),
           /contradicts/
@@ -384,14 +445,34 @@ echo ${next} >refs/heads/main
           'owner',
           true
         );
+        const events = await audit.list({ action: 'merge.not-landed' });
+        assert.equal(events[0].data.observedBase, tip);
+        assert.equal(events[0].data.new, head);
+        assert.equal(events[0].data.reconciledBy, 'owner');
       } else {
         const tree = await run('rev-parse', `${head}^{tree}`);
         const later = await run('commit-tree', tree, '-p', head, '-m', 'later');
         await run('branch', '-f', 'main', later);
+        await assert.rejects(
+          control(ctx, decision, 'operator', true),
+          /contradicts/
+        );
+        await assert.rejects(
+          control(
+            ctx,
+            { ...decision, outcome: 'not-landed' },
+            'operator',
+            true
+          ),
+          /contradicts/
+        );
+        await run('branch', '-f', 'main', head);
         await control(ctx, decision, 'operator', true);
         const events = await audit.list({ action: 'merge.landed' });
         assert.equal(events.length, 1);
         assert.equal(events[0].actor, 'operator');
+        assert.equal(events[0].data.observedBase, head);
+        assert.equal(events[0].data.new, head);
         assert.equal(events[0].data.approver, 'owner');
       }
       await control(ctx, { action: 'resume', id: p.id }, 'owner', true);

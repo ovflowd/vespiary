@@ -9,8 +9,13 @@ const namespace = 'merge.audit';
 /** @param {ModuleContext} ctx - Daemon
  * @param {Lane} old - Leased snapshot
  * @param {Lane} lane - Confirmed result
- * @param {{entry:Entry,operator?:string}} outcome - Tested commits and optional reconciler */
-export async function saveOutcome(ctx, old, lane, { entry: e, operator }) {
+ * @param {{entry:Entry,operator?:string,observedBase?:string}} outcome - Tested commits and optional reconciler */
+export async function saveOutcome(
+  ctx,
+  old,
+  lane,
+  { entry: e, operator, observedBase }
+) {
   const key = randomUUID();
   const { kv } = ctx.services;
   const record = {
@@ -26,6 +31,7 @@ export async function saveOutcome(ctx, old, lane, { entry: e, operator }) {
       review: e.review,
       old: e.base,
       new: e.candidate,
+      observedBase,
       base: lane.base,
       project: lane.project,
       approver: e.actor,

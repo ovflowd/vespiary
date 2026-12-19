@@ -291,7 +291,7 @@ function isIntegrationBranch(branch, id) {
  * @param {Project} project - Pinned remote
  * @param {Lane} lane - Protected branch
  * @param {Entry} entry - Ambiguous landing */
-export async function containsCandidate(ctx, project, lane, entry) {
+export async function inspectCandidate(ctx, project, lane, entry) {
   await using cleanup = new AsyncDisposableStack();
   const { options } = await access(ctx, project, cleanup, entry);
   const { source } = project;
@@ -301,7 +301,7 @@ export async function containsCandidate(ctx, project, lane, entry) {
   }
   const tip = await readBase(source, lane.base, options);
   if (tip === candidate) {
-    return true;
+    return { tip, included: true };
   }
   await git(['init', '--bare', '--quiet'], options);
   await fetchHistory(options, source, lane.base, tip);
@@ -314,13 +314,13 @@ export async function containsCandidate(ctx, project, lane, entry) {
     throw conflict('Cannot inspect candidate');
   }
   if (probe.stdout.trim() === `${candidate} missing`) {
-    return false;
+    return { tip, included: false };
   }
   if (probe.stdout.trim() !== 'commit') {
     throw conflict('Invalid candidate');
   }
   const included = await includesCommit(options, tip, candidate);
-  return included;
+  return { tip, included };
 }
 
 /** @param {import('#executor/types.d.ts').GitOptions} options - Private repository

@@ -110,13 +110,15 @@ history and audit log for the candidate and confirm no write is still in flight.
 In **Queue**, sign in with a fresh owner passkey when prompted and choose the
 outcome.
 
-- **Mark as landed** verifies that the protected branch contains the candidate,
-  even if the branch has advanced. This satisfies jobs that depend on the entry.
-- **Mark as not landed** verifies that the candidate is absent and requeues the
+- **Mark as landed** verifies that the protected branch tip matches the candidate
+  exactly. This satisfies jobs that depend on the entry.
+- **Requeue** verifies that the candidate is absent and requeues the
   work for fresh integration, checks and approval.
 
 If the host is unavailable or contradicts the selected outcome, the entry stays
-unresolved. After reconciliation, resume the queue. Use **Remove** only to abandon
+unresolved. A later tip containing the candidate blocks both outcomes. Only an
+owner can reconcile the entry. Until then, edits, removal and resume are blocked.
+After reconciliation, resume the queue. Use **Remove** only to abandon
 work that did not land. Removal leaves its dependents blocked.
 
 The same decision is available through `POST /merge-queue` and MCP
