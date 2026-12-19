@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import { mkdtempDisposable } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
@@ -9,6 +6,7 @@ import { createLogger } from '#core/logger.mjs';
 import { socketFetch } from '#core/socket-fetch.mjs';
 import { startDaemon } from '#src/daemon.mjs';
 import { mockHookHost } from '#test/hook-host.mjs';
+import { tempDirectory } from '#test/temp.mjs';
 
 mockHookHost();
 
@@ -53,7 +51,7 @@ const adminFetch = (socket, path, init) => {
  */
 export const startTestDaemon = async (options = {}) => {
   // Short prefix: unix socket paths are limited to ~107 bytes.
-  const home = await mkdtempDisposable(join(tmpdir(), 'vsp-'));
+  const home = await tempDirectory('vsp-');
   const env = {
     ...options.env,
     VESPIARY_HOME: home.path,

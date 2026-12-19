@@ -4,6 +4,7 @@ import { it } from 'node:test';
 
 import { scrubText as scrubDiagnostic } from '#core/scrub.mjs';
 import { scrubText } from '#services/logs.mjs';
+import { assertLinear } from '#test/scaling.mjs';
 import { redactText } from '#web/lib/redact.mjs';
 import { transcriptRows } from '#web/lib/transcript.mjs';
 
@@ -138,26 +139,39 @@ it('redacts decoded fields after terminal cleanup without clipping', () => {
     assert.ok(rendered.includes('x'.repeat(500)));
   }
 });
-it('scans unterminated and repeated OSC and CSI controls in bounded time', () => {
+
+/**
+ * Exercise both transcript renderers on repeated control sequences.
+ *
+ * @param {number} scale - Input size multiplier
+ */
+const scanControls = scale => {
   const input = `before\x1b]title\x1b\\after\x9b31m\x1b[12\nvisible${'\x9d'.repeat(
-    300000
+    75000 * scale
   )}hidden\nend`;
-  const start = performance.now();
+
   const rows = transcriptRows('codex')(input, true);
   let output = '';
   prettyLogs('codex', chunk => {
     output += chunk;
   })(input, true);
   for (const prefix of ['a-', 'http://x', 'eyJ-', 'token']) {
-    const plain = prefix.repeat(30000);
+    const plain = prefix.repeat(7500 * scale);
     assert.equal(transcriptRows('claude')(plain, true)[0].text, plain);
   }
-  assert.ok(performance.now() - start < 2000);
+
   assert.deepEqual(
     rows.map(row => row.text),
     ['beforeafter', 'visible', 'end']
   );
   assert.equal(output, 'beforeafter\nvisible\nend\n');
+};
+
+it('scans unterminated and repeated OSC and CSI controls in linear time', () => {
+  assertLinear(
+    () => scanControls(1),
+    () => scanControls(4)
+  );
 });
 it('keeps failures even for empty or repeated final answers', () => {
   const rows = transcriptRows('claude')(
@@ -381,11 +395,18 @@ it('hides seeded random secrets across quoting styles and terminal controls', ()
   }
 });
 
-it('scans a megabyte of nested assignments and escaped quotes in under a second', () => {
-  const input = `PASSWORD="${' TOKEN=\\"'.repeat(131072)}private`;
-  const start = performance.now();
-  assert.equal(redactText(input), 'PASSWORD=[redacted]');
-  assert.ok(performance.now() - start < 1000);
+it('scans nested assignments and escaped quotes in linear time', () => {
+  const fragment = ' TOKEN=\\"'.repeat(16_384);
+  const small = `PASSWORD="${fragment}private`;
+  const large = `PASSWORD="${fragment.repeat(4)}private`;
+  assert.equal(
+    redactText(`PASSWORD="${fragment.repeat(8)}private`),
+    'PASSWORD=[redacted]'
+  );
+  assertLinear(
+    () => redactText(small),
+    () => redactText(large)
+  );
 });
 
 it('masks assignment schemes and credentials together in all renderers', () => {

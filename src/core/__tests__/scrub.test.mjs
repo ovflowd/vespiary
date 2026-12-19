@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { assertLinear } from '#test/scaling.mjs';
+
 import {
   containsSecret,
   maskDiagnosticBlocks,
@@ -193,11 +195,12 @@ it('leaves unrelated mixed escapes and near matches untouched', () => {
   }
 });
 
-it('scans a MiB of repeated header prefixes in under 100 ms', () => {
-  const input = 'a-'.repeat(512 * 1024);
-  const start = performance.now();
-  const result = maskDiagnosticBlocks(input);
-  const elapsed = performance.now() - start;
-  assert.ok(elapsed < 100, elapsed.toString());
-  assert.ok(result.length < input.length);
+it('scales linearly on repeated header prefixes', () => {
+  const small = 'a-'.repeat(128 * 1024);
+  const input = small.repeat(4);
+  assert.ok(maskDiagnosticBlocks(input).length < input.length);
+  assertLinear(
+    () => maskDiagnosticBlocks(small),
+    () => maskDiagnosticBlocks(input)
+  );
 });

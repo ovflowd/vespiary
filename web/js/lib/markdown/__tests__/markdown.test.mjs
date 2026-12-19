@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { assertLinear } from '#test/scaling.mjs';
+
 import { MAX_DEPTH, parseInline, safeHref } from '../inline.mjs';
 import { parseMarkdown } from '../parse.mjs';
 
@@ -349,6 +351,16 @@ describe('parseInline', () => {
   });
 });
 
+/**
+ * Evict the inline parser's last bracket map before each scan.
+ *
+ * @param {string} input - Pathological Markdown
+ */
+const scan = input => {
+  parseMarkdown('[]');
+  parseMarkdown(input);
+};
+
 describe('untrusted input', () => {
   it('keeps raw HTML as text', () => {
     const text =
@@ -391,7 +403,7 @@ describe('untrusted input', () => {
     ]);
   });
 
-  it('stays fast on pathological input', () => {
+  it('scales linearly on pathological input', () => {
     const inputs = [
       '*a '.repeat(30_000),
       '_a '.repeat(30_000),
@@ -405,11 +417,11 @@ describe('untrusted input', () => {
       '| a |\n'.repeat(5000),
     ];
     for (const input of inputs) {
-      const started = performance.now();
-      parseMarkdown(input);
-      assert.ok(
-        performance.now() - started < 2000,
-        `slow on ${JSON.stringify(input.slice(0, 12))}…`
+      const small = input.slice(-Math.ceil(input.length / 4));
+      assertLinear(
+        () => scan(small),
+        () => scan(input),
+        JSON.stringify(input.slice(0, 12))
       );
     }
   });
