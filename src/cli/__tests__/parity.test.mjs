@@ -736,6 +736,7 @@ describe('CLI parity with the dashboard', () => {
       await run(['nodes', 'undrain', 'n_paritytwo'], { check: true });
       await run(['nodes', 'capabilities', 'n_paritytwo'], { check: true });
       await run(['nodes', 'tunnel', 'n_paritytwo']);
+      await run(['nodes', 'tunnel']);
       await run(['nodes', 'capabilities', 'n_paritytwo', '--enable', 'files'], {
         check: true,
       });

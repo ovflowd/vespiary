@@ -67,18 +67,26 @@ const latencyOf = samples => {
 };
 
 /**
- * Counts one call under its key, sharing `OTHER_KEY` once the map is full.
+ * Finds a counter under its key, sharing `OTHER_KEY` once the map is full.
  *
  * @param {Map<string, CallCounts>} counts - The counts by key
  * @param {string} key - The op or API path
- * @param {CallOutcome} outcome - How it ended
- * @returns {void}
+ * @returns {CallCounts} The mutable counters
  */
-const countCall = (counts, key, outcome) => {
+export const callSlot = (counts, key) => {
   const slot =
     counts.has(key) || counts.size < TUNNEL_CALL_KEYS - 1 ? key : OTHER_KEY;
   const entry = counts.get(slot) ?? { total: 0, failed: 0, timedOut: 0 };
 
+  counts.set(slot, entry);
+  return entry;
+};
+
+/** Increment one call row.
+ * @param {CallCounts} entry - The counters
+ * @param {CallOutcome} outcome - How it ended
+ */
+export const countCall = (entry, outcome) => {
   entry.total += 1;
 
   if (outcome === 'failed') {
@@ -86,8 +94,6 @@ const countCall = (counts, key, outcome) => {
   } else if (outcome === 'timeout') {
     entry.timedOut += 1;
   }
-
-  counts.set(slot, entry);
 };
 
 /**
@@ -120,9 +126,10 @@ const remember = (history, entry) => {
  * frame body.
  *
  * @param {{ now: () => number }} clock - Wall-clock time in ms
+ * @param {Pick<LinkStats,"count"|"frame">} [aggregate] - Hub totals
  * @returns {LinkStats} The stats
  */
-export const createLinkStats = clock => {
+export const createLinkStats = (clock, aggregate) => {
   const startedAt = clock.now();
   /** @type {number[]} */
   const samples = [];
@@ -175,6 +182,7 @@ export const createLinkStats = clock => {
      * @param {number} size - Its bytes
      */
     frame(direction, size) {
+      aggregate?.frame(direction, size);
       if (direction === 'in') {
         traffic.messagesIn += 1;
         traffic.bytesIn += size;
@@ -193,7 +201,11 @@ export const createLinkStats = clock => {
      * @param {CallOutcome} outcome - How it ended
      */
     count(kind, key, outcome) {
-      countCall(counts[kind], key, outcome);
+      // The call book owns aggregate calls, even after link eviction.
+      if (kind === 'requests') {
+        aggregate?.count(kind, key, outcome);
+      }
+      countCall(callSlot(counts[kind], key), outcome);
     },
 
     /**

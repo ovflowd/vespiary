@@ -407,6 +407,15 @@ export interface TunnelHub {
   info(nodeId: string): TunnelInfo;
   /** Everything the hub saw of a node's tunnel since this daemon started. */
   stats(nodeId: string): Promise<HubTunnelView>;
+  summary(): {
+    listening: boolean;
+    trackedSince: number;
+    traffic: ReturnType<
+      ReturnType<typeof import('./tunnel-traffic.mjs').createTraffic>['view']
+    >;
+    events: import('./tunnel-hub-state.mjs').HubState['events'];
+  };
+  lastReconnect(nodeId: string): number | null;
   /**
    * Asks a node something over its tunnel; waits for a dropped tunnel to come
    * back within the grace period, else fails with E_UNAVAILABLE.

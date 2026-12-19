@@ -150,7 +150,8 @@ The rest are groups of subcommands:
   (a `node` token and the command that joins a machine, printed once:
   `nodes add <name> [--capabilities agents,files] [--ttl 30d] [--join-url <url>]`),
   `capabilities` (what a node does: `agents`, `runners`, `files`), `tunnel` (a satellite's tunnel:
-  `nodes tunnel <id>` on the primary, `nodes tunnel` on the satellite for its own end;
+  `nodes tunnel` for the local listener or a satellite's own end,
+  `nodes tunnel <id>` for one satellite on the primary;
   [cluster.md](cluster.md#tunnel-status)), `drain`, `undrain`, `rm`, and
   `files` for the folders nodes share: `list`, and per node `roots`, `ls`, `stat`, `fetch`, `put`,
   `policy`, `queue` and `unqueue` (drops waiting for a node that is asleep), and on the node itself

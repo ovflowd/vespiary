@@ -30,6 +30,7 @@ import { createTunnelClient, tunnelUrl } from '../tunnel-client.mjs';
 import { hubState, nextPingIn, statsOf } from '../tunnel-hub-state.mjs';
 import { getTunnelHub } from '../tunnel-hub.mjs';
 import { closeReason, createLinkStats, OTHER_KEY } from '../tunnel-stats.mjs';
+import { createTraffic } from '../tunnel-traffic.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { NodeTunnel, TunnelHub } from '../types.d.ts' */
@@ -54,6 +55,33 @@ const manualClock = (start = 1_000_000) => {
 };
 
 describe('tunnel stats', () => {
+  it('expires traffic from each window independently', () => {
+    const clock = manualClock();
+    const traffic = createTraffic(clock);
+    traffic.count('calls', 'health', 'timeout');
+    traffic.frame('in', 123);
+    clock.advance(3600000);
+    traffic.count('requests', 'GET /cluster/info', 'failed');
+    assert.equal(traffic.view().hour.total, 1);
+    assert.equal(traffic.view().day.errors, 2);
+    assert.equal(traffic.view().day.bytesIn, 123);
+    clock.advance(86400000);
+    assert.equal(traffic.view().day.total, 0);
+  });
+
+  it('reports the listening endpoint before any satellite joins', async t => {
+    const daemon = await startTestDaemon({ modules: [createClusterModule()] });
+    t.after(() => daemon.stop());
+    const response = await daemon.adminFetch('/api/v1/cluster/tunnel');
+    const summary = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(summary.listening, true);
+    assert.equal(summary.connected, 0);
+    assert.deepEqual(summary.satellites, []);
+    assert.match(summary.url, /^ws:.*\/api\/v1\/cluster\/tunnel$/);
+    assert.equal(summary.traffic.day.total, 0);
+  });
+
   it('keeps a rolling window of round trips', () => {
     const stats = createLinkStats(manualClock());
 
@@ -274,6 +302,33 @@ describe('tunnel timings', () => {
     assert.equal(nextPingIn(state), 15_000, 'until it reconnects');
   });
 
+  it('counts pending calls once after eviction and on shutdown', async () => {
+    const state = hubState(
+      /** @type {any} */ ({ log: silent, clock: manualClock() }),
+      { inject: async () => /** @type {any} */ ({}) }
+    );
+    statsOf(state, 'old', 1);
+    const answered = state.calls.call('old', 'health', {});
+    const pending = state.calls.call('old', 'status', {});
+    statsOf(state, 'new', 1);
+    assert.equal(state.stats.has('old'), false);
+    state.calls.settle('old', {
+      id: 1,
+      ok: true,
+      result: { ok: true, version: VERSION, uptimeMs: 1, time: 1 },
+    });
+    await answered;
+    state.calls.rejectAll(new Error('shutdown'));
+    await assert.rejects(pending, /shutdown/);
+    const { hour, day } = state.traffic.view();
+    for (const window of [hour, day]) {
+      assert.equal(window.total, 2);
+      assert.equal(window.errors, 1);
+      assert.equal(window.calls.health?.total, 1);
+      assert.equal(window.calls.status?.failed, 1);
+    }
+  });
+
   it('forgets the down node quiet the longest past the bound, never a connected one', () => {
     const clock = manualClock();
     const state = hubState(
@@ -393,6 +448,14 @@ describe('tunnel status', () => {
     assert.equal(hub.info('n_status').state, 'connected');
     assert.ok(hub.info('n_status').latencyMs !== null);
 
+    const result = await primary.adminFetch('/api/v1/cluster/tunnel');
+    const summary = await result.json();
+    assert.equal(summary.connected, 1);
+    assert.equal(summary.satellites[0].state, 'connected');
+    assert.equal(summary.events[0].event, 'connected');
+    assert.equal(summary.traffic.hour.calls.health.total, 1);
+    assert.equal(summary.traffic.day.requests['GET /cluster/info'].total, 1);
+    assert.equal(JSON.stringify(summary).includes(token), false);
     const own = tunnel.stats();
 
     assert.equal(own.state, 'connected');
@@ -451,11 +514,17 @@ describe('tunnel status', () => {
 
     assert.equal(disconnects[1].reason, 'replaced');
     assert.equal(disconnects[1].code, 4000);
+    const result = await primary.adminFetch('/api/v1/cluster/tunnel');
+    const summary = await result.json();
+    assert.equal(summary.connected, 0);
+    assert.ok(summary.satellites[0].lastReconnect);
+    assert.equal(summary.events[0].event, 'disconnected');
+    assert.equal(summary.events[0].reason, 'missed-pong');
     await closedSecond;
     assert.equal(second.readyState, WebSocket.CLOSED);
   });
 
-  it('lets only owners read a tunnel and answers for satellites only', async () => {
+  it('restricts both tunnel views to owners and per-node stats to satellites', async () => {
     const observer = await primary.services.tokens.create({
       label: 'watcher',
       role: 'observer',
@@ -472,9 +541,10 @@ describe('tunnel status', () => {
 
     assert.equal(self.status, 409, 'a standalone node keeps no tunnel');
 
-    const own = await primary.adminFetch('/api/v1/cluster/tunnel');
-
-    assert.equal(own.status, 409, 'not a satellite');
+    const denied = await primary.httpFetch('/api/v1/cluster/tunnel', {
+      token: observer.token,
+    });
+    assert.equal(denied.status, 403);
 
     const missing = await primary.adminFetch('/api/v1/nodes/n_nope/tunnel');
 

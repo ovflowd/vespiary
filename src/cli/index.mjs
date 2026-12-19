@@ -4,6 +4,7 @@ import { isVespiaryError } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
 
 import { registerCommands } from './commands/index.mjs';
+import { escapeControls, escapeLines } from './format.mjs';
 import { processIo } from './io.mjs';
 import { createOutput } from './output.mjs';
 import { CliExit } from './prompts.mjs';
@@ -43,7 +44,7 @@ export const buildProgram = io => {
        * @returns {void}
        */
       writeErr: text => {
-        io.stderr.write(text);
+        io.stderr.write(escapeLines(text));
       },
     })
     .exitOverride();
@@ -73,7 +74,9 @@ const printDetails = (io, error, message) => {
 
     const path = Array.isArray(detail.path) ? detail.path.join('.') : '';
 
-    io.stderr.write(`  ${path ? `${path}: ` : ''}${detail.message}\n`);
+    io.stderr.write(
+      `  ${escapeControls(path ? `${path}: ${detail.message}` : String(detail.message))}\n`
+    );
   }
 };
 

@@ -255,7 +255,9 @@ const addNode = async (ctx, name) => {
     );
 
     ctx.io.stderr.write(`${note}\n`);
-    ctx.out.line(data.command);
+    for (const line of data.command.split('\n')) {
+      ctx.out.line(line);
+    }
   });
 };
 

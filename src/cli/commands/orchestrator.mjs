@@ -8,7 +8,7 @@ import { TMUX_SESSION, TMUX_SOCKET } from '#orchestrator/constants.mjs';
 import { choice, intArg } from '../arguments.mjs';
 import { DEFAULT_PANE_LINES, MAX_PANE_LINES } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
-import { formatProvider, formatTime } from '../format.mjs';
+import { escapeLines, formatProvider, formatTime } from '../format.mjs';
 import { readValueArg } from '../input.mjs';
 import { isInteractive } from '../io.mjs';
 import { CliExit } from '../prompts.mjs';
@@ -70,7 +70,9 @@ export const showPane = async (ctx, base = MAIN_BASE) => {
   }
 
   ctx.out.result(body, data =>
-    ctx.io.stdout.write(String(data.text ?? '').replace(/\n?$/, '\n'))
+    ctx.io.stdout.write(
+      escapeLines(String(data.text ?? '')).replace(/\n?$/, '\n')
+    )
   );
 };
 

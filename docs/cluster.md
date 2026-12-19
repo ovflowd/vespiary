@@ -317,6 +317,16 @@ satellite's tunnel as `connected` with its last round trip, `reconnecting` or `d
 
 #### Tunnel status
 
+On the primary, open **Nodes → Tunnel** or run `vespiary nodes tunnel` (also with
+`--json`). Owners can also read `GET /api/v1/cluster/tunnel`. Each member reports its own
+listener, connected count, joined satellites and last 20 connection changes. The WebSocket
+URL uses the same default as **Add a node**. Set `instance.publicUrl` if it points to localhost
+or omits a proxy prefix. Each satellite authenticates with its bound node token.
+
+The last hour and day include the current minute and the previous 59 or 1,439 minutes
+since startup. Calls count on completion in either direction. Errors include failed calls
+and timeouts. **Tunnel settings** opens **Settings → Cluster → Tunnel**.
+
 Both ends keep what they see of the tunnel in memory, from their daemon's start: never a payload, a
 token or a frame's body. The primary keeps, for each satellite:
 
