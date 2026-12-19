@@ -1,13 +1,33 @@
+import { randomUUID } from 'node:crypto';
 import { styleText } from 'node:util';
 
 import { stringify as stringifyYaml } from 'yaml';
 
-import { COLUMN_FORMATS, formatCell, humanTimes } from './format.mjs';
+import {
+  COLUMN_FORMATS,
+  escapeControls,
+  formatCell,
+  humanTimes,
+} from './format.mjs';
 
 /**
  * @import { Column, CommandContext, Io, Output, StyleFormat }
  * from './types.d.ts'
  */
+
+// Styled fragments can be interpolated into untrusted lines and table cells.
+// Keep the CLI's own SGR prefixes distinct until all controls are escaped.
+const STYLE_PREFIX = randomUUID();
+const STYLE_PATTERN = new RegExp(`${STYLE_PREFIX}(?=[0-9;]+m)`, 'gu');
+const SGR = '\u001b[';
+
+/**
+ * Restore only styling generated locally for this invocation.
+ *
+ * @param {string} text - Escaped output
+ * @returns {string} Styled output
+ */
+const renderStyles = text => text.replaceAll(STYLE_PATTERN, SGR);
 
 /**
  * The text of one table cell: the column's getter, field and formatter
@@ -105,6 +125,20 @@ const printPairs = ({ line, style }, pairs) => {
 };
 
 /**
+ * Defer styling of fragments until the whole line has been escaped.
+ * An explicit stream means the caller will write directly to it.
+ *
+ * @param {Io} io - Process streams
+ * @returns {Output['style']} The style formatter
+ */
+const outputStyle = io => (format, text, stream) => {
+  const styled = styleText(format, escapeControls(text), {
+    stream: stream ?? io.stdout,
+  });
+  return stream ? styled : styled.replaceAll(SGR, STYLE_PREFIX);
+};
+
+/**
  * Creates the CLI's single output layer: human text (colored only on a TTY)
  * or stable JSON with `--json`.
  *
@@ -115,16 +149,7 @@ const printPairs = ({ line, style }, pairs) => {
 export const createOutput = (io, options = {}) => {
   const json = Boolean(options.json);
 
-  /**
-   * Colors text when the stream is a terminal that supports it.
-   *
-   * @param {StyleFormat} format - The style
-   * @param {string} text - The text to style
-   * @param {NodeJS.WritableStream} [stream] - The stream the text goes to
-   * @returns {string} The styled text
-   */
-  const style = (format, text, stream = io.stdout) =>
-    styleText(format, text, { stream });
+  const style = outputStyle(io);
 
   /**
    * Writes one line to stdout.
@@ -133,7 +158,7 @@ export const createOutput = (io, options = {}) => {
    * @returns {void}
    */
   const line = (text = '') => {
-    io.stdout.write(`${text}\n`);
+    io.stdout.write(`${renderStyles(escapeControls(text))}\n`);
   };
 
   /**
@@ -155,7 +180,9 @@ export const createOutput = (io, options = {}) => {
    * @returns {void}
    */
   const report = (color, label, text) => {
-    io.stderr.write(`${style(color, label, io.stderr)} ${text}\n`);
+    io.stderr.write(
+      `${style(color, label, io.stderr)} ${escapeControls(text)}\n`
+    );
   };
 
   return {
@@ -259,7 +286,7 @@ export const createOutput = (io, options = {}) => {
  */
 export const tell = (ctx, text) => {
   if (ctx.out.json) {
-    ctx.io.stderr.write(`${text}\n`);
+    ctx.io.stderr.write(`${renderStyles(escapeControls(text))}\n`);
   } else {
     ctx.out.line(text);
   }

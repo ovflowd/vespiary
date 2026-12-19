@@ -1,5 +1,6 @@
 import { enc, examples } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
+import { escapeLines } from '../format.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, CommandContext, Io } from '../types.d.ts' */
@@ -70,7 +71,7 @@ const showWrite = async (ctx, id, path) => {
     } else if (data.truncated && !data.patch) {
       ctx.out.info(`${data.path}: too large to show`);
     } else {
-      ctx.io.stdout.write(data.patch);
+      ctx.io.stdout.write(escapeLines(data.patch));
 
       if (data.truncated) {
         ctx.out.warn('the diff was cut short');

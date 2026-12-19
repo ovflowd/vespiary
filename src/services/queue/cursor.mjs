@@ -1,4 +1,9 @@
-import { createHash } from 'node:crypto';
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from 'node:crypto';
 
 import { z } from 'zod';
 
@@ -9,6 +14,15 @@ import { idCursor } from '../utils.mjs';
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {QueueFilters} from './manage.mjs' */
 
+const signingKey = randomBytes(32);
+
+/**
+ * @param {Buffer} payload - Filter digest and scheduling tuple
+ * @returns {Buffer} Daemon authentication tag
+ */
+const sign = payload =>
+  createHmac('sha256', signingKey).update(payload).digest();
+
 /**
  * @param {string} cursor - Opaque queue position
  * @param {string} filter - Selection and caller scope
@@ -17,6 +31,15 @@ import { idCursor } from '../utils.mjs';
 const decodePosition = (cursor, filter) => {
   try {
     if (cursor.length <= 512 && /^[\w-]+$/u.test(cursor)) {
+      const bytes = Buffer.from(cursor, 'base64url');
+      const payload = bytes.subarray(32);
+      if (
+        bytes.length <= 32 ||
+        bytes.toString('base64url') !== cursor ||
+        !timingSafeEqual(bytes.subarray(0, 32), sign(payload))
+      ) {
+        throw invalid('Invalid signature');
+      }
       const [, ...key] = z
         .tuple([
           z.literal(filter),
@@ -26,7 +49,7 @@ const decodePosition = (cursor, filter) => {
           z.int(),
           idCursor,
         ])
-        .parse(JSON.parse(Buffer.from(cursor, 'base64url').toString()));
+        .parse(JSON.parse(payload.toString()));
       return key;
     }
   } catch {
@@ -56,8 +79,8 @@ export const queueCursor = (query, states, projectId) => {
   /** @param {Row} last - Final row of a non-terminal page
    * @returns Encoded scheduling position
    */
-  const encode = last =>
-    Buffer.from(
+  const encode = last => {
+    const payload = Buffer.from(
       JSON.stringify([
         filter,
         Number(last.bucket),
@@ -66,6 +89,8 @@ export const queueCursor = (query, states, projectId) => {
         Number(last.created_at),
         last.id,
       ])
-    ).toString('base64url');
+    );
+    return Buffer.concat([sign(payload), payload]).toString('base64url');
+  };
   return { key, encode };
 };

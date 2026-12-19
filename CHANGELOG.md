@@ -493,6 +493,30 @@ Each release's notes are its section of this file (see
   jobs, reviews, fixes and unpublished commits survive the upgrade on SQLite and PostgreSQL.
 - Diagnostics now redact credentials beside Unicode punctuation, across folded Authorization
   headers and through layered encodings. Scanning long header prefixes takes linear time.
+
+- Dashboard activity and log pages now use opaque cursors so scrolling through older entries
+  keeps hidden event IDs private. Queue pages also reject altered cursors.
+
+- Nodes now shows the Tunnel endpoint, connections, traffic and a link to Tunnel settings
+  before the first satellite joins. Run `vespiary nodes tunnel` for the same overview.
+
+- Web chat slides in between navigation and the page and remembers whether you left it
+  open. Below 760 pixels it fills the screen.
+
+- The Files dialog now guides you through sharing folders and shows when Files is on.
+
+- Git checks now appear above the tabs with links and individual retries. Git and runner checks
+  expand automatically when they need attention.
+
+- Security shows people, devices and short browser names, with IDs in tooltips. You can copy
+  credential IDs from Sessions and People.
+
+- Diagnostics now mask credentials across mixed URL, JSON and HTML escapes even when a
+  decoded line break belongs to the credential.
+
+- Models and Add integration now share a searchable catalogue with compact rows and detail pages.
+  Compare variants against a node’s memory or review connections before adding another.
+
 - Account rows show compact usage meters with timestamps in tooltips. Sign in appears only when
   needed, with an icon to sign in again on connected accounts.
 - Failing accounts now show the error, its time and a suggested fix in the status tooltip.

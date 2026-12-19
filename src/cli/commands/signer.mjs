@@ -4,6 +4,7 @@ import { invalid } from '#core/errors.mjs';
 import { SIGNER_DEFAULTS } from '#security/constants.mjs';
 
 import { bind, clientOptions, optionPath } from '../context.mjs';
+import { escapeLines } from '../format.mjs';
 import { stableNodePath } from '../system.mjs';
 
 /** @import { Command } from 'commander' */
@@ -84,7 +85,7 @@ const printSetup = ({ out, io }, result, defaultSocket) => {
 
   if (result.unit) {
     out.line();
-    io.stdout.write(result.unit);
+    io.stdout.write(escapeLines(result.unit));
   }
 };
 

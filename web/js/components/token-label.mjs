@@ -6,12 +6,27 @@ import { Badge, StateBadge } from './ui.mjs';
 /** @import { Markup } from '../types.d.ts' */
 
 /**
+ * Match the generated client label only when the token scope confirms its ID.
+ *
+ * @param {string | null} scope - Token scope
+ * @param {string} label - Token label
+ * @returns {boolean} Whether the client ID can be hidden
+ */
+const isClient = (scope, label) =>
+  Boolean(
+    scope?.startsWith('oauth:') &&
+    label.startsWith('oauth:') &&
+    label.endsWith(` (${scope.slice(6)})`)
+  );
+
+/**
  * Identifies a token by its job or client, keeping distinct custom labels.
  *
- * @param {{ token: { label: string, scope: string | null, job?: { id: string, title: string, state: string } } }} props - Listed token
+ * @param {{ token: { id?: string, label: string, scope: string | null, job?: { id: string, title: string, state?: string } } }} props - Listed token
  * @returns {Markup} The label and any extra scope or purpose
  */
-export const TokenLabel = ({ token: { label, scope, job } }) => {
+export const TokenLabel = ({ token: { id, label, scope, job } }) => {
+  const title = id ? `${label} (${id})` : label;
   const jobLabel = scope?.startsWith('job:') ? scope.replace(':', ' ') : null;
   if (job) {
     const purpose = label === `${jobLabel} commit` ? 'commit' : label;
@@ -20,32 +35,30 @@ export const TokenLabel = ({ token: { label, scope, job } }) => {
         <a
           class="token-name truncate"
           href=${href(jobPath(job.id))}
-          title=${`${job.title} (${job.id})`}
+          title=${`${job.title} (${job.id})${id ? ` · ${id}` : ''}`}
           >${job.title}</a
         >
-        <${StateBadge} state=${job.state} />
+        ${job.state && html`<${StateBadge} state=${job.state} />`}
       </div>
       ${
         purpose !== jobLabel && purpose !== job.title && purpose !== scope
-          ? html`<div class="muted small">${purpose}</div>`
+          ? html`<div class="muted small truncate" title=${title}>
+              ${purpose}
+            </div>`
           : null
       }`;
   }
 
-  if (
-    scope?.startsWith('oauth:') &&
-    label.startsWith('oauth:') &&
-    label.endsWith(` (${scope.slice(6)})`)
-  ) {
+  if (isClient(scope, label)) {
     const client = actorOf(`token:${label}`);
 
     return html`<div class="row">
-      <span class="token-name truncate" title=${label}>${client.name}</span>
+      <span class="token-name truncate" title=${title}>${client.name}</span>
       <${Badge} plain=${true} title=${scope}>${client.role}<//>
     </div>`;
   }
 
   const extra = scope && scope !== label && jobLabel !== label;
-  return html`<div class="token-name truncate" title=${label}>${label}</div>
+  return html`<div class="token-name truncate" title=${title}>${label}</div>
     ${extra ? html`<div class="token-name truncate muted small" title=${scope}>${scope}</div>` : null}`;
 };

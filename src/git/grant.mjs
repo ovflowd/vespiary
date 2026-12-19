@@ -39,6 +39,7 @@ import { checkTransportExpiry } from './transport.mjs';
  * @typedef {object} GrantDeps
  * @property {Pick<Services, 'git' | 'secrets' | 'kv' | 'projects' | 'audit' | 'settings'>}
  * services - Accounts, secrets, minted tokens and the audit log
+ * @property {string} [grantKey] - Satellite attempt key, otherwise the local job id
  * @property {HostDeps} host - fetch, the clock and binaries
  * @property {Pick<Logger, 'warn'>} log - Where revocation failures go
  */
@@ -118,9 +119,10 @@ export const resolveProject = async (services, project) => {
  * @returns {Promise<void>}
  */
 const remember = async (deps, jobId, record) => {
-  const stored = await deps.services.kv.get(MINTED_NAMESPACE, jobId);
+  const key = deps.grantKey ?? jobId;
+  const stored = await deps.services.kv.get(MINTED_NAMESPACE, key);
   const list = Array.isArray(stored) ? stored : [];
-  await deps.services.kv.set(MINTED_NAMESPACE, jobId, [...list, record], {
+  await deps.services.kv.set(MINTED_NAMESPACE, key, [...list, record], {
     encrypt: true,
   });
 };
@@ -385,7 +387,8 @@ export const buildGrant = async (deps, { jobId, projectId, purpose, mode }) => {
  * @returns {Promise<number>} How many tokens were revoked
  */
 export const releaseGrants = async (deps, jobId) => {
-  const stored = await deps.services.kv.get(MINTED_NAMESPACE, jobId);
+  const key = deps.grantKey ?? jobId;
+  const stored = await deps.services.kv.get(MINTED_NAMESPACE, key);
   const list = /** @type {MintedToken[]} */ (
     Array.isArray(stored) ? stored : []
   );
@@ -417,7 +420,7 @@ export const releaseGrants = async (deps, jobId) => {
     }
   }
 
-  await deps.services.kv.delete(MINTED_NAMESPACE, jobId);
+  await deps.services.kv.delete(MINTED_NAMESPACE, key);
 
   return revoked;
 };

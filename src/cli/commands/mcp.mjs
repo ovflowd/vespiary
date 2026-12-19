@@ -6,6 +6,7 @@ import { TOKEN_ROLES } from '#services/constants.mjs';
 
 import { choice, enc } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
+import { escapeControls } from '../format.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, CommandContext, Io } from '../types.d.ts' */
@@ -53,7 +54,7 @@ const CLIENT_COLUMNS = [
  * @returns {void}
  */
 const warnOn = (ctx, text) => {
-  ctx.io.stderr.write(`${text}\n`);
+  ctx.io.stderr.write(`${escapeControls(text)}\n`);
 };
 
 /**

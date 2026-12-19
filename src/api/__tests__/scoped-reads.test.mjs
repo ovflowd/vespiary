@@ -873,7 +873,11 @@ describe('reads of a person limited to some projects', () => {
     }
   });
 
-  it('continues past 2000 hidden events to older activity', async t => {
+  it('protects sparse activity and log continuations across users, filters and scopes', async t => {
+    const reader = await sessionOf('Pager', {
+      roles: ['member'],
+      permissions: { actions: ['ask'], projects: ['alpha'] },
+    });
     const visible = await d.services.eventsLog.append('job.updated', {
       data: { jobIds: [ids.alphaJob], projectIds: [ids.alpha] },
     });
@@ -883,23 +887,105 @@ describe('reads of a person limited to some projects', () => {
     // Exercise the real scope filter without committing 2,000 transactions.
     const rows = Array.from({ length: 2000 }, (_, i) => ({
       ...hidden,
-      id: hidden.id + 1999 - i,
+      id: 9876543210123 + 1999 - i,
     }));
     rows.push(visible);
     t.mock.method(
       d.services.eventsLog,
       'recent',
-      async ({ before: boundary = Infinity, limit = 500 }) =>
-        rows.filter(row => row.id < boundary).slice(0, limit)
+      async (
+        /** @type {{before?:number,limit?:number,types?:string[]}} */ {
+          before: boundary = Infinity,
+          limit = 500,
+          types,
+        }
+      ) => {
+        assert.equal(types, undefined);
+        return rows.filter(row => row.id < boundary).slice(0, limit);
+      }
     );
-    const url = '/api/v1/events/recent?types=job.updated&limit=1';
-    const first = await get(sessions.scoped, url);
-    assert.deepEqual(first.body.events, []);
-    assert.equal(first.body.next, hidden.id);
-    const second = await get(
-      sessions.scoped,
-      `${url}&before=${first.body.next}`
+    const logs = rows.slice(-801).map(row => ({
+      ...row,
+      source: 'event',
+      sourceId: String(row.id),
+      id: `e${row.id}`,
+    }));
+    t.mock.method(
+      d.services.logs,
+      'list',
+      async (
+        /** @type {{before?:string,limit:number,q?:string}} */ {
+          before: cursor,
+          limit,
+          q,
+        }
+      ) => {
+        assert.equal(q, undefined);
+        const start = cursor
+          ? logs.findIndex(row => row.sourceId === cursor.split(':')[2]) + 1
+          : 0;
+        const entries = logs.slice(start, start + limit);
+        const last = entries.at(-1);
+        return {
+          entries,
+          next:
+            last && start + limit < logs.length
+              ? `${last.at}:event:${last.sourceId}`
+              : null,
+        };
+      }
     );
-    assert.deepEqual(second.body.events[0].data.jobIds, [ids.alphaJob]);
+    const pages = [];
+    for (const [url, field, changed] of [
+      [
+        '/api/v1/events/recent?limit=1&types=job.updated',
+        'events',
+        'job.deleted',
+      ],
+      ['/api/v1/logs?limit=1&since=24h&q=job.updated', 'entries', 'other'],
+    ]) {
+      const first = await get(reader.headers, url);
+      assert.deepEqual(first.body[field], []);
+      const token = first.body.next;
+      assert.equal(typeof token, 'string');
+      assert.ok(!token.includes('9876543210123'));
+      assert.ok(!Buffer.from(token, 'base64url').includes('9876543210123'));
+      const path = `${url}&before=${token}`;
+      const second = await get(reader.headers, path);
+      assert.deepEqual(second.body[field][0].data.jobIds, [ids.alphaJob]);
+      const foreign = await get(sessions.scoped, path);
+      assert.equal(foreign.status, 400);
+      const changedFilter = await get(
+        reader.headers,
+        path.replace('job.updated', changed)
+      );
+      assert.equal(changedFilter.status, 400);
+      const forged = Buffer.from(token, 'base64url');
+      forged.writeUInt8(forged.readUInt8(20) ^ 1, 20);
+      const tampered = await get(
+        reader.headers,
+        `${url}&before=${forged.toString('base64url')}`
+      );
+      assert.equal(tampered.status, 400);
+      pages.push(path);
+    }
+    const now = d.daemon.ctx.clock.now();
+    const clock = t.mock.method(
+      d.daemon.ctx.clock,
+      'now',
+      () => now + 16 * 60_000
+    );
+    for (const path of pages) {
+      const rejected = await get(reader.headers, path);
+      assert.equal(rejected.status, 400);
+    }
+    clock.mock.restore();
+    await d.services.people.update(reader.id, {
+      permissions: { actions: ['ask'], projects: ['alpha', SECRET] },
+    });
+    for (const path of pages) {
+      const rejected = await get(reader.headers, path);
+      assert.equal(rejected.status, 400);
+    }
   });
 });

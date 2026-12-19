@@ -1,7 +1,7 @@
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
-import { AddIntegration } from '../../pages/integrations/picker.mjs';
+import { IntegrationCatalogue } from '../../pages/integrations/picker.mjs';
 import {
   AccountCards,
   AddAccount,
@@ -44,7 +44,12 @@ const ACCOUNTS = [
 ];
 
 const KINDS = [
-  { group: 'agent', kind: 'claude', label: 'Claude Code' },
+  {
+    group: 'agent',
+    kind: 'claude',
+    label: 'Claude Code',
+    add: 'vespiary accounts add claude',
+  },
   { group: 'agent', kind: 'codex', label: 'OpenAI Codex' },
 ];
 
@@ -133,11 +138,10 @@ export const None = {
  * @type {StoryObj<typeof AccountCards>}
  */
 export const AddingAnAgent = {
-  render: () =>
-    html`<${AddIntegration} open=${true} group="agent" onClose=${() => {}} />`,
+  render: () => html`<${IntegrationCatalogue} id="claude" />`,
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
-    const claude = await body.findByRole('button', { name: 'Claude Code' });
+    const claude = await body.findByRole('button', { name: 'Add Claude Code' });
     await userEvent.click(claude);
     const cards = await body.findByRole('list', { name: 'Accounts' });
     await expect(within(cards).getAllByRole('listitem')).toHaveLength(2);

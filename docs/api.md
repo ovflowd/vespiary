@@ -495,7 +495,7 @@ The protocol satellites speak to the primary, and the state of the cluster.
 | `POST /cluster/git/release` | node       | Revoke the tokens minted for a satellite's job |
 | `GET /cluster/status`       | read       | Read the cluster                               |
 | `GET /cluster/info`         | read, node | Read this instance                             |
-| `GET /cluster/tunnel`       | admin      | Read a satellite's own tunnel                  |
+| `GET /cluster/tunnel`       | admin      | Read the local tunnel endpoint                 |
 | `POST /cluster/join`        | node       | Join as a satellite                            |
 | `POST /cluster/node`        | node       | Report a satellite's stats                     |
 | `POST /cluster/lease`       | node       | Lease a job                                    |

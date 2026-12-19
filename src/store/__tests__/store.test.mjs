@@ -70,6 +70,23 @@ for (const driver of DRIVERS) {
       }
     });
 
+    it('upgrades the paging schema with the account migrations in order', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const paging = MIGRATIONS.findIndex(m => m.id === '017_paging');
+      assert.ok(paging >= 0);
+      await migrate(fresh.store, {
+        migrations: MIGRATIONS.slice(0, paging + 1),
+      });
+      const applied = await migrate(fresh.store);
+      assert.deepEqual(applied.slice(0, 3), [
+        '018_account_verification',
+        '019_account_failure',
+        '020_credential_revision',
+      ]);
+      const repeated = await migrate(fresh.store);
+      assert.deepEqual(repeated, []);
+    });
+
     it('commits a transaction and rolls back on error', async () => {
       await t.store.tx(async db => {
         await db.run(

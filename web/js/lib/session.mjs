@@ -174,5 +174,6 @@ export const signIn = async () => {
  */
 export const signOut = async () => {
   await api.post('/auth/logout', {});
+  authState.value = null;
   await refreshAuth();
 };

@@ -1,10 +1,13 @@
 import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
+import { dashboardBaseUrl } from '#api/auth/relying-party.mjs';
 import { idParams, validate } from '#api/helpers.mjs';
 import { conflict, unavailable } from '#core/errors.mjs';
 
+import { nodeHealth } from './health.mjs';
 import { createNodeOps } from './node-ops.mjs';
 import { getRemoteQueue } from './queue.mjs';
 import { bareUrl } from './tunnel-client-state.mjs';
+import { tunnelUrl } from './tunnel-client.mjs';
 import { getTunnelHub } from './tunnel-hub.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
@@ -79,19 +82,50 @@ const nodeTunnel = async (ctx, request) => {
 };
 
 /**
- * A satellite's own view of its tunnel to the primary, or `https` when it
+ * The local hub or a satellite's own tunnel, or `https` when it
  * polls instead.
  *
  * @param {ModuleContext} ctx - The module context
+ * @param {FastifyRequest} request - Supplies the join URL fallback
  * @returns {Promise<Record<string, unknown>>} The view
  */
-const ownTunnel = async ctx => {
+const ownTunnel = async (ctx, request) => {
   const client = getRemoteQueue(ctx);
 
   if (!client) {
-    throw conflict(
-      'this node is no satellite: GET /nodes/:id/tunnel shows a satellite’s tunnel here'
-    );
+    const instance = await ctx.services.settings.get('instance');
+    const dashboard = await ctx.services.settings.get('dashboard');
+    const base = dashboardBaseUrl(request, {
+      publicUrl: instance.publicUrl,
+      origins: dashboard.origins,
+      port: ctx.config.listen.port,
+    });
+    const nodes = await ctx.services.nodes.list();
+    const now = ctx.clock.now();
+    const hub = getTunnelHub(ctx);
+    const satellites = nodes
+      .filter(node => node.role === 'satellite')
+      .map(node => ({
+        id: node.id,
+        name: node.name,
+        health: nodeHealth(node, now),
+        state: 'down',
+        ...hub?.info(node.id),
+        lastReconnect: hub?.lastReconnect(node.id) ?? null,
+      }));
+    return {
+      transport: 'hub',
+      url: bareUrl(tunnelUrl(base)),
+      authentication: 'Bearer token bound to the joined node',
+      connected: satellites.filter(node => node.connected).length,
+      satellites,
+      ...(hub?.summary() ?? {
+        listening: false,
+        events: [],
+        traffic: null,
+        trackedSince: null,
+      }),
+    };
   }
 
   if (!client.tunnel) {

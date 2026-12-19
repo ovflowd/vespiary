@@ -1,6 +1,7 @@
 import { hash } from 'node:crypto';
 
 import { scrubText } from '#core/scrub.mjs';
+import { redactUrl } from '#core/url.mjs';
 
 import { classifyFailure } from './account-failure.mjs';
 import { ACCOUNT_ERROR_MAX } from './constants.mjs';
@@ -20,7 +21,7 @@ const accountDetail = (text, secret) =>
     text
   )
     ? 'Credential check failed'
-    : scrubText(text, ACCOUNT_ERROR_MAX, secret);
+    : scrubText(redactUrl(text), ACCOUNT_ERROR_MAX, secret);
 
 /**
  * Maps an `accounts` row; the secret shows only whether it is set and its

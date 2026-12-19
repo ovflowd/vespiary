@@ -16,6 +16,7 @@ import { confirmAction } from '../dialog.mjs';
 import { SelectField, TextField } from '../fields.mjs';
 import { FormFooter } from '../forms/form-footer.mjs';
 import { Icon } from '../icons.mjs';
+import { PasskeyDetails } from '../sessions-table.mjs';
 import { Badge, Time, usePrefixedId } from '../ui.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -130,24 +131,19 @@ const withdrawInvite = async (invite, reload) => {
  */
 const PasskeyItem = ({ passkey, onEdit, reload }) =>
   html`<li class="access-item">
-    <${Icon} name="key" />
-    <span class="access-name">
-      <span class="row">
-        <span>${passkey.label}</span>
-        ${passkey.current ? html`<${Badge} tone="info" plain=${true}>this session<//>` : null}
-      </span>
-      <span class="muted small">
-        ${passkey.lastUsedAt ? html`Last used <${Time} at=${passkey.lastUsedAt} />` : html`Added <${Time} at=${passkey.createdAt} />`}
-      </span>
-    </span>
+    <div class="access-passkey">
+      <${PasskeyDetails} passkey=${passkey} />
+      ${passkey.current ? html`<${Badge} tone="info" plain=${true}>this browser<//>` : null}
+    </div>
     <span class="row-actions">
       <button
         type="button"
-        class="small"
-        aria-label=${`Edit passkey ${passkey.label}`}
+        class="small icon"
+        title="Rename or move passkey"
+        aria-label=${`Rename or move passkey ${passkey.label}`}
         onClick=${() => onEdit(passkey)}
       >
-        <${Icon} name="edit" />Edit
+        <${Icon} name="edit" />
       </button>
       <${ActionButton}
         class="small icon danger"

@@ -733,6 +733,47 @@ describe('git routes', () => {
     );
   });
 
+  it('releases cancelled satellite grants only for the owning attempt', async () => {
+    const node = await d.services.tokens.create({
+      label: 'retry',
+      role: 'node',
+    });
+    const client = createRemoteQueueClient({
+      primaryUrl: d.url,
+      token: node.token,
+    });
+    await client.join({
+      nodeId: 'n_retry',
+      name: 'retry',
+      labels: [],
+      capacity: 1,
+      version: VERSION,
+    });
+    const actor = { by: 'test' };
+    await d.services.queue.enqueue(
+      { project: 'web', title: 'retry', prompt: 'x', provider: 'claude' },
+      actor
+    );
+    const first = await client.lease({ capacity: 1 });
+    assert.ok(first);
+    const { id, leaseToken } = first;
+    await client.markRunning(id, leaseToken);
+    await client.gitGrant(id, leaseToken, 'job');
+    await d.services.queue.cancel(id, actor);
+    await assert.rejects(client.gitGrant(id, leaseToken, 'job'));
+    const cancelled = await client.gitRelease(id, leaseToken);
+    assert.equal(cancelled.revoked, 2);
+    await d.services.queue.retry(id, actor);
+    const next = await client.lease({ capacity: 1 });
+    assert.equal(next?.id, id);
+    assert.ok(next);
+    await client.gitGrant(id, next.leaseToken, 'job');
+    const stale = await client.gitRelease(id, leaseToken);
+    assert.equal(stale.revoked, 0);
+    const current = await client.gitRelease(id, next.leaseToken);
+    assert.equal(current.revoked, 2);
+  });
+
   it("carries a satellite's grant and release over its tunnel without closing it", async () => {
     const hub = /** @type {any} */ (getTunnelHub(d.daemon.ctx));
     const node = await d.services.tokens.create({ label: 'tun', role: 'node' });

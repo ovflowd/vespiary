@@ -1,9 +1,11 @@
+import { useEffect } from 'preact/hooks';
+
 import { TabPanel, Tabs } from '../components/tabs.mjs';
 import { ErrorNotice } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { location, setQuery } from '../lib/router.mjs';
+import { location, navigate, setQuery } from '../lib/router.mjs';
 import { AccountsPanel } from './git/accounts-panel.mjs';
 import { ChecksPanel } from './git/checks-panel.mjs';
 import { ProfilesPanel } from './git/profiles-panel.mjs';
@@ -18,7 +20,6 @@ export const TABS = [
   { id: 'profiles', label: 'Profiles' },
   { id: 'signing', label: 'Commit signing' },
   { id: 'projects', label: 'Repositories' },
-  { id: 'checks', label: 'Checks' },
 ];
 
 /** The panel of each tab. */
@@ -27,7 +28,6 @@ const PANELS = /** @type {Record<string, (props: any) => Markup>} */ ({
   profiles: ProfilesPanel,
   signing: SignerPanel,
   projects: ProjectsPanel,
-  checks: ChecksPanel,
 });
 
 /**
@@ -42,8 +42,24 @@ export const GitPanel = () => {
   const git = useResource(signal => api.get('/git', { signal }), [], {
     events: ['git.updated'],
   });
-  const requested = location.value.query.get('tab') ?? 'accounts';
+  const { path, query } = location.value;
+  const requested = query.get('tab') ?? 'accounts';
   const tab = Object.hasOwn(PANELS, requested) ? requested : 'accounts';
+  const row = query.get('row');
+  useEffect(() => {
+    if (path === '/integrations/git/checks' || requested === 'checks') {
+      navigate('/integrations/git', { replace: true, keepFocus: true });
+      requestAnimationFrame(() =>
+        document.getElementById('git-checks')?.scrollIntoView()
+      );
+    } else if (row && !git.loading) {
+      const target = document.getElementById(`git-${tab}-${row}`);
+      target?.focus();
+      target?.scrollIntoView({ block: 'center' });
+      setQuery({ row: null });
+    }
+  }, [path, requested, row, tab, git.loading]);
+
   const Panel = PANELS[tab] ?? AccountsPanel;
 
   return html`<div class="stack">
@@ -53,11 +69,12 @@ export const GitPanel = () => {
       short-lived tokens and signatures.
     </p>
     <${ErrorNotice} error=${git.error} retry=${git.reload} />
+    <${ChecksPanel} data=${git.data} reload=${git.reload} />
     <${Tabs}
       label="Git"
       value=${tab}
       tabs=${TABS}
-      onChange=${(/** @type {string} */ next) => setQuery({ tab: next === 'accounts' ? null : next })}
+      onChange=${(/** @type {string} */ next) => setQuery({ row: null, tab: next === 'accounts' ? null : next })}
     />
     <${TabPanel} id=${tab}
       ><${Panel} data=${git.data} loading=${git.loading} reload=${git.reload}

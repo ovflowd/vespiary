@@ -1,3 +1,5 @@
+import { hash } from 'node:crypto';
+
 import { z } from 'zod';
 
 import {
@@ -8,8 +10,8 @@ import {
   requireWholeRead,
 } from '#api/auth/guard.mjs';
 import { authOf, mountRoutes, validate } from '#api/helpers.mjs';
-import { assertLeasedBy, nodeOf, requireNode } from '#cluster/binding.mjs';
-import { invalid } from '#core/errors.mjs';
+import { nodeOf, requireNode } from '#cluster/binding.mjs';
+import { conflict, invalid } from '#core/errors.mjs';
 import { publicView } from '#services/git.mjs';
 
 import { MAX_SIGN_BYTES } from './constants.mjs';
@@ -106,6 +108,22 @@ const sign = async (ctx, request) => {
 };
 
 /**
+ * Cancellation clears the live lease. Bind revocation to the original
+ * attempt without storing its fencing token in a KV key.
+ *
+ * @param {GitRouteContext} ctx - Route context
+ * @param {string} nodeId - Authenticated node
+ * @param {{jobId:string, leaseToken:string}} body - Attempt
+ * @returns {import('./grant.mjs').GrantDeps} Grant dependencies
+ */
+const grantDeps = (ctx, nodeId, { jobId, leaseToken }) => ({
+  services: ctx.services,
+  host: ctx.host,
+  log: ctx.log,
+  grantKey: hash('sha256', JSON.stringify([nodeId, jobId, leaseToken])),
+});
+
+/**
  * A satellite's grant for a job it holds: the primary's accounts and profiles.
  *
  * @param {GitRouteContext} ctx - The route context
@@ -115,17 +133,19 @@ const sign = async (ctx, request) => {
 const nodeGrant = async (ctx, request) => {
   const body = validate(grantBody, request.body, 'body');
   const nodeId = await nodeOf(ctx.services, request);
-  await assertLeasedBy(ctx.services, { jobId: body.jobId, nodeId });
-  const job = await ctx.services.jobs.get(body.jobId);
-  const grant = await buildGrant(
-    { services: ctx.services, host: ctx.host, log: ctx.log },
-    {
-      jobId: body.jobId,
-      projectId: job.projectId,
-      purpose: body.purpose,
-      mode: job.mode,
-    }
+  const jobs = await ctx.services.queue.leasedBy(nodeId);
+  const job = jobs.find(
+    row => row.id === body.jobId && row.leaseToken === body.leaseToken
   );
+  if (!job) {
+    throw conflict(`job ${body.jobId} is not leased with this token`);
+  }
+  const grant = await buildGrant(grantDeps(ctx, nodeId, body), {
+    jobId: body.jobId,
+    projectId: job.projectId,
+    purpose: body.purpose,
+    mode: job.mode,
+  });
 
   return grant;
 };
@@ -140,11 +160,7 @@ const nodeGrant = async (ctx, request) => {
 const nodeRelease = async (ctx, request) => {
   const body = validate(releaseBody, request.body, 'body');
   const nodeId = await nodeOf(ctx.services, request);
-  await assertLeasedBy(ctx.services, { jobId: body.jobId, nodeId });
-  const revoked = await releaseGrants(
-    { services: ctx.services, host: ctx.host, log: ctx.log },
-    body.jobId
-  );
+  const revoked = await releaseGrants(grantDeps(ctx, nodeId, body), body.jobId);
 
   return { revoked };
 };

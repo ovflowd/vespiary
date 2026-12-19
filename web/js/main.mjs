@@ -15,6 +15,8 @@ import { stopStatus, trackStatus } from './lib/status.mjs';
 import { ApprovalsPage } from './pages/approvals.mjs';
 import { InvitePage, LoginPage, UnreachablePage } from './pages/auth.mjs';
 import { IntegrationsPage } from './pages/integrations.mjs';
+import { ModelsPanel } from './pages/integrations/models.mjs';
+import { IntegrationCatalogue } from './pages/integrations/picker.mjs';
 import { JobPage } from './pages/job.mjs';
 import { LogsPage } from './pages/logs.mjs';
 import { MessagingPage } from './pages/messaging.mjs';
@@ -79,11 +81,34 @@ const ROUTES = [
   ['/updates', 'Updates', () => html`<${UpdatesPage} />`],
   ['/projects', 'Projects', () => html`<${ProjectsPage} />`],
   ['/integrations', 'Integrations', () => html`<${IntegrationsPage} />`],
+  [
+    '/integrations/catalogue',
+    'Add integration',
+    () => html`<${IntegrationCatalogue} />`,
+  ],
+  [
+    '/integrations/catalogue/:id',
+    'Integration',
+    params => html`<${IntegrationCatalogue} id=${params.id} />`,
+  ],
+  [
+    '/integrations/models/:name',
+    'Model',
+    params =>
+      html`<${PageHeader} title="Model" /><${ModelsPanel}
+          name=${params.name}
+        />`,
+  ],
   // The CI section became Runners, which holds every kind of pool.
   [
     '/integrations/ci',
     'Integrations',
     () => html`<${Redirect} to="/integrations/runners" />`,
+  ],
+  [
+    '/integrations/git/checks',
+    'Integrations',
+    () => html`<${IntegrationsPage} section="git" />`,
   ],
   [
     '/integrations/:section',

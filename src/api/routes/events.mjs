@@ -11,6 +11,7 @@ import { publicEventData } from '#services/logs.mjs';
 import { requireRead } from '../auth/guard.mjs';
 import { accessHolds, eventScope } from '../auth/scope.mjs';
 import { RECENT_SCAN_PAGES, REPLAY_PAGE } from '../constants.mjs';
+import { continuation } from '../continuation.mjs';
 import { authOf, mountRoutes, queryList, validate } from '../helpers.mjs';
 import { closeWhenAccessEnds, openSse } from '../sse.mjs';
 
@@ -30,7 +31,7 @@ export const streamQuery = z.object({
 const PRIVATE_PREFIX = 'webchat.';
 
 export const recentQuery = z.object({
-  before: z.coerce.number().int().positive().optional(),
+  before: z.string().min(1).max(256).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   types: queryList,
 });
@@ -107,7 +108,6 @@ const recentInScope = async (ctx, query, filter) => {
 
   for (let page = 0; page < RECENT_SCAN_PAGES; page++) {
     const events = await ctx.services.eventsLog.recent({
-      ...query,
       before,
       limit: REPLAY_PAGE,
     });
@@ -115,7 +115,7 @@ const recentInScope = async (ctx, query, filter) => {
     for (const event of events) {
       const shown = await filter(event);
 
-      if (shown) {
+      if (shown && (!query.types?.length || query.types.includes(shown.type))) {
         kept.push(shown);
       }
 
@@ -142,21 +142,34 @@ const recentInScope = async (ctx, query, filter) => {
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ events: Record<string, unknown>[],next:number|null }>} The events
+ * @returns {Promise<{ events: Record<string, unknown>[],next:string|null }>} The events
  */
 const recentEvents = async (ctx, request) => {
   const query = validate(recentQuery, request.query, 'query');
   const auth = authOf(request);
   const scope = await eventScope(ctx.services, auth);
   const filter = callerFilter(auth, scope);
-  if (filter) {
-    const { events, next } = await recentInScope(ctx, query, filter);
-    return { events: events.map(eventData), next };
+  const cursor = continuation(ctx.clock, auth, scope?.projects, {
+    events: query.types ?? [],
+  });
+  let before;
+  if (query.before) {
+    // Existing clients can also anchor a page at a known event id.
+    before = /^\d{1,16}$/u.test(query.before)
+      ? validate(z.coerce.number().int().positive(), query.before, 'query')
+      : Number(cursor.decode(query.before));
   }
-  const events = await ctx.services.eventsLog.recent(query);
+  const selection = { ...query, before };
+  if (filter) {
+    const { events, next } = await recentInScope(ctx, selection, filter);
+    return { events: events.map(eventData), next: cursor.encode(next) };
+  }
+  const events = await ctx.services.eventsLog.recent(selection);
   return {
     events: events.map(eventData),
-    next: events.length === query.limit ? (events.at(-1)?.id ?? null) : null,
+    next: cursor.encode(
+      events.length === query.limit ? (events.at(-1)?.id ?? null) : null
+    ),
   };
 };
 

@@ -216,7 +216,7 @@ const callRows = view => [
  * @param {{ view: any }} props - The tunnel's view
  * @returns {Markup} The table, or a note when there were none
  */
-const Calls = ({ view }) => {
+export const Calls = ({ view }) => {
   const rows = callRows(view);
   if (rows.length === 0) {
     return html`<p class="muted small">No calls since it started.</p>`;

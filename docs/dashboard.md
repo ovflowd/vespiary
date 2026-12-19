@@ -161,7 +161,9 @@ in approval history, Tab reaches **Load older** for keyboard paging.
 The Nodes page shows every node with its health, capabilities, capacity, jobs, CPU, memory and disk,
 and which one leads. Each node has:
 
-- **Info:** who it is and every component's version.
+- **Info:** who it is and every component's version. On the primary, owners also see the
+  **Tunnel** card here and above the nodes. Copy the endpoint, check connections and traffic,
+  open **Tunnel settings** or choose **Add a node** when no satellites are connected.
 - **Update:** its available updates, as on the Updates page.
 - **Housekeeping:** its disk and janitor passes, with a dry run and Clean up.
 - **Files:** its shared folders ([cluster.md](cluster.md#file-sharing)): browse, download and drop,

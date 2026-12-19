@@ -41,7 +41,7 @@ const METHODS = [
 ];
 
 /** What each method needs, shown under the method. */
-const HINTS = /** @type {Record<string, string>} */ ({
+export const HINTS = /** @type {Record<string, string>} */ ({
   'github-app':
     'Create a GitHub App with Contents (read and write), Metadata (read) and, if jobs use gh, Pull requests (read and write). Install it on the repositories and paste its private key.',
   token:
@@ -56,7 +56,7 @@ const HINTS = /** @type {Record<string, string>} */ ({
  * @param {string} hostType - The host type
  * @returns {{ value: string, label: string }[]} The methods
  */
-const methodsFor = hostType =>
+export const methodsFor = hostType =>
   hostType === 'github' || hostType === 'gitlab'
     ? [...SIGN_IN_METHODS, ...METHODS]
     : METHODS;

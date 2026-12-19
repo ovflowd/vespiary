@@ -1,0 +1,203 @@
+import { CliCommands } from '../../components/cli-commands.mjs';
+import { MarketplaceDetail } from '../../components/marketplace.mjs';
+import { Badge, DataTable, Time } from '../../components/ui.mjs';
+import {
+  PROVIDERS,
+  AUTH_KIND_LABELS,
+  PLATFORMS,
+} from '../../lib/constants.mjs';
+import { html } from '../../lib/html.mjs';
+import { integrationStatus, kindInfo } from '../../lib/integration-kinds.mjs';
+import { href } from '../../lib/router.mjs';
+import { methodsFor, HINTS } from '../git/account-form.mjs';
+import { RemoveAction } from './card.mjs';
+import { GROUP_TITLES, sectionOf, sectionPath } from './sections.mjs';
+
+/** @import { Markup } from '../../types.d.ts' */
+
+/** Agent kinds that are a model server on the node, not an account. */
+export const LOCAL_KINDS = new Set(['ollama', 'mlx']);
+
+/**
+ * @param {any} kind - Server kind
+ * @param {any[]} connections - Instances of this kind
+ * @param {number|null} count - Known connections
+ * @returns {import('../../lib/marketplace.mjs').Listing} Browse entry
+ */
+export const listing = (kind, connections, count) => {
+  const info = kindInfo(kind.kind, kind.group);
+  const status = count ? `${count} connected` : 'Available';
+  return {
+    id: kind.kind,
+    icon: kind.kind,
+    name: kind.label,
+    category: kind.group,
+    description: info.description,
+    tags: [info.tag, ...(kind.signIn ? ['Sign-in'] : [])],
+    count,
+    recent: Math.max(0, ...connections.map(item => item.checkedAt ?? 0)),
+    meta: count === null ? 'Unknown' : status,
+  };
+};
+
+/**
+ * @param {{connection:any,reload:()=>void}} props - Installed connection
+ * @returns {Markup} State and removal controls
+ */
+const Connection = ({ connection, reload }) => {
+  const status = integrationStatus(connection.status);
+  return html`<div class="stack">
+    <strong>${connection.name}</strong>
+    <div class="row">
+      <${Badge} tone=${status.tone}>${status.label}<//
+      ><${RemoveAction} item=${connection} reload=${reload} />
+    </div>
+    ${connection.detail}
+    ${connection.checkedAt ? html`<span>Checked <${Time} at=${connection.checkedAt} /></span>` : null}
+  </div>`;
+};
+
+/**
+ * Describe the credentials the connection form accepts.
+ * @param {any} kind - Server kind
+ * @returns {{label:string,help:string}[]} Modes for this provider
+ */
+const connectionModes = kind => {
+  if (kind.group === 'git') {
+    return methodsFor(kind.kind)
+      .filter(method => method.value !== 'github-app' || kind.kind === 'github')
+      .map(method => ({ label: method.label, help: HINTS[method.value] }));
+  }
+  if (kind.group === 'file') {
+    const password = {
+      label: 'Password',
+      help: 'Use the remote user’s password.',
+    };
+    return kind.kind === 'smb'
+      ? [password]
+      : [
+          {
+            label: 'Private key',
+            help: 'Use the remote user’s SSH key and pin the server’s host key.',
+          },
+          password,
+        ];
+  }
+  if (kind.group === 'ci') {
+    return [
+      {
+        label: 'Runner pool',
+        help: 'Install runner slots on the node, then add a pool using a GitHub integration, App or token.',
+      },
+    ];
+  }
+  if (LOCAL_KINDS.has(kind.kind)) {
+    return [
+      {
+        label: 'Local model',
+        help: 'Install a model on each node that runs jobs, then set the provider’s model in Settings.',
+      },
+    ];
+  }
+  const platform = PLATFORMS.find(item => item.id === kind.kind);
+  if (platform) {
+    return [
+      {
+        label: platform.pairs
+          ? 'Pair by QR code'
+          : platform.secrets.map(secret => secret.label).join(' + '),
+        help: platform.steps[0],
+      },
+    ];
+  }
+  const provider = PROVIDERS.find(item => item.id === kind.kind);
+  return Object.entries(provider?.auth ?? {}).map(([mode, help]) => ({
+    label: AUTH_KIND_LABELS[mode] ?? mode,
+    help,
+  }));
+};
+
+/**
+ * @param {{kind:any}} props - Selected kind
+ * @returns {Markup} Supported connection methods
+ */
+const ModeTable = ({ kind }) => {
+  const modes = connectionModes(kind);
+  return html`
+    <h3>Connection modes</h3>
+    <${DataTable}
+      caption="Connection modes"
+      columns=${['Provider', 'Mode', 'Setup']}
+    >
+      ${
+        modes.length
+          ? modes.map(
+              ({ label, help }) =>
+                html`<tr>
+                  <td>${kind.label}</td>
+                  <td>${label}</td>
+                  <td>${help}</td>
+                </tr>`
+            )
+          : html`<tr>
+              <td>${kind.label}</td>
+              <td>${kind.group}</td>
+              <td><code>${kind.add}</code></td>
+            </tr>`
+      }
+    <//>
+  `;
+};
+
+/**
+ * @param {{kind:any,connections:any[]|null,reload:()=>void,onAdd:()=>void}} props - Connection controls
+ * @returns {Markup} Setup modes and installed instances
+ */
+export const IntegrationDetail = ({ kind, connections, reload, onAdd }) => {
+  const provider = PROVIDERS.find(item => item.id === kind.kind);
+  const empty = connections
+    ? 'No connections yet'
+    : 'Connection status unknown';
+  const item = listing(kind, connections ?? [], connections?.length ?? null);
+
+  const platform = PLATFORMS.find(entry => entry.id === kind.kind);
+  const manage = sectionPath(sectionOf(kind.group));
+  const local = LOCAL_KINDS.has(kind.kind);
+  return html`<${MarketplaceDetail}
+    item=${item}
+    action=${html`<button class="primary" type="button" onClick=${onAdd}>${local || kind.group === 'ci' ? 'Configure' : 'Add'} ${kind.label}</button><${CliCommands} commands=${[kind.add]} />`}
+    metadata=${html`<div class="stack">
+      <a href="https://github.com/ovflowd/vespiary/tree/main/src/integrations"
+        >Vespiary · MIT ↗</a
+      >
+      ${provider ? html`<a href=${provider.site}>${provider.label} documentation ↗</a>` : null}
+      <a href=${href(manage)}>Manage ${GROUP_TITLES[kind.group]}</a>
+      <h3>Connections</h3>
+      ${
+        connections?.length
+          ? connections.map(connection => {
+              return html`<${Connection}
+                connection=${connection}
+                reload=${reload}
+              />`;
+            })
+          : empty
+      }
+    </div>`}
+  >
+    <${ModeTable} kind=${kind} />
+    <h3>About ${kind.label}</h3>
+    <p>
+      ${item.description}. Manage connections in
+      <a href=${href(manage)}>${GROUP_TITLES[kind.group]}</a>.
+    </p>
+    ${
+      platform
+        ? html`<ol>
+            ${platform.steps.map(step => html`<li>${step}</li>`)}
+          </ol>`
+        : null
+    }
+    ${local ? html`<a href=${href(`/integrations/models?category=${kind.kind}`)}>Browse models</a>` : null}
+  <//>`;
+};

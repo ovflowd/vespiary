@@ -8,6 +8,7 @@ import {
 import { createCallBook } from './tunnel-calls.mjs';
 import { tunnelTimings } from './tunnel-settings.mjs';
 import { createLinkStats } from './tunnel-stats.mjs';
+import { createTraffic } from './tunnel-traffic.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -36,6 +37,9 @@ import { createLinkStats } from './tunnel-stats.mjs';
  * @property {CallBook} calls - The primary's calls waiting on nodes
  * @property {Map<string, LinkStats>} stats - What each node's tunnels saw
  * since this daemon started
+ * @property {ReturnType<typeof createTraffic>} traffic - Rolling totals
+ * @property {{nodeId:string,at:number,event:string,reason:string}[]} events - Recent changes
+ * @property {Map<string,number>} reconnects - Last reconnect by node
  * @property {number} startedAt - When the hub started
  * @property {HubTimings} timings - The ping interval (told to nodes), the
  * grace period and the calls' timeout, from the settings
@@ -54,6 +58,40 @@ import { createLinkStats } from './tunnel-stats.mjs';
  * @property {TunnelOp[] | null} ops - The ops it announced
  * @property {string} ip - Where it connected from
  */
+
+/** Keep a short history across satellites independent of per-link stats.
+ * @param {HubState} state - The hub
+ * @param {string} nodeId - Satellite id
+ * @param {'connected'|'disconnected'} event - Change of state
+ * @param {string} reason - Local label, never peer text
+ */
+export const rememberChange = (state, nodeId, event, reason) => {
+  state.events.unshift({ nodeId, event, reason, at: state.ctx.clock.now() });
+  state.events.splice(20);
+};
+
+/**
+ * Retain only the most recently closed sessions.
+ *
+ * @param {HubState} state - The hub
+ * @param {NodeTunnel} tunnel - The disconnected tunnel
+ */
+export const rememberClosed = (state, tunnel) => {
+  state.closed.set(tunnel.nodeId, {
+    session: tunnel.session,
+    closedAt: state.ctx.clock.now(),
+    version: tunnel.version,
+    ops: tunnel.ops,
+    ip: tunnel.peer.ip,
+  });
+  // The number of simultaneous connections can exceed the stats limit.
+  if (state.closed.size > TUNNEL_STATS_NODES) {
+    const oldest = state.closed.keys().next().value;
+    if (oldest !== undefined) {
+      state.closed.delete(oldest);
+    }
+  }
+};
 
 /**
  * A node's stats, made on first sight. Past `limit` the one whose tunnel is
@@ -78,10 +116,12 @@ export const statsOf = (state, nodeId, limit = TUNNEL_STATS_NODES) => {
 
     if (oldest) {
       state.stats.delete(oldest[0]);
+      state.closed.delete(oldest[0]);
+      state.reconnects.delete(oldest[0]);
     }
   }
 
-  const stats = createLinkStats(state.ctx.clock);
+  const stats = createLinkStats(state.ctx.clock, state.traffic);
 
   state.stats.set(nodeId, stats);
 
@@ -305,6 +345,7 @@ export const hubState = (ctx, options) => {
   const tunnels = new Map();
   /** @type {Map<string, LinkStats>} */
   const stats = new Map();
+  const traffic = createTraffic(ctx.clock);
   const fixed = {
     pingMs: options.pingMs,
     graceMs: options.graceMs,
@@ -319,6 +360,9 @@ export const hubState = (ctx, options) => {
     closed: new Map(),
     stats,
     startedAt: ctx.clock.now(),
+    traffic,
+    events: [],
+    reconnects: new Map(),
     calls: createCallBook(
       /**
        * Sends a frame on a node's current tunnel.
@@ -332,7 +376,11 @@ export const hubState = (ctx, options) => {
 
         return tunnel ? send(tunnel, frame) : false;
       },
-      (nodeId, op, outcome) => stats.get(nodeId)?.count('calls', op, outcome)
+      (nodeId, op, outcome) => {
+        // The link may have been evicted while this call was pending.
+        traffic.count('calls', op, outcome);
+        stats.get(nodeId)?.count('calls', op, outcome);
+      }
     ),
     timings: {
       pingMs: fixed.pingMs ?? TUNNEL_PING_MS,

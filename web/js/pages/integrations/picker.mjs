@@ -1,29 +1,35 @@
-import { useRef, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 
 import { CopyValue } from '../../components/buttons.mjs';
 import { ChannelForm } from '../../components/channels/channel-form.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { ProviderAccounts } from '../../components/forms/account-cards.mjs';
-import { IntegrationCard } from '../../components/integration-card.mjs';
+import { Marketplace, catalogueHref } from '../../components/marketplace.mjs';
 import { Skeleton } from '../../components/skeleton.mjs';
-import { ErrorNotice, Loaded } from '../../components/ui.mjs';
+import {
+  Empty,
+  PageHeader,
+  ErrorNotice,
+  Loaded,
+} from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { connectedStatus, kindInfo } from '../../lib/integration-kinds.mjs';
 import { canSignIn } from '../../lib/login.mjs';
-import { href } from '../../lib/router.mjs';
+import { href, location } from '../../lib/router.mjs';
 import { settingsPath } from '../../lib/settings-search.mjs';
 import { SignIn } from '../accounts/sign-in.mjs';
 import { AccountForm as GitAccountForm } from '../git/account-form.mjs';
 import { RemoteForm } from '../projects/remote-form.mjs';
+import {
+  IntegrationDetail,
+  listing,
+  LOCAL_KINDS,
+} from './catalogue-detail.mjs';
 import { useIntegrations } from './overview.mjs';
 import { GROUP_TITLES } from './sections.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
-
-/** Agent kinds that are a model server on the node, not an account. */
-const LOCAL_KINDS = new Set(['ollama', 'mlx']);
 
 /**
  * How to connect a kind whose form is elsewhere: GitHub Actions pools are
@@ -156,161 +162,95 @@ export const countByKind = items => {
   return counts;
 };
 
-/**
- * @typedef {object} KindListProps
- * @property {any[]} kinds - The kinds the server offers
- * @property {Map<string, number> | null} counts - Integrations by
- * `<group>:<kind>`, or null when the list did not load
- * @property {string | null} group - Only this group's kinds, or null for
- * every group
- * @property {(kind: any) => void} onPick - What picking one does
- */
+const PATH = '/integrations/catalogue';
 
 /**
- * Every kind by group, or one group's, as cards to pick, each saying whether
- * one is connected already.
- *
- * @param {KindListProps} props - The kinds, the counts, the group and the
- * pick handler
- * @returns {Markup} The picker
+ * Keep the form mounted only while its own kind is selected.
+ * @param {{selected:any,connections:any[]|null,items:any[],reload:()=>Promise<void>}} props - Selected kind and inventory
+ * @returns {Markup} Details and setup dialog
  */
-const KindList = ({ kinds, counts, group: only, onPick }) =>
-  html`<div class="stack">
-    ${Object.entries(GROUP_TITLES)
-      .filter(([group]) => !only || group === only)
-      .map(
-        ([group, title]) =>
-          html`<section class="stack" aria-label=${title}>
-            <h3>${title}</h3>
-            <div class="integration-grid picker">
-              ${kinds
-                .filter(kind => kind.group === group)
-                .map(kind => {
-                  const info = kindInfo(kind.kind, kind.group);
-                  const count = counts?.get(`${group}:${kind.kind}`) ?? 0;
-
-                  return html`<${IntegrationCard}
-                    kind=${kind.kind}
-                    group=${kind.group}
-                    name=${kind.label}
-                    description=${info.description}
-                    tags=${[info.tag]}
-                    status=${counts ? connectedStatus(count) : null}
-                    onPick=${() => onPick(kind)}
-                  />`;
-                })}
-            </div>
-          </section>`
-      )}
-  </div>`;
+const SelectedKind = ({ selected, connections, items, reload }) => {
+  const [open, setOpen] = useState(false);
+  /** Close and refresh even when the sign-in was cancelled after adding an account. */
+  const close = () => {
+    setOpen(false);
+    void reload();
+  };
+  return html`<${IntegrationDetail}
+      kind=${selected}
+      connections=${connections}
+      reload=${reload}
+      onAdd=${() => setOpen(true)}
+    />
+    <${Modal}
+      open=${open}
+      title=${`Connect ${selected.label}`}
+      onClose=${close}
+      wide=${true}
+    >
+      <${ConnectForm}
+        kind=${selected}
+        channelIds=${items.filter(item => item.group === 'chat').map(item => item.ref)}
+        onDone=${close}
+        onCancel=${close}
+        onAdded=${reload}
+      />
+    <//> `;
+};
 
 /**
- * @typedef {object} AddBodyProps
- * @property {any} kind - The kind picked, or null to pick one
- * @property {string | null} group - Only this group's kinds, or null
- * @property {(kind: any) => void} onPick - Picks a kind
- * @property {() => void} onDone - Closes the dialog once something was added
- * @property {() => void} onCancel - Closes it with nothing added
- * @property {() => void} onAdded - Notes an addition it stays open after
+ * @param {{id?:string}} props - Selected kind
+ * @returns {Markup} Catalogue or selected integration and its existing setup dialog
  */
-
-/**
- * The open dialog: the kinds to pick from, then the one picked's form. It
- * mounts only while the dialog is open, so the kinds and the integrations
- * there are load then and not with the page.
- *
- * @param {AddBodyProps} props - The kind picked, the pick and close handlers
- * @returns {Markup} The picker or the form
- */
-const AddBody = ({ kind, group, onPick, onDone, onCancel, onAdded }) => {
+export const IntegrationCatalogue = ({ id }) => {
   const kinds = useResource(
     signal => api.get('/integrations/kinds', { signal }),
     []
   );
   const list = useIntegrations(null);
-  /** @type {any[] | undefined} */
-  const items = list.data?.integrations;
-  const channelIds = (items ?? [])
-    .filter(item => item.group === 'chat')
-    .map(item => item.ref);
-
-  return html`<${ErrorNotice} error=${kinds.error} retry=${kinds.reload} />
-    <${ErrorNotice} error=${list.error} retry=${list.reload} />
-    <${Loaded}
-      loading=${kinds.loading || list.loading}
-      skeleton=${html`<${Skeleton} grid="integration-grid picker" />`}
-      empty=${false}
-      fallback=${null}
-    >
+  /** @type {any[]} */
+  const items = list.data?.integrations ?? [];
+  /** @type {any[]} */
+  const entries = kinds.data?.kinds ?? [];
+  const counts = countByKind(items);
+  const selected = entries.find(kind => kind.kind === id);
+  /**
+   * @param {any} kind - Selected kind
+   * @returns {any[]} Its connections
+   */
+  const connections = kind =>
+    items.filter(item => item.kind === kind.kind && item.group === kind.group);
+  return html`<${PageHeader} title=${id ? 'Integration' : 'Add integration'} />
+    <div class="stack">
+      ${id ? html`<a href=${catalogueHref(PATH, location.value.query)}>← Back to catalogue</a>` : html`<a href=${href('/integrations')}>← Integrations</a>`}
+      <${ErrorNotice} error=${kinds.error} retry=${kinds.reload} />
+      <${ErrorNotice} error=${list.error} retry=${list.reload} />
       ${
-        kind
-          ? html`<${ConnectForm}
-              kind=${kind}
-              channelIds=${channelIds}
-              onDone=${onDone}
-              onCancel=${onCancel}
-              onAdded=${onAdded}
-            />`
-          : html`<${KindList}
-              kinds=${kinds.data?.kinds ?? []}
-              counts=${items ? countByKind(items) : null}
-              group=${group}
-              onPick=${onPick}
+        id
+          ? html`<${Loaded}
+              loading=${kinds.loading || list.loading}
+              skeleton=${html`<${Skeleton} />`}
+              empty=${!selected}
+              fallback=${html`<${Empty} title="Integration not found" />`}
+            >
+              ${
+                selected
+                  ? html`<${SelectedKind}
+                      key=${selected.kind}
+                      selected=${selected}
+                      connections=${list.error ? null : connections(selected)}
+                      items=${items}
+                      reload=${list.reload}
+                    />`
+                  : null
+              }<//
+            >`
+          : html`<${Marketplace}
+              path=${PATH}
+              loading=${kinds.loading || list.loading}
+              categories=${{ ...GROUP_TITLES, ci: 'Runners' }}
+              items=${entries.map(kind => listing(kind, connections(kind), list.data && !list.error ? (counts.get(`${kind.group}:${kind.kind}`) ?? 0) : null))}
             />`
       }
-    <//>`;
-};
-
-/**
- * @typedef {object} AddProps
- * @property {boolean} open - Whether the dialog is open
- * @property {string | null} [group] - Only this group's kinds, as an empty
- * group's Connect opens it
- * @property {(changed: boolean) => void} onClose - Closes it, saying
- * whether anything was added
- */
-
-/**
- * "Add integration": a picker of every kind, or one group's, then that kind's
- * own form.
- *
- * @param {AddProps} props - Whether it is open, its group and the close
- * handler
- * @returns {Markup} The dialog
- */
-export const AddIntegration = ({ open, group = null, onClose }) => {
-  const [kind, setKind] = useState(/** @type {any} */ (null));
-  const added = useRef(false);
-  /** Closes the dialog and starts over at the picker. */
-  const close = () => {
-    const changed = added.current;
-    added.current = false;
-    setKind(null);
-    onClose(changed);
-  };
-  /** Closes the dialog after an addition. */
-  const done = () => {
-    added.current = true;
-    close();
-  };
-  /** Notes an addition the dialog stays open after. */
-  const markAdded = () => {
-    added.current = true;
-  };
-
-  return html`<${Modal}
-    open=${open}
-    title=${kind ? `Connect ${kind.label}` : 'Add an integration'}
-    onClose=${close}
-    wide=${true}
-  >
-    <${AddBody}
-      kind=${kind}
-      group=${group}
-      onPick=${setKind}
-      onDone=${done}
-      onCancel=${close}
-      onAdded=${markAdded}
-    />
-  <//>`;
+    </div>`;
 };

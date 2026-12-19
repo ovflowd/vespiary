@@ -5,7 +5,7 @@ import {
   worstStatus,
 } from '../lib/checks.mjs';
 import { html } from '../lib/html.mjs';
-import { CopyValue } from './buttons.mjs';
+import { ActionButton, CopyValue } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { Empty, Loading } from './ui.mjs';
 
@@ -17,7 +17,7 @@ import { Empty, Loading } from './ui.mjs';
  *
  * @type {Readonly<Record<CheckStatus, { icon: string, tone: string, word: string }>>}
  */
-const STATUS_LOOKS = Object.freeze({
+export const STATUS_LOOKS = Object.freeze({
   fail: { icon: 'close', tone: 'danger', word: 'Failed' },
   warn: { icon: 'alert', tone: 'warn', word: 'Warning' },
   info: { icon: 'info', tone: 'info', word: 'Note' },
@@ -61,8 +61,12 @@ const CheckRow = ({ check }) => {
       ><${Icon} name=${look.icon} label=${look.word}
     /></span>
     <div class="check-body">
-      <span class="check-name">${check.name}</span>
+      <span class="check-name"
+        >${check.href ? html`<a href=${check.href}>${check.name}</a>` : check.name}</span
+      >
+      ${check.recheck && html`<${ActionButton} class="small icon" label=${`Re-check ${check.name}`} onClick=${check.recheck}><${Icon} name="refresh" /><//>`}
       ${check.message ? html`<span class="check-message">${check.message}</span>` : null}
+      ${check.hint && html`<span class="muted small">${check.hint}</span>`}
       ${check.action ? html`<${RowAction} action=${check.action} name=${check.name} />` : null}
     </div>
   </li>`;
@@ -75,12 +79,12 @@ const CheckRow = ({ check }) => {
  * load the summary says so; with none, the empty state shows.
  *
  * @param
- * {{ checks: CheckItem[], label: string, loading?: boolean, empty?: Markup }}
+ * {{ checks: CheckItem[], label: string, loading?: boolean, rowsOnly?: boolean, empty?: Markup }}
  * props - The checks in any order, the list's accessible name, `loading`
  * while they are (re)loaded, and what shows without any
  * @returns {Markup} The summary and the list, or the loading or empty state
  */
-export const ChecksList = ({ checks, label, loading, empty }) => {
+export const ChecksList = ({ checks, label, loading, rowsOnly, empty }) => {
   if (checks.length === 0) {
     if (loading) {
       return html`<${Loading} label="Running checks…" />`;
@@ -93,11 +97,12 @@ export const ChecksList = ({ checks, label, loading, empty }) => {
 
   return html`<div class="checks">
     ${
-      loading
+      !rowsOnly &&
+      (loading
         ? html`<${Loading} label="Running checks…" />`
         : html`<p class=${`checks-summary tone-${look.tone}`}>
             <${Icon} name=${look.icon} />${checksSummary(checks)}
-          </p>`
+          </p>`)
     }
     <ul
       class="checks-list"

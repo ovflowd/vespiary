@@ -10,7 +10,10 @@ globalThis.window = /** @type {any} */ ({
   addEventListener() {},
   history: { replaceState() {} },
 });
-globalThis.localStorage = /** @type {any} */ ({ getItem: () => null });
+globalThis.localStorage = /** @type {any} */ ({
+  getItem: () => null,
+  removeItem() {},
+});
 globalThis.document = /** @type {any} */ ({
   documentElement: { removeAttribute() {}, setAttribute() {} },
 });

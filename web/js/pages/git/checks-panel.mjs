@@ -1,62 +1,113 @@
-import { ActionButton } from '../../components/buttons.mjs';
-import { ChecksList } from '../../components/checks-list.mjs';
-import { CliCommands } from '../../components/cli-commands.mjs';
-import { Icon } from '../../components/icons.mjs';
-import { Card, ErrorNotice } from '../../components/ui.mjs';
+import { useState } from 'preact/hooks';
+
+import { ChecksCard } from '../../components/checks-card.mjs';
 import { api } from '../../lib/api.mjs';
 import { checkStatus, splitFix } from '../../lib/checks.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { href } from '../../lib/router.mjs';
+import { toastError } from '../../lib/toast.mjs';
+import { runAccountTest, runProfileCheck } from './shared.mjs';
 
 /** @import { CheckItem, Markup } from '../../types.d.ts' */
 
 /**
- * A git check as a row of the checks list, with a command its detail names
- * offered to copy.
+ * Doctor identifies records by name, while the host checks need their ids.
  *
- * @param {{ id: string, label: string, status: string, detail: string }}
- * check - The check
- * @returns {CheckItem} The row
+ * @param {any} data - Git overview
+ * @returns {Map<string,{href:string,run:()=>Promise<unknown>,at:number,hint:string}>} Targets by doctor id
  */
-const gitCheck = check => ({
-  key: check.id,
-  name: check.label,
-  status: checkStatus(check.status),
-  ...splitFix(check.detail),
-});
+export const targetsFor = data => {
+  const targets = new Map();
+  for (const profile of data?.profiles ?? []) {
+    const id = encodeURIComponent(profile.id);
+    targets.set(`git-profile-${profile.name}`, {
+      href: href(`/integrations/git?tab=profiles&row=${id}`),
+      run: runProfileCheck.bind(null, profile.id),
+      at: profile.lastCheck?.at ?? 0,
+      hint: 'Check the signing key and email on the host.',
+    });
+  }
+  for (const account of data?.accounts ?? []) {
+    const id = encodeURIComponent(account.id);
+    targets.set(`git-account-${account.label}`, {
+      href: href(`/integrations/git?tab=accounts&row=${id}`),
+      run: runAccountTest.bind(null, account.id),
+      at: account.lastCheck?.at ?? 0,
+      hint: 'Check the account credentials and repository access on the host.',
+    });
+  }
+  return targets;
+};
 
 /**
- * What `vespiary doctor` says about git: the fallback identity, keys not
- * registered, tokens that failed or expire soon.
+ * Shows stored results on arrival. Only an explicit retry contacts hosts.
  *
- * @returns {Markup} The panel
+ * @param {{data:any,reload:()=>Promise<void>}} props - Git overview and refresh
+ * @returns {Markup} The card
  */
-export const ChecksPanel = () => {
-  const doctor = useResource(signal => api.get('/git/doctor', { signal }), [], {
-    events: ['git.updated'],
-  });
-  /** @type {any[]} */
-  const checks = doctor.data?.checks ?? [];
+export const ChecksPanel = ({ data, reload }) => {
+  const doctor = useResource(
+    async signal => {
+      const result = await api.get('/git/doctor', { signal });
+      return { ...result, at: Date.now() };
+    },
+    [],
+    { events: ['git.updated'] }
+  );
+  const [busy, setBusy] = useState(false);
+  const targets = targetsFor(data);
 
-  return html`<div class="stack">
-    <${Card}
-      title="Git checks"
-      actions=${html`<${CliCommands}
-          commands=${['vespiary git doctor']}
-        /><${ActionButton} class="small" onClick=${doctor.reload}
-          ><${Icon} name="refresh" />Check again<//
-        >`}
-    >
-      <${ErrorNotice} error=${doctor.error} retry=${doctor.reload} />
-      ${
-        doctor.data || doctor.loading
-          ? html`<${ChecksList}
-              checks=${checks.map(gitCheck)}
-              label="Git checks"
-              loading=${doctor.loading}
-            />`
-          : null
+  /**
+   * Run serially to avoid bursting host requests and still refresh after a
+   * failed request.
+   * @param {Array<()=>Promise<unknown>>} actions - Individual host checks
+   */
+  const run = async actions => {
+    setBusy(true);
+    try {
+      for (const action of actions) {
+        try {
+          await action();
+        } catch (error) {
+          toastError(error);
+        }
       }
-    <//>
-  </div>`;
+      await Promise.all([doctor.reload(), reload()]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** @type {any[]} */
+  const results = doctor.data?.checks ?? [];
+  /** @type {CheckItem[]} */
+  const checks = results.map(check => {
+    const target = targets.get(check.id);
+    const status = checkStatus(check.status);
+    const fix = splitFix(check.detail);
+    return {
+      key: check.id,
+      name: check.label,
+      status,
+      ...fix,
+      hint:
+        !fix.action && (status === 'warn' || status === 'fail')
+          ? target?.hint
+          : undefined,
+      href: target?.href ?? href('/integrations/git?tab=profiles'),
+      recheck: target ? () => run([target.run]) : doctor.reload,
+    };
+  });
+  const records = [...targets.values()];
+  return html`<${ChecksCard}
+    id="git-checks"
+    label="Git checks"
+    commands=${['vespiary git doctor']}
+    checks=${checks}
+    checkedAt=${records.length ? Math.max(...records.map(record => record.at)) : doctor.data?.at}
+    error=${doctor.error}
+    loading=${doctor.loading || busy}
+    reload=${() => run(records.map(record => record.run))}
+  />`;
 };

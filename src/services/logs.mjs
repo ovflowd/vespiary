@@ -5,7 +5,6 @@ import {
   MAX_LOG_TEXT,
   scrubText as scrubDiagnostic,
 } from '#core/scrub.mjs';
-import { redactUserinfo } from '#core/url.mjs';
 import { redactText } from '#web/lib/redact.mjs';
 
 import {
@@ -52,11 +51,7 @@ export { MAX_LOG_TEXT };
  * @returns {string} Clean log text
  */
 export const scrubText = (text, max = MAX_LOG_TEXT, ...secrets) =>
-  scrubDiagnostic(
-    redactText(redactUserinfo(maskDiagnosticBlocks(text))),
-    max,
-    ...secrets
-  );
+  scrubDiagnostic(redactText(maskDiagnosticBlocks(text)), max, ...secrets);
 
 /** The most items an array of a recorded entry keeps. */
 const MAX_LOG_ITEMS = 20;
