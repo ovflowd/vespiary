@@ -301,11 +301,11 @@ it('keeps pre-upgrade notes accessible and isolates unsafe context', async () =>
     { by: 'cli' }
   );
   const text = await s.memories.context(job);
-  assert.match(text, /Visual Basic/);
+  assert.doesNotMatch(text, /Visual Basic|Option Explicit/);
   assert.match(text, /Makefile/);
   assert.doesNotMatch(text, /Abc12345/);
   const chat = await s.memories.chat('person', 'Build');
-  assert.match(chat, /Visual Basic/);
+  assert.doesNotMatch(chat, /Visual Basic|Option Explicit/);
   assert.doesNotMatch(chat, /Abc12345/);
   for (const action of ['list', 'export']) {
     const result = await memoryCommand(s, admin, { action });
@@ -316,7 +316,7 @@ it('keeps pre-upgrade notes accessible and isolates unsafe context', async () =>
       const item = items.find(m => m.id === `legacy${i}`);
       assert.equal(item?.body, note.body);
       assert.deepEqual(item?.tags, note.tags ?? []);
-      assert.equal(item?.needsReview, i === 2);
+      assert.equal(item?.needsReview, i !== 1);
     }
   }
   const found = await memoryCommand(s, admin, {
@@ -329,6 +329,7 @@ it('keeps pre-upgrade notes accessible and isolates unsafe context', async () =>
   await memoryCommand(s, admin, {
     action: 'update',
     id: 'legacy2',
+    title: 'Revised',
     body: 'ordinary words',
   });
   const revised = await s.memories.context(job);
@@ -337,12 +338,13 @@ it('keeps pre-upgrade notes accessible and isolates unsafe context', async () =>
     Buffer.from('unreadable'),
   ]);
   await memoryCommand(s, admin, { action: 'delete', id: 'legacy2' });
+  await memoryCommand(s, admin, { action: 'delete', id: 'legacy0' });
   const remaining = await memoryCommand(s, admin, { action: 'list' });
   assert.ok('total' in remaining);
-  assert.equal(remaining.total, 2);
+  assert.equal(remaining.total, 1);
 });
 
-it('distinguishes scheme words from credentials across memory fields', async () => {
+it('rejects credentials across memory fields without exposing their values', async () => {
   await using t = await createTestServices();
   const admin = /** @type {const} */ ({
     actor: 'owner',
@@ -359,18 +361,62 @@ it('distinguishes scheme words from credentials across memory fields', async () 
     }),
     /credential/
   );
-  for (const title of ['Visual Basic', 'Bearer', 'Digest', 'Token']) {
-    const note = { action: 'create', scope: 'shared', title };
-    await memoryCommand(t.services, admin, {
-      ...note,
-      body: 'Use Option Explicit.',
-    });
-    await assert.rejects(
-      memoryCommand(t.services, admin, {
-        ...note,
-        body: title === 'Visual Basic' ? 'dXNlcjpwYXNz' : 'Abc12345Def67890',
-      }),
-      /credential/
-    );
+  const s = t.services;
+  const project = await createProject(s);
+  const created = await memoryCommand(s, admin, {
+    action: 'create',
+    scope: 'shared',
+    title: 'Build',
+    body: 'Original instructions',
+    pinned: true,
+  });
+  assert.ok('ids' in created);
+  const cases = [
+    ['Basic', 'YTpi'],
+    ['Bearer', 'Abc12345Def6789'],
+    ['Bearer', 'abcdefghijklmnopqrstuvwxyz'],
+    ['Digest', 'x1'],
+    ['Token', 'x2'],
+    ['Negotiate', 'x3'],
+    ['NTLM', 'x4'],
+    ['Visual Basic', 'Use Option Explicit.'],
+  ];
+  for (const [title, body] of cases) {
+    const note = { scope: 'shared', title, body, pinned: true };
+    for (const command of [
+      { action: 'create', ...note },
+      { action: 'update', id: created.ids[0], title, body },
+      { action: 'import', items: [note] },
+    ]) {
+      await assert.rejects(memoryCommand(s, admin, command), error => {
+        assert.ok(error instanceof Error);
+        assert.ok(!error.message.includes(body));
+        if (title === 'Visual Basic') {
+          assert.match(
+            error.message,
+            /character 8: the text 'Basic …' looks like a credential; rephrase it, e.g. 'Visual Basic' → 'VB'/
+          );
+        } else {
+          assert.ok(
+            error.message.includes(
+              `character 1: the text '${title} …' looks like a credential`
+            )
+          );
+        }
+        return true;
+      });
+    }
+  }
+  const job = await s.queue.enqueue(
+    { project: project.name, title: 'Build', prompt: 'run tests' },
+    { by: 'cli' }
+  );
+  const context = await s.memories.context(job);
+  const chat = await s.memories.chat('person', 'Build');
+  for (const text of [context, chat]) {
+    assert.match(text, /Original instructions/);
+    for (const [, body] of cases) {
+      assert.ok(!text.includes(body));
+    }
   }
 });

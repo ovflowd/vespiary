@@ -513,8 +513,9 @@ Each release's notes are its section of this file (see
   and CLI folder imports enforce traversal limits and refuse symlinks.
 
 - Older memories stay readable, editable, exportable and removable after upgrades. Memory and
-  doctor warn about notes excluded from automatic context until reviewed. Ordinary phrases such as
-  “Visual Basic” no longer trigger credential warnings.
+  doctor warn about notes excluded from automatic context until reviewed.
+- Memory writes reject even short credentials split across fields. Warnings identify the scheme
+  and its position without revealing the value. Rephrase “Visual Basic” as “VB” if flagged.
 
 ## 0.3.0-rc.3 (2026-12-18)
 
