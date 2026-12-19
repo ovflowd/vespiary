@@ -623,6 +623,9 @@ Each release's notes are its section of this file (see
 - Dashboard cards now have even padding above and below their content. Shorter cards
   no longer stretch to fill the space beside taller ones.
 
+- Project settings now show inherited merge queue and Git policy values. Override or reset
+  individual fields, reorder checks and preview branch cleanup before confirming deletion.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,
