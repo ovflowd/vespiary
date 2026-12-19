@@ -125,6 +125,7 @@ before(async () => {
   const remote = await admin('/api/v1/sources/remotes', 201, {
     method: 'POST',
     body: {
+      termsAccepted: true,
       name: 'web',
       kind: 'sftp',
       host: 'files.example',

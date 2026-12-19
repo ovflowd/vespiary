@@ -505,6 +505,9 @@ Each release's notes are its section of this file (see
 
 - The Files dialog now guides you through sharing folders and shows when Files is on.
 
+- Review service terms when connecting integrations and renew acknowledgements from the dashboard or CLI.
+- Releases include generated third-party notices, with license and asset checks in CI.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

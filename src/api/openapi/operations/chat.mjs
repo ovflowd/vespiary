@@ -1,3 +1,4 @@
+import { acceptance } from '#integrations/terms.mjs';
 import {
   WEB_MESSAGES_PER_HOUR,
   WEB_PENDING_UPLOADS,
@@ -109,7 +110,8 @@ export const CHAT_OPERATIONS = [
     description:
       'Without an `id`, takes the platform name, then `<platform>-2` and so on.',
     roles: ADMIN,
-    body: createBody,
+    ownerOnly: true,
+    body: createBody.safeExtend(acceptance.shape),
     status: 201,
   },
   {

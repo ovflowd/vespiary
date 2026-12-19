@@ -379,3 +379,20 @@ export const repoAccess = async (deps, account, token, path) => {
     ? { ok: false, detail: 'read only' }
     : { ok: true, detail: 'can push' };
 };
+
+/**
+ * The device and token endpoints of a host (RFC 8628).
+ *
+ * @param {import('./device.mjs').DeviceStart} input - The host
+ * @returns {{ code: string, token: string }} The endpoints
+ */
+export const endpoints = input => {
+  const base = webBase(input);
+
+  return input.hostType === 'github'
+    ? {
+        code: `${base}/login/device/code`,
+        token: `${base}/login/oauth/access_token`,
+      }
+    : { code: `${base}/oauth/authorize_device`, token: `${base}/oauth/token` };
+};

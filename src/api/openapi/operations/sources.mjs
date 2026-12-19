@@ -1,3 +1,6 @@
+import { z } from 'zod';
+
+import { acceptance } from '#integrations/terms.mjs';
 import {
   createSchema as remoteCreate,
   updateSchema as remoteUpdate,
@@ -129,7 +132,10 @@ const REMOTES = [
     description:
       'A key or password goes in, never out. An SSH remote is unusable until an admin pins its host key.',
     roles: ADMIN,
-    body: remoteCreate,
+    ownerOnly: true,
+    body: z.union(
+      remoteCreate.options.map(schema => schema.safeExtend(acceptance.shape))
+    ),
     status: 201,
   },
   {

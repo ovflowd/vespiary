@@ -42,6 +42,7 @@ describe('vespiary init (non-interactive)', () => {
     };
     args = [
       'init',
+      '--accept-terms',
       '--non-interactive',
       '--home',
       home,
@@ -83,6 +84,14 @@ describe('vespiary init (non-interactive)', () => {
     await temp.cleanup();
   });
 
+  it('requires explicit consent before seeding integrations', async () => {
+    const result = await cli(
+      args.filter(arg => arg !== '--accept-terms'),
+      { env, cwd: temp.dir }
+    );
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /--accept-terms/);
+  });
   it('bootstraps a fresh home from flags alone', async () => {
     const result = await cli(args, { env, cwd: temp.dir });
     assert.equal(result.code, 0, result.stderr);
@@ -202,6 +211,7 @@ describe('vespiary init (non-interactive)', () => {
     const fresh = join(temp.dir, 'm');
     const base = [
       'init',
+      '--accept-terms',
       '--non-interactive',
       '--home',
       fresh,
@@ -398,10 +408,13 @@ describe('vespiary init (non-interactive)', () => {
         '',
       ].join('\n')
     );
-    const result = await cli(['init', '--config', file, '--json'], {
-      env,
-      cwd: temp.dir,
-    });
+    const result = await cli(
+      ['init', '--accept-terms', '--config', file, '--json'],
+      {
+        env,
+        cwd: temp.dir,
+      }
+    );
     assert.equal(result.code, 0, result.stderr);
     const report = result.json();
     assert.equal(report.home, fileHome);
@@ -510,6 +523,7 @@ describe('vespiary init --join', () => {
     const result = await cli(
       [
         'init',
+        '--accept-terms',
         '--non-interactive',
         '--home',
         home,

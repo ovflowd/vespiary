@@ -91,6 +91,7 @@ const loginArgv = async (ctx, found) => {
     account.hostType,
     ...(account.apiUrl ? ['--api-url', account.apiUrl] : []),
     ...(opts.clientSecret ? ['--client-secret', opts.clientSecret] : []),
+    ...(opts.acceptTerms ? ['--accept-terms'] : []),
     ...(opts.scope ? ['--scope', opts.scope] : []),
     ...(opts.qr ? ['--qr'] : []),
   ];
@@ -180,6 +181,7 @@ const reposArgv = (found, path, opts) =>
 const registerLogin = (io, integrations, program) => {
   const login = integrations
     .command('login')
+    .option('--accept-terms', 'accept git host terms')
     .argument('<id>', 'an agent account or a device sign-in git account')
     .option(
       '--client-secret <value>',

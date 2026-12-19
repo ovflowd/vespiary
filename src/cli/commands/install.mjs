@@ -13,6 +13,7 @@ import { planGpuInstall } from '../gpu/plan.mjs';
 import { printGpu } from '../gpu/print.mjs';
 import { gpuTarget } from '../gpu/target.mjs';
 import {
+  stepCommand,
   AGENT_NAMES,
   parseAgentList,
   planAgentInstall,
@@ -31,6 +32,7 @@ import {
 } from '../runtime-installers.mjs';
 import { installService } from '../service.mjs';
 import { which } from '../system.mjs';
+import { askTerms } from '../terms.mjs';
 import { registerInstallRunners } from './install-runners.mjs';
 import { registerInstallSystemUpdates } from './install-system-updates.mjs';
 import { registerInstallTools } from './install-tools.mjs';
@@ -47,17 +49,6 @@ import { registerInstallTools } from './install-tools.mjs';
  *   ServiceResult,
  * } from '../types.d.ts'
  */
-
-/**
- * The shell command a planned install step runs.
- *
- * @param {InstallStep} step - The step
- * @returns {string} The command line
- */
-const stepCommand = step =>
-  step.script
-    ? `curl -fsSL ${step.script} -o install.sh && bash install.sh ${step.args.join(' ')}`.trim()
-    : [step.command, ...step.args].join(' ');
 
 /**
  * A progress callback announcing each install step.
@@ -127,6 +118,9 @@ const installAgents = async (ctx, names) => {
     return;
   }
 
+  for (const agent of requests) {
+    await askTerms(ctx, agent.name);
+  }
   const agents = await runAgentInstall(steps, {
     env: ctx.io.env,
     onStep: announceStep(ctx.out),
@@ -152,6 +146,7 @@ const installAgents = async (ctx, names) => {
 const registerInstallAgents = (io, install) => {
   const command = install
     .command('agents')
+    .option('--accept-terms', 'accept service terms and usage policies')
     .argument(
       '<agents>',
       `comma-separated: ${AGENT_NAMES.join(',')} (name@version to pin)`,
@@ -219,6 +214,7 @@ const installRuntime = async (ctx, runtime) => {
     return;
   }
 
+  await askTerms(ctx, runtime);
   const results = await runRuntimeInstall(steps, {
     env: ctx.io.env,
     onStep: announceRuntimeStep(ctx.out),
@@ -256,6 +252,7 @@ const installRuntime = async (ctx, runtime) => {
 const registerInstallRuntime = (io, install) => {
   const command = install
     .command('runtime')
+    .option('--accept-terms', 'accept service terms and usage policies')
     .argument(
       '<runtime>',
       RUNTIME_NAMES.join('|'),

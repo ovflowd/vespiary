@@ -4,6 +4,7 @@ import { choice, enc, examples, intArg, list } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { readSecret } from '../input.mjs';
 import { CliExit } from '../prompts.mjs';
+import { askTerms } from '../terms.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, CommandContext, Io } from '../types.d.ts' */
@@ -138,7 +139,9 @@ const printKeys = (ctx, keys) => {
 const addRemote = async (ctx, name) => {
   const credential = await credentialOf(ctx);
   const client = await ctx.client();
+  const receipt = await askTerms(ctx, ctx.opts.kind);
   const remote = await client.post('/sources/remotes', {
+    ...receipt,
     name,
     kind: ctx.opts.kind,
     ...connectionFields(ctx.opts),
@@ -385,7 +388,13 @@ const registerWrites = (io, sources) => {
     'vespiary projects sources add web --kind sftp --host files.example --user deploy --root /srv/www --key @~/.ssh/deploy',
     'vespiary projects sources add nas --kind smb --host nas.lan --share docs --user me --password -',
   ]);
-  bind(io, clientOptions(add), addRemote);
+  bind(
+    io,
+    clientOptions(
+      add.option('--accept-terms', 'accept service terms and usage policies')
+    ),
+    addRemote
+  );
 
   const update = connectionOptions(
     sources

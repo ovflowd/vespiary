@@ -552,6 +552,7 @@ describe('API server', () => {
       method: 'PATCH',
       headers: { 'if-match': `"${entry.version}"` },
       body: {
+        termsAccepted: true,
         channels: [
           {
             id: 'tg',
@@ -602,6 +603,7 @@ describe('API server', () => {
     const created = await d.adminFetch('/api/v1/accounts', {
       method: 'POST',
       body: {
+        termsAccepted: true,
         provider: 'codex',
         label: 'rest',
         authKind: 'api_key',

@@ -294,6 +294,7 @@ describe('git routes', () => {
     const token = await call('/git/accounts', {
       method: 'POST',
       body: {
+        termsAccepted: true,
         label: 'pat',
         host: 'github.com',
         method: 'token',
@@ -306,6 +307,7 @@ describe('git routes', () => {
     const deploy = await call('/git/accounts', {
       method: 'POST',
       body: {
+        termsAccepted: true,
         label: 'deploy',
         host: 'git.example.com',
         hostType: 'generic',
@@ -318,6 +320,7 @@ describe('git routes', () => {
     const unknown = await call('/git/accounts', {
       method: 'POST',
       body: {
+        termsAccepted: true,
         label: 'x',
         host: 'git.example.com',
         method: 'token',
@@ -353,12 +356,8 @@ describe('git routes', () => {
     );
   });
 
-  it('keeps device codes between tokens with identical labels separate', async () => {
+  it('refuses device creation by an admin token', async () => {
     const first = await d.services.tokens.create({
-      label: 'same',
-      role: 'admin',
-    });
-    const second = await d.services.tokens.create({
       label: 'same',
       role: 'admin',
     });
@@ -367,30 +366,21 @@ describe('git routes', () => {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
+        termsAccepted: true,
         label: 'separate',
         host: 'gitlab.example.com',
         hostType: 'gitlab',
         clientId: 'app',
       }),
     });
-    assert.equal(start.status, 201);
-    const session = /** @type {any} */ (await start.json());
-    const path = `/api/v1/git/device/${session.id}`;
-    const foreign = await d.httpFetch(`${path}/qr`, { token: second.token });
-    assert.equal(foreign.status, 404);
-    assert.equal(start.headers.get('cache-control'), 'no-store');
-    const poll = await d.httpFetch(`${path}/poll`, {
-      method: 'POST',
-      token: first.token,
-    });
-    assert.equal(poll.headers.get('cache-control'), 'no-store');
-    await d.httpFetch(path, { method: 'DELETE', token: first.token });
+    assert.equal(start.status, 403);
   });
 
   it("draws a device sign-in's link as a QR code for the one who started it, never cached", async () => {
     const started = await call('/git/device', {
       method: 'POST',
       body: {
+        termsAccepted: true,
         label: 'lab',
         host: 'gitlab.example.com',
         hostType: 'gitlab',
@@ -432,7 +422,13 @@ describe('git routes', () => {
     ]) {
       const device = await call('/git/device', {
         method: 'POST',
-        body: { label, host: on, hostType: 'github', clientId: 'app' },
+        body: {
+          termsAccepted: true,
+          label,
+          host: on,
+          hostType: 'github',
+          clientId: 'app',
+        },
       });
       assert.equal(device.status, 400, on);
       assert.doesNotMatch(JSON.stringify(device.body), shown);
@@ -486,6 +482,7 @@ describe('git routes', () => {
     const app = await call('/git/accounts', {
       method: 'POST',
       body: {
+        termsAccepted: true,
         label: 'app',
         host: 'github.com',
         method: 'github-app',
@@ -519,6 +516,7 @@ describe('git routes', () => {
     const lab = await call('/git/accounts', {
       method: 'POST',
       body: {
+        termsAccepted: true,
         label: 'lab',
         host: 'gitlab.com',
         method: 'token',
@@ -824,7 +822,12 @@ describe('git routes', () => {
   it('signs an account in with gh on the node, and removes its login with it', async () => {
     const started = await call('/git/device', {
       method: 'POST',
-      body: { label: 'cli-me', host: 'github.com', method: 'cli' },
+      body: {
+        termsAccepted: true,
+        label: 'cli-me',
+        host: 'github.com',
+        method: 'cli',
+      },
     });
     assert.equal(started.status, 201, JSON.stringify(started.body));
     assert.equal(started.body.userCode, 'DC28-BD97');

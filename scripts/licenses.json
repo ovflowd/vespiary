@@ -1,0 +1,167 @@
+{
+  "licenses": [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BlueOak-1.0.0",
+    "MPL-2.0",
+    "ISC",
+    "CC-BY-3.0",
+    "CC0-1.0",
+    "0BSD"
+  ],
+  "assets": {
+    "docs/assets/logo.svg": {
+      "source": "Vespiary project artwork",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/approvals-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/approvals-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/integrations-add-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/integrations-add-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/integrations-chat-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/integrations-chat-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/integrations-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/integrations-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/job-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/job-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/nodes-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/nodes-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/orchestrator-board-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/orchestrator-board-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/orchestrator-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/orchestrator-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/overview-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/overview-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/people-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/people-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/projects-import-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/projects-import-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/queue-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/queue-history-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/queue-history-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/queue-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/requests-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/requests-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/runners-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/runners-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/updates-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/updates-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/usage-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "docs/assets/screenshots/usage-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "MIT"
+    },
+    "web/favicon.svg": {
+      "source": "Vespiary project artwork",
+      "license": "MIT"
+    }
+  },
+  "mitCredits": {
+    "@sapphire/snowflake@3.5.5": "Copyright © 2020 The Sapphire Community and its contributors\nhttps://github.com/sapphiredev/utilities/blob/dd52b66fc63099b2f95163eebd4df23c26b1cd16/LICENSE.md",
+    "@sapphire/async-queue@1.5.5": "Copyright © 2020 The Sapphire Community and its contributors\nhttps://github.com/sapphiredev/utilities/blob/36268acb83cc613e06836f6ebbdafeeba99c2365/LICENSE.md",
+    "tr46@0.0.3": "Copyright (c) Sebastian Mayr\nhttps://github.com/Sebmaster/tr46.js/blob/master/LICENSE.md",
+    "abstract-logging@2.0.1": "Package author: James Sumners\nhttps://github.com/jsumners/abstract-logging/tree/80dfaef91ee87008f4ed2b6e78921d383bccd406",
+    "baileys-core@0.6.1": "Package author: João Lucas\nhttps://github.com/WhiskeySockets/Baileys/tree/7488b13da32ae363dcb39d90e3354d720d2a7e0f/packages/core"
+  }
+}

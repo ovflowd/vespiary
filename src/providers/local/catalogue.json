@@ -5,7 +5,7 @@
       "runtime": "ollama",
       "name": "qwen3-coder",
       "family": "Qwen3 Coder",
-      "description": "Alibaba's performant long context models for agentic and coding tasks.",
+      "description": "Qwen3 Coder for Ollama.",
       "license": "Apache-2.0",
       "tags": ["tools"],
       "variants": [
@@ -28,7 +28,7 @@
       "runtime": "ollama",
       "name": "qwen3",
       "family": "Qwen3",
-      "description": "Qwen3 is the latest generation of large language models in Qwen series, offering a comprehensive suite of dense and mixture-of-experts (MoE) models.",
+      "description": "Qwen3 for Ollama.",
       "license": "Apache-2.0",
       "tags": ["tools", "thinking"],
       "variants": [
@@ -87,7 +87,7 @@
       "runtime": "ollama",
       "name": "gpt-oss",
       "family": "gpt-oss",
-      "description": "OpenAI’s open-weight models designed for powerful reasoning, agentic tasks, and versatile developer use cases.",
+      "description": "gpt-oss for Ollama.",
       "license": "Apache-2.0",
       "tags": ["tools", "thinking"],
       "variants": [
@@ -110,7 +110,7 @@
       "runtime": "ollama",
       "name": "deepseek-r1",
       "family": "DeepSeek-R1",
-      "description": "DeepSeek-R1 is a family of open reasoning models with performance approaching that of leading models, such as O3 and Gemini 2.5 Pro.",
+      "description": "DeepSeek-R1 for Ollama.",
       "license": "MIT",
       "tags": ["tools", "thinking"],
       "variants": [
@@ -163,7 +163,7 @@
       "runtime": "ollama",
       "name": "gemma3",
       "family": "Gemma 3",
-      "description": "The current, most capable model that runs on a single GPU.",
+      "description": "Gemma 3 for Ollama.",
       "license": "Gemma",
       "tags": ["vision"],
       "variants": [
@@ -204,7 +204,7 @@
       "runtime": "ollama",
       "name": "gemma3n",
       "family": "Gemma 3n",
-      "description": "Gemma 3n models are designed for efficient execution on everyday devices such as laptops, tablets or phones.",
+      "description": "Gemma 3n for Ollama.",
       "license": "Gemma",
       "tags": ["vision"],
       "variants": [
@@ -227,7 +227,7 @@
       "runtime": "ollama",
       "name": "llama3.1",
       "family": "Llama 3.1",
-      "description": "Llama 3.1 is a new state-of-the-art model from Meta available in 8B, 70B and 405B parameter sizes.",
+      "description": "Llama 3.1 for Ollama.",
       "license": "Llama 3.1 Community",
       "tags": ["tools"],
       "variants": [
@@ -256,7 +256,7 @@
       "runtime": "ollama",
       "name": "llama3.2",
       "family": "Llama 3.2",
-      "description": "Meta's Llama 3.2 goes small with 1B and 3B models.",
+      "description": "Llama 3.2 for Ollama.",
       "license": "Llama 3.2 Community",
       "tags": ["tools"],
       "variants": [
@@ -279,7 +279,7 @@
       "runtime": "ollama",
       "name": "llama3.3",
       "family": "Llama 3.3",
-      "description": "New state of the art 70B model. Llama 3.3 70B offers similar performance compared to the Llama 3.1 405B model.",
+      "description": "Llama 3.3 for Ollama.",
       "license": "Llama 3.3 Community",
       "tags": ["tools"],
       "variants": [
@@ -296,7 +296,7 @@
       "runtime": "ollama",
       "name": "llama4",
       "family": "Llama 4",
-      "description": "Meta's latest collection of multimodal models.",
+      "description": "Llama 4 for Ollama.",
       "license": "Llama 4 Community",
       "tags": ["vision", "tools"],
       "variants": [
@@ -319,7 +319,7 @@
       "runtime": "ollama",
       "name": "qwen2.5-coder",
       "family": "Qwen2.5 Coder",
-      "description": "The latest series of Code-Specific Qwen models, with significant improvements in code generation, code reasoning, and code fixing.",
+      "description": "Qwen2.5 Coder for Ollama.",
       "license": "Apache-2.0",
       "tags": ["tools"],
       "variants": [
@@ -366,7 +366,7 @@
       "runtime": "ollama",
       "name": "qwen2.5",
       "family": "Qwen2.5",
-      "description": "Qwen2.5 models are pretrained on Alibaba's latest large-scale dataset, encompassing up to 18 trillion tokens. The model supports up to 128K tokens and has multilingual support.",
+      "description": "Qwen2.5 for Ollama.",
       "license": "Apache-2.0",
       "tags": ["tools"],
       "variants": [
@@ -419,7 +419,7 @@
       "runtime": "ollama",
       "name": "qwen2.5vl",
       "family": "Qwen2.5-VL",
-      "description": "Flagship vision-language model of Qwen and also a significant leap from the previous Qwen2-VL.",
+      "description": "Qwen2.5-VL for Ollama.",
       "license": "Apache-2.0",
       "tags": ["vision"],
       "variants": [
@@ -454,7 +454,7 @@
       "runtime": "ollama",
       "name": "qwen3-vl",
       "family": "Qwen3-VL",
-      "description": "The most powerful vision-language model in the Qwen model family to date.",
+      "description": "Qwen3-VL for Ollama.",
       "license": "Apache-2.0",
       "tags": ["vision", "tools", "thinking"],
       "variants": [
@@ -501,7 +501,7 @@
       "runtime": "ollama",
       "name": "mistral",
       "family": "Mistral",
-      "description": "The 7B model released by Mistral AI, updated to version 0.3.",
+      "description": "Mistral for Ollama.",
       "license": "Apache-2.0",
       "tags": ["tools"],
       "variants": [
@@ -518,7 +518,7 @@
       "runtime": "ollama",
       "name": "mistral-small3.2",
       "family": "Mistral Small 3.2",
-      "description": "An update to Mistral Small that improves on function calling, instruction following, and less repetition errors.",
+      "description": "Mistral Small 3.2 for Ollama.",
       "license": "Apache-2.0",
       "tags": ["vision", "tools"],
       "variants": [
@@ -535,7 +535,7 @@
       "runtime": "ollama",
       "name": "mistral-nemo",
       "family": "Mistral NeMo",
-      "description": "A state-of-the-art 12B model with 128k context length, built by Mistral AI in collaboration with NVIDIA.",
+      "description": "Mistral NeMo for Ollama.",
       "license": "Apache-2.0",
       "tags": ["tools"],
       "variants": [
@@ -552,7 +552,7 @@
       "runtime": "ollama",
       "name": "devstral",
       "family": "Devstral",
-      "description": "Devstral: the best open source model for coding agents",
+      "description": "Devstral for Ollama.",
       "license": "Apache-2.0",
       "tags": ["tools"],
       "variants": [
@@ -569,7 +569,7 @@
       "runtime": "ollama",
       "name": "codestral",
       "family": "Codestral",
-      "description": "Codestral is Mistral AI’s first-ever code model designed for code generation tasks.",
+      "description": "Codestral for Ollama.",
       "license": "Mistral Non-Production",
       "tags": [],
       "variants": [
@@ -586,7 +586,7 @@
       "runtime": "ollama",
       "name": "magistral",
       "family": "Magistral",
-      "description": "Magistral is a small, efficient reasoning model with 24B parameters.",
+      "description": "Magistral for Ollama.",
       "license": "Apache-2.0",
       "tags": ["tools", "thinking"],
       "variants": [
@@ -603,7 +603,7 @@
       "runtime": "ollama",
       "name": "phi4",
       "family": "Phi-4",
-      "description": "Phi-4 is a 14B parameter, state-of-the-art open model from Microsoft.",
+      "description": "Phi-4 for Ollama.",
       "license": "MIT",
       "tags": [],
       "variants": [
@@ -620,7 +620,7 @@
       "runtime": "ollama",
       "name": "phi4-mini",
       "family": "Phi-4 mini",
-      "description": "Phi-4-mini brings significant enhancements in multilingual support, reasoning, and mathematics, and now, the long-awaited function calling feature is finally supported.",
+      "description": "Phi-4 mini for Ollama.",
       "license": "MIT",
       "tags": ["tools"],
       "variants": [
@@ -637,7 +637,7 @@
       "runtime": "ollama",
       "name": "phi4-reasoning",
       "family": "Phi-4 reasoning",
-      "description": "Phi 4 reasoning and reasoning plus are 14-billion parameter open-weight reasoning models that rival much larger models on complex reasoning tasks.",
+      "description": "Phi-4 reasoning for Ollama.",
       "license": "MIT",
       "tags": [],
       "variants": [
@@ -654,7 +654,7 @@
       "runtime": "ollama",
       "name": "granite3.3",
       "family": "Granite 3.3",
-      "description": "IBM Granite 2B and 8B models are 128K context length language models that have been fine-tuned for improved reasoning and instruction-following capabilities.",
+      "description": "Granite 3.3 for Ollama.",
       "license": "Apache-2.0",
       "tags": ["tools"],
       "variants": [
@@ -677,7 +677,7 @@
       "runtime": "ollama",
       "name": "qwq",
       "family": "QwQ",
-      "description": "QwQ is the reasoning model of the Qwen series.",
+      "description": "QwQ for Ollama.",
       "license": "Apache-2.0",
       "tags": ["tools"],
       "variants": [
@@ -694,7 +694,7 @@
       "runtime": "ollama",
       "name": "deepseek-coder-v2",
       "family": "DeepSeek-Coder-V2",
-      "description": "An open-source Mixture-of-Experts code language model that achieves performance comparable to GPT4-Turbo in code-specific tasks.",
+      "description": "DeepSeek-Coder-V2 for Ollama.",
       "license": "DeepSeek",
       "tags": [],
       "variants": [
@@ -717,7 +717,7 @@
       "runtime": "ollama",
       "name": "starcoder2",
       "family": "StarCoder2",
-      "description": "StarCoder2 is the next generation of transparently trained open code LLMs that comes in three sizes: 3B, 7B and 15B parameters.",
+      "description": "StarCoder2 for Ollama.",
       "license": "BigCode OpenRAIL-M",
       "tags": [],
       "variants": [
@@ -746,7 +746,7 @@
       "runtime": "ollama",
       "name": "llava",
       "family": "LLaVA",
-      "description": "🌋 LLaVA is a novel end-to-end trained large multimodal model that combines a vision encoder and Vicuna for general-purpose visual and language understanding. Updated to version 1.6.",
+      "description": "LLaVA for Ollama.",
       "license": "Apache-2.0",
       "tags": ["vision"],
       "variants": [
@@ -775,7 +775,7 @@
       "runtime": "ollama",
       "name": "minicpm-v",
       "family": "MiniCPM-V",
-      "description": "A series of multimodal LLMs (MLLMs) designed for vision-language understanding.",
+      "description": "MiniCPM-V for Ollama.",
       "license": "MiniCPM",
       "tags": ["vision"],
       "variants": [
@@ -792,7 +792,7 @@
       "runtime": "ollama",
       "name": "smollm2",
       "family": "SmolLM2",
-      "description": "SmolLM2 is a family of compact language models available in three size: 135M, 360M, and 1.7B parameters.",
+      "description": "SmolLM2 for Ollama.",
       "license": "Apache-2.0",
       "tags": ["tools"],
       "variants": [
@@ -821,7 +821,7 @@
       "runtime": "ollama",
       "name": "olmo2",
       "family": "OLMo 2",
-      "description": "OLMo 2 is a new family of 7B and 13B models trained on up to 5T tokens. These models are on par with or better than equivalently sized fully open models, and competitive with open-weight models such as Llama 3.1 on English academic benchmarks.",
+      "description": "OLMo 2 for Ollama.",
       "license": "Apache-2.0",
       "tags": [],
       "variants": [
@@ -844,7 +844,7 @@
       "runtime": "ollama",
       "name": "nomic-embed-text",
       "family": "Nomic Embed",
-      "description": "A high-performing open embedding model with a large token context window.",
+      "description": "Nomic Embed for Ollama.",
       "license": "Apache-2.0",
       "tags": ["embedding"],
       "variants": [
@@ -867,7 +867,7 @@
       "runtime": "ollama",
       "name": "qwen3-embedding",
       "family": "Qwen3 Embedding",
-      "description": "Building upon the foundational models of the Qwen3 series, Qwen3 Embedding provides a comprehensive range of text embeddings models in various sizes",
+      "description": "Qwen3 Embedding for Ollama.",
       "license": "Apache-2.0",
       "tags": ["embedding"],
       "variants": [
@@ -896,7 +896,7 @@
       "runtime": "mlx",
       "name": "qwen3-coder-mlx",
       "family": "Qwen3 Coder",
-      "description": "Qwen3 Coder, a mixture-of-experts coding model with long context, converted to MLX.",
+      "description": "Qwen3 Coder for MLX.",
       "license": "apache-2.0",
       "tags": ["tools"],
       "variants": [
@@ -918,7 +918,7 @@
       "runtime": "mlx",
       "name": "qwen3-mlx",
       "family": "Qwen3",
-      "description": "Qwen3 dense and mixture-of-experts models with thinking and tool calls, converted to MLX.",
+      "description": "Qwen3 for MLX.",
       "license": "apache-2.0",
       "tags": ["tools", "thinking"],
       "variants": [
@@ -952,7 +952,7 @@
       "runtime": "mlx",
       "name": "gpt-oss-mlx",
       "family": "gpt-oss",
-      "description": "OpenAI's open-weight reasoning model, converted to MLX.",
+      "description": "gpt-oss for MLX.",
       "license": "apache-2.0",
       "tags": ["tools", "thinking"],
       "variants": [
@@ -968,7 +968,7 @@
       "runtime": "mlx",
       "name": "gemma3-mlx",
       "family": "Gemma 3",
-      "description": "Google's Gemma 3 with image input, converted to MLX.",
+      "description": "Gemma 3 for MLX.",
       "license": "gemma",
       "tags": ["vision"],
       "variants": [
@@ -996,7 +996,7 @@
       "runtime": "mlx",
       "name": "llama3-mlx",
       "family": "Llama 3",
-      "description": "Meta's Llama 3.1 and 3.2 instruct models, converted to MLX.",
+      "description": "Llama 3 for MLX.",
       "license": "llama3.1",
       "tags": ["tools"],
       "variants": [
@@ -1018,7 +1018,7 @@
       "runtime": "mlx",
       "name": "mistral-mlx",
       "family": "Mistral",
-      "description": "Mistral 7B Instruct v0.3 with tool calls, converted to MLX.",
+      "description": "Mistral for MLX.",
       "license": "apache-2.0",
       "tags": ["tools"],
       "variants": [
@@ -1034,7 +1034,7 @@
       "runtime": "mlx",
       "name": "devstral-mlx",
       "family": "Devstral",
-      "description": "Mistral's agentic coding model, converted to MLX.",
+      "description": "Devstral for MLX.",
       "license": "apache-2.0",
       "tags": ["tools"],
       "variants": [
@@ -1050,7 +1050,7 @@
       "runtime": "mlx",
       "name": "deepseek-r1-mlx",
       "family": "DeepSeek-R1 distill",
-      "description": "DeepSeek-R1 reasoning distilled into Qwen 14B, converted to MLX.",
+      "description": "DeepSeek-R1 distill for MLX.",
       "license": "MIT",
       "tags": ["thinking"],
       "variants": [
@@ -1066,7 +1066,7 @@
       "runtime": "mlx",
       "name": "phi4-mlx",
       "family": "Phi-4",
-      "description": "Microsoft's Phi-4 14B, converted to MLX.",
+      "description": "Phi-4 for MLX.",
       "license": "mit",
       "tags": [],
       "variants": [

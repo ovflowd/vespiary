@@ -1,4 +1,5 @@
 import { hasErrorCode } from '#core/errors.mjs';
+import { settingsConnections } from '#web/lib/terms.mjs';
 
 import { enc } from './arguments.mjs';
 
@@ -108,10 +109,33 @@ const collectionOver = (client, collection) => ({
  * writes.
  *
  * @param {Client} client - The daemon
+ * @param {string[]} [reviewed] - Kinds acknowledged by the installer
  * @returns {ApiServices} The services
  */
-export const createApiServices = client => ({
-  settings: settingsOver(client),
+export const createApiServices = (client, reviewed = []) => ({
+  settings: settingsOver({
+    ...client,
+    /**
+     * @param {string} path - API path
+     * @param {unknown} body - Input
+     * @param {any} options - Request options
+     */
+    patch: (path, body, options) => {
+      const entries = settingsConnections({
+        [path.split('/').at(-1) ?? '']: body,
+      });
+      const accepted =
+        entries.length > 0 &&
+        entries.every(item => reviewed.includes(item.kind));
+      return client.patch(
+        path,
+        accepted
+          ? { .../** @type {object} */ (body), termsAccepted: accepted }
+          : body,
+        options
+      );
+    },
+  }),
   projects: {
     /**
      * A project by name.
@@ -137,5 +161,26 @@ export const createApiServices = client => ({
     update: (id, patch) => client.patch(`/projects/${enc(id)}`, patch),
   },
   people: collectionOver(client, 'people'),
-  accounts: collectionOver(client, 'accounts'),
+  accounts: collectionOver(
+    {
+      ...client,
+      /**
+       * @param {string} path - API path
+       * @param {unknown} body - Input
+       * @param {any} options - Request options
+       */
+      post: (path, body, options) =>
+        client.post(
+          path,
+          {
+            .../** @type {object} */ (body),
+            termsAccepted: reviewed.includes(
+              /** @type {any} */ (body).provider
+            ),
+          },
+          options
+        ),
+    },
+    'accounts'
+  ),
 });

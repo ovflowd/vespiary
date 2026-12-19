@@ -386,6 +386,7 @@ export interface ChannelInput {
 }
 
 export interface InitInput {
+  reviewedKinds?: string[];
   home?: string;
   file?: InitFile | null;
   listen?: Listen;

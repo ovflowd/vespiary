@@ -194,6 +194,9 @@ export const whoMayCall = op => {
     return 'No sign-in needed.';
   }
 
+  if (op.ownerOnly) {
+    return 'Owner dashboard session or local owner socket. Bearer tokens cannot acknowledge terms.';
+  }
   if (op.sessionOnly && !op.action) {
     return 'An owner dashboard session only. Tokens and the socket are refused.';
   }
@@ -221,7 +224,7 @@ export const whoMayCall = op => {
  * @returns {Record<string, string[]>[] | undefined} The requirements
  */
 const securityOf = op => {
-  if (op.sessionOnly) {
+  if (op.sessionOnly || op.ownerOnly) {
     return [{ passkeySession: [] }];
   }
   if (op.roles.length === 0) {

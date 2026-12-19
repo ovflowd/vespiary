@@ -3,6 +3,7 @@
 !package.json
 !package-lock.json
 !LICENSE
+!THIRD_PARTY_NOTICES
 !README.md
 !bin/
 !src/

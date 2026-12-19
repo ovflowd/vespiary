@@ -197,7 +197,6 @@ const refreshOllama = async (entry, fetcher) => {
 
   return {
     ...entry,
-    description: page.description ?? entry.description,
     tags: page.tags,
     variants: page.variants,
   };

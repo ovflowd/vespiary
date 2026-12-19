@@ -49,12 +49,16 @@ before(async () => {
           codex: { preferredModels: ['gpt-5.5'] },
           ollama: {
             url: `http://127.0.0.1:${port}`,
-            model: 'qwen3-coder:30b',
           },
         },
       },
     },
   });
+  const response = await d.adminFetch('/api/v1/settings/providers', {
+    method: 'PATCH',
+    body: { termsAccepted: true, ollama: { model: 'qwen3-coder:30b' } },
+  });
+  assert.equal(response.status, 200);
 });
 
 after(async () => {

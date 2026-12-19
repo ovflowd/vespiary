@@ -61,6 +61,7 @@ const addAccount = async (provider, behaviour) => {
   const added = await run([
     'accounts',
     'add',
+    '--accept-terms',
     provider,
     '--cli-login',
     '--label',
@@ -129,6 +130,7 @@ describe('vespiary accounts login', () => {
       [
         'accounts',
         'add',
+        '--accept-terms',
         'claude',
         '--cli-login',
         '--login',

@@ -7,6 +7,7 @@ import { readManifest } from '#runners/manifest.mjs';
 
 import { choice, examples, intArg } from '../arguments.mjs';
 import { bind } from '../context.mjs';
+import { askTerms } from '../terms.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { InstallStep as RunnerInstallStep } from '#runners/types.d.ts' */
@@ -156,6 +157,7 @@ const installRunners = async ctx => {
     );
   }
 
+  await askTerms(ctx, opts.kind === 'github' ? 'github-actions' : opts.kind);
   const host = await runnerHostChecks();
   const missing = host.filter(item => !item.ok);
 
@@ -218,6 +220,7 @@ const githubInstallFlags = command =>
 export const registerInstallRunners = (io, install) => {
   const command = install
     .command('runners')
+    .option('--accept-terms', 'accept service terms and usage policies')
     .option(
       '--instances <n>',
       'slots: one user, unit and session each (codex: one login each)',

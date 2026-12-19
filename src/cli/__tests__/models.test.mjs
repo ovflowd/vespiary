@@ -248,7 +248,7 @@ describe('local model browser', () => {
   it('pulls a model with progress, audited, and shows it to the pickers', async () => {
     const response = await d.adminFetch('/api/v1/models/pull', {
       method: 'POST',
-      body: { runtime: 'ollama', model: 'gemma3:4b' },
+      body: { termsAccepted: true, runtime: 'ollama', model: 'gemma3:4b' },
     });
     assert.equal(response.status, 202);
     /** @type {any} */
@@ -274,7 +274,7 @@ describe('local model browser', () => {
   it('reports a pull that fails', async () => {
     await d.adminFetch('/api/v1/models/pull', {
       method: 'POST',
-      body: { runtime: 'ollama', model: 'broken:1b' },
+      body: { termsAccepted: true, runtime: 'ollama', model: 'broken:1b' },
     });
 
     const pull = await pulled('broken:1b');
@@ -285,7 +285,7 @@ describe('local model browser', () => {
   it('pulls and removes over the CLI', async () => {
     const env = { VESPIARY_SOCKET: d.socket };
     const pull = await cli(
-      ['models', 'pull', 'llama3.2:1b', '--node', nodeId],
+      ['models', 'pull', '--accept-terms', 'llama3.2:1b', '--node', nodeId],
       {
         env,
       }
@@ -338,7 +338,7 @@ describe('local model browser', () => {
     for (const model of ['../etc/passwd', '../x', '-rf', 'a b']) {
       const response = await d.adminFetch('/api/v1/models/pull', {
         method: 'POST',
-        body: { runtime: 'ollama', model },
+        body: { termsAccepted: true, runtime: 'ollama', model },
       });
       assert.equal(response.status, 400, model);
     }

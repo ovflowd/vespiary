@@ -3,6 +3,7 @@ import { INTEGRATION_GROUPS } from '#integrations/constants.mjs';
 import { choice, enc, examples } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { CliExit } from '../prompts.mjs';
+import { askTerms } from '../terms.mjs';
 import { registerIntegrationHandOffs } from './integrations-dispatch.mjs';
 
 /** @import { Command } from 'commander' */
@@ -169,6 +170,21 @@ const registerReads = (io, integrations) => {
  * @returns {void}
  */
 const registerChecks = (io, integrations) => {
+  const accept = integrations
+    .command('accept')
+    .argument('<id>', 'integration id or name')
+    .option('--accept-terms', 'acknowledge the current service terms')
+    .description('review terms for an existing integration');
+  bind(io, clientOptions(accept), async (ctx, id) => {
+    const client = await ctx.client();
+    const item = await termsTarget(client, id);
+    const receipt = await askTerms(ctx, item.kind);
+    const result = await client.post(
+      `/integrations/${enc(item.id)}/terms`,
+      receipt
+    );
+    ctx.out.result(result);
+  });
   const test = integrations
     .command('test')
     .argument('<id>', '<group>:<id>, <name> or <kind>/<name>')
@@ -217,4 +233,18 @@ export const registerIntegrationCommands = (io, program) => {
   registerReads(io, integrations);
   registerChecks(io, integrations);
   registerIntegrationHandOffs(io, integrations, program);
+};
+
+/** @param {import('../types.d.ts').Client} client - Local daemon
+ * @param {string} id - Integration or runner reference
+ */
+const termsTarget = async (client, id) => {
+  if (id.startsWith('runner:')) {
+    const pool = await client.get(`/runners/${enc(id.slice(7))}`);
+    return {
+      id: `runner:${pool.id}`,
+      kind: pool.kind === 'github' ? 'github-actions' : pool.kind,
+    };
+  }
+  return client.get(`/integrations/${enc(id)}`);
 };

@@ -598,7 +598,15 @@ describe('install agents', () => {
     });
     const env = { HOME: temp.dir, PATH: `${bin}:/usr/bin:/bin` };
     const result = await cli(
-      ['install', 'agents', 'codex', '--prefix', prefix, '--json'],
+      [
+        'install',
+        'agents',
+        'codex',
+        '--accept-terms',
+        '--prefix',
+        prefix,
+        '--json',
+      ],
       { env }
     );
     assert.equal(result.code, 0, result.stderr);

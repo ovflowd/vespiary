@@ -40,6 +40,7 @@ describe('project sources API', () => {
     const created = await d.adminFetch('/api/v1/sources/remotes', {
       method: 'POST',
       body: {
+        termsAccepted: true,
         name: 'web',
         kind: 'sftp',
         host: 'files.example',

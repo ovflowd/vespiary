@@ -1,11 +1,13 @@
 import { invalid } from '#core/errors.mjs';
 import { findByIdOrName } from '#core/ids.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
+import { connectionKind } from '#web/lib/terms.mjs';
 
 import { choice, enc } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { readSecret } from '../input.mjs';
 import { CliExit } from '../prompts.mjs';
+import { askTerms } from '../terms.mjs';
 import { cliLogin, finishSignIn } from './git-sign-in.mjs';
 
 /** @import { Command } from 'commander' */
@@ -173,7 +175,13 @@ const addAccount = async (ctx, label) => {
 
   const secret = await accountSecret(ctx);
   const client = await ctx.client();
+  const receipt = await askTerms(
+    ctx,
+    connectionKind('/git/accounts', { host: opts.host, hostType: opts.type }) ??
+      'git'
+  );
   const account = await client.post('/git/accounts', {
+    ...receipt,
     label,
     host: opts.host,
     ...(opts.type ? { hostType: opts.type } : {}),
@@ -247,7 +255,13 @@ const registerAdd = (io, accounts) => {
     .description(
       'add a git account (its secret is stored encrypted and never shown)'
     );
-  bind(io, clientOptions(add), addAccount);
+  bind(
+    io,
+    clientOptions(
+      add.option('--accept-terms', 'accept service terms and usage policies')
+    ),
+    addAccount
+  );
 };
 
 /**
@@ -362,7 +376,13 @@ const deviceLogin = async (ctx, label) => {
   }
 
   const client = await ctx.client();
+  const receipt = await askTerms(
+    ctx,
+    connectionKind('/git/accounts', { host: opts.host, hostType: opts.type }) ??
+      'git'
+  );
   const session = await client.post('/git/device', {
+    ...receipt,
     label,
     host: opts.host,
     clientId: opts.clientId,
@@ -407,7 +427,13 @@ const registerLogin = (io, accounts) => {
     .description(
       'sign an account in with the OAuth device flow: enter the code shown in a browser'
     );
-  bind(io, clientOptions(login), deviceLogin);
+  bind(
+    io,
+    clientOptions(
+      login.option('--accept-terms', 'accept service terms and usage policies')
+    ),
+    deviceLogin
+  );
 };
 
 /**

@@ -1,3 +1,4 @@
+import { acceptance } from '#integrations/terms.mjs';
 import { slotBody, slotQuery } from '#runners/codex/routes.mjs';
 import {
   actionBody,
@@ -41,7 +42,8 @@ export const RUNNER_OPERATIONS = [
     description:
       'Stopped until it is started. A Codex pool takes no secret, since each instance signs in on its own, and answers 409 while Codex runners are off.',
     roles: ADMIN,
-    body: addPoolSchema,
+    ownerOnly: true,
+    body: addPoolSchema.safeExtend(acceptance.shape),
     status: 201,
   },
   {

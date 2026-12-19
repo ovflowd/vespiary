@@ -17,6 +17,7 @@ import { promptMissing } from '../init/prompts.mjs';
 import { printReport } from '../init/report.mjs';
 import { runInit } from '../init/run.mjs';
 import { AGENT_NAMES } from '../installers.mjs';
+import { reviewInit } from '../terms.mjs';
 import { parseProviderSpec } from '../values.mjs';
 
 /** @import { Command } from 'commander' */
@@ -222,6 +223,7 @@ const initHandler = async ctx => {
     await promptMissing(ctx, input);
   }
 
+  input.reviewedKinds = await reviewInit(ctx, input, !nonInteractive);
   const report = await runInit(input, {
     env: ctx.io.env,
     onStep: nonInteractive ? undefined : text => ctx.prompt.info(text),
@@ -244,6 +246,7 @@ const initHandler = async ctx => {
 export const registerInitCommand = (io, program) => {
   const command = program
     .command('init')
+    .option('--accept-terms', 'accept the terms of configured integrations')
     .description(
       'bootstrap (or re-apply) this node: config, master key, store, settings, agents, service'
     );

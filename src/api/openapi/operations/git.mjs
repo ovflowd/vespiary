@@ -8,6 +8,7 @@ import {
   projectParams,
 } from '#git/routes-manage.mjs';
 import { grantBody, releaseBody, signBody } from '#git/routes.mjs';
+import { acceptance } from '#integrations/terms.mjs';
 
 import { V1 } from '../constants.mjs';
 import { ADMIN, AGENT, NODE, READ } from '../roles.mjs';
@@ -38,7 +39,8 @@ const ACCOUNTS = [
     summary: 'Add a git account',
     description: 'With its `secret`, or `generate: true` for an SSH key.',
     roles: ADMIN,
-    body: accountBody,
+    ownerOnly: true,
+    body: accountBody.safeExtend(acceptance.shape),
     status: 201,
   },
   {
@@ -82,7 +84,8 @@ const ACCOUNTS = [
     summary: 'Start a device sign-in',
     description: `Answers the code and the link to enter it at; a 400 when the host gives no HTTPS link on its own host and port. \`method: cli\` runs gh (GitHub) or glab (GitLab) on this node instead of an app's OAuth device flow, with no client id except on a self-managed GitLab that lacks glab's own OAuth application: its login stays in a directory of its own, and the account reads its token from there; a 503 when the CLI cannot start or shows no code. ${DEVICE_OWNER}`,
     roles: ADMIN,
-    body: deviceBody,
+    ownerOnly: true,
+    body: deviceBody.safeExtend(acceptance.shape),
     status: 201,
   },
   {

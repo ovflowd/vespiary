@@ -444,3 +444,14 @@ export const runAgentInstall = async (steps, { env, onStep }) => {
 
   return results;
 };
+
+/**
+ * The shell command a planned install step runs.
+ *
+ * @param {InstallStep} step - The step
+ * @returns {string} The command line
+ */
+export const stepCommand = step =>
+  step.script
+    ? `curl -fsSL ${step.script} -o install.sh && bash install.sh ${step.args.join(' ')}`.trim()
+    : [step.command, ...step.args].join(' ');

@@ -87,7 +87,12 @@ describe('codex runner routes', () => {
   it('refuses Codex pools while the experimental setting is off', async () => {
     const added = await call('', {
       method: 'POST',
-      body: { kind: 'codex', node: d.daemon.ctx.nodeId, instances: 1 },
+      body: {
+        termsAccepted: true,
+        kind: 'codex',
+        node: d.daemon.ctx.nodeId,
+        instances: 1,
+      },
     });
 
     assert.equal(added.status, 409);
@@ -110,6 +115,7 @@ describe('codex runner routes', () => {
     const withSecret = await call('', {
       method: 'POST',
       body: {
+        termsAccepted: true,
         kind: 'codex',
         node: d.daemon.ctx.nodeId,
         instances: 1,
@@ -123,6 +129,7 @@ describe('codex runner routes', () => {
     const added = await call('', {
       method: 'POST',
       body: {
+        termsAccepted: true,
         kind: 'codex',
         node: d.daemon.ctx.nodeId,
         instances: 1,

@@ -1,4 +1,5 @@
 import { API_BASE } from './constants.mjs';
+import { connectionKind, settingsConnections } from './terms.mjs';
 
 /** @import { RequestOptions } from '../types.d.ts' */
 
@@ -209,7 +210,20 @@ export const api = {
    * @param {RequestOptions} [options] - Extra headers and an abort signal
    * @returns {Promise<any>} The decoded answer
    */
-  post: (path, body = {}, options) => request('POST', path, body, options),
+  async post(path, body = {}, options) {
+    const kind = connectionKind(path, body);
+    if (kind) {
+      const { reviewTerms } = await import('../components/terms.mjs');
+      const receipt = await reviewTerms(kind);
+      return request(
+        'POST',
+        path,
+        { .../** @type {object} */ (body), ...receipt },
+        options
+      );
+    }
+    return request('POST', path, body, options);
+  },
   /**
    * Replaces a resource with PUT.
    *
@@ -227,7 +241,23 @@ export const api = {
    * @param {RequestOptions} [options] - Extra headers and an abort signal
    * @returns {Promise<any>} The decoded answer
    */
-  patch: (path, body, options) => request('PATCH', path, body, options),
+  async patch(path, body, options) {
+    const section = path.match(/^\/settings\/([^?]+)/)?.[1];
+    const sections = path === '/settings' ? body : null;
+    const entries = settingsConnections(
+      section ? { [section]: body } : sections
+    );
+    if (entries.length) {
+      const { reviewTerms } = await import('../components/terms.mjs');
+      const patch = { .../** @type {object} */ (body) };
+      for (const { kind } of entries) {
+        const receipt = await reviewTerms(kind);
+        Object.assign(patch, { termsAccepted: receipt.termsAccepted });
+      }
+      return request('PATCH', path, patch, options);
+    }
+    return request('PATCH', path, body, options);
+  },
   /**
    * Deletes a resource with DELETE.
    *

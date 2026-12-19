@@ -3,6 +3,7 @@ import {
   listQuery,
   removeQuery,
 } from '#integrations/routes.mjs';
+import { acceptance } from '#integrations/terms.mjs';
 
 import { V1 } from '../constants.mjs';
 import { ADMIN, READ } from '../roles.mjs';
@@ -17,13 +18,26 @@ const NAMED =
 /** @type {Operation[]} */
 export const INTEGRATION_OPERATIONS = [
   {
+    method: 'POST',
+    path: `${INTEGRATIONS}/:id/terms`,
+    id: 'acceptIntegrationTerms',
+    tag: 'Integrations',
+    summary: 'Accept current integration terms',
+    description:
+      'An owner acknowledges the current terms for an existing integration. Runner pools also accept `runner:<id>`. Bearer tokens cannot accept.',
+    roles: ADMIN,
+    params: integrationIdParams,
+    ownerOnly: true,
+    body: acceptance,
+  },
+  {
     method: 'GET',
     path: INTEGRATIONS,
     id: 'listIntegrations',
     tag: 'Integrations',
     summary: 'List every integration',
     description:
-      "Provider accounts and the local model runtimes in use (`agent`), Git accounts (`git`), file remotes (`file`), runner pools (`ci`) and chat channels (`chat`), each as `{ id, ref, group, kind, name, status, detail, usedBy, users, checkedAt, signIn, removable }`. `status` is `ok`, `failing`, `needs_pairing` (a WhatsApp channel with no phone linked yet), `needs_setup` (a step left to do: an SSH remote's host key to pin, a connected channel's group to pick, a runner pool's slots to install), `untested` or `disabled`. Runner pools, and runner pools among `users`, are listed to admins only; `usedBy` still counts them.",
+      "Provider accounts and the local model runtimes in use (`agent`), Git accounts (`git`), file remotes (`file`), runner pools (`ci`) and chat channels (`chat`), each as `{ id, ref, group, kind, name, status, detail, usedBy, users, checkedAt, signIn, removable, acceptance }`. A current receipt includes the person, time in milliseconds, kind and terms version. Missing and superseded receipts appear as null. `status` is `ok`, `failing`, `needs_pairing` (a WhatsApp channel with no phone linked yet), `needs_setup` (a step left to do: an SSH remote's host key to pin, a connected channel's group to pick, a runner pool's slots to install), `untested` or `disabled`. Runner pools, and runner pools among `users`, are listed to admins only; `usedBy` still counts them.",
     roles: READ,
     projects: 'whole',
     query: listQuery,
@@ -34,7 +48,8 @@ export const INTEGRATION_OPERATIONS = [
     id: 'listIntegrationKinds',
     tag: 'Integrations',
     summary: 'List the kinds of integration',
-    description: 'Every kind, with its group and the command that adds one.',
+    description:
+      'Every kind, with its group, creation command and current terms metadata (name, links, notes and version).',
     roles: READ,
   },
   {

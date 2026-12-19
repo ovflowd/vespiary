@@ -655,3 +655,34 @@ describe('integrations', () => {
     await d.services.projects.remove(project.id);
   });
 });
+
+it('keeps grandfathered accounts usable and asks again after the terms version changes', async () => {
+  const account = await d.services.accounts.create({
+    provider: 'codex',
+    label: 'legacy',
+    authKind: 'cli_login',
+  });
+  const id = `agent:${account.id}`;
+  const old = await listed('agent');
+  assert.equal(old.get(id).acceptance, null);
+  const path = `/api/v1/integrations/${id}/terms`;
+  const stale = await d.adminFetch(path, {
+    method: 'POST',
+    body: { termsAccepted: true, termsVersion: 'old' },
+  });
+  assert.equal(stale.status, 400);
+  const saved = await d.adminFetch(path, {
+    method: 'POST',
+    body: { termsAccepted: true },
+  });
+  assert.equal(saved.status, 200);
+  const current = await listed('agent');
+  const receipt = current.get(id).acceptance;
+  assert.equal(receipt.kind, 'codex');
+  await d.services.kv.set('integration.terms', `codex:${account.id}`, {
+    ...receipt,
+    version: 'old',
+  });
+  const renewed = await listed('agent');
+  assert.equal(renewed.get(id).acceptance, null);
+});

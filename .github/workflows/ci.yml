@@ -48,6 +48,8 @@ jobs:
           cache: npm
       - name: Install
         run: npm ci --ignore-scripts
+      - name: Check licenses, assets and third-party notices
+        run: node scripts/licenses.mjs
       - name: Lint
         run: node --run lint
       - name: Check the formatting

@@ -119,6 +119,14 @@ export const DialogActions = ({ onCancel, label, disabled }) =>
     <button type="submit" class="primary" disabled=${disabled}>${label}</button>
   <//>`;
 
+/**
+ * @param {ConfirmRequest|null} request - Active request
+ * @param {string} typed - Current input
+ */
+const needsConfirmation = (request, typed) =>
+  request?.checkbox
+    ? typed !== 'checked'
+    : Boolean(request?.typed) && typed.trim() !== request?.typed;
 const pending = signal(/** @type {ConfirmRequest | null} */ (null));
 
 /**
@@ -134,6 +142,7 @@ export const confirmAction = options => {
   const { promise, resolve } = Promise.withResolvers();
   pending.value?.resolve(false);
   pending.value = {
+    checkbox: options.checkbox,
     title: options.title,
     body: options.body ?? null,
     confirmLabel: options.confirmLabel ?? 'Confirm',
@@ -193,7 +202,7 @@ export const ConfirmHost = () => {
     setEntry({ request: null, text: '' });
   };
 
-  const blocked = Boolean(request?.typed) && typed.trim() !== request?.typed;
+  const blocked = needsConfirmation(request, typed);
 
   return html`<${Modal}
     open=${Boolean(request)}
@@ -202,6 +211,7 @@ export const ConfirmHost = () => {
     onSubmit=${() => !blocked && finish(true)}
   >
     ${request?.body ? html`<div>${request.body}</div>` : null}
+    ${request?.checkbox ? html`<label><input type="checkbox" required checked=${typed === 'checked'} onChange=${(/** @type {Event} */ event) => setTyped(/** @type {HTMLInputElement} */ (event.currentTarget).checked ? 'checked' : '')} />${request.checkbox}</label>` : null}
     ${request?.typed ? html`<${TypedConfirmation} text=${request.typed} value=${typed} onInput=${setTyped} />` : null}
     <${FormActions}>
       <button type="button" onClick=${() => finish(false)}>Cancel</button>

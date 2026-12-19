@@ -1,0 +1,66 @@
+# Licenses and credits
+
+Vespiary is distributed under the [MIT license](../LICENSE), as declared in package.json.
+This page describes engineering safeguards. It is not legal advice. Ask a lawyer to review
+the release, distribution rights and integration flows before wide promotion.
+
+## Responsibility and terms of use
+
+Vespiary runs your accounts and CLIs. You are responsible for the content you process,
+permissions, service terms, usage policies and rate limits. Check the rules for each plan,
+region, API, model and host before connecting. A subscription may limit automated use.
+For example, read [Anthropic’s credential rules](https://code.claude.com/docs/en/legal-and-compliance)
+before choosing a login method. Use an API key where required. Stop if permission is unclear.
+
+Vespiary has no affiliation with or endorsement from Anthropic, OpenAI, xAI, GitHub, GitLab,
+Perplexity, Telegram, Discord or other providers. Names and marks belong to their owners and
+identify compatibility only (nominative use). The software comes as is, without warranty,
+under its license.
+
+## Acknowledgement
+
+Review the links and check the box when connecting a service. Ask the administrator of a
+private server for its rules. An owner can review an existing connection in **Integrations**
+or run `vespiary integrations accept <id>`. Existing connections keep working. The card asks
+again when its recorded version differs from the
+[reviewed table](../web/js/lib/terms.mjs). These versions identify the wording in this
+repository. Providers can change their terms independently.
+
+The CLI prompts interactively. For unattended creation, installs and init, the responsible
+operator must explicitly pass `--accept-terms` after reviewing the selected services.
+Never let an agent supply consent. The local administrative socket represents the local
+operator and logs the CLI actor. Keep it away from jobs and untrusted users. For named
+personal attribution, use an owner dashboard session. Send `termsAccepted: true` on creation
+and include `termsVersion` to reject a stale review. Bearer tokens cannot acknowledge.
+Audit entries use `integration.terms`. Receipts survive audit pruning.
+
+The default image includes no provider CLIs. For custom builds, check redistribution rights
+separately before using `ACCEPT_AGENT_TERMS=true` with pinned CLI versions. The Coder VM
+operator must enable acceptance for agent and runner installs.
+
+## Credits and release checks
+
+Thanks to Node.js, SQLite, PostgreSQL, Fastify, Zod, Preact, htm, SimpleWebAuthn, Redoc,
+libphonenumber and Simple Icons, and the contributors to WebAuthn, OAuth device authorization,
+OpenAPI, Model Context Protocol and SPDX. Release assets include an SPDX software bill of
+materials. The image build also emits an SBOM.
+
+Run `npm ci`, then `node scripts/licenses.mjs --write` to refresh
+[third-party notices](../THIRD_PARTY_NOTICES). CI compares the generated file, checks
+lockfile licenses and checks assets against the [review manifest](../scripts/licenses.json).
+Review each new license and its obligations before extending that list. Preserve copyright
+and license texts. For packages lacking a standalone license the script looks for an embedded
+notice, then uses reviewed, version-specific credits with the MIT grant. For abstract-logging and baileys-core the published packages identify authors but omit the copyright line.
+Confirm missing copyright statements upstream before redistribution.
+
+## Repository review for 0.3.0
+
+| Area                           | Finding and action                                                                                                                                                                                                                                 |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Marks and fonts                | Kept the Simple Icons CC0 subset with its [source records](../web/js/vendor/simple-icons/vendor.json) and disclaimer. Other kinds use generic icons. No standalone font files found.                                                               |
+| Artwork and screenshots        | Recorded the project logo, favicon and dashboard screenshots in the manifest. Demo accounts and placeholder data appear in the dashboard. Review replacements for private data and third-party UI.                                                 |
+| Bundled code                   | Included Redoc, Simple Icons and libphonenumber license files and runtime npm notices. Node release public keys are verification data. Review embedded bundle dependencies separately when updating vendors.                                       |
+| Catalogue                      | Replaced provider descriptions with family and runtime facts. Refresh keeps curated descriptions. Sources are [Ollama](https://ollama.com/library) and [MLX Community](https://huggingface.co/mlx-community). Check each model license before use. |
+| Marketplace and skills         | No marketplace feed, skill hub or installer was found in this revision. Future entries must show the publisher license or warn “License unknown” and require personal review.                                                                      |
+| Prompts, examples and fixtures | Checked the project prompt files and synthetic Claude and Codex event samples. No vendor terms text is needed for review. Keep fixtures synthetic.                                                                                                 |
+| Secrets                        | A history search for common token prefixes and private key markers found test values, redaction cases and input placeholders. It cannot rule out every credential. Report suspected exposures privately.                                           |

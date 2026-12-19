@@ -5,6 +5,7 @@ import { readScope, visibleProject } from '#api/auth/scope.mjs';
 import { MAX_ID_LENGTH } from '#api/constants.mjs';
 import { audit, authOf, mountRoutes, validate } from '#api/helpers.mjs';
 import { invalid, notFound } from '#core/errors.mjs';
+import { requireTerms, recordTerms } from '#integrations/terms.mjs';
 import { isFileProject } from '#services/projects.mjs';
 import { seesProject } from '#services/read-scope.mjs';
 import { idCursor } from '#services/utils.mjs';
@@ -127,10 +128,12 @@ const getRemote = async (ctx, request) => {
  * @returns {Promise<unknown>} The remote (201)
  */
 const createRemote = async (ctx, request, reply) => {
+  const receipt = requireTerms(request, '/sources/remotes');
   const remote = await ctx.services.fileRemotes.create(
     /** @type {any} */ (request.body ?? {})
   );
 
+  await recordTerms(ctx.services, receipt, remote.id);
   await audit(ctx.services, request, {
     action: 'source.remote.create',
     target: remote.id,

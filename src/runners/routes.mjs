@@ -5,6 +5,11 @@ import { MAX_ID_LENGTH, MAX_TAIL_LINES } from '#api/constants.mjs';
 import { audit, mountRoutes, queryFlag, validate } from '#api/helpers.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
 import { readTail } from '#core/fs.mjs';
+import {
+  currentReceipt,
+  requireTerms,
+  recordTerms,
+} from '#integrations/terms.mjs';
 import { addPoolSchema, updatePoolSchema } from '#services/runner-schemas.mjs';
 
 import { codexLayout } from './codex/manifest.mjs';
@@ -100,13 +105,18 @@ const poolWarnings = pool => {
  * @param {ModuleContext} ctx - The module context
  * @param {RunnerPool} pool - The pool
  * @returns {Promise<RunnerPool & { slots: unknown[], warnings: string[],
- * local: boolean }>} The pool
+ * local: boolean, acceptance: unknown }>} The pool
  */
 const withSlots = async (ctx, pool) => {
   const slots = await ctx.services.runners.listSlots(pool.id);
+  const acceptance = await currentReceipt(ctx.services, {
+    kind: pool.kind === 'github' ? 'github-actions' : pool.kind,
+    ref: pool.id,
+  });
 
   return {
     ...pool,
+    acceptance,
     warnings: poolWarnings(pool),
     local: pool.nodeId === ctx.nodeId,
     slots: slots.map(({ tokenId: _tokenId, ...slot }) => slot),
@@ -184,6 +194,7 @@ const resolveInput = async (ctx, kind, input) => {
  * @returns {Promise<unknown>} The pool (201)
  */
 const addPool = async (ctx, request, reply) => {
+  const receipt = requireTerms(request, '/runners');
   const body = validate(addPoolSchema, request.body, 'body');
   const kind = runnerKind(body.kind);
   const settings = await ctx.services.settings.get('runners');
@@ -194,6 +205,7 @@ const addPool = async (ctx, request, reply) => {
   const input = await resolveInput(ctx, body.kind, body);
   const pool = await ctx.services.runners.addPool(input);
 
+  await recordTerms(ctx.services, receipt, pool.id);
   await audit(ctx.services, request, {
     action: 'runner.pool.add',
     target: pool.id,

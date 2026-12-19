@@ -168,7 +168,13 @@ describe('node and provider views', () => {
   });
 
   it('prints the login command of a CLI-login account', async () => {
-    const account = await json(['accounts', 'add', 'codex', '--cli-login']);
+    const account = await json([
+      'accounts',
+      'add',
+      '--accept-terms',
+      'codex',
+      '--cli-login',
+    ]);
     assert.equal(account.login.home, join(d.home, 'accounts', account.id));
     assert.equal(
       account.login.command,
@@ -177,7 +183,7 @@ describe('node and provider views', () => {
     const again = await json(['accounts', 'login', account.id, '--print']);
     assert.equal(again.command, account.login.command);
     const keyed = await cli(
-      ['accounts', 'add', 'perplexity', '--api-key', '-'],
+      ['accounts', 'add', '--accept-terms', 'perplexity', '--api-key', '-'],
       {
         env: { VESPIARY_SOCKET: d.socket },
         stdin: 'pplx-test\n',

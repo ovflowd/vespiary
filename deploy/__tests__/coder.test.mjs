@@ -180,7 +180,7 @@ describe('Coder template for Azure VMs', async () => {
     );
     assert.match(
       script,
-      /vespiary init --config \/etc\/vespiary\/bootstrap\.yaml --non-interactive "\$@" sample-init_args/
+      /vespiary init sample-accept_terms --config \/etc\/vespiary\/bootstrap\.yaml --non-interactive "\$@" sample-init_args/
     );
     assert.match(
       script,

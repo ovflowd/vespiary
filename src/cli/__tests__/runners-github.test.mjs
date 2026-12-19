@@ -44,6 +44,7 @@ describe('vespiary runners for GitHub Actions', () => {
       [
         'runners',
         'add',
+        '--accept-terms',
         'github',
         '--node',
         node,

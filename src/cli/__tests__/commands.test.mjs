@@ -515,6 +515,7 @@ describe('projects, people and accounts', () => {
       [
         'accounts',
         'add',
+        '--accept-terms',
         'codex',
         '--label',
         'work',
@@ -533,13 +534,19 @@ describe('projects, people and accounts', () => {
     const login = await json([
       'accounts',
       'add',
+      '--accept-terms',
       'claude',
       '--label',
       'laptop',
       '--cli-login',
     ]);
     assert.equal(login.authKind, 'cli_login');
-    const noCredential = await fails(['accounts', 'add', 'grok']);
+    const noCredential = await fails([
+      'accounts',
+      'add',
+      '--accept-terms',
+      'grok',
+    ]);
     assert.match(noCredential, /--api-key|--oauth-token|--cli-login/);
     await ok(['accounts', 'disable', 'codex/work']);
     const list = await json(['accounts', 'ls']);
@@ -845,11 +852,17 @@ describe('swarm and orchestrator settings', () => {
 
 describe('messaging', () => {
   it('adds, configures and removes a channel without exposing its token', async () => {
-    const missingToken = await fails(['messaging', 'add', 'telegram']);
+    const missingToken = await fails([
+      'messaging',
+      'add',
+      '--accept-terms',
+      'telegram',
+    ]);
     assert.match(missingToken, /--bot-token/);
     const added = await ok([
       'messaging',
       'add',
+      '--accept-terms',
       'telegram',
       '--bot-token',
       'env:TG_TOKEN',
@@ -923,6 +936,7 @@ describe('messaging', () => {
     await ok([
       'messaging',
       'add',
+      '--accept-terms',
       'telegram',
       '--id',
       'broken',
@@ -960,6 +974,7 @@ describe('messaging', () => {
     const off = await ok([
       'messaging',
       'add',
+      '--accept-terms',
       'whatsapp',
       '--id',
       'later',
@@ -981,7 +996,14 @@ describe('messaging', () => {
   });
 
   it('pairs, shows and unlinks a WhatsApp number only while that applies', async () => {
-    await ok(['messaging', 'add', 'whatsapp', '--id', 'phone']);
+    await ok([
+      'messaging',
+      'add',
+      '--accept-terms',
+      'whatsapp',
+      '--id',
+      'phone',
+    ]);
     await waitUntil(
       async () => {
         const status = await json(['messaging', 'status', 'phone']);
