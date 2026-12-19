@@ -524,11 +524,18 @@ describe('API server', () => {
     await expectJson(revokedUse, 401);
   });
 
-  it('distinguishes CLI-issued tokens by id and audits socket self-approval', async () => {
+  it('requires a different principal for socket and token requests', async () => {
     const path = '/api/v1/approvals';
     const body = { kind: 'deploy', summary: 'Deploy' };
     const socket = await d.adminFetch(path, { method: 'POST', body });
     const other = await expectJson(socket, 201);
+    for (const action of ['approve', 'deny']) {
+      const refused = await d.adminFetch(`${path}/${other.ref}/${action}`, {
+        method: 'POST',
+        body: { confirm: other.ref },
+      });
+      await expectJson(refused, 403);
+    }
     for (const role of ['agent', 'orchestrator', 'admin', 'admin']) {
       const issued = await d.adminFetch('/api/v1/tokens', {
         method: 'POST',
@@ -556,17 +563,8 @@ describe('API server', () => {
         other.ref = own.ref;
       }
     }
-    const requested = await d.adminFetch(path, { method: 'POST', body });
-    const { ref } = await expectJson(requested, 201);
-    const approved = await d.adminFetch(`${path}/${ref}/approve`, {
-      method: 'POST',
-    });
-    await expectJson(approved, 200);
     const audit = await d.services.audit.list({ action: 'approval.approve' });
-    assert.equal(audit[0]?.target, ref);
-    assert.equal(audit[0]?.via, 'socket');
-    assert.equal(audit[0]?.data.selfApproved, true);
-    assert.equal(audit[1]?.data.selfApproved, undefined);
+    assert.equal(audit[0]?.data.selfApproved, undefined);
   });
 
   it('lets the CLI approve a request from a CLI-created agent token', async () => {

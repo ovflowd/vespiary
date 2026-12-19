@@ -157,12 +157,11 @@ const decide = action =>
       auth.credentialId &&
       auth.personId &&
       confirm === pending.ref;
-    const socket = auth.via === 'socket' && auth.principal === 'cli';
 
     const { selfDecision, ...approval } = await ctx.services.approvals.decide(
       pending.id,
       {
-        interactive: Boolean(passkey || socket),
+        passkeyConfirmed: Boolean(passkey),
         approve: action === 'approve',
         by: auth.actor,
         principal: auth.personId ?? auth.principal ?? auth.actor,

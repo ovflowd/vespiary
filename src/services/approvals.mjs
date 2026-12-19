@@ -2,6 +2,7 @@ import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
 import { newApprovalRef, newId, normalizeApprovalRef } from '#core/ids.mjs';
 
+import { checkSelfDecision } from './approval-decision.mjs';
 import { createApprovalSchema, scrubApproval } from './approval-input.mjs';
 import { approvalConditions } from './approval-query.mjs';
 import {
@@ -387,12 +388,11 @@ const decide = async (deps, ref, decision) => {
       return { expired: approval.ref };
     }
 
-    const selfDecision = row.requester_id
-      ? row.requester_id === (decision.principal ?? decision.by)
-      : approval.requestedBy === decision.by;
-    if (selfDecision && !decision.interactive) {
-      throw forbidden('requesters cannot decide their own approvals');
-    }
+    const selfDecision = checkSelfDecision(
+      approval,
+      row.requester_id,
+      decision
+    );
 
     await recordDecision(deps, approval, decision);
 

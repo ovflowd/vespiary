@@ -422,7 +422,8 @@ Each release's notes are its section of this file (see
   and you can approve or deny requests in the thread.
 - Owners and approvers can again decide requests from their own tokens and OAuth clients,
   while even admin tokens cannot decide their own requests.
-- The dashboard and local CLI audit self-approvals, including system and Node.js upgrades.
+- The local CLI can no longer approve or deny its own requests. Owners can still confirm their
+  own system and Node.js upgrades in the dashboard with a passkey session. These decisions are audited.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

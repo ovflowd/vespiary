@@ -32,7 +32,7 @@ const decision = (action, summary) => ({
   body: action === 'cancel' ? 'none' : decisionBody,
   ...(action !== 'cancel' && {
     description:
-      'A passkey session deciding its own request must repeat the approval reference in `confirm`. Bearer tokens cannot decide their own requests.',
+      'Only an owner in a passkey session can decide their own dashboard request for a system or Node.js upgrade, repeating the approval reference in `confirm`. Bearer tokens and the CLI socket cannot decide their own requests.',
   }),
 });
 

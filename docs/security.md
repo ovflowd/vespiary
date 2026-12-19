@@ -435,14 +435,18 @@ No MCP tool approves. An `operator` or `admin` MCP client may deny an approval
 (`approval_deny`) or withdraw one (`approval_cancel`), which only ever refuses what waits on it. A
 confirmation form in an MCP client is the client's word, not Vespiary's check: a model holding the
 token could tick it itself, so it never stands in for a person approving. The orchestrator, agents
-and runners never decide an approval. By default, nobody decides one they asked for. Each bearer
-token, including an OAuth access token or job token, acts under its own token ID. Its owner may
-decide its requests with the usual permissions. Even an admin token cannot decide its own request.
+and runners never decide an approval.
 
-There are two interactive exceptions. A person signed in with a passkey can confirm their own
-decision in the dashboard, which sends the approval reference back as confirmation. A local
-operator can explicitly approve or deny their own request by reference on the admin socket.
-The audit log marks both kinds of self-decision and whether the requester approved the action.
+**Recorded owner decision (Claudio, 2026-12-19).** A different principal must approve or deny
+each request, with one exception. An owner may decide their own system package or Node.js
+upgrade requested from the dashboard. The same person must sign in with a passkey and confirm
+the approval reference in the dashboard. The audit log marks the self-decision and records
+whether the owner approved it.
+
+Each bearer token, including an admin, OAuth, job or orchestrator token, acts under its own token
+ID and cannot decide its own requests. An owner may approve requests made by their own agent
+tokens with the usual permissions. All callers on the local admin socket share the CLI principal,
+so a socket request needs a different principal to decide it, even across OS users.
 
 The gate denies the CLI and API commands that would let an agent decide one, and
 `vespiary mcp serve`, which would give it an MCP session on the admin socket.

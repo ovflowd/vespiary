@@ -42,6 +42,30 @@ for (const driver of DRIVERS) {
       assert.equal(byRef.id, approval.id);
     });
 
+    it('limits confirmed self-decisions to upgrades in an owner passkey session', async () => {
+      for (const [kind, via, role] of /** @type {const} */ ([
+        ['git.push', 'web', 'owner'],
+        ['updates.system', 'socket', 'owner'],
+        ['updates.system', 'web', 'approver'],
+      ])) {
+        const approval = await t.services.approvals.create(
+          { kind, summary: 'Update', requestedBy: 'requester' },
+          { system: true }
+        );
+        await assert.rejects(
+          t.services.approvals.decide(approval.ref, {
+            by: 'requester',
+            principal: 'requester',
+            roles: [role],
+            via,
+            approve: true,
+            passkeyConfirmed: true,
+          }),
+          /requesters cannot decide/
+        );
+      }
+    });
+
     it('lets a person decide by their own permissions, only in their projects', async () => {
       await createProject(t.services, 'web');
       await createProject(t.services, 'api');
