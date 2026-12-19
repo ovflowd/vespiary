@@ -18,7 +18,6 @@ import { PagingFooter } from '../paging.mjs';
 import { PersonCard } from '../people.mjs';
 import { SearchPicker } from '../search-picker.mjs';
 import { Skeleton } from '../skeleton.mjs';
-import { Timeline } from '../timeline.mjs';
 import { TreeView } from '../tree-view.mjs';
 import { DataTable } from '../ui.mjs';
 
@@ -28,7 +27,6 @@ export default {
   subcomponents: {
     PersonCard,
     TreeView,
-    Timeline,
     RequestList,
     JobsTable,
     WriteRow,
@@ -204,13 +202,6 @@ export const Repositories = states(
 
 export const JobApprovals = states(
   () => html`<${ApprovalNotice} approvals=${[approval]} />`
-);
-export const Activity = states(
-  () =>
-    html`<${Timeline}
-      label="Latest events"
-      entries=${[{ key: 'queued', kind: 'queued', text: 'Job queued', at: now }]}
-    />`
 );
 export const Files = states(
   () =>

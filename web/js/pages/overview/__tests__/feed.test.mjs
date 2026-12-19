@@ -13,13 +13,11 @@ globalThis.window = /** @type {any} */ ({
   history: { replaceState() {} },
 });
 const {
-  ACTIVITY_LIMIT,
   ACTIVITY_TYPES,
   activityTimeline,
   mergeActivity,
   emptyFeed,
   receiveActivity,
-  resumeFeed,
 } = await import('../feed.mjs');
 const { describeEvent } = await import('../event-lines.mjs');
 
@@ -64,9 +62,9 @@ describe('activity feed', () => {
         state: index % 2 ? 'idle' : 'working',
       })
     );
-    const merged = mergeActivity(jobs, flips);
+    const merged = mergeActivity(jobs, flips, 25);
     assert.deepEqual(
-      activityTimeline(merged).map(entry => entry.text),
+      merged.map(item => item.data.title),
       ['Job 3', 'Job 2', 'Job 1']
     );
   });
@@ -78,17 +76,17 @@ describe('activity feed', () => {
   });
 
   it('keeps the newest events, each once', () => {
-    const recent = Array.from({ length: ACTIVITY_LIMIT }, (_, index) =>
+    const recent = Array.from({ length: 25 }, (_, index) =>
       event(index + 1, 'job.queued', { title: `Job ${index + 1}` })
     );
     const live = [
-      event(ACTIVITY_LIMIT, 'job.queued'),
+      event(25, 'job.queued'),
       event(99, 'alert', { text: 'Disk low' }),
     ];
-    const merged = mergeActivity(recent, live);
-    assert.equal(merged.length, ACTIVITY_LIMIT + 1);
+    const merged = mergeActivity(recent, live, 25);
+    assert.equal(merged.length, 25);
     assert.equal(describeEvent(merged[0] ?? event(0, 'x')).text, 'Disk low');
-    assert.equal(new Set(merged.map(item => item.id)).size, ACTIVITY_LIMIT + 1);
+    assert.equal(new Set(merged.map(item => item.id)).size, 25);
   });
 
   it('says how an approval ended and who decided it, in plain words', () => {
@@ -390,49 +388,30 @@ describe('security advisory alerts', () => {
   });
 });
 
-describe('activity window', () => {
-  const events = Array.from({ length: 100 }, (_, i) =>
-    jobEvent(100 - i, 'job.started', String(i))
-  );
-  const full = { ...emptyFeed, events };
-
-  it('resumes history just before the oldest retained event', () => {
-    const feed = receiveActivity(full, event(101, 'alert'), false);
-    assert.equal(feed.events.length, 100);
-    assert.equal(feed.events[0]?.id, 101);
-    assert.equal(feed.next, '2');
-    assert.equal(feed.count, 0);
-  });
-
-  it('keeps the reading anchor and counts only new arrivals until returning to the top', () => {
-    let feed = full;
-    for (let id = 101; id <= 205; id++) {
-      feed = receiveActivity(feed, event(id, 'alert'), true);
+describe('bounded activity', () => {
+  it('evicts immediately even while reading and ignores replayed events', () => {
+    let feed = emptyFeed;
+    for (let id = 1; id <= 5000; id++) {
+      feed = receiveActivity(feed, event(id, 'alert'), true, 10);
+      assert.ok(feed.events.length <= 10);
     }
-    feed = receiveActivity(feed, event(205, 'alert'), true);
-    assert.equal(feed.events, events);
-    assert.equal(feed.count, 105);
-    assert.equal(feed.pending.length, 100);
-    const latest = resumeFeed(feed);
-    assert.equal(latest.count, 0);
-    assert.equal(latest.pending.length, 0);
-    assert.equal(latest.events[0]?.id, 205);
-    assert.equal(latest.next, '106');
+    assert.equal(feed.count, 5000);
+    assert.equal(feed.events.at(-1)?.id, 4991);
+    assert.equal(receiveActivity(feed, event(5000, 'alert'), true, 10), feed);
   });
 
-  it('groups six distinct jobs of one kind in a minute across unrelated events', () => {
-    const jobs = events.slice(0, 6);
-    assert.equal(activityTimeline(jobs.slice(1)).length, 5);
+  it('separates bursts interrupted by another kind or a long gap', () => {
+    const jobs = [100, 99, 98, 97, 96, 95, 1].map(id =>
+      jobEvent(id, 'job.started', String(id))
+    );
     const entries = activityTimeline([
-      event(102, 'alert'),
       ...jobs.slice(0, 3),
       jobEvent(98, 'job.failed', 'other'),
       ...jobs.slice(3),
-      jobEvent(1, 'job.started', 'older'),
     ]);
     assert.deepEqual(
-      entries.slice(1).map(entry => entry.label),
-      ['6 jobs started', 'Job failed', 'Job started']
+      entries.map(entry => entry.label),
+      ['3 jobs started', 'Job failed', '3 jobs started', 'Job started']
     );
   });
 });

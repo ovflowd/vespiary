@@ -24,62 +24,32 @@ export const ACTIVITY_TYPES = [
   'alert',
 ];
 
-export const ACTIVITY_LIMIT = 30;
-const WINDOW_SIZE = 100;
-
-/** @typedef {{ events: LiveEvent[], next: string | null }} ActivityPage */
-/** @typedef {ActivityPage & { pending: LiveEvent[], count: number, fresh: Set<number> }} Feed */
+/** @typedef {{ events: LiveEvent[], count: number, fresh?: number }} Feed */
 
 /** @type {Feed} */
-export const emptyFeed = {
-  events: [],
-  next: null,
-  pending: [],
-  count: 0,
-  fresh: new Set(),
-};
+export const emptyFeed = { events: [], count: 0 };
 
 /**
- * Restore the history cursor at the first discarded boundary.
- * @param {Feed} feed - Loaded history and buffered arrivals
- * @returns {Feed} The newest window
+ * Ignore replayed ids and evict the tail even when the reader is scrolled.
+ * @param {Feed} feed - Current events
+ * @param {LiveEvent} event - Stream arrival
+ * @param {boolean} reading - Scrolled away from the head
+ * @param {number} limit - Maximum events retained
+ * @returns {Feed} Updated feed
  */
-export const resumeFeed = feed => {
-  const all = mergeActivity(feed.events, feed.pending);
-  const events = all.slice(0, WINDOW_SIZE);
-  const fresh = new Set([
-    ...feed.fresh,
-    ...feed.pending.map(event => event.id),
-  ]);
+export const receiveActivity = (feed, event, reading, limit) => {
+  if (event.id <= (feed.events[0]?.id ?? 0)) {
+    return feed;
+  }
   return {
-    ...emptyFeed,
-    events,
-    next: all.length > WINDOW_SIZE ? String(events.at(-1)?.id) : feed.next,
-    fresh: new Set(
-      events.filter(event => fresh.has(event.id)).map(event => event.id)
-    ),
+    events: [event, ...feed.events.slice(0, limit - 1)],
+    count: reading ? feed.count + 1 : 0,
+    fresh: event.id,
   };
 };
 
 /**
- * Freeze the visible rows while reading, even when a new event would
- * change the grouping of existing rows.
- * @param {Feed} feed - Current window
- * @param {LiveEvent} event - Stream arrival
- * @param {boolean} reading - Scrolled away from the head
- * @returns {Feed} Updated window
- */
-export const receiveActivity = (feed, event, reading) => {
-  if (event.id <= (feed.pending[0]?.id ?? feed.events[0]?.id ?? 0)) {
-    return feed;
-  }
-  const pending = [event, ...feed.pending].slice(0, WINDOW_SIZE);
-  const updated = { ...feed, pending, count: feed.count + 1 };
-  return reading ? updated : resumeFeed(updated);
-};
-
-/**
- * Fold adjacent steps before counting distinct jobs by minute and outcome.
+ * Fold adjacent steps before grouping consecutive outcomes within a minute.
  * @param {LiveEvent[]} events - Newest first
  * @returns Runs paired with their burst, if any
  */
@@ -98,18 +68,23 @@ const groupActivity = events => {
     }
   }
 
-  /** @type {Map<string, { first: (typeof runs)[number], jobs: Set<string> }>} */
-  const bursts = new Map();
+  /** @type {{first: (typeof runs)[number], kind:string, at:number, count:number, label:string} | undefined} */
+  let burst;
   return runs.map(run => {
     const line = run.lines[0];
     const event = run.events[0];
-    if (!event || !line?.group?.startsWith('job:')) {
+    if (!event || !line) {
       return { run };
     }
-    const key = `${Math.floor(event.at / 60_000)}:${line.step}`;
-    const burst = bursts.get(key) ?? { first: run, jobs: new Set() };
-    burst.jobs.add(line.group);
-    bursts.set(key, burst);
+    const kind = line.label;
+    if (!burst || burst.kind !== kind || burst.at - event.at >= 60_000) {
+      const fallback = line.kind === 'request' ? 'requests opened' : 'alerts';
+      const label = line.noun
+        ? `${line.noun.toLowerCase()}s ${line.step}`
+        : fallback;
+      burst = { first: run, kind, at: event.at, count: 0, label };
+    }
+    burst.count++;
     return { run, burst };
   });
 };
@@ -135,13 +110,13 @@ export const activityTimeline = (events, fresh = new Set()) => {
     const newest = /** @type {LiveEvent} */ (run[0]);
     const folded = run.length > 1;
 
-    if (burst && burst.jobs.size > 5) {
+    if (burst && burst.count >= 3) {
       if (burst.first === row) {
         entries.push({
           key: newest.id,
           at: newest.at,
           kind: latest.kind,
-          label: `${burst.jobs.size} jobs ${latest.step}`,
+          label: `${burst.count} ${burst.label}`,
           fresh: fresh.has(newest.id),
         });
       }
@@ -176,14 +151,15 @@ export const activityTimeline = (events, fresh = new Set()) => {
  *
  * @param {LiveEvent[]} recent - Events loaded on mount
  * @param {LiveEvent[]} live - Events received since
- * @returns {LiveEvent[]} All loaded events
+ * @param {number} limit - Maximum events retained
+ * @returns {LiveEvent[]} Latest events
  */
-export const mergeActivity = (recent, live) => {
+export const mergeActivity = (recent, live, limit) => {
   const byId = new Map(
     [...recent, ...live]
       .filter(event => ACTIVITY_TYPES.includes(event.type))
       .map(event => [event.id, event])
   );
 
-  return [...byId.values()].toSorted((a, b) => b.id - a.id);
+  return [...byId.values()].toSorted((a, b) => b.id - a.id).slice(0, limit);
 };

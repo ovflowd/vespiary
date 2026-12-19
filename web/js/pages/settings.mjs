@@ -21,6 +21,7 @@ import {
   settingsIndex,
   settingsPath,
 } from '../lib/settings-search.mjs';
+import { DashboardSettings } from './settings/dashboard.mjs';
 import { SectionEditor, useSectionTabs } from './settings/section-editor.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -95,6 +96,10 @@ export const SettingsPage = ({ section, tab }) => {
   const sections = useMemo(() => {
     const visible = { ...schema.data?.sections };
     delete visible.mergeQueue;
+    visible.dashboard = {
+      type: 'object',
+      properties: { liveActivityEvents: { type: 'integer' } },
+    };
     return visible;
   }, [schema.data]);
   const names = Object.keys(sections);
@@ -132,20 +137,24 @@ export const SettingsPage = ({ section, tab }) => {
           link=${link}
         />
       </div>
-      <${SectionCard}
-        key=${current}
-        sections=${sections}
-        current=${current}
-        tab=${tab}
-        query=${query}
-        matches=${matches}
-      />
+      ${
+        current === 'dashboard'
+          ? html`<${DashboardSettings} />`
+          : html`<${SectionCard}
+              key=${current}
+              sections=${sections}
+              current=${current}
+              tab=${tab}
+              query=${query}
+              matches=${matches}
+            />`
+      }
     </div>`;
   }
 
   return html`<${PageHeader}
       title="Settings"
-      description="Every runtime setting, per section. Changes apply cluster-wide."
+      description="Dashboard preferences apply to this browser. Other changes apply cluster-wide."
     />
     <${ErrorNotice} error=${schema.error} retry=${schema.reload} />
     ${body}`;

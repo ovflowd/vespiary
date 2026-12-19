@@ -7,6 +7,7 @@ import { runnersSchema } from '../../../../src/config/sections/runners.mjs';
 import { html } from '../../lib/html.mjs';
 import { location, navigate } from '../../lib/router.mjs';
 import { SettingsPage } from '../../pages/settings.mjs';
+import { activityLimit } from '../../pages/settings/dashboard.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -218,3 +219,28 @@ const sectionSearch = (section, tab) => ({
 export const MessagingSearch = sectionSearch('messaging', 'progress');
 export const ProvidersSearch = sectionSearch('providers', 'grok');
 export const RunnersSearch = sectionSearch('runners', 'approval');
+
+/** @type {StoryObj<typeof SettingsPage>} */
+export const Dashboard = {
+  play: async ({ canvas }) => {
+    const link = await canvas.findByRole('link', { name: 'Dashboard' });
+    await expect(link).toHaveAttribute('href', '#/settings/dashboard');
+    navigate('/settings/dashboard', { replace: true });
+    const count = await canvas.findByRole('spinbutton', {
+      name: 'Live activity events',
+    });
+    const previous = activityLimit();
+    try {
+      await userEvent.clear(count);
+      await userEvent.type(count, '100');
+      await expect(activityLimit()).toBe(100);
+      await userEvent.type(count, '1');
+      await expect(count).toBeInvalid();
+      await expect(activityLimit()).toBe(100);
+      await expect(save).not.toHaveBeenCalled();
+    } finally {
+      await userEvent.clear(count);
+      await userEvent.type(count, String(previous));
+    }
+  },
+};
