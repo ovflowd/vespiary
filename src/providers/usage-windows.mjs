@@ -404,11 +404,15 @@ export const newestWindows = (current, incoming) => {
   ).values()) {
     /** @type {ObservedWindow[]} */
     const periods = [];
-    for (const window of group) {
+    // Resolve real resets first so a report without one cannot create a
+    // longer fallback period, regardless of which observation arrived first.
+    for (const window of group.toSorted(
+      (a, b) => Number(a.resetsAt === null) - Number(b.resetsAt === null)
+    )) {
       const { resetsAt } = window;
       const index = periods.findIndex(prior =>
         resetsAt === null
-          ? prior.resetsAt === null || window.usedPercent === null
+          ? prior.resetsAt === null || prior.resetsAt > window.observedAt
           : prior.resetsAt !== null &&
             Math.abs(resetsAt - prior.resetsAt) <= SAME_RESET_MS
       );

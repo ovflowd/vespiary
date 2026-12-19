@@ -67,6 +67,9 @@ const recordSchema = z.strictObject({
   windows: storedWindowsSchema,
 });
 
+const storedRecordSchema = recordSchema.extend({
+  subscription: z.string().optional(),
+});
 const agentRecordSchema = recordSchema.extend({ windows: usageWindowsSchema });
 
 /**
@@ -138,13 +141,26 @@ export const peakPercent = (windows, now) => {
  *
  * @param {ServiceDeps} deps - The store and master key
  * @param {string} key - The kv key
- * @returns {Promise<UsageWindowsRecord | null>} The record, or null
+ * @returns The saved record, including its private subscription hash
  */
-const readRecord = async (deps, key) => {
+const readStoredRecord = async (deps, key) => {
   const value = await getValue(deps, USAGE_WINDOWS_KV, key);
-  const parsed = recordSchema.safeParse(value);
+  const parsed = storedRecordSchema.safeParse(value);
 
   return parsed.success ? parsed.data : null;
+};
+
+/**
+ * @param {ServiceDeps} deps - Service dependencies
+ * @param {string} key - The kv key
+ */
+const readRecord = async (deps, key) => {
+  const saved = await readStoredRecord(deps, key);
+  if (!saved) {
+    return null;
+  }
+  const { provider, accountId, windows } = saved;
+  return { provider, accountId, windows };
 };
 
 /**
@@ -317,26 +333,33 @@ export const mergeUsageWindows = (known, incoming, now, direct) => {
  * @param {ServiceDeps} deps - The store, master key and clock
  * @param {z.input<typeof recordSchema>} input - Who ran and what it reported
  * @param {boolean} [direct] - Measurements from a provider endpoint
+ * @param {string} [subscription] - Verified CLI subscription hash
  * @returns {Promise<UsageWindowsRecord>} What is known now
  */
-const record = async (deps, input, direct = false) => {
+const record = async (deps, input, direct = false, subscription) => {
   const data = parseInput(
     direct ? recordSchema : agentRecordSchema,
     input,
     'usage windows'
   );
   const key = windowsKey(data);
-  const known = await readRecord(deps, key);
+  const known = await readStoredRecord(deps, key);
+  const replaced =
+    subscription && known?.subscription && subscription !== known.subscription;
   const now = deps.clock.now();
   const windows = mergeUsageWindows(
-    known?.windows ?? [],
+    replaced ? [] : (known?.windows ?? []),
     data.windows,
     now,
     direct
   );
   /** @type {UsageWindowsRecord} */
   const next = { provider: data.provider, accountId: data.accountId, windows };
-  await setValue(deps, { namespace: USAGE_WINDOWS_KV, key, value: next });
+  await setValue(deps, {
+    namespace: USAGE_WINDOWS_KV,
+    key,
+    value: { ...next, subscription: subscription ?? known?.subscription },
+  });
 
   return next;
 };
@@ -345,13 +368,20 @@ const record = async (deps, input, direct = false) => {
  * @param {ServiceDeps} deps - Store and clock
  * @param {Account} account - Verified account
  * @param {ObservedWindow[]} measured - Provider observations
+ * @param {string} [subscription] - Verified CLI subscription hash
  */
-export const saveProbeWindows = async (deps, { provider, id }, measured) => {
+export const saveProbeWindows = async (
+  deps,
+  { provider, id },
+  measured,
+  subscription
+) => {
   const { clock } = deps;
   const { windows } = await record(
     deps,
     { provider, accountId: id, windows: measured },
-    true
+    true,
+    subscription
   );
   const until = Math.max(
     0,

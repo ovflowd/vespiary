@@ -120,9 +120,6 @@ class UsageRefresh {
    */
   share = async (current, generation, windows) => {
     await saveProbeWindows(this.deps, current, windows);
-    if (current.authKind === 'cli_login') {
-      return;
-    }
     const { accounts } = this.deps;
     const peers = await accounts.list({
       provider: current.provider,
@@ -173,7 +170,14 @@ class UsageRefresh {
         ) {
           return { id, status: 'skipped' };
         }
-        if (reading && !single) {
+        if (current.authKind === 'cli_login') {
+          await saveProbeWindows(
+            this.deps,
+            current,
+            reading?.windows ?? [],
+            after.subscription
+          );
+        } else if (reading && !single) {
           await saveProbeWindows(this.deps, current, reading.windows);
         } else if (reading) {
           reading.saved ??= this.share(

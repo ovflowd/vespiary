@@ -702,3 +702,83 @@ it('expires a full period through 1000 minute-by-minute reset shifts and a resta
     await store.close();
   }
 });
+
+it('keeps the weekly reset through a full passive report without a reset', async () => {
+  await using t = await createTestServices();
+  const { accounts, usageRefresh, usageWindows } = t.services;
+  const provider = 'claude';
+  const { id } = await accounts.create({
+    provider,
+    label: 'main',
+    authKind: 'oauth_token',
+    secret: 'private',
+  });
+  const start = t.clock.now();
+  const reset = start + 3600000;
+  const request = async () => Response.json(quota(provider, reset));
+  await usageRefresh.refresh(id, 0, request);
+  t.clock.advance(600000);
+  await usageWindows.record({
+    provider,
+    accountId: id,
+    windows: [
+      {
+        kind: 'weekly',
+        usedPercent: 100,
+        resetsAt: null,
+        observedAt: t.clock.now(),
+        windowMinutes: 10080,
+      },
+    ],
+  });
+  await usageRefresh.refresh(id, 0, request);
+  const current = await accounts.get(id);
+  assert.equal(current.cooldownUntil, reset);
+  t.clock.set(start + 7200000);
+  await usageRefresh.refresh(id, 0, async () =>
+    Response.json(quota(provider, t.clock.now() + 3600000, 5))
+  );
+  const free = await accounts.candidates(provider);
+  assert.equal(free[0]?.id, id);
+});
+
+it('drops only the replaced Codex subscription limit across atomic login changes', async () => {
+  await using t = await createTestServices();
+  const { accounts, usageRefresh, usageWindows } = t.services;
+  const provider = 'codex';
+  const { id } = await accounts.create({
+    provider,
+    label: 'main',
+    authKind: 'cli_login',
+  });
+  const home = accountHome(t.paths.home, id);
+  await mkdir(home, { recursive: true, mode: 0o700 });
+  const reset = t.clock.now() + 3600000;
+  const refresh = async (
+    /** @type {string} */ user,
+    /** @type {number} */ used
+  ) => {
+    await writeFile(join(home, 'new'), JSON.stringify(login(provider, user)));
+    await rename(join(home, 'new'), join(home, 'auth.json'));
+    const result = await usageRefresh.refresh(id, 0, async () =>
+      Response.json(quota(provider, reset, used))
+    );
+    assert.equal(result.results[0].status, 'refreshed');
+  };
+  await refresh('first', 100);
+  await refresh('first', 5);
+  const full = await accounts.get(id);
+  assert.equal(full.cooldownUntil, reset);
+  const source = { provider, accountId: id };
+  await usageWindows.record({ ...source, windows: [] });
+  const execution = t.clock.now() + 1800000;
+  await accounts.setCooldown(id, { until: execution, error: 'job quota' });
+  await refresh('second', 5);
+  const current = await accounts.get(id);
+  assert.equal(current.cooldownUntil, execution);
+  const record = await usageWindows.get(source);
+  assert.equal(peakPercent(record?.windows ?? [], t.clock.now()), 5);
+  t.clock.set(execution);
+  const free = await accounts.candidates(provider);
+  assert.equal(free[0]?.id, id);
+});

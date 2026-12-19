@@ -13,16 +13,22 @@ const files = new Map([
 const token = z.string().trim().min(1);
 
 /**
+ * @param {string} version - Login file revision for in-flight checks
+ * @param {string} [subject] - Stable provider identity across token rotations
+ */
+const identity = (version, subject) => ({
+  generation: hash('sha256', JSON.stringify([subject, version])),
+  subscription: subject ? hash('sha256', subject) : undefined,
+});
+
+/**
  * @param {string} home - Private account directory
  * @param {string} provider - Supported CLI
- * @returns {Promise<{generation:string,access:string,headers?:Record<string,string>}>} Private usage credential
+ * @returns {Promise<{generation:string,subscription?:string,access:string,headers?:Record<string,string>}>} Private usage credential
  */
 export const usageLogin = async (home, provider) => {
   const file = files.get(provider) ?? 'config.json';
   const { text, version } = await readLogin(home, file);
-  /** @param {string} [subject] - Stable provider identity when available */
-  const generation = subject =>
-    hash('sha256', JSON.stringify([subject, version]));
   const state = parseState(text);
   if (provider === 'claude') {
     const data = z
@@ -34,7 +40,7 @@ export const usageLogin = async (home, provider) => {
       })
       .parse(state.claudeAiOauth);
     return {
-      generation: generation(data.accountId ?? data.userId ?? data.sub),
+      ...identity(version, data.accountId ?? data.userId ?? data.sub),
       access: data.accessToken,
     };
   }
@@ -43,7 +49,7 @@ export const usageLogin = async (home, provider) => {
       .object({ access_token: token, account_id: token.optional() })
       .parse(state.tokens);
     return {
-      generation: generation(data.account_id),
+      ...identity(version, data.account_id),
       access: data.access_token,
       headers: data.account_id
         ? { 'ChatGPT-Account-Id': data.account_id }
@@ -65,7 +71,7 @@ export const usageLogin = async (home, provider) => {
       })
       .parse(state[scope]);
     return {
-      generation: generation(data.user_id),
+      ...identity(version, data.user_id),
       access: data.key,
       headers: { 'X-XAI-Token-Auth': 'xai-grok-cli', 'x-userid': data.user_id },
     };
@@ -75,7 +81,7 @@ export const usageLogin = async (home, provider) => {
     authTokens,
   } = stagedLogin.parse(state);
   return {
-    generation: generation(user.login),
+    ...identity(version, user.login),
     access: authTokens[`${user.host}:${user.login}:github`]?.token ?? '',
   };
 };
