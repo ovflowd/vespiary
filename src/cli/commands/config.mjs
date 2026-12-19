@@ -5,6 +5,7 @@ import { assertSection, SETTINGS_SECTIONS } from '#config/settings.mjs';
 import { invalid } from '#core/errors.mjs';
 import { writeFileAtomic } from '#core/fs.mjs';
 import { deleteAt, getAt, setAt } from '#core/value-path.mjs';
+import { settingsConnections, settingsTerms } from '#web/lib/terms.mjs';
 
 import { createApiServices } from '../api-services.mjs';
 import { examples } from '../arguments.mjs';
@@ -20,6 +21,7 @@ import {
   sectionSchema,
   updateSectionConfirmed,
 } from '../settings.mjs';
+import { askTerms, reviewKinds } from '../terms.mjs';
 import { registerListCommands } from './config-lists.mjs';
 
 /** @import { Command } from 'commander' */
@@ -149,7 +151,12 @@ const setSetting = async (ctx, pathText, raw) => {
     secret,
     schema: schemaAt(schema, resolved),
   });
+  setAt(probe, resolved, value);
+  const receipt = await reviewChanges(ctx, section, current.value, probe);
   const entry = await updateSectionConfirmed(ctx, client, section, draft => {
+    if (receipt) {
+      Object.assign(draft, receipt);
+    }
     setAt(draft, resolvePath(draft, path.slice(1), { create: true }), value);
   });
   const stored = getAt(entry.value, resolved);
@@ -203,6 +210,7 @@ const registerValueCommands = (io, config) => {
     'vespiary config set dashboard.origins https://vespiary.example.com',
     'vespiary config set messaging.channels.telegram.enabled off',
   ]);
+  set.option('--accept-terms', 'accept local model terms');
   bind(io, clientOptions(set, { yes: true }), setSetting);
 
   const unset = config
@@ -340,8 +348,15 @@ const importConfig = async (ctx, file) => {
   const text = await readValueArg(ctx.io, file === '-' ? '-' : `@${file}`);
   const seed = parseSeedDocument(parseYaml(text));
   const client = await ctx.client();
+  const kinds = new Set([
+    ...(seed.accounts ?? []).map((/** @type {any} */ item) =>
+      String(item.provider)
+    ),
+    ...settingsConnections(seed.settings).map(item => item.kind),
+  ]);
+  const reviews = await reviewKinds(ctx, kinds);
   const report = await applySeed({
-    services: createApiServices(client),
+    services: createApiServices(client, reviews),
     seed,
     force: Boolean(ctx.opts.force),
     env: ctx.io.env,
@@ -392,7 +407,13 @@ const registerTransferCommands = (io, config) => {
       'apply a seed document; without --force only fills what is not set yet'
     );
 
-  bind(io, clientOptions(importCommand), importConfig);
+  bind(
+    io,
+    clientOptions(
+      importCommand.option('--accept-terms', 'accept service terms')
+    ),
+    importConfig
+  );
 
   const schema = config
     .command('schema')
@@ -426,4 +447,29 @@ export const registerConfigCommands = (io, program) => {
   registerListCommands(io, config);
   registerSectionCommands(io, config);
   registerTransferCommands(io, config);
+};
+
+/** @param {CommandContext} ctx - Caller
+ * @param {string} section - Settings section
+ * @param {any} current - Stored settings
+ * @param {any} next - Proposed settings
+ */
+const reviewChanges = async (ctx, section, current, next) => {
+  const before = settingsConnections({ [section]: current });
+  const kinds = new Set();
+  for (const { kind, ref } of settingsConnections({ [section]: next })) {
+    if (
+      before.some(item => item.kind === kind && item.ref === ref) &&
+      current[kind]?.model === next[kind]?.model
+    ) {
+      continue;
+    }
+    kinds.add(kind);
+  }
+  const reviews = new Map();
+  for (const kind of kinds) {
+    const consent = await askTerms(ctx, kind);
+    reviews.set(kind, consent);
+  }
+  return settingsTerms(reviews);
 };

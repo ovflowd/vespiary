@@ -266,6 +266,7 @@ export type PersonTarget =
 
 export interface Services {
   memories: ReturnType<typeof import('./memories.mjs').createMemoriesService>;
+  terms: ReturnType<typeof import('./terms.mjs').createTermsService>;
   settings: SettingsService;
   secrets: SecretsService;
   accounts: AccountsService;

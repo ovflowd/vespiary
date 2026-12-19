@@ -1,6 +1,8 @@
 import { hasErrorCode } from '#core/errors.mjs';
+import { settingsConnections, settingsTerms } from '#web/lib/terms.mjs';
 
 import { enc } from './arguments.mjs';
+import { challenged } from './terms.mjs';
 
 /** @import { ApiServices, Client } from './types.d.ts' */
 
@@ -108,10 +110,37 @@ const collectionOver = (client, collection) => ({
  * writes.
  *
  * @param {Client} client - The daemon
+ * @param {import('./types.d.ts').InitInput['reviews']} [reviewed] - Kinds acknowledged by the installer
  * @returns {ApiServices} The services
  */
-export const createApiServices = client => ({
-  settings: settingsOver(client),
+export const createApiServices = (client, reviewed = new Map()) => ({
+  settings: settingsOver({
+    ...client,
+    /**
+     * @param {string} path - API path
+     * @param {unknown} body - Input
+     * @param {any} options - Request options
+     */
+    patch: async (path, body, options) => {
+      const entries = settingsConnections({
+        [path.split('/').at(-1) ?? '']: body,
+      });
+      const reviews = new Map();
+      for (const { kind } of entries) {
+        const receipt = reviewed.get(kind);
+        if (receipt && !reviews.has(kind)) {
+          const consent = await challenged(client, kind, receipt);
+          reviews.set(kind, consent);
+        }
+      }
+      const accepted = settingsTerms(reviews);
+      return client.patch(
+        path,
+        accepted ? { .../** @type {object} */ (body), ...accepted } : body,
+        options
+      );
+    },
+  }),
   projects: {
     /**
      * A project by name.
@@ -137,5 +166,31 @@ export const createApiServices = client => ({
     update: (id, patch) => client.patch(`/projects/${enc(id)}`, patch),
   },
   people: collectionOver(client, 'people'),
-  accounts: collectionOver(client, 'accounts'),
+  accounts: collectionOver(
+    {
+      ...client,
+      /**
+       * @param {string} path - API path
+       * @param {unknown} body - Input
+       * @param {any} options - Request options
+       */
+      post: async (path, body, options) => {
+        const kind = /** @type {any} */ (body).provider;
+        const review = reviewed.get(kind);
+        if (!review) {
+          return client.post(path, body, options);
+        }
+        const consent = await challenged(client, kind, review);
+        return client.post(
+          path,
+          {
+            .../** @type {object} */ (body),
+            ...consent,
+          },
+          options
+        );
+      },
+    },
+    'accounts'
+  ),
 });

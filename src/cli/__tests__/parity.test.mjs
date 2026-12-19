@@ -198,6 +198,7 @@ const signInAccount = async behaviour => {
   const added = await json([
     'accounts',
     'add',
+    '--accept-terms',
     'claude',
     '--cli-login',
     '--label',
@@ -277,6 +278,7 @@ async function gitRoutes() {
       'git',
       'accounts',
       'add',
+      '--accept-terms',
       'pat',
       '--host',
       'github.com',
@@ -294,6 +296,7 @@ async function gitRoutes() {
       'git',
       'accounts',
       'add',
+      '--accept-terms',
       'key',
       '--host',
       'git.invalid',
@@ -317,6 +320,7 @@ async function gitRoutes() {
       'git',
       'accounts',
       'login',
+      '--accept-terms',
       'device',
       '--host',
       'git.invalid',
@@ -336,6 +340,7 @@ async function gitRoutes() {
     'git',
     'accounts',
     'login',
+    '--accept-terms',
     'slow',
     '--host',
     'git.invalid',
@@ -407,6 +412,7 @@ async function fileRemoteRoutes() {
       'projects',
       'sources',
       'add',
+      '--accept-terms',
       'web',
       '--kind',
       'sftp',
@@ -473,6 +479,7 @@ async function integrationRoutes() {
       'integrations',
       'add',
       'telegram',
+      '--accept-terms',
       '--id',
       'umbrella',
       '--bot-token',
@@ -484,6 +491,9 @@ async function integrationRoutes() {
   await run(['integrations', 'ls'], { check: true });
   await run(['integrations', 'ls', '--group', 'chat'], { check: true });
   await run(['integrations', 'show', 'chat:umbrella'], { check: true });
+  await run(['integrations', 'accept', 'chat:umbrella', '--accept-terms'], {
+    check: true,
+  });
   await run(['integrations', 'test', 'chat:umbrella']);
   await run(['integrations', 'rm', 'chat:umbrella', '--yes'], { check: true });
 }
@@ -593,7 +603,7 @@ describe('CLI parity with the dashboard', () => {
       await fileRemoteRoutes();
 
       const account = await json(
-        ['accounts', 'add', 'opencode', '--api-key', '-'],
+        ['accounts', 'add', '--accept-terms', 'opencode', '--api-key', '-'],
         { stdin: 'sk-or-test\n' }
       );
       await run(['accounts', 'ls'], { check: true });
@@ -602,7 +612,13 @@ describe('CLI parity with the dashboard', () => {
       });
       await run(['accounts', 'test', account.id]);
       await run(['accounts', 'rm', account.id, '--yes'], { check: true });
-      const login = await json(['accounts', 'add', 'codex', '--cli-login']);
+      const login = await json([
+        'accounts',
+        'add',
+        '--accept-terms',
+        'codex',
+        '--cli-login',
+      ]);
       assert.match(
         login.login.command,
         /^CODEX_HOME=\S+ \/nonexistent\/codex login$/
@@ -773,6 +789,7 @@ describe('CLI parity with the dashboard', () => {
         [
           'runners',
           'add',
+          '--accept-terms',
           'claude',
           '--node',
           d.daemon.ctx.nodeId,
@@ -811,6 +828,7 @@ describe('CLI parity with the dashboard', () => {
         [
           'runners',
           'add',
+          '--accept-terms',
           'codex',
           '--node',
           d.daemon.ctx.nodeId,
@@ -875,7 +893,15 @@ describe('CLI parity with the dashboard', () => {
       await run(['orchestrators', 'rm', 'second', '--yes'], { check: true });
 
       await run(
-        ['messaging', 'add', 'telegram', '--bot-token', '-', '--disabled'],
+        [
+          'messaging',
+          'add',
+          '--accept-terms',
+          'telegram',
+          '--bot-token',
+          '-',
+          '--disabled',
+        ],
         {
           stdin: '123456:telegram-token\n',
           check: true,
@@ -906,7 +932,7 @@ describe('CLI parity with the dashboard', () => {
       await run(['models', 'ls'], { check: true });
       await run(['models', 'search', 'coder'], { check: true });
       // A name the API refuses, so nothing reaches a real Ollama.
-      await run(['models', 'pull', '../x', '--no-wait']);
+      await run(['models', 'pull', '--accept-terms', '../x', '--no-wait']);
       await run(['models', 'rm', '../x']);
       await run(['security', 'rules'], { check: true });
       await run(['security', 'check', 'rm', '-rf', '/'], { check: true });

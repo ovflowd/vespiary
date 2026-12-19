@@ -386,6 +386,7 @@ export interface ChannelInput {
 }
 
 export interface InitInput {
+  reviews?: Awaited<ReturnType<typeof import('./terms.mjs').reviewKinds>>;
   home?: string;
   file?: InitFile | null;
   listen?: Listen;

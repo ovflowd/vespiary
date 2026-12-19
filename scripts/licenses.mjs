@@ -1,0 +1,233 @@
+import { isUtf8 } from 'node:buffer';
+import { execFileSync } from 'node:child_process';
+import { hash } from 'node:crypto';
+import { readFileSync, readdirSync, lstatSync, writeFileSync } from 'node:fs';
+
+/** The grant that goes with a reviewed credit when a package ships none. */
+const MIT_GRANT = `Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.`;
+
+/** @param {string} path - Repository path */
+const read = path => readFileSync(path, 'utf8').trim();
+/** @param {string} path - JSON file */
+const json = path => JSON.parse(read(path));
+const policy = json('scripts/licenses.json');
+
+/** Reject unreviewed SPDX expressions.
+ * @param {string} name - Component
+ * @param {string} license - Declared license
+ */
+export const checkLicense = (name, license) => {
+  if (!license) {
+    throw new Error(`${name}: missing declared SPDX license`);
+  }
+  if (!policy.licenses.includes(license)) {
+    throw new Error(`${name}: review license ${license}`);
+  }
+};
+
+/**
+ * @param {Buffer} bytes - Tracked file contents
+ */
+const isBinary = bytes =>
+  !isUtf8(bytes) ||
+  bytes.some(byte => byte < 32 && ![9, 10, 12, 13].includes(byte));
+
+/** Verify every tracked asset and vendor path.
+ * @param {string[]} files - Repository inventory
+ */
+export const checkFiles = files => {
+  for (const file of files) {
+    if (/(^|\/)(?:vendor(?:ed)?|third[_-]party)\//.test(file)) {
+      const dir = file.slice(0, file.lastIndexOf('/'));
+      if (
+        !vendors.includes(dir) ||
+        (!file.endsWith('/vendor.json') &&
+          !Object.hasOwn(
+            json(`${dir}/vendor.json`).sha256,
+            file.slice(dir.length + 1)
+          ))
+      ) {
+        throw new Error(`Unlisted vendor file: ${file}`);
+      }
+    }
+    if (
+      /\.(?:png|svgz?|jpe?g|gif|webp|avif|apng|jxl|hei[cf]|ico|icns|bmp|tiff?|woff2?|otf|tt[fc]|eot|mp3|ogg|wav|mp4|webm|pdf)$/i.test(
+        file
+      ) ||
+      isBinary(readFileSync(file))
+    ) {
+      const asset = policy.assets[file];
+      if (!asset?.source?.trim()) {
+        throw new Error(`Missing asset source: ${file}`);
+      }
+      checkLicense(file, asset.license);
+    }
+  }
+};
+const vendors = [
+  'web/vendor/redoc',
+  'web/js/vendor/simple-icons',
+  'web/js/vendor/libphonenumber',
+];
+
+const supplemental =
+  /^(?:notice|attribution|authors|patents|copyright|third_party_licenses)(?:[.-]|$)/i;
+const standard =
+  /^(?:licen[cs]e|copying|unlicense)(?:-[\w.-]+|\.(?:md|txt|apache))?$/i;
+
+/** Only follow package-local files explicitly paired with a reviewed SPDX id.
+ * @param {string} dir - Package directory
+ * @param {any} manifest - Package metadata
+ */
+const declaredText = (dir, { licenseFile, license, name }) => {
+  if (typeof licenseFile !== 'string' || !license) {
+    return '';
+  }
+  const relative = licenseFile.replace(/^\.\//, '');
+  const parts = relative.split('/');
+  if (standard.test(relative) || supplemental.test(parts.at(-1) ?? '')) {
+    return '';
+  }
+  checkLicense(name ?? dir, license);
+  let path = dir;
+  for (const part of parts) {
+    if (['', '.', '..'].includes(part) || part.includes('\\')) {
+      throw new Error(`Invalid license file for ${name ?? dir}`);
+    }
+    path += `/${part}`;
+    const stat = lstatSync(path, { throwIfNoEntry: false });
+    if (!stat || stat.isSymbolicLink()) {
+      return '';
+    }
+  }
+  return lstatSync(path).isFile() ? read(path) : '';
+};
+
+/** Collect distributed license files, including notices embedded in READMEs.
+ * @param {string} dir - Package directory
+ */
+export const notices = dir => {
+  const files = readdirSync(dir, { withFileTypes: true })
+    .filter(file => file.isFile())
+    .map(file => file.name)
+    .toSorted();
+  /** @param {RegExp} pattern - File names to collect */
+  const collect = pattern =>
+    files
+      .filter(file => pattern.test(file))
+      .map(file => read(`${dir}/${file}`))
+      .filter(Boolean);
+  const texts = collect(standard);
+  const supplements = collect(supplemental);
+  const manifest = files.includes('package.json')
+    ? json(`${dir}/package.json`)
+    : {};
+  const { name, version, license } = manifest;
+  const declared = declaredText(dir, manifest);
+  if (declared) {
+    texts.push(declared);
+  }
+  if (!texts.length) {
+    const doc = files.find(file => /^readme\.md$/i.test(file));
+    const embedded =
+      doc &&
+      read(`${dir}/${doc}`).match(
+        /Copyright \(c\)[^]*Permission is hereby granted[^]*/i
+      );
+    const credit = policy.mitCredits[`${name}@${version}`];
+    if (!embedded && (!credit || license !== 'MIT')) {
+      throw new Error(
+        `Missing license text for ${name ?? dir}${license ? '' : ' and no declared SPDX license'}`
+      );
+    }
+    texts.unshift(embedded?.[0] ?? `${credit}\n${MIT_GRANT}`);
+  }
+  return [...texts, ...supplements].join('\n\n');
+};
+
+/** Generate offline from a clean npm ci installation. */
+const generate = () => {
+  const parts = [];
+  for (const [dir, entry] of Object.entries(
+    json('package-lock.json').packages
+  )) {
+    // The entry with no folder is Vespiary itself, not a dependency.
+    if (dir) {
+      checkLicense(dir, entry.license);
+    }
+    if (!dir || entry.dev) {
+      continue;
+    }
+    parts.push(
+      `${dir.split('node_modules/').pop()}@${entry.version} (${entry.license})\n${notices(dir)}`
+    );
+  }
+  for (const dir of vendors) {
+    const info = json(`${dir}/vendor.json`);
+    for (const [file, digest] of Object.entries(info.sha256)) {
+      if (hash('sha256', readFileSync(`${dir}/${file}`)) !== digest) {
+        throw new Error(`Vendor file changed: ${dir}/${file}`);
+      }
+    }
+    if (dir === 'web/vendor/redoc') {
+      info.license = 'MIT';
+      const comments =
+        read(`${dir}/redoc.standalone.js`).match(/\/\*[*!][\s\S]*?\*\//g) ?? [];
+      const embedded = comments.filter(comment =>
+        /licen[cs]e|copyright/i.test(comment)
+      );
+      parts.push(['Redoc embedded notices', ...new Set(embedded)].join('\n'));
+    }
+    checkLicense(dir, info.license);
+    parts.push(
+      `${dir} — ${info.package}@${info.version} (${info.license})\n${notices(dir)}`
+    );
+  }
+  return formatNotices(parts);
+};
+
+/** @param {string[]} parts - Collected notices without the preamble
+ */
+export const formatNotices = parts => {
+  const header = [
+    'Third-party notices for Vespiary',
+    'Catalogue facts: https://ollama.com/library and https://huggingface.co/mlx-community. System fonts. Marketplace content comes from configured hubs.',
+  ];
+  if (!parts.some(part => part.trim())) {
+    throw new Error('Empty third-party notice');
+  }
+  return `${[...header, ...parts]
+    .join('\n\n--------------------\n\n')
+    .replaceAll('\r\n', '\n')
+    .replaceAll(/[ \t]+$/gm, '')}\n`;
+};
+if (import.meta.main) {
+  checkFiles(
+    execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' })
+      .split('\0')
+      .filter(Boolean)
+  );
+  const output = generate();
+  const path = 'THIRD_PARTY_NOTICES';
+  if (process.argv.includes('--write')) {
+    writeFileSync(path, output);
+  } else if (readFileSync(path, 'utf8') !== output) {
+    throw new Error('Run node scripts/licenses.mjs --write');
+  }
+}

@@ -1,8 +1,10 @@
 import { INTEGRATION_GROUPS } from '#integrations/constants.mjs';
+import { TERMS, termsFor } from '#web/lib/terms.mjs';
 
 import { choice, enc, examples } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { CliExit } from '../prompts.mjs';
+import { askTerms, termsClient, termsDetails } from '../terms.mjs';
 import { registerIntegrationHandOffs } from './integrations-dispatch.mjs';
 
 /** @import { Command } from 'commander' */
@@ -169,6 +171,21 @@ const registerReads = (io, integrations) => {
  * @returns {void}
  */
 const registerChecks = (io, integrations) => {
+  const accept = integrations
+    .command('accept')
+    .argument('<id>', 'integration id or name')
+    .option('--accept-terms', 'acknowledge the current service terms')
+    .description('review terms for an existing integration');
+  bind(io, clientOptions(accept), async (ctx, id) => {
+    const client = await ctx.client();
+    const item = await termsTarget(client, id);
+    const receipt = await askTerms(ctx, item.kind);
+    const result = await client.post(
+      `/integrations/${enc(item.id)}/terms`,
+      receipt
+    );
+    ctx.out.result(result);
+  });
   const test = integrations
     .command('test')
     .argument('<id>', '<group>:<id>, <name> or <kind>/<name>')
@@ -202,6 +219,37 @@ const registerChecks = (io, integrations) => {
  * @returns {void}
  */
 export const registerIntegrationCommands = (io, program) => {
+  const terms = program
+    .command('terms')
+    .argument('[kind]', 'integration kind, or all if omitted')
+    .description(
+      'show the service terms and versions acknowledged by --accept-terms'
+    );
+  bind(io, clientOptions(terms), async (ctx, kind) => {
+    const policies = kind ? { [kind]: termsFor(kind) } : TERMS;
+    const client = await termsClient(ctx);
+    /** @type {Record<string,ReturnType<typeof termsFor> & {challengeId?:string,expiresAt?:number}>} */
+    const result = {};
+    for (const [id, policy] of Object.entries(policies)) {
+      result[id] = policy;
+      if (client) {
+        const challenge = await client.post('/integrations/terms/challenge', {
+          kind: id,
+        });
+        result[id] = { ...policy, ...challenge };
+      }
+    }
+    ctx.out.result(result, () => {
+      for (const [id, policy] of Object.entries(result)) {
+        ctx.out.line(`${id} ${termsDetails(policy)}`);
+        if (policy.challengeId && policy.expiresAt) {
+          ctx.out.line(
+            `Challenge ${policy.challengeId} expires ${new Date(policy.expiresAt).toISOString()}`
+          );
+        }
+      }
+    });
+  });
   const integrations = program
     .command('integrations')
     .description(
@@ -217,4 +265,18 @@ export const registerIntegrationCommands = (io, program) => {
   registerReads(io, integrations);
   registerChecks(io, integrations);
   registerIntegrationHandOffs(io, integrations, program);
+};
+
+/** @param {import('../types.d.ts').Client} client - Local daemon
+ * @param {string} id - Integration or runner reference
+ */
+const termsTarget = async (client, id) => {
+  if (id.startsWith('runner:')) {
+    const pool = await client.get(`/runners/${enc(id.slice(7))}`);
+    return {
+      id: `runner:${pool.id}`,
+      kind: pool.kind === 'github' ? 'github-actions' : pool.kind,
+    };
+  }
+  return client.get(`/integrations/${enc(id)}`);
 };

@@ -1,6 +1,7 @@
 import { idParams } from '#api/helpers.mjs';
 import { listQuery as accountsQuery } from '#api/routes/accounts.mjs';
 import { signInQrQuery } from '#core/qr.mjs';
+import { acceptance } from '#integrations/terms.mjs';
 import {
   catalogueQuery,
   modelActionBody,
@@ -119,7 +120,8 @@ export const PROVIDER_OPERATIONS = [
     description:
       'Starts the pull in the background on this node, or on `node` (a satellite, over its tunnel) and answers 202 with it and the node; `GET /models` shows its progress. Pulling a model that is already being pulled answers with that pull. MLX models download into the Hugging Face cache through `mlx_lm.generate`. Audited as `models.pull`.',
     roles: ADMIN,
-    body: modelActionBody,
+    ownerOnly: true,
+    body: modelActionBody.safeExtend(acceptance.shape),
   },
   {
     method: 'POST',
@@ -158,7 +160,8 @@ export const PROVIDER_OPERATIONS = [
     tag: 'Providers',
     summary: 'Add a provider account',
     roles: ADMIN,
-    body: accountCreate,
+    ownerOnly: true,
+    body: accountCreate.safeExtend(acceptance.shape),
     status: 201,
   },
   {

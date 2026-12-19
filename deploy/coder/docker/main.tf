@@ -123,6 +123,15 @@ data "coder_parameter" "max_jobs" {
   }
 }
 
+data "coder_parameter" "accept_terms" {
+  name         = "accept_terms"
+  display_name = "Accept integration terms"
+  description  = "I have read and will follow the terms and usage policies for the selected providers, chat services and runners and am responsible for their use. Review https://github.com/ovflowd/vespiary/blob/main/docs/legal.md before enabling."
+  type         = "bool"
+  default      = false
+  mutable      = true
+}
+
 data "coder_parameter" "orchestrator_mode" {
   name         = "orchestrator_mode"
   display_name = "Orchestrator mode"
@@ -350,6 +359,7 @@ locals {
     flatten([for group in split(" ", replace(data.coder_parameter.chat_groups.value, "/\\s+/", " ")) : ["--group", group] if group != ""]),
   )
   credential_flags = concat(
+    data.coder_parameter.accept_terms.value == "true" ? ["--accept-terms"] : [],
     data.coder_parameter.claude_credential.value == "" ? [] : ["--account", "claude${data.coder_parameter.claude_auth.value == "oauth" ? ":oauth" : ""}=env:VESPIARY_INIT_CLAUDE"],
     data.coder_parameter.openai_api_key.value == "" ? [] : ["--account", "codex=env:VESPIARY_INIT_OPENAI"],
     data.coder_parameter.xai_api_key.value == "" ? [] : ["--account", "grok=env:VESPIARY_INIT_XAI"],

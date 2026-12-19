@@ -125,6 +125,10 @@ it to each node with `VESPIARY_MASTER_KEY` or `VESPIARY_MASTER_KEY_FILE`.
 
 ### Seed
 
+For new accounts, local models or channels, first apply the file with
+`vespiary init --config <file>` and review [integration terms](legal.md). Unattended
+operators must pass `--accept-terms` explicitly. The daemon cannot consent at startup.
+
 Use `seed:` to declare settings, projects, people and accounts in the config file, for GitOps or
 unattended installs. On every start, the daemon adds only what is missing: settings sections nobody
 has written yet, and projects, people and accounts (by provider and label) that do not exist. It

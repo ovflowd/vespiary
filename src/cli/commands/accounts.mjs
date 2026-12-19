@@ -12,6 +12,7 @@ import { choice, enc, examples, intArg } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { readSecret } from '../input.mjs';
 import { cancelLogin, runGuidedLogin } from '../login.mjs';
+import { askTerms } from '../terms.mjs';
 import {
   ACCOUNT_WINDOW_COLUMNS,
   fetchLimits,
@@ -78,7 +79,9 @@ const loginCommand = async (client, id) => {
 const addAccount = async (ctx, provider) => {
   const credential = await accountCredential(ctx, provider);
   const client = await ctx.client();
+  const receipt = await askTerms(ctx, provider);
   const account = await client.post('/accounts', {
+    ...receipt,
     provider,
     label: ctx.opts.label,
     ...credential,
@@ -221,6 +224,7 @@ const registerListAndAdd = (io, accounts) => {
     'vespiary accounts add codex --api-key env:OPENAI_API_KEY',
     'claude setup-token | vespiary accounts add claude --label team --oauth-token -',
   ]);
+  add.option('--accept-terms', 'accept service terms and usage policies');
   bind(io, clientOptions(add), addAccount);
 };
 

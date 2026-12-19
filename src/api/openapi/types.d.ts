@@ -65,6 +65,7 @@ export interface Operation {
    * role, or the socket, is refused (`/messaging/web/*`).
    */
   sessionOnly?: boolean;
+  ownerOnly?: boolean;
   params?: z.ZodType;
   query?: z.ZodType;
   /** Request headers the route reads, besides the sign-in's. */

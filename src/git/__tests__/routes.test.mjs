@@ -16,7 +16,9 @@ import { VERSION } from '#core/version.mjs';
 import { createGitModule } from '#git/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
+import { acknowledge } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
+import { TERMS } from '#web/lib/terms.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -284,9 +286,11 @@ describe('git routes', () => {
     }
   });
   it('adds accounts and profiles without ever answering with a secret', async () => {
+    const tokenReview = await acknowledge(d, 'github');
     const token = await call('/git/accounts', {
       method: 'POST',
       body: {
+        ...tokenReview,
         label: 'pat',
         host: 'github.com',
         method: 'token',
@@ -296,9 +300,11 @@ describe('git routes', () => {
     assert.equal(token.status, 201, JSON.stringify(token.body));
     assert.equal(token.body.hostType, 'github');
     assert.equal(token.body.hasSecret, true);
+    const deployReview = await acknowledge(d, 'git');
     const deploy = await call('/git/accounts', {
       method: 'POST',
       body: {
+        ...deployReview,
         label: 'deploy',
         host: 'git.example.com',
         hostType: 'generic',
@@ -308,9 +314,11 @@ describe('git routes', () => {
     });
     assert.equal(deploy.status, 201);
     assert.match(deploy.body.publicKey, /^ssh-ed25519 /);
+    const unknownReview = await acknowledge(d, 'git');
     const unknown = await call('/git/accounts', {
       method: 'POST',
       body: {
+        ...unknownReview,
         label: 'x',
         host: 'git.example.com',
         method: 'token',
@@ -346,12 +354,8 @@ describe('git routes', () => {
     );
   });
 
-  it('keeps device codes between tokens with identical labels separate', async () => {
+  it('refuses device creation by an admin token', async () => {
     const first = await d.services.tokens.create({
-      label: 'same',
-      role: 'admin',
-    });
-    const second = await d.services.tokens.create({
       label: 'same',
       role: 'admin',
     });
@@ -360,30 +364,23 @@ describe('git routes', () => {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
+        accepted: true,
+        termsVersion: TERMS.gitlab.version,
         label: 'separate',
         host: 'gitlab.example.com',
         hostType: 'gitlab',
         clientId: 'app',
       }),
     });
-    assert.equal(start.status, 201);
-    const session = /** @type {any} */ (await start.json());
-    const path = `/api/v1/git/device/${session.id}`;
-    const foreign = await d.httpFetch(`${path}/qr`, { token: second.token });
-    assert.equal(foreign.status, 404);
-    assert.equal(start.headers.get('cache-control'), 'no-store');
-    const poll = await d.httpFetch(`${path}/poll`, {
-      method: 'POST',
-      token: first.token,
-    });
-    assert.equal(poll.headers.get('cache-control'), 'no-store');
-    await d.httpFetch(path, { method: 'DELETE', token: first.token });
+    assert.equal(start.status, 403);
   });
 
   it("draws a device sign-in's link as a QR code for the one who started it, never cached", async () => {
+    const gitlabReview = await acknowledge(d, 'gitlab');
     const started = await call('/git/device', {
       method: 'POST',
       body: {
+        ...gitlabReview,
         label: 'lab',
         host: 'gitlab.example.com',
         hostType: 'gitlab',
@@ -423,9 +420,16 @@ describe('git routes', () => {
       { label: 'odd', on: 'git.example.net', shown: /elsewhere/ },
       { label: 'sub', on: 'git.example.org', shown: /login\.git|8443/ },
     ]) {
+      const githubReview = await acknowledge(d, 'github');
       const device = await call('/git/device', {
         method: 'POST',
-        body: { label, host: on, hostType: 'github', clientId: 'app' },
+        body: {
+          ...githubReview,
+          label,
+          host: on,
+          hostType: 'github',
+          clientId: 'app',
+        },
       });
       assert.equal(device.status, 400, on);
       assert.doesNotMatch(JSON.stringify(device.body), shown);
@@ -476,9 +480,11 @@ describe('git routes', () => {
       "the host default's method is checked when the mapping names none"
     );
     assert.match(viaDefault.body.error.message, /pat is a personal/);
+    const review = await acknowledge(d, 'github');
     const app = await call('/git/accounts', {
       method: 'POST',
       body: {
+        ...review,
         label: 'app',
         host: 'github.com',
         method: 'github-app',
@@ -509,9 +515,11 @@ describe('git routes', () => {
   });
 
   it('says per account what gh or glab its jobs can get, as its last test found', async () => {
+    const review = await acknowledge(d, 'gitlab');
     const lab = await call('/git/accounts', {
       method: 'POST',
       body: {
+        ...review,
         label: 'lab',
         host: 'gitlab.com',
         method: 'token',
@@ -815,9 +823,15 @@ describe('git routes', () => {
   });
 
   it('signs an account in with gh on the node, and removes its login with it', async () => {
+    const review = await acknowledge(d, 'github');
     const started = await call('/git/device', {
       method: 'POST',
-      body: { label: 'cli-me', host: 'github.com', method: 'cli' },
+      body: {
+        ...review,
+        label: 'cli-me',
+        host: 'github.com',
+        method: 'cli',
+      },
     });
     assert.equal(started.status, 201, JSON.stringify(started.body));
     assert.equal(started.body.userCode, 'DC28-BD97');

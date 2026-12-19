@@ -1,6 +1,7 @@
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
 import { isVendorUrl } from '#core/net.mjs';
+import { recordTerms } from '#integrations/terms.mjs';
 import { scrubText } from '#services/logs.mjs';
 
 import {
@@ -18,7 +19,7 @@ import {
   DEVICE_RETAIN_MS,
 } from './constants.mjs';
 import { assertOauthLabel, storeToken } from './device-accounts.mjs';
-import { webBase } from './hosts.mjs';
+import { endpoints, webBase } from './hosts.mjs';
 import { expectOk, hostRequest } from './http.mjs';
 
 /** @import { Logger } from 'pino' */
@@ -45,7 +46,7 @@ import { expectOk, hostRequest } from './http.mjs';
  */
 
 /**
- * @typedef {{key:string, actor:string}} DeviceOwner
+ * @typedef {{key:string, actor:string,receipt?:Parameters<typeof recordTerms>[1]}} DeviceOwner
  */
 
 /**
@@ -70,30 +71,13 @@ import { expectOk, hostRequest } from './http.mjs';
 /**
  * @typedef {object} Manager
  * @property {Map<string, DeviceSession>} sessions - Sessions by id
- * @property {Pick<Services, 'git' | 'audit' | 'secrets'>} services - Where
+ * @property {Pick<Services, 'git' | 'audit' | 'secrets' | 'kv'>} services - Where
  * accounts and their secrets go
  * @property {HostDeps} host - fetch and the clock
  * @property {Pick<Logger, 'warn'>} log - Where poll failures go
  * @property {number} [cliCodeWaitMs] - How long gh or glab may take to show
  * its code
  */
-
-/**
- * The device and token endpoints of a host (RFC 8628).
- *
- * @param {DeviceStart} input - The host
- * @returns {{ code: string, token: string }} The endpoints
- */
-const endpoints = input => {
-  const base = webBase(input);
-
-  return input.hostType === 'github'
-    ? {
-        code: `${base}/login/device/code`,
-        token: `${base}/login/oauth/access_token`,
-      }
-    : { code: `${base}/oauth/authorize_device`, token: `${base}/oauth/token` };
-};
 
 /**
  * Whether a host's sign-in link is an https URL, the only kind the dashboard
@@ -163,6 +147,9 @@ const finish = (manager, session, { state, detail }) => {
  * @returns {Promise<void>}
  */
 const signedIn = async (manager, session, accountId) => {
+  if (session.owner.receipt) {
+    await recordTerms(manager.services, session.owner.receipt, accountId);
+  }
   session.accountId = accountId;
   const via = session.cli ? 'cli-login' : 'device-flow';
   finish(manager, session, { state: 'done', detail: null });

@@ -1,6 +1,7 @@
 import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
 import { actorOf, audit, validate } from '#api/helpers.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
+import { requireTerms, recordTerms } from '#integrations/terms.mjs';
 
 import { channelsWithWeb } from '../web-chat.mjs';
 import {
@@ -96,6 +97,11 @@ const listChannels = async ctx => {
  * @returns {Promise<ChannelConfig>} The channel created
  */
 const createChannel = async (ctx, request, reply) => {
+  const receipt = await requireTerms(
+    ctx.services,
+    request,
+    '/messaging/channels'
+  );
   const input = validate(createBody, request.body, 'channel');
   const { by } = actorOf(request);
   let id = input.id;
@@ -116,6 +122,7 @@ const createChannel = async (ctx, request, reply) => {
     channels.find(channel => channel.id === id)
   );
 
+  await recordTerms(ctx.services, receipt, created.id);
   await audit(ctx.services, request, {
     action: 'messaging.channel.create',
     target: created.id,

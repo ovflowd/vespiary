@@ -1,11 +1,13 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { invalid } from '#core/errors.mjs';
+import { connectionKind } from '#web/lib/terms.mjs';
 
 import { enc } from '../arguments.mjs';
 import { onInterrupt } from '../interrupt.mjs';
 import { CliExit } from '../prompts.mjs';
 import { printSignInQr } from '../sign-in-qr.mjs';
+import { askTerms } from '../terms.mjs';
 
 /** @import { CommandContext } from '../types.d.ts' */
 
@@ -105,7 +107,12 @@ export const cliLogin = async (ctx, label) => {
   }
 
   const client = await ctx.client();
+  const receipt = await askTerms(
+    ctx,
+    connectionKind('/git/accounts', { host, hostType: opts.type }) ?? 'git'
+  );
   const session = await client.post('/git/device', {
+    ...receipt,
     label,
     host,
     method: 'cli',

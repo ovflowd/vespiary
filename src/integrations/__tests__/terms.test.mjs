@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+
+import { createTestServices } from '#test/services.mjs';
+import { TERMS } from '#web/lib/terms.mjs';
+
+import {
+  issueTerms,
+  requireTerms,
+  recordTerms,
+  reviewSettings,
+} from '../terms.mjs';
+
+const auth = {
+  via: 'web',
+  sessionHash: 'session1',
+  personId: 'p1',
+  personName: 'Rae',
+  actor: 'owner',
+};
+for (const kind of Object.keys(TERMS)) {
+  it(`requires current personal consent and records it for ${kind}`, async () => {
+    await using fixture = await createTestServices();
+    const { services } = fixture;
+    const version = TERMS[kind].version;
+    for (const body of [
+      {},
+      { termsAccepted: false },
+      { termsAccepted: 'true' },
+      { accepted: true },
+      { accepted: true, termsVersion: version },
+      { termsAccepted: true },
+    ]) {
+      await assert.rejects(
+        requireTerms(services, /** @type {any} */ ({ auth, body }), '', kind),
+        { status: 400 }
+      );
+    }
+    const { challengeId } = await issueTerms(
+      services,
+      /** @type {any} */ ({ auth, body: { kind } })
+    );
+    const stale = { challengeId, accepted: true, termsVersion: 'old' };
+    await assert.rejects(
+      requireTerms(
+        services,
+        /** @type {any} */ ({ auth, body: stale }),
+        '',
+        kind
+      ),
+      {
+        status: 409,
+        message: /Re-read/,
+        details: { kind, termsVersion: version, ...TERMS[kind] },
+      }
+    );
+    const request = /** @type {any} */ ({
+      auth,
+      body: { challengeId, accepted: true, termsVersion: version },
+    });
+    const result = await requireTerms(services, request, '', kind);
+    assert.deepEqual(request.body, {});
+    await recordTerms(services, result, 'sample');
+    const stored = await services.kv.get('integration.terms', `${kind}:sample`);
+    assert.equal(stored.person, 'Rae');
+    assert.equal(stored.version, version);
+    const [entry] = await services.audit.list({ action: 'integration.terms' });
+    assert.equal(entry.actor, 'p1');
+    assert.equal(entry.data.kind, kind);
+    assert.equal(entry.data.version, version);
+    assert.ok(entry.at);
+  });
+}
+it('refuses bearer tokens and sessions without a person', async () => {
+  await using fixture = await createTestServices();
+  const { services } = fixture;
+  for (const via of ['web', 'token']) {
+    const request = /** @type {any} */ ({
+      auth: { via, actor: 'agent' },
+      body: {
+        accepted: true,
+        termsVersion: TERMS.claude.version,
+        provider: 'claude',
+      },
+    });
+    await assert.rejects(
+      requireTerms(services, request, '/accounts'),
+      /personal session/
+    );
+  }
+});
+
+it('rejects a mixed settings patch if any reviewed version is stale or absent', async () => {
+  await using fixture = await createTestServices();
+  const { services } = fixture;
+  const providers = { ollama: { model: 'example' }, mlx: { model: 'example' } };
+  const ollama = {
+    challengeId: 'one',
+    accepted: true,
+    termsVersion: TERMS.ollama.version,
+  };
+  const request = /** @type {any} */ ({ auth });
+  await assert.rejects(
+    reviewSettings(services, request, { providers, termsByKind: { ollama } }),
+    { status: 400 }
+  );
+  await assert.rejects(
+    reviewSettings(services, request, {
+      providers,
+      termsByKind: {
+        ollama,
+        mlx: { challengeId: 'two', accepted: true, termsVersion: 'old' },
+      },
+    }),
+    { status: 409 }
+  );
+  const entries = await services.audit.list({ action: 'integration.terms' });
+  assert.deepEqual(entries, []);
+});
+
+it('checks session, kind and expiry before consuming a challenge', async () => {
+  await using fixture = await createTestServices();
+  const { services, clock } = fixture;
+  const request = /** @type {any} */ ({ auth, body: { kind: 'codex' } });
+  const { challengeId, termsVersion, expiresAt } = await issueTerms(
+    services,
+    request
+  );
+  const body = { accepted: true, challengeId, termsVersion };
+  await assert.rejects(
+    requireTerms(
+      services,
+      { ...request, auth: { ...auth, sessionHash: 'other' }, body },
+      '',
+      'codex'
+    ),
+    { status: 403 }
+  );
+  await assert.rejects(
+    requireTerms(
+      services,
+      { ...request, body: { ...body, termsVersion: TERMS.claude.version } },
+      '',
+      'claude'
+    ),
+    /does not match/
+  );
+  clock.set(expiresAt);
+  await assert.rejects(
+    requireTerms(services, { ...request, body }, '', 'codex'),
+    /expired/
+  );
+  const entries = await services.audit.list({ action: 'integration.terms' });
+  assert.deepEqual(entries, []);
+});
+
+it('refuses a replay even after the settings become current', async () => {
+  await using fixture = await createTestServices();
+  const { services } = fixture;
+  const request = /** @type {any} */ ({ auth, body: { kind: 'ollama' } });
+  const { challengeId, termsVersion } = await issueTerms(services, request);
+  const providers = { ollama: { model: 'example' } };
+  const body = { providers, accepted: true, challengeId, termsVersion };
+  const save = await reviewSettings(services, request, { ...body });
+  await services.settings.update('providers', providers);
+  await save();
+  await assert.rejects(reviewSettings(services, request, { ...body }), {
+    status: 409,
+    message: 'this acknowledgement was already used',
+  });
+  const entries = await services.audit.list({ action: 'integration.terms' });
+  assert.equal(entries.length, 1);
+});

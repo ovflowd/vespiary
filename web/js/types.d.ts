@@ -296,6 +296,7 @@ export interface Submission {
 
 /** What `confirmAction` asks. */
 export interface ConfirmOptions {
+  checkbox?: string;
   title: string;
   body?: Markup;
   confirmLabel?: string;
@@ -306,6 +307,7 @@ export interface ConfirmOptions {
 
 /** A pending `confirmAction`, as the confirmation dialog renders it. */
 export interface ConfirmRequest {
+  checkbox?: string;
   title: string;
   body: Markup;
   confirmLabel: string;

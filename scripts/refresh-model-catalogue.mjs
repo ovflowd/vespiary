@@ -227,7 +227,6 @@ const refreshOllama = async (entry, fetcher) => {
     ...entry,
     ...libraryStats(html),
     sourceUrl: `${OLLAMA_LIBRARY}/${entry.name}`,
-    description: page.description ?? entry.description,
     tags: page.tags,
     variants: page.variants,
   };

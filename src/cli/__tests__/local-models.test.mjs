@@ -5,6 +5,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { createProvidersModule } from '#providers/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { acknowledge } from '#test/terms.mjs';
 
 import { cli } from './fixtures/cli.mjs';
 
@@ -49,12 +50,20 @@ before(async () => {
           codex: { preferredModels: ['gpt-5.5'] },
           ollama: {
             url: `http://127.0.0.1:${port}`,
-            model: 'qwen3-coder:30b',
           },
         },
       },
     },
   });
+  const review = await acknowledge(d, 'ollama');
+  const response = await d.adminFetch('/api/v1/settings/providers', {
+    method: 'PATCH',
+    body: {
+      ...review,
+      ollama: { model: 'qwen3-coder:30b' },
+    },
+  });
+  assert.equal(response.status, 200);
 });
 
 after(async () => {

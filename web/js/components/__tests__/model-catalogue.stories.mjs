@@ -1,7 +1,8 @@
-import { expect, fn, within, userEvent } from 'storybook/test';
+import { expect, fn, waitFor, within, userEvent } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { location } from '../../lib/router.mjs';
+import { TERMS } from '../../lib/terms.mjs';
 import { ModelsPanel } from '../../pages/integrations/models.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import {
@@ -334,6 +335,9 @@ export const ConfirmInstall = {
       if (path.endsWith('/models/catalogue')) {
         return Response.json({ models: [QWEN3] });
       }
+      if (path.endsWith('/integrations/terms/challenge')) {
+        return Response.json({ challengeId: 'review' });
+      }
       if (path.endsWith('/models/pull')) {
         pull(init?.method, JSON.parse(String(init?.body)));
         return Response.json({});
@@ -381,11 +385,24 @@ export const ConfirmInstall = {
         );
         await closed;
         if (choice === 'Install') {
+          const terms = await canvas.findByRole('dialog', {
+            name: 'Review Ollama terms',
+          });
+          const review = within(terms);
+          await expect(pull).toHaveBeenCalledTimes(count);
+          await userEvent.click(review.getByRole('checkbox'));
+          await userEvent.click(
+            review.getByRole('button', { name: 'Accept and continue' })
+          );
           count += 1;
+          await waitFor(() => expect(pull).toHaveBeenCalledTimes(count));
           await expect(pull).toHaveBeenLastCalledWith('POST', {
             node: 'n1',
             runtime: 'ollama',
             model,
+            accepted: true,
+            challengeId: 'review',
+            termsVersion: TERMS.ollama.version,
           });
         }
         await expect(pull).toHaveBeenCalledTimes(count);

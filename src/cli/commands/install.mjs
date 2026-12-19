@@ -14,6 +14,7 @@ import { planGpuInstall } from '../gpu/plan.mjs';
 import { printGpu } from '../gpu/print.mjs';
 import { gpuTarget } from '../gpu/target.mjs';
 import {
+  stepCommand,
   AGENT_NAMES,
   parseAgentList,
   planAgentInstall,
@@ -32,6 +33,7 @@ import {
 } from '../runtime-installers.mjs';
 import { installService } from '../service.mjs';
 import { which } from '../system.mjs';
+import { installTerms } from '../terms.mjs';
 import { registerInstallRunners } from './install-runners.mjs';
 import { registerInstallSystemUpdates } from './install-system-updates.mjs';
 import { registerInstallTools } from './install-tools.mjs';
@@ -42,32 +44,11 @@ import { registerInstallTools } from './install-tools.mjs';
  * @import {
  *   CommandContext,
  *   InstallResult,
- *   InstallStep,
  *   Io,
  *   Output,
  *   ServiceResult,
  * } from '../types.d.ts'
  */
-
-/**
- * The shell command a planned install step runs.
- *
- * @param {InstallStep} step - The step
- * @returns {string} The command line
- */
-const stepCommand = step =>
-  step.script
-    ? `curl -fsSL ${step.script} -o install.sh && bash install.sh ${step.args.join(' ')}`.trim()
-    : [step.command, ...step.args].join(' ');
-
-/**
- * A progress callback announcing each install step.
- *
- * @param {Output} out - The output
- * @returns {(step: InstallStep) => void} The callback
- */
-const announceStep = out => step =>
-  out.info(`installing ${step.agent} (${step.method})...`);
 
 /**
  * Prints install outcomes, warning when npm's bin directory is not on PATH.
@@ -128,9 +109,14 @@ const installAgents = async (ctx, names) => {
     return;
   }
 
+  for (const agent of requests) {
+    await installTerms(ctx, agent.name);
+  }
   const agents = await runAgentInstall(steps, {
     env: ctx.io.env,
-    onStep: announceStep(ctx.out),
+    /** @param {import("../types.d.ts").InstallStep} step - Planned agent installation */
+    onStep: step =>
+      ctx.out.info(`installing ${step.agent} (${step.method})...`),
   });
   const installPrefix = prefix;
 
@@ -153,6 +139,7 @@ const installAgents = async (ctx, names) => {
 const registerInstallAgents = (io, install) => {
   const command = install
     .command('agents')
+    .option('--accept-terms', 'accept service terms and usage policies')
     .argument(
       '<agents>',
       `comma-separated: ${AGENT_NAMES.join(',')} (name@version to pin)`,
@@ -220,6 +207,7 @@ const installRuntime = async (ctx, runtime) => {
     return;
   }
 
+  await installTerms(ctx, runtime);
   const results = await runRuntimeInstall(steps, {
     env: ctx.io.env,
     onStep: announceRuntimeStep(ctx.out),
@@ -257,6 +245,7 @@ const installRuntime = async (ctx, runtime) => {
 const registerInstallRuntime = (io, install) => {
   const command = install
     .command('runtime')
+    .option('--accept-terms', 'accept service terms and usage policies')
     .argument(
       '<runtime>',
       RUNTIME_NAMES.join('|'),

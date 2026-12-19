@@ -4,6 +4,7 @@ import { Icon } from '../../components/icons.mjs';
 import { IntegrationCard } from '../../components/integration-card.mjs';
 import { InlineCode } from '../../components/markdown.mjs';
 import { PreferredModels } from '../../components/model-picker.mjs';
+import { TermsStatus } from '../../components/terms.mjs';
 import { Time } from '../../components/ui.mjs';
 import { UsageWindows } from '../../components/usage-windows.mjs';
 import { api } from '../../lib/api.mjs';
@@ -226,6 +227,7 @@ export const IntegrationItem = ({
       ${item.usedBy > 0 ? `Used by ${usersText(item.users)}` : 'Not in use yet'}
       ${item.checkedAt ? html` · checked <${Time} at=${item.checkedAt} />` : null}
     </p>
+    <${TermsStatus} item=${item} reload=${reload} />
     <div class="row integration-actions">
       <${NextStep} item=${item} manage=${manage} onPair=${onPair} />
       ${

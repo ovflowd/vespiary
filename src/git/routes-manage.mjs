@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { audit, authOf, validate } from '#api/helpers.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
 import { signInQr, signInQrQuery } from '#core/qr.mjs';
+import { requireTerms, recordTerms } from '#integrations/terms.mjs';
 import { publicView } from '#services/git.mjs';
 
 import { checkProfile, testAccount } from './checks.mjs';
@@ -111,10 +112,12 @@ export const projectRows = async ctx => {
  * @returns {Promise<unknown>} The account (201)
  */
 const addAccount = async (ctx, request, reply) => {
+  const receipt = await requireTerms(ctx.services, request, '/git/accounts');
   const input = await accountInput(keyTools(ctx.host), request.body);
   const account = await ctx.services.git.createAccount(
     /** @type {any} */ (input)
   );
+  await recordTerms(ctx.services, receipt, account.id);
   await audit(ctx.services, request, {
     action: 'git.account.create',
     target: account.id,
@@ -213,13 +216,14 @@ const deviceOwner = request => {
  * @returns {Promise<unknown>} The code to enter (201)
  */
 const startDevice = async (ctx, request, reply) => {
+  const receipt = await requireTerms(ctx.services, request, '/git/device');
   const body = validate(deviceBody, request.body, 'body');
   const hostType = /** @type {'github' | 'gitlab'} */ (
     hostTypeOf(body.host, body.hostType)
   );
   reply.header('cache-control', 'no-store');
   const session = await ctx.devices.start(
-    { key: deviceOwner(request), actor: authOf(request).actor },
+    { receipt, key: deviceOwner(request), actor: authOf(request).actor },
     {
       ...body,
       hostType,

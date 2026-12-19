@@ -6,6 +6,7 @@ import { setImmediate } from 'node:timers/promises';
 
 import { createProvidersModule } from '#providers/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { acknowledge } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { followPull } from '../commands/models.mjs';
@@ -246,9 +247,14 @@ describe('local model browser', () => {
   });
 
   it('pulls a model with progress, audited, and shows it to the pickers', async () => {
+    const review = await acknowledge(d, 'ollama');
     const response = await d.adminFetch('/api/v1/models/pull', {
       method: 'POST',
-      body: { runtime: 'ollama', model: 'gemma3:4b' },
+      body: {
+        ...review,
+        runtime: 'ollama',
+        model: 'gemma3:4b',
+      },
     });
     assert.equal(response.status, 202);
     /** @type {any} */
@@ -272,9 +278,14 @@ describe('local model browser', () => {
   });
 
   it('reports a pull that fails', async () => {
+    const review = await acknowledge(d, 'ollama');
     await d.adminFetch('/api/v1/models/pull', {
       method: 'POST',
-      body: { runtime: 'ollama', model: 'broken:1b' },
+      body: {
+        ...review,
+        runtime: 'ollama',
+        model: 'broken:1b',
+      },
     });
 
     const pull = await pulled('broken:1b');
@@ -285,7 +296,7 @@ describe('local model browser', () => {
   it('pulls and removes over the CLI', async () => {
     const env = { VESPIARY_SOCKET: d.socket };
     const pull = await cli(
-      ['models', 'pull', 'llama3.2:1b', '--node', nodeId],
+      ['models', 'pull', '--accept-terms', 'llama3.2:1b', '--node', nodeId],
       {
         env,
       }
@@ -336,9 +347,14 @@ describe('local model browser', () => {
 
   it('refuses a model name that is not one', async () => {
     for (const model of ['../etc/passwd', '../x', '-rf', 'a b']) {
+      const review = await acknowledge(d, 'ollama');
       const response = await d.adminFetch('/api/v1/models/pull', {
         method: 'POST',
-        body: { runtime: 'ollama', model },
+        body: {
+          ...review,
+          runtime: 'ollama',
+          model,
+        },
       });
       assert.equal(response.status, 400, model);
     }
