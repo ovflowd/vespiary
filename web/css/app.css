@@ -549,6 +549,11 @@ button.footer-who {
   margin: 0;
   font-size: 1rem;
 }
+.card > :last-child,
+.card > :last-child > p:last-child,
+.empty > p:last-child {
+  margin-bottom: 0;
+}
 .card.flush {
   padding: 0;
 }
@@ -571,9 +576,13 @@ button.footer-who {
   }
 }
 
-.grid {
+.grid,
+.overview-panels {
   display: grid;
+  align-items: start;
   gap: var(--gap);
+}
+.grid {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
 }
 .grid.wide {
@@ -581,13 +590,8 @@ button.footer-who {
 }
 /* A fixed set of panels side by side, not a list: they share the row's
    width instead of leaving an empty column beside them. */
-.grid.pair {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
-}
-/* Overview: the orchestrator and running jobs beside the activity feed. */
+.grid.pair,
 .overview-panels {
-  display: grid;
-  gap: var(--gap);
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
 }
 .stack {
@@ -2648,7 +2652,7 @@ button.checks-toggle {
 }
 .activity-body {
   display: grid;
-  height: 28rem;
+  max-height: 28rem;
   grid-template-rows: minmax(0, 1fr) var(--control-sm);
   gap: 0.5rem;
 }
@@ -3530,6 +3534,7 @@ button.live-indicator:hover {
    capabilities, actions) and shares them with the cards beside it, so the
    same sections line up across a row whatever their content. */
 .node-grid > .node-card {
+  align-self: stretch;
   grid-row: span 5;
   display: grid;
   grid-template-rows: subgrid;
@@ -3662,6 +3667,7 @@ button .count {
 /* A node's actions start at the card's left edge, so a second row of them
    lines up under the first. */
 .node-card .row-actions {
+  align-self: end;
   justify-content: flex-start;
 }
 /* A count on an icon button sits on its top-right corner, like the chat
@@ -3858,6 +3864,9 @@ td .error {
   margin: 0;
 }
 /* Pinned to the bottom, so the buttons line up across a row of cards. */
+.approvals > .approval:has(> .approval-actions) {
+  align-self: stretch;
+}
 .approval-actions {
   margin-top: auto;
   padding-top: 0.75rem;
@@ -4693,12 +4702,6 @@ button.copy-compact:hover {
   min-width: 0;
 }
 
-/* Cards side by side keep their own heights, top-aligned, instead of the
-   shorter one stretching into an empty box. */
-.grid.pair.top {
-  align-items: start;
-}
-
 /* A job file's tab with nothing in it. */
 .log-empty {
   margin: 0;
@@ -5333,8 +5336,7 @@ button.chat-thumb {
     background-position: 0 0;
   }
 }
-.table-wrap,
-.card.flush.table-wrap,
+.table-wrap:not(.card, .card > :last-child),
 .diff-body,
 .picker-list,
 .choice-list,
@@ -5478,7 +5480,6 @@ button.chat-thumb {
 }
 .tunnel-columns {
   grid-template-columns: minmax(0, 1fr);
-  align-items: start;
 }
 @media (min-width: 950px) {
   .tunnel-stats {

@@ -115,7 +115,7 @@ export const UsageAndLoad = ({ jobId, active }) => {
     load = html`<${Loading} />`;
   }
 
-  return html`<div class="grid pair top">
+  return html`<div class="grid pair">
     <${Card} title="Tokens">
       <${ErrorNotice} error=${usage.error} />
       ${tokens}

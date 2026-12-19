@@ -1,6 +1,7 @@
 import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { NodeModels } from '../../components/model-picker.mjs';
 import { RowActions } from '../../components/row-actions.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { api } from '../../lib/api.mjs';
@@ -153,6 +154,7 @@ export const NodeActions = ({ node, selfId, updates, open, reload }) => {
       icon=${node.draining ? 'play' : 'pause'}
       onClick=${() => void run(toggleDrain)}
     />
+    <${NodeModels} node=${node} />
     ${node.id === selfId ? null : html`<${ActionButton} class="small danger" onClick=${() => run(removeNode)}><${Icon} name="trash" />Remove<//>`}
   <//>`;
 };
