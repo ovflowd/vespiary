@@ -1,7 +1,8 @@
 import { signal as observable } from '@preact/signals';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
+import { chatOpen, inboxOpen as open, toggleChat } from '../lib/chat.mjs';
 import { ago } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
@@ -12,33 +13,35 @@ import { SingleView } from '../pages/approvals/single.mjs';
 import { ReplyForm } from '../pages/requests/request-detail.mjs';
 import { requestUpdate } from '../pages/updates/update-rows.mjs';
 import { ActionButton } from './buttons.mjs';
+import { dockButton, useNarrow, useDockTransition } from './chat/dock.mjs';
+import { Modal } from './dialog.mjs';
 import { Icon } from './icons.mjs';
+import {
+  icons,
+  Delivery,
+  NotificationToolbar,
+  useFilters,
+} from './notification-controls.mjs';
+import { PagingFooter, useOlderPages } from './paging.mjs';
 import { Skeleton } from './skeleton.mjs';
 import { ErrorNotice } from './ui.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
-/** @typedef {{key:string,title:string,detail:string,kind:string,severity:string,at:number,path:string,ref?:string,read:boolean,leaving?:boolean,update?:any}} Entry */
+/** @typedef {{key:string,title:string,detail:string,kind:string,severity:string,at:number,path:string,ref?:string,read:boolean,occurrences?:number,update?:any}} Entry */
 /** @typedef {(action:string,key?:string)=>void} Change */
-const open = observable(false);
 const totals = observable({ count: 0, critical: 0 });
-/** @type {Record<string,string>} */
-const icons = {
-  job: 'queue',
-  approval: 'approvals',
-  request: 'requests',
-  node: 'nodes',
-  doctor: 'settings',
-  usage: 'usage',
-  account: 'accounts',
-  update: 'updates',
-  security: 'updates',
-};
+let opener = /** @type {HTMLElement|null} */ (null);
 
-/**
- * Toggle both bell controls together.
- * @returns {void}
- */
-const toggle = () => {
+/** @param {Event} [event] - Bell click or keyboard shortcut */
+const toggle = event => {
+  if (!open.value) {
+    const target =
+      event?.currentTarget instanceof HTMLElement
+        ? event.currentTarget
+        : document.activeElement;
+    opener = target instanceof HTMLElement ? target : null;
+    toggleChat(false);
+  }
   open.value = !open.value;
 };
 
@@ -61,306 +64,311 @@ export const Bell = () => {
 };
 
 /**
- * Load successive pages while the panel is visible.
- * @param {AbortSignal} signal - Cancellation
- * @returns {Promise<{expanded:boolean,delivery?:any,unconfirmedChats?:string[],items:Entry[],count:number,critical:number}>} Inbox
- */
-const load = async signal => {
-  const size = open.value ? 500 : 1;
-  const data = await api.get(`/notifications?limit=${size}`, { signal });
-  while (open.value && data.next !== null && data.next < 50000) {
-    const more = await api.get(`/notifications?limit=500&cursor=${data.next}`, {
-      signal,
-    });
-    data.items.push(...more.items);
-    data.next = more.next;
-  }
-  return { ...data, expanded: size === 500 };
-};
-
-/**
- * Show a summary and expand the existing decision form on demand.
  * @param {{row:Entry,change:Change}} props - Notice and state writer
- * @returns {Markup} Row
+ * @returns {Markup} A single destination with independent controls
  */
 const Row = ({ row, change }) => {
   const [review, setReview] = useState(false);
-  return html`<article
-    class="inbox-row"
-    inert=${row.leaving}
-    data-exit=${row.leaving}
-  >
-    <div class="inbox-line">
-      <${Icon} name=${icons[row.kind] ?? 'bell'} /><strong title=${row.title}
-        >${row.title}</strong
-      ><span class="count" data-tone=${row.severity}>${row.severity}</span>
-    </div>
-    <p class="small muted">
-      ${row.detail} · ${ago(row.at)}${row.read ? ' · Read' : ''}
-    </p>
-    <div class="inbox-buttons">
-      <a href=${href(row.path)} onClick=${toggle}
-        >${row.kind === 'account' ? 'Sign in' : 'Open'}</a
-      >
-      ${row.update && isAdmin() ? html`<${ActionButton} class="small" onClick=${() => requestUpdate(row.update.node, row.update.item)}>Update<//>` : null}
-      ${row.kind === 'request' && isAdmin() ? html`<button class="small" onClick=${() => setReview(!review)}>Reply</button>` : null}
-      ${row.ref ? html`<button class="small" onClick=${() => setReview(!review)}>Review</button>` : null}
-      ${row.read ? null : html`<button class="small ghost" onClick=${() => change('read', row.key)}>Mark read</button>`}
-      <select
-        aria-label="Snooze or dismiss"
-        onChange=${(/** @type {any} */ e) => {
-          change(e.target.value, row.key);
-          e.target.value = '';
-        }}
-      >
-        <option value="" disabled selected>More</option>
-        <option value="1h">Snooze 1h</option>
-        <option value="1d">Snooze 1d</option>
-        <option value="dismiss">Dismiss</option>
-      </select>
-    </div>
-    ${review && row.kind === 'request' ? html`<${ReplyForm} id=${row.path.split('/').at(-1)} onSent=${() => setReview(false)} />` : null}
-    ${review && row.ref ? html`<${SingleView} reference=${row.ref} />` : null}
-  </article>`;
-};
-
-/**
- * Match a row against all three controls.
- * @param {Entry} row - Notification
- * @param {string} kind - Source
- * @param {string} severity - Level
- * @param {string} query - Search text
- * @returns {boolean} Whether visible
- */
-const matches = (row, kind, severity, query) =>
-  (!kind || row.kind === kind) &&
-  (!severity || row.severity === severity) &&
-  [row.title, row.detail].join(' ').toLowerCase().includes(query.toLowerCase());
-
-/**
- * Keep disappearing rows inert through their short exit animation.
- * @param {Entry[]} items - Latest snapshot
- * @returns {Entry[]} Current rows plus exits
- */
-const useExits = items => {
-  const [previous, remember] = useState(items);
-  useEffect(() => {
-    const timer = setTimeout(() => remember(items), 180);
-    return () => clearTimeout(timer);
-  }, [items]);
-  if (previous === items) {
-    return items;
-  }
-  const live = new Set(items.map(row => row.key));
-  return [
-    ...items,
-    ...previous
-      .filter(row => !live.has(row.key))
-      .map(row => ({ ...row, leaving: true })),
-  ];
-};
-
-/**
- * Filter the complete list locally so counts stay independent of filters.
- * @param {{items:Entry[],change:Change}} props - Current page
- * @returns {Markup} Groups
- */
-export const Inbox = ({ items, change }) => {
-  const [query, search] = useState('');
-  const [kind, setKind] = useState('');
-  const [severity, setSeverity] = useState('');
-  const filtered = useExits(items).filter(r =>
-    matches(r, kind, severity, query)
-  );
-  const actions = filtered.filter(r => r.severity !== 'info');
-  const info = filtered.filter(r => r.severity === 'info');
-  return html`<div class="stack">
-    <input
-      type="search"
-      aria-label="Search notifications"
-      placeholder="Search notifications"
-      value=${query}
-      onInput=${(/** @type {any} */ e) => search(e.target.value)}
-    />
-    <div class="inbox-buttons">
-      <select
-        aria-label="Kind"
-        value=${kind}
-        onChange=${(/** @type {any} */ e) => setKind(e.target.value)}
-      >
-        <option value="">All kinds</option>
-        ${[...new Set(items.map(r => r.kind))].map(k => html`<option>${k}</option>`)}
-      </select>
-      <select
-        aria-label="Severity"
-        value=${severity}
-        onChange=${(/** @type {any} */ e) => setSeverity(e.target.value)}
-      >
-        <option value="">All severities</option>
-        <option>critical</option>
-        <option>warning</option>
-        <option>info</option>
-      </select>
-      <button
-        class="small"
-        disabled=${!items.length}
-        onClick=${() => change('readAll')}
-      >
-        Mark all read
-      </button>
-    </div>
-    <h3>Needs your action (${actions.length})</h3>
-    ${
-      actions.length
-        ? Object.entries(Object.groupBy(actions, r => r.kind)).map(
-            ([name, list]) =>
-              html`<details key=${name} open>
-                <summary>${name} (${list?.length})</summary>
-                ${list?.map(row => html`<${Row} key=${row.key} row=${row} change=${change} />`)}
-              </details>`
-          )
-        : html`<p class="muted">No pending actions</p>`
+  const action = ['critical', 'warning'].includes(row.severity);
+  const reply = row.kind === 'request' && isAdmin();
+  /** Follow the target even when saving the read state fails. */
+  const visit = () => {
+    if (!row.read) {
+      change('read', row.key);
     }
-    <h3>For your information</h3>
-    ${info.length ? info.map(row => html`<${Row} key=${row.key} row=${row} change=${change} />`) : html`<p class="muted">No recent notices</p>`}
-  </div>`;
-};
-
-/**
- * Register the bell shortcut for the current identity.
- * @returns {void}
- */
-const useShortcut = () => {
-  useEffect(() => {
-    /**
-     * Handle the global shortcut.
-     * @param {KeyboardEvent} event - Key
-     * @returns {void}
-     */
-    const shortcut = event => {
-      if (event.altKey && event.key.toLowerCase() === 'n') {
-        event.preventDefault();
-        toggle();
-      }
-    };
-    window.addEventListener('keydown', shortcut);
-    return () => {
-      window.removeEventListener('keydown', shortcut);
-      totals.value = { count: 0, critical: 0 };
-      open.value = false;
-    };
-  }, []);
-};
-
-/**
- * Manage optional direct messages without affecting shared channels.
- * @param {{delivery:any,unconfirmedChats?:string[],reload:()=>Promise<void>}} props - Personal settings
- * @returns {Markup} Editor
- */
-const Delivery = ({ delivery, unconfirmedChats = [], reload }) => {
-  /**
-   * Save the selected kinds, destinations and quiet hours.
-   * @param {SubmitEvent} event - Form submission
-   * @returns {Promise<void>}
-   */
-  const save = async event => {
-    event.preventDefault();
-    const values = new FormData(
-      /** @type {HTMLFormElement} */ (event.currentTarget)
-    );
-    try {
-      await api.post('/notifications', {
-        action: 'delivery',
-        kinds: values.getAll('kinds'),
-        channels: values.getAll('channels'),
-        start: Number(values.get('start')),
-        end: Number(values.get('end')),
-      });
-      await reload();
-    } catch (error) {
-      toastError(error);
-    }
+    open.value = false;
   };
-  return html`<details>
-    <summary>Chat delivery</summary>
-    <form class="stack" onSubmit=${save}>
-      ${Object.entries({
-        channels: ['web', 'telegram', 'discord'],
-        kinds: [...Object.keys(icons), 'alert', 'store'],
-      }).map(
-        ([name, options]) =>
-          html`<fieldset>
-            <legend>${name}</legend>
-            <div class="inbox-buttons">
-              ${options.map(value => html`<label><input type="checkbox" name=${name} value=${value} checked=${delivery?.[name]?.includes(value) ?? false} /> ${value}</label>`)}
-            </div>
-          </fieldset>`
-      )}
-      ${unconfirmedChats.map(platform => html`<p key=${platform}>${platform} — Confirm this chat by sending <code>/link</code> to the bot privately. Include your link code after the command.</p>`)}
-      <p>Quiet hours (UTC, equal hours disable)</p>
-      ${['start', 'end'].map(name => html`<label>${name}<input type="number" name=${name} value=${delivery?.[name] ?? 0} min="0" max="23" required /></label>`)}
-      <button type="submit">Save delivery</button>
-    </form>
-  </details>`;
+  return html`<li class="inbox-row" data-read=${String(row.read)}>
+    <span class="inbox-symbol" data-tone=${row.severity}
+      ><${Icon} name=${icons[row.kind] ?? 'bell'}
+    /></span>
+    <div class="inbox-copy">
+      <div class="inbox-line">
+        <a href=${href(row.path)} onClick=${visit} title=${row.title}
+          ><span class="sr-only"
+            >${row.read ? 'Read' : 'Unread'}, ${row.severity}, ${row.kind}. </span
+          >${row.title}</a
+        >
+        <time
+          title=${new Date(row.at).toLocaleString()}
+          datetime=${new Date(row.at).toISOString()}
+          >${ago(row.at)}</time
+        >
+      </div>
+      <p>${row.detail}</p>
+      <div class="inbox-buttons">
+        ${(row.occurrences ?? 1) > 1 && html`<span class="count">×${row.occurrences}, latest ${ago(row.at)}</span>`}
+        ${action && (row.ref || reply ? html`<button class="small" aria-expanded=${review} onClick=${() => setReview(!review)}>${reply ? 'Reply' : 'Review'}</button>` : html`<a class="small" href=${href(row.path)} onClick=${visit}>${row.kind === 'account' ? 'Sign in' : 'Open'}</a>`)}
+        ${row.update && isAdmin() && html`<${ActionButton} class="small" onClick=${() => requestUpdate(row.update.node, row.update.item)}>Update<//>`}
+        <${More} row=${row} change=${change} />
+      </div>
+    </div>
+    ${review && html`<div class="inbox-review">${reply ? html`<${ReplyForm} id=${row.path.split('/').at(-1)} onSent=${() => setReview(false)} />` : html`<${SingleView} reference=${row.ref} />`}</div>`}
+  </li>`;
 };
 
-/**
- * Follow source events and check time-dependent conditions.
- * @returns {Markup} Live region and optional dock
- */
-export const Notifications = () => {
-  const { data, error, reload } = useResource(load, [open.value], {
-    events: [
-      'approval.*',
-      'job.*',
-      'request.*',
-      'alert',
-      'node.*',
-      'orchestrator.state',
-      'settings.changed',
-    ],
-    debounceMs: 1000,
-    intervalMs: 60000,
-  });
-  useEffect(() => {
-    if (data) {
-      totals.value = { count: data.count, critical: data.critical };
+/** @param {number} at - Event instant
+ * @returns {string} Local calendar day */
+const day = at => {
+  const date = new Date(at);
+  const today = new Date();
+  if (date.toDateString() === today.toDateString()) {
+    return 'Today';
+  }
+  today.setDate(today.getDate() - 1);
+  return date.toDateString() === today.toDateString()
+    ? 'Yesterday'
+    : date.toLocaleDateString(undefined, { dateStyle: 'medium' });
+};
+
+/** @param {{items:Entry[],change:Change}} props - Visible rows
+ * @returns {Markup} Newest first */
+export const Inbox = ({ items, change }) =>
+  items.length
+    ? html`<ul class="inbox-list" role="list" aria-label="Notification feed">
+        ${items.map((row, i) => html`${(!i || day(items[i - 1].at) !== day(row.at)) && html`<li role="presentation" class="inbox-day">${day(row.at)}</li>`}<${Row} key=${row.key} row=${row} change=${change} />`)}
+      </ul>`
+    : html`<p class="muted inbox-empty">You're all caught up here.</p>`;
+
+/** @param {string} query - Applied filters
+ * @param {string} cursor - Start offset
+ * @param {AbortSignal} signal - Request lifetime
+ * @returns Personal feed and totals */
+const read = async (query, cursor, signal) => {
+  const data = await api.get(
+    `/notifications?limit=${open.peek() ? 30 : 1}&cursor=${cursor || 0}${query}`,
+    { signal }
+  );
+  return {
+    ...data,
+    items: (data.items ?? []).map((/** @type {Entry} */ row) => ({
+      ...row,
+      id: row.key,
+    })),
+    next: !data.next ? null : String(data.next),
+  };
+};
+
+/** @param {string} filters - Query parameters
+ * @returns Data and paging controls */
+const useFeed = filters => {
+  const visible = open.value;
+  const [version, refresh] = useState(0);
+  const { data, error, reload } = useResource(
+    signal => read(filters, '', signal),
+    [visible, filters],
+    {
+      events: [
+        'approval.*',
+        'job.*',
+        'request.*',
+        'alert',
+        'node.*',
+        'orchestrator.state',
+        'settings.changed',
+      ],
+      debounceMs: 1000,
+      intervalMs: 60000,
     }
-  }, [data]);
-  useShortcut();
-  /**
-   * Save personal state without changing the source record.
-   * @param {string} action - Operation
-   * @param {string} [key] - Item
-   * @returns {Promise<void>}
-   */
+  );
+  const { items, paging } = useOlderPages(
+    `${String(visible) + filters}:${version}`,
+    data,
+    (cursor, signal) => read(filters, cursor, signal)
+  );
+  /** @param {string} action - Personal change
+   * @param {string} [key] - Notice or kind */
   const change = async (action, key) => {
     try {
-      await api.post('/notifications', { action, key });
+      await api.post(
+        '/notifications',
+        action === 'mute' || action === 'unmute'
+          ? { action, kind: key }
+          : { action, key }
+      );
+      await reload();
+      refresh(n => n + 1);
     } catch (err) {
       toastError(err);
     }
-    await reload();
   };
-  return html`<span class="sr-only" aria-live="assertive"
-      >${totals.value.critical ? `${totals.value.critical} critical notifications` : ''}</span
-    >
-    ${
-      open.value
-        ? html`<aside class="inbox" aria-label="Notifications">
-            <div class="inbox-line">
-              <h2>Notifications</h2>
-              <button
-                class="ghost icon"
-                aria-label="Close notifications"
-                onClick=${toggle}
-              >
-                <${Icon} name="close" />
-              </button>
-            </div>
-            <${ErrorNotice} error=${error} retry=${reload} />
-            ${data?.expanded ? html`<${Delivery} delivery=${data.delivery} unconfirmedChats=${data.unconfirmedChats} reload=${reload} /><${Inbox} items=${data.items} change=${change} />` : !error && html`<${Skeleton} />`}
-          </aside>`
-        : null
-    }`;
+
+  return { data, error, reload, items, paging, change };
 };
+
+/** @param {any} data - Latest totals
+ * @param {{current:HTMLDivElement|null}} list - Scroll container
+ * @returns Text for the polite region */
+const useAnnouncements = (data, list) => {
+  const latest = useRef(/** @type {number|null} */ (null));
+  const [announcement, announce] = useState('');
+  useEffect(() => {
+    if (!data) {
+      return;
+    }
+    totals.value = { count: data.count ?? 0, critical: data.critical ?? 0 };
+    if (
+      latest.current !== null &&
+      data.latestAt > latest.current &&
+      data.unread &&
+      !list.current?.scrollTop
+    ) {
+      announce(`New notifications. ${data.unread} unread.`);
+    }
+    latest.current = data.latestAt ?? 0;
+  }, [data]);
+
+  return announcement;
+};
+
+/** @param {boolean} narrow - Mobile dialog
+ * @param {{current:HTMLElement|null}} slot - Dock
+ * @returns Dialog controls */
+const useShortcuts = (narrow, slot) => {
+  const visible = open.value;
+  const [settings, setSettings] = useState(false);
+  useEffect(() => {
+    /** @param {KeyboardEvent} event - Global shortcut */
+    const shortcut = event => {
+      if (
+        event.defaultPrevented ||
+        document.querySelector('dialog[open]:not(.chat-sheet)')
+      ) {
+        return;
+      }
+      if (event.altKey && event.key.toLowerCase() === 'n') {
+        event.preventDefault();
+        toggle(event);
+      } else if (event.key === 'Escape' && open.peek()) {
+        event.preventDefault();
+        open.value = false;
+      }
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [narrow]);
+  useEffect(
+    () => () => {
+      open.value = false;
+      totals.value = { count: 0, critical: 0 };
+    },
+    []
+  );
+  useEffect(() => {
+    if (!visible) {
+      setSettings(false);
+      return undefined;
+    }
+    const trigger = opener;
+    const frame = requestAnimationFrame(() =>
+      slot.current?.querySelector('button')?.focus()
+    );
+    return () => {
+      cancelAnimationFrame(frame);
+      if (!chatOpen.peek()) {
+        const target = trigger?.isConnected
+          ? trigger
+          : dockButton('.inbox-bell');
+        target?.focus({ preventScroll: true });
+      }
+    };
+  }, [visible, narrow]);
+
+  return { settings, setSettings };
+};
+
+/** @returns {Markup} Bell subscription and temporary dock */
+export const Notifications = () => {
+  const narrow = useNarrow();
+  const visible = open.value;
+  const slot = useRef(/** @type {HTMLElement|null} */ (null));
+  const list = useRef(/** @type {HTMLDivElement|null} */ (null));
+  const mounted = useDockTransition(visible, narrow, slot);
+
+  const controls = useFilters();
+  const { data, error, reload, items, paging, change } = useFeed(
+    controls.filters
+  );
+  const announcement = useAnnouncements(data, list);
+  const { settings, setSettings } = useShortcuts(narrow, slot);
+  const live = html`<span class="sr-only" aria-live="polite"
+    >${announcement}</span
+  >`;
+  if (!visible && (chatOpen.value || narrow || !mounted)) {
+    return live;
+  }
+  const title = `Notifications (${data?.unread ?? 0})`;
+  const body = html`<div class="inbox">
+    <${NotificationToolbar}
+      controls=${controls}
+      data=${data}
+      change=${change}
+      setSettings=${setSettings}
+    />
+    <div class="inbox-scroll" ref=${list}>
+      <${ErrorNotice} error=${error} retry=${reload} />
+      ${data ? html`<${Inbox} items=${items} change=${change} />${paging.next && html`<${PagingFooter} paging=${paging} />`}` : !error && html`<${Skeleton} />`}
+    </div>
+    ${settings && data && html`<${Modal} open title="Delivery settings" onClose=${() => setSettings(false)}><${Delivery} ...${data} reload=${reload} close=${() => setSettings(false)} /><//>`}
+  </div>`;
+  return html`${live}${
+    narrow
+      ? html`<${Modal}
+          open
+          focusClose
+          title=${title}
+          class="chat-sheet"
+          onClose=${toggle}
+          >${body}<//
+        >`
+      : html`<div
+          class="chat-slot"
+          ref=${slot}
+          inert=${!visible}
+          data-open=${String(visible)}
+        >
+          <aside class="chat-dock inbox-panel" aria-label="Notifications">
+            <${PanelHeader} title=${title} />
+            ${body}
+          </aside>
+        </div>`
+  }`;
+};
+
+/** @param {{row:Entry,change:Change}} props - Personal controls
+ * @returns {Markup} Native action menu */
+const More = ({ row, change }) => html`
+  <select
+    class="inbox-more"
+    aria-label=${`More options for ${row.title}`}
+    onChange=${(/** @type {Event} */ event) => {
+      const menu = /** @type {HTMLSelectElement} */ (event.currentTarget);
+      change(menu.value, menu.value === 'mute' ? row.kind : row.key);
+      menu.value = '';
+    }}
+  >
+    <option value="" disabled selected>•••</option>
+    <option value=${row.read ? 'unread' : 'read'}>
+      ${row.read ? 'Mark unread' : 'Mark read'}
+    </option>
+    <option value="mute">Mute this kind</option>
+    <option value="1h">Snooze 1h</option>
+    <option value="1d">Snooze 1d</option>
+    <option value="dismiss">Dismiss</option>
+  </select>
+`;
+
+/** @param {{title:string}} props - Heading with unread count
+ * @returns {Markup} Desktop header */
+const PanelHeader = ({ title }) => html`
+  <header class="chat-header">
+    <h2>${title}</h2>
+    <button
+      class="small icon ghost"
+      aria-label="Close notifications"
+      onClick=${toggle}
+    >
+      <${Icon} name="close" />
+    </button>
+  </header>
+`;

@@ -680,12 +680,13 @@ export const ReopenDuringSend = {
 /**
  * A signed-in dashboard with a saved chat preference and a local thread.
  *
- * @param {boolean} open - Whether to restore the chat on load
+ * @param {boolean} open - Legacy preference to ignore on load
  * @returns {() => () => void} Story setup and cleanup
  */
 const dashboard = open => () => {
   const previous = status.value;
   const saved = chatPreference(OPEN_KEY);
+
   const real = globalThis.fetch;
   localStorage.setItem(`${OPEN_KEY}.person_story`, String(open));
   status.value = /** @type {any} */ ({
@@ -730,8 +731,35 @@ export const Open = {
   ...Closed,
   beforeEach: dashboard(true),
   play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getAllByRole('button', { name: 'Chat' })[0]
+    );
     const box = await within(canvasElement).findByRole('textbox');
     await waitFor(() => expect(box).toHaveFocus());
+  },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const SwitchPanels = {
+  ...Closed,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const bell = canvas.getAllByRole('button', { name: /Notifications,/ })[0];
+    await userEvent.click(bell);
+    const heading = await canvas.findByRole('heading', {
+      name: /Notifications/,
+    });
+    await waitFor(() =>
+      expect(heading.parentElement?.querySelector('button')).toHaveFocus()
+    );
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(bell).toHaveFocus());
+    await userEvent.click(canvas.getAllByRole('button', { name: 'Chat' })[0]);
+    const box = await canvas.findByRole('textbox');
+    await waitFor(() => expect(box).toHaveFocus());
+    await userEvent.keyboard('{Alt>}n{/Alt}');
+    await canvas.findByRole('heading', { name: /Notifications/ });
+    await waitFor(() => expect(canvas.queryByRole('textbox')).toBeNull());
   },
 };
 
@@ -762,7 +790,7 @@ export const OpeningReducedMotion = {
     const box = await canvas.findByRole('textbox');
     await waitFor(() => expect(box).toHaveFocus());
     await expect(button()).toHaveAttribute('aria-expanded', 'true');
-    await expect(chatPreference(OPEN_KEY)).toBe('true');
+    await expect(chatPreference(OPEN_KEY)).toBe('false');
     const sheet = canvas.queryByRole('dialog');
     const panel = sheet ?? canvas.getByRole('complementary', { name: 'Chat' });
     const bounds = panel.getBoundingClientRect();
@@ -903,7 +931,7 @@ export const AccountPreferences = {
         toggleChat(true);
         saveChatPreference(WIDTH_KEY, '450');
         authState.value = { ...alice };
-        await expect(chatPreference(OPEN_KEY)).toBe('true');
+        await expect(chatPreference(OPEN_KEY)).toBeNull();
         await expect(chatPreference(WIDTH_KEY)).toBe('450');
         localStorage.setItem(OPEN_KEY, 'true');
         localStorage.setItem(WIDTH_KEY, '450');

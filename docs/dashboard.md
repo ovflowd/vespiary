@@ -18,12 +18,17 @@ you read them. Red indicates a critical item. Use **Review** to decide an approv
 same confirmation as on the Approvals page. Owners can reply inline and request supported updates. Sign in opens the relevant page.
 The panel refreshes on live events and checks again every minute while the page is visible.
 
-**More** hides a notice for an hour, a day or until dismissed state is cleared with its source.
+Notifications and chat share a panel beside the sidebar. Opening either closes the other.
+Escape closes the panel. Both start closed on reload. On phones the panel fills the screen.
+The feed shows the newest notices first and combines repeated alerts. Choose **Needs action**
+or **Unread only** to narrow the feed. Opening a notice marks it read. Use the three dots to
+mark it unread, snooze it for an hour or a day, dismiss it or mute its kind. Open **Filter**
+to unmute a kind.
 Reading and dismissing only change your inbox. The information feed shows at most 50 notices.
 People limited to projects see their projects’ jobs and approvals and their own requests.
 Fleet notices are omitted for these people.
 
-Under **Chat delivery**, choose kinds and private destinations for additional messages.
+Under **Delivery settings**, choose kinds and private destinations for additional messages.
 The leader checks every minute and uses connected channels that allow direct messages.
 Quiet hours use UTC and can span midnight. Set both hours equal to disable quiet hours.
 Existing group notifications are independent.

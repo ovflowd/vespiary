@@ -1,12 +1,11 @@
-import { useEffect } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
 import {
-  chatPreference,
   followChat,
-  OPEN_KEY,
   resetChat,
   chatIdentity,
   chatOpen,
+  inboxOpen,
   coarsePointer,
   loadCommands,
   markChatRead,
@@ -66,7 +65,12 @@ export const useOpenFocus = (open, input) => {
     const opener = chatOpener ?? document.activeElement;
     chatOpener = null;
     const frame = requestAnimationFrame(() => {
-      if (!coarsePointer()) {
+      if (coarsePointer()) {
+        input.current
+          ?.closest('.chat-dock')
+          ?.querySelector('button')
+          ?.focus({ preventScroll: true });
+      } else {
         input.current?.focus({ preventScroll: true });
       }
     });
@@ -81,15 +85,9 @@ export const useOpenFocus = (open, input) => {
       document.removeEventListener('visibilitychange', onVisible);
       cancelAnimationFrame(frame);
       window.removeEventListener('keydown', closeOnEscape);
-      if (opener instanceof HTMLElement) {
+      if (!inboxOpen.peek() && opener instanceof HTMLElement) {
         // The tooltip wrapper changes when the button expands.
-        const button = opener.matches('.chat-button')
-          ? document.querySelector(
-              opener.matches('.topbar-chat')
-                ? '.topbar-chat'
-                : '.sidebar .chat-button'
-            )
-          : opener;
+        const button = opener.isConnected ? opener : dockButton('.chat-button');
         if (button instanceof HTMLElement) {
           button.focus({ preventScroll: true });
         }
@@ -130,7 +128,6 @@ export const useChat = available => {
       return undefined;
     }
 
-    chatOpen.value = chatPreference(OPEN_KEY) === 'true';
     const stop = followChat();
     window.addEventListener('keydown', chatShortcut);
 
@@ -140,3 +137,71 @@ export const useChat = available => {
     };
   }, [available, identity]);
 };
+
+/**
+ * Whether the panel would be too narrow beside the page, so it opens as a
+ * dialog instead.
+ *
+ * @returns {boolean} True below 760 px
+ */
+export const useNarrow = () => {
+  const query = '(width < 760px)';
+  const [narrow, setNarrow] = useState(
+    () => typeof matchMedia === 'function' && matchMedia(query).matches
+  );
+
+  useEffect(() => {
+    const list = matchMedia(query);
+    /** Follows the window's width. */
+    const change = () => setNarrow(list.matches);
+
+    list.addEventListener('change', change);
+
+    return () => list.removeEventListener('change', change);
+  }, []);
+
+  return narrow;
+};
+
+/**
+ * Keeps the dock mounted through its exit transition, if motion is enabled.
+ *
+ * @param {boolean} open - Whether the panel is open
+ * @param {boolean} narrow - Whether the dialog replaces the dock
+ * @param {{ current: HTMLElement | null }} slot - The animated column
+ * @returns {boolean} Whether the column still needs its contents
+ */
+export const useDockTransition = (open, narrow, slot) => {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    if (open || narrow) {
+      setMounted(open && !narrow);
+      return undefined;
+    }
+
+    // Keep the panel in place until the slot finishes shrinking.
+    const transition = slot.current?.getAnimations()[0];
+    if (!transition) {
+      setMounted(false);
+      return undefined;
+    }
+    /** Releases the hidden panel after the transition. */
+    const finish = () => setMounted(false);
+    transition.addEventListener('finish', finish);
+    transition.addEventListener('cancel', finish);
+    return () => {
+      transition.removeEventListener('finish', finish);
+      transition.removeEventListener('cancel', finish);
+    };
+  }, [open, narrow]);
+
+  return mounted;
+};
+
+/** When switching by shortcut the prior panel's focused child is gone.
+ * @param {string} selector - Toggle in the top bar and sidebar
+ * @returns {HTMLElement|null} The current layout's opener */
+export const dockButton = selector =>
+  document.querySelector(
+    `${matchMedia('(max-width: 900px)').matches ? '.topbar' : '.sidebar'} ${selector}`
+  );

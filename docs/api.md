@@ -12,7 +12,10 @@ state and may shift when a condition changes. Restart at zero on source events.
 Use `vespiary notifications` or MCP `list_notifications` for the same read.
 
 POST to the same path with `{"action":"1h","key":"…"}` to snooze one item. Other
-operations are `1d`, `read`, `dismiss` and `readAll` (omit the key). To opt into private
+operations are `1d`, `read`, `unread`, `dismiss` and `readAll` (omit the key). Use `mute` or
+`unmute` with a `kind` instead of a key. The feed groups repeated alerts and returns their
+`occurrences` and the overall `unread` count. Filter with `kind`, `severity`, `query`,
+`actions=1` or `unread=1`. To opt into private
 chat delivery, send for example
 `{"action":"delivery","channels":["web"],"kinds":["approval"],"start":22,"end":7}`.
 Delivery uses the signed-in person. Token and socket inboxes have separate state.

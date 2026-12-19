@@ -339,3 +339,41 @@ it('accepts package manager versions and rejects unsafe satellite versions', () 
     assert.equal(syncBody.safeParse({ report: bad }).success, false, field);
   }
 });
+
+it('collapses repeated alerts before paging and applies personal changes to the whole row', async () => {
+  await using t = await createTestServices();
+  const { services: s, clock } = t;
+  for (const text of ['same', 'different', 'same']) {
+    await s.eventsLog.append('alert', {
+      data: { kind: 'orchestrator.stale', level: 'warn', text },
+    });
+    clock.advance(1000);
+  }
+  const now = clock.now();
+  const first = await notifications(s, all, now, { cursor: 0, limit: 1 });
+  assert.equal(first.next, 1);
+  assert.equal(first.items[0]?.occurrences, 2);
+  const key = first.items[0]?.key ?? '';
+  const read = await notifications(s, all, now, {
+    ...page,
+    unread: '1',
+    change: { action: 'read', key },
+  });
+  assert.equal(read.items.length, 1);
+  const unread = await notifications(s, all, now, {
+    ...page,
+    query: 'same',
+    change: { action: 'unread', key },
+  });
+  assert.equal(unread.unread, 2);
+  const muted = await notifications(s, all, now, {
+    ...page,
+    change: { action: 'mute', kind: 'alert' },
+  });
+  assert.equal(muted.count, 0);
+  const restored = await notifications(s, all, now, {
+    ...page,
+    change: { action: 'unmute', kind: 'alert' },
+  });
+  assert.equal(restored.items.length, 2);
+});

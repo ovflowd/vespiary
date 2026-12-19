@@ -15,6 +15,11 @@ import {
 const hour = 3600000;
 const namespace = 'notifications';
 export const notificationQuery = z.strictObject({
+  kind: z.string().max(40).optional(),
+  severity: z.enum(['info', 'success', 'warning', 'critical']).optional(),
+  query: z.string().max(200).optional(),
+  actions: z.literal('1').optional(),
+  unread: z.literal('1').optional(),
   cursor: z.coerce.number().int().min(0).max(50000).default(0),
   limit: z.coerce.number().int().min(1).max(500).default(100),
 });
@@ -45,7 +50,11 @@ export const notificationChange = z.discriminatedUnion('action', [
   deliverySchema,
   z.strictObject({ action: z.literal('readAll') }),
   z.strictObject({
-    action: z.enum(['read', 'dismiss', '1h', '1d']),
+    action: z.enum(['mute', 'unmute']),
+    kind: deliverySchema.shape.kinds.element,
+  }),
+  z.strictObject({
+    action: z.enum(['read', 'unread', 'dismiss', '1h', '1d']),
     key: z.string().length(32),
   }),
 ]);
@@ -118,7 +127,7 @@ const derive = async (s, scope, now) => {
         j.at,
         `/jobs/${j.id}`,
         new Map([
-          ['succeeded', 'info'],
+          ['succeeded', 'success'],
           ['failed', 'critical'],
         ]).get(j.state),
       ])
@@ -147,10 +156,93 @@ export const notifications = async (s, scope, now, page) => {
   const rows = await derive(s, scope, now);
   const previous = await s.kv.get(namespace, scope.owner);
   const state = new Map(rows.map(row => [row.key, previous?.[row.key]]));
+  const muted = new Set(/** @type {string[]} */ (previous?.muted ?? []));
+  const alerts = groupAlerts(rows, state, now);
+  await saveChanges(s, scope, now, { state, alerts, muted, previous, change });
+  const delivery = await s.kv.get('notification-delivery', scope.owner);
+  const visible = rows.filter(
+    row => !muted.has(row.kind) && !(state.get(row.key) > now)
+  );
+  const actions = visible.filter(actionable);
+  let informational = 0;
+  const feed = visible
+    .filter(
+      row =>
+        (row.kind !== 'alert' || alerts.has(row.key)) &&
+        (actionable(row) || ++informational <= 50)
+    )
+    .map(row => {
+      const keys = alerts.get(row.key) ?? [row.key];
+      return {
+        ...row,
+        read: keys.every(key => state.get(key) === -1),
+        occurrences: keys.length,
+      };
+    });
+  const items = feed.filter(
+    row =>
+      (!page.kind || row.kind === page.kind) &&
+      (!page.severity || row.severity === page.severity) &&
+      (!page.actions || actionable(row)) &&
+      (!page.unread || !row.read) &&
+      (!page.query ||
+        `${row.title} ${row.detail}`
+          .toLowerCase()
+          .includes(page.query.toLowerCase()))
+  );
+  const end = page.cursor + page.limit;
+  return scrubRecord({
+    delivery,
+    muted: [...muted],
+    unread: feed.filter(row => !row.read).length,
+    latestAt: feed[0]?.at,
+    count: actions.length,
+    critical: actions.filter(row => row.severity === 'critical').length,
+    items: items.slice(page.cursor, end),
+    next: end < items.length ? end : null,
+  });
+};
+
+/** @param {Item[]} rows - Scoped notices
+ * @param {Map<string,number>} state - Read and snooze decisions
+ * @param {number} now - Clock
+ * @returns Alert keys by newest visible occurrence */
+const groupAlerts = (rows, state, now) => {
+  /** @type {Map<string,string[]>} */
+  const groups = new Map();
+  for (const row of rows) {
+    if (row.kind === 'alert' && (state.get(row.key) ?? 0) <= now) {
+      const id = JSON.stringify([row.title, row.detail, row.severity]);
+      const keys = groups.get(id) ?? [];
+      keys.push(row.key);
+      groups.set(id, keys);
+    }
+  }
+  return new Map([...groups.values()].map(keys => [keys[0], keys]));
+};
+/** @param {Item} row - Current notice */
+const actionable = row => ['critical', 'warning'].includes(row.severity);
+
+/** @param {Services} s - Live sources
+ * @param {Scope} scope - Caller
+ * @param {number} now - Clock
+ * @param {{state:Map<string,number>,alerts:Map<string,string[]>,muted:Set<string>,previous:any,change?:z.infer<typeof notificationChange>}} snapshot - Current personal state */
+const saveChanges = async (
+  s,
+  scope,
+  now,
+  { state, alerts, muted, previous, change }
+) => {
   if (change?.action === 'delivery') {
     await s.kv.set('notification-delivery', scope.owner, change);
   } else if (change) {
-    if (change.action === 'readAll') {
+    if ('kind' in change) {
+      if (change.action === 'mute') {
+        muted.add(change.kind);
+      } else {
+        muted.delete(change.kind);
+      }
+    } else if (change.action === 'readAll') {
       for (const [key, value] of state) {
         if (!value || value <= now) {
           state.set(key, -1);
@@ -160,39 +252,25 @@ export const notifications = async (s, scope, now, page) => {
       if (!state.has(change.key)) {
         throw notFound('Notification no longer available');
       }
-      state.set(
-        change.key,
-        {
-          read: -1,
-          dismiss: Number.MAX_SAFE_INTEGER,
-          '1h': now + hour,
-          '1d': now + 24 * hour,
-        }[change.action]
-      );
+      for (const key of alerts.get(change.key) ?? [change.key]) {
+        state.set(
+          key,
+          {
+            read: -1,
+            unread: 0,
+            dismiss: Number.MAX_SAFE_INTEGER,
+            '1h': now + hour,
+            '1d': now + 24 * hour,
+          }[change.action]
+        );
+      }
     }
-    const saved = await s.kv.compareAndSet(
-      namespace,
-      scope.owner,
-      previous,
-      Object.fromEntries(state)
-    );
+    const saved = await s.kv.compareAndSet(namespace, scope.owner, previous, {
+      ...Object.fromEntries(state),
+      muted: [...muted],
+    });
     if (!saved) {
       throw conflict('Notifications changed, refresh and try again');
     }
   }
-  const delivery = await s.kv.get('notification-delivery', scope.owner);
-  const visible = rows.filter(row => !(state.get(row.key) > now));
-  const actions = visible.filter(row => row.severity !== 'info');
-  const info = visible.filter(row => row.severity === 'info').slice(0, 50);
-  const items = [...actions, ...info];
-  const end = page.cursor + page.limit;
-  return scrubRecord({
-    delivery,
-    count: actions.length,
-    critical: actions.filter(row => row.severity === 'critical').length,
-    items: items
-      .slice(page.cursor, end)
-      .map(row => ({ ...row, read: state.get(row.key) === -1 })),
-    next: end < items.length ? end : null,
-  });
 };
