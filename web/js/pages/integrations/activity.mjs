@@ -20,6 +20,9 @@ export function activityRow(row, receipts) {
   if (action === 'updates.applied' || action === 'login-tool.install') {
     return toolActivity(row);
   }
+  if (action === 'git.account.signin') {
+    return describe(row, 'git', 'sign-in');
+  }
   const prefix = action.slice(0, action.lastIndexOf('.'));
   const verb = action.slice(prefix.length + 1);
   if (
@@ -61,7 +64,7 @@ export function activityRow(row, receipts) {
 /** @param {any} row - Action
  * @param {string} category - Filter
  * @param {string} verb - Operation
- * @param {any} pin - Legacy pin */
+ * @param {any} [pin] - Legacy pin */
 function describe(row, category, verb, pin) {
   const { data, target } = row;
   const failed = data.error || verb === 'failure';

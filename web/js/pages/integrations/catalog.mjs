@@ -63,7 +63,7 @@ const Detail = ({ item, apply }) => {
       <${PinApproval} item=${item} apply=${apply} />
       <pre>${JSON.stringify(declaration(item, initial), null, 2)}</pre>
       <${InstallControls}
-        key=${item.update?.revision}
+        key=${item.update?.revision ?? item.entry?.revision}
         item=${item}
         initial=${initial}
         apply=${apply}

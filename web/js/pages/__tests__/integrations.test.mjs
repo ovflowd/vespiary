@@ -305,3 +305,18 @@ it('shows verified receipts once and keeps older pins after audit retention', ()
   assert.equal(merged[1].after, '1');
   assert.equal(mergeActivity(rows, [old, recent], false).length, 1);
 });
+
+it('shows legacy Git sign-ins without guessing whether they created the account', () => {
+  const row = activityRow(
+    {
+      action: 'git.account.signin',
+      target: 'git_1',
+      via: 'device-flow',
+      data: { method: 'oauth', host: 'github.com' },
+    },
+    []
+  );
+  assert.equal(row?.category, 'git');
+  assert.equal(row?.event, 'sign-in');
+  assert.equal(row?.name, 'git_1');
+});

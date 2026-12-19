@@ -17,6 +17,7 @@ for (const driver of DRIVERS) {
       const { audit } = t.services;
       const actions = [
         'account.create',
+        'git.account.signin',
         'git.account.delete',
         'runner.pool.set',
         'source.remote.update',

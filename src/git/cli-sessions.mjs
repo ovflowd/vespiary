@@ -10,47 +10,20 @@ import {
   startCliLogin,
 } from './cli-login.mjs';
 import { cliExpiry } from './cli-tokens.mjs';
+import { accountNamed, saveSignIn } from './device-accounts.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { CliRun } from './cli-login.mjs' */
-/** @import { DeviceStart } from './device.mjs' */
-/** @import { GitAccountRecord, HostDeps } from './types.d.ts' */
+/** @import { DeviceOwner, DeviceStart } from './device.mjs' */
+/** @import { HostDeps } from './types.d.ts' */
 
 /**
  * @typedef {object} CliSessionDeps
- * @property {Pick<Services, 'git' | 'secrets'>} services - Accounts and
- * their secrets
+ * @property {Pick<Services, 'git' | 'secrets' | 'kv' | 'audit'>} services
+ * - Accounts, secrets and installation history
  * @property {HostDeps} host - The home and the binaries
  */
-
-/**
- * The account of a label, if there is one.
- *
- * @param {Pick<Services, 'git'>} services - The accounts
- * @param {DeviceStart} input - The sign-in and label
- * @returns {Promise<GitAccountRecord | undefined>} The account
- */
-export const accountNamed = async (services, input) => {
-  const accounts = await services.git.listAccounts();
-  const existing = accounts.find(account => account.label === input.label);
-
-  if (
-    existing &&
-    (existing.host !== input.host ||
-      existing.hostType !== input.hostType ||
-      existing.apiUrl !== (input.apiUrl ?? null) ||
-      (existing.method === 'oauth' &&
-        input.method !== 'cli' &&
-        existing.clientId !== input.clientId))
-  ) {
-    throw conflict(
-      `git account ${input.label} belongs to another host or app; pick another label`
-    );
-  }
-
-  return existing;
-};
 
 /**
  * Starts gh or glab's sign-in for a label that is new or already a `cli`
@@ -111,20 +84,27 @@ const checkGeneration = async (services, input, run) => {
 };
 
 /**
+ * @typedef {object} CliGuard
+ * @property {DeviceOwner} owner - Who requested the sign-in
+ * @property {() => boolean} wanted - Whether verification should continue
+ * @property {() => boolean} claim - Claim the account write
+ */
+
+/**
  * Stores what gh or glab signed in as a `cli` account: a new one, or the
  * one of that label signed in again, whose old login is removed.
  *
  * @param {CliSessionDeps} deps - The accounts and the home
  * @param {DeviceStart} input - The account
  * @param {CliRun} run - The CLI that signed in
- * @param {{token:string,wanted:()=>boolean,claim:()=>boolean}} verification - Token and session guard
+ * @param {CliGuard & {token:string}} verification - Token and session guard
  * @returns {Promise<string|null>} The account id or cancellation
  */
 const storeCliLogin = async (
   { services, host },
   input,
   run,
-  { token, wanted, claim }
+  { token, owner, wanted, claim }
 ) => {
   await checkGeneration(services, input, run);
   if (!wanted()) {
@@ -143,38 +123,18 @@ const storeCliLogin = async (
   if (!claim()) {
     return null;
   }
-  if (run.expected) {
-    const old = run.expected.dir;
-    const updated = await services.git.updateAccount(
-      run.expected.id,
-      {
-        secret,
-        apiUrl,
-        expiresAt,
-      },
-      run.expected.dir
-    );
-    run.stored = true;
-    if (host.home && old !== run.name) {
-      await removeCliLoginDir(cliLoginDir(host.home, old));
-    }
-
-    return updated.id;
-  }
-
-  const created = await services.git.createAccount({
-    label: input.label,
-    host: input.host,
-    hostType: input.hostType,
-    apiUrl,
-    method: 'cli',
-    expiresAt,
+  const accountId = await saveSignIn(services, owner, input, {
     secret,
-    isDefault: input.isDefault ?? false,
+    expiresAt,
+    id: run.expected?.id,
+    expectedDir: run.expected?.dir,
   });
   run.stored = true;
-
-  return created.id;
+  const old = run.expected?.dir;
+  if (host.home && old && old !== run.name) {
+    await removeCliLoginDir(cliLoginDir(host.home, old));
+  }
+  return accountId;
 };
 
 /**
@@ -189,7 +149,7 @@ const storeCliLogin = async (
  * @param {CliSessionDeps} deps - The accounts, the home and the binaries
  * @param {DeviceStart} input - The account
  * @param {CliRun} run - Its CLI
- * @param {{wanted:()=>boolean,claim:()=>boolean}} guard - Check the session and claim the write
+ * @param {CliGuard} guard - Check the session and claim the write
  * @returns {Promise<CliOutcome>} The outcome
  */
 export const checkCliLogin = async (deps, input, run, guard) => {
@@ -215,7 +175,7 @@ export const checkCliLogin = async (deps, input, run, guard) => {
  * @param {CliSessionDeps} deps - The accounts, the home and the binaries
  * @param {DeviceStart} input - The account
  * @param {CliRun} run - Its CLI
- * @param {{wanted:()=>boolean,claim:()=>boolean}} guard - Check the session and claim the write
+ * @param {CliGuard} guard - Check the session and claim the write
  * @returns {Promise<CliOutcome>} The outcome
  */
 const settleCliLogin = async (deps, input, run, guard) => {

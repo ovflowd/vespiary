@@ -90,7 +90,11 @@ for (const driver of DRIVERS) {
       await using fresh = await createTestStore(driver, { migrate: false });
       const { store } = fresh;
       await migrate(store, { migrations: MIGRATIONS.slice(0, 29) });
-      for (const action of ['models.finished', 'token.create']) {
+      for (const action of [
+        'models.finished',
+        'git.account.signin',
+        'token.create',
+      ]) {
         await store.run(
           "INSERT INTO audit (id,at,actor,via,action) VALUES (?,1,'owner','cli',?)",
           [action, action]
@@ -99,10 +103,12 @@ for (const driver of DRIVERS) {
       await migrate(store);
       await migrate(store);
       await store.run('DELETE FROM audit');
-      const history = await store.all('SELECT id FROM installation_history');
+      const history = await store.all(
+        'SELECT id FROM installation_history ORDER BY id'
+      );
       assert.deepEqual(
         history.map(row => row.id),
-        ['models.finished']
+        ['git.account.signin', 'models.finished']
       );
     });
 

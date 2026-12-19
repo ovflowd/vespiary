@@ -1,9 +1,11 @@
-import { within, userEvent } from 'storybook/test';
+import { expect, fireEvent, spyOn, within, userEvent } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { Timeline } from '../../pages/integrations/activity.mjs';
-import { listings } from '../../pages/integrations/catalog.mjs';
+import { CatalogPanel, listings } from '../../pages/integrations/catalog.mjs';
 import { History, Mirror } from '../../pages/integrations/hubs.mjs';
+import { starters } from '../../pages/integrations/listings.mjs';
 import { Policies } from '../../pages/integrations/policies.mjs';
 import { Sources } from '../../pages/integrations/sources.mjs';
 import {
@@ -176,5 +178,55 @@ export const AllKinds = {
     canvas.getByRole('link', { name: /OpenAI Codex/ });
     canvas.getByRole('link', { name: /review-notes/ });
     canvas.getByRole('link', { name: /filesystem/ });
+  },
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const EditDisabledServer = {
+  beforeEach: () => {
+    let server = { ...starters[0], name: 'manuals', global: true };
+    const get = spyOn(api, 'get').mockImplementation(async path =>
+      path === '/projects'
+        ? { projects: [] }
+        : {
+            servers: { manuals: { server, revision: JSON.stringify(server) } },
+          }
+    );
+    const post = spyOn(api, 'post').mockImplementation(async (_path, body) => {
+      server = /** @type {any} */ (body).server;
+      return {};
+    });
+    return () => {
+      get.mockRestore();
+      post.mockRestore();
+    };
+  },
+  render: () => html`<${CatalogPanel} id="servers__manuals_" />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const disable = await canvas.findByRole('button', {
+      name: /Disable and request/,
+    });
+    await userEvent.click(disable);
+    await canvas.findByRole('button', { name: /Enable and request/ });
+    await userEvent.click(canvas.getByText('Edit declaration'));
+    const editor = /** @type {HTMLTextAreaElement} */ (
+      canvas.getByLabelText('Catalog action (JSON)')
+    );
+    const action = JSON.parse(editor.value);
+    action.server.args = ['docs'];
+    await fireEvent.input(editor, {
+      target: { value: JSON.stringify(action) },
+    });
+    await userEvent.click(canvas.getByRole('button', { name: 'Apply action' }));
+    await expect(api.post).toHaveBeenLastCalledWith('/mcp-servers', {
+      action: 'save',
+      server: {
+        ...starters[0],
+        name: 'manuals',
+        global: false,
+        args: ['docs'],
+      },
+    });
   },
 };

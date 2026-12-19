@@ -622,6 +622,10 @@ Each release's notes are its section of this file (see
 - MCP server updates keep project and job overrides and matching tool policies. Review
   changes to launch settings and tools before installing a new version.
 
+- Editing an MCP declaration now keeps the scope you just saved on the same page.
+- Activity keeps Git account changes from device and CLI sign-ins. Disconnect leaves
+  accounts and their assignments intact if it cannot record the removal.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

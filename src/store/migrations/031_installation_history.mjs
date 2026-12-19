@@ -1,6 +1,6 @@
 import { dialects } from './dialect.mjs';
 
-export const id = '030_installation_history';
+export const id = '031_installation_history';
 
 // Capture the redacted row in the writer's transaction, including writes by
 // older cluster members during a rolling upgrade. Audit pruning stays unchanged.
@@ -8,7 +8,7 @@ const actions = `(
   'account.create', 'account.update', 'account.delete',
   'runner.pool.add', 'runner.pool.set', 'runner.pool.rm',
   'source.remote.create', 'source.remote.update', 'source.remote.delete',
-  'git.account.create', 'git.account.update', 'git.account.delete',
+  'git.account.create', 'git.account.update', 'git.account.delete', 'git.account.signin',
   'messaging.channel.create', 'messaging.channel.update', 'messaging.channel.delete',
   'updates.applied', 'login-tool.install', 'models.pull', 'models.finished', 'models.remove',
   'mcp-server.save', 'mcp-server.install', 'mcp-server.remove', 'mcp-server.scope', 'mcp-server.failure'
