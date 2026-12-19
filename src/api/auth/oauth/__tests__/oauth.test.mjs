@@ -1319,12 +1319,24 @@ describe('OAuth for /mcp', () => {
         );
         const asked = await ok(again, 'queue_cancel', { id: job.id });
         assert.equal(asked.data.status, 'pending');
-        await d.services.approvals.decide(asked.data.ref, {
-          approve: true,
-          by: 'owner',
-          via: 'test',
-          roles: ['owner'],
-        });
+        const tools = await again.listTools();
+        assert.equal(
+          tools.tools.some(tool => tool.name === 'approval_approve'),
+          false
+        );
+        const refused = await d.httpFetch(
+          `/api/v1/approvals/${asked.data.ref}/approve`,
+          {
+            method: 'POST',
+            token: refreshed.body.access_token,
+          }
+        );
+        assert.equal(refused.status, 401);
+        const approved = await d.httpFetch(
+          `/api/v1/approvals/${asked.data.ref}/approve`,
+          { method: 'POST', headers: { cookie, origin: d.url } }
+        );
+        assert.equal(approved.status, 200);
         const borrowed = await call(second, 'queue_cancel', {
           id: job.id,
           approval_ref: asked.data.ref,

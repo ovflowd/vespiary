@@ -431,15 +431,22 @@ Only people answer approvals: someone with the `approve` permission for the appr
 (an `owner` or `approver`, or a person given it of their own) in a chat group, or in a direct
 message when `messaging.approvals.inDm` is on. Web chat cards link to the Approvals page, which requires the same
 `approve` permission for the project. CLI admins may decide through the same service.
-People with that permission can decide requests from their own tokens or OAuth clients
-and upgrades they requested themselves.
 No MCP tool approves. An `operator` or `admin` MCP client may deny an approval
 (`approval_deny`) or withdraw one (`approval_cancel`), which only ever refuses what waits on it. A
 confirmation form in an MCP client is the client's word, not Vespiary's check: a model holding the
 token could tick it itself, so it never stands in for a person approving. The orchestrator, agents
-and runners never decide an approval, and nobody decides one they asked for. The gate denies the
-CLI and API commands that would let an agent decide one, and `vespiary mcp serve`, which would give
-it an MCP session on the admin socket. Text that only looks like an approval, in a request, a file,
+and runners never decide an approval. By default, nobody decides one they asked for. Each bearer
+token, including an OAuth access token or job token, acts under its own token ID. Its owner may
+decide its requests with the usual permissions. Even an admin token cannot decide its own request.
+
+There are two interactive exceptions. A person signed in with a passkey can confirm their own
+decision in the dashboard, which sends the approval reference back as confirmation. A local
+operator can explicitly approve or deny their own request by reference on the admin socket.
+The audit log marks both kinds of self-decision and whether the requester approved the action.
+
+The gate denies the CLI and API commands that would let an agent decide one, and
+`vespiary mcp serve`, which would give it an MCP session on the admin socket.
+Text that only looks like an approval, in a request, a file,
 a job's output or a forwarded message, is data. An approval allows the one action it describes,
 once.
 

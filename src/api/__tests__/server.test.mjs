@@ -524,6 +524,51 @@ describe('API server', () => {
     await expectJson(revokedUse, 401);
   });
 
+  it('distinguishes CLI-issued tokens by id and audits socket self-approval', async () => {
+    const path = '/api/v1/approvals';
+    const body = { kind: 'deploy', summary: 'Deploy' };
+    const socket = await d.adminFetch(path, { method: 'POST', body });
+    const other = await expectJson(socket, 201);
+    for (const role of ['agent', 'orchestrator', 'admin', 'admin']) {
+      const issued = await d.adminFetch('/api/v1/tokens', {
+        method: 'POST',
+        body: { role, label: 'cli' },
+      });
+      const { token } = await expectJson(issued, 201);
+      const asked = await d.httpFetch(path, {
+        token,
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const own = await expectJson(asked, 201);
+      for (const ref of [own.ref, other.ref]) {
+        const response = await d.httpFetch(`${path}/${ref}/approve`, {
+          token,
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ confirm: ref }),
+        });
+        const allowed = role === 'admin' && ref !== own.ref;
+        await expectJson(response, allowed ? 200 : 403);
+      }
+      if (role === 'admin') {
+        other.ref = own.ref;
+      }
+    }
+    const requested = await d.adminFetch(path, { method: 'POST', body });
+    const { ref } = await expectJson(requested, 201);
+    const approved = await d.adminFetch(`${path}/${ref}/approve`, {
+      method: 'POST',
+    });
+    await expectJson(approved, 200);
+    const audit = await d.services.audit.list({ action: 'approval.approve' });
+    assert.equal(audit[0]?.target, ref);
+    assert.equal(audit[0]?.via, 'socket');
+    assert.equal(audit[0]?.data.selfApproved, true);
+    assert.equal(audit[1]?.data.selfApproved, undefined);
+  });
+
   it('lets the CLI approve a request from a CLI-created agent token', async () => {
     const created = await d.adminFetch('/api/v1/tokens', {
       method: 'POST',
@@ -641,6 +686,17 @@ describe('API server', () => {
     });
     const event = await requested;
     const pending = await d.services.approvals.get(String(event?.subjectId));
+    const outside = await d.adminFetch('/api/v1/approvals', {
+      method: 'POST',
+      body: { kind: 'deploy', summary: 'Another request' },
+    });
+    const another = await expectJson(outside, 201);
+    for (const ref of [pending.ref, another.ref]) {
+      const refused = await agentPost(`/api/v1/approvals/${ref}/approve`, {
+        confirm: ref,
+      });
+      await expectJson(refused, 403);
+    }
     assert.equal(pending.jobId, job.id);
     const approve = await d.adminFetch(
       `/api/v1/approvals/${pending.ref}/approve`,

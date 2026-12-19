@@ -86,7 +86,8 @@ const bearerAuth = async (header, services) => {
     actor: `token:${token.label}`,
     via: 'token',
     tokenId: token.id,
-    principal: token.ownerId ?? token.id,
+    principal: token.id,
+    ownerId: token.ownerId,
     scope: token.scope,
   };
 };

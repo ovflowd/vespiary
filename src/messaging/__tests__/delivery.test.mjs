@@ -734,4 +734,23 @@ describe('private delivery', () => {
     const later = await thread();
     assert.equal(later?.at(-1)?.text, 'two');
   });
+  it('refuses chat decisions by the requester even after renaming', async () => {
+    h = await createHarness();
+    const person = await h.services.people.get('Alice');
+    const approval = await h.services.approvals.create({
+      kind: 'test',
+      requestedBy: 'old label',
+      requesterId: person.id,
+      summary: 'self',
+    });
+    await h.settle();
+    for (const answer of ['yes', 'no']) {
+      await h.receive({
+        from: PHONES.alice,
+        text: `${answer} ${approval.ref}`,
+      });
+      const pending = await h.services.approvals.get(approval.id);
+      assert.equal(pending.state, 'pending');
+    }
+  });
 });

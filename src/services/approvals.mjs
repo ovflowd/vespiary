@@ -74,9 +74,9 @@ const toApproval = row => ({
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} idOrRef - The id, or the ref in any case
- * @returns {Promise<Approval>} The approval
+ * @returns {Promise<Row>} The approval row
  */
-const get = async ({ store }, idOrRef) => {
+const getRow = async ({ store }, idOrRef) => {
   const row = await store.get(
     'SELECT * FROM approvals WHERE id = ? OR ref = ?',
     [idOrRef, normalizeApprovalRef(idOrRef)]
@@ -86,6 +86,18 @@ const get = async ({ store }, idOrRef) => {
     throw notFound(`approval ${idOrRef} not found`);
   }
 
+  return row;
+};
+
+/**
+ * Reads an approval without exposing its private requester identity.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} idOrRef - The id or ref
+ * @returns {Promise<Approval>} The approval
+ */
+const get = async (deps, idOrRef) => {
+  const row = await getRow(deps, idOrRef);
   return toApproval(row);
 };
 
@@ -347,7 +359,7 @@ const assertMayDecide = async (deps, approval, decision) => {
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {string} ref - The ref (any case) or id
  * @param {ApprovalDecision} decision - The decision and who took it
- * @returns {Promise<Approval>} The decided approval
+ * @returns {Promise<Approval & { selfDecision: boolean }>} The decision and its audit flag
  */
 const decide = async (deps, ref, decision) => {
   if (
@@ -360,7 +372,8 @@ const decide = async (deps, ref, decision) => {
   }
 
   const decided = await deps.tx.run(async () => {
-    const approval = await get(deps, ref);
+    const row = await getRow(deps, ref);
+    const approval = toApproval(row);
 
     await assertMayDecide(deps, approval, decision);
 
@@ -374,16 +387,24 @@ const decide = async (deps, ref, decision) => {
       return { expired: approval.ref };
     }
 
+    const selfDecision = row.requester_id
+      ? row.requester_id === (decision.principal ?? decision.by)
+      : approval.requestedBy === decision.by;
+    if (selfDecision && !decision.interactive) {
+      throw forbidden('requesters cannot decide their own approvals');
+    }
+
     await recordDecision(deps, approval, decision);
 
-    return { id: approval.id };
+    return { id: approval.id, selfDecision };
   });
 
   if ('expired' in decided) {
     throw conflict(`approval ${decided.expired} has expired`);
   }
 
-  return get(deps, decided.id);
+  const approval = await get(deps, decided.id);
+  return { ...approval, selfDecision: decided.selfDecision };
 };
 
 /**

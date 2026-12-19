@@ -213,6 +213,8 @@ export interface Approval {
 }
 
 export interface ApprovalDecision {
+  /** Only the REST guard can attest to an interactive confirmation. */
+  interactive?: boolean;
   principal?: string;
   approve: boolean;
   by: string;

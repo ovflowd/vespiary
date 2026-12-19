@@ -2623,7 +2623,7 @@
           "Approvals"
         ],
         "summary": "Approve",
-        "description": "Roles: `admin`, or a dashboard session whose person may `approve`.",
+        "description": "Roles: `admin`, or a dashboard session whose person may `approve`.\n\nA passkey session deciding its own request must repeat the approval reference in `confirm`. Bearer tokens cannot decide their own requests.",
         "parameters": [
           {
             "name": "ref",
@@ -2636,6 +2636,24 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "confirm": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -2662,7 +2680,7 @@
           "Approvals"
         ],
         "summary": "Deny",
-        "description": "Roles: `admin`, or a dashboard session whose person may `approve`.",
+        "description": "Roles: `admin`, or a dashboard session whose person may `approve`.\n\nA passkey session deciding its own request must repeat the approval reference in `confirm`. Bearer tokens cannot decide their own requests.",
         "parameters": [
           {
             "name": "ref",
@@ -2675,6 +2693,24 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "confirm": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",

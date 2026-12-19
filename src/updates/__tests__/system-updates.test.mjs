@@ -245,9 +245,17 @@ describe('system package updates', () => {
     });
     assert.equal(second.status, 409, 'one update at a time per node');
 
-    const approved = await post(`/approvals/${approval.ref}/approve`);
+    const path = `/approvals/${approval.ref}/approve`;
+    const unconfirmed = await post(path);
+    assert.equal(unconfirmed.status, 403);
+    const approved = await post(path, { confirm: approval.ref });
     assert.equal(approved.status, 200);
     assert.equal(approved.body.state, 'approved');
+    const audit = await daemon.services.audit.list({
+      action: 'approval.approve',
+    });
+    assert.equal(audit[0]?.target, approval.ref);
+    assert.equal(audit[0]?.data.selfApproved, true);
     await waitUntil(requestIs(null));
 
     assert.equal(deps.started.length, 1);
@@ -287,11 +295,27 @@ describe('system package updates', () => {
   });
 
   it('closes the request when the approval is denied', async () => {
-    const asked = await call('/updates/apply', {
-      target: TARGET,
-      confirm: TARGET,
+    const { token } = await daemon.services.tokens.create({
+      role: 'admin',
+      label: 'upgrade',
     });
-    await decide(asked.body.request.approval.ref, false);
+    const asked = await daemon.httpFetch('/api/v1/updates/apply', {
+      method: 'POST',
+      token,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ target: TARGET, confirm: TARGET }),
+    });
+    assert.equal(asked.status, 202);
+    const { request } = await asked.json();
+    const { ref } = request.approval;
+    const refused = await daemon.httpFetch(`/api/v1/approvals/${ref}/approve`, {
+      method: 'POST',
+      token,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ confirm: ref }),
+    });
+    assert.equal(refused.status, 403);
+    await decide(ref, false);
     await waitUntil(requestIs(null));
 
     assert.equal(deps.started.length, 1, 'nothing more ran');

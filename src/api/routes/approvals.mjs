@@ -19,6 +19,10 @@ import { audit, authOf, mountRoutes, validate } from '../helpers.mjs';
 
 export const refParams = z.strictObject({ ref: z.string().min(1).max(100) });
 
+export const decisionBody = z.strictObject({
+  confirm: z.string().min(1).max(100).optional(),
+});
+
 export const createBody = createApprovalSchema.omit({
   requesterId: true,
   requestedBy: true,
@@ -146,20 +150,37 @@ const decide = action =>
     const { ref } = validate(refParams, request.params, 'params');
     const auth = authOf(request);
 
-    await visibleApproval(ctx.services, auth, ref);
+    const pending = await visibleApproval(ctx.services, auth, ref);
+    const { confirm } = validate(decisionBody, request.body ?? {}, 'body');
+    const passkey =
+      auth.via === 'web' &&
+      auth.credentialId &&
+      auth.personId &&
+      confirm === pending.ref;
+    const socket = auth.via === 'socket' && auth.principal === 'cli';
 
-    const approval = await ctx.services.approvals.decide(ref, {
-      approve: action === 'approve',
-      by: auth.actor,
-      principal: auth.personId ?? auth.principal ?? auth.actor,
-      via: auth.via,
-      ...deciderOf(auth),
-    });
+    const { selfDecision, ...approval } = await ctx.services.approvals.decide(
+      pending.id,
+      {
+        interactive: Boolean(passkey || socket),
+        approve: action === 'approve',
+        by: auth.actor,
+        principal: auth.personId ?? auth.principal ?? auth.actor,
+        via: auth.via,
+        ...deciderOf(auth),
+      }
+    );
 
     await audit(ctx.services, request, {
       action: `approval.${action}`,
       target: approval.ref,
-      data: { kind: approval.kind },
+      data: {
+        kind: approval.kind,
+        ...(selfDecision && {
+          selfDecision,
+          selfApproved: action === 'approve',
+        }),
+      },
     });
 
     return approval;
