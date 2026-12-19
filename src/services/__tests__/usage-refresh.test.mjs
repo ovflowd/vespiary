@@ -5,6 +5,8 @@ import { it } from 'node:test';
 
 import { accountHome } from '#providers/accounts.mjs';
 import { parseQuota } from '#providers/usage-probe.mjs';
+import { createServices } from '#services/index.mjs';
+import { openStore } from '#store/index.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { createUsageRefresh } from '../usage-refresh.mjs';
@@ -487,3 +489,76 @@ it('reuses a full reading across labels for the minimum interval and clears only
   assert.equal(limited.cooldownUntil, 6000000);
   assert.equal(calls, 2);
 });
+
+for (const order of [0, 1]) {
+  it(`shares the full reading from label ${order + 1} across SQLite connections and restarts`, async () => {
+    await using t = await createTestServices();
+    const { accounts, usageRefresh, usageWindows } = t.services;
+    const shared = /** @type {const} */ ({
+      provider: 'claude',
+      authKind: 'oauth_token',
+      secret: 'shared',
+    });
+    const first = await accounts.create({ ...shared, label: 'first' });
+    const second = await accounts.create({ ...shared, label: 'second' });
+    const ids = [first.id, second.id];
+    const observedAt = t.clock.now();
+    const reset = observedAt + 120000;
+    let calls = 0;
+    const request = async () => {
+      calls++;
+      return Response.json(quota('claude', reset));
+    };
+    const fresh = await usageRefresh.refresh(ids[order], 0, request);
+    assert.equal(fresh.results[0].status, 'refreshed');
+    for (const accountId of ids) {
+      const account = await accounts.get(accountId);
+      assert.equal(account.cooldownUntil, reset);
+      const record = await usageWindows.get({ provider: 'claude', accountId });
+      assert.equal(record?.windows[0].usedPercent, 100);
+      assert.equal(record?.windows[0].observedAt, observedAt);
+    }
+
+    assert.ok(t.storePath);
+    const path = t.storePath;
+    /** @param {number} interval - Scheduled minutes */
+    const reopen = async interval => {
+      const store = openStore({ driver: 'sqlite', path });
+      try {
+        const services = createServices({
+          ...usageRefresh.deps,
+          paths: t.paths,
+          store,
+        });
+        const result = await services.usageRefresh.refresh(
+          ids[1 - order],
+          interval,
+          request
+        );
+        assert.equal(result.results[0].status, 'recent');
+        return result.results[0].windows;
+      } finally {
+        await store.close();
+      }
+    };
+    t.clock.advance(1000);
+    const recent = await reopen(0);
+    assert.deepEqual(recent, fresh.results[0].windows);
+    t.clock.advance(59000);
+    const third = await accounts.create({ ...shared, label: 'new' });
+    await reopen(10);
+    const restored = await accounts.get(third.id);
+    assert.equal(restored.cooldownUntil, reset);
+    const record = await usageWindows.get({
+      provider: 'claude',
+      accountId: third.id,
+    });
+    assert.deepEqual(record?.windows, recent);
+    t.clock.set(reset);
+    const expired = await reopen(10);
+    assert.deepEqual(expired, []);
+    const candidates = await accounts.candidates('claude');
+    assert.equal(candidates.length, 3);
+    assert.equal(calls, 1);
+  });
+}

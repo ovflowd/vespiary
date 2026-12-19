@@ -16,6 +16,7 @@ import * as webChat from './015_web_chat.mjs';
 import * as reviewInstall from './016_review_install.mjs';
 import * as paging from './017_paging.mjs';
 import * as usageRefresh from './018_usage_refresh.mjs';
+import * as usageReading from './019_usage_reading.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -39,4 +40,5 @@ export const MIGRATIONS = [
   reviewInstall,
   paging,
   usageRefresh,
+  usageReading,
 ];

@@ -6,8 +6,9 @@ import { reserveUsage } from './usage-limiter.mjs';
 import { peakPercent } from './usage-windows.mjs';
 
 /** @import {Account,AccountsService,ServiceDeps,SettingsService,UsageWindowsService} from './types.d.ts' */
-/** @typedef {{id:string,status:string,error?:string}} Outcome */
-/** @typedef {{attemptedAt:number,windows:import('#providers/types.d.ts').ObservedWindow[],ids:Set<string>}} Reading */
+/** @import {ObservedWindow} from '#providers/types.d.ts' */
+/** @typedef {{id:string,status:string,error?:string,windows?:ObservedWindow[]}} Outcome */
+/** @typedef {{windows:ObservedWindow[],saved?:Promise<void>}} Reading */
 /** @typedef {{status:string,error?:string,reading?:Reading}} ProbeResult */
 
 /**
@@ -32,8 +33,6 @@ class UsageRefresh {
   history = new Map();
   /** @type {Map<string,Promise<ProbeResult>>} */
   pending = new Map();
-  /** @type {Map<string,Reading>} */
-  cache = new Map();
   controller = new AbortController();
 
   /**
@@ -105,10 +104,10 @@ class UsageRefresh {
   /**
    * @param {string} provider - Provider name
    * @param {Awaited<ReturnType<AccountsService['credential']>>} credential - Resolved login
-   * @param {{key:string,interval:number,request:typeof fetch,signal:AbortSignal}} options - Refresh context
+   * @param {{interval:number,request:typeof fetch,signal:AbortSignal}} options - Refresh context
    * @returns {Promise<ProbeResult>} Shared result
    */
-  probe = async (provider, credential, { key, interval, request, signal }) => {
+  probe = async (provider, credential, { interval, request, signal }) => {
     const { clock, concurrency } = this.deps;
     const reservation = await reserveUsage(
       this.deps,
@@ -117,33 +116,51 @@ class UsageRefresh {
       { interval, concurrency }
     );
     if (!reservation.finish) {
-      const cached = this.cache.get(key);
-      const reading =
-        reservation.status === 'recent' &&
-        cached?.attemptedAt === reservation.attemptedAt
-          ? cached
-          : undefined;
-      return { status: reservation.status, error: reservation.error, reading };
+      const { status, error, windows } = reservation;
+      return { status, error, reading: windows && { windows } };
     }
     const result = await probeUsage(provider, credential, {
       request,
       signal,
       now: clock.now,
     });
-    await reservation.finish(result.error, result.retryMs);
-    if (!result.windows) {
-      return { status: 'failed', error: result.error };
-    }
     const observedAt = clock.now();
-    const windows = result.windows.map(window => ({ ...window, observedAt }));
-    return {
-      status: 'refreshed',
-      reading: {
-        attemptedAt: reservation.attemptedAt,
-        windows,
-        ids: new Set(),
-      },
-    };
+    const windows = result.windows?.map(window => ({ ...window, observedAt }));
+    await reservation.finish(windows, result.error, result.retryMs);
+    return windows
+      ? { status: 'refreshed', reading: { windows } }
+      : { status: 'failed', error: result.error };
+  };
+
+  /**
+   * Match the full credential before sharing a reading across labels.
+   * @param {Account} current - Verified account
+   * @param {string} generation - Credential fingerprint
+   * @param {ObservedWindow[]} windows - Original observations
+   */
+  share = async (current, generation, windows) => {
+    await this.save(current, windows);
+    if (current.authKind === 'cli_login') {
+      return;
+    }
+    const { accounts } = this.deps;
+    const peers = await accounts.list({
+      provider: current.provider,
+      enabled: true,
+    });
+    for (const peer of peers) {
+      if (
+        peer.id === current.id ||
+        peer.secret.fingerprint !== current.secret.fingerprint ||
+        !canProbe(peer)
+      ) {
+        continue;
+      }
+      const credential = await accounts.credential(peer.id, 'usage');
+      if (credential.generation === generation) {
+        await this.save(peer, windows);
+      }
+    }
   };
 
   /**
@@ -151,9 +168,10 @@ class UsageRefresh {
    * @param {Account} account - Eligible account
    * @param {number} interval - Scheduled minutes
    * @param {typeof fetch} request - HTTP transport
+   * @param {boolean} single - A fleet refresh already visits each label
    * @returns {Promise<Outcome>} Safe result
    */
-  run = async (account, interval, request) => {
+  run = async (account, interval, request, single) => {
     const { accounts } = this.deps;
     const { id, provider } = account;
     const signal = this.controller.signal;
@@ -162,7 +180,7 @@ class UsageRefresh {
       const key = `${provider}:${credential.generation}`;
       const task =
         this.pending.get(key) ??
-        this.probe(provider, credential, { key, interval, request, signal });
+        this.probe(provider, credential, { interval, request, signal });
       this.pending.set(key, task);
       try {
         const { status, error, reading } = await task;
@@ -175,18 +193,21 @@ class UsageRefresh {
         ) {
           return { id, status: 'skipped' };
         }
-        if (reading && !reading.ids.has(id)) {
-          reading.ids.add(id);
+        if (reading && !single) {
           await this.save(current, reading.windows);
-          if (account.authKind !== 'cli_login') {
-            this.cache.set(key, reading);
-          }
+        } else if (reading) {
+          reading.saved ??= this.share(
+            current,
+            after.generation,
+            reading.windows
+          );
+          await reading.saved;
         }
         this.history.set(id, {
           fingerprint: current.secret.fingerprint,
           error,
         });
-        return { id, status, error };
+        return { id, status, error, windows: reading?.windows };
       } finally {
         if (this.pending.get(key) === task) {
           this.pending.delete(key);
@@ -227,7 +248,7 @@ class UsageRefresh {
           status: account.enabled ? 'unsupported' : 'disabled',
         });
       } else {
-        const result = await this.run(account, interval, request);
+        const result = await this.run(account, interval, request, Boolean(id));
         results.push(result);
       }
     }

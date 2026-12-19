@@ -1,8 +1,22 @@
 import { MINUTE_MS } from '#core/constants.mjs';
+import { parseJsonOrNull } from '#core/text.mjs';
 
+import { lenientWindowsSchema, windowActive } from './usage-windows.mjs';
+
+/** @import {ObservedWindow} from '#providers/types.d.ts' */
 /** @import {ServiceDeps} from './types.d.ts' */
 
 const MIN_INTERVAL = 30000;
+
+/**
+ * @param {unknown} reading - Stored quota response
+ * @param {number} now - Refresh time
+ * @returns {ObservedWindow[] | undefined} Still applicable observations
+ */
+const readWindows = (reading, now) => {
+  const windows = lenientWindowsSchema.parse(parseJsonOrNull(String(reading)));
+  return windows?.filter(window => windowActive(window, now));
+};
 
 /**
  * Reserve a credential and a provider slot together across daemons. A
@@ -33,7 +47,7 @@ export const reserveUsage = (
       ) {
         return {
           status: prior.error ? 'backoff' : 'recent',
-          attemptedAt: Number(prior.attempted_at),
+          windows: readWindows(prior.reading, now),
           error: prior.error ?? undefined,
         };
       }
@@ -51,27 +65,29 @@ export const reserveUsage = (
         [...key, now, now + MIN_INTERVAL, now + MIN_INTERVAL]
       );
       /**
+       * @param {ObservedWindow[]} [windows] - Successful observations
        * @param {string} [error] - Safe failure message
        * @param {number} [retry] - Retry-After delay
        */
-      const finish = async (error, retry = 0) => {
+      const finish = async (windows, error, retry = 0) => {
         const failures = error ? Number(prior?.failures ?? 0) + 1 : 0;
         const delay = error
           ? Math.max(retry, Math.min(60, 2 ** failures) * MINUTE_MS)
           : MIN_INTERVAL;
         await store.run(
-          `UPDATE usage_refresh SET next_at = ?, busy_until = 0, failures = ?, error = ?
+          `UPDATE usage_refresh SET next_at = ?, busy_until = 0, failures = ?, error = ?, reading = ?
            WHERE provider = ? AND generation = ? AND attempted_at = ?`,
           [
             Math.min(Number.MAX_SAFE_INTEGER, clock.now() + delay),
             failures,
             error ?? null,
+            windows ? JSON.stringify(windows) : null,
             ...key,
             now,
           ]
         );
       };
-      return { finish, attemptedAt: now };
+      return { finish };
     },
     { serializable: true }
   );
