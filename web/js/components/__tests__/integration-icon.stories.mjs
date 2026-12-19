@@ -1,3 +1,6 @@
+import { expect } from 'storybook/test';
+
+import { PROVIDERS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import {
   INTEGRATION_KINDS,
@@ -77,4 +80,48 @@ export const AllKinds = {
           </li>`
       )}
     </ul>`,
+};
+
+const providers = [...PROVIDERS, { id: 'local', label: 'Local' }];
+
+/** @type {StoryObj<typeof IntegrationIcon>} */
+export const ProviderSizes = {
+  render: () =>
+    html`<ul class="stack">
+      ${providers.map(
+        ({ id, label }) =>
+          html`<li class="row">
+            <${IntegrationIcon} kind=${id} group="agent" />
+            <${IntegrationIcon} kind=${id} group="agent" size="small" />
+            <span class="agent-label">
+              <${IntegrationIcon} kind=${id} group="agent" size="small" />
+              <span>${label}</span>
+            </span>
+          </li>`
+      )}
+    </ul>`,
+  play: async ({ canvasElement }) => {
+    const tiles = canvasElement.querySelectorAll('.integration-icon');
+    await expect(tiles).toHaveLength(providers.length * 3);
+    for (const tile of tiles) {
+      const svg = /** @type {SVGSVGElement} */ (tile.querySelector('svg'));
+      const box = tile.getBoundingClientRect();
+      const bounds = svg.getBBox();
+      const stroke = svg.classList.contains('icon')
+        ? Number.parseFloat(getComputedStyle(svg).strokeWidth)
+        : 0;
+      const scale =
+        svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+      const ink = (Math.max(bounds.width, bounds.height) + stroke) * scale;
+      await expect(ink / box.width).toBeCloseTo(0.625, 2);
+      if (tile.closest('.agent-label')) {
+        const label = /** @type {Element} */ (
+          tile.nextElementSibling
+        ).getBoundingClientRect();
+        await expect(
+          Math.abs(box.top + box.height / 2 - label.top - label.height / 2)
+        ).toBeLessThan(1);
+      }
+    }
+  },
 };

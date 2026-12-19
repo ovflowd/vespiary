@@ -1,4 +1,5 @@
-import { expect, spyOn, userEvent, mocked } from 'storybook/test';
+import { useState } from 'preact/hooks';
+import { expect, spyOn, userEvent, mocked, waitFor } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -34,10 +35,13 @@ export default {
 /** @type {StoryObj<typeof AgentLabel>} */
 export const CopyModel = {
   play: async ({ canvas }) => {
-    const icon = canvas.getByRole('img', { name: 'OpenAI Codex' });
-    await expect(icon).toHaveAccessibleDescription('OpenAI Codex · team-west');
     const button = canvas.getByRole('button', { name: /6.3 Astra/ });
-    await expect(button).toHaveAccessibleDescription(agent.model);
+    await expect(button).toHaveAccessibleDescription(
+      'OpenAI Codex: gpt-6.3-astra, high · team-west'
+    );
+    await expect(canvas.getAllByRole('tooltip', { hidden: true })).toHaveLength(
+      1
+    );
     const copy = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(
       undefined
     );
@@ -45,6 +49,9 @@ export const CopyModel = {
       await userEvent.click(button);
       await expect(copy).toHaveBeenCalledWith(agent.model);
       await expect(button).toHaveTextContent('Copied');
+      await expect(canvas.getByRole('tooltip')).toBeVisible();
+      await userEvent.unhover(button);
+      await waitFor(() => expect(canvas.queryByRole('tooltip')).toBeNull());
     } finally {
       copy.mockRestore();
     }
@@ -64,7 +71,7 @@ export const MixedFleet = {
         ['perplexity', 'Sonar Pro'],
         ['ollama', 'qwen3:8b'],
         ['mlx', 'local/model'],
-        ['other', 'custom-v2'],
+        ['local', 'custom-v2'],
       ].map(
         ([provider, model]) =>
           html`<div><${AgentLabel} agent=${{ provider, model }} /></div>`
@@ -75,6 +82,20 @@ export const MixedFleet = {
       name: /Studio Pro/,
     });
     await expect(buttons).toHaveLength(2);
+    const first = canvas.getByRole('button', { name: /6.3 Astra/ });
+    const second = canvas.getByRole('button', { name: /Opus 4.7/ });
+    const icon = /** @type {SVGSVGElement} */ (first.querySelector('svg'));
+    await userEvent.hover(icon);
+    await expect(canvas.getByRole('tooltip')).toHaveTextContent(
+      'OpenAI Codex: gpt-6.3-astra'
+    );
+    await userEvent.hover(second);
+    await expect(canvas.getAllByRole('tooltip')).toHaveLength(1);
+    await expect(canvas.getByRole('tooltip')).toHaveTextContent(
+      'Claude Code: claude-opus-4-7'
+    );
+    await userEvent.unhover(second);
+    await waitFor(() => expect(canvas.queryByRole('tooltip')).toBeNull());
   },
 };
 
@@ -85,6 +106,12 @@ export const ProviderDefault = {
     await expect(canvas.getByText('default')).toBeVisible();
     await expect(canvas.queryByRole('button')).toBeNull();
     await expect(canvas.queryByText('high')).toBeNull();
+    await userEvent.tab();
+    await expect(canvas.getByRole('tooltip')).toHaveTextContent(
+      'OpenAI Codex: default'
+    );
+    await userEvent.keyboard('{Escape}');
+    await expect(canvas.queryByRole('tooltip')).toBeNull();
   },
 };
 
@@ -115,9 +142,12 @@ export const LongModel = {
   },
   play: async ({ canvas }) => {
     const button = canvas.getByRole('button');
-    await expect(button.scrollWidth).toBeGreaterThan(button.clientWidth);
-    await expect(getComputedStyle(button).textOverflow).toBe('ellipsis');
-    await expect(button.parentElement?.clientHeight).toBeLessThan(30);
+    const text = canvas.getByText(/openai\/custom-research/, {
+      selector: '.agent-model',
+    });
+    await expect(text.scrollWidth).toBeGreaterThan(text.clientWidth);
+    await expect(getComputedStyle(text).textOverflow).toBe('ellipsis');
+    await expect(button.clientHeight).toBeLessThan(30);
   },
 };
 
@@ -162,21 +192,57 @@ export const JobRows = {
     />`;
   },
   play: async ({ canvas, canvasElement }) => {
-    const icons = Array.from(canvasElement.querySelectorAll('.job-agent svg'));
+    const icons = Array.from(
+      canvasElement.querySelectorAll('.job-agent .integration-icon')
+    );
     await expect(icons).toHaveLength(3);
     const rem = Number.parseFloat(
       getComputedStyle(document.documentElement).fontSize
     );
     const positions = icons.map(icon => icon.getBoundingClientRect().left);
     await expect(new Set(positions).size).toBe(1);
-    await expect(icons[0].getBoundingClientRect().width / rem).toBeCloseTo(1.1);
+    await expect(icons[0].getBoundingClientRect().width / rem).toBeCloseTo(1.5);
     const heights = Array.from(
       canvasElement.querySelectorAll('tbody tr'),
       row => row.getBoundingClientRect().height
     );
     await expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(1);
     await expect(canvas.getAllByRole('link', { name: 'app' })).toHaveLength(3);
-    const button = canvas.getByRole('button', { name: /custom\/research/ });
-    await expect(button.scrollWidth).toBeGreaterThan(button.clientWidth);
+    const text = canvas.getByText(/custom\/research/, {
+      selector: '.agent-model',
+    });
+    await expect(text.scrollWidth).toBeGreaterThan(text.clientWidth);
+    await expect(
+      canvasElement.querySelectorAll('.job-agent [role="tooltip"]')
+    ).toHaveLength(3);
+  },
+};
+
+/** A different job takes the same row without the pointer moving. */
+const RefreshingRow = () => {
+  const [id, setId] = useState('j_first');
+  return html`<div class="row">
+    <${AgentLabel} agent=${{ ...agent, id }} />
+    <button type="button" onClick=${() => setId('j_next')}>Refresh</button>
+  </div>`;
+};
+
+/** @type {StoryObj<typeof AgentLabel>} */
+export const LiveRefresh = {
+  render: () => html`<${RefreshingRow} />`,
+  play: async ({ canvas }) => {
+    const first = canvas.getByRole('button', { name: /6.3 Astra/ });
+    await userEvent.hover(first);
+    await expect(canvas.getByRole('tooltip')).toBeVisible();
+    canvas.getByRole('button', { name: 'Refresh' }).click();
+    await waitFor(() => expect(first).not.toBeInTheDocument());
+    const next = canvas.getByRole('button', { name: /6.3 Astra/ });
+    await expect(canvas.queryByRole('tooltip')).toBeNull();
+    next.focus();
+    await waitFor(() =>
+      expect(canvas.getByRole('tooltip')).toHaveTextContent(agent.model)
+    );
+    next.blur();
+    await waitFor(() => expect(canvas.queryByRole('tooltip')).toBeNull());
   },
 };

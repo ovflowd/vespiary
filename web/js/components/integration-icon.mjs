@@ -21,6 +21,7 @@ export const IntegrationIcon = ({ kind, group, size }) => {
 
   return html`<span
     class=${classes('integration-icon', size)}
+    data-provider-icon=${info.group === 'agent' ? (info.icon ?? 'brand') : undefined}
     aria-hidden="true"
   >
     ${

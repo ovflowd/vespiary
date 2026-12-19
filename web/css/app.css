@@ -1382,30 +1382,25 @@ a.project-link {
 .job-agent .agent-label {
   max-width: clamp(10rem, 14vw, 14rem);
 }
-.agent-icon {
-  display: flex;
-  flex: none;
+.agent-label .integration-icon.small {
+  --tile-size: 1.5rem;
 }
-.agent-icon .integration-icon.small,
 .project-link .integration-icon.small {
   background: transparent;
   margin: 0;
 }
-.agent-icon .integration-icon.small,
-.agent-icon .integration-icon.small > svg,
 .project-link .integration-icon.small,
 .project-link .integration-icon.small > svg {
   width: 1.1rem;
   height: 1.1rem;
 }
-button.agent-model,
+.agent-model,
 .project-link > span:last-child {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-button.agent-model {
-  display: block;
+button.agent-label {
   background: transparent;
   border: 0;
   border-radius: 0;
@@ -1417,7 +1412,7 @@ button.agent-model {
   text-decoration: none;
 }
 .job-title > a:is(:hover, :focus-visible),
-button.agent-model:is(:hover, :focus-visible),
+button.agent-label:is(:hover, :focus-visible) .agent-model,
 a.project-link:is(:hover, :focus-visible) {
   color: var(--accent-hover);
   text-decoration: underline;
@@ -4593,13 +4588,14 @@ button.integration-pick::after {
 /* Brand marks and the dashboard's own icons share one tile, in the text
    colour of either theme. */
 .integration-icon {
+  --tile-size: 2.75rem;
   display: inline-grid;
   place-items: center;
   flex: none;
   align-self: flex-start;
   margin-bottom: 0.25rem;
-  width: 2.75rem;
-  height: 2.75rem;
+  width: var(--tile-size);
+  height: var(--tile-size);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface-2);
@@ -4611,14 +4607,29 @@ button.integration-pick::after {
 }
 /* On a line of text: a table row, a list item, a dialog's heading line. */
 .integration-icon.small {
+  --tile-size: 1.75rem;
   align-self: center;
   margin-bottom: 0;
-  width: 1.75rem;
-  height: 1.75rem;
 }
 .integration-icon.small > svg {
   width: 1.05rem;
   height: 1.05rem;
+}
+/* Provider marks fill 15/24 of the tile. The stroke icons have space
+   inside their 24-unit viewBox, so scale by their ink including the stroke. */
+.integration-icon[data-provider-icon='code'] {
+  --ink-size: 22;
+}
+.integration-icon[data-provider-icon='terminal'] {
+  --ink-size: 18;
+}
+.integration-icon[data-provider-icon='sparkles'] {
+  --ink-size: 20;
+}
+.integration-icon[data-provider-icon] > svg {
+  --glyph-size: calc(var(--tile-size) * 15 / var(--ink-size, 24));
+  width: var(--glyph-size);
+  height: var(--glyph-size);
 }
 /* An icon before a name, on the name's line. */
 .with-icon {

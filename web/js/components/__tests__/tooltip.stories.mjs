@@ -217,14 +217,15 @@ export const TextChangesWhileOpen = {
 };
 
 /** @type {StoryObj<typeof Tooltip>} */
-export const ScrollingAwayCloses = {
+export const ScrollingCloses = {
   render: args =>
     html`<div style="padding-bottom: 300vh"><${Tooltip} ...${args} /></div>`,
   play: async ({ canvasElement }) => {
-    const { trigger, tip } = parts(canvasElement);
+    const { tip } = parts(canvasElement);
     await userEvent.tab();
     await waitFor(() => expect(tip).toBeVisible());
-    window.scrollTo(0, trigger.getBoundingClientRect().bottom + 200);
+    // Even a small scroll should dismiss it with the trigger still in view.
+    window.scrollTo(0, 4);
     try {
       await waitFor(() => expect(tip).not.toBeVisible());
     } finally {

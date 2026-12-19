@@ -11,7 +11,7 @@ import { Tooltip } from './tooltip.mjs';
 /** @import { Catalogue } from '../lib/model-choices.mjs' */
 /** @import { AuthState, Markup } from '../types.d.ts' */
 
-/** @typedef {{provider:string, model?:string|null, effort?:string|null, accountId?:string|null, metadata?:{fallback?:{reason?:string}}}} Agent */
+/** @typedef {{id?:string, provider:string, model?:string|null, effort?:string|null, accountId?:string|null, metadata?:{fallback?:{reason?:string}}}} Agent */
 
 /** @type {WeakMap<AuthState, Map<string,Promise<Map<string,string>>>>} */
 const catalogues = new WeakMap();
@@ -70,10 +70,10 @@ export const shortModel = (id, label) => {
 
 /**
  * Keep the full id available even while the catalogue is loading.
- * @param {{provider:string, model:string}} props - Selected model
+ * @param {{provider:string, model:string, effort?:string|null, detail:string}} props - Selected model and tooltip
  * @returns {Markup} Copy control
  */
-const Model = ({ provider, model }) => {
+const Model = ({ provider, model, effort, detail }) => {
   const session = authState.value;
   const [labels, setLabels] = useState(
     /** @type {Map<string,string>|null} */ (null)
@@ -97,15 +97,17 @@ const Model = ({ provider, model }) => {
   }, [session, provider]);
   const [copied, copy] = useCopy(model);
   const name = shortModel(model, labels?.get(model));
-  return html`<${Tooltip} content=${model}>
+  return html`<${Tooltip} content=${detail} toggleOnClick=${false}>
     <button
       type="button"
-      class="agent-model"
+      class="agent-label"
       onClick=${copy}
       aria-live="polite"
-      aria-label=${`${name} · ${copied ? 'Copied' : 'Copy model ID'}`}
     >
-      ${copied ? 'Copied' : name}
+      <${IntegrationIcon} kind=${provider} group="agent" size="small" />
+      <span class="agent-model">${copied ? 'Copied' : name}</span>
+      ${effort ? html`<span class="agent-effort muted" data-effort=${effort}><span class="sr-only">Effort </span>${effort}</span>` : null}
+      ${copied ? null : html`<span class="sr-only">Copy model ID</span>`}
     </button>
   <//>`;
 };
@@ -118,18 +120,33 @@ const Model = ({ provider, model }) => {
  */
 export const AgentLabel = ({ agent }) => {
   const { provider, model, effort, accountId } = agent;
+  // A refresh may reuse this row for another job with the same model.
+  const key = `${agent.id ?? ''}:${provider}:${model ?? ''}`;
   const name = providerLabel(provider);
   const reason = agent.metadata?.fallback?.reason;
-  const detail = [name, accountId, typeof reason === 'string' && reason]
+  const selection = [model || 'default', model && effort]
+    .filter(Boolean)
+    .join(', ');
+  const detail = [
+    `${name}: ${selection}`,
+    accountId,
+    typeof reason === 'string' && reason,
+  ]
     .filter(Boolean)
     .join(' · ');
-  return html`<span class="agent-label">
-    <${Tooltip} content=${detail}>
-      <span class="agent-icon" role="img" aria-label=${name} tabindex="0">
-        <${IntegrationIcon} kind=${provider} group="agent" size="small" />
-      </span>
-    <//>
-    ${model ? html`<${Model} key=${`${provider}:${model}`} provider=${provider} model=${model} />` : 'default'}
-    ${model && effort ? html`<span class="agent-effort muted" data-effort=${effort}><span class="sr-only">Effort </span>${effort}</span>` : null}
-  </span>`;
+  if (model) {
+    return html`<${Model}
+      key=${key}
+      provider=${provider}
+      model=${model}
+      effort=${effort}
+      detail=${detail}
+    />`;
+  }
+  return html`<${Tooltip} key=${key} content=${detail} toggleOnClick=${false}>
+    <span class="agent-label" tabindex="0">
+      <${IntegrationIcon} kind=${provider} group="agent" size="small" />
+      default
+    </span>
+  <//>`;
 };

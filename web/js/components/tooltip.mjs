@@ -1,6 +1,6 @@
 import { cloneElement, isValidElement, toChildArray } from 'preact';
 import {
-  useEffect,
+  useCallback,
   useId,
   useLayoutEffect,
   useRef,
@@ -75,8 +75,8 @@ export const placeTooltip = (anchor, size, viewport) => {
 /**
  * Shows an open tooltip in the top layer, where the browser has popovers, so
  * no scroll container clips it and no dialog covers it, and keeps it by its
- * trigger while the page scrolls or resizes and while its text changes. It
- * closes once its trigger scrolls out of view.
+ * trigger as the page resizes or the text changes. On scroll, only a
+ * toggletip with interactive content follows its trigger.
  *
  * @param {boolean} open - Whether the tooltip shows
  * @param {() => void} close - Closes it
@@ -119,14 +119,15 @@ const usePlacement = (open, close, anchor, tip) => {
     };
     place();
     const options = { capture: true, passive: true };
-    window.addEventListener('scroll', place, options);
+    const scroll = element.getAttribute('role') === 'tooltip' ? close : place;
+    window.addEventListener('scroll', scroll, options);
     window.addEventListener('resize', place, options);
     // A live update can change the text while the tooltip is open.
     const resized = new ResizeObserver(place);
     resized.observe(element);
 
     return () => {
-      window.removeEventListener('scroll', place, options);
+      window.removeEventListener('scroll', scroll, options);
       window.removeEventListener('resize', place, options);
       resized.disconnect();
       if (popover && element.isConnected && element.matches(':popover-open')) {
@@ -183,113 +184,104 @@ const useDismiss = (open, close, anchor, tip) => {
   }, [open]);
 };
 
-/**
- * @typedef {object} OpenState
- * @property {boolean} open - Whether the tooltip shows
- * @property {{ hover: boolean, focus: boolean, pinned: boolean }} why - What
- * holds it open
- * @property {() => void} sync - Opens or closes it by what holds it open now
- * @property {() => void} close - Closes it, whatever held it open
- * @property {(on: boolean) => void} hover - Says whether a mouse is over the
- * trigger or the tooltip; it goes off after a delay
- */
+/** @type {(() => void) | undefined} */
+let dismissActive;
 
 /**
- * Whether a tooltip is open and why: a mouse over its trigger or itself,
- * focus on the trigger, or a click or tap that pinned it. It closes once none
- * of them holds, or on Escape.
+ * Claim the single visible tooltip at event time, even if the previous
+ * trigger is still focused or waiting for the pointer to cross the gap.
  *
- * @returns {OpenState} The state and its switches
+ * @param {RefObject<HTMLElement | null>} anchor - The last trigger
+ * @param {RefObject<HTMLElement | null>} tip - The tooltip
+ * @returns The open state and its handlers
  */
-const useOpen = () => {
+const useOpen = (anchor, tip) => {
   const [open, setOpen] = useState(false);
-  const why = useRef({ hover: false, focus: false, pinned: false });
+  const clicked = useRef(false);
   const timer = useRef(
     /** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined)
   );
-  /** Opens or closes the tooltip by what holds it open now. */
-  const sync = () => {
-    const { hover, focus, pinned } = why.current;
-    setOpen(hover || focus || pinned);
-  };
-  /** Closes the tooltip, whatever held it open. */
-  const close = () => {
+  const release = useCallback(() => {
     clearTimeout(timer.current);
-    Object.assign(why.current, { hover: false, focus: false, pinned: false });
+    if (dismissActive === close) {
+      dismissActive = undefined;
+    }
+  }, []);
+  const close = useCallback(() => {
+    release();
+    clicked.current = false;
     setOpen(false);
-  };
-  /** @param {boolean} on - Whether a mouse is over the trigger or the tooltip */
-  const hover = on => {
+  }, []);
+
+  useLayoutEffect(() => release, []);
+  useLayoutEffect(() => {
+    // A refresh can replace a trigger without sending leave or blur.
+    if (open && (!anchor.current?.isConnected || !tip.current)) {
+      close();
+    }
+  });
+  useLayoutEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+    window.addEventListener('blur', close);
+    return () => window.removeEventListener('blur', close);
+  }, [open]);
+
+  /** @param {Event} event - Entry into the trigger */
+  const show = event => {
+    anchor.current = /** @type {HTMLElement} */ (event.currentTarget);
     clearTimeout(timer.current);
-    if (on) {
-      why.current.hover = true;
-      sync();
+    if (dismissActive !== close) {
+      dismissActive?.();
+      dismissActive = close;
+    }
+    setOpen(true);
+  };
+  /** Leave time to move the pointer from the trigger onto the tooltip. */
+  const leave = () => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(close, HIDE_DELAY_MS);
+  };
+  /** @param {MouseEvent} event - A click or tap on a tooltip control */
+  const toggle = event => {
+    if (clicked.current) {
+      close();
     } else {
-      timer.current = setTimeout(() => {
-        why.current.hover = false;
-        sync();
-      }, HIDE_DELAY_MS);
+      clicked.current = true;
+      show(event);
     }
   };
 
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  return { open, why: why.current, sync, close, hover };
+  /** Keep the tooltip visible while the pointer is over its text. */
+  const enterTip = () => clearTimeout(timer.current);
+  return { open, close, show, leave, enterTip, toggle };
 };
 
 /**
- * The handlers a tooltip puts on its trigger. Each remembers the element it
- * runs on, which the tooltip is placed by. A tap fires pointer events too,
- * but it opens the tooltip as a click, which pins it.
+ * Let touch screens use a tap without treating it as a hover.
  *
- * @param {RefObject<HTMLElement | null>} anchor - Set to the trigger
- * @param {OpenState} state - The tooltip's state
- * @returns {Record<string, (event: any) => void>} The handlers, by prop
+ * @param {ReturnType<typeof useOpen>} state - The tooltip's switches
+ * @param {boolean} toggleOnClick - Whether a tap toggles the tooltip
+ * @returns The trigger's event handlers
  */
-const triggerHandlers = (anchor, { why, sync, close, hover }) => {
-  /** @param {Event} event - An event of the trigger */
-  const from = event => {
-    anchor.current = /** @type {HTMLElement} */ (event.currentTarget);
-  };
-
-  return {
-    /** @param {PointerEvent} event - The pointer entered the trigger */
-    onPointerEnter: event => {
-      if (event.pointerType !== 'touch') {
-        from(event);
-        hover(true);
-      }
-    },
-    /** @param {PointerEvent} event - The pointer left the trigger */
-    onPointerLeave: event => {
-      if (event.pointerType !== 'touch') {
-        hover(false);
-      }
-    },
-    /** @param {FocusEvent} event - The trigger got focus */
-    onFocus: event => {
-      from(event);
-      why.focus = true;
-      sync();
-    },
-    /** Focus left the trigger, which unpins the tooltip too. */
-    onBlur: () => {
-      why.focus = false;
-      why.pinned = false;
-      sync();
-    },
-    /** @param {MouseEvent} event - A click, tap, Enter or Space */
-    onClick: event => {
-      from(event);
-      if (why.pinned) {
-        close();
-      } else {
-        why.pinned = true;
-        sync();
-      }
-    },
-  };
-};
+const triggerHandlers = (state, toggleOnClick) => ({
+  /** @param {PointerEvent} event - Entry into the trigger */
+  onPointerEnter: event => {
+    if (event.pointerType !== 'touch') {
+      state.show(event);
+    }
+  },
+  /** @param {PointerEvent} event - Exit from the trigger */
+  onPointerLeave: event => {
+    if (event.pointerType !== 'touch') {
+      state.leave();
+    }
+  },
+  onFocus: state.show,
+  onBlur: state.close,
+  ...(toggleOnClick && { onClick: state.toggle }),
+});
 
 /**
  * Calls the trigger's own handlers before the tooltip's.
@@ -312,21 +304,22 @@ const chain = (own, handlers) =>
 
 /**
  * A short text about an element, shown next to it while the pointer is over
- * it or it has keyboard focus, and pinned open by a click or tap, which
- * touch screens need. Escape or a press elsewhere closes it. The element names
+ * it or it has keyboard focus. A tap can toggle it on touch screens unless
+ * the trigger has its own action. The element names
  * the tooltip with `aria-describedby`, so screen readers read the text as its
  * description, open or not. The tooltip sits in the top layer, out of the
  * page's flow, so it never moves the layout, and stays inside the viewport.
  *
- * @param {{ content: Markup, children: Markup }} props - The text, and the one
+ * @param {{ content: Markup, children: Markup, toggleOnClick?: boolean }}
+ * props - The text, whether a click toggles it, and the one
  * element it is about: focusable, like a button, so the keyboard reaches it
  * @returns {Markup} The element and its tooltip
  */
-export const Tooltip = ({ content, children }) => {
+export const Tooltip = ({ content, children, toggleOnClick = true }) => {
   const id = `tip-${useId()}`;
   const anchor = useRef(/** @type {HTMLElement | null} */ (null));
   const tip = useRef(/** @type {HTMLElement | null} */ (null));
-  const state = useOpen();
+  const state = useOpen(anchor, tip);
   usePlacement(state.open, state.close, anchor, tip);
   useDismiss(state.open, state.close, anchor, tip);
 
@@ -339,7 +332,7 @@ export const Tooltip = ({ content, children }) => {
   const described = [own['aria-describedby'], id].filter(Boolean).join(' ');
 
   return html`${cloneElement(element, {
-      ...chain(own, triggerHandlers(anchor, state)),
+      ...chain(own, triggerHandlers(state, toggleOnClick)),
       'aria-describedby': described,
     })}<span
       ref=${tip}
@@ -348,8 +341,8 @@ export const Tooltip = ({ content, children }) => {
       class="tooltip"
       popover="manual"
       hidden=${!state.open}
-      onPointerEnter=${() => state.hover(true)}
-      onPointerLeave=${() => state.hover(false)}
+      onPointerEnter=${state.enterTip}
+      onPointerLeave=${state.leave}
       >${content}</span
     >`;
 };
