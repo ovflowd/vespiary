@@ -11,6 +11,7 @@ import { createConnection, Socket } from 'node:net';
 import { StringDecoder } from 'node:string_decoder';
 
 import { unavailable } from '#core/errors.mjs';
+import { createPaths } from '#core/paths.mjs';
 import { runCommand } from '#core/process.mjs';
 
 import {
@@ -21,6 +22,7 @@ import {
 } from './constants.mjs';
 import { probeGpu } from './gpu.mjs';
 import { processStartTime } from './proc.mjs';
+import { clearReviews } from './review-scratch.mjs';
 import { probeSandbox } from './sandbox-probe.mjs';
 import { agentReplySchema, agentRequestSchema } from './schemas.mjs';
 import { runExecWrapper } from './wrapper.mjs';
@@ -169,6 +171,12 @@ export const serveAgentRequest = async options => {
   const startTime = await processStartTime(process.pid);
   /** @type {SandboxProbe | undefined} */
   let sandbox;
+  if (request.op === 'clearReviews') {
+    await clearReviews(
+      createPaths(home).job(request.jobId).dir,
+      request.attempt
+    );
+  }
   if (request.op === 'sandbox') {
     sandbox = await probeSandbox(env);
   }

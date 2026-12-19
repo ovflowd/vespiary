@@ -65,7 +65,10 @@ const SectionCard = ({ sections, current, tab, query, matches }) => {
     title=${humanize(current)}
     actions=${html`<${CliCommands} commands=${commands} />`}
   >
-    <p class="muted">${SECTION_DESCRIPTIONS[current] ?? ''}</p>
+    <p class="muted">
+      ${SECTION_DESCRIPTIONS[current] ?? ''}
+      ${current === 'cluster' ? html`<a href=${href('/tunnel')}>View Tunnel</a>` : null}
+    </p>
     ${
       matches && !here && matches.sections.size > 0
         ? html`<${Notice}

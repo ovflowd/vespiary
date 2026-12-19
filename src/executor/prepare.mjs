@@ -23,6 +23,8 @@ import {
 } from './launch-files.mjs';
 import { promptText } from './prompt.mjs';
 import { repositoryIdentity } from './publish.mjs';
+import { parentReview, reviewCwd } from './review-export.mjs';
+import { attemptScratch } from './review-scratch.mjs';
 import { bestEffort } from './runtime.mjs';
 import { prepareSource } from './sources.mjs';
 import { saveState } from './state.mjs';
@@ -127,8 +129,7 @@ const requestedGpu = async item => {
  * @param {TrackedJob} item - The job
  * @param {{ project: Project, workspace: Workspace, commits: boolean }}
  * target - Where the job runs and whether its agent can commit
- * @returns {Promise<GpuGrant | null | undefined>} The GPU the job asked for
- * (see requestedGpu)
+ * @returns {Promise<{gpu:GpuGrant|null|undefined, scratch:string, reviewExport:boolean}>} Launch directories and GPU grant
  */
 const prepareScratch = async (
   runtime,
@@ -142,13 +143,19 @@ const prepareScratch = async (
     { what: 'clear the scratch directory', jobId: item.id },
     () => rm(files.scratch, { recursive: true, force: true })
   );
-  await mkdir(files.scratch, { recursive: true, mode: 0o700 });
+  const reviewExport = parentReview(item.state.job) && workspace.isGit;
+  const scratch = reviewExport
+    ? attemptScratch(files.scratch, item.state.attempt)
+    : files.scratch;
+  if (!reviewExport) {
+    await mkdir(files.scratch, { recursive: true, mode: 0o700 });
 
-  if (runtime.isolated) {
-    await chmodNoFollow(files.scratch, 0o770);
+    if (runtime.isolated) {
+      await chmodNoFollow(files.scratch, 0o770);
+    }
   }
-
   const prompt = promptText(runtime.paths, {
+    scratch,
     job: item.state.job,
     project,
     workspace,
@@ -162,7 +169,7 @@ const prepareScratch = async (
     runtime.isolated ? { mode: 0o640 } : {}
   );
 
-  return gpu;
+  return { gpu, scratch, reviewExport };
 };
 
 /**
@@ -295,38 +302,35 @@ export const prepare = async (runtime, item) => {
   const files = runtime.paths.job(job.id);
   await prepareJobDir(runtime, item);
   const all = await runtime.ctx.services.settings.getAll();
-  const providers = all.providers;
-  const { account, workspace, project, detected, grant } = await resolveJob(
-    runtime,
-    item,
-    all
-  );
+  const resolved = await resolveJob(runtime, item, all);
+  const { account, workspace, project, detected, grant } = resolved;
   const adapter = getProvider(job.provider);
   const settings =
-    providers[/** @type {keyof Settings['providers']} */ (job.provider)];
-  const commits = adapter.canCommit?.(settings) ?? true;
-  const gpu = await prepareScratch(runtime, item, {
+    all.providers[/** @type {keyof Settings['providers']} */ (job.provider)];
+  const { gpu, scratch, reviewExport } = await prepareScratch(runtime, item, {
     project,
     workspace,
-    commits,
+    commits: adapter.canCommit?.(settings) ?? true,
   });
   const endpoint = await agentAccess(runtime, item, all.swarm.jobTimeoutMin);
   const gate = await gateCommand(runtime, endpoint, job.provider);
   const signing = await agentSigning(runtime, item, grant, all);
 
   const invocation = adapter.buildExec({
-    cwd: workspace.cwd,
+    instructionCwd: workspace.cwd,
+    reviewExport,
+    cwd: reviewExport ? reviewCwd(workspace, scratch) : workspace.cwd,
     settings,
-    allProviders: providers,
+    allProviders: all.providers,
     model: item.state.model,
     mode: job.mode,
     promptFile: files.prompt,
-    resultFile: files.result,
+    resultFile: reviewExport ? undefined : files.result,
     mcp: endpoint && { url: endpoint.mcpUrl, token: endpoint.token },
     gateCommand: gate,
     approvalTimeoutSec: all.messaging.approvals.timeoutSec,
     filesDir: files.dir,
-    writableRoots: writableRootsOf(job, files.scratch, workspace),
+    writableRoots: writableRootsOf(job, scratch, workspace),
     account,
     detected,
   });
@@ -347,6 +351,8 @@ export const prepare = async (runtime, item) => {
     endpoint,
     signing,
     ...agentGit(grant),
+    reviewExport,
+    scratch,
     invocation,
   });
 

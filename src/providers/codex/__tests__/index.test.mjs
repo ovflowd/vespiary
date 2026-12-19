@@ -107,6 +107,24 @@ describe('codex', () => {
     assert.ok(!run.args.includes('--add-dir'));
   });
 
+  it('allows verification only in the review export and scratch', () => {
+    const run = adapter.buildExec(
+      buildOptions({
+        settings,
+        mode: 'ro',
+        reviewExport: true,
+        cwd: '/scratch/export',
+        writableRoots: ['/scratch'],
+      })
+    );
+    assert.equal(
+      run.args[run.args.indexOf('--sandbox') + 1],
+      'workspace-write'
+    );
+    assert.equal(run.args[run.args.indexOf('-C') + 1], '/scratch/export');
+    assert.equal(run.args[run.args.indexOf('--add-dir') + 1], '/scratch');
+  });
+
   it('lets agents commit only outside the sandbox, which keeps git metadata read-only', () => {
     assert.equal(adapter.canCommit?.(settings), false);
     assert.equal(

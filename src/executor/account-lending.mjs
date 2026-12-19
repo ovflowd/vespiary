@@ -10,6 +10,7 @@ import { getProvider } from '#providers/registry.mjs';
 import { ACCOUNT_DIR, LOGIN_FILE_MAX_BYTES } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
+import { parentReview } from './review-export.mjs';
 import { bestEffort } from './runtime.mjs';
 import { saveState } from './state.mjs';
 
@@ -128,7 +129,7 @@ export const selectAccount = async (runtime, item) => {
     runtime.paths.home,
     account
   );
-  if (!runtime.isolated) {
+  if (!runtime.isolated && !parentReview(job)) {
     return credential;
   }
 

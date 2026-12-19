@@ -5,7 +5,7 @@ import { GATE_CONFIG_FILE } from '#security/constants.mjs';
 import { commandsOf, hookProblem } from '#security/deployed-hooks.mjs';
 import { gateHookArgv } from '#security/gate.mjs';
 
-import { cleanup, failPreparation } from './cleanup.mjs';
+import { cleanup, failPreparation, removeReview } from './cleanup.mjs';
 import { finish } from './finish.mjs';
 import { newTrackedJob, readPid, readStatus } from './job-files.mjs';
 import { isProcessAlive } from './proc.mjs';
@@ -203,6 +203,15 @@ const adopt = async (runtime, job) => {
  */
 const stopOrphans = async (runtime, held) => {
   const names = await readdir(stateDir(runtime.paths)).catch(() => []);
+  for (const name of names) {
+    const match = /^(.+)\.([^.]+)\.review$/.exec(name);
+    if (match) {
+      const [, jobId, attempt] = match;
+      await bestEffort(runtime, { what: 'retry review cleanup', jobId }, () =>
+        removeReview(runtime, jobId, attempt)
+      );
+    }
+  }
   const jobIds = names
     .filter(name => name.endsWith('.json'))
     .map(name => name.slice(0, -'.json'.length))

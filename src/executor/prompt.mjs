@@ -1,11 +1,14 @@
 import { isFileProject } from '#services/projects.mjs';
 
+import { parentReview, reviewCwd } from './review-export.mjs';
+
 /** @import { Paths } from '#core/types.d.ts' */
 /** @import { LeasedJob, Project } from '#services/types.d.ts' */
 /** @import { GpuGrant, Workspace } from './types.d.ts' */
 
 /**
  * @typedef {object} PromptInput
+ * @property {string} [scratch] - Attempt directory
  * @property {LeasedJob} job - The job
  * @property {Project} project - Its project
  * @property {Workspace} workspace - Its workspace
@@ -90,13 +93,23 @@ const gpuRule = grant =>
  */
 export const promptText = (
   paths,
-  { job, project, workspace, push, commits = true, gpu }
+  {
+    job,
+    project,
+    workspace,
+    push,
+    commits = true,
+    gpu,
+    scratch = paths.job(job.id).scratch,
+  }
 ) => {
-  const files = paths.job(job.id);
+  const review = parentReview(job) && workspace.isGit;
   const lines = [
     `You are running Vespiary job ${job.id} ("${job.title}") in project ${project.name}.`,
-    `- Work only inside ${workspace.cwd}.`,
-    `- Scratch files go under $TMPDIR (${files.scratch}), never /tmp.`,
+    review
+      ? `- Read-only review of ${workspace.baseCommit}. Use the read-only checkout at ${workspace.cwd} for Git history. Leave the checkout and Git metadata unchanged. Do not commit or push.`
+      : `- Work only inside ${workspace.cwd}.`,
+    `- Scratch files go under $TMPDIR (${scratch}), never /tmp.`,
   ];
   if (workspace.commonDir) {
     lines.push(
@@ -105,7 +118,11 @@ export const promptText = (
   }
 
   const branch = branchRule(job, workspace, { push, commits });
-  if (branch) {
+  if (review) {
+    lines.push(
+      `- Run checks and npm ci if needed in the writable export at ${reviewCwd(workspace, scratch)} (your working directory). The npm cache is in private scratch. All scratch files are deleted after review. Your final message is the result.`
+    );
+  } else if (branch) {
     lines.push(branch);
   }
 
