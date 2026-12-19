@@ -47,7 +47,7 @@ export function createFakeTmux() {
     pane: READY_PANE,
     kills: 0,
     identity: 'orch-test:$1:%1:42:100',
-    command: '',
+    command: 'node',
   };
   /** @type {Tmux & { typed: typeof typed, sessions: typeof sessions, captures: string[], state: typeof state }} */
   const tmux = {

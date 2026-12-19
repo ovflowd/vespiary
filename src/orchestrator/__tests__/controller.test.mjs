@@ -194,7 +194,7 @@ describe('orchestrator controller (tmux mode)', () => {
     await h.orchestrator.tick();
     assert.equal(h.orchestrator.runtime.alternate, 'codex');
   });
-  it('restores the alternate before adoption and stops a mismatched pane', async () => {
+  it('restores the alternate before adoption and leaves a mismatched pane alone', async () => {
     const { runtime } = h.orchestrator;
     await h.services.settings.update('orchestrator', { fallbacks: ['codex'] });
     await h.services.accounts.verifyRun('codex', null, true);
@@ -213,7 +213,8 @@ describe('orchestrator controller (tmux mode)', () => {
     });
     await h.orchestrator.start();
     await h.orchestrator.tick();
-    assert.equal(h.tmux.sessions.length, 2);
+    assert.equal(runtime.state, 'identity mismatch');
+    assert.equal(h.tmux.sessions.length, 1);
   });
   it('stops a disallowed alternate even while it is busy', async () => {
     const { runtime } = h.orchestrator;
@@ -448,6 +449,79 @@ describe('orchestrator controller (tmux mode)', () => {
     });
   }
 
+  it('holds input after a live replacement until an owner restarts', async () => {
+    await h.orchestrator.tick();
+    h.tmux.state.command = 'grok';
+    h.tmux.state.identity = 'orch-test:$1:%1:43:101';
+    await h.orchestrator.tick();
+    const status = await h.orchestrator.status();
+    assert.equal(status.state, 'identity mismatch');
+    assert.equal(status.session, null);
+    await assert.rejects(
+      h.orchestrator.nudge({ by: 'admin', text: 'held message' }),
+      /identity mismatch/
+    );
+    await h.orchestrator.tick();
+    assert.deepEqual(h.tmux.typed, []);
+    assert.equal(h.tmux.state.kills, 0);
+    assert.equal(alertsOf(h, 'orchestrator.identity').length, 1);
+    await h.orchestrator.stop();
+    h.tmux.state.command = 'claude';
+    h.tmux.state.identity = 'orch-test:$1:%1:42:100';
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    assert.equal(h.orchestrator.runtime.state, 'identity mismatch');
+    assert.deepEqual(h.tmux.typed, []);
+    await h.orchestrator.restart({ by: 'owner' });
+    await h.orchestrator.tick();
+    await h.orchestrator.tick();
+    assert.match(String(typedLines(h)[0]), /held message/);
+    assert.equal(enterPresses(h), 1);
+  });
+
+  it('rechecks the command on a nudge between guard ticks', async () => {
+    await h.orchestrator.tick();
+    h.tmux.state.command = 'grok';
+    await assert.rejects(
+      h.orchestrator.nudge({ by: 'admin' }),
+      /identity mismatch/
+    );
+    assert.deepEqual(h.tmux.typed, []);
+  });
+
+  it('leaves owner chat pending when the pane changes between ticks', async () => {
+    await h.orchestrator.tick();
+    const owner = await h.services.people.create({
+      name: 'Alice',
+      roles: ['owner'],
+    });
+    h.tmux.state.identity = 'orch-test:$1:%2:42:100';
+    const request = await h.services.requests.post({
+      text: 'held chat',
+      source: 'chat',
+      fromLabel: 'Alice',
+      personId: owner.id,
+    });
+    await waitUntil(() => h.orchestrator.runtime.identityMismatch, {
+      what: 'the chat identity check',
+    });
+    const pending = await h.orchestrator.runtime.gatherPending();
+    assert.ok(pending.requests.some(item => item.id === request.id));
+    assert.deepEqual(h.tmux.typed, []);
+  });
+
+  it('withholds Enter if the pid is reused during typing', async () => {
+    await h.orchestrator.tick();
+    h.tmux.sendLiteral = async () => {
+      h.tmux.state.identity = 'orch-test:$1:%1:42:101';
+    };
+    await assert.rejects(
+      h.orchestrator.nudge({ by: 'admin', text: 'hello' }),
+      /identity mismatch/
+    );
+    assert.equal(enterPresses(h), 0);
+  });
+
   it('rejects a replaced pane, reused pid or different account on recovery', async () => {
     await h.services.settings.update('orchestrator', { provider: 'codex' });
     await h.orchestrator.tick();
@@ -467,6 +541,10 @@ describe('orchestrator controller (tmux mode)', () => {
       const launches = h.tmux.sessions.length;
       await h.orchestrator.start();
       await h.orchestrator.tick();
+      assert.equal(runtime.state, 'identity mismatch');
+      assert.equal(h.tmux.sessions.length, launches);
+      h.tmux.state.command = 'codex';
+      await h.orchestrator.restart({ by: 'owner' });
       assert.equal(h.tmux.sessions.length, launches + 1);
     }
   });
@@ -1221,7 +1299,8 @@ describe('orchestrator controller (headless mode)', () => {
     assert.ok(route.sessionId);
   });
 
-  it('resumes the saved headless alternate and keeps pending messages', async () => {
+  it('resumes the saved headless alternate and keeps pending messages', async t => {
+    const starts = t.mock.method(h.orchestrator.headless, 'startTurn');
     const { runtime } = h.orchestrator;
     await h.services.settings.update('orchestrator', { fallbacks: ['codex'] });
     await h.services.accounts.verifyRun('codex', null, true);
@@ -1238,11 +1317,19 @@ describe('orchestrator controller (headless mode)', () => {
     assert.equal(runtime.alternate, 'codex');
     assert.deepEqual(runtime.wakes, ['owner message']);
     await h.orchestrator.tick();
-    await waitUntil(async () => runtime.state === 'idle', {
-      what: 'alternate resume',
-    });
+    await waitUntil(
+      () => h.provider.turns.length >= 3 && !h.orchestrator.headless.running,
+      { what: 'the resume and queued wake to finish' }
+    );
+    assert.equal(runtime.state, 'idle');
     assert.equal(runtime.session?.provider, 'codex');
-    assert.equal(h.provider.turns.at(-1)?.sessionId, 'sess-new');
+    assert.equal(h.provider.turns[1]?.sessionId, 'sess-new');
+    assert.equal(h.provider.turns.length, 3);
+    const prompts = starts.mock.calls.map(call => call.arguments[0]);
+    assert.equal(prompts.join('\n').split('owner message').length, 2);
+    assert.deepEqual(runtime.wakes, []);
+    const saved = await runtime.kvGet('wakes');
+    assert.deepEqual(saved, []);
   });
   it('runs the resume prompt as a first turn, keeps the session id and records usage', async () => {
     await h.orchestrator.tick();

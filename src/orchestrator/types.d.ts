@@ -77,6 +77,7 @@ export interface CoordinatedMember {
 export type ClaimKind = 'request' | 'job';
 
 export type OrchestratorState =
+  | 'identity mismatch'
   | 'starting'
   | 'working'
   | 'idle'

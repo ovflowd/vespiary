@@ -28,6 +28,7 @@ import { viewableCapture } from './pane.mjs';
 import { OrchestratorRuntime } from './runtime.mjs';
 import { SessionSetup } from './setup.mjs';
 import { TmuxDriver } from './tmux-driver.mjs';
+import { typeNudge } from './tmux-input.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
 
@@ -146,7 +147,7 @@ export class Orchestrator {
    */
   async #tickNow() {
     const { runtime } = this;
-    if (!runtime.active) {
+    if (!runtime.active || runtime.identityMismatch) {
       return;
     }
 
@@ -288,7 +289,7 @@ export class Orchestrator {
     const keepSession =
       this.ctx.isLeader() && runtime.session?.mode !== 'headless';
     await runtime.serial(async () => {
-      if (!keepSession) {
+      if (!keepSession && !runtime.identityMismatch) {
         await this.tmuxDriver.kill();
       }
     });
@@ -375,6 +376,9 @@ export class Orchestrator {
     await this.runtime.setManualStop(false);
     this.setup.redetectNext();
     await this.runtime.serial(async () => {
+      if (this.runtime.identityMismatch) {
+        throw conflict('orchestrator pane identity mismatch, restart required');
+      }
       if (settings.mode === 'headless') {
         return;
       }
@@ -431,6 +435,10 @@ export class Orchestrator {
     this.setup.redetectNext();
     await runtime.serial(async () => {
       await this.stopCurrent();
+      if (runtime.identityMismatch) {
+        await runtime.kvDelete('identityMismatch');
+        runtime.identityMismatch = false;
+      }
       await runtime.logRestart('manual', actor.by);
       runtime.guard = { ...runtime.guard, lastRestartAt: runtime.clock.now() };
 
@@ -447,28 +455,6 @@ export class Orchestrator {
     }
 
     return this.status();
-  }
-
-  /**
-   * Types a line into the tmux session.
-   *
-   * @param {string} line - The line
-   * @returns {Promise<void>}
-   */
-  async #typeNudge(line) {
-    const typed = await this.runtime.serial(async () => {
-      const alive = await this.tmux.hasSession();
-      if (!alive) {
-        throw conflict('the orchestrator session is not running');
-      }
-
-      return this.tmuxDriver.typeLine(line);
-    });
-    if (!typed) {
-      throw conflict(
-        "a dialog is open in the orchestrator's session, or a sign-in or setup screen; answer it first (vespiary orchestrator attach)"
-      );
-    }
   }
 
   /**
@@ -490,7 +476,7 @@ export class Orchestrator {
     const pending = await this.runtime.gatherPending();
     const line = nudgeLine({ by, text }, pending);
     if (settings.mode !== 'headless') {
-      await this.#typeNudge(line);
+      await typeNudge(this.tmuxDriver, line);
     } else if (!this.headless.startTurn(line, 'manual')) {
       this.headless.wake(line);
     }

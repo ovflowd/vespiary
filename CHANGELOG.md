@@ -522,6 +522,9 @@ Each release's notes are its section of this file (see
 - Verified Grok device logins work for jobs and orchestrator failover. Authentication errors
   invalidate verification even when the provider also reports a rate limit.
 
+- If a running orchestrator pane changes identity, Vespiary holds messages and alerts the owner
+  to restart it. Nodes that disable a fallback no longer reset its verification deadline.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

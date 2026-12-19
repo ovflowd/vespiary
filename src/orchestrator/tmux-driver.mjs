@@ -4,7 +4,6 @@ import { commandsOf } from '#security/deployed-hooks.mjs';
 import {
   EXIT_LINES,
   FAILED_STARTS_ALERT,
-  MAX_TYPED_LINE,
   NO_PANE_HINTS,
   PANE_LINES,
   QUICK_EXIT_MS,
@@ -12,9 +11,10 @@ import {
   STARTING_GRACE_MS,
 } from './constants.mjs';
 import { adoptPane } from './failover.mjs';
-import { evaluateGuard, initialGuardState, markTyped } from './guard.mjs';
-import { recordPane, matchesPane, holdLegacyPane } from './pane-identity.mjs';
-import { blocksTyping, classifyPane, paneSignature } from './pane.mjs';
+import { evaluateGuard, initialGuardState } from './guard.mjs';
+import { recordPane, validatePane, holdLegacyPane } from './pane-identity.mjs';
+import { classifyPane, paneSignature } from './pane.mjs';
+import { deliverPending, typeLine } from './tmux-input.mjs';
 import {
   buildInteractiveInvocation,
   describeQuickExit as quickExit,
@@ -193,56 +193,11 @@ export class TmuxDriver {
   }
 
   /**
-   * Types a message and presses Enter, unless a dialog or a sign-in or
-   * first-run screen is (or becomes) visible: a keypress could answer it. A
-   * short single line is typed; longer or multi-line text is pasted whole, so
-   * newlines don't press Enter early and nothing is cut.
-   *
    * @param {string} text - The message
    * @returns {Promise<boolean>} True when it was sent
    */
-  async typeLine(text) {
-    const before = await this.tmux.capture({ lines: PANE_LINES });
-    if (blocksTyping(this.#classify(before))) {
-      return false;
-    }
-
-    const leading = await this.runtime.stillLeader(
-      'typing into the orchestrator'
-    );
-    if (!leading) {
-      return false;
-    }
-
-    await this.tmux.sendKeys('C-u');
-    if (text.includes('\n') || text.length > MAX_TYPED_LINE) {
-      await this.tmux.pasteText(text);
-    } else {
-      await this.tmux.sendLiteral(text);
-    }
-
-    await this.sleep(this.typeDelayMs);
-    const typed = await this.tmux.capture({ lines: PANE_LINES });
-    if (blocksTyping(this.#classify(typed))) {
-      // The typed text itself can read as a screen (a pasted sign-in menu
-      // hides the prompt), and left in the input box it would block every
-      // later try, so clear it; C-u only edits a line, it answers nothing.
-      await this.tmux.sendKeys('C-u');
-
-      return false;
-    }
-
-    await this.tmux.sendKeys('Enter');
-    await this.sleep(this.typeDelayMs);
-    const after = await this.tmux
-      .capture({ lines: PANE_LINES })
-      .catch(() => null);
-    this.runtime.guard = markTyped(
-      this.runtime.guard,
-      after === null ? null : paneSignature(after)
-    );
-
-    return true;
+  typeLine(text) {
+    return typeLine(this, text, pane => this.#classify(pane));
   }
 
   /**
@@ -480,19 +435,11 @@ export class TmuxDriver {
       return;
     }
 
+    const valid = await validatePane(this, pane);
+    if (!valid) {
+      return;
+    }
     if (!runtime.session) {
-      const matches = await matchesPane(this, pane);
-      if (matches === null) {
-        return;
-      }
-      if (!matches) {
-        await this.kill();
-        await this.launch({
-          reason: 'session identity mismatch',
-          resume: false,
-        });
-        return;
-      }
       runtime.session = await adoptPane(this);
     }
 
@@ -508,8 +455,15 @@ export class TmuxDriver {
 
     const activity = await this.usage.collect();
     const { result, view } = await this.#watch(session, activity);
+    const sent = await deliverPending(this, session.provider, view);
+    if (sent) {
+      return;
+    }
     for (const action of result.actions) {
       await this.#perform(action);
+      if (runtime.identityMismatch) {
+        return;
+      }
     }
 
     if (result.actions.some(action => action.type === 'restart')) {

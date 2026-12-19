@@ -243,6 +243,11 @@ export const restoreRoute = async runtime => {
     runtime.handoff = route.handoff;
     runtime.unavailableUntil = new Map(route.unavailable);
   }
+  const mismatch = await runtime.kvGet('identityMismatch');
+  runtime.identityMismatch = Boolean(mismatch);
+  if (runtime.identityMismatch) {
+    await runtime.setState('identity mismatch');
+  }
   const lines = await runtime.kvGet('wakes');
   runtime.wakes = lines ?? [];
 };

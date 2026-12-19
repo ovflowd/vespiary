@@ -71,7 +71,32 @@ const waitingResets = (candidate, accounts, options) => {
 };
 
 /**
- * Keep a single deadline across lease attempts, including daemon restarts.
+ * @param {Row} row - Waiting job
+ * @param {string[]} providers - Targets this node can verify
+ * @param {Parameters<typeof routeJob>[2]} options - Node report
+ */
+const verificationDeadlines = (row, providers, options) => {
+  const { now } = options;
+  const previous = schedulingMetadata(row).waitingForCapacity;
+  const targets = { ...previous?.targets };
+  const interval = 15 * MINUTE_MS;
+  for (const id of providers) {
+    const saved =
+      targets[id] ??
+      (Array.isArray(previous?.providers) && previous.providers.includes(id)
+        ? previous
+        : null);
+    const since = Number.isSafeInteger(saved?.since) ? saved.since : now;
+    const until = since + (Math.floor((now - since) / interval) + 1) * interval;
+    targets[id] = { since, until };
+  }
+  const since = Math.max(...providers.map(id => targets[id].since));
+  const until = Math.min(...providers.map(id => targets[id].until));
+  return { targets, since, until };
+};
+
+/**
+ * Keep each target’s deadline across node reports and daemon restarts.
  * @param {QueueDeps} deps - Queue services
  * @param {Row} row - Waiting job
  * @param {Parameters<typeof routeJob>[2]} options - Node report
@@ -104,10 +129,11 @@ const verificationWait = async (deps, row, options, reason) => {
   if (!providers.length) {
     return;
   }
-  const previous = schedulingMetadata(row).waitingForCapacity?.since;
-  const since = Number.isSafeInteger(previous) ? previous : now;
-  const interval = 15 * MINUTE_MS;
-  const until = since + (Math.floor((now - since) / interval) + 1) * interval;
+  const { targets, since, until } = verificationDeadlines(
+    row,
+    providers,
+    options
+  );
   const text = `waiting for verification of ${providers.join(', ')}`;
   if (now - since >= 2 * HOUR_MS && providers.length === ids.size) {
     const result = await deps.store.run(
@@ -128,6 +154,7 @@ const verificationWait = async (deps, row, options, reason) => {
     until,
     since,
     providers,
+    targets,
   };
 };
 
@@ -148,13 +175,16 @@ export const recordWait = async (deps, candidate, options, reason) => {
   if (
     !verification &&
     Number.isSafeInteger(metadata.waitingForCapacity?.since) &&
-    ['is disabled', 'is unavailable', 'is signed out'].includes(reason)
+    reason !== 'invalid provider policy'
   ) {
     return;
   }
-  if (verification && options.now >= verification.since + 15 * MINUTE_MS) {
+  // Each executor throttles its own probes against its own credentials.
+  if (verification) {
     for (const id of verification.providers) {
-      options.verificationDue?.(id, candidate.account_id);
+      if (options.now >= verification.targets[id].since + 15 * MINUTE_MS) {
+        options.verificationDue?.(id, candidate.account_id);
+      }
     }
   }
   const waiting = verification ?? {

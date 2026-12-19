@@ -199,7 +199,7 @@ const tellTeamChanged = async ({ runtime, tmux, tmuxDriver }, team) => {
  */
 const applySettings = async (wiring, by) => {
   const { runtime, setup, tmuxDriver } = wiring;
-  if (!runtime.active) {
+  if (!runtime.active || runtime.identityMismatch) {
     return;
   }
 
