@@ -402,6 +402,7 @@ export interface OrchestratorStatus {
   usageLimited: UsageLimited | null;
   /** The usage windows last seen for its account (or the CLI's own login). */
   usageWindows: ObservedWindow[];
+  usageProbe?: { supported: boolean; interval: number; error?: string };
   error: string | null;
   /** How the last headless turn ended. */
   lastTurn?: Omit<LastTurn, 'text'>;

@@ -88,7 +88,23 @@ const getUsage = async (ctx, request) => {
 const getLimits = async ctx => {
   const limits = await ctx.services.usageWindows.list();
 
-  return { now: ctx.clock.now(), limits };
+  const accounts = await ctx.services.accounts.list();
+  const { usageRefreshMin } = await ctx.services.settings.get('swarm');
+  const probes = new Map(
+    accounts.map(account => [
+      account.id,
+      ctx.services.usageRefresh.status(account, usageRefreshMin),
+    ])
+  );
+  return {
+    now: ctx.clock.now(),
+    limits: limits.map(item => ({
+      ...item,
+      usageProbe: item.accountId
+        ? probes.get(item.accountId)
+        : { supported: false, interval: usageRefreshMin },
+    })),
+  };
 };
 
 /** @type {RouteSpec[]} */

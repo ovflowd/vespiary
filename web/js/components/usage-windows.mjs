@@ -11,6 +11,8 @@ const WINDOW_LABELS = Object.freeze(
   /** @type {Record<string, string>} */ ({
     session: '5-hour',
     weekly: 'Weekly',
+    monthly: 'Monthly',
+    premium: 'Premium interactions',
     weekly_opus: 'Weekly (Opus)',
     weekly_sonnet: 'Weekly (Sonnet)',
   })
@@ -55,22 +57,57 @@ const detailOf = (window, now) => {
 };
 
 /**
+ * @typedef {{supported:boolean,interval:number,error?:string}} Probe
+ */
+/**
+ * Rate each observation independently of when the page loaded.
+ * @param {number} age - Milliseconds since measurement
+ * @param {number} interval - Configured minutes
+ */
+export const freshness = (age, interval) => {
+  if (age >= 3600000) {
+    return 'stale';
+  }
+  return interval > 0 && age >= interval * 120000 ? 'aging' : 'fresh';
+};
+/**
+ * Explain why a reading may be out of date.
+ * @param {Probe} [probe] - Latest check
+ */
+const explain = probe => {
+  if (probe?.error) {
+    return `Last probe failed · ${probe.error}`;
+  }
+  return probe?.interval === 0
+    ? 'Scheduled refresh is off.'
+    : 'Time of the oldest displayed measurement. A provider may omit some windows.';
+};
+
+/**
  * An account's usage windows as meters that turn red near the limit, with
  * when they were last reported. A window whose reset has passed shows empty.
  *
- * @param {{ windows: UsageWindow[] | undefined, empty?: string }} props - The
+ * @param {{ windows: UsageWindow[] | undefined, probe?:Probe,empty?: string }} props - The
  * windows, and what to say when there are none
  * @returns {Markup} The meters
  */
-export const UsageWindows = ({ windows, empty = 'None reported' }) => {
+export const UsageWindows = ({ windows, probe, empty = 'None reported' }) => {
   const list = sorted(windows ?? []);
+  const passive =
+    probe?.supported === false
+      ? 'Usage only updates when the account runs.'
+      : '';
+  const reason = passive || explain(probe);
   if (list.length === 0) {
-    return html`<span class="muted small">${empty}</span>`;
+    return html`<span class="muted small" title=${reason}
+      >${passive || empty}</span
+    >`;
   }
 
   const now = Date.now();
-  const newest = Math.max(...list.map(window => window.observedAt));
+  const oldest = Math.min(...list.map(window => window.observedAt));
 
+  const state = freshness(now - oldest, probe?.interval ?? 10);
   return html`<div class="usage-windows">
     ${list.map(
       window =>
@@ -80,23 +117,28 @@ export const UsageWindows = ({ windows, empty = 'None reported' }) => {
           detail=${detailOf(window, now)}
         />`
     )}
-    <span class="muted small">As of <${Time} at=${newest} /></span>
+    <span class=${`small usage-age ${state}`} title=${reason}
+      >As of
+      <${Time} at=${oldest} />${state === 'stale' ? ' · stale' : ''}</span
+    >
+    ${passive ? html`<span class="muted small">${passive}</span>` : null}
   </div>`;
 };
 
 /**
  * The usage windows of every account, by account id, from GET /usage/limits.
  *
- * @returns {Map<string, UsageWindow[]>} The windows; empty until loaded or
+ * @returns {Map<string, {windows:UsageWindow[],usageProbe?:Probe}>} The windows; empty until loaded or
  * when the daemon could not say
  */
 export const useWindowsByAccount = () => {
   const limits = useResource(
     signal => api.get('/usage/limits', { signal }),
-    []
+    [],
+    { intervalMs: 60000 }
   );
   /** @type {any[]} */
   const records = limits.data?.limits ?? [];
 
-  return new Map(records.map(record => [record.accountId, record.windows]));
+  return new Map(records.map(record => [record.accountId, record]));
 };

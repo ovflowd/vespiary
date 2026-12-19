@@ -215,7 +215,7 @@ const OrchestratorCard = ({ current, leader }) => {
             ${orchestrator.provider ? html`<${Entry} term="Provider">${orchestrator.provider}<//>` : null}
             ${orchestrator.model ? html`<${Entry} term="Model">${orchestrator.model}<//>` : null}
             <${Entry} term="Leader">${leaderName}<//>
-            ${orchestrator.usageWindows?.length ? html`<${Entry} term="Usage limits"><${UsageWindows} windows=${orchestrator.usageWindows} /><//>` : null}
+            ${orchestrator.usageWindows?.length ? html`<${Entry} term="Usage limits"><${UsageWindows} probe=${orchestrator.usageProbe} windows=${orchestrator.usageWindows} /><//>` : null}
           <//>`
         : html`<${Loading} />`
     }

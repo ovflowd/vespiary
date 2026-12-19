@@ -71,6 +71,36 @@ const loginSettings = (ctx, env) => ({
 });
 
 /**
+ * A single leader timer handles changes to the polling interval.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {typeof fetch} [request] - HTTP transport
+ */
+const scheduleUsage = (ctx, request) => {
+  const service = ctx.services.usageRefresh;
+  let busy = false;
+  /** Skip overlapping sweeps. */
+  const tick = async () => {
+    if (busy || !ctx.isLeader()) {
+      return;
+    }
+    busy = true;
+    try {
+      await service.tick(request);
+    } catch {
+      ctx.log.warn('Usage refresh unavailable');
+    } finally {
+      busy = false;
+    }
+  };
+  const timer = setInterval(() => void tick(), 60000);
+  timer.unref();
+  return () => {
+    clearInterval(timer);
+    service.stop();
+  };
+};
+
+/**
  * The providers module: validates role settings against what each provider
  * can do, registers account testers, serves provider status and runs guided
  * sign-ins.
@@ -128,6 +158,7 @@ export const createProvidersModule = (options = {}) => {
       const { services } = ctx;
 
       models = startModels(ctx, detector, options.fetch);
+      cleanups.push(scheduleUsage(ctx, options.fetch));
 
       // Tests bring their own terminals and leave the real tmux alone.
       if (!options.terminals) {

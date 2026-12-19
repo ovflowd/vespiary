@@ -585,6 +585,8 @@ describe('CLI parity with the dashboard', () => {
         check: true,
       });
       await run(['accounts', 'test', account.id]);
+      await run(['accounts', 'refresh', account.id], { check: true });
+      await run(['accounts', 'refresh'], { check: true });
       await run(['accounts', 'rm', account.id, '--yes'], { check: true });
       const login = await json(['accounts', 'add', 'codex', '--cli-login']);
       assert.match(

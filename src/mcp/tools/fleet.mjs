@@ -93,6 +93,33 @@ export const fleetTools = [
   }),
 
   defineTool({
+    name: 'accounts_refresh',
+    title: 'Refresh account usage',
+    description:
+      'Read provider usage for one account by id or all enabled accounts. Does not start a model turn.',
+    access: 'admin',
+    input: z.strictObject({ id: z.string().min(1).max(64).optional() }),
+    annotations: {
+      readOnlyHint: false,
+      openWorldHint: true,
+      destructiveHint: false,
+    },
+    /**
+     * Refresh provider windows.
+     * @param args - Account selection
+     * @param call - Caller
+     */
+    async run(args, call) {
+      const report = await call.services.usageRefresh.refresh(args.id);
+      return result(
+        report.results
+          .map(row => `${row.id} ${row.status} ${row.error ?? ''}`)
+          .join('\n') || 'No accounts.',
+        report
+      );
+    },
+  }),
+  defineTool({
     name: 'accounts_status',
     title: 'Provider accounts',
     description:

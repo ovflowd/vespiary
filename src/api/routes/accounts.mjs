@@ -21,7 +21,13 @@ const listAccounts = async (ctx, request) => {
     provider: query.provider,
   });
 
-  return { accounts };
+  const { usageRefreshMin } = await ctx.services.settings.get('swarm');
+  return {
+    accounts: accounts.map(account => ({
+      ...account,
+      usageProbe: ctx.services.usageRefresh.status(account, usageRefreshMin),
+    })),
+  };
 };
 
 /**
@@ -126,8 +132,37 @@ const testAccount = async (ctx, request) => {
   return result;
 };
 
+/**
+ * Refresh one account or the whole fleet.
+ * @param {RouteContext} ctx - Services
+ * @param {FastifyRequest} request - Route parameters
+ */
+const refreshUsage = async (ctx, request) => {
+  const id = Object.hasOwn(/** @type {object} */ (request.params), 'id')
+    ? validate(idParams, request.params, 'params').id
+    : undefined;
+  const result = await ctx.services.usageRefresh.refresh(id);
+  await audit(ctx.services, request, {
+    action: 'account.refresh',
+    target: id ?? 'all',
+  });
+  return result;
+};
+
 /** @type {RouteSpec[]} */
 const ROUTES = [
+  {
+    method: 'POST',
+    url: '/accounts/refresh',
+    preHandler: requireAdmin(),
+    handler: refreshUsage,
+  },
+  {
+    method: 'POST',
+    url: '/accounts/:id/refresh',
+    preHandler: requireAdmin(),
+    handler: refreshUsage,
+  },
   {
     method: 'GET',
     url: '/accounts',

@@ -188,7 +188,7 @@ const NextStep = ({ item, manage, onPair }) => {
 /**
  * @typedef {object} ItemProps
  * @property {any} item - The integration
- * @property {UsageWindow[]} [windows] - An agent account's usage windows
+ * @property {{windows:UsageWindow[],usageProbe?:import('../../components/usage-windows.mjs').Probe}} [windows] - An agent account's usage windows
  * @property {() => void} reload - Reloads the list
  * @property {(item: any) => void} onSignIn - Opens the integration's sign-in
  * @property {(item: any) => void} onPair - Opens a chat channel's pairing
@@ -221,7 +221,7 @@ export const IntegrationItem = ({
     tags=${[kindInfo(item.kind, item.group).tag]}
     status=${integrationStatus(item.status)}
   >
-    ${windows?.length ? html`<${UsageWindows} windows=${windows} />` : null}
+    ${windows?.windows.length ? html`<${UsageWindows} probe=${windows.usageProbe} windows=${windows.windows} />` : null}
     <p class="muted small">
       ${item.usedBy > 0 ? `Used by ${usersText(item.users)}` : 'Not in use yet'}
       ${item.checkedAt ? html` · checked <${Time} at=${item.checkedAt} />` : null}

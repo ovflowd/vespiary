@@ -69,7 +69,7 @@ export const useIntegrations = group =>
  * @typedef {object} GroupCardsProps
  * @property {string} group - The group
  * @property {any[]} items - Its integrations
- * @property {Map<string, UsageWindow[]>} [windows] - Agent accounts' usage
+ * @property {Map<string, {windows:UsageWindow[],usageProbe?:import('../../components/usage-windows.mjs').Probe}>} [windows] - Agent accounts' usage
  * windows, by account id
  * @property {() => void} reload - Reloads the list
  * @property {(item: any) => void} onSignIn - Opens an integration's sign-in

@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { ActionButton } from '../components/buttons.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { AccountForm } from '../components/forms/account-form.mjs';
 import { Icon } from '../components/icons.mjs';
@@ -13,7 +14,6 @@ import {
   Loaded,
   SectionHeader,
 } from '../components/ui.mjs';
-import { useWindowsByAccount } from '../components/usage-windows.mjs';
 import { api } from '../lib/api.mjs';
 import { PROVIDERS } from '../lib/constants.mjs';
 import { useResource } from '../lib/hooks.mjs';
@@ -97,6 +97,33 @@ const AccountDialogs = ({ adding, replacing, loggingIn, open, reload }) => {
     <//>`;
 };
 
+/** Keep account diagnostics and measurements in sync. */
+const useAccounts = () => {
+  const accounts = useResource(signal => api.get('/accounts', { signal }), [], {
+    intervalMs: 60000,
+  });
+  const limits = useResource(
+    signal => api.get('/usage/limits', { signal }),
+    [],
+    { intervalMs: 60000 }
+  );
+  /** @type {any[]} */
+  const records = limits.data?.limits ?? [];
+  const windows = new Map(
+    records.map(record => [record.accountId, record.windows])
+  );
+  /** Reload both measurements and probe diagnostics. */
+  const reload = async () => {
+    await Promise.all([accounts.reload(), limits.reload()]);
+  };
+  /** Ask for every eligible login. */
+  const refresh = async () => {
+    await api.post('/accounts/refresh', {});
+    await reload();
+  };
+  return { accounts, windows, reload, refresh };
+};
+
 /**
  * Credentials the agents run with, grouped by provider, and the CLIs installed
  * on this node: the Agents section of the Integrations page.
@@ -104,8 +131,7 @@ const AccountDialogs = ({ adding, replacing, loggingIn, open, reload }) => {
  * @returns {Markup} The panel
  */
 export const AccountsPanel = () => {
-  const accounts = useResource(signal => api.get('/accounts', { signal }), []);
-  const windows = useWindowsByAccount();
+  const { accounts, windows, reload, refresh } = useAccounts();
   const [dialog, setDialog] = useState(
     /** @type {{ adding?: boolean, replacing?: any, loggingIn?: any }} */ ({})
   );
@@ -119,6 +145,9 @@ export const AccountsPanel = () => {
     <${SectionHeader}
       description="Credentials the agents run with. When a provider has several, they rotate by weight and the one with the most usage left goes first. Accounts that are rate-limited or out of usage are skipped."
     >
+      <${ActionButton} onClick=${refresh}
+        ><${Icon} name="refresh" />Refresh all<//
+      >
       <button
         type="button"
         class="primary"
@@ -143,7 +172,7 @@ export const AccountsPanel = () => {
             html`<${AccountRow}
               account=${account}
               windows=${windows.get(account.id)}
-              reload=${accounts.reload}
+              reload=${reload}
               onReplace=${(/** @type {any} */ replacing) => setDialog({ replacing })}
               onLogin=${(/** @type {any} */ loggingIn) => setDialog({ loggingIn })}
             />`
@@ -156,7 +185,7 @@ export const AccountsPanel = () => {
       replacing=${dialog.replacing}
       loggingIn=${dialog.loggingIn}
       open=${setDialog}
-      reload=${accounts.reload}
+      reload=${reload}
     />
   </div>`;
 };

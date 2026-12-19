@@ -60,7 +60,7 @@ const CredentialButtons = ({ account, onReplace, onLogin }) =>
           type="button"
           class="small"
           onClick=${() => onLogin(account)}
-          aria-label=${`Sign ${account.label} in`}
+          aria-label=${`Sign in to ${account.label}`}
         >
           <${Icon} name="login" />Sign in
         </button>`
@@ -87,6 +87,11 @@ const CredentialButtons = ({ account, onReplace, onLogin }) =>
  */
 const AccountControls = ({ account, reload, onReplace, onLogin }) => {
   const id = encodeURIComponent(account.id);
+  /** Read the limits without running a turn. */
+  const refresh = async () => {
+    await api.post(`/accounts/${id}/refresh`, {});
+    reload();
+  };
   /** Tests the credential and reports the outcome. */
   const test = async () => {
     const result = await api.post(`/accounts/${id}/test`, {});
@@ -110,6 +115,14 @@ const AccountControls = ({ account, reload, onReplace, onLogin }) => {
     }
   };
   return html`<${ActionButton}
+      class="small icon"
+      label="Refresh usage"
+      title="Refresh usage"
+      disabled=${!account.enabled || account.usageProbe?.supported === false}
+      onClick=${refresh}
+      ><${Icon} name="refresh"
+    /><//>
+    <${ActionButton}
       class="small"
       onClick=${test}
       label=${`Test ${account.label}`}
@@ -153,9 +166,10 @@ export const AccountRow = ({ account, windows, reload, onReplace, onLogin }) =>
     </td>
     <td>
       ${account.enabled ? html`<${Badge} tone="ok">enabled<//>` : html`<${Badge}>disabled<//>`}
+      ${account.usageProbe?.error ? html`<${Badge} tone="warn" detail=${account.usageProbe.error}>usage refresh failed<//>` : null}
     </td>
     <td class="num">${account.weight}</td>
-    <td><${UsageWindows} windows=${windows} /></td>
+    <td><${UsageWindows} probe=${account.usageProbe} windows=${windows} /></td>
     <td class="small">
       <${Time} at=${account.lastUsedAt} />
       ${account.lastError ? html` <${Badge} tone="danger" detail=${account.lastError}>last error<//>` : null}

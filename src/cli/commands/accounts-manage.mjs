@@ -80,6 +80,24 @@ export const registerAccountChecks = (io, accounts) => {
     );
   });
 
+  const refresh = accounts
+    .command('refresh')
+    .argument('[account]', ACCOUNT_REF)
+    .description('refresh usage for one or all accounts');
+  bind(io, clientOptions(refresh), async (ctx, ref) => {
+    const client = await ctx.client();
+    let path = '/accounts/refresh';
+    if (ref) {
+      const id = await accountId(client, ref);
+      path = `/accounts/${enc(id)}/refresh`;
+    }
+    const result = await client.post(path);
+    ctx.out.result(result, data => {
+      for (const row of data.results) {
+        ctx.out.line(`${row.id} ${row.status} ${row.error ?? ''}`.trim());
+      }
+    });
+  });
   const test = accounts
     .command('test')
     .argument('<account>', ACCOUNT_REF)

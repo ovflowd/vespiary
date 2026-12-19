@@ -212,6 +212,16 @@ const readDaemon = async (client, config, state) => {
   const accounts = await client.get('/accounts');
 
   state.runtime.accounts = accounts.accounts;
+  for (const account of accounts.accounts) {
+    if (account.usageProbe?.error) {
+      state.checks.push({
+        id: `usage-${account.id}`,
+        label: `Usage for ${account.label}`,
+        status: 'warn',
+        detail: account.usageProbe.error,
+      });
+    }
+  }
   state.runtime.channels = await optional(
     client.get('/messaging/channels'),
     body => body.channels

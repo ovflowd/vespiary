@@ -161,6 +161,13 @@ describe('API server', () => {
       body: { label: 'viewer', role: 'observer' },
     });
     const { token } = await expectJson(created, 201);
+    for (const path of ['accounts/refresh', 'accounts/abc/refresh']) {
+      const response = await d.httpFetch(`/api/v1/${path}`, {
+        token,
+        method: 'POST',
+      });
+      await expectJson(response, 403);
+    }
     const read = await d.httpFetch('/api/v1/queue', { token });
     await expectJson(read, 200);
     const write = await d.httpFetch('/api/v1/queue/clear', {
@@ -617,6 +624,13 @@ describe('API server', () => {
       method: 'POST',
     });
     await expectJson(test, 503);
+    for (const path of ['accounts/refresh', `accounts/${account.id}/refresh`]) {
+      const refreshed = await d.adminFetch(`/api/v1/${path}`, {
+        method: 'POST',
+      });
+      const report = await expectJson(refreshed, 200);
+      assert.equal(report.results[0].status, 'unsupported');
+    }
 
     const token = await d.adminFetch('/api/v1/tokens', {
       method: 'POST',

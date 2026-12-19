@@ -547,6 +547,8 @@ describe('projects, people and accounts', () => {
       (/** @type {any} */ a) => a.label === 'work'
     );
     assert.equal(work.enabled, false);
+    const refreshed = await json(['accounts', 'refresh', work.id]);
+    assert.equal(refreshed.results[0].status, 'disabled');
     assert.deepEqual(work.usageWindows, []);
     assert.doesNotMatch(JSON.stringify(list), /sk-test-openai-123/);
     await d.services.usageWindows.record({

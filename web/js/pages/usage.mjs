@@ -126,7 +126,8 @@ const PerDay = ({ since }) => {
 const Limits = () => {
   const limits = useResource(
     signal => api.get('/usage/limits', { signal }),
-    []
+    [],
+    { intervalMs: 60000 }
   );
   /** @type {any[]} */
   const records = limits.data?.limits ?? [];
@@ -150,7 +151,12 @@ const Limits = () => {
             html`<tr>
               <th scope="row">${record.label ?? 'Node login (no account)'}</th>
               <td>${providerLabel(record.provider)}</td>
-              <td><${UsageWindows} windows=${record.windows} /></td>
+              <td>
+                <${UsageWindows}
+                  probe=${record.usageProbe}
+                  windows=${record.windows}
+                />
+              </td>
             </tr>`
         )}
       <//>

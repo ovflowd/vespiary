@@ -217,16 +217,17 @@ export const forgetAccountWindows = async ({ store }, accountId) => {
  *
  * @param {ObservedWindow} window - The window as reported
  * @param {number} now - The daemon's time
+ * @param {boolean} monthly - Direct quota responses can span a month
  * @returns {ObservedWindow} The window, bounded
  */
-const boundWindow = (window, now) => {
+const boundWindow = (window, now, monthly) => {
+  const maxMinutes = monthly ? 31 * 24 * 60 : USAGE_WINDOW_MAX_MINUTES;
   const observedAt = Math.min(window.observedAt, now);
   const windowMinutes =
     window.windowMinutes === null
       ? null
       : Math.min(window.windowMinutes, USAGE_WINDOW_MAX_MINUTES);
-  const latestReset =
-    observedAt + (windowMinutes ?? USAGE_WINDOW_MAX_MINUTES) * MINUTE_MS;
+  const latestReset = observedAt + (windowMinutes ?? maxMinutes) * MINUTE_MS;
 
   return {
     ...window,
@@ -242,14 +243,21 @@ const boundWindow = (window, now) => {
  *
  * @param {ServiceDeps} deps - The store, master key and clock
  * @param {z.input<typeof recordSchema>} input - Who ran and what it reported
+ * @param {boolean} [direct] - Measurements from a provider endpoint
  * @returns {Promise<UsageWindowsRecord>} What is known now
  */
-const record = async (deps, input) => {
+const record = async (deps, input, direct = false) => {
   const data = parseInput(recordSchema, input, 'usage windows');
   const key = windowsKey(data);
   const known = await readRecord(deps, key);
   const now = deps.clock.now();
-  const reported = data.windows.map(window => boundWindow(window, now));
+  const reported = data.windows.map(window =>
+    boundWindow(
+      window,
+      now,
+      direct && ['monthly', 'premium'].includes(window.kind)
+    )
+  );
   const windows = newestWindows(known?.windows ?? [], reported).slice(
     0,
     USAGE_WINDOWS_MAX

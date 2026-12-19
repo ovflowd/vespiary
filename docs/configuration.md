@@ -200,6 +200,7 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | Key                       | Default | Meaning                                                                                              |
 | ------------------------- | ------- | ---------------------------------------------------------------------------------------------------- |
 | `swarm.provider`          | `codex` | Default provider for jobs; a job may name another                                                    |
+| `swarm.usageRefreshMin`   | `10`    | Minutes between [usage checks](providers.md#usage-windows), 1–60 or 0 for manual only                |
 | `swarm.fallbacks`         | `[]`    | Ordered targets for unpinned jobs when accounts are unavailable, each a provider or `provider:model` |
 | `swarm.model`             | `null`  | Default model for jobs                                                                               |
 | `swarm.maxConcurrentJobs` | `3`     | Jobs at once per node; `cluster.capacity` overrides it on one node                                   |

@@ -3605,6 +3605,12 @@
                     "default": {},
                     "type": "object",
                     "properties": {
+                      "usageRefreshMin": {
+                        "default": 10,
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 60
+                      },
                       "provider": {
                         "default": "codex",
                         "type": "string",
@@ -8925,6 +8931,70 @@
         "responses": {
           "204": {
             "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/accounts/refresh": {
+      "post": {
+        "operationId": "refreshAccounts",
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Refresh usage for enabled accounts",
+        "description": "Roles: `admin`.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/accounts/{id}/refresh": {
+      "post": {
+        "operationId": "refreshAccount",
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Refresh usage for one account",
+        "description": "Roles: `admin`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
           },
           "default": {
             "$ref": "#/components/responses/Error"

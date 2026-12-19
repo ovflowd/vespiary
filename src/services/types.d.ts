@@ -42,6 +42,7 @@ import type { createSamplesService } from './samples.mjs';
 import type { createSecretsService } from './secrets.mjs';
 import type { createSourceWritesService } from './source-writes.mjs';
 import type { createTokensService } from './tokens.mjs';
+import type { createUsageRefresh } from './usage-refresh.mjs';
 import type { createUsageWindowsService } from './usage-windows.mjs';
 import type { createUsageService } from './usage.mjs';
 import type { createWebChatService } from './web-chat.mjs';
@@ -269,6 +270,7 @@ export interface Services {
   webChat: WebChatService;
   usage: UsageService;
   usageWindows: UsageWindowsService;
+  usageRefresh: ReturnType<typeof createUsageRefresh>;
   samples: SamplesService;
   nodes: NodesService;
   tokens: TokensService;

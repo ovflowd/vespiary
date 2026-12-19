@@ -164,9 +164,8 @@ const getStatus = async (ctx, request) => {
     USAGE_LIMITED_KV.key
   );
   const nodes = await services.nodes.list();
-  const windows = await services.usageWindows.ofOrchestrator(
-    orchestrator?.data
-  );
+  const seen = await services.usageWindows.ofOrchestrator(orchestrator?.data);
+  const usage = await services.usageRefresh.describe(seen);
   const extras = await storeAndChat(ctx, auth);
 
   return {
@@ -191,7 +190,7 @@ const getStatus = async (ctx, request) => {
             mode: null,
           }),
       usageLimited: usageLimited ?? null,
-      usageWindows: windows?.windows ?? [],
+      ...usage,
     },
     orchestrators,
     jobs: counts,

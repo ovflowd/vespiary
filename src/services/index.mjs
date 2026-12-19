@@ -26,6 +26,7 @@ import { createSettingsService } from './settings.mjs';
 import { createSourceWritesService } from './source-writes.mjs';
 import { createTokensService } from './tokens.mjs';
 import { createTransactor } from './transactor.mjs';
+import { createUsageRefresh } from './usage-refresh.mjs';
 import { createUsageWindowsService } from './usage-windows.mjs';
 import { createUsageService } from './usage.mjs';
 import { createWebChatService } from './web-chat.mjs';
@@ -51,7 +52,8 @@ export const createServices = options => {
   const projectDeps = { ...deps, paths, git, secretsService };
   const projects = createProjectsService(projectDeps);
   const accounts = createAccountsService(deps, { secrets: secretsService });
-  const services = { settings, projects, accounts };
+  const usageWindows = createUsageWindowsService(deps);
+  const services = { settings, projects, accounts, usageWindows };
   const queue = createQueueService(deps, services, options.queue);
   const approvals = createApprovalsService(
     deps,
@@ -83,7 +85,7 @@ export const createServices = options => {
     integrationCache: createIntegrationCacheService(deps),
     webChat: createWebChatService(deps),
     usage: createUsageService(deps),
-    usageWindows: createUsageWindowsService(deps),
+    usageRefresh: createUsageRefresh(deps, services, paths.home),
     samples: createSamplesService(deps),
     nodes: createNodesService(deps),
     tokens: createTokensService(deps),
@@ -99,9 +101,7 @@ export const createServices = options => {
        *
        * @returns {Promise<void>}
        */
-      ping: async () => {
-        await pingStore(store);
-      },
+      ping: () => pingStore(store),
 
       /**
        * Which of a SQLite store's files this process holds without SQLite's

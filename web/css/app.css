@@ -5046,3 +5046,13 @@ button.chat-thumb {
     display: none;
   }
 }
+
+.usage-age.fresh {
+  color: var(--muted);
+}
+.usage-age.aging {
+  color: var(--warn);
+}
+.usage-age.stale {
+  color: var(--danger);
+}

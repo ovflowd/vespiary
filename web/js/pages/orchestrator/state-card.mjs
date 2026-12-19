@@ -111,7 +111,7 @@ const StateFacts = ({ data }) =>
     >
     <${Entry} term="Mode">${data.mode ?? DASH}<//>
     <${Entry} term="Usage limits"
-      ><${UsageWindows} windows=${data.usageWindows}
+      ><${UsageWindows} probe=${data.usageProbe} windows=${data.usageWindows}
     /><//>
     <${Entry} term="Holds"
       >${plural(data.claims ?? 0, 'request or finished job', 'requests and finished jobs')}<//

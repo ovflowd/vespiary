@@ -78,6 +78,7 @@ export const orchestratorSchema = z
 
 export const swarmSchema = z
   .strictObject({
+    usageRefreshMin: nonNegativeInt.max(60).default(10),
     provider: providerId.default('codex'),
     model: modelId.nullable().default(null),
     fallbacks: z

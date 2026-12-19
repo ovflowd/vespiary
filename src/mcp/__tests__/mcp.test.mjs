@@ -167,6 +167,11 @@ describe('MCP server', () => {
     await d.stop();
   });
 
+  it('runs an admin usage refresh', async () => {
+    const report = await ok(clients.admin, 'accounts_refresh', {});
+    assert.ok(Array.isArray(report.data.results));
+  });
+
   it('lists exactly the tools each role may use', async () => {
     const admin = await toolNames(clients.admin);
     assert.deepEqual(
@@ -184,6 +189,7 @@ describe('MCP server', () => {
         ...OBSERVE,
         ...OPERATE,
         'audit_list',
+        'accounts_refresh',
       ].toSorted()
     );
     const orchestrator = await toolNames(clients.orchestrator);

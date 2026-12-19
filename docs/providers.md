@@ -76,9 +76,30 @@ logged in, so `accounts test` only checks that it is installed.
 
 A subscription login (Claude Pro or Max, ChatGPT Plus or Pro) has a rolling 5-hour window and a
 weekly limit. Vespiary records how full each is and when it resets, per account, from what the CLIs
-already report while a job or the orchestrator runs. It never asks the provider: an account that
-has not run since shows the last value with its time ("as of"), and API key accounts, which have no
-such windows, show none.
+already report while a job or the orchestrator runs.
+
+By default the leader also checks enabled accounts every 10 minutes, without sending prompts.
+Set `swarm.usageRefreshMin` to 1–60 minutes or 0 to turn off polling. Admins can use **Refresh
+usage** or **Refresh all** in Integrations → Agents, `vespiary accounts refresh [id]`,
+`POST /api/v1/accounts/:id/refresh`, `POST /api/v1/accounts/refresh` or MCP `accounts_refresh`.
+
+- Claude Code uses the OAuth usage endpoint (`/api/oauth/usage`) with a stored OAuth token or
+  the account's private `.credentials.json`.
+- Codex uses ChatGPT's `/backend-api/wham/usage` with the login in its private `auth.json`.
+- Copilot checks premium interactions via GitHub's `/copilot_internal/user` with a stored
+  GitHub token or a single GitHub.com login in the account's private `config.json`.
+- Grok Build reads the [credits configuration](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-shell/src/extensions/billing.rs)
+  for a personal xAI OAuth login in the account's private `auth.json`.
+
+These endpoints are provider internals and may change or reject a token. The daemon does not
+renew tokens or read global keychains. Failures appear on the account and in `vespiary doctor`,
+leave previous observations intact and back off exponentially up to an hour, honoring longer
+Retry-After delays. Repeated requests within 30 seconds reuse a successful check.
+The oldest displayed observation turns amber after two polling intervals and red after one hour.
+
+For other credentials and providers, including Grok API keys and Perplexity, usage only updates when
+the account runs. Request throughput limits do not establish an account's subscription usage.
+When the provider supplies no windows, the dashboard shows none.
 
 | CLI         | Where the windows come from                                                                                                                                                                                                                                      |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

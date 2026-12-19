@@ -14,7 +14,7 @@ import { COPILOT_CONFIG_FILE } from './constants.mjs';
  * @param {string | null} text - Copilot JSON with its comment header
  * @returns {Record<string, unknown>} The saved state
  */
-const parseState = text => {
+export const parseState = text => {
   try {
     return z
       .looseObject({})
@@ -31,7 +31,7 @@ const githubLogin = z
   .string()
   .regex(/^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/);
 
-const stagedLogin = z.object({
+export const stagedLogin = z.object({
   loggedInUsers: z.tuple([
     z.object({
       host: z.literal('https://github.com'),

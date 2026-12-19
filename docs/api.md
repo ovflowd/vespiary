@@ -277,6 +277,8 @@ The agent CLIs on a node, the accounts they run with, and guided sign-ins.
 | `POST /accounts`                | admin | Add a provider account                   |
 | `PATCH /accounts/:id`           | admin | Change a provider account                |
 | `DELETE /accounts/:id`          | admin | Remove a provider account                |
+| `POST /accounts/refresh`        | admin | Refresh usage for enabled accounts       |
+| `POST /accounts/:id/refresh`    | admin | Refresh usage for one account            |
 | `POST /accounts/:id/test`       | admin | Check an account's credentials           |
 | `GET /accounts/:id/login`       | read  | Show how to sign an account in           |
 | `POST /accounts/:id/login`      | admin | Start a guided sign-in                   |

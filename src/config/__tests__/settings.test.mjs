@@ -77,6 +77,7 @@ describe('settings schema', () => {
       provider: 'codex',
       model: null,
       maxConcurrentJobs: 3,
+      usageRefreshMin: 10,
       maxAttempts: 3,
       defaultMode: 'rw',
       jobTimeoutMin: 240,
