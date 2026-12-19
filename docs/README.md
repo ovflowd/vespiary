@@ -27,6 +27,7 @@ the reference lists every command, setting and route.
   sessions or GitHub Actions jobs, run on your nodes with one isolated user per session
 - [Updates](updates.md): agent CLI, system and Vespiary versions per node, what Vespiary updates
   itself and the commands for the rest
+- [Orchestrator doctor](orchestrator-doctor.md) checks an unresponsive session and recovers it.
 - [Architecture](architecture.md): how it works: the daemon, the store,
   [the queue](architecture.md#the-queue), [jobs](architecture.md#jobs) and
   [failover](architecture.md#leadership-and-failover)

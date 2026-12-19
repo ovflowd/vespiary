@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { ActionButton } from '../../components/buttons.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Card } from '../../components/ui.mjs';
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
@@ -53,6 +54,33 @@ const ReadOnlyPanel = ({ item, fleet, board }) =>
     <${BoardCard} id=${item.id} board=${board} />
   </div>`;
 
+/** @param {{item:any,reload:()=>Promise<void>}} props - Owner's recovery control */
+const DoctorButton = ({ item, reload }) => {
+  if (!item.enabled || item.stoppedManually || item.mode !== 'tmux') {
+    return null;
+  }
+  const retry = Boolean(item.doctor?.paused);
+  /** Run at most one remedy and refresh the card. */
+  const run = async () => {
+    try {
+      const report = await api.post(
+        `/orchestrators/${encodeURIComponent(item.id)}/doctor`,
+        { retry }
+      );
+      toast(
+        `Doctor found ${report.state}. ${report.action ? `${report.action} · ${report.lastAction?.outcome}` : 'No action due.'}`,
+        report.lastAction?.outcome === 'failed' ? 'danger' : 'ok'
+      );
+      await reload();
+    } catch (error) {
+      toast(/** @type {Error} */ (error).message, 'danger');
+    }
+  };
+  return html`<${ActionButton} class="small" onClick=${run}
+    >${retry ? 'Retry recovery' : 'Run doctor'}<//
+  >`;
+};
+
 /**
  * Everything about one orchestrator, for an owner: its state and controls,
  * its provider and model, its part of the board and its pane.
@@ -95,9 +123,9 @@ const OwnerPanel = ({ item, fleet, board }) => {
       <${StateCard}
         state=${state}
         actions=${html`<${Controls}
-          control=${control}
-          onNudge=${() => setNudging(true)}
-        />`}
+            control=${control}
+            onNudge=${() => setNudging(true)}
+          /><${DoctorButton} item=${item} reload=${fleet.reload} />`}
       />
       <${Card}
         title="Provider and model"

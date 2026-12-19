@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import { forbidden, isVespiaryError } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
+import { identityOf, orchestratorOfScope } from '#orchestrator/instances.mjs';
 
 import {
   ELICIT_TIMEOUT_MS,
@@ -107,6 +108,18 @@ const runTool = async (tool, call, args) => {
       throw forbidden(`role ${call.auth.role} cannot use ${tool.name}`);
     }
 
+    const id = orchestratorOfScope(call.auth.scope);
+    if (id && call.auth.role === 'orchestrator') {
+      const { kv } = identityOf(id, call.ctx.paths);
+      await call.services.kv
+        .set(kv, 'lastToolAt', call.ctx.clock.now())
+        .catch(error =>
+          call.log.warn(
+            { err: error },
+            'could not record orchestrator activity'
+          )
+        );
+    }
     const output = await tool.run(args, call);
 
     return {

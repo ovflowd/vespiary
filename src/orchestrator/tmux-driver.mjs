@@ -1,31 +1,19 @@
-import { unavailable } from '#core/errors.mjs';
-import { commandsOf } from '#security/deployed-hooks.mjs';
-
+import { readCapture } from './classifier.mjs';
 import {
-  ADOPTED,
   EXIT_LINES,
   FAILED_STARTS_ALERT,
-  NO_PANE_HINTS,
   QUICK_EXIT_MS,
   START_BACKOFF_MS,
   STARTING_GRACE_MS,
 } from './constants.mjs';
-import { evaluateGuard, initialGuardState } from './guard.mjs';
-import { launchTarget } from './instances.mjs';
-import { pendingNudge } from './messages.mjs';
+import { evaluateGuard } from './guard.mjs';
 import * as panes from './pane.mjs';
 import { submitLine } from './tmux-input.mjs';
-import {
-  buildInteractiveInvocation,
-  describeQuickExit as quickExit,
-  startTmuxSession,
-} from './tmux-launch.mjs';
-import { TranscriptUsage } from './transcript-usage.mjs';
+import { describeQuickExit as quickExit } from './tmux-launch.mjs';
+import { TmuxSession } from './tmux-session.mjs';
 import { deliverQueuedToPane } from './wake-events.mjs';
 import { beforeDelivery, sendWake } from './wake.mjs';
 
-/** @import { OrchestratorRuntime } from './runtime.mjs' */
-/** @import { SessionSetup } from './setup.mjs' */
 /**
  * @import {
  *   GuardAction,
@@ -33,9 +21,7 @@ import { beforeDelivery, sendWake } from './wake.mjs';
  *   GuardState,
  *   PaneState,
  *   PaneView,
- *   Prepared,
  *   Session,
- *   Tmux,
  * } from './types.d.ts'
  */
 
@@ -44,172 +30,18 @@ import { beforeDelivery, sendWake } from './wake.mjs';
  * watches its pane with the guard, relaunches it when it ends, and counts its
  * tokens from the CLI's transcripts.
  */
-export class TmuxDriver {
+export class TmuxDriver extends TmuxSession {
   #quickExits = 0;
 
   #nextStartAt = 0;
-
-  #exitText = '';
-
-  /** @type {string | null} */
-  #exitProvider = null;
-
-  /**
-   * Creates the driver of one controller.
-   *
-   * @param {object} deps - What the driver works with
-   * @param {OrchestratorRuntime} deps.runtime - The shared runtime
-   * @param {SessionSetup} deps.setup - Prepares sessions
-   * @param {(reason: string) => Promise<void>} deps.relaunch - Controller launch policy
-   * @param {Tmux} deps.tmux - The tmux session
-   * @param {(ms: number) => Promise<void>} deps.sleep - Waits
-   * @param {number} deps.typeDelayMs - The pause after typing, before Enter
-   * @param {string} deps.nodePath - The Node.js binary that runs the launcher
-   * @param {string} deps.launcherPath - The launcher script
-   */
-  constructor(deps) {
-    this.runtime = deps.runtime;
-    this.setup = deps.setup;
-    this.tmux = deps.tmux;
-    this.relaunch = deps.relaunch;
-    this.sleep = deps.sleep;
-    this.typeDelayMs = deps.typeDelayMs;
-    /** @type {[string, string]} */
-    this.launcher = [deps.nodePath, deps.launcherPath];
-    this.usage = new TranscriptUsage(deps.runtime);
-  }
-
-  /**
-   * The key the start of a provider's session is saved under.
-   *
-   * @param {string} providerId - The provider
-   * @returns {string} The key
-   */
-  #startedKey(providerId) {
-    return `started:${this.runtime.nodeId}:${providerId}`;
-  }
-
-  /**
-   * Records a session that just started: its start, its usage, and a fresh
-   * guard.
-   *
-   * @param {Prepared} prepared - The prepared session
-   * @param {string} reason - Why it started
-   * @returns {Promise<Session>} The session
-   */
-  async #recordStart({ adapter, account, build, settings }, reason) {
-    const { runtime } = this;
-    const accountId = account?.id ?? null;
-    const gated = build.gateCommand !== null;
-    const target = launchTarget({ ...settings, mode: 'tmux' });
-    await runtime.kvSet(this.#startedKey(adapter.id), {
-      target,
-      accountId,
-      gated,
-      hookCommands: commandsOf(build),
-    });
-    await runtime.kvSet('node', runtime.nodeId);
-    runtime.launches += 1;
-    runtime.guard = {
-      ...initialGuardState(runtime.clock.now()),
-      lastRestartAt: runtime.guard.lastRestartAt,
-      alerts: runtime.guard.alerts,
-      recoveredKeys: runtime.guard.recoveredKeys,
-      // A new session on a limited account is limited too; busy or spending
-      // tokens ends the pause, with one restored alert.
-      usageLimit: runtime.guard.usageLimit,
-    };
-    runtime.lastError = null;
-    this.#exitText = '';
-    this.#exitProvider = null;
-
-    return {
-      ...target,
-      accountId,
-      startedAt: runtime.clock.now(),
-      reason,
-      gated,
-    };
-  }
-
-  /**
-   * Launches a new session.
-   *
-   * @param {{ reason: string, resume: boolean }} options - Why, and whether to
-   * continue the last conversation
-   * @returns {Promise<void>}
-   */
-  async launch({ reason, resume }) {
-    const { runtime } = this;
-    const leading = await runtime.stillLeader(
-      'starting the orchestrator session'
-    );
-    if (!leading) {
-      throw unavailable('this node no longer leads the cluster');
-    }
-
-    const current = await runtime.activeSettings();
-    const started = await runtime.kvGet(this.#startedKey(current.provider));
-    const prepared = await this.setup.prepare('tmux', {
-      preferAccount: started?.accountId,
-    });
-    const accountId = prepared.account?.id ?? null;
-    // The CLI keeps its conversations in the account's home, so one made under
-    // another account cannot continue.
-    const continued =
-      resume && Boolean(started) && started.accountId === accountId;
-    const invocation = await buildInteractiveInvocation(runtime, prepared, {
-      reason,
-      continued,
-    });
-    const cursor = await startTmuxSession(this, prepared, invocation);
-    const session = await this.#recordStart(prepared, reason);
-    const env = prepared.envFor(invocation);
-    await this.usage.start(prepared.adapter, accountId, { cursor, env });
-    runtime.session = session;
-    runtime.log.info(
-      { provider: prepared.adapter.id, reason, continued },
-      'orchestrator session started'
-    );
-    await runtime.setState('starting', { reason });
-  }
-
-  /**
-   * Takes over a session this node finds running after a daemon restart,
-   * counting its usage where the last run stopped.
-   *
-   * @returns {Promise<Session>} The adopted session
-   */
-  async #adopt() {
-    const { runtime } = this;
-    const settings = await runtime.orchestratorSettings();
-    const started = await runtime.kvGet(this.#startedKey(settings.provider));
-    const accountId = await this.usage.adopt(settings.provider);
-    const stale = await this.setup.staleHooks(settings, started?.hookCommands);
-    runtime.log.info('adopted the running orchestrator session');
-
-    return {
-      ...(started?.target ?? launchTarget(settings)),
-      mode: 'tmux',
-      accountId,
-      startedAt: runtime.clock.now(),
-      reason: ADOPTED,
-      // Without a record of its start the session is not known to have the
-      // gate: with the gate on, it is restarted.
-      gated: started?.gated === true,
-      staleHooks: stale,
-    };
-  }
 
   /**
    * @param {string} text - Message or automatic wake
    * @param {string} [recover] - Exact stuck input
    */
   async typeLine(text, recover) {
-    const { session } = this.runtime;
-    const hints = session
-      ? this.runtime.getProvider(session.provider).paneHints
-      : NO_PANE_HINTS;
+    const settings = await this.runtime.activeSettings();
+    const hints = this.runtime.getProvider(settings.provider).paneHints;
 
     const delivery = await submitLine(this, hints, text, recover);
     // Direct messages can observe activity between guard passes too.
@@ -323,7 +155,7 @@ export class TmuxDriver {
     const { runtime } = this;
     const session = runtime.session;
     if (session && runtime.clock.now() - session.startedAt < QUICK_EXIT_MS) {
-      runtime.lastError = quickExit(code, this.#exitText);
+      runtime.lastError = quickExit(code, this.exitText);
       await this.#failed(
         runtime.clock.now(),
         `The orchestrator exits right after starting (3 times in a row): ${runtime.lastError}. Check the provider CLI and its login: vespiary orchestrator status, vespiary doctor.`
@@ -371,14 +203,11 @@ export class TmuxDriver {
     const settings = await runtime.orchestratorSettings();
     const messaging = await runtime.services.settings.get('messaging');
     const provider = runtime.getProvider(session.provider);
-    const text = await panes.captureInput(this.tmux, provider.paneHints);
+    const { text, view, input, stuckInput, state } = await readCapture(
+      this,
+      session.provider
+    );
     const now = runtime.clock.now();
-    const input = panes.promptInput(text);
-    const view = panes.classifyPane(text, provider.paneHints, now);
-    const stuck =
-      input &&
-      pendingNudge(input) &&
-      panes.paneSignature(input) !== runtime.guard.lastSubmitted;
     const pending = await runtime.gatherPending();
     const accountReady = await runtime.accountReady(session, view.screen);
     const result = evaluateGuard({
@@ -387,8 +216,8 @@ export class TmuxDriver {
       observation: {
         alive: true,
         ready: view.ready,
-        stuckInput: stuck ? input : undefined,
-        draft: Boolean(input && !stuck),
+        stuckInput,
+        draft: Boolean(input && !stuckInput) || state === 'context-full',
         unreadable: input === null,
         busy: view.busy,
         dialog: view.dialog,
@@ -428,8 +257,8 @@ export class TmuxDriver {
     await this.usage.collect();
 
     if (pane) {
-      this.#exitProvider = this.runtime.session?.provider ?? null;
-      this.#exitText = await panes
+      this.exitProvider = this.runtime.session?.provider ?? null;
+      this.exitText = await panes
         .maskedCapture(this.tmux, EXIT_LINES)
         .catch(() => '');
       await this.tmux.killSession();
@@ -453,7 +282,7 @@ export class TmuxDriver {
     }
 
     if (!runtime.session) {
-      runtime.session = await this.#adopt();
+      runtime.session = await this.adopt();
     }
 
     const session = runtime.session;
@@ -522,6 +351,6 @@ export class TmuxDriver {
    * @returns {{ text: string, provider: string | null }} The pane's last text
    */
   exitSnapshot() {
-    return { text: this.#exitText, provider: this.#exitProvider };
+    return { text: this.exitText, provider: this.exitProvider };
   }
 }

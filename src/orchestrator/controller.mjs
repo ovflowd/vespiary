@@ -6,11 +6,11 @@ import { localUrl } from '#core/net.mjs';
 import { every } from '#core/schedule.mjs';
 import { getProvider as lookup } from '#providers/registry.mjs';
 
-import { chatViewOf } from './chat-view.mjs';
+import { workKeys } from './batch.mjs';
 import {
   DISABLED,
+  MAX_LISTED,
   NOT_HERE,
-  PANE_VIEW_LINES,
   STOPPED,
   TICK_MS,
   TYPE_DELAY_MS,
@@ -18,36 +18,24 @@ import {
 } from './constants.mjs';
 import { subscribeEvents } from './controller-events.mjs';
 import { soloCoordinator } from './coordinator.mjs';
-import { usageLimitedOf } from './guard.mjs';
+import { OrchestratorDoctor } from './doctor.mjs';
 import { HeadlessDriver } from './headless-driver.mjs';
-import { statusTarget, identityOf } from './instances.mjs';
+import { identityOf } from './instances.mjs';
 import { LAUNCHER_PATH } from './launch.mjs';
 import { nudgeLine } from './messages.mjs';
-import { maskedCapture, viewableCapture } from './pane.mjs';
 import { OrchestratorRuntime } from './runtime.mjs';
 import { SessionProbe } from './session-probe.mjs';
 import { SessionSetup } from './setup.mjs';
+import { paneOf, statusOf } from './status.mjs';
 import { TmuxDriver } from './tmux-driver.mjs';
 import { typeNudge } from './tmux-input.mjs';
 import { queueMessage } from './wake-events.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
-/** @import { ObservedWindow } from '#providers/types.d.ts' */
-/**
- * @import {
- *   Actor,
- *   OrchestratorDeps,
- *   OrchestratorStatus,
- * } from './types.d.ts'
- */
 
-/**
- * The orchestrator controller: runs the selected provider in tmux (or as
- * headless turns), keeps it awake with the guard policy, types the owner's chat
- * messages in, and hands over on failover with a resume prompt. The tmux and
- * headless drivers do the session work; this composes them, follows events and
- * settings, and serves the API.
- */
+/** @import { Actor,OrchestratorDeps } from './types.d.ts' */
+
+/** Drive the selected provider in tmux or as headless turns. */
 export class Orchestrator {
   /** @type {(() => void)[]} */
   #unsubscribers = [];
@@ -55,11 +43,7 @@ export class Orchestrator {
   /** @type {NodeJS.Timeout | undefined} */
   #timer;
 
-  /**
-   * Creates the controller of this node.
-   *
-   * @param {OrchestratorDeps} deps - What the controller works with
-   */
+  /** @param {OrchestratorDeps} deps - Controller dependencies */
   constructor(deps) {
     const { ctx, tmux, probeAlertMs, getProvider = lookup } = deps;
     const identity = identityOf(deps.id ?? MAIN_ORCHESTRATOR, ctx.paths);
@@ -104,14 +88,11 @@ export class Orchestrator {
       wakeDebounceMs: deps.wakeDebounceMs ?? WAKE_DEBOUNCE_MS,
     });
     this.probe = new SessionProbe(runtime, this.headless, tmux, probeAlertMs);
+    this.doctor = new OrchestratorDoctor(this.tmuxDriver);
     this.tickMs = deps.tickMs ?? TICK_MS;
   }
 
-  /**
-   * Ends the running session or turn.
-   *
-   * @returns {Promise<void>}
-   */
+  /** Ends the running session or turn. */
   async stopCurrent() {
     if (this.headless.probe() !== 'absent') {
       const stopped = await this.headless.abort();
@@ -142,11 +123,7 @@ export class Orchestrator {
     }
   }
 
-  /**
-   * One guard pass, run serially with the other session work.
-   *
-   * @returns {Promise<void>}
-   */
+  /** One guard pass, run serially with the other session work. */
   async #tickNow() {
     const { runtime } = this;
     if (!runtime.active) {
@@ -184,11 +161,7 @@ export class Orchestrator {
     await runtime.saveGuard();
   }
 
-  /**
-   * One guard pass. Public so tests drive it with a manual clock.
-   *
-   * @returns {Promise<void>}
-   */
+  /** One guard pass. Public so tests drive it with a manual clock. */
   tick() {
     return this.runtime.serial(() => this.#tickNow());
   }
@@ -203,11 +176,7 @@ export class Orchestrator {
     this.runtime.log.error({ err: error }, 'orchestrator tick failed');
   }
 
-  /**
-   * Runs a guard pass in the background, logging its failure.
-   *
-   * @returns {Promise<void>}
-   */
+  /** Runs a guard pass in the background, logging its failure. */
   async #tickInBackground() {
     try {
       await this.tick();
@@ -216,11 +185,7 @@ export class Orchestrator {
     }
   }
 
-  /**
-   * Refuses an action off the node that runs the orchestrator.
-   *
-   * @returns {void}
-   */
+  /** Refuses an action off the node that runs the orchestrator. */
   #ensureActive() {
     if (!this.runtime.active) {
       throw unavailable(NOT_HERE);
@@ -241,11 +206,7 @@ export class Orchestrator {
     return settings;
   }
 
-  /**
-   * Starts the controller: this node became the leader.
-   *
-   * @returns {Promise<void>}
-   */
+  /** Starts the controller: this node became the leader. */
   async start() {
     if (this.runtime.active) {
       return;
@@ -255,6 +216,7 @@ export class Orchestrator {
     this.coordinator.join(this.runtime.member());
     await this.runtime.restore();
     this.#unsubscribers = subscribeEvents(this);
+    await this.doctor.start();
 
     if (this.tickMs > 0) {
       this.#timer = every(
@@ -282,6 +244,7 @@ export class Orchestrator {
     runtime.active = false;
     this.coordinator.leave(this.id);
     clearInterval(this.#timer);
+    this.doctor.stop();
 
     for (const unsubscribe of this.#unsubscribers) {
       unsubscribe();
@@ -302,23 +265,6 @@ export class Orchestrator {
   }
 
   /**
-   * The usage windows last seen for the session's account, or for the
-   * provider's own login.
-   *
-   * @param {string} provider - The provider the settings select
-   * @returns {Promise<ObservedWindow[]>} The windows
-   */
-  async #usageWindows(provider) {
-    const session = this.runtime.session;
-    const record = await this.runtime.services.usageWindows.get({
-      provider: session?.provider ?? provider,
-      accountId: session?.accountId ?? null,
-    });
-
-    return record?.windows ?? [];
-  }
-
-  /**
    * Ends this orchestrator for good, as it was removed from the settings: its
    * session, its controller and its token.
    *
@@ -330,62 +276,15 @@ export class Orchestrator {
     await this.runtime.services.tokens.revokeScope(this.runtime.identity.scope);
   }
 
-  /**
-   * The orchestrator's status for the API.
-   *
-   * @returns {Promise<OrchestratorStatus>} The status
-   */
-  async status() {
-    const { runtime } = this;
-    const settings = await runtime.orchestratorSettings();
-    const { session, lastObservation, guard } = runtime;
-    const { lastTurn } = this.headless;
-    const usageWindows = await this.#usageWindows(settings.provider);
-
-    const usageToday = await runtime.usageToday();
-
-    return {
-      id: this.id,
-      state: runtime.state,
-      since: runtime.stateSince,
-      active: runtime.active,
-      leader: this.ctx.isLeader(),
-      node: runtime.nodeId,
-      enabled: settings.enabled,
-      stoppedManually: runtime.manualStop,
-      ...statusTarget(settings, session),
-      session: session ? { ...session } : null,
-      busy: lastObservation.busy,
-      dialog: lastObservation.dialog,
-      screen: lastObservation.screen,
-      idleSec: Math.round(lastObservation.idleMs / 1000),
-      pending: lastObservation.pending,
-      wakeReason: guard.wakeReason,
-      lastNudgeAt: guard.lastNudgeAt || null,
-      lastHeartbeatAt: guard.lastHeartbeatAt || null,
-      lastRestartAt: guard.lastRestartAt || null,
-      nudgesInRow: guard.nudgesInRow,
-      usageLimited: usageLimitedOf(guard.usageLimit),
-      usageWindows,
-      error: this.probe.error ?? runtime.lastError,
-      ...(lastTurn && {
-        lastTurn: {
-          at: lastTurn.at,
-          exitCode: lastTurn.exitCode,
-          error: lastTurn.error,
-        },
-      }),
-      attach: { socket: this.tmux.socket, session: this.tmux.session },
-      usageToday,
-      claims: this.coordinator.load(this.id),
-    };
+  /** Read the current controller and watchdog status. */
+  status() {
+    return statusOf(this);
   }
 
   /**
    * Starts the session a human asked for, clearing a manual stop.
    *
    * @param {Actor} actor - Who started it
-   * @returns {Promise<OrchestratorStatus>} The status
    */
   async startSession(actor) {
     this.#ensureActive();
@@ -409,7 +308,6 @@ export class Orchestrator {
    * Stops the session by hand; it stays stopped until a human starts it.
    *
    * @param {Actor} actor - Who stopped it
-   * @returns {Promise<OrchestratorStatus>} The status
    */
   async stopSession(actor) {
     this.#ensureActive();
@@ -428,7 +326,6 @@ export class Orchestrator {
    * Restarts the session by hand.
    *
    * @param {Actor} actor - Who restarted it
-   * @returns {Promise<OrchestratorStatus>} The status
    */
   async restart(actor) {
     const { runtime } = this;
@@ -472,6 +369,12 @@ export class Orchestrator {
       } else {
         await typeNudge(this.tmuxDriver, line);
         this.runtime.guard.lastNudgeAt = this.runtime.clock.now();
+        if (!text) {
+          for (const key of workKeys(pending, MAX_LISTED)) {
+            this.runtime.guard.deliveredAt[key] =
+              this.runtime.guard.lastNudgeAt;
+          }
+        }
         await this.runtime.logNudge({ reason, by });
       }
     });
@@ -479,38 +382,10 @@ export class Orchestrator {
     return { ok: true };
   }
 
-  /**
-   * The session's terminal (tmux) or the last turn's text (headless); once a
-   * tmux session has ended, what it showed when it exited. The chat view
-   * leaves out the CLI's input box and what it shows around it.
-   *
-   * @param {{ lines?: number, ansi?: boolean, view?: 'raw' | 'chat' }} [options] - How many
-   * lines of the terminal, and whether to keep only the conversation
-   * @returns {Promise<{ text: string, columns?: number, mode: 'tmux' | 'headless' }>} The text
-   */
-  async pane({ lines = PANE_VIEW_LINES, ansi, view } = {}) {
+  /** @param {Parameters<typeof paneOf>[1]} [options] - Terminal view */
+  pane(options) {
     this.#ensureActive();
-    const settings = await this.runtime.activeSettings();
-    if (settings.mode === 'headless') {
-      return { text: this.headless.lastTurn?.text ?? '', mode: 'headless' };
-    }
-
-    const state = await this.tmux.paneState();
-    let { text, provider } = this.tmuxDriver.exitSnapshot();
-    if (state) {
-      text = await maskedCapture(this.tmux, lines, ansi);
-      if (ansi) {
-        return { text, columns: state.columns, mode: 'tmux' };
-      }
-      text = viewableCapture(text);
-      provider = this.runtime.session?.provider ?? null;
-    }
-
-    if (view === 'chat') {
-      text = chatViewOf(text, provider, this.runtime.getProvider);
-    }
-
-    return { text, mode: 'tmux' };
+    return paneOf(this, options);
   }
 }
 

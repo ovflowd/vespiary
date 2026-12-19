@@ -4170,6 +4170,14 @@
                         "default": true,
                         "type": "boolean"
                       },
+                      "failoverAccounts": {
+                        "maxItems": 32,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
                       "promptAppend": {
                         "default": "",
                         "type": "string",
@@ -11348,6 +11356,73 @@
         "x-vespiary-projects": "whole"
       }
     },
+    "/api/v1/orchestrator/doctor": {
+      "get": {
+        "operationId": "diagnoseOrchestratorMain",
+        "tags": [
+          "Orchestrators"
+        ],
+        "summary": "Inspect the `main` orchestrator and preview recovery",
+        "description": "Roles: `admin`.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "recoverOrchestratorMain",
+        "tags": [
+          "Orchestrators"
+        ],
+        "summary": "Run one doctor pass for the `main` orchestrator",
+        "description": "Roles: `admin`.\n\nSet retry to true to resume a paused recovery.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "retry": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/orchestrator/pane": {
       "get": {
         "operationId": "getOrchestratorPaneMain",
@@ -11879,6 +11954,95 @@
           "operator"
         ],
         "x-vespiary-projects": "whole"
+      }
+    },
+    "/api/v1/orchestrators/{id}/doctor": {
+      "get": {
+        "operationId": "diagnoseOrchestrator",
+        "tags": [
+          "Orchestrators"
+        ],
+        "summary": "Inspect an orchestrator and preview recovery",
+        "description": "Roles: `admin`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,23}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "recoverOrchestrator",
+        "tags": [
+          "Orchestrators"
+        ],
+        "summary": "Run one doctor pass for an orchestrator",
+        "description": "Roles: `admin`.\n\nSet retry to true to resume a paused recovery.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,23}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "retry": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
       }
     },
     "/api/v1/orchestrators/{id}/pane": {

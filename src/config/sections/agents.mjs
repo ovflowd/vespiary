@@ -52,6 +52,7 @@ export const orchestratorSchema = z
     account: z.string().min(1).nullable().default(null),
     mode: z.enum(['tmux', 'headless']).default('tmux'),
     enabled: z.boolean().default(true),
+    failoverAccounts: z.array(z.string().min(1)).max(32).optional(),
     promptAppend: z.string().max(20_000).default(''),
     // Vespiary's status line in a Claude Code TUI session, which records its
     // usage windows; off leaves the owner's own status line there.

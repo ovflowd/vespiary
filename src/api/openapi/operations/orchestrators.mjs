@@ -1,5 +1,6 @@
 import {
   addBody,
+  doctorBody,
   orchestratorIdParams,
   nudgeBody,
   paneQuery,
@@ -18,13 +19,9 @@ const SESSION = {
 };
 
 /**
- * The controls of one orchestrator: `/orchestrator/*` acts on `main`,
- * `/orchestrators/:id/*` on the one named.
- *
- * @param {boolean} named - Whether the path names the orchestrator
- * @returns {Operation[]} The status, pane, session and nudge routes
+ * @param {boolean} named - Route addresses one member
  */
-const controls = named => {
+const routeInfo = named => {
   const base = named ? `${V1}/orchestrators/:id` : `${V1}/orchestrator`;
   const suffix = named ? '' : 'Main';
   const common = {
@@ -34,15 +31,30 @@ const controls = named => {
   };
   const which = named ? 'an orchestrator' : 'the `main` orchestrator';
 
+  return { base, suffix, common, which };
+};
+/**
+ * @param {boolean} named - Route addresses one member
+ * @returns {Operation[]} Terminal and recovery routes
+ */
+const terminal = named => {
+  const { base, suffix, common, which } = routeInfo(named);
   return [
     {
       method: 'GET',
-      path: `${base}/status`,
-      id: `getOrchestratorStatus${suffix}`,
+      path: `${base}/doctor`,
+      id: `diagnoseOrchestrator${suffix}`,
       ...common,
-      summary: `Read the state of ${which}`,
-      roles: READ,
-      projects: 'whole',
+      summary: `Inspect ${which} and preview recovery`,
+    },
+    {
+      method: 'POST',
+      path: `${base}/doctor`,
+      id: `recoverOrchestrator${suffix}`,
+      ...common,
+      summary: `Run one doctor pass for ${which}`,
+      description: 'Set retry to true to resume a paused recovery.',
+      body: doctorBody,
     },
     {
       method: 'GET',
@@ -64,6 +76,28 @@ const controls = named => {
         'Server-sent JSON frames with mode, terminal columns when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero. Returns 429 when the per-principal or server-wide stream limit is reached.',
       produces: 'sse',
     },
+  ];
+};
+/**
+ * The controls of one orchestrator: `/orchestrator/*` acts on `main`,
+ * `/orchestrators/:id/*` on the one named.
+ *
+ * @param {boolean} named - Whether the path names the orchestrator
+ * @returns {Operation[]} The status, pane, session and nudge routes
+ */
+const controls = named => {
+  const { base, suffix, common, which } = routeInfo(named);
+  return [
+    {
+      method: 'GET',
+      path: `${base}/status`,
+      id: `getOrchestratorStatus${suffix}`,
+      ...common,
+      summary: `Read the state of ${which}`,
+      roles: READ,
+      projects: 'whole',
+    },
+    ...terminal(named),
     ...Object.entries(SESSION).map(([action, [verb, summary]]) => ({
       method: /** @type {const} */ ('POST'),
       path: `${base}/${action}`,

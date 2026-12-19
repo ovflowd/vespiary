@@ -107,6 +107,8 @@ const StateHistory = ({ data }) => {
 const StateFacts = ({ data }) =>
   html`<${KeyValues}>
     <${Entry} term="State"><${StateBadges} data=${data} /><//>
+    ${data.doctor ? html`<${Entry} term="Doctor">${data.doctor.state} ${data.stuck ? html`<${Badge} tone="warn">stuck: ${data.stuck}<//>` : null} ${data.doctor.paused ? 'Recovery paused' : ''}<//>` : null}
+    ${data.doctor?.lastAction ? html`<${Entry} term="Last recovery">${data.doctor.lastAction.action} · ${data.doctor.lastAction.outcome} <${Time} at=${data.doctor.lastAction.at} /><//>` : null}
     ${data.since ? html`<${Entry} term="Since"><${Time} at=${data.since} /><//>` : null}
     <${Entry} term="Provider"
       >${data.provider ?? DASH}${data.model ? ` · ${data.model}` : ''}${data.effort ? ` · ${data.effort}` : ''}<//

@@ -1,85 +1,9 @@
-import { MAX_LISTED, NUDGES_BEFORE_RESTART } from './constants.mjs';
-import {
-  hasPendingWork,
-  HEARTBEAT_TEXT,
-  nudgeText,
-  validDecision,
-} from './messages.mjs';
-
+import { planBatch, workKeys, RESPONSE_MS } from './batch.mjs';
+import { NUDGES_BEFORE_RESTART } from './constants.mjs';
 /** @import { GuardAction, GuardResult, GuardSettings, GuardState, PaneObservation, PendingWork } from './types.d.ts' */
 /** @import { TmuxDriver } from './tmux-driver.mjs' */
-
-const RESPONSE_MS = 5 * 60_000;
-
-/**
- * Reopening the same request starts a new wait.
- *
- * @param {{id:string, revision?:number}} item - An open request
- * @returns {string} Its key for the guard
- */
-export const requestKey = item => `request:${item.id}:${item.revision ?? 0}`;
-
-/** @param {PendingWork} pending - Work in a snapshot or batch */
-const workKeys = pending => [
-  ...pending.requests.map(requestKey),
-  ...pending.jobs.map(item => `job:${item.id}`),
-  ...pending.approvals.map(item => `approval:${item.ref}`),
-];
-
-/**
- * @param {GuardState} state - Guard snapshot
- * @param {PendingWork} pending - Work below the job cap
- * @param {number} now - Delivery time
- * @param {number} cooldown - Minimum interval between reminders in ms
- * @returns {GuardAction|null} Only items actually named in this prompt
- */
-export const planBatch = (state, pending, now, cooldown) => {
-  // Short reminder cooldowns must leave room for a full response interval.
-  const waitingForResponse =
-    state.nudgesInRow >= NUDGES_BEFORE_RESTART &&
-    now - state.lastNudgeAt < RESPONSE_MS;
-  /** @param {string} key - Item key */
-  const due = key =>
-    state.deliveredAt[key] === undefined ||
-    (!waitingForResponse && now - state.deliveredAt[key] >= cooldown);
-  const batch = {
-    requests: pending.requests
-      .filter(item => due(requestKey(item)))
-      .slice(0, MAX_LISTED),
-    jobs: pending.jobs
-      .filter(item => due(`job:${item.id}`))
-      .slice(0, MAX_LISTED),
-    approvals: pending.approvals
-      .filter(item => validDecision(item) && due(`approval:${item.ref}`))
-      .slice(0, MAX_LISTED),
-  };
-  if (!hasPendingWork(batch)) {
-    state.wakeReason = 'nudge cooldown';
-    return null;
-  }
-
-  const keys = workKeys(batch);
-  const reminder = keys.some(key => state.deliveredAt[key] !== undefined);
-  // New arrivals cannot advance a reminder's response deadline.
-  if (reminder || state.nudgesInRow === 0) {
-    state.awaitingSince ??= now;
-  }
-  state.lastBatchAt = now;
-  state.lastNudgeAt = now;
-  for (const { id } of batch.jobs) {
-    state.jobNudges[id] = (state.jobNudges[id] ?? 0) + 1;
-  }
-  for (const key of keys) {
-    state.deliveredAt[key] = now;
-  }
-  return {
-    type: 'nudge',
-    text: nudgeText(batch),
-    jobIds: batch.jobs.map(job => job.id),
-    approvalRefs: batch.approvals.map(item => item.ref),
-  };
-};
-
+import { hasPendingWork, HEARTBEAT_TEXT } from './messages.mjs';
+export { planBatch, requestKey } from './batch.mjs';
 /**
  * Records why work cannot wake this session.
  *
@@ -219,7 +143,7 @@ export const beforeDelivery = (previous, { state, actions }) => {
  * @param {TmuxDriver} driver - The active session
  * @param {Extract<GuardAction, {type:'heartbeat'|'nudge'}>} action - Planned wake
  * @param {GuardState} planned - Guard state after confirmation
- * @returns {Promise<void>}
+ * @returns {Promise<boolean>} Confirmed delivery
  */
 export const sendWake = async (driver, action, planned) => {
   const { runtime } = driver;
@@ -238,7 +162,7 @@ export const sendWake = async (driver, action, planned) => {
     runtime.guard.wakeReason = runtime.guard.submission
       ? 'nudge pending submit'
       : reason;
-    return;
+    return false;
   }
   const { signature, selfTyped, lastSubmitted } = runtime.guard;
   runtime.guard = { ...planned, signature, selfTyped, lastSubmitted };
@@ -265,6 +189,7 @@ export const sendWake = async (driver, action, planned) => {
     reason: action.type === 'nudge' ? 'work' : 'heartbeat',
     jobIds: action.type === 'nudge' ? action.jobIds : [],
   });
+  return true;
 };
 
 /**

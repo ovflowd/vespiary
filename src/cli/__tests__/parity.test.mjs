@@ -887,6 +887,7 @@ describe('CLI parity with the dashboard', () => {
       });
       await run(['orchestrators', 'status', 'second'], { check: true });
       await run(['orchestrators', 'pane', 'second']);
+      await run(['orchestrator', 'doctor', '--id', 'second', '--fix']);
       for (const action of ['start', 'stop', 'restart', 'nudge']) {
         await run(['orchestrators', action, 'second']);
       }

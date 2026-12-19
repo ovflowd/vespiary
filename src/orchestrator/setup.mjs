@@ -1,18 +1,16 @@
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { missingCliMessage } from '#core/cli-missing.mjs';
-import { invalid } from '#core/errors.mjs';
 import { minimalEnv } from '#core/process.mjs';
 import { accountCredential } from '#providers/accounts.mjs';
 import { createDetector } from '#providers/detector.mjs';
-import { adapterRoleProblem } from '#providers/roles.mjs';
 import { GATE_CONFIG_FILE } from '#security/constants.mjs';
 import { commandsOf, hookProblem } from '#security/deployed-hooks.mjs';
 import { gateHookArgv } from '#security/gate.mjs';
 import { hookEntry, hookPaths } from '#security/hook-entry.mjs';
 
 import { STATUS_LINE_FILE } from './constants.mjs';
+import { detectProvider } from './detect.mjs';
 import { orchestratorSpecs } from './instances.mjs';
 import { buildInstructions, writeInstructions } from './prompt.mjs';
 
@@ -20,8 +18,6 @@ import { buildInstructions, writeInstructions } from './prompt.mjs';
 /**
  * @import {
  *   BuildOptions,
- *   Detector,
- *   DetectResult,
  *   Invocation,
  *   ProviderAdapter,
  * } from '#providers/types.d.ts'
@@ -59,51 +55,6 @@ const statusLineFor = (mode, { home, filesDir, enabled }) => {
     argv: [...hookPaths(home), 'status-line', '--out', file],
     file,
   };
-};
-
-/**
- * Checks that the provider is installed and can be the orchestrator in this
- * mode.
- *
- * @param {object} options - The provider and the settings
- * @param {ProviderAdapter} options.adapter - The provider's adapter
- * @param {Settings} options.all - All settings
- * @param {SessionMode} options.mode - How the orchestrator runs
- * @param {Detector} options.detector - Finds what is installed
- * @param {boolean} options.redetect - Whether to look again instead of
- * trusting a cached result
- * @returns {Promise<DetectResult>} What is installed
- */
-const detectProvider = async ({ adapter, all, mode, detector, redetect }) => {
-  const detected = await detector.detect(adapter.id, all.providers, {
-    force: redetect || (adapter.id === 'claude' && all.security.gate.enabled),
-  });
-  if (!detected.installed) {
-    if (detected.errorCode === 'ENOENT') {
-      throw invalid(missingCliMessage(adapter.label));
-    }
-    const what = detected.errorCode ? 'cannot be run' : 'is not installed';
-
-    throw invalid(
-      `${adapter.label} ${what}${detected.detail ? `: ${detected.detail}` : ''}`
-    );
-  }
-
-  const problem = adapterRoleProblem(
-    adapter,
-    {
-      role: 'orchestrator',
-      model: all.orchestrator.model,
-      mode,
-      providers: all.providers,
-    },
-    detected
-  );
-  if (problem) {
-    throw invalid(problem);
-  }
-
-  return detected;
 };
 
 /**
@@ -213,11 +164,15 @@ export class SessionSetup {
   /**
    * Writes the instructions file the selected provider reads.
    *
+   * @param {Settings} [target] - Explicit launch settings
    * @returns {Promise<InstructionsRefresh>} Who it names, and whether that
    * changed since the previous write
    */
-  async refreshInstructions() {
-    const all = await this.#allSettings();
+  async refreshInstructions(target) {
+    let all = target;
+    if (!all) {
+      all = await this.#allSettings();
+    }
     const adapter = this.getProvider(all.orchestrator.provider);
     const projects = await this.services.projects.list();
     const section = await this.services.settings.get('orchestrator');
@@ -333,13 +288,16 @@ export class SessionSetup {
    * Prepares a session or a turn.
    *
    * @param {SessionMode} mode - How the orchestrator runs
-   * @param {{ preferAccount?: string | null }} [options] - The account the
+   * @param {{ preferAccount?: string | null, target?: Settings["orchestrator"] }} [options] - The account the
    * session to resume was made with
    * @returns {Promise<Prepared>} The provider, account, build options and
    * environment
    */
   async prepare(mode, options = {}) {
     const all = await this.#allSettings();
+    if (options.target) {
+      all.orchestrator = options.target;
+    }
     const settings = all.orchestrator;
     const adapter = this.getProvider(settings.provider);
     const redetect = this.#redetect;
@@ -356,7 +314,7 @@ export class SessionSetup {
       prefer: options.preferAccount ?? null,
     });
     const bearer = await this.#orchestratorToken();
-    await this.refreshInstructions();
+    await this.refreshInstructions(all);
     await mkdir(this.filesDir, { recursive: true, mode: 0o700 });
     const providerSettings =
       all.providers[/** @type {keyof Settings['providers']} */ (adapter.id)];
@@ -381,6 +339,15 @@ export class SessionSetup {
     if (adapter.id === 'claude' && (build.gateCommand || build.statusLine)) {
       hookEntry(this.paths.home);
     }
+    const envFor = this.#environment(bearer, providerSettings.env);
+    return { all, settings, adapter, account, build, envFor };
+  }
+
+  /**
+   * @param {string} bearer - Session token
+   * @param {Record<string,string>|undefined} providerEnv - Configured provider environment
+   */
+  #environment(bearer, providerEnv) {
     const vespiary = {
       VESPIARY_URL: this.apiUrl,
       VESPIARY_TOKEN: bearer,
@@ -396,11 +363,11 @@ export class SessionSetup {
     const envFor = invocation =>
       sessionEnv({
         env: this.env,
-        providerEnv: providerSettings.env,
+        providerEnv,
         invocation,
         vespiary,
       });
 
-    return { all, settings, adapter, account, build, envFor };
+    return envFor;
   }
 }

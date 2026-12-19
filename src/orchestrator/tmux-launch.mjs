@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 
+import { unavailable } from '#core/errors.mjs';
 import { writeJsonAtomic } from '#core/fs.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 
@@ -120,13 +121,17 @@ export const startTmuxSession = async (
     paths.run,
     `orchestrator-${randomBytes(8).toString('hex')}.env.json`
   );
-  await writeJsonAtomic(envFile, env, { mode: 0o600 });
   const dir = transcriptDir(adapter.id, env, runtime.dir);
   let cursor = null;
   if (dir) {
     cursor = await startCursor(dir);
   }
 
+  const leading = await runtime.stillLeader('launching tmux');
+  if (!leading || runtime.manualStop) {
+    throw unavailable('orchestrator no longer active');
+  }
+  await writeJsonAtomic(envFile, env, { mode: 0o600 });
   await tmux.newSession({
     cwd: runtime.dir,
     argv: [...launcher, envFile, invocation.command, ...invocation.args],

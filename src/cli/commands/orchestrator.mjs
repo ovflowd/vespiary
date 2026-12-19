@@ -33,9 +33,14 @@ const LIFECYCLE = /** @type {const} */ ([
  * @returns {void}
  */
 export const printOrchestratorStatus = (out, status) => {
+  if (status.stuck) {
+    out.line(`stuck: ${status.stuck}`);
+  }
   out.pairs(
     Object.entries(status)
-      .filter(([key]) => key !== 'attach')
+      .filter(
+        ([key]) => key !== 'attach' && key !== 'stuck' && key !== 'doctor'
+      )
       .map(([key, value]) => [
         key,
         key === 'since' || key.endsWith('At') ? formatTime(value) : value,
@@ -175,6 +180,48 @@ export const attach = async (ctx, base = MAIN_BASE) => {
       `tmux exited with ${code} (is the orchestrator running here in tmux mode?)`
     );
   }
+};
+
+/**
+ * @param {Io} io - Streams
+ * @param {Command} orchestrator - Parent command
+ */
+const registerDoctor = (io, orchestrator) => {
+  const doctor = orchestrator
+    .command('doctor')
+    .description('inspect the tmux session and preview recovery')
+    .option('--fix', 'apply one remedy')
+    .option('--retry', 'resume paused recovery and apply one remedy')
+    .option('--id <id>', 'inspect a named orchestrator');
+  bind(io, clientOptions(doctor), async ctx => {
+    const client = await ctx.client();
+    const path = ctx.opts.id
+      ? `/orchestrators/${encodeURIComponent(ctx.opts.id)}/doctor`
+      : '/orchestrator/doctor';
+    const fix = ctx.opts.fix || ctx.opts.retry;
+    const body = await (fix
+      ? client.post(path, { retry: Boolean(ctx.opts.retry) })
+      : client.get(path));
+    ctx.out.result(body, data => {
+      ctx.out.line(
+        `Doctor: ${data.state}${data.stuck ? ` (stuck: ${data.stuck})` : ''}`
+      );
+      ctx.out.line(
+        `${fix ? 'Action' : 'Would do'}: ${data.action ?? 'wait'}${data.paused ? ' (paused, use --retry)' : ''}`
+      );
+      if (data.lastAction) {
+        ctx.out.line(
+          `Last action: ${data.lastAction.action} (${data.lastAction.outcome})`
+        );
+      }
+      ctx.out.line('History');
+      for (const check of data.history) {
+        ctx.out.line(
+          `${new Date(check.at).toISOString()}  ${check.state}${check.stuck ? ` · ${check.stuck}` : ''}`
+        );
+      }
+    });
+  });
 };
 
 /**
@@ -343,6 +390,7 @@ export const registerOrchestratorCommands = (io, program) => {
     .command('orchestrator')
     .description('the orchestrator agent');
 
+  registerDoctor(io, orchestrator);
   registerLifecycle(io, orchestrator);
   registerSession(io, orchestrator);
   registerUse(io, orchestrator);

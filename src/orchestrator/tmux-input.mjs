@@ -210,7 +210,7 @@ export const submitLine = async (driver, hints, text, recover) => {
     if (!wake || after === null) {
       return 'uncertain';
     }
-    type = idle(after) && after === before;
+    type = !recover && idle(after) && after === before;
     if (!type && !typedLine(after, text)) {
       return 'uncertain';
     }

@@ -787,6 +787,10 @@ capacity only keeps well-behaved jobs from sharing one.
 
 ## The orchestrator's folder trust
 
+The [orchestrator doctor](orchestrator-doctor.md) presses Enter only on an exact match for the
+complete Claude Code security notes welcome screen. It leaves trust, login and permission
+choices to the owner. Its manual controls require admin access.
+
 Claude Code asks whether to trust a folder before its interactive session uses the folder's own
 settings, hooks and MCP servers. Vespiary answers yes in advance for one folder only: the
 orchestrator's own working directory, `$VESPIARY_HOME/orchestrator` (mode 0700), where Vespiary

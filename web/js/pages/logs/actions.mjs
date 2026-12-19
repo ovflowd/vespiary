@@ -112,6 +112,7 @@ const ACTIONS = new Map([
   ['orchestrator.stop', 'stopped the orchestrator'],
   ['orchestrator.restart', 'restarted the orchestrator'],
   ['orchestrator.nudge', 'woke the orchestrator'],
+  ['orchestrator.doctor', 'ran the orchestrator doctor'],
   ['person.create', 'added @'],
   ['person.update', 'updated @'],
   ['person.delete', 'removed @'],

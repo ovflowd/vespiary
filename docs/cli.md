@@ -95,7 +95,7 @@ The rest are groups of subcommands:
 
 - `config`, settings ([configuration.md](configuration.md)): `get`, `set`, `unset`, `add`,
   `remove`, `reset`, `edit`, `export`, `import`, `schema`
-- `orchestrator`, the default orchestrator `main`: `status`, `start`, `stop`, `restart`, `nudge`,
+- `orchestrator`, the default orchestrator `main`: `status`, `doctor`, `start`, `stop`, `restart`, `nudge`,
   `pane`, `attach`, `use`, `enable`, `disable`, `prompt`
 - `orchestrators`, [several of them](#orchestrators): `ls`, `add`, `set`, `rm`, and `status`,
   `start`, `stop`, `restart`, `nudge`, `pane`, `attach` with an orchestrator id
@@ -456,6 +456,10 @@ Write-backs tab show each write and its outcome; approve or deny with `vespiary 
 `vespiary projects write <id> <path>` prints one file's diff.
 
 ## Orchestrators
+
+`vespiary orchestrator doctor [--id <id>] [--fix] [--json]` previews the
+[doctor](orchestrator-doctor.md) diagnosis, history and next action. Use `--fix` to apply
+one remedy or `--retry` to resume a paused recovery. These controls require admin access.
 
 `orchestrator nudge` and `orchestrators nudge` require an admin token. The same control can
 type arbitrary text into a session as an administrator, including another orchestrator's

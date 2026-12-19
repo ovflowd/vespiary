@@ -206,8 +206,9 @@ typed in right away, marked `[chat from <name> via <platform>]`.
 To watch or answer it yourself, run `vespiary orchestrator attach` (add `--read-only` to only
 watch) or `tmux -L vespiary attach -t =vespiary-orchestrator`, and detach with Ctrl-b d. The `=`
 matches the session name exactly: without it tmux takes a prefix, and `vespiary-orchestrator` is a
-prefix of every other orchestrator's session. Vespiary never answers a dialog in the pane, and
-raises an alert when one stays open longer than the approval timeout.
+prefix of every other orchestrator's session. Vespiary leaves permissions to you. The
+[orchestrator doctor](orchestrator-doctor.md) alerts you about dialogs and can continue past
+Claude Code's introductory security notes. It checks the pane and MCP activity on its own timer.
 
 ### Sign-in and first-run screens
 

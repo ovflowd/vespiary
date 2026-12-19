@@ -40,6 +40,7 @@ import { streamPane } from './pane-stream.mjs';
 
 const SESSION_ACTIONS = /** @type {const} */ (['start', 'stop', 'restart']);
 
+export const doctorBody = z.strictObject({ retry: z.boolean().default(false) });
 export const nudgeBody = z.strictObject({
   text: z.string().trim().min(1).max(4000).optional(),
 });
@@ -141,8 +142,6 @@ const statusOf = (ctx, fleet, id) => {
 };
 
 /**
- * The controller of an orchestrator, refusing off the node that runs it.
- *
  * @param {Fleet} fleet - The orchestrators of this node
  * @param {string} id - The orchestrator
  * @returns {Orchestrator} The controller
@@ -193,16 +192,13 @@ const idOfParams = request =>
   validate(orchestratorIdParams, request.params, 'params').id;
 
 /**
- * Mounts the status, pane, session and nudge routes of one orchestrator
- * under a prefix: `/orchestrator` for `main`, as before there were several,
- * and `/orchestrators/:id` for each.
+ * Mounts the status, pane, session and nudge routes of one orchestrator.
  *
  * @param {FastifyInstance} app - The API server
  * @param {RouteContext} ctx - The module context
  * @param {Fleet} fleet - The orchestrators of this node
  * @param {{ prefix: string, idOf: (request: FastifyRequest) => string }}
  * mount - Where, and how a request names the orchestrator
- * @returns {void}
  */
 const registerControls = (app, ctx, fleet, { prefix, idOf }) => {
   app.get(`${prefix}/status`, { preHandler: requireWholeRead() }, request =>
@@ -251,7 +247,29 @@ const registerControls = (app, ctx, fleet, { prefix, idOf }) => {
       }
     );
   }
+};
 
+/**
+ * Mounts the doctor and nudge routes of one orchestrator.
+ *
+ * @param {FastifyInstance} app - The API server
+ * @param {RouteContext} ctx - The module context
+ * @param {Fleet} fleet - The orchestrators of this node
+ * @param {{ prefix: string, idOf: (request: FastifyRequest) => string }}
+ * mount - Where, and how a request names the orchestrator
+ */
+const registerRecovery = (app, ctx, fleet, { prefix, idOf }) => {
+  app.get(`${prefix}/doctor`, { preHandler: requireAdmin() }, request =>
+    runningOf(fleet, idOf(request)).doctor.run()
+  );
+  app.post(`${prefix}/doctor`, { preHandler: requireAdmin() }, request => {
+    const { retry } = validate(doctorBody, request.body ?? {}, 'body');
+    return runningOf(fleet, idOf(request)).doctor.run({
+      fix: true,
+      retry,
+      actor: actorOf(request).by,
+    });
+  });
   app.post(`${prefix}/nudge`, { preHandler: requireAdmin() }, async request => {
     const id = idOf(request);
     const { text } = validate(nudgeBody, request.body, 'body');
@@ -277,7 +295,6 @@ const registerControls = (app, ctx, fleet, { prefix, idOf }) => {
  * @param {FastifyInstance} app - The API server
  * @param {ModuleContext} ctx - The module context
  * @param {Fleet} fleet - The orchestrators of this node
- * @returns {void}
  */
 const registerFleet = (app, ctx, fleet) => {
   const { settings } = ctx.services;
@@ -316,7 +333,6 @@ const registerFleet = (app, ctx, fleet) => {
  * @param {FastifyInstance} app - The API server
  * @param {ModuleContext} ctx - The module context
  * @param {Fleet} fleet - The orchestrators of this node
- * @returns {void}
  */
 const registerFleetChanges = (app, ctx, fleet) => {
   app.patch(
@@ -368,14 +384,15 @@ const registerFleetChanges = (app, ctx, fleet) => {
  * @param {FastifyInstance} app - The API server
  * @param {RouteContext} ctx - The module context
  * @param {Fleet} fleet - The orchestrators of this node
- * @returns {void}
  */
 export const registerRoutes = (app, ctx, fleet) => {
-  registerControls(app, ctx, fleet, { prefix: '/orchestrator', idOf: mainId });
-  registerControls(app, ctx, fleet, {
-    prefix: '/orchestrators/:id',
-    idOf: idOfParams,
-  });
+  for (const mount of [
+    { prefix: '/orchestrator', idOf: mainId },
+    { prefix: '/orchestrators/:id', idOf: idOfParams },
+  ]) {
+    registerControls(app, ctx, fleet, mount);
+    registerRecovery(app, ctx, fleet, mount);
+  }
   registerFleet(app, ctx, fleet);
   registerFleetChanges(app, ctx, fleet);
 };
