@@ -46,6 +46,8 @@ the reference lists every command, setting and route.
 
 ## Deployment
 
+- [macOS](deployment/macos.md) file satellites
+- [Windows](deployment/windows.md) file satellites
 - [Bare metal and VMs](deployment/bare-metal.md): a Linux machine with systemd, the agents under
   their own user
 - [Docker](deployment/docker.md): Compose or `docker run`, also on Docker Desktop, Rancher Desktop

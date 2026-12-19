@@ -81,6 +81,8 @@ Ollama, or MLX on a Mac node with Apple silicon, with no account and no cost.
 - Satellites keep one outbound **tunnel** to the primary, so a node behind NAT
   needs no open port or VPN. The primary is the **reverse proxy** for its
   nodes: the dashboard, the CLI and the orchestrator only ever talk to it.
+- Run a file satellite at login on [macOS](docs/deployment/macos.md) or
+  [Windows](docs/deployment/windows.md) without administrator privileges.
 - **File sharing**: a node shares the folders its own config names, read-only,
   as an outbox or as an inbox. The orchestrator needs a human's approval for
   everything but outbox fetches. By default a drop waits for the person at the

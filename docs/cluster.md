@@ -499,7 +499,11 @@ does another member, whose files are reached from that member, since members hol
 other. A node with `files` but neither `agents` nor `runners` shows as `asleep` when it goes quiet
 and raises no alert.
 
-Windows nodes can only have `files`, and macOS nodes `files` and `agents` for local models. The
-file-sharing code is plain Node.js and its tests run on Linux, macOS and Windows in CI; packaging
-the satellite daemon itself for macOS and Windows (a per-user service, the local admin socket) is
-still to come ([design](design/unified-nodes.md)).
+## Desktop satellites
+
+In **Nodes → Add node**, copy the [macOS](deployment/macos.md) or
+[Windows](deployment/windows.md) command. Both installers use the outbound tunnel and enable
+only Files. With the CLI installed, `vespiary init --join <primary URL> --code -` prompts for
+the node token. An explicit `--capabilities` overrides the enrollment default. Windows supports
+only Files. Macs also support local model jobs. Runners require Linux. Use only private local
+shares with trusted writers and see [security](security.md) for directory traversal limits.

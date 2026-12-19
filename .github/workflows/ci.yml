@@ -189,7 +189,9 @@ jobs:
       - name: Install
         run: npm ci --ignore-scripts
       - name: Test
-        run: node --test src/cluster/files/__tests__/guard.test.mjs src/cluster/files/__tests__/share.test.mjs
+        run: node --test src/core/__tests__/paths.test.mjs src/cluster/files/__tests__/guard.test.mjs src/cluster/files/__tests__/share.test.mjs src/cli/__tests__/desktop.test.mjs src/cli/__tests__/home.test.mjs
+      - name: Satellite file round trip
+        run: node --test --test-name-pattern="node files over the tunnel" src/cluster/files/__tests__/primary.test.mjs
 
   deploy:
     name: Chart and Coder templates

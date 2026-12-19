@@ -142,6 +142,14 @@ const AddNodeForm = ({ onCreated, onCancel }) => {
   </form>`;
 };
 
+const INSTALL =
+  'https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts';
+/** @param {string} value - Shell argument */
+const shell = value => `'${value.replaceAll("'", "'\\''")}'`;
+/** @param {string} value - PowerShell argument */
+const ps = value =>
+  `([uri]::UnescapeDataString('${encodeURIComponent(value).replaceAll("'", '%27')}'))`;
+
 /**
  * The join command, shown once: the token in it is not stored anywhere it
  * could be read back.
@@ -156,11 +164,22 @@ const JoinCommand = ({ created, onDone }) =>
       Copy the command now. Its token won’t be shown again. If you lose it,
       revoke the token under Security and add the node again.
     <//>
-    <p>Install Vespiary on ${created.token.label}, then run this:</p>
+    <p>Choose one command for ${created.token.label}.</p>
     <${Snippet}
       text=${created.command}
       label="Copy command"
-      caption="The join command"
+      caption="Linux · installed CLI"
+    />
+    <p>These installers join with Files only. Use Node.js 24.12 or newer.</p>
+    <${Snippet}
+      caption="macOS · Terminal"
+      label="Copy macOS installer"
+      text=${`installer=$(mktemp) && curl -fsSL ${INSTALL}/install.sh -o "$installer" && VESPIARY_NODE_TOKEN=${shell(created.token.token)} sh "$installer" --prefix "$HOME/.local" -- --non-interactive --join ${shell(created.url)} --code env:VESPIARY_NODE_TOKEN --node-name ${shell(created.token.label)} --capabilities files && "$HOME/.local/bin/vespiary" install service --launchd && rm "$installer"`}
+    />
+    <${Snippet}
+      caption="Windows · PowerShell"
+      label="Copy Windows installer"
+      text=${`& ([scriptblock]::Create((Invoke-RestMethod '${INSTALL}/install.ps1'))) -Join ${ps(created.url)} -Name ${ps(created.token.label)} -Code ${ps(created.token.token)}`}
     />
     <p class="muted small">
       The token stays out of <code>ps</code>, but your shell saves the command

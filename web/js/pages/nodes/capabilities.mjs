@@ -55,7 +55,9 @@ const RunnersLink = () =>
  * @returns {string} The title
  */
 const capabilityTitle = (node, available, hint) =>
-  available ? hint : `Not available on ${node.platform}`;
+  available
+    ? hint
+    : `Unavailable on ${node.platform}. Runners require Linux and systemd. Agent jobs require Linux isolation or a supported Mac local model. Docker and GPU setup require Linux.`;
 
 /**
  * The capability checkboxes of a node. Ones its platform cannot serve are

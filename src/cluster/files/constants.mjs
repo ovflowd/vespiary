@@ -97,7 +97,7 @@ export const BLOCKED_EXTENSIONS = new Set([
 
 /** Windows device names, reserved in any folder and with any extension. */
 export const WINDOWS_RESERVED =
-  /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;
+  /^(con|conin\$|conout\$|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]) *(\..*)?$/i;
 
 /** The bytes one `files.read` or `files.write` call carries. */
 export const FILE_CHUNK_BYTES = 1024 * 1024;

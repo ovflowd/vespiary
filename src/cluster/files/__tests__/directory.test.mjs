@@ -21,7 +21,7 @@ describe('shared files on a host without anchored directory traversal', async ()
     await rm(base, { recursive: true, force: true });
   });
   const directory = await import('../directory.mjs');
-  // Exercise refusal even when the suite runs on Linux.
+  // Exercise the desktop walk even when the suite runs on Linux.
   if (directory.supportsAnchoredWalk()) {
     Object.defineProperty(process, 'platform', { value: 'win32' });
   }
@@ -35,20 +35,18 @@ describe('shared files on a host without anchored directory traversal', async ()
     const saved = `${path}.saved`;
     await rename(path, saved);
     await symlink(outside, path);
-    if (!create) {
-      // Restore after open, before the traversal's disposal checks.
-      stack.defer(async () => {
-        await rm(path);
-        await rename(saved, path);
-      });
-    }
+    // Restore after open, before the traversal's disposal checks.
+    stack.defer(async () => {
+      await rm(path);
+      await rename(saved, path);
+    });
     return pinned;
   };
   mock.module('../directory.mjs', {
     namedExports: { ...directory, pinDirectory: redirect },
   });
   const { verifiedFile, stageBytes } = await import('../transfer.mjs');
-  const refused = { code: 'E_FORBIDDEN', message: /Linux/ };
+  const refused = { code: 'E_FORBIDDEN', message: /directory redirected/ };
 
   it('refuses a read across a temporary directory swap', async () => {
     const parent = join(base, 'share', 'folder');

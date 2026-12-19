@@ -1,5 +1,6 @@
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { invalid } from '#core/errors.mjs';
+import { adminEndpoint } from '#core/windows-pipe.mjs';
 
 import { LOOPBACK_URL_HOSTS } from './constants.mjs';
 import { readSecret } from './input.mjs';
@@ -75,7 +76,7 @@ export const resolveTarget = async (options, { io, out }) => {
   const socket = options.socket || io.env.VESPIARY_SOCKET;
 
   if (socket) {
-    return { kind: 'socket', socket };
+    return { kind: 'socket', socket: adminEndpoint(socket) };
   }
 
   const config = await loadBootstrapConfig({

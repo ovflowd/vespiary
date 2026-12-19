@@ -601,6 +601,10 @@ Each release's notes are its section of this file (see
   files or folders, review agent proposals and see which notes a job used. Enable local
   Ollama embeddings to rank notes or opt projects into suggestions from successful jobs.
 
+- Add node now offers per-user file satellites for macOS and Windows. Upgrades keep
+  existing homes. `vespiary doctor` checks the login service and shared folders and
+  explains how to move a legacy home manually.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

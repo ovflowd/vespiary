@@ -176,7 +176,14 @@ const capabilityLine = node => {
     ? node.capabilities.join(', ')
     : 'none (runs no jobs, hosts nothing)';
 
-  return `${node.name ?? node.id}: ${list}`;
+  const description = `${node.name ?? node.id}: ${list}`;
+  if (node.platform === 'win32') {
+    return `${description} (Files only. Agent isolation, Docker, GPU setup and runners require Linux.)`;
+  }
+  if (node.platform === 'darwin') {
+    return `${description} (Local model jobs only. Docker, GPU setup and runners require Linux.)`;
+  }
+  return description;
 };
 
 /**

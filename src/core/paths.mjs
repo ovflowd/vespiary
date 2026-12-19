@@ -1,28 +1,92 @@
+import { statSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, posix, resolve, win32 } from 'node:path';
+
+import { adminEndpoint } from './windows-pipe.mjs';
 
 /** @import { JobPaths, Paths } from './types.d.ts' */
 
 const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 /**
- * The Vespiary home directory: `$VESPIARY_HOME`, else
- * `$XDG_DATA_HOME/vespiary`, else `~/.local/share/vespiary`.
- *
+ * Identifies an installation even if only part of init completed.
+ * @param {string} file - A possible state file
+ */
+const stateFile = file =>
+  statSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
+
+/**
+ * @param {NodeJS.ProcessEnv} env - CLI environment
+ * @param {NodeJS.Platform} platform - Target system
+ */
+const userHome = (env, platform) =>
+  env.HOME || (platform === 'win32' && env.USERPROFILE) || homedir();
+
+/**
+ * Keeps pre-desktop installs in place until the user migrates them.
+ * @param {NodeJS.ProcessEnv} env - CLI environment
+ * @param {NodeJS.Platform} [platform] - Target system
+ * @param {(file:string)=>boolean} [isFile] - State file probe
+ */
+export const homeSelection = (
+  env,
+  platform = process.platform,
+  isFile = stateFile
+) => {
+  const path = platform === 'win32' ? win32 : posix;
+  const user = userHome(env, platform);
+  const legacy = path.resolve(
+    env.XDG_DATA_HOME || path.join(user, '.local', 'share'),
+    'vespiary'
+  );
+  let target = legacy;
+  if (platform === 'darwin') {
+    target = path.resolve(user, 'Library', 'Application Support', 'Vespiary');
+  } else if (platform === 'win32') {
+    target = path.resolve(
+      env.LOCALAPPDATA ||
+        path.join(env.USERPROFILE || user, 'AppData', 'Local'),
+      'Vespiary'
+    );
+  }
+  if (env.VESPIARY_HOME) {
+    return {
+      home: path.resolve(env.VESPIARY_HOME),
+      reason: 'VESPIARY_HOME',
+      target,
+      legacy: false,
+    };
+  }
+  /** @param {string} dir - Candidate home */
+  const installed = dir =>
+    ['config.yaml', 'vespiary.db', 'master.key'].some(name =>
+      isFile(path.join(dir, name))
+    );
+  if (path.relative(legacy, target) && installed(legacy)) {
+    return {
+      home: legacy,
+      reason: 'existing legacy installation',
+      target,
+      legacy: true,
+    };
+  }
+  return {
+    home: target,
+    reason:
+      platform === 'linux' && env.XDG_DATA_HOME
+        ? 'XDG_DATA_HOME'
+        : 'platform default',
+    target,
+    legacy: false,
+  };
+};
+
+/**
  * @param {NodeJS.ProcessEnv} [env] - The environment to read
  * @returns {string} The absolute home path
  */
-export const resolveHome = (env = process.env) => {
-  if (env.VESPIARY_HOME) {
-    return resolve(env.VESPIARY_HOME);
-  }
-
-  const dataHome =
-    env.XDG_DATA_HOME || join(env.HOME || homedir(), '.local', 'share');
-
-  return resolve(dataHome, 'vespiary');
-};
+export const resolveHome = (env = process.env) => homeSelection(env).home;
 
 /**
  * Checks that a project or job id is safe as one path segment.
@@ -83,7 +147,7 @@ export const createPaths = home => {
     nodeId: join(root, 'node-id'),
     db: join(root, 'vespiary.db'),
     run,
-    socket: join(run, 'vespiary.sock'),
+    socket: adminEndpoint(join(run, 'vespiary.sock')),
     pidfile: join(run, 'vespiary.pid'),
     reposDir: join(root, 'repos'),
     worktreesDir: join(root, 'worktrees'),

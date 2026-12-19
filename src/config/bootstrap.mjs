@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { invalid, isVespiaryError, VespiaryError } from '#core/errors.mjs';
 import { isNotFound, writeFileAtomic } from '#core/fs.mjs';
 import { resolveHome } from '#core/paths.mjs';
+import { adminEndpoint } from '#core/windows-pipe.mjs';
 
 import { bootstrapFileSchema } from './bootstrap-schema.mjs';
 import {
@@ -201,7 +202,7 @@ export const loadBootstrapConfig = async (options = {}) => {
     configFile,
     configFileFound: found,
     listen: file.listen,
-    socket: inHome(file.socket ?? join('run', 'vespiary.sock')),
+    socket: adminEndpoint(inHome(file.socket ?? join('run', 'vespiary.sock'))),
     logLevel: file.logLevel,
     store,
     cluster: {

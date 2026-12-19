@@ -347,6 +347,9 @@ const releaseCommand = async (scan, { prefix, version }) => {
  * @returns {Promise<{ install: InstallKind, command: string | null }>} How
  */
 const vespiaryInstall = async (scan, { container, version }) => {
+  if (['win32', 'darwin'].includes(process.platform)) {
+    return { install: 'other', command: null };
+  }
   const { deps } = scan;
   const root = deps.packageRoot;
 
@@ -432,12 +435,16 @@ const vespiaryItem = async (scan, container) => {
   const running = deps.runningVersion;
   const restartPending = onDisk !== running;
   const latest = await vespiaryLatestFor(scan, onDisk);
+  const desktop = ['win32', 'darwin'].includes(process.platform);
   const how = await vespiaryInstall(scan, {
     container,
     version: latest.version,
   });
   const state = stateOf(onDisk, latest.version);
   const notes = [
+    desktop
+      ? 'Update manually using the per-user installer and restart the login service'
+      : null,
     restartPending
       ? `${onDisk} is installed: restart the daemon to run it`
       : null,
@@ -449,7 +456,8 @@ const vespiaryItem = async (scan, container) => {
   ].filter(Boolean);
 
   // The newest version is already on disk: only the restart is left.
-  const onlyRestart = restartPending && state === 'current' && !container;
+  const onlyRestart =
+    !desktop && restartPending && state === 'current' && !container;
 
   return {
     id: 'vespiary',

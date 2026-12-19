@@ -1,0 +1,13 @@
+<Task version="1.3" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+<Triggers><LogonTrigger><Enabled>true</Enabled><UserId>PC\Me</UserId></LogonTrigger></Triggers>
+<Principals><Principal id="User"><UserId>PC\Me</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+<Settings>
+<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+<Hidden>true</Hidden><ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+<RestartOnFailure><Interval>PT1M</Interval><Count>999</Count></RestartOnFailure>
+</Settings>
+<Actions Context="User"><Exec><Command>%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe</Command>
+<Arguments>-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand JABlAG4AdgA6AFYARQBTAFAASQBBAFIAWQBfAEgATwBNAEUAPQBbAFQAZQB4AHQALgBFAG4AYwBvAGQAaQBuAGcAXQA6ADoAVQBUAEYAOAAuAEcAZQB0AFMAdAByAGkAbgBnACgAWwBDAG8AbgB2AGUAcgB0AF0AOgA6AEYAcgBvAG0AQgBhAHMAZQA2ADQAUwB0AHIAaQBuAGcAKAAnAEwAMQBWAHoAWgBYAEkAZwBKAGkAQgBOAFoAUQA9AD0AJwApACkAOwAgACYAIAAoAFsAVABlAHgAdAAuAEUAbgBjAG8AZABpAG4AZwBdADoAOgBVAFQARgA4AC4ARwBlAHQAUwB0AHIAaQBuAGcAKABbAEMAbwBuAHYAZQByAHQAXQA6ADoARgByAG8AbQBCAGEAcwBlADYANABTAHQAcgBpAG4AZwAoACcATAAyADkAdwBkAEMAOQBvAGIAMgAxAGwAWQBuAEoAbABkAHkAOQBpAGEAVwA0AHYAYgBtADkAawBaAFEAPQA9ACcAKQApACkAIAAoAFsAVABlAHgAdAAuAEUAbgBjAG8AZABpAG4AZwBdADoAOgBVAFQARgA4AC4ARwBlAHQAUwB0AHIAaQBuAGcAKABbAEMAbwBuAHYAZQByAHQAXQA6ADoARgByAG8AbQBCAGEAcwBlADYANABTAHQAcgBpAG4AZwAoACcATAAyAEoAcABiAGkAOQAyAFoAWABOAHcAYQBXAEYAeQBlAFMANQB0AGEAbgBNAD0AJwApACkAKQAgAGQAYQBlAG0AbwBuADsAIABlAHgAaQB0ACAAJABMAEEAUwBUAEUAWABJAFQAQwBPAEQARQA=</Arguments></Exec></Actions>
+</Task>
