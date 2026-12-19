@@ -215,7 +215,10 @@ describe('security, signer, janitor and MCP', () => {
     assert.deepEqual(log.entries, []);
   });
 
-  it('reports signer status without a signing key', async () => {
+  it('reports the disabled signer', async () => {
+    await d.services.settings.update('executor', {
+      signing: { socket: join(d.home, 'absent.sock') },
+    });
     const status = await json(['signer', 'status']);
     assert.equal(status.enabled, false);
     assert.equal(status.reachable, false);
@@ -236,13 +239,18 @@ describe('security, signer, janitor and MCP', () => {
       /^bot@example\.com namespaces="git" ssh-ed25519 /
     );
     assert.equal(setup.unit, null);
+  });
+
+  it('requires a public key while signing is enabled', async () => {
+    const publicKey =
+      'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOsQWzXhKpH/2u1ZwxsVuEGKAB3epAsGI7y8VsOQxlUI signer';
     const configured = await json([
       'config',
       'set',
       'executor.signing.publicKey',
-      setup.publicKey,
+      publicKey,
     ]);
-    assert.equal(configured.value, setup.publicKey);
+    assert.equal(configured.value, publicKey);
     await json(['config', 'set', 'executor.signing.enabled', 'on']);
     const refused = await cli(
       ['config', 'set', 'executor.signing.publicKey', 'null'],

@@ -126,8 +126,16 @@ export const dataId = (key, value, action) => {
   if (key === 'accountId' && action?.startsWith('git.')) {
     return checked(value, 'ga');
   }
-  if (key === 'project' && action?.startsWith('source.write.')) {
+  if (
+    key === 'project' &&
+    (action?.startsWith('source.write.') ||
+      action === 'job.enqueue' ||
+      action === 'job.rerun')
+  ) {
     return checked(value, 'p');
+  }
+  if (key === 'rerunOf' && action === 'job.rerun') {
+    return checked(value, 'j');
   }
   return checked(value, FIELDS.get(key));
 };

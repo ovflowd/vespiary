@@ -78,6 +78,28 @@ export const LongData = {
 };
 
 /** @type {StoryObj<typeof AuditTable>} */
+export const QueueReferences = {
+  args: {
+    entries: ['job.enqueue', 'job.rerun', 'other'].map(action => ({
+      ...entry,
+      actor: 'admin',
+      target: null,
+      action,
+      data: { project, rerunOf: job },
+    })),
+  },
+  play: async ({ canvasElement: root }) => {
+    const cells = root.querySelectorAll('.data-cell');
+    await waitFor(() => expect(cells[1]).toHaveTextContent('Build release'));
+    await waitFor(() => expect(cells[0]).toHaveTextContent('Public API'));
+    await expect(cells[0]).toHaveTextContent(job);
+    await expect(cells[1]).toHaveTextContent('Public API');
+    await expect(cells[2]).toHaveTextContent(project);
+    await expect(cells[2]).toHaveTextContent(job);
+  },
+};
+
+/** @type {StoryObj<typeof AuditTable>} */
 export const LongAction = {
   args: {
     entries: [

@@ -78,6 +78,17 @@ describe('cgroup memory admission', () => {
     });
   }
 
+  it('keeps the full reservation when processes share pages and counters are unavailable', () => {
+    const memory = { total: 10 * gib, available: 7 * gib };
+    const budget = 4 * gib;
+    const shared = 2 * gib;
+    const summedRss = shared * 2;
+    assert.equal(memorySlots(memory, budget, budget - summedRss), 1);
+    const reserved = jobReservation(budget, [{}], 0);
+    assert.equal(reserved, budget);
+    assert.equal(memorySlots(memory, budget, reserved), 0);
+  });
+
   it('admits an oversized job only when idle even with all memory available', () => {
     const memory = { total: 6 * gib, available: 6 * gib };
     const budget = 6 * gib;

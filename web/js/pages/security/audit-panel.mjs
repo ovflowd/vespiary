@@ -91,7 +91,7 @@ const AuditRow = ({ entry, names }) =>
     </td>
     <td data-label="Data" class="small">
       <${DataCell}
-        summaryLabel=${(/** @type {string} */ key, /** @type {string} */ value) => referenceName(dataId(key, value), names)}
+        summaryLabel=${(/** @type {string} */ key, /** @type {string} */ value) => referenceName(dataId(key, value, entry.action), names)}
         record=${{ actor: entry.actor, target: entry.target, action: entry.action, via: entry.via, at: entry.at }}
         data=${entry.data}
         title=${entry.action}
@@ -194,7 +194,7 @@ export const AuditTable = ({ entries, busy, paging }) => {
       actorId(entry.actor),
       targetId(entry),
       ...Object.entries(entry.data ?? {}).map(([key, value]) =>
-        dataId(key, value)
+        dataId(key, value, entry.action)
       ),
     ])
   );

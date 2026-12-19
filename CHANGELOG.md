@@ -591,6 +591,9 @@ Each release's notes are its section of this file (see
   text starting with a hyphen through tmux. A newline in a task name can no longer make an
   out-of-memory kill look like the wrapper died.
 
+- Queue audit summaries show project names and original job titles for reruns when the
+  referenced records are accessible.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,
