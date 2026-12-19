@@ -144,7 +144,6 @@ const continuationStart = (stream, index, read) => {
 };
 
 /**
- * Fold lines before interpreting escapes so even an escape may wrap.
  * Store both boundaries of each byte. At a removed line break, the
  * previous byte ends before the gap and the next starts after it.
  * @param {View} view - Current byte stream
@@ -245,14 +244,14 @@ const hasPairs = (needle, pairs) => {
 /**
  * @param {View} view - Decoded bytes and original boundaries
  * @param {Forms} forms - Credential spellings
- * @param {[number, number][]} spans - Matches in original bytes
+ * @param {(start:number,end:number)=>void} record - Match in original bytes
  */
-const searchView = (view, forms, spans) => {
+const searchView = (view, forms, record) => {
   const { stream, offsets } = view;
   /** @param {number} start - First byte
    * @param {number} end - Exclusive end */
   const add = (start, end) => {
-    spans.push([offsets?.[start * 2] ?? start, offsets?.[end * 2 - 1] ?? end]);
+    record(offsets?.[start * 2] ?? start, offsets?.[end * 2 - 1] ?? end);
   };
   findTerms(stream, forms.literal, 0, add);
   if (forms.hex.size) {
@@ -290,10 +289,17 @@ const maskSecrets = (text, forms) => {
     return '[redacted]';
   }
   const bytes = Buffer.from(text);
-  /** @type {[number,number][]} */
-  const spans = [];
-  // A different escape family may be literal credential text. Search each
-  // intermediate spelling and fail closed on excessive nesting or work.
+  // Multiple decoding orders can match the same bytes. Keep the furthest
+  // end at each start so merging even dense overlaps takes one linear pass.
+  /** @type {Uint32Array | undefined} */
+  let ends;
+  /** @param {number} start - Original byte offset
+   * @param {number} end - Exclusive end */
+  const record = (start, end) => {
+    ends ??= new Uint32Array(bytes.length);
+    ends[start] = Math.max(ends[start], end);
+  };
+  // Fail closed on excessive nesting or work.
   const seen = new Set();
   let budget = 8 * 1024 * 1024;
   /** @param {View} view - Current spelling
@@ -308,22 +314,28 @@ const maskSecrets = (text, forms) => {
       return false;
     }
     seen.add(view.stream);
-    searchView(view, forms, spans);
+    searchView(view, forms, record);
+    // An escape can wrap across lines, but a decoded newline can also
+    // belong to the credential. Explore both spellings at the same depth.
     const folded = decodeLayer(view, FOLD);
-    if (folded !== view) {
-      return visit(folded, depth);
+    if (folded !== view && !visit(folded, depth)) {
+      return false;
     }
     return ESCAPES.every(rule => visit(decodeLayer(view, rule), depth + 1));
   };
   if (!visit({ stream: bytes.toString('latin1') }, 0)) {
     return '[redacted]';
   }
-  if (!spans.length) {
+  if (!ends) {
     return null;
   }
   let result = '';
   let cursor = 0;
-  for (const [start, end] of spans.toSorted(([a], [b]) => a - b)) {
+  for (let start = 0; start < ends.length; start++) {
+    const end = ends[start];
+    if (!end) {
+      continue;
+    }
     if (start >= cursor) {
       result += `${bytes.toString('utf8', cursor, start)}[redacted]`;
     }
