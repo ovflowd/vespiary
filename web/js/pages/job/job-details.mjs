@@ -2,6 +2,7 @@ import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { LongValue } from '../../components/long-value.mjs';
 import { Markdown } from '../../components/markdown.mjs';
 import { PagingFooter, useWindowedList } from '../../components/paging.mjs';
+import { ProjectLink } from '../../components/project-link.mjs';
 import { Timeline } from '../../components/timeline.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { Card } from '../../components/ui.mjs';
@@ -14,21 +15,21 @@ import { href, jobPath } from '../../lib/router.mjs';
 /** @import { Markup, TimelineEntry, TimelineKind } from '../../types.d.ts' */
 
 /**
- * The name a loader finds, or null until it loaded or when it could not.
+ * The record a loader finds, or null until it loaded or when it could not.
  *
  * @param {string | null} id - The id, or null for none
  * @param {(id: string, signal: AbortSignal) => Promise<any>} load - Reads
  * the item
- * @returns {string | null} The name
+ * @returns {any} The record
  */
-const useName = (id, load) => {
+const useItem = (id, load) => {
   const item = useResource(
     signal =>
       id ? load(encodeURIComponent(id), signal) : Promise.resolve(null),
     [id]
   );
 
-  return item.data?.name ?? null;
+  return item.data ?? null;
 };
 
 /**
@@ -109,25 +110,14 @@ const Delivery = ({ pull }) =>
     : null;
 
 /**
- * @param {{job:any}} props - Job and any model the provider reported
- * @returns {Markup} Agent selection
- */
-const AgentDetails = ({ job }) =>
-  html`<${Entry} term="Agent">
-      ${[job.provider, job.model ?? 'Provider default', job.effort, job.accountId].filter(Boolean).join(' · ')}
-    <//>
-    ${job.metadata?.model && job.metadata.model !== job.model ? html`<${Entry} term="Reported model">${job.metadata.model}<//>` : null} `;
-
-/**
- * Agent, branch, worktree and node of a job.
+ * Resources, branch, worktree and node of a job.
  *
  * @param {{ job: any, nodeName: string | null }} props - The job and the name
  * of its node
  * @returns {Markup} The key-value pairs
  */
 const WhereItRuns = ({ job, nodeName }) =>
-  html`<${AgentDetails} job=${job} />
-    <${JobResources} job=${job} />
+  html`<${JobResources} job=${job} />
     ${typeof job.metadata?.fallback?.reason === 'string' ? html`<${Entry} term="Fallback">${job.metadata.fallback.reason}<//>` : null}
     <${Entry} term="Mode">${job.mode === 'ro' ? 'read-only' : 'read-write'}<//>
     <${Delivery} pull=${job.metadata?.pullRequest} />
@@ -165,14 +155,16 @@ const WhereItRuns = ({ job, nodeName }) =>
  * as given.
  *
  * @param
- * {{ job: any, projectName?: string | null, nodeName?: string | null }}
+ * {{ job: any, project?: import('../../components/project-link.mjs').Project, nodeName?: string | null }}
  * props - The job, and the names of its project and node when known
  * @returns {Markup} The card
  */
-export const JobDetailsCard = ({ job, projectName = null, nodeName = null }) =>
+export const JobDetailsCard = ({ job, project, nodeName = null }) =>
   html`<${Card} title="Details">
     <${KeyValues}>
-      <${Entry} term="Project">${projectName ?? job.projectId}<//>
+      <${Entry} term="Project"
+        ><${ProjectLink} project=${project} fallback=${job.projectId}
+      /><//>
       <${Entry} term="Kind">
         ${job.kind}${job.parentId ? html` of <a href=${href(jobPath(job.parentId))}>${job.parentId}</a>` : null}
       <//>
@@ -185,6 +177,7 @@ export const JobDetailsCard = ({ job, projectName = null, nodeName = null }) =>
             >`
           : null
       }
+      ${job.metadata?.model && job.metadata.model !== job.model ? html`<${Entry} term="Reported model">${job.metadata.model}<//>` : null}
       <${WhereItRuns} job=${job} nodeName=${nodeName} />
       <${Entry} term="Priority">
         ${job.priority}${job.position ? ` · #${job.position} in queue` : ''}
@@ -201,12 +194,15 @@ export const JobDetailsCard = ({ job, projectName = null, nodeName = null }) =>
  * @returns {Markup} The card
  */
 export const JobDetails = ({ job }) => {
-  const projectName = useName(job.projectId, loadProject);
-  const nodeName = useName(job.leaseNode ?? job.nodeAffinity ?? null, loadNode);
+  const project = useItem(job.projectId, loadProject);
+  const nodeName = useItem(
+    job.leaseNode ?? job.nodeAffinity ?? null,
+    loadNode
+  )?.name;
 
   return html`<${JobDetailsCard}
     job=${job}
-    projectName=${projectName}
+    project=${project}
     nodeName=${nodeName}
   />`;
 };

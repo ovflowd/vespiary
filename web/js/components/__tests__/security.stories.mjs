@@ -33,7 +33,14 @@ export default {
     const get = spyOn(api, 'get').mockResolvedValue({
       jobs: [{ id: job, title: 'Build release' }],
       accounts: [{ id: account, label: 'Release bot' }],
-      projects: [{ id: project, name: 'Public API' }],
+      projects: [
+        {
+          id: project,
+          name: 'Public API',
+          sourceKind: 'git',
+          source: 'git@github.com:org/api.git',
+        },
+      ],
     });
     return () => get.mockRestore();
   },
@@ -167,8 +174,12 @@ export const ArbitraryLabels = {
   },
   play: async ({ canvasElement: root }) => {
     await waitFor(() => expect(root).toHaveTextContent('Build release'));
-    await expect(root.querySelectorAll('a')).toHaveLength(2);
+    await expect(root.querySelectorAll('a')).toHaveLength(3);
+    await expect(
+      root.querySelector(`a[href="#/projects?project=${project}"]`)
+    ).toHaveTextContent('Public API');
     for (const row of Array.from(root.querySelectorAll('tbody tr')).slice(1)) {
+      await expect(row.querySelector('a')).toBeNull();
       await expect(row).not.toHaveTextContent('Build release');
       await expect(row.querySelector('.badge')).toHaveTextContent(
         `label=${job}`
@@ -266,15 +277,10 @@ export const CompleteIds = {
     })),
   },
   play: async ({ canvasElement: root }) => {
-    await expect(root.querySelectorAll('a')).toHaveLength(2);
-    await expect(root.querySelector('a')).toHaveAttribute(
-      'href',
-      `#/jobs/${job}`
-    );
-    await expect(root.querySelectorAll('a')[1]).toHaveAttribute(
-      'href',
-      `#/requests/${request}`
-    );
+    const targets = root.querySelectorAll('[data-label="Target"] a');
+    await expect(targets).toHaveLength(2);
+    await expect(targets[0]).toHaveAttribute('href', `#/jobs/${job}`);
+    await expect(targets[1]).toHaveAttribute('href', `#/requests/${request}`);
   },
 };
 

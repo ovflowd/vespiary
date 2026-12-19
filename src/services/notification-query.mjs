@@ -19,12 +19,13 @@ export const jobNotices = async (
   ]);
   const order = finished ? 'finished_at DESC, id DESC' : 'id DESC';
   const rows = await store.all(
-    `SELECT id,title,state,attempts,updated_at,finished_at FROM jobs ${where} ORDER BY ${order} LIMIT ?`,
+    `SELECT id,project_id,title,state,attempts,updated_at,finished_at FROM jobs ${where} ORDER BY ${order} LIMIT ?`,
     [...params, finished ? 50 : 1000]
   );
   return rows.map(row => ({
     id: String(row.id),
     title: String(row.title),
+    projectId: String(row.project_id),
     state: String(row.state),
     attempts: Number(row.attempts),
     at: Number(row.finished_at ?? row.updated_at),

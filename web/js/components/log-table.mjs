@@ -1,11 +1,12 @@
 import { classes, html } from '../lib/html.mjs';
 import { navigate } from '../lib/router.mjs';
+import { ProjectLink } from './project-link.mjs';
 import { SeverityMeter } from './severity-meter.mjs';
 import { DataTable, Time } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
-/** @typedef {string | {text:string, href:string}} Part */
+/** @typedef {string | {text:string, href:string} | {text:string,href?:never,project:import('./project-link.mjs').Project}} Part */
 
 /**
  * One line of the log as the table shows it.
@@ -42,6 +43,20 @@ const openRow = (event, link) => {
 };
 
 /**
+ * Render only structured references as links.
+ * @param {Part} part - Message fragment
+ * @returns {Markup} Text or a link
+ */
+const renderPart = part => {
+  if (typeof part === 'string') {
+    return part;
+  }
+  return 'project' in part
+    ? html`<${ProjectLink} project=${part.project} />`
+    : html`<a href=${part.href}>${part.text}</a>`;
+};
+
+/**
  * One line of the log.
  *
  * @param {{ row: LogRow }} props - The line
@@ -59,7 +74,7 @@ const LogLine = ({ row }) =>
     </td>
     <td class="log-description">
       <span class="log-text" title=${row.tooltip ?? row.description}
-        >${row.parts?.map(part => (typeof part === 'string' ? part : html`<a href=${part.href}>${part.text}</a>`)) ?? row.description}</span
+        >${row.parts?.map(renderPart) ?? row.description}</span
       >
     </td>
     <td class="nowrap"><${SeverityMeter} level=${row.level} /></td>

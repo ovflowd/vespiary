@@ -2,6 +2,7 @@ import { bytes, DASH, duration, pct } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { capacityLabel, nodeMetrics } from '../lib/node-stats.mjs';
 import { href, jobPath } from '../lib/router.mjs';
+import { AgentLabel } from './agent-label.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { TunnelBadge } from './tunnel-status.mjs';
@@ -162,7 +163,7 @@ const NodeJobs = ({ node, jobs }) => {
         html`<li class="row between small">
           <a href=${href(jobPath(job.id))}>${job.title}</a>
           <span class="muted"
-            >${job.provider} ·
+            ><${AgentLabel} agent=${job} /> ·
             ${job.startedAt ? html`<${Time} at=${job.startedAt} />` : 'starting'}</span
           >
         </li>`

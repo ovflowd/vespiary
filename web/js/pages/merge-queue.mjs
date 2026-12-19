@@ -1,4 +1,5 @@
 import { ActionButton } from '../components/buttons.mjs';
+import { ProjectLink } from '../components/project-link.mjs';
 import { Card, ErrorNotice, Loaded } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
@@ -20,10 +21,15 @@ export const useMergeQueue = () =>
 /** @param {{approvals?:boolean}} props - Show project grants on Approvals. */
 export function MergeQueue({ approvals = false }) {
   const resource = useMergeQueue();
-  return html`<${MergeList} resource=${resource} approvals=${approvals} />`;
+  const projects = useResource(signal => api.get('/projects', { signal }), []);
+  return html`<${MergeList}
+    resource=${resource}
+    projects=${projects.data?.projects}
+    approvals=${approvals}
+  />`;
 }
-/** @param {{resource:any,approvals?:boolean}} props - Loaded queues */
-export function MergeList({ resource, approvals = false }) {
+/** @param {{resource:any,projects?:any[],approvals?:boolean}} props - Loaded queues */
+export function MergeList({ resource, projects = [], approvals = false }) {
   /** @param {string} action - Command
    * @param {string} id - Project or job
    * @param {string} label - Visible name
@@ -50,7 +56,7 @@ export function MergeList({ resource, approvals = false }) {
           command(action, id, label, { base: lane.base, ...extra });
         return html`<${Card}
           key=${lane.key}
-          title=${`${lane.name} → ${lane.base}`}
+          title=${html`<${ProjectLink} project=${projects.find(p => p.id === lane.project)} fallback=${lane.name} /> → ${lane.base}`}
         >
           <p>
             ${lane.paused ? 'Paused' : 'Active'} ·
@@ -138,10 +144,10 @@ function entryRow(e, button) {
     </div>
   </article>`;
 }
-/** @param {{resource:any}} props - Shared queue data */
-export const MergePanel = ({ resource }) =>
+/** @param {{resource:any,projects:any[]}} props - Shared queue data */
+export const MergePanel = ({ resource, projects }) =>
   html`<div role="tabpanel" id="panel-merge" aria-labelledby="tab-merge">
-    <${MergeList} resource=${resource} />
+    <${MergeList} projects=${projects} resource=${resource} />
   </div>`;
 
 /** @param {any} e - Failed work

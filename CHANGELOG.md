@@ -621,6 +621,9 @@ Each release's notes are its section of this file (see
 - On phones, scrolling a job out of view keeps its Model or Priority dialog visible.
   Escape closes the active dialog before the job’s actions menu.
 
+- Jobs show the provider icon, model and effort on one line. Click the model to copy its full ID.
+- Project names in dashboard lists now open the project, with the repository shown on hover.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

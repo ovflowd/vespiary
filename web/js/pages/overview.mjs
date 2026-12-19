@@ -1,3 +1,4 @@
+import { AgentLabel } from '../components/agent-label.mjs';
 import { Entry, KeyValues } from '../components/key-values.mjs';
 import { NodeCard } from '../components/node-card.mjs';
 import { Notice } from '../components/notice.mjs';
@@ -213,9 +214,7 @@ const OrchestratorCard = ({ current, leader }) => {
               ><${StateBadge} state=${orchestrator.state}
             /><//>
             <${Entry} term="Since"><${Time} at=${orchestrator.at} /><//>
-            ${orchestrator.provider ? html`<${Entry} term="Provider">${orchestrator.provider}<//>` : null}
-            ${orchestrator.model ? html`<${Entry} term="Model">${orchestrator.model}<//>` : null}
-            ${orchestrator.effort ? html`<${Entry} term="Effort">${orchestrator.effort}<//>` : null}
+            ${orchestrator.provider ? html`<${Entry} term="Agent"><${AgentLabel} agent=${orchestrator} /><//>` : null}
             <${Entry} term="Leader">${leaderName}<//>
             ${orchestrator.usageWindows?.length ? html`<${Entry} term="Usage limits"><${UsageWindows} windows=${orchestrator.usageWindows} /><//>` : null}
           <//>`
@@ -260,7 +259,8 @@ const RunningJobs = () => {
               html`<li class="row between small">
                 <a href=${href(jobPath(job.id))}>${job.title}</a>
                 <span class="muted"
-                  >${job.provider} · <${Time} at=${job.startedAt}
+                  ><${AgentLabel} agent=${job} /> ·
+                  <${Time} at=${job.startedAt}
                 /></span>
               </li>`
           )}

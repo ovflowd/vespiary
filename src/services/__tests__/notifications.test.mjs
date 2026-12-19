@@ -182,7 +182,7 @@ it('resurfaces a snoozed job and replaces it with a finished notice', async () =
   await using t = await createTestServices();
   const { services: s, clock } = t;
   const actor = { by: 'test' };
-  await createProject(s, 'alpha');
+  const project = await createProject(s, 'alpha');
   const job = await s.queue.enqueue(
     { project: 'alpha', title: 'work', prompt: 'work' },
     actor
@@ -206,6 +206,7 @@ it('resurfaces a snoozed job and replaces it with a finished notice', async () =
   const done = await notifications(s, all, clock.now(), page);
   assert.equal(done.count, 0);
   assert.equal(done.items[0]?.detail, 'succeeded');
+  assert.equal(done.items[0]?.projectId, project.id);
   assert.notEqual(done.items[0]?.key, key);
 });
 

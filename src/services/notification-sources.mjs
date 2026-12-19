@@ -9,7 +9,7 @@ import { getReport } from '#updates/state.mjs';
 
 /** @import {Services} from './types.d.ts' */
 /** @typedef {{projectIds:string[]|null,personId?:string,owner:string,admin:boolean}} Scope */
-/** @typedef {{key:string,kind:string,title:string,detail:string,at:number,path:string,severity:string,ref?:string,update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
+/** @typedef {{key:string,kind:string,title:string,detail:string,at:number,path:string,severity:string,ref?:string,projectId?:string,update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
 const hour = 3600000;
 /**
  * Make a stable identity independent of presentation and polling time.

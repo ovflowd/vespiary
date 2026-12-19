@@ -13,11 +13,12 @@ import { ReplyForm } from '../pages/requests/request-detail.mjs';
 import { requestUpdate } from '../pages/updates/update-rows.mjs';
 import { ActionButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
+import { ProjectLink } from './project-link.mjs';
 import { Skeleton } from './skeleton.mjs';
 import { ErrorNotice } from './ui.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
-/** @typedef {{key:string,title:string,detail:string,kind:string,severity:string,at:number,path:string,ref?:string,read:boolean,leaving?:boolean,update?:any}} Entry */
+/** @typedef {{key:string,title:string,detail:string,kind:string,severity:string,at:number,path:string,ref?:string,projectId?:string,read:boolean,leaving?:boolean,update?:any}} Entry */
 /** @typedef {(action:string,key?:string)=>void} Change */
 const open = observable(false);
 const totals = observable({ count: 0, critical: 0 });
@@ -80,10 +81,10 @@ const load = async signal => {
 
 /**
  * Show a summary and expand the existing decision form on demand.
- * @param {{row:Entry,change:Change}} props - Notice and state writer
+ * @param {{row:Entry,project?:import('./project-link.mjs').Project,change:Change}} props - Notice and state writer
  * @returns {Markup} Row
  */
-const Row = ({ row, change }) => {
+const Row = ({ row, project, change }) => {
   const [review, setReview] = useState(false);
   return html`<article
     class="inbox-row"
@@ -96,7 +97,8 @@ const Row = ({ row, change }) => {
       ><span class="count" data-tone=${row.severity}>${row.severity}</span>
     </div>
     <p class="small muted">
-      ${row.detail} · ${ago(row.at)}${row.read ? ' · Read' : ''}
+      ${row.projectId && html`<${ProjectLink} project=${project} fallback=${row.projectId} onClick=${toggle} /> · `}${row.detail}
+      · ${ago(row.at)}${row.read ? ' · Read' : ''}
     </p>
     <div class="inbox-buttons">
       <a href=${href(row.path)} onClick=${toggle}
@@ -161,17 +163,37 @@ const useExits = items => {
 };
 
 /**
+ * Load the viewer's project list only when a job refers to one.
+ * @param {Entry[]} items - Inbox entries
+ * @returns {Map<string,import('./project-link.mjs').Project>} Visible projects
+ */
+const useInboxProjects = items => {
+  const hasProjects = items.some(row => row.projectId);
+  const projects = useResource(
+    signal =>
+      hasProjects ? api.get('/projects', { signal }) : Promise.resolve(null),
+    [hasProjects]
+  );
+  return new Map(
+    (projects.data?.projects ?? []).map((/** @type {any} */ project) => [
+      project.id,
+      project,
+    ])
+  );
+};
+
+/**
  * Filter the complete list locally so counts stay independent of filters.
  * @param {{items:Entry[],change:Change}} props - Current page
  * @returns {Markup} Groups
  */
 export const Inbox = ({ items, change }) => {
+  const byId = useInboxProjects(items);
   const [query, search] = useState('');
   const [kind, setKind] = useState('');
   const [severity, setSeverity] = useState('');
-  const filtered = useExits(items).filter(r =>
-    matches(r, kind, severity, query)
-  );
+  const rows = useExits(items);
+  const filtered = rows.filter(r => matches(r, kind, severity, query));
   const actions = filtered.filter(r => r.severity !== 'info');
   const info = filtered.filter(r => r.severity === 'info');
   return html`<div class="stack">
@@ -216,13 +238,13 @@ export const Inbox = ({ items, change }) => {
             ([name, list]) =>
               html`<details key=${name} open>
                 <summary>${name} (${list?.length})</summary>
-                ${list?.map(row => html`<${Row} key=${row.key} row=${row} change=${change} />`)}
+                ${list?.map(row => html`<${Row} key=${row.key} row=${row} project=${row.projectId && byId.get(row.projectId)} change=${change} />`)}
               </details>`
           )
         : html`<p class="muted">No pending actions</p>`
     }
     <h3>For your information</h3>
-    ${info.length ? info.map(row => html`<${Row} key=${row.key} row=${row} change=${change} />`) : html`<p class="muted">No recent notices</p>`}
+    ${info.length ? info.map(row => html`<${Row} key=${row.key} row=${row} project=${row.projectId && byId.get(row.projectId)} change=${change} />`) : html`<p class="muted">No recent notices</p>`}
   </div>`;
 };
 

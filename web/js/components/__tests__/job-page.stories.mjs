@@ -42,6 +42,13 @@ const JOB = {
   createdBy: 'main',
 };
 
+const PROJECT = {
+  id: JOB.projectId,
+  name: 'acme-web',
+  sourceKind: 'git',
+  source: 'git@github.com:acme/web.git',
+};
+
 const SETUP = `[vespiary] setup: pnpm install --frozen-lockfile
 Lockfile is up to date, resolution step is skipped
 Packages: +412
@@ -99,14 +106,13 @@ export const HeaderRunning = {
 export const Details = {
   render: () =>
     html`<div style="max-width: 32rem">
-      <${JobDetailsCard}
-        job=${JOB}
-        projectName="acme-web"
-        nodeName="hive-east"
-      />
+      <${JobDetailsCard} job=${JOB} project=${PROJECT} nodeName="hive-east" />
     </div>`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole('link', { name: PROJECT.name })
+    ).toHaveAttribute('href', `#/projects?project=${PROJECT.id}`);
     await expect(canvas.getByRole('link', { name: 'hive-east' })).toBeVisible();
     await expect(
       canvas.getByRole('button', { name: 'Copy worktree path' })
@@ -130,7 +136,7 @@ export const LocalBranch = {
     return html`<${JobHeader} job=${job}>
         <${JobActions} job=${job} reload=${() => {}} />
       <//>
-      <${JobDetailsCard} job=${job} projectName="acme-web" />`;
+      <${JobDetailsCard} job=${job} project=${PROJECT} />`;
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -159,7 +165,7 @@ export const LocalBranch = {
 export const DetailsNodeUnknown = {
   render: () =>
     html`<div style="max-width: 32rem">
-      <${JobDetailsCard} job=${JOB} projectName="acme-web" />
+      <${JobDetailsCard} job=${JOB} project=${PROJECT} />
     </div>`,
 };
 

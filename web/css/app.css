@@ -1295,7 +1295,89 @@ td.actions-cell > .row-actions {
   overflow-wrap: anywhere;
 }
 .job-agent {
-  min-width: 9rem;
+  min-width: clamp(11.5rem, 16vw, 15.5rem);
+}
+.agent-label,
+a.project-link {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  gap: 0.4rem;
+  min-width: 0;
+  max-width: min(100%, 18rem);
+  white-space: nowrap;
+  color: var(--text);
+  text-decoration: none;
+}
+.job-agent .agent-label {
+  max-width: clamp(10rem, 14vw, 14rem);
+}
+.agent-icon {
+  display: flex;
+  flex: none;
+}
+.agent-icon .integration-icon.small,
+.project-link .integration-icon.small {
+  background: transparent;
+  margin: 0;
+}
+.agent-icon .integration-icon.small,
+.agent-icon .integration-icon.small > svg,
+.project-link .integration-icon.small,
+.project-link .integration-icon.small > svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+button.agent-model,
+.project-link > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+button.agent-model {
+  display: block;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  min-height: 0;
+}
+.job-title > a {
+  color: var(--text);
+  text-decoration: none;
+}
+.job-title > a:is(:hover, :focus-visible),
+button.agent-model:is(:hover, :focus-visible),
+a.project-link:is(:hover, :focus-visible) {
+  color: var(--accent-hover);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.agent-effort {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+}
+.agent-effort::before {
+  content: '';
+  border-radius: 50%;
+  width: 0.42rem;
+  height: 0.42rem;
+  background: var(--muted);
+}
+.agent-effort[data-effort='medium']::before {
+  background: var(--info);
+}
+.agent-effort[data-effort='high']::before {
+  background: var(--ok);
+}
+.agent-effort[data-effort='xhigh']::before {
+  background: var(--chart-4);
+}
+.agent-effort[data-effort='max']::before {
+  background: var(--chart-1);
 }
 .compact-actions {
   --control-sm: 2rem;

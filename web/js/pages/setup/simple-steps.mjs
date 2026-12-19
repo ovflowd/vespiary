@@ -6,6 +6,7 @@ import { Icon } from '../../components/icons.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { LoginTool } from '../../components/login-tool.mjs';
 import { PeoplePanel, useChatPlatforms } from '../../components/people.mjs';
+import { ProjectLink } from '../../components/project-link.mjs';
 import { Badge, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { AUTH_KIND_LABELS } from '../../lib/constants.mjs';
@@ -244,13 +245,12 @@ export const ProjectStep = ({ onChange }) => {
           ${list.map(
             project =>
               html`<li key=${project.id} class="row between">
-                <strong>${project.name}</strong
-                ><span class="with-icon"
-                  ><${IntegrationIcon}
-                    kind=${sourceIcon(project, git.data?.accounts)}
-                    size="small"
-                  /><code class="small">${project.source}</code></span
-                >
+                <strong
+                  ><${ProjectLink}
+                    project=${project}
+                    icon=${sourceIcon(project, git.data?.accounts)}
+                /></strong>
+                <code class="small">${project.source}</code>
               </li>`
           )}
         </ul>`

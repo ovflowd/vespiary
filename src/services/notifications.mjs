@@ -111,8 +111,9 @@ const derive = async (s, scope, now) => {
     );
   }
   for (const j of [...jobs, ...finished]) {
-    rows.push(
-      item('job', j.id + j.state + j.attempts, [
+    rows.push({
+      projectId: j.projectId,
+      ...item('job', j.id + j.state + j.attempts, [
         j.title,
         j.state,
         j.at,
@@ -121,8 +122,8 @@ const derive = async (s, scope, now) => {
           ['succeeded', 'info'],
           ['failed', 'critical'],
         ]).get(j.state),
-      ])
-    );
+      ]),
+    });
   }
   if (projectIds === null) {
     await fleet(s, now, rows);

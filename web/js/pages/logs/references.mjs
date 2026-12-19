@@ -5,7 +5,7 @@ import { actorId, dataId, targetId, useNames } from '../security/names.mjs';
 
 /** @import { LogEntry } from './rows.mjs' */
 
-/** @typedef {Map<string,string>} Names */
+/** @typedef {import('../security/names.mjs').Names} Names */
 /** @import {Part} from '../../components/log-table.mjs' */
 /** @typedef {{parts: Part[], href?:string, label?:string}} Message */
 
@@ -37,6 +37,17 @@ export const subjectId = subject => {
 export const label = (names, id) => {
   const value = id && names.get(id);
   return typeof value === 'string' && value ? scrubText(value) : undefined;
+};
+
+/**
+ * Keep project references separate from free text and the row's own link.
+ * @param {Names} names - Scoped lookup results
+ * @param {string|null} id - Typed reference
+ * @returns {Part|undefined} Project fragment
+ */
+export const projectPart = (names, id) => {
+  const project = id && names.projects?.get(id);
+  return project ? { project, text: project.name } : label(names, id);
 };
 
 /**
@@ -128,7 +139,7 @@ export const who = (actor, names) => {
  * @param {string} id - Job id
  * @param {Names} names - Available names
  * @param {string} [title] - Title recorded at the time
- * @returns {Part} Linked title when the job is known
+ * @returns {string|{text:string,href:string}} Linked title when the job is known
  */
 export const job = (id, names, title) => {
   const jobId = dataId('jobId', id);
@@ -144,16 +155,19 @@ export const job = (id, names, title) => {
  * and titles carried by live events since the lookup.
  * @param {LogEntry[]} entries - Visible records
  * @param {any[]} items - Nodes and projects
- * @returns {Map<string,string>} Names for the table
+ * @returns {Names} Names for the table
  */
 export const useLogNames = (entries, items) => {
   const resolved = useNames(
     entries.flatMap(references).filter(id => !id?.startsWith('p_'))
   );
-  const names = new Map(resolved);
+  const names = Object.assign(new Map(resolved), { projects: new Map() });
   for (const item of items) {
     if (item.name) {
       names.set(item.id, item.name);
+      if (item.id.startsWith('p_')) {
+        names.projects.set(item.id, item);
+      }
     }
   }
   for (const { type, subject, data } of entries) {

@@ -191,7 +191,7 @@ export const DataTree = ({ data, depth = 0 }) => {
  * table keeps one line per row.
  *
  * @param
- * {{ data: unknown, title: string, name: string, facts?: Markup, summaryLabel?: (key:string,value:string)=>string|undefined, record?: Record<string,unknown> }}
+ * {{ data: unknown, title: string, name: string, facts?: Markup, summaryLabel?: (key:string,value:string)=>Markup|undefined, record?: Record<string,unknown> }}
  * props - The data, the modal's title, the button's accessible name (which
  * row it opens, such as "Details of job.cancel"), and what the modal shows
  * about the row before its data

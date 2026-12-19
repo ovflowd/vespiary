@@ -121,7 +121,7 @@ export const SubmitButton = ({ busy, disabled, icon, children }) =>
  * @returns {[boolean, () => Promise<void>]} Whether it was just copied, and
  * the copy
  */
-const useCopy = text => {
+export const useCopy = text => {
   const [copied, setCopied] = useState(false);
   /** Copies the text, or explains that the browser refused. */
   const copy = async () => {
