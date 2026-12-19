@@ -1,4 +1,4 @@
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { SetupPage } from '../../pages/setup.mjs';
@@ -15,6 +15,8 @@ const SKIPPED_KEY = 'vespiary.setup.skipped';
 /** A fresh install: nothing made yet, settings at their defaults. */
 const FRESH = {
   '/accounts': { accounts: [] },
+  '/git/accounts': { accounts: [] },
+  '/login-tools': { tools: [] },
   '/projects': { projects: [] },
   '/people': {
     people: [
@@ -81,6 +83,18 @@ const FRESH = {
 
 /** What a few steps have made. */
 const MADE = {
+  '/git/accounts': {
+    accounts: [
+      {
+        id: 'ga_work',
+        label: 'Team GitHub',
+        host: 'github.com',
+        hostType: 'github',
+        username: 'octo',
+      },
+      { id: 'ga_lab', label: 'Lab', host: 'gitlab.com', hostType: 'gitlab' },
+    ],
+  },
   '/accounts': {
     accounts: [
       {
@@ -88,12 +102,14 @@ const MADE = {
         label: 'work',
         provider: 'claude',
         authKind: 'oauth_token',
+        secret: { set: true },
       },
       {
         id: 'acc_codex',
         label: 'personal',
         provider: 'codex',
         authKind: 'api_key',
+        secret: { set: true },
       },
     ],
   },
@@ -102,7 +118,20 @@ const MADE = {
       {
         id: 'p_web',
         name: 'acme-web',
+        sourceKind: 'git',
         source: 'git@github.com:acme/web.git',
+      },
+      {
+        id: 'p_lab',
+        name: 'docs',
+        sourceKind: 'git',
+        source: 'https://gitlab.com/acme/docs.git',
+      },
+      {
+        id: 'p_local',
+        name: 'local',
+        sourceKind: 'path',
+        source: '/srv/tools',
       },
     ],
   },
@@ -386,6 +415,105 @@ export const AccountsFilled = {
 };
 
 /** @type {StoryObj<typeof SetupFrame>} */
+export const AccountsConnected = {
+  beforeEach: setup({
+    ...FRESH,
+    ...MADE,
+    '/accounts': {
+      accounts: [
+        {
+          id: 'cli',
+          label: 'Work CLI',
+          provider: 'claude',
+          authKind: 'cli_login',
+        },
+      ],
+    },
+    '/providers': {
+      providers: [
+        {
+          ...FRESH['/providers'].providers[0],
+          login: { via: 'account', account: { id: 'cli', label: 'Work CLI' } },
+        },
+      ],
+    },
+  }),
+  render: () => html`<${SetupPage} step="accounts" />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() =>
+      expect(canvas.getAllByText('Connected')).toHaveLength(3)
+    );
+    await waitFor(() => expect(canvas.getByText('Work CLI')).toBeVisible());
+    await expect(canvas.getByText('octo · github.com')).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: 'Sign in' })).toBeNull();
+    await expect(canvas.queryByText('Get a code')).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof SetupFrame>} */
+export const AccountsNeedsLogin = {
+  beforeEach: setup({
+    ...FRESH,
+    '/accounts': {
+      accounts: [
+        {
+          id: 'cli',
+          label: 'Work CLI',
+          provider: 'claude',
+          authKind: 'cli_login',
+        },
+      ],
+    },
+  }),
+  render: () => html`<${SetupPage} step="accounts" />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() =>
+      expect(canvas.getByRole('button', { name: 'Sign in' })).toBeVisible()
+    );
+    await expect(canvas.queryByText('Connected')).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof SetupFrame>} */
+export const GitExpired = {
+  beforeEach: setup({
+    ...FRESH,
+    '/git/accounts': {
+      accounts: [
+        { ...MADE['/git/accounts'].accounts[0], method: 'cli', expiresAt: 1 },
+      ],
+    },
+  }),
+  render: () => html`<${SetupPage} step="accounts" />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() => expect(canvas.getByText('Expired')).toBeVisible());
+    await expect(canvas.queryByText('Connected')).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() =>
+      expect(canvas.getByRole('button', { name: 'Get a code' })).toBeVisible()
+    );
+  },
+};
+
+/** @type {StoryObj<typeof SetupFrame>} */
+export const GitDeviceCode = {
+  beforeEach: setup(FRESH),
+  render: () => html`<${SetupPage} step="accounts" />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Add Git account' })
+    );
+    await waitFor(() =>
+      expect(canvas.getByRole('button', { name: 'Get a code' })).toBeVisible()
+    );
+  },
+};
+
+/** @type {StoryObj<typeof SetupFrame>} */
 export const ProjectEmpty = {
   beforeEach: setup(FRESH, ['accounts']),
   render: () => html`<${SetupPage} step="project" />`,
@@ -409,6 +537,107 @@ export const ProjectFilled = {
     await waitFor(() =>
       expect(within(canvasElement).getByText('acme-web')).toBeVisible()
     );
+    const canvas = within(canvasElement);
+    await expect(
+      canvasElement.querySelectorAll('.setup-list .integration-icon')
+    ).toHaveLength(3);
+    await expect(canvas.queryByLabelText(/Repository URL/)).toBeNull();
+    await expect(
+      canvas.getByRole('button', { name: 'Add project' })
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof SetupFrame>} */
+export const ProjectAdd = {
+  beforeEach: setup({ ...FRESH, ...MADE }),
+  render: () => html`<${SetupPage} step="project" />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const add = await canvas.findByRole('button', { name: 'Add project' });
+    await userEvent.click(add);
+    await userEvent.type(
+      canvas.getByLabelText(/Repository URL/),
+      'https://github.com/acme/app'
+    );
+    const field = await canvas.findByLabelText('Git account');
+    await userEvent.selectOptions(field, 'ga_work');
+    await expect(field).toHaveValue('ga_work');
+    await expect(canvas.queryByRole('option', { name: 'Lab' })).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof SetupFrame>} */
+export const ProjectSaved = {
+  beforeEach: setup({
+    ...FRESH,
+    ...MADE,
+    'POST /projects': {
+      id: 'p_app',
+      name: 'app',
+      sourceKind: 'git',
+      source: 'https://github.com/acme/app',
+    },
+    'PUT /git/mappings/p_app': {},
+  }),
+  render: () => html`<${SetupPage} step="project" />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const add = await canvas.findByRole('button', { name: 'Add project' });
+    await userEvent.click(add);
+    await userEvent.type(canvas.getByPlaceholderText('my-app'), 'app');
+    await userEvent.type(
+      canvas.getByLabelText(/Repository URL/),
+      'https://github.com/acme/app'
+    );
+    const field = await canvas.findByLabelText('Git account');
+    await userEvent.selectOptions(field, 'ga_work');
+    const requests = spyOn(globalThis, 'fetch');
+    try {
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Add project' })
+      );
+      await waitFor(() =>
+        expect(canvas.queryByLabelText(/Repository URL/)).toBeNull()
+      );
+      await expect(requests).toHaveBeenCalledWith(
+        '/api/v1/git/mappings/p_app',
+        expect.objectContaining({
+          method: 'PUT',
+          body: expect.stringContaining('"account":"ga_work"'),
+        })
+      );
+    } finally {
+      requests.mockRestore();
+    }
+  },
+};
+
+/** @type {StoryObj<typeof SetupFrame>} */
+export const ProjectFolder = {
+  beforeEach: setup({ ...FRESH, '/git/accounts': MADE['/git/accounts'] }),
+  render: () => html`<${SetupPage} step="project" />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const source = await canvas.findByLabelText('Source');
+    await userEvent.selectOptions(source, 'path');
+    await waitFor(() =>
+      expect(canvas.getByLabelText(/Absolute path/)).toBeVisible()
+    );
+    await expect(canvas.queryByLabelText('Git account')).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof SetupFrame>} */
+export const ProjectCancel = {
+  beforeEach: setup({ ...FRESH, ...MADE }),
+  render: () => html`<${SetupPage} step="project" />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const add = await canvas.findByRole('button', { name: 'Add project' });
+    await userEvent.click(add);
+    await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
+    await expect(canvas.queryByLabelText(/Repository URL/)).toBeNull();
   },
 };
 

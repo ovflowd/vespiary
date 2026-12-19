@@ -576,6 +576,7 @@ Each release's notes are its section of this file (see
 - A headless orchestrator turn now fails if the provider closes its input before receiving
   the prompt, even when it exits successfully. Signal diagnostics no longer echo command
   input, and sign-in reports when it cannot deliver a login code.
+- Setup shows connected accounts and project sources. Choose a Git account when adding a repository.
 
 ## 0.3.0-rc.3 (2026-12-18)
 
