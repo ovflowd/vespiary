@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { waitUntil } from '#test/wait.mjs';
+
 import {
   CLAUDE_LOGIN_FLOWS,
   CODEX_LOGIN_FLOWS,
@@ -12,7 +14,7 @@ import {
   readLoginOutput,
   stripTerminalStrings,
 } from '../login-output.mjs';
-import { startTmuxTerminal } from '../login-terminal.mjs';
+import { startPipeTerminal, startTmuxTerminal } from '../login-terminal.mjs';
 
 /** @import { LoginFlow } from '../types.d.ts' */
 /** @import { Tmux } from '#orchestrator/types.d.ts' */
@@ -128,6 +130,23 @@ describe('reading sign-in output', () => {
         .failure ?? '',
       /device code login/
     );
+  });
+});
+
+describe('pipe sign-in terminal', () => {
+  it('rejects a write after exit without exposing the login code', async () => {
+    const terminal = await startPipeTerminal({
+      name: 'login',
+      command: process.execPath,
+      args: ['-e', 'process.exit(0)'],
+      env: {},
+      cwd: process.cwd(),
+      tty: false,
+    });
+    await waitUntil(terminal.exit);
+    await assert.rejects(terminal.writeLine('secret-canary'), {
+      message: 'login input delivery failed',
+    });
   });
 });
 

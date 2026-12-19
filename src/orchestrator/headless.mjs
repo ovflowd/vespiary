@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 
 import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
+import { inputFailureCode } from '#core/process.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import {
   newestWindows,
@@ -37,6 +38,8 @@ import {
  * each
  * @property {string | null} sessionId - The session the provider reported
  * @property {string | null} error - Why the turn failed, once known
+ * @property {string | null} providerError - An error from the output stream
+ * @property {NodeJS.Signals | null} signal - Signal that ended the child
  * @property {string} stderr - The end of the provider's stderr
  * @property {ObservedWindow[]} windows - The usage windows reported so far
  */
@@ -73,11 +76,11 @@ const applyEvent = (turn, event) => {
   }
 
   if (event.type === 'error' && event.message) {
-    turn.error = event.message;
+    turn.providerError = event.message;
   }
 
   if (event.type === 'result' && event.isError) {
-    turn.error = event.text ?? 'the turn ended in an error';
+    turn.providerError = event.text ?? 'the turn ended in an error';
   }
 };
 
@@ -149,7 +152,8 @@ const enforceLimits = (child, turn, { timeoutMs, signal }) => {
  */
 const exited = async (child, turn, { command, env }, cwd) => {
   try {
-    const [code] = await once(child, 'close');
+    const [code, signal] = await once(child, 'close');
+    turn.signal = signal;
 
     return code;
   } catch (error) {
@@ -168,6 +172,29 @@ const exited = async (child, turn, { command, env }, cwd) => {
     return null;
   }
 };
+
+/**
+ * Prefer lifecycle failures, then broken input, over provider output that
+ * could include the prompt.
+ *
+ * @param {TurnState} turn - Collected output and lifecycle errors
+ * @param {number | null} exitCode - Child exit status
+ * @param {string | undefined} inputCode - Failure writing the prompt
+ * @returns {string | null} Why the turn failed
+ */
+function turnError(turn, exitCode, inputCode) {
+  if (turn.error) {
+    return turn.error;
+  }
+  if (inputCode) {
+    const suffix = turn.signal ? ` (${turn.signal})` : '';
+    return `prompt delivery failed: ${inputCode}${suffix}`;
+  }
+  if (turn.providerError || exitCode === 0) {
+    return turn.providerError;
+  }
+  return turn.stderr.trim().split('\n').at(-1) || `exit code ${exitCode}`;
+}
 
 /**
  * Runs one headless orchestrator turn: the provider's `buildHeadlessTurn`
@@ -211,13 +238,21 @@ export const runHeadlessTurn = async ({
     text: [],
     sessionId: null,
     error: null,
+    providerError: null,
+    signal: null,
     stderr: '',
     windows: [],
   };
   const release = enforceLimits(child, turn, { timeoutMs, signal });
   const exit = exited(child, turn, invocation, cwd);
   collectOutput(child, turn, parseLine);
-  child.stdin?.on('error', () => {});
+  /** @type {string | undefined} */
+  let inputCode;
+  child.stdin?.on('error', error => {
+    if (invocation.stdin === 'prompt') {
+      inputCode = inputFailureCode(error);
+    }
+  });
   child.stdin?.end(invocation.stdin === 'prompt' ? prompt : undefined);
   const exitCode = await exit;
   release();
@@ -226,18 +261,14 @@ export const runHeadlessTurn = async ({
   if (cliMissing({ code: exitCode }, invocation.command, invocation.env, cwd)) {
     turn.error = missingCliMessage(invocation.command);
   }
-  if (exitCode !== 0 && !turn.error) {
-    turn.error =
-      turn.stderr.trim().split('\n').at(-1) || `exit code ${exitCode}`;
-  }
-
+  const error = turnError(turn, exitCode, inputCode);
   return {
     exitCode,
     sessionId: turn.sessionId,
     usage: turn.usage.result(),
     text: turn.text.slice(-OUTPUT_TAIL_LINES).join('\n'),
-    error: turn.error
-      ? scrubText(turn.error, Infinity, invocation.env?.VESPIARY_TOKEN)
+    error: error
+      ? scrubText(error, Infinity, invocation.env?.VESPIARY_TOKEN)
       : null,
     windows: newestWindows(turn.windows, written),
   };

@@ -573,6 +573,10 @@ Each release's notes are its section of this file (see
   reports work left waiting for three idle minutes. Tmux orchestrators count nudges and
   messages as delivered when the agent starts working or replies immediately.
 
+- A headless orchestrator turn now fails if the provider closes its input before receiving
+  the prompt, even when it exits successfully. Signal diagnostics no longer echo command
+  input, and sign-in reports when it cannot deliver a login code.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

@@ -19,7 +19,7 @@ mockHookHost();
  *   ProviderAdapter,
  * } from '#providers/types.d.ts'
  */
-/** @import { Tmux } from '../../types.d.ts' */
+/** @import { Spawner, Tmux } from '../../types.d.ts' */
 
 export const READY_PANE = 'Claude\n\n> \n';
 export const DIALOG_PANE =
@@ -269,7 +269,7 @@ export async function settle(rounds = 20) {
  * An orchestrator over fresh services, a fake tmux, a fake provider and a
  * manual clock; ticks run only when called.
  * @param
- * {{ provider?: ReturnType<typeof createFakeProvider>, leader?: boolean }}
+ * {{ provider?: ReturnType<typeof createFakeProvider>, leader?: boolean, spawn?: Spawner }}
  * [options]
  */
 export async function createHarness(options = {}) {
@@ -296,6 +296,7 @@ export async function createHarness(options = {}) {
   };
   const orchestrator = createOrchestrator({
     ctx,
+    spawn: options.spawn,
     tmux,
     getProvider: () => provider,
     sleep: async () => {},

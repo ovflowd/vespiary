@@ -125,6 +125,7 @@ export const startPipeTerminal = async options => {
       output += strip(part);
     });
   }
+  // The write callback reports failures without exposing the login code.
   child.stdin.on('error', () => {});
   child.on('exit', code => {
     exited = { code };
@@ -153,7 +154,12 @@ export const startPipeTerminal = async options => {
      * @returns {Promise<void>}
      */
     async writeLine(text) {
-      child.stdin.write(`${text}\n`);
+      const error = await new Promise(resolve => {
+        child.stdin.write(`${text}\n`, resolve);
+      });
+      if (error) {
+        throw new Error('login input delivery failed');
+      }
     },
 
     /**

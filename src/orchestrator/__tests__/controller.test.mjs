@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import {
   appendFile,
@@ -1458,6 +1459,42 @@ describe('orchestrator controller (headless mode)', () => {
       pane.text,
       /^prompt: Vespiary woke you because something changed:/
     );
+  });
+
+  it('fails a turn when the provider loses the prompt but exits zero', async () => {
+    await h.close();
+    h = await createHarness({
+      provider: createFakeProvider({
+        interactive: false,
+        headlessScript: 'process.exit(0)',
+      }),
+      spawn(command, args, options) {
+        const child = spawn(command, args, options);
+        child.once('spawn', () => {
+          child.stdin.emit(
+            'error',
+            Object.assign(new Error('secret-canary'), { code: 'EPIPE' })
+          );
+        });
+        return child;
+      },
+    });
+    await h.services.settings.update('orchestrator', { mode: 'headless' });
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    await waitUntil(
+      async () => {
+        const current = await h.orchestrator.status();
+        return current.lastTurn && current.state !== 'working';
+      },
+      {
+        what: 'the undelivered turn',
+      }
+    );
+    const status = await h.orchestrator.status();
+    assert.equal(status.lastTurn?.exitCode, 0);
+    assert.equal(status.state, 'failed');
+    assert.equal(status.error, 'prompt delivery failed: EPIPE');
   });
 
   it('reports a failing turn and records the error on the status', async () => {
