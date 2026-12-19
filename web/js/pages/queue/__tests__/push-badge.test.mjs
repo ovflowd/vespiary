@@ -51,7 +51,6 @@ const row = extra =>
       ...extra,
     },
     active: false,
-    project: 'api',
     reload() {},
   });
 

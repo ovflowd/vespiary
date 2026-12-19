@@ -124,7 +124,7 @@ export const MemoryPage = () => {
         <${Filters} page=${page} />
         <${Files} page=${page} />
         <${ErrorNotice} error=${list.error} retry=${list.reload} />
-        ${list.loading ? html`<${Skeleton} />` : html`<${MemoryList} items=${list.data?.items ?? []} editable=${editable} edit=${setEditing} change=${change} />`}
+        ${list.loading ? html`<${Skeleton} />` : html`<${MemoryList} projects=${page.projects.data?.projects} items=${list.data?.items ?? []} editable=${editable} edit=${setEditing} change=${change} />`}
         ${list.data && (offset || list.data.total > limit) ? html`<div class="actions"><button type="button" disabled=${!offset} onClick=${() => setOffset(offset - limit)}>Previous</button>Page ${1 + offset / limit}<button type="button" disabled=${offset + limit >= list.data.total} onClick=${() => setOffset(offset + limit)}>Next</button></div>` : null}
       </div><//
     >
@@ -198,6 +198,7 @@ const useMemoryPage = () => {
     setScope,
     status,
     setStatus,
+    projects: useResource(signal => api.get('/projects', { signal }), []),
     project,
     setProject,
     search,
@@ -223,6 +224,7 @@ const useMemoryPage = () => {
 const Filters = ({ page }) => {
   const {
     scope,
+    projects,
     project,
     setProject,
     status,
@@ -235,7 +237,6 @@ const Filters = ({ page }) => {
     setId,
     filter,
   } = page;
-  const projects = useResource(signal => api.get('/projects', { signal }), []);
   return html`<div class="actions">
     ${scope === 'project' ? html`<${SelectField} label="Project" value=${project} onChange=${filter(setProject)} options=${[{ value: '', label: 'All projects' }, ...(projects.data?.projects ?? []).map((/** @type {any} */ p) => ({ value: p.id, label: p.name }))]} />` : null}
     <${SelectField}

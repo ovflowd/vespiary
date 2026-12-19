@@ -651,6 +651,12 @@ Each release's notes are its section of this file (see
 - Owners can review integration terms from a card, the notification center or Overview. Review all
   shows each notice with its own checkbox. Pending reviews can also reach configured private chats.
 
+- The Jobs table now uses action icons with tooltips and shows the provider, model and effort
+  on one line. Click the model to copy its full ID. On phones, use the row menu to manage or
+  reorder a job. The Model and Priority dialogs stay open when the row scrolls out of view,
+  and Escape closes the dialog before the menu. Project names in dashboard lists now link
+  to the project and show its repository on hover.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

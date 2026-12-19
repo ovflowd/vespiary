@@ -155,7 +155,12 @@ const useDismiss = (open, close, anchor, tip) => {
 
     /** @param {KeyboardEvent} event - A key pressed anywhere */
     const key = event => {
-      if (event.key === 'Escape') {
+      if (event.key !== 'Escape') {
+        return;
+      }
+      // Only a tooltip inside the active modal can handle Escape before it.
+      const modal = document.activeElement?.closest('dialog:modal');
+      if (!modal || modal.contains(anchor.current)) {
         event.preventDefault();
         event.stopPropagation();
         close();

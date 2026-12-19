@@ -1,0 +1,35 @@
+import { html } from '../lib/html.mjs';
+import { inProjects, rights } from '../lib/rights.mjs';
+import { href } from '../lib/router.mjs';
+import { sourceIcon } from '../pages/projects/sources.mjs';
+import { IntegrationIcon } from './integration-icon.mjs';
+import { Tooltip } from './tooltip.mjs';
+
+/** @import { Markup } from '../types.d.ts' */
+/** @typedef {{id:string,name:string,source:string,sourceKind:string}} Project */
+
+/**
+ * Link only a current, readable project. A historical name alone is not
+ * enough to identify it since names can be reused.
+ * @param {{project?:Project|null, fallback?:string, icon?:string, onClick?:()=>void}} props - Resolved project and original reference
+ * @returns {Markup} Project name with its source icon, or plain text
+ */
+export const ProjectLink = ({ project, fallback, icon, onClick }) => {
+  const current = rights.value;
+  if (!project?.id || (!current.admin && !inProjects(current, project))) {
+    return fallback ?? project?.name ?? '';
+  }
+  return html`<${Tooltip} content=${project.source}>
+    <a
+      class="project-link"
+      href=${href(`/projects?project=${encodeURIComponent(project.id)}`)}
+      onClick=${onClick}
+    >
+      <${IntegrationIcon}
+        kind=${icon || sourceIcon(project) || 'git'}
+        size="small"
+      />
+      <span>${project.name}</span>
+    </a>
+  <//>`;
+};

@@ -1,3 +1,4 @@
+import { AgentLabel } from '../../components/agent-label.mjs';
 import { CopyButton } from '../../components/buttons.mjs';
 import { Disclosure } from '../../components/disclosure.mjs';
 import { MergeBadge } from '../../components/merge-badge.mjs';
@@ -28,6 +29,7 @@ export const JobHeader = ({ job, children }) =>
         </span>
       </nav>
       <div class="job-header-actions">
+        <${AgentLabel} agent=${job} />
         <${StateBadge} state=${job.state} /> <${MergeBadge} job=${job} />
         ${children}
       </div>

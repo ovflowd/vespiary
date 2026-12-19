@@ -119,8 +119,7 @@ export const JobsTable = ({
   reload,
   selection,
 }) => {
-  /** @param {string} id - A project id */
-  const projectName = id => projects.find(item => item.id === id)?.name ?? id;
+  const byId = new Map(projects.map(item => [item.id, item]));
 
   return html`<${DataTable}
     busy=${busy}
@@ -148,7 +147,7 @@ export const JobsTable = ({
         html`<${JobRow}
           job=${job}
           active=${active}
-          project=${projectName(job.projectId)}
+          project=${byId.get(job.projectId)}
           reload=${reload}
           selected=${selection?.ids.has(job.id) ?? false}
           onSelect=${selection?.pick}
@@ -456,7 +455,7 @@ export const QueuePage = () => {
     />
     ${
       merging
-        ? html`<${MergePanel} resource=${merges} />`
+        ? html`<${MergePanel} projects=${projectList} resource=${merges} />`
         : html`<${JobsPanel}
             query=${query}
             jobs=${{ ...jobs, data: jobs.data && { ...jobs.data, jobs: jobs.data.jobs.map((/** @type {any} */ job) => ({ ...job, merge: entries.find(e => e.id === job.id) })) } }}

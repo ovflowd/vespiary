@@ -237,7 +237,7 @@ describe('dashboard tables', () => {
     );
     assert.match(
       jobActions?.text ?? '',
-      /return html`<\$\{RowActions\}>/,
+      /return html`<\$\{RowActions\} overflow=/,
       'JobActions renders its own .row-actions box'
     );
   });

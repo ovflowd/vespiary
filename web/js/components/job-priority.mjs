@@ -1,11 +1,11 @@
-import { useState } from 'preact/hooks';
+import { useImperativeHandle, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
 import { toast, toastError } from '../lib/toast.mjs';
-import { ActionButton } from './buttons.mjs';
 import { DialogActions, Modal } from './dialog.mjs';
 import { TextField } from './fields.mjs';
+import { RowAction } from './row-actions.mjs';
 import { Badge } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -31,15 +31,27 @@ export const PriorityBadge = ({ priority }) => {
 };
 
 /**
+ * Opens the job priority editor from the row's actions.
+ * @param {{job:any, denied?:string|null, show:()=>void}} props - Job and editor trigger
+ * @returns {Markup} The action button
+ */
+export const PriorityButton = ({ job, denied, show }) =>
+  html`<${RowAction}
+    icon="flag"
+    title="Priority"
+    label=${`Priority of ${job.title}`}
+    denied=${denied}
+    onClick=${show}
+  />`;
+
+/**
  * Sets a waiting job's priority in a small dialog. The job goes to the end of
  * its new priority, as `vespiary queue prio` does.
  *
- * @param {{ job: any, reload: () => void, denied?: string | null }} props
- * - The job, what to do after a change, and why the signed-in person may not
- * change it
- * @returns {Markup} The button and its dialog
+ * @param {{job:any, reload:()=>void, showRef:import('preact').RefObject<(() => void) | null>}} props - Job, refresh and editor trigger
+ * @returns {Markup} The dialog
  */
-export const PriorityButton = ({ job, reload, denied }) => {
+export const PriorityDialog = ({ job, reload, showRef }) => {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState(String(job.priority));
   const priority = Number(value);
@@ -53,6 +65,7 @@ export const PriorityButton = ({ job, reload, denied }) => {
     setValue(String(job.priority));
     setOpen(true);
   };
+  useImperativeHandle(showRef, () => show, [job]);
   /** Saves the priority, then closes. */
   const save = async () => {
     try {
@@ -67,38 +80,31 @@ export const PriorityButton = ({ job, reload, denied }) => {
     }
   };
 
-  return html`<${ActionButton}
-      class="small"
-      label=${`Priority of ${job.title}`}
-      denied=${denied}
-      onClick=${show}
-      >Priority<//
-    >
-    <${Modal}
-      open=${open}
-      title="Job priority"
-      onClose=${() => setOpen(false)}
-      onSubmit=${save}
-    >
-      <${TextField}
-        label="Priority"
-        type="number"
-        min=${-1000}
-        max=${1000}
-        value=${value}
-        onInput=${setValue}
-        required=${true}
-        hint="Higher runs first (-1000 to 1000). The job goes to the end of its new priority."
-        error=${
-          valid || value.trim() === ''
-            ? null
-            : 'A whole number from -1000 to 1000.'
-        }
-      />
-      <${DialogActions}
-        onCancel=${() => setOpen(false)}
-        label="Set priority"
-        disabled=${!valid || priority === job.priority}
-      />
-    <//>`;
+  return html`<${Modal}
+    open=${open}
+    title="Job priority"
+    onClose=${() => setOpen(false)}
+    onSubmit=${save}
+  >
+    <${TextField}
+      label="Priority"
+      type="number"
+      min=${-1000}
+      max=${1000}
+      value=${value}
+      onInput=${setValue}
+      required=${true}
+      hint="Higher runs first (-1000 to 1000). The job goes to the end of its new priority."
+      error=${
+        valid || value.trim() === ''
+          ? null
+          : 'A whole number from -1000 to 1000.'
+      }
+    />
+    <${DialogActions}
+      onCancel=${() => setOpen(false)}
+      label="Set priority"
+      disabled=${!valid || priority === job.priority}
+    />
+  <//>`;
 };

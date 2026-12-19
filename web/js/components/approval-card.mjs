@@ -22,6 +22,7 @@ import { Entry, KeyValues } from './key-values.mjs';
 import { LogBox } from './log-box.mjs';
 import { Markdown } from './markdown.mjs';
 import { Notice } from './notice.mjs';
+import { ProjectLink } from './project-link.mjs';
 import { Badge, StateBadge, Time } from './ui.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
@@ -37,6 +38,7 @@ const END_TONES = /** @type {Record<string, Tone>} */ ({
 /**
  * @typedef {object} ApprovalFacts
  * @property {any} [job] - The job the approval is for, when it was loaded
+ * @property {import('./project-link.mjs').Project} [project] - The visible project
  * @property {string | null} [projectName] - The project it concerns
  * @property {string | null} [nodeName] - The node it concerns
  * @property {any} [write] - The write back a `source.write` approval covers
@@ -145,7 +147,7 @@ const Facts = ({ approval, facts }) => {
     : null;
 
   return html`<${KeyValues} small=${true}>
-    ${projectName ? html`<${Entry} term="Project">${projectName}<//>` : null}
+    ${projectName ? html`<${Entry} term="Project"><${ProjectLink} project=${facts.project} fallback=${projectName} /><//>` : null}
     ${jobLink ? html`<${Entry} term="Job">${jobLink} ${job ? html`<${StateBadge} state=${job.state} />` : null}<//>` : null}
     ${nodeName ? html`<${Entry} term="Node">${nodeName}<//>` : null}
     ${

@@ -1,3 +1,4 @@
+import { ProjectLink } from '../../components/project-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { DASH } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -5,6 +6,7 @@ import { html } from '../../lib/html.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
+/** @typedef {Map<string,string> & {projects?:Map<string,import('../../components/project-link.mjs').Project>}} Names */
 
 /** @type {[string, (signal: AbortSignal) => Promise<any>, string, string][]} */
 const SOURCES = [
@@ -144,7 +146,7 @@ export const dataId = (key, value, action) => {
  * Load the lists referenced by this tab without blocking the security records.
  *
  * @param {(string|null)[]} ids - Potential references in the visible rows
- * @returns {Map<string,string>} Labels by id
+ * @returns {Names} Labels and visible projects by id
  */
 export const useNames = ids => {
   const sources = SOURCES.filter(([prefix]) =>
@@ -152,13 +154,16 @@ export const useNames = ids => {
   );
   const names = useResource(
     async signal => {
-      const labels = new Map();
+      const labels = Object.assign(new Map(), { projects: new Map() });
       await Promise.all(
         sources.map(async ([prefix, load, field, label]) => {
           const result = await load(signal).catch(() => null);
           for (const item of result?.[field] ?? []) {
             if (checked(item.id, prefix.slice(0, -1))) {
               labels.set(item.id, item[label]);
+              if (prefix === 'p_') {
+                labels.projects.set(item.id, item);
+              }
             }
           }
         })
@@ -192,7 +197,7 @@ export const referenceName = (id, names) =>
 /**
  * Link a job, request or Git account while retaining the original reference.
  *
- * @param {{value: string | null, id: string | null, names: Map<string,string>, evidence?: boolean}} props - A reference and its lookup table
+ * @param {{value: string | null, id: string | null, names: Names, evidence?: boolean}} props - A reference and its lookup table
  * @returns {Markup} The name or original text
  */
 export const Reference = ({ value, id, names, evidence }) => {
@@ -212,9 +217,16 @@ export const Reference = ({ value, id, names, evidence }) => {
     path = `/requests/${encodeURIComponent(id)}`;
   }
 
-  const label = path
-    ? html`<a href=${href(path)}>${name ?? value}</a>`
-    : (name ?? value);
+  /** @type {Markup} */
+  let label = name ?? value;
+  if (path) {
+    label = html`<a href=${href(path)}>${label}</a>`;
+  } else if (id.startsWith('p_')) {
+    label = html`<${ProjectLink}
+      project=${names.projects?.get(id)}
+      fallback=${label}
+    />`;
+  }
   if (name && evidence) {
     return html`<span
       >${label} <span class="muted small">(${value})</span></span

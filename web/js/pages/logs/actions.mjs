@@ -1,7 +1,7 @@
 import { approvalPath } from '../../lib/approvals.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import { actorId, dataId, targetId } from '../security/names.mjs';
-import { job, label, who } from './references.mjs';
+import { job, label, projectPart, who } from './references.mjs';
 
 /** @import {LogEntry} from './rows.mjs' */
 /** @import {Part} from '../../components/log-table.mjs' */
@@ -183,7 +183,7 @@ const grant = ({ actor, subject, data }, names) => {
   const raw = actor?.name ?? '';
   const source = actorId(raw);
   const target = typeof subject?.id === 'string' ? subject.id : '';
-  const project = label(names, dataId('projectId', data.projectId));
+  const project = projectPart(names, dataId('projectId', data.projectId));
   const account =
     label(names, dataId('gitAccountId', target)) ?? 'a Git account';
   let purpose = '';
@@ -195,7 +195,8 @@ const grant = ({ actor, subject, data }, names) => {
   return {
     parts: [
       source?.startsWith('j_') ? job(source, names) : who(raw, names),
-      ` received Git credentials from ${account}${purpose}${project ? ` (${project})` : ''}`,
+      ` received Git credentials from ${account}${purpose}`,
+      ...(project ? [' (', project, ')'] : []),
     ],
     href: target ? '#/integrations/git' : undefined,
   };
@@ -217,6 +218,9 @@ const auditTarget = ({ type, subject, data }, names) => {
     );
   if (id.startsWith('j_') && type !== 'job.delete') {
     return { name: job(id, names, name), link: href(jobPath(id)) };
+  }
+  if (id.startsWith('p_')) {
+    return { name: projectPart(names, id) ?? name ?? '(unavailable)' };
   }
   if (id.startsWith('r_')) {
     return { name: name || 'a request', link: href(`/requests/${id}`) };
@@ -256,37 +260,52 @@ const otherTarget = (type, target, name, names) => {
 };
 
 /**
+ * Free-form audit data can contain objects. Only resolved references
+ * can supply a structured message fragment.
+ * @param {unknown} value - Recorded detail
+ * @returns {string|undefined} Text, when present
+ */
+const textDetail = value => (typeof value === 'string' ? value : undefined);
+
+/**
  * A secondary name or fact when the action has one.
  * @param {LogEntry} entry - Audit record
  * @param {Names} names - Available names
  * @param {boolean} named - Whether the phrase already includes the target
- * @returns {string|undefined} Additional context
+ * @returns {Part|undefined} Additional context
  */
 const detailOf = ({ type, subject, data }, names, named) => {
   if (type === 'login-tool.install') {
     return [data.tool, data.outcome].filter(Boolean).join(' · ') || undefined;
   }
   if (type.startsWith('updates.')) {
-    return data.version ?? data.to;
+    return textDetail(data.version ?? data.to);
   }
   if (type.startsWith('oauth.')) {
-    return data.client;
+    return textDetail(data.client);
   }
   if (type.startsWith('orchestrator.')) {
-    return data.orchestrator;
+    return textDetail(data.orchestrator);
   }
   if (type === 'git.mapping.set') {
     return label(names, dataId('accountId', data.accountId, type));
   }
   if (type.startsWith('source.write.')) {
-    return label(names, dataId('project', data.project, type)) ?? data.project;
+    return (
+      projectPart(names, dataId('project', data.project, type)) ??
+      textDetail(data.project)
+    );
   }
   if (!named && subject) {
     return (
-      label(names, targetId({ action: type, target: subject.id })) ?? data.name
+      projectPart(names, targetId({ action: type, target: subject.id })) ??
+      textDetail(data.name)
     );
   }
-  return label(names, dataId('projectId', data.projectId)) ?? data.summary;
+  return (
+    projectPart(names, dataId('projectId', data.projectId)) ??
+    textDetail(data.summary)
+  );
 };
 
 /**
@@ -320,6 +339,8 @@ export const auditMessage = (entry, names) => {
   const detail = detailOf(entry, names, after !== undefined);
   if (typeof detail === 'string') {
     parts.push(` · ${detail}`);
+  } else if (detail) {
+    parts.push(' · ', detail);
   }
   return { parts, href: link };
 };

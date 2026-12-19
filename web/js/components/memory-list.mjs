@@ -1,13 +1,14 @@
 import { html } from '../lib/html.mjs';
 import { href, jobPath } from '../lib/router.mjs';
+import { ProjectLink } from './project-link.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { Card, Empty } from './ui.mjs';
 
 /**
  * Render reference text literally, including markdown and links.
- * @param {{items:any[],editable:boolean,edit:(item:any)=>void,change:(action:string,item:any)=>void}} props - Page of memories and allowed actions
+ * @param {{projects?:import('./project-link.mjs').Project[],items:any[],editable:boolean,edit:(item:any)=>void,change:(action:string,item:any)=>void}} props - Page of memories and allowed actions
  */
-export const MemoryList = ({ items, editable, edit, change }) =>
+export const MemoryList = ({ projects = [], items, editable, edit, change }) =>
   items.length
     ? html`<div class="integration-grid">
         ${items.map(
@@ -23,7 +24,7 @@ export const MemoryList = ({ items, editable, edit, change }) =>
                     ><span tabindex="0">${item.uses} jobs</span><//
                   >
                 </div>
-                ${item.projectName ? html`<strong>${item.projectName}</strong>` : null}
+                ${item.projectName ? html`<strong><${ProjectLink} project=${projects.find(p => p.id === item.projectId)} fallback=${item.projectName} /></strong>` : null}
                 ${item.sourceJobId ? html`<a href=${href(jobPath(item.sourceJobId))}>Source job ${item.sourceJobId}</a>` : null}
                 ${item.needsReview ? html`<strong>Needs review. Edit and save this memory before it can appear in automatic context.</strong>` : null}
                 <pre>${item.body}</pre>

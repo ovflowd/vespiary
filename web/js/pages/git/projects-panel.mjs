@@ -5,6 +5,7 @@ import { CliCommands } from '../../components/cli-commands.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { FormActions, SelectField } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { ProjectLink } from '../../components/project-link.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import {
   ACTIONS_COLUMN,
@@ -136,7 +137,11 @@ const resetMapping = async row => {
  */
 const ProjectRow = ({ row, data, onEdit }) =>
   html`<tr>
-    <th scope="row">${row.project}</th>
+    <th scope="row">
+      <${ProjectLink}
+        project=${{ id: row.projectId, name: row.project, sourceKind: row.repo ? 'git' : 'path', source: row.repo ? `https://${row.repo.host}/${row.repo.path}` : '' }}
+      />
+    </th>
     <td>
       ${row.repo ? `${row.repo.host}/${row.repo.path}` : html`<span class="muted">local folder</span>`}
     </td>

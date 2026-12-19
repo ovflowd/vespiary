@@ -4,7 +4,14 @@ import { orchestratorPath } from '../orchestrator/fleet.mjs';
 import { describeEvent, JOB_EVENTS } from '../overview/event-lines.mjs';
 import { dataId } from '../security/names.mjs';
 import { auditMessage } from './actions.mjs';
-import { job, label, subjectId, who, words } from './references.mjs';
+import {
+  job,
+  label,
+  projectPart,
+  subjectId,
+  who,
+  words,
+} from './references.mjs';
 
 /** @import { LogEntry } from './rows.mjs' */
 /** @import { LiveEvent } from '../../types.d.ts' */
@@ -40,7 +47,7 @@ const context = (entry, names) => {
     person: label(names, dataId('personId', d.personId)) || d.from || 'Someone',
     request: label(names, dataId('requestId', d.requestId ?? id)) || 'Request',
     account: label(names, dataId('accountId', d.accountId)),
-    project: label(names, dataId('projectId', d.projectId)),
+    project: projectPart(names, dataId('projectId', d.projectId)),
   };
 };
 
@@ -103,7 +110,9 @@ const templates = new Map([
   [
     'queue.cleared',
     ({ author, d, project }) => [
-      `Cleared ${plural(d.count, 'job')}${project ? ` from ${project}` : ''}${author}`,
+      `Cleared ${plural(d.count, 'job')}`,
+      ...(project ? [' from ', project] : []),
+      author,
     ],
   ],
   [
@@ -191,7 +200,8 @@ const templates = new Map([
   [
     'source.updated',
     ({ d, project }) => [
-      `${project || 'Source'} · ${d.state || 'Remote updated'}`,
+      project || 'Source',
+      ` · ${d.state || 'Remote updated'}`,
     ],
   ],
   [

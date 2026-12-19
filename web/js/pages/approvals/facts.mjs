@@ -91,23 +91,24 @@ export const useApprovalFacts = (approvals, writes) => {
   const covered = useResource(signal => loadWrites(writes, signal), [writes], {
     events: ['source.updated'],
   });
-  const projectNames = namesOf(projects.data?.projects);
+  const list = /** @type {any[]} */ (projects.data?.projects ?? []);
+  const byId = new Map(list.map(item => [item.id, item]));
   const nodeNames = namesOf(nodes.data?.nodes);
 
   return approval => {
-    const job = lastJobs.current.get(approval.jobId) ?? null;
+    const job = lastJobs.current.get(approval.jobId);
     const write =
       (covered.data ?? []).find(item => item.approvalId === approval.id) ??
       null;
     const own = vespiaryWorded(approval.kind) ? approval.detail : {};
 
+    const id = job?.projectId ?? write?.projectId;
+    const project = byId.get(id);
     return {
       job,
       write,
-      projectName:
-        projectNames.get(job?.projectId ?? write?.projectId) ??
-        own.project ??
-        null,
+      project,
+      projectName: project?.name ?? own.project ?? id,
       nodeName:
         nodeNames.get(own.node ?? write?.nodeId ?? job?.leaseNode) ?? null,
     };

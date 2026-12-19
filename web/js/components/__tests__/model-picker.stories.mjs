@@ -2,9 +2,11 @@ import { useState } from 'preact/hooks';
 import { expect, within, userEvent } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
+import { JobActions } from '../job-actions.mjs';
 import {
   ModelPicker,
   JobModelButton,
+  JobModelDialog,
   PreferredModels,
   TargetFields,
   ModelPreferences,
@@ -19,6 +21,7 @@ export default {
   component: ModelPicker,
   subcomponents: {
     JobModelButton,
+    JobModelDialog,
     PreferredModels,
     TargetFields,
     ModelPreferences,
@@ -41,12 +44,18 @@ export const LocalModel = {
 /** @type {StoryObj<typeof ModelPicker>} */
 export const ChangeQueuedJob = {
   render: () =>
-    html`<${JobModelButton}
-      job=${{ title: 'Fix checkout', provider: 'codex', model: 'gpt-5.5' }}
+    html`<${JobActions}
+      job=${{ id: 'j_1', state: 'queued', title: 'Fix checkout', provider: 'codex', model: 'gpt-5.5' }}
       reload=${() => {}}
     />`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    const menu = canvas.queryByRole('button', {
+      name: 'Actions for Fix checkout',
+    });
+    if (menu) {
+      await userEvent.click(menu);
+    }
     await userEvent.click(
       canvas.getByRole('button', { name: 'Model of Fix checkout' })
     );

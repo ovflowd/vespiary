@@ -1,3 +1,4 @@
+import { AgentLabel } from '../../components/agent-label.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { StartFailure } from '../../components/terms.mjs';
 import {
@@ -109,8 +110,8 @@ const StateFacts = ({ data }) =>
   html`<${KeyValues}>
     <${Entry} term="State"><${StateBadges} data=${data} /><//>
     ${data.since ? html`<${Entry} term="Since"><${Time} at=${data.since} /><//>` : null}
-    <${Entry} term="Provider"
-      >${data.provider ?? DASH}${data.model ? ` · ${data.model}` : ''}${data.effort ? ` · ${data.effort}` : ''}<//
+    <${Entry} term="Agent"
+      >${data.provider ? html`<${AgentLabel} agent=${data} />` : DASH}<//
     >
     <${Entry} term="Mode"
       >${data.mode ?? DASH}${data.modeChange ? ` · ${data.modeChange}` : ''}<//

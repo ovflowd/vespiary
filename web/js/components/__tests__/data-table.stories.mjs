@@ -1,7 +1,6 @@
 import { html } from '../../lib/html.mjs';
-import { ActionButton } from '../buttons.mjs';
-import { Icon } from '../icons.mjs';
-import { ActionsCell, RowActions } from '../row-actions.mjs';
+import { JobActions } from '../job-actions.mjs';
+import { ActionsCell, RowAction, RowActions } from '../row-actions.mjs';
 import { ACTIONS_COLUMN, DataTable, StateBadge, Time } from '../ui.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -31,13 +30,19 @@ const rows = ({ actions = false } = {}) =>
         ${
           actions
             ? html`<${ActionsCell}>
-                <${ActionButton} class="small" onClick=${() => {}}>Retry<//>
-                <${ActionButton}
-                  class="small icon danger"
+                <${RowAction}
+                  title="Retry"
+                  icon="refresh"
+                  label=${`Retry ${job.title}`}
+                  onClick=${() => {}}
+                />
+                <${RowAction}
+                  title="Delete"
+                  icon="trash"
+                  danger
                   label=${`Delete ${job.title}`}
                   onClick=${() => {}}
-                  ><${Icon} name="trash"
-                /><//>
+                />
               <//>`
             : null
         }
@@ -50,7 +55,7 @@ const COLUMNS = ['Job', 'State', { label: 'Tokens', class: 'num' }, 'Created'];
 export default {
   title: 'Data/DataTable',
   component: DataTable,
-  subcomponents: { ActionsCell, RowActions },
+  subcomponents: { ActionsCell, RowAction, RowActions },
   args: { caption: 'Jobs', columns: COLUMNS },
   render: args => html`<${DataTable} ...${args}>${rows()}<//>`,
 };
@@ -83,10 +88,10 @@ export const SkippedColumn = {
 /** @type {StoryObj<typeof DataTable>} */
 export const ActionsOutsideATable = {
   render: () =>
-    html`<${RowActions}>
-      <button type="button" class="small">Park</button>
-      <button type="button" class="small danger">Cancel</button>
-    <//>`,
+    html`<${JobActions}
+      job=${{ ...JOBS[1], state: 'parked', priority: 0 }}
+      reload=${() => {}}
+    />`,
 };
 
 /**

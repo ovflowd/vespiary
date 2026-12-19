@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { renderer } from '../../../__tests__/nodes.mjs';
+import { nodes, renderer } from '../../../__tests__/nodes.mjs';
 
 // The router reads the location when it loads.
 globalThis.window = /** @type {any} */ ({
@@ -10,6 +10,16 @@ globalThis.window = /** @type {any} */ ({
   history: { replaceState() {} },
 });
 const { JobRow } = await import('../job-row.mjs');
+
+const { AgentLabel, shortModel } =
+  await import('../../../components/agent-label.mjs');
+const { ProjectLink } = await import('../../../components/project-link.mjs');
+const project = {
+  id: 'p_1',
+  name: 'api',
+  sourceKind: 'git',
+  source: 'git@github.com:org/api.git',
+};
 
 const expand = renderer(type =>
   ['JobTitle', 'PriorityBadge'].includes(type.name)
@@ -63,13 +73,44 @@ const job = extra => ({
  */
 const cells = row =>
   [
-    expand(JobRow({ job: row, active: true, project: 'api', reload() {} }))
-      .props.children,
+    expand(
+      JobRow({
+        job: row,
+        active: true,
+        project,
+        reload() {},
+      })
+    ).props.children,
   ]
     .flat()
     .filter(Boolean);
 
 describe('queue job row', () => {
+  it('uses the same agent and project for reviews as for other jobs', () => {
+    const review = job({
+      kind: 'review',
+      model: 'claude-opus-5',
+      effort: 'high',
+    });
+    const row = nodes(cells(review));
+    assert.equal(
+      row.find(node => node.type === AgentLabel)?.props.agent,
+      review
+    );
+    assert.equal(
+      row.find(node => node.type === ProjectLink)?.props.project,
+      project
+    );
+  });
+
+  it('uses catalogue names and abbreviates common model families', () => {
+    assert.equal(shortModel('gpt-6.3-astra', 'GPT 6.3 Astra'), '6.3 Astra');
+    assert.equal(shortModel('gpt-6.3-astra'), '6.3 Astra');
+    assert.equal(shortModel('claude-opus-4-7'), 'Opus 4.7');
+    assert.equal(shortModel('custom/release:8b', 'Studio Pro'), 'Studio Pro');
+    assert.equal(shortModel('custom/release:8b'), 'custom/release:8b');
+  });
+
   it('a job parked after its only attempt shows 1 of 1, never attempt 2 of 1', () => {
     const text = texts(cells(job({ state: 'parked', attempts: 1 }))).join(' ');
     assert.match(text, /1 of 1 attempts failed/);
@@ -81,6 +122,18 @@ describe('queue job row', () => {
       cells(job({ state: 'running', attempts: 1, maxAttempts: 3 }))
     ).join(' ');
     assert.match(text, /attempt 2 of 3/);
+  });
+
+  it('offers resume, retry and cancel icons together for a parked job', () => {
+    const expandActions = renderer(type => type.name === 'JobActions');
+    const actions = nodes(expandActions(cells(job({ state: 'parked' })).at(-1)))
+      .filter(node => node.type?.name === 'RowAction')
+      .map(({ props }) => [props.title, props.icon, Boolean(props.danger)]);
+    assert.deepEqual(actions, [
+      ['Resume', 'play', false],
+      ['Retry', 'refresh', false],
+      ['Cancel', 'stop', true],
+    ]);
   });
 
   it('keeps the created time on one line', () => {
@@ -104,7 +157,7 @@ describe('queue job row', () => {
         JobRow({
           job: row,
           active: false,
-          project: 'api',
+          project,
           reload() {},
           selected: true,
           onSelect: (id, on) => picked.push([id, on]),
