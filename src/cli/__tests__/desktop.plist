@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>org.vespiary.satellite</string>
+<key>ProgramArguments</key><array><string>/opt/homebrew/bin/node</string><string>/bin/vespiary.mjs</string><string>daemon</string></array>
+<key>EnvironmentVariables</key><dict>
+<key>VESPIARY_HOME</key><string>/User &amp; Me</string>
+<key>PATH</key><string>/opt/homebrew/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+</dict>
+<key>KeepAlive</key><true/>
+<key>RunAtLoad</key><true/>
+<key>StandardOutPath</key><string>/Logs/daemon.log</string>
+<key>StandardErrorPath</key><string>/Logs/error.log</string>
+</dict></plist>

@@ -308,10 +308,12 @@ through a shared file; what holds then:
   and password managers that config can only add to; Vespiary's own home and config never served.
   On Linux, listings, reads, staging and drops walk the checked path one directory at a time
   through `/proc/self/fd` with link following disabled on each component. A parent replaced with
-  a link cannot redirect the next lookup. Shared file operations require Linux with procfs.
-  This rules out macOS and Windows.
-  Without this anchored walk, Vespiary refuses reads, listings, hashing, staging, inbox drops,
-  held and queued file access, and downloads.
+  a link cannot redirect the next lookup. On macOS and Windows the daemon checks canonical paths,
+  directory identities before and after traversal and file handles on read. Node lacks the
+  Linux descriptor walk there. A local writer could temporarily substitute a parent directory
+  and redirect an operation before the final check. Only configure private local shares whose
+  ancestors and contents are controlled by trusted users. Windows uses a named admin pipe
+  restricted to the login account. macOS retains the owner-only Unix socket.
 - **Writes are create-only drops** into `inbox` roots: no overwrite, delete or rename, no
   executables or scripts, and drops are marked as downloaded (Mark of the Web, quarantine). A drop
   is staged, checked and copied through file handles opened without following a symlink, and the

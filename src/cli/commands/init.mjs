@@ -167,6 +167,7 @@ const clusterOptions = command =>
       `what this node does: ${NODE_CAPABILITIES.join(',')} or none (default: agents)`,
       capabilityList
     )
+    .option('--code <value>', 'join token (alias for --token)')
     .option('--join <url>', 'join a primary as a satellite')
     .option('--token <value>', 'node token for --join: -, @file or env:NAME')
     .option(
@@ -213,6 +214,7 @@ const initHandler = async ctx => {
   const input = await inputFromFlags(ctx);
   const nonInteractive = Boolean(
     ctx.opts.nonInteractive ||
+    ctx.opts.code !== undefined ||
     input.file?.init.nonInteractive ||
     !ctx.interactive ||
     ctx.opts.json

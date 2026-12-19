@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { VespiaryError } from '#core/errors.mjs';
 import { isNotFound } from '#core/fs.mjs';
 import { socketAnswers } from '#core/net.mjs';
+import { restrictPipe } from '#core/windows-pipe.mjs';
 
 /** @import { RequestListener } from 'node:http' */
 /** @import { Socket } from 'node:net' */
@@ -73,10 +74,22 @@ const removeSocketFile = async path => {
 export const createSocketServer = ({ path, handler }) => {
   /** @type {WeakSet<Socket>} */
   const connections = new WeakSet();
-  const server = createServer((req, res) => handler()(req, res));
+  const server = createServer((req, res) => {
+    if (!connections.has(req.socket)) {
+      req.socket.destroy();
+      return;
+    }
+    handler()(req, res);
+  });
   let listening = false;
 
-  server.on('connection', socket => connections.add(socket));
+  const pipe = process.platform === 'win32';
+  server.on('connection', socket => {
+    if (pipe && !listening) {
+      return;
+    }
+    connections.add(socket);
+  });
 
   return {
     /**
@@ -93,10 +106,22 @@ export const createSocketServer = ({ path, handler }) => {
      * @returns {Promise<void>}
      */
     async listen() {
-      await prepareSocketPath(path);
+      if (!pipe) {
+        await prepareSocketPath(path);
+      }
       server.listen(path);
       await once(server, 'listening');
-      await chmod(path, 0o600);
+      try {
+        if (pipe) {
+          await restrictPipe(path);
+        } else {
+          await chmod(path, 0o600);
+        }
+      } catch (error) {
+        server.closeAllConnections();
+        server.close();
+        throw error;
+      }
       listening = true;
     },
 
@@ -116,7 +141,9 @@ export const createSocketServer = ({ path, handler }) => {
 
       server.close();
       await closed;
-      await removeSocketFile(path);
+      if (!pipe) {
+        await removeSocketFile(path);
+      }
     },
   };
 };

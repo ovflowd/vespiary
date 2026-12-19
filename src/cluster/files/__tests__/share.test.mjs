@@ -365,7 +365,7 @@ describe('file share reads', () => {
       const resolved = await original(path);
       if (resolved === file && !swapped) {
         await rename(dir, `${dir}-old`);
-        await symlink(node.outside, dir);
+        await symlink(node.outside, dir, 'dir');
         swapped = true;
       }
       return resolved;
@@ -602,7 +602,7 @@ describe('file share drops', () => {
       data: Buffer.from('x'),
     });
 
-    assert.equal(landed.marked, false);
+    assert.equal(landed.marked, ['darwin', 'win32'].includes(process.platform));
   });
 
   it('lands an empty file', async () => {

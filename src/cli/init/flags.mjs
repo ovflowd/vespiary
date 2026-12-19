@@ -93,15 +93,19 @@ const agentsFromFlags = names =>
  * `--join`
  */
 const joinFromFlags = async ({ opts, io, out }) => {
+  if (opts.code !== undefined && opts.token !== undefined) {
+    throw invalid('Choose --token or --code');
+  }
+  const secret = opts.token ?? opts.code;
   if (!opts.join) {
-    if (opts.token !== undefined) {
+    if (secret !== undefined) {
       throw invalid('--token is only used with --join');
     }
 
     return undefined;
   }
 
-  if (opts.token === undefined) {
+  if (secret === undefined) {
     throw invalid('--join needs --token <node token> (-, @file or env:NAME)');
   }
 
@@ -109,7 +113,7 @@ const joinFromFlags = async ({ opts, io, out }) => {
     io,
     out,
     flag: '--token',
-    value: opts.token,
+    value: secret,
     label: 'node token from the primary',
   });
 
@@ -259,6 +263,9 @@ export const inputFromFlags = async ctx => {
     agentMethod: opts.agentMethod,
     service: opts.service ?? file?.init.service,
     force: Boolean(opts.force),
+    ...(join && ['darwin', 'win32'].includes(process.platform)
+      ? { capabilities: ['files'] }
+      : {}),
     ...settings,
     ...(join ? { join, cluster: 'satellite' } : {}),
   };

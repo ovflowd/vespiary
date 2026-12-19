@@ -517,6 +517,8 @@ describe('node files over the tunnel', () => {
         createClusterModule({ satellite: { intervalMs: 50, retryMinMs: 50 } }),
       ],
     });
+    const health = await satellite.adminFetch('/healthz');
+    assert.equal(health.status, 200);
     const nodeId = satellite.daemon.ctx.nodeId;
     const hub = getTunnelHub(primary.daemon.ctx);
 

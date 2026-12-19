@@ -243,8 +243,12 @@ const nextSteps = (state, next) => {
   const steps = [...next];
 
   if (!state.running) {
+    const flag =
+      { darwin: ' --launchd', win32: ' --windows' }[
+        /** @type {'darwin'|'win32'} */ (process.platform)
+      ] ?? '';
     steps.unshift(
-      `start the daemon: ${vespiary} daemon   (or: ${vespiary} install service)`
+      `start the daemon: ${vespiary} daemon   (or: ${vespiary} install service${flag})`
     );
   }
 
@@ -381,6 +385,11 @@ const agentlessHint = (input, nodeId, satellite) => {
     return [];
   }
 
+  if (process.platform === 'win32') {
+    return [
+      'Windows supports Files only. Agent jobs and runners require Linux isolation.',
+    ];
+  }
   const where = satellite ? ' (on the primary)' : '';
 
   return [
