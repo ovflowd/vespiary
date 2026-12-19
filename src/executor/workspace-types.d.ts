@@ -77,6 +77,7 @@ export interface FinalizeInput {
 }
 
 export interface FinalizeResult {
+  createdBranch?: string;
   securityAlert?: boolean;
   commit: string | null;
   commits: number;

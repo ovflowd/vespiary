@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { policyFields } from '#config/sections/git-policy.mjs';
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { lenientWindowsSchema } from '#services/usage-windows.mjs';
 
@@ -30,6 +31,7 @@ export const launchSpecSchema = z.strictObject({
   // The wrapper runs as the agent user: what it writes must stay readable by
   // the daemon's group.
   shared: z.boolean().default(false),
+  prePush: policyFields.shape.prePush.optional(),
   setup: z
     .strictObject({
       command: z.string().min(1),

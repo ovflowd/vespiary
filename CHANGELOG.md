@@ -497,6 +497,9 @@ Each release's notes are its section of this file (see
 - Dashboard activity and log pages now use opaque cursors so scrolling through older entries
   keeps hidden event IDs private. Queue pages also reject altered cursors.
 
+- Git policy adds project overrides, GitHub pull request delivery, isolated pre-push commands
+  and a cleanup preview for merged branches with recorded creation evidence.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

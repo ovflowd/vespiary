@@ -1,0 +1,323 @@
+import assert from 'node:assert/strict';
+import { open, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { it } from 'node:test';
+
+import { gitPolicySchema } from '#config/sections/git-policy.mjs';
+import { runGitHooks } from '#executor/git-hooks.mjs';
+import { createSupervisor } from '#executor/supervisor.mjs';
+import { cleanup, keepReason, preview } from '#git/cleanup.mjs';
+import { deliver, refreshPulls } from '#git/delivery.mjs';
+import { hostDeps } from '#git/host-deps.mjs';
+import { deliveryFor, effectivePolicy, renderBody } from '#git/policy.mjs';
+import { createFakeHost } from '#test/fake-git-host.mjs';
+import { createTestServices } from '#test/services.mjs';
+
+const source = 'https://github.com/acme/demo.git';
+const name = 'vespiary/j_01ma5y04jy5szvrcrdfh45';
+const sha = 'a'.repeat(40);
+const branch = { name, commit: { sha }, protected: false };
+const receipt = { source, branch: name, commit: sha };
+
+it('keeps protected, default, queue, foreign and moved refs', () => {
+  assert.equal(keepReason(branch, [], receipt, source), null);
+  for (const rule of [name, 'vespiary/*', `origin/${name}`]) {
+    assert.equal(keepReason(branch, [rule], receipt, source), 'protected');
+  }
+  assert.equal(
+    keepReason({ ...branch, protected: true }, [], receipt, source),
+    'protected'
+  );
+  assert.equal(
+    keepReason(branch, [], undefined, source),
+    'creation unverified'
+  );
+  assert.equal(keepReason(branch, [], receipt, 'other'), 'creation unverified');
+  assert.equal(
+    keepReason(branch, [], { ...receipt, commit: 'other' }, source),
+    'tip changed'
+  );
+  assert.equal(
+    keepReason({ ...branch, name: 'vespiary/custom' }, [], receipt, source),
+    'foreign name'
+  );
+});
+
+it('previews only witnessed merged tips and defers host-managed deletions', async () => {
+  await using t = await createTestServices();
+  const fix = {
+    ...branch,
+    name: `${name}-r2`,
+    commit: { sha: 'b'.repeat(40) },
+  };
+  for (const ref of [branch, fix]) {
+    await t.services.kv.set(
+      'git-created',
+      JSON.stringify(['demo', source, ref.name]),
+      { source, branch: ref.name, commit: ref.commit.sha }
+    );
+  }
+  /** @param {string} url - Simulated GitHub request */
+  const get = async url => {
+    if (url.startsWith('/branches')) {
+      return [branch, fix];
+    }
+    return url.includes(sha)
+      ? { status: 'behind', ahead_by: 0 }
+      : { status: 'diverged', ahead_by: 1 };
+  };
+  const options = {
+    projectId: 'demo',
+    base: 'main',
+    rules: ['main'],
+    skip: null,
+  };
+  const plan = await preview(t.services, source, get, options);
+  assert.deepEqual(plan.remove, [branch]);
+  assert.deepEqual(plan.keep, [{ name: fix.name, reason: 'unmerged' }]);
+  const hosted = await preview(t.services, source, get, {
+    ...options,
+    skip: 'host managed',
+  });
+  assert.deepEqual(hosted.remove, []);
+});
+
+it('preserves defaults, uses ordered matches and never expands job text twice', () => {
+  const policy = effectivePolicy(gitPolicySchema.parse({ retentionDays: 30 }), {
+    gitPolicy: {
+      delivery: 'rules',
+      rules: [
+        { path: '.github/', action: 'branch', human: true },
+        {
+          minFiles: 1,
+          minLines: 4,
+          approved: true,
+          requester: 'owner',
+          label: 'docs',
+          target: 'main',
+          kind: 'agent',
+          action: 'merge-queue',
+        },
+      ],
+    },
+  });
+  assert.equal(policy.retentionDays, 30);
+  const facts = {
+    kind: 'agent',
+    approved: true,
+    labels: ['docs'],
+    requester: 'owner',
+    paths: ['.github/a'],
+    lines: 4,
+    target: 'main',
+  };
+  assert.deepEqual(deliveryFor(policy, facts), {
+    action: 'pull-request',
+    human: true,
+  });
+  facts.paths = ['README.md'];
+  assert.equal(deliveryFor(policy, facts).action, 'merge-queue');
+  assert.equal(deliveryFor(policy, { ...facts, lines: 3 }).action, 'branch');
+  assert.equal(
+    renderBody('{why} {job} {reviews} {trailers}', {
+      why: '@user {job}',
+      job: 'link',
+      reviews: 'R1',
+      trailers: 'Assisted-by: Bot',
+    }),
+    '＠user {job} link R1 Assisted-by: Bot'
+  );
+});
+
+it('accepts only supported merge preferences and never enables landing', () => {
+  for (const mergeMethod of ['ff-only', 'rebase', 'squash', 'merge', 'keep']) {
+    const policy = gitPolicySchema.parse({ landing: { mergeMethod } });
+    assert.equal(policy.landing.mergeMethod, mergeMethod);
+    assert.equal(policy.landing.requireSignature, true);
+    assert.equal(policy.pullRequest.autoMerge, false);
+  }
+  assert.equal(
+    gitPolicySchema.safeParse({ landing: { mergeMethod: 'force' } }).success,
+    false
+  );
+});
+
+it('runs argv hooks in order, strips secrets, warns and blocks', async () => {
+  await using t = await createTestServices();
+  const cwd = t.paths.home;
+  const file = join(cwd, 'hook.log');
+  await using log = await open(file, 'a');
+  using supervisor = createSupervisor({
+    cancelGraceMs: 100,
+    stopFile: join(cwd, 'stop'),
+  });
+  const { prePush } = gitPolicySchema.parse({
+    prePush: [
+      {
+        command: [
+          process.execPath,
+          '-e',
+          'console.log(process.env.SECRET??"clean");process.exit(1)',
+        ],
+        failure: 'warn',
+      },
+      { command: [process.execPath, '-e', 'process.exit(2)'] },
+    ],
+  });
+  const spec = /** @type {import('#executor/types.d.ts').LaunchSpec} */ ({
+    shared: true,
+    cwd,
+    prePush,
+  });
+  const result = await runGitHooks(spec, supervisor, log, {
+    SECRET: 'private',
+  });
+  assert.match(result ?? '', /block/);
+  const text = await readFile(file, 'utf8');
+  assert.match(text, /\nclean\n/);
+  assert.match(text, /warn/);
+  assert.doesNotMatch(text, /private/);
+  const refused = await runGitHooks(
+    { ...spec, shared: false },
+    supervisor,
+    log,
+    {}
+  );
+  assert.match(refused ?? '', /isolated/);
+});
+
+it('rebuilds the dry run and audits exactly the confirmed deletion', async () => {
+  await using t = await createTestServices();
+  const project = await t.services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source,
+  });
+  await t.services.git.createAccount({
+    label: 'gh',
+    host: 'github.com',
+    hostType: 'github',
+    method: 'token',
+    secret: 'fake',
+    isDefault: true,
+  });
+  const key = JSON.stringify([project.id, source, name]);
+  await t.services.kv.set('git-created', key, receipt);
+  const root = 'https://api.github.com/repos/acme/demo';
+  const live = { ...branch };
+  const fake = createFakeHost({
+    [`GET ${root}`]: {
+      body: {
+        full_name: 'acme/demo',
+        default_branch: 'main',
+        delete_branch_on_merge: false,
+      },
+    },
+    [`GET ${root}/branches`]: {
+      body: [live, { ...branch, name: 'vespiary/foreign' }],
+    },
+    [`GET ${root}/branches/${encodeURIComponent(name)}`]: { body: live },
+    [`GET ${root}/compare/main...${sha}`]: {
+      body: { ahead_by: 0, status: 'behind' },
+    },
+  });
+  const ctx = /** @type {Parameters<typeof cleanup>[0]} */ (
+    /** @type {unknown} */ ({ ...t, host: hostDeps(t, fake) })
+  );
+  /** @type {typeof branch[]} */
+  const deleted = [];
+  /** @type {NonNullable<Parameters<typeof cleanup>[3]>} */
+  const remove = async (_url, ref) => {
+    deleted.push(ref);
+  };
+  const input = { project: project.id };
+  const plan = await cleanup(ctx, input, 'owner', remove);
+  assert.deepEqual(deleted, []);
+  assert.deepEqual(plan.remove, [branch]);
+  const confirmed = { ...input, confirm: plan.confirm };
+  live.protected = true;
+  await assert.rejects(
+    cleanup(ctx, confirmed, 'owner', remove),
+    /plan changed/
+  );
+  assert.deepEqual(deleted, []);
+  live.protected = false;
+  await cleanup(ctx, confirmed, 'owner', remove);
+  assert.deepEqual(deleted, plan.remove);
+  const entries = await t.services.audit.list({ action: 'git.branch.deleted' });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].target, project.id);
+  const record = await t.services.kv.get('git-created', key);
+  assert.equal(record, undefined);
+});
+
+it('opens one mention-free PR and follows the host merge', async () => {
+  await using t = await createTestServices();
+  const project = await t.services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source,
+    defaultBranch: 'main',
+    providerOverrides: { gitPolicy: { delivery: 'pull-request' } },
+  });
+  await t.services.git.createAccount({
+    label: 'gh',
+    host: 'github.com',
+    hostType: 'github',
+    method: 'token',
+    secret: 'fake',
+    isDefault: true,
+  });
+  const job = await t.services.queue.enqueue(
+    {
+      project: 'demo',
+      title: 'why @owner',
+      prompt: 'private',
+      provider: 'claude',
+    },
+    { by: 'cli' }
+  );
+  const lease = await t.services.queue.lease({ nodeId: 'n_git' });
+  assert.ok(lease);
+  const key = JSON.stringify([project.id, source, name]);
+  await t.services.kv.set('git-created', key, { ...receipt, jobId: job.id });
+  const root = 'https://api.github.com/repos/acme/demo';
+  const opened = {
+    number: 12,
+    state: 'open',
+    head: { sha, ref: name },
+    merged_at: null,
+  };
+  const fake = createFakeHost({
+    [`GET ${root}/compare/main...${sha}`]: {
+      body: { files: [{ filename: 'a', changes: 2 }] },
+    },
+    [`GET ${root}/branches/${encodeURIComponent(name)}`]: {
+      body: { commit: { sha, commit: { message: 'Change @owner' } } },
+    },
+    [`GET ${root}/pulls`]: { body: [] },
+    [`POST ${root}/pulls`]: { body: opened },
+    [`GET ${root}/pulls/12`]: {
+      body: { ...opened, state: 'closed', merged_at: '2026-12-19' },
+    },
+  });
+  const ctx = /** @type {Parameters<typeof cleanup>[0]} */ (
+    /** @type {unknown} */ ({
+      ...t,
+      host: hostDeps(t, fake),
+      isLeader: () => true,
+    })
+  );
+  const pullRequest = await deliver(ctx, job, name, sha);
+  assert.deepEqual(pullRequest, { number: 12, state: 'open' });
+  const posts = fake.calls.filter(call => call.method === 'POST');
+  assert.equal(posts.length, 1);
+  assert.doesNotMatch(JSON.stringify(posts[0].body), /@|private/);
+  await t.services.queue.complete(job.id, lease.leaseToken, {
+    exitCode: 0,
+    metadata: { pullRequest },
+  });
+  await refreshPulls(ctx);
+  const saved = await t.services.jobs.get(job.id);
+  assert.equal(saved.metadata.pullRequest.state, 'merged');
+});

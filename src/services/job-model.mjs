@@ -96,7 +96,7 @@ export const toLeasedJob = row => ({
  * @param {import('./types.d.ts').JobResult} result - Executor outcome */
 export function completionOutcome(row, result) {
   const metadata = { ...fromJson(row.metadata, {}), ...result.metadata };
-  for (const key of ['commit', 'pushed', 'committed']) {
+  for (const key of ['commit', 'pushed', 'committed', 'pullRequest']) {
     metadata[key] = result.metadata?.[key];
   }
   for (const key of [

@@ -1,8 +1,10 @@
 import { join } from 'node:path';
 
 import { MINUTE_MS } from '#core/constants.mjs';
+import { invalid } from '#core/errors.mjs';
 import { pathExists, readTextFile, writeJsonAtomic } from '#core/fs.mjs';
 import { minimalEnv } from '#core/process.mjs';
+import { effectivePolicy } from '#git/policy.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 
 import {
@@ -138,6 +140,37 @@ export const writeLaunchSpec = async (runtime, item, input) => {
     shared: runtime.isolated,
     setup: input.setup,
   };
+  if (item.state.push && job.mode === 'rw' && input.workspace.isGit) {
+    const defaults = await runtime.ctx.services.settings.get('gitPolicy');
+    const policy = effectivePolicy(
+      defaults,
+      job.project?.providerOverrides ?? {}
+    );
+    const hooks = [...policy.prePush];
+    if (policy.repoPrePush) {
+      hooks.push({
+        command: [
+          'git',
+          'hook',
+          'run',
+          '--ignore-missing',
+          'pre-push',
+          '--',
+          'origin',
+          job.project?.source ?? 'origin',
+        ],
+        cwd: '.',
+        timeoutSeconds: 300,
+        failure: 'block',
+      });
+    }
+    if (hooks.length) {
+      if (!runtime.isolated) {
+        throw invalid('Git hooks require an isolated agent user');
+      }
+      spec.prePush = hooks;
+    }
+  }
   await writeJsonAtomic(
     join(runtime.paths.job(job.id).dir, LAUNCH_FILE),
     spec,

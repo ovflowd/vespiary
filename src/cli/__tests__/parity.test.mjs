@@ -573,6 +573,8 @@ describe('CLI parity with the dashboard', () => {
       await run(['projects', 'add', 'demo', '--path', d.home], { check: true });
       await run(['projects', 'ls'], { check: true });
       await run(['projects', 'show', 'demo'], { check: true });
+      await run(['projects', 'policy', 'demo'], { check: true });
+      await run(['projects', 'policy', 'demo', '--cleanup']);
       await run(['projects', 'set', 'demo', 'branch', 'main'], { check: true });
       await fileRemoteRoutes();
 

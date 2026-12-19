@@ -1,5 +1,5 @@
 import { conflict, notFound } from '#core/errors.mjs';
-import { branchRules } from '#services/job-branch.mjs';
+import { currentBranchRules } from '#services/job-branch.mjs';
 
 import { APP_TOOLS_PERMISSIONS, MINTED_NAMESPACE } from './constants.mjs';
 import {
@@ -324,13 +324,13 @@ export const buildGrant = async (deps, { jobId, projectId, purpose, mode }) => {
     notes: [],
   };
   if (purpose === 'push') {
-    const policy = await deps.services.settings.get('mergeQueue');
     grant.pushProject = {
       sourceKind: project.sourceKind,
       source: project.source,
       defaultBranch: project.defaultBranch,
     };
-    grant.branchRules = branchRules(project, policy.baseBranches);
+    const { settings } = deps.services;
+    grant.branchRules = await currentBranchRules(project, settings);
   }
   if (!account) {
     return grant;

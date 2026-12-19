@@ -1235,3 +1235,14 @@ What Scorecard's Pinned-Dependencies check still flags, on purpose:
   release, so Vespiary checks the transport instead: redirects are followed one at a time and the
   URL and every hop must be https, and the script is saved to a private temporary file and run
   with bash, never piped. The default agent install, npm, needs no script at all.
+
+## Git policy
+
+Only admins may change [Git policy](git.md) or confirm manual cleanup. Keep host-side
+branch protection enabled and deny bypass to the project account. Cleanup checks live
+protection and uses a lease on the exact tip. A lease cannot lock host settings or
+detect a branch recreated at the identical commit. Avoid reusing job branch names.
+Automated cleanup requires a primary executor creation record. Review policy before
+enabling PR delivery because job titles and configured public URLs can leave the
+instance. Repository hooks run project code as the isolated agent user, with PATH,
+HOME and CI. A hook result is advisory for human review and cannot authorize landing.

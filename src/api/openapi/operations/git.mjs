@@ -1,4 +1,5 @@
 import { signInQrQuery } from '#core/qr.mjs';
+import { cleanupBody } from '#git/cleanup.mjs';
 import { accountBody, deviceBody, profileBody } from '#git/inputs.mjs';
 import {
   accountPatch,
@@ -180,6 +181,15 @@ const PROFILES = [
 
 /** @type {Operation[]} */
 export const GIT_OPERATIONS = [
+  {
+    method: 'POST',
+    path: `${V1}/git/cleanup`,
+    id: 'cleanupGitBranches',
+    tag: 'Git',
+    summary: 'Preview or confirm merged job branch deletion',
+    roles: ADMIN,
+    body: cleanupBody,
+  },
   {
     method: 'GET',
     path: `${V1}/git`,

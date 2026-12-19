@@ -109,7 +109,7 @@ const objectPath = options =>
  * advertisement too, closing the race between ls-remote and a fast-forward.
  *
  * @param {{branchRules?:string[],context?:Pick<WorkspaceContext,'run'|'probe'>,project:PushProject, account?:Pick<Transport,'host'|'kind'>|null, identity:unknown, id:string, recordedBranch?:string|null, branch:string|null, commit:string, options:GitOptions, env:GitOptions['env']}} input - Saved object and authenticated transport
- * @returns {Promise<void>}
+ * @returns {Promise<boolean>} Whether this push created the ref
  */
 export const publish = async input => {
   const { project, account, identity, options, env } = input;
@@ -155,13 +155,14 @@ export const publish = async input => {
       const credentials = await daemonCredentials(cwd, options.env);
       Object.assign(transport.env, credentials);
     }
-    await updateRemote(transport, {
+    const created = await updateRemote(transport, {
       url,
       commit,
       ref,
       branchRules: input.branchRules ?? [],
       context: input.context ?? { run: git, probe: gitTry },
     });
+    return created;
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
@@ -236,7 +237,7 @@ const daemonCredentials = async (cwd, env) => {
  * @param {GitOptions['env']} env - Authenticated environment
  * @returns {GitOptions['env']} Isolated environment
  */
-const isolatedEnv = env => {
+export const isolatedEnv = env => {
   const clean = gitEnv(env);
   let count = 0;
   for (let i = 0; i < Number(env.GIT_CONFIG_COUNT); i += 1) {
@@ -260,7 +261,7 @@ const isolatedEnv = env => {
  *
  * @param {GitOptions & {cwd:string}} transport - Private bare repository
  * @param {{url:string,commit:string,ref:string,branchRules:string[],context:Pick<WorkspaceContext,'run'|'probe'>}} target - Verified destination
- * @returns {Promise<void>}
+ * @returns {Promise<boolean>} Whether this push created the ref
  */
 const updateRemote = async (transport, target) => {
   const { url, commit, ref, context } = target;
@@ -271,7 +272,7 @@ const updateRemote = async (transport, target) => {
   }
   const old = inspected.expected;
   if (old === commit) {
-    return;
+    return false;
   }
   if (old) {
     if (old.length !== commit.length || !/^[a-f0-9]+$/.test(old)) {
@@ -312,11 +313,12 @@ if read -r extra; then exit 1; fi
   );
   if (old) {
     await push;
-    return;
+    return false;
   }
   await push.catch(async error => {
     await verifyCreation(inspected, commit, false);
     throw error;
   });
   await verifyCreation(inspected, commit, true);
+  return true;
 };

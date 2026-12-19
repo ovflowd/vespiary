@@ -1,5 +1,7 @@
 import { isVespiaryError } from '#core/errors.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
+import { deliver } from '#git/delivery.mjs';
+import { hostDeps } from '#git/host-deps.mjs';
 import {
   MODEL_REJECTION,
   cooldownUntil,
@@ -232,6 +234,31 @@ const succeed = async (runtime, item, { status, metadata }) => {
         exitCode: 0,
       })
     );
+  }
+  const branch = item.state.workspace?.branch;
+  if (
+    branch &&
+    metadata.pushed &&
+    typeof metadata.commit === 'string' &&
+    runtime.ctx.config.cluster.mode !== 'satellite'
+  ) {
+    try {
+      const pull = await deliver(
+        { ...runtime.ctx, host: hostDeps(runtime.ctx) },
+        item.state.job,
+        branch,
+        metadata.commit
+      );
+      if (pull) {
+        metadata.pullRequest = pull;
+      }
+    } catch {
+      await alert(
+        runtime,
+        item.id,
+        'Branch pushed. Git delivery failed. Check project policy, base and account permissions.'
+      );
+    }
   }
   await proposeSourceWrite(runtime, item, metadata);
   await releaseGit(runtime, item);

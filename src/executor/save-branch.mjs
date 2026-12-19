@@ -66,6 +66,28 @@ export const commitAndPush = async (runtime, item, settings) => {
       pushEnv: { ...runtime.gitEnvironment, ...transport.env },
     });
 
+    if (
+      result.createdBranch &&
+      grant.pushProject?.sourceKind === 'git' &&
+      runtime.ctx.config.cluster.mode !== 'satellite'
+    ) {
+      const receipt = {
+        source: grant.pushProject.source,
+        branch: result.createdBranch,
+        commit: result.commit,
+        jobId: item.id,
+      };
+      await bestEffort(
+        runtime,
+        { what: 'record job branch creation', jobId: item.id },
+        () =>
+          runtime.ctx.services.kv.set(
+            'git-created',
+            JSON.stringify([job.projectId, receipt.source, receipt.branch]),
+            receipt
+          )
+      );
+    }
     return result;
   } finally {
     // Cleanup must never mask a protected-ref change reported by finalize.

@@ -327,6 +327,22 @@ with the daemon running, using your installation's user and home. This writes th
 larger of the installed and configured memory limits. If the installed limit is unknown or
 unlimited, the node admits one job at a time.
 
+### gitPolicy
+
+See [Git policy](git.md) for project overrides and current limitations.
+
+- `gitPolicy.delivery` defaults to branch only. `gitPolicy.rules` run in order before
+  `gitPolicy.fallback`. Configure `gitPolicy.pullRequest.base`, `gitPolicy.pullRequest.draft`,
+  `gitPolicy.pullRequest.template`, `gitPolicy.pullRequest.labels`, `gitPolicy.pullRequest.reviewers`,
+  `gitPolicy.pullRequest.assignees` and `gitPolicy.pullRequest.requiredReviewers`.
+- `gitPolicy.deleteMerged` defaults on. `gitPolicy.retentionDays` defaults to 14 (0 disables expiry).
+- `gitPolicy.landing.baseBranches` adds protected names. Stored landing preferences include
+  `gitPolicy.landing.mergeMethod`, `gitPolicy.landing.message`, `gitPolicy.landing.approvalMode`,
+  `gitPolicy.landing.approvalHours`, `gitPolicy.landing.requireSignature`, `gitPolicy.landing.checks`,
+  `gitPolicy.landing.requeueOnMovedBase`, `gitPolicy.landing.maxRetries` and `gitPolicy.pullRequest.autoMerge`.
+- `gitPolicy.prePush`, `gitPolicy.preMerge` and `gitPolicy.postMerge` default to empty lists.
+  `gitPolicy.repoPrePush` defaults off. Landing hooks and retention expiry are inactive.
+
 ### mergeQueue
 
 The [merge queue](merge-queue.md) is disabled. This section is read-only.

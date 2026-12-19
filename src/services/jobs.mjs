@@ -17,7 +17,7 @@ import {
   UNACKED_SCAN_LIMIT,
 } from './constants.mjs';
 import { toJob } from './job-model.mjs';
-import { recordPush } from './job-push.mjs';
+import { recordPullState, recordPush } from './job-push.mjs';
 import { checkJobs, jobDigest } from './job-set.mjs';
 import {
   bindOperations,
@@ -599,5 +599,6 @@ export const createJobsService = (deps, { projects }) =>
       remove,
       removeOne,
       recordPush,
+      recordPullState,
     }
   );

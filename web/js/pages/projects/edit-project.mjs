@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { DialogActions } from '../../components/dialog.mjs';
 import { CheckField, ChipsField, TextField } from '../../components/fields.mjs';
+import { GitPolicy } from '../../components/git-policy.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { FormError, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
@@ -92,6 +93,15 @@ const BranchAndSync = ({ project, draft, set }) => {
  */
 const patchBody = (project, draft, { pushBranches, labels }) => ({
   source: draft.source.trim(),
+  ...(draft.policy !==
+  JSON.stringify(project.providerOverrides?.gitPolicy ?? {}, null, 2)
+    ? {
+        providerOverrides: {
+          ...project.providerOverrides,
+          gitPolicy: JSON.parse(draft.policy),
+        },
+      }
+    : {}),
   // A file project's jobs start from its snapshot, never a branch.
   ...(isFileProject(project)
     ? { sync: syncBody(draft) }
@@ -167,6 +177,7 @@ export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
   const [draft, set] = useDraft({
     account,
     source: project.source,
+    policy: JSON.stringify(project.providerOverrides?.gitPolicy ?? {}, null, 2),
     defaultBranch: project.defaultBranch ?? '',
     setupCommand: project.setupCommand ?? '',
     ...syncDraft(project.sync),
@@ -217,6 +228,7 @@ export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
       checked=${pushBranches}
       onChange=${setPushBranches}
     />
+    ${!isFileProject(project) && html`<${GitPolicy} project=${project.id} value=${draft.policy} onInput=${set('policy')} />`}
     <${FormError} message=${error} />
     <${DialogActions} onCancel=${onCancel} label="Save" />
   </form>`;

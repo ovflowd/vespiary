@@ -230,7 +230,7 @@ export const finalizeWorkspace = async (context, input) => {
       if (!input.project || !input.branchRules) {
         throw conflict('missing project or branch rules for push');
       }
-      await publish({
+      const created = await publish({
         project: input.project,
         context,
         branchRules: input.branchRules,
@@ -244,6 +244,7 @@ export const finalizeWorkspace = async (context, input) => {
         env: context.worktreeEnv(workspace, input.pushEnv),
       });
       result.pushed = true;
+      result.createdBranch = created ? workspace.branch : undefined;
     }
   } catch (error) {
     if (error instanceof PushSecurityError) {

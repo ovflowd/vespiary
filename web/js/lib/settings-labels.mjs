@@ -5,6 +5,16 @@ import { PROVIDERS } from './constants.mjs';
  * (keyed by dotted path).
  */
 export const HINTS = /** @type {Record<string, string>} */ ({
+  'gitPolicy.deleteMerged':
+    'Delete verified job branches merged into the GitHub default branch.',
+  'gitPolicy.retentionDays':
+    'Stored preference. Expiry is inactive and unmerged work stays on the remote.',
+  'gitPolicy.delivery':
+    'Pull requests require a GitHub account. Queue delivery alerts the owner while landing is disabled.',
+  'gitPolicy.prePush':
+    'Run these commands as the isolated agent user before publication.',
+  'gitPolicy.repoPrePush':
+    'Invoke the repository hook as the isolated agent user.',
   'instance.publicUrl':
     "The dashboard's public address, used in invite links and chat messages.",
   'instance.timezone':
@@ -93,6 +103,8 @@ export const SECTION_DESCRIPTIONS = /** @type {Record<string, string>} */ ({
     'Chat-wide behaviour: progress, approvals, attachments, voice notes, rate limits.',
   dashboard: 'Passkey relying party, allowed origins and session length.',
   executor: 'How jobs are launched and how their commits are authored.',
+  gitPolicy:
+    'Delivery, landing preferences, branch cleanup and hooks. Protected landing, auto-merge, retention expiry and landing hooks are inactive.',
   security: 'The command gate for agents.',
   janitor: 'Cleanup of worktrees, logs, events and samples.',
   runners:
