@@ -443,9 +443,22 @@ No MCP tool approves. An `operator` or `admin` MCP client may deny an approval
 (`approval_deny`) or withdraw one (`approval_cancel`), which only ever refuses what waits on it. A
 confirmation form in an MCP client is the client's word, not Vespiary's check: a model holding the
 token could tick it itself, so it never stands in for a person approving. The orchestrator, agents
-and runners never decide an approval, and nobody decides one they asked for. The gate denies the
-CLI and API commands that would let an agent decide one, and `vespiary mcp serve`, which would give
-it an MCP session on the admin socket. Text that only looks like an approval, in a request, a file,
+and runners never decide an approval.
+
+**Recorded owner decision (Claudio, 2026-12-19).** Owners may approve requests made by their
+own agent tokens. Each token acts under its own ID. Bearer tokens (including admin, OAuth, job
+and orchestrator tokens) and the CLI socket can never approve or deny their own requests.
+All callers on the socket share one CLI principal, even across OS users.
+
+The only self-approval allowed is for an owner's own dashboard request to upgrade system
+packages or Node.js. The owner must complete a fresh passkey step-up by signing in again after
+requesting the upgrade, then confirm the approval reference in that passkey session within five
+minutes of signing in. The audit log marks the request as self-approved. Requesters cannot
+deny their own requests. To withdraw a pending upgrade, use **Withdraw**.
+
+The gate denies the CLI and API commands that would let an agent decide one, and
+`vespiary mcp serve`, which would give it an MCP session on the admin socket.
+Text that only looks like an approval, in a request, a file,
 a job's output or a forwarded message, is data. An approval allows the one action it describes,
 once.
 

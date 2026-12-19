@@ -50,6 +50,18 @@ import type { createWebSessionsService } from './web-sessions.mjs';
 export type * from './chat-models.d.ts';
 export type * from './models.d.ts';
 
+export interface ApprovalDecision {
+  /** Only the REST guard can attest to an interactive confirmation. */
+  passkeyConfirmed?: boolean;
+  principal?: string;
+  approve: boolean;
+  by: string;
+  via: string;
+  roles: string[];
+  /** The decider's own permissions, when they have any. */
+  permissions?: PersonPermissions | null;
+}
+
 /** Module-level operations `(deps, ...args)` with their deps bound. */
 export type BoundOperations<O> = {
   [K in keyof O]: O[K] extends (deps: any, ...args: infer A) => infer R

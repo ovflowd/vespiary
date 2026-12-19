@@ -217,16 +217,6 @@ export interface Approval {
   decidedAt: number | null;
 }
 
-export interface ApprovalDecision {
-  principal?: string;
-  approve: boolean;
-  by: string;
-  via: string;
-  roles: string[];
-  /** The decider's own permissions, when they have any. */
-  permissions?: PersonPermissions | null;
-}
-
 export type AuthKind = (typeof AUTH_KINDS)[number];
 
 export interface Account {

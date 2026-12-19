@@ -48,8 +48,7 @@ const confirmWithdraw = approval =>
   });
 
 /**
- * Whether a decision may go ahead: approving and withdrawing ask first,
- * denying (the safe answer) does not.
+ * Whether the person confirmed the decision.
  *
  * @param {any} approval - The approval
  * @param {Decision} decision - The decision
@@ -63,7 +62,11 @@ const confirmed = (approval, decision, facts) => {
 
   return decision === 'cancel'
     ? confirmWithdraw(approval)
-    : Promise.resolve(true);
+    : confirmAction({
+        title: `Deny ${approval.ref}?`,
+        body: approval.summary,
+        confirmLabel: 'Deny',
+      });
 };
 
 /**
@@ -83,9 +86,9 @@ export const decideApproval = async (approval, decision, facts = {}) => {
 
   const ref = encodeURIComponent(approval.ref);
   if (decision === 'approve') {
-    await api.post(`/approvals/${ref}/approve`, {});
+    await api.post(`/approvals/${ref}/approve`, { confirm: approval.ref });
   } else if (decision === 'deny') {
-    await api.post(`/approvals/${ref}/deny`, {});
+    await api.post(`/approvals/${ref}/deny`, { confirm: approval.ref });
   } else {
     await api.post(`/approvals/${ref}/cancel`, {});
   }

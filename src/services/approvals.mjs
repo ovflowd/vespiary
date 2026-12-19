@@ -2,6 +2,7 @@ import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
 import { newApprovalRef, newId, normalizeApprovalRef } from '#core/ids.mjs';
 
+import { checkSelfDecision } from './approval-decision.mjs';
 import { createApprovalSchema, scrubApproval } from './approval-input.mjs';
 import { approvalConditions, projectOf } from './approval-query.mjs';
 import {
@@ -92,12 +93,14 @@ const getRow = async ({ store }, idOrRef) => {
 };
 
 /**
+ * Reads an approval without exposing its private requester identity.
+ *
  * @param {ServiceDeps} deps - The store
- * @param {string} ref - The id or ref
- * @returns {Promise<Approval>} The public approval
+ * @param {string} idOrRef - The id or ref
+ * @returns {Promise<Approval>} The approval
  */
-const get = async (deps, ref) => {
-  const row = await getRow(deps, ref);
+const get = async (deps, idOrRef) => {
+  const row = await getRow(deps, idOrRef);
   return toApproval(row);
 };
 
@@ -341,7 +344,7 @@ const assertMayDecide = async (deps, approval, decision) => {
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {string} ref - The ref (any case) or id
  * @param {ApprovalDecision} decision - The decision and who took it
- * @returns {Promise<Approval>} The decided approval
+ * @returns {Promise<Approval & { selfDecision: boolean }>} The decision and its audit flag
  */
 const decide = async (deps, ref, decision) => {
   if (!may(decision, 'approve')) {
@@ -364,23 +367,23 @@ const decide = async (deps, ref, decision) => {
       return { expired: approval.ref };
     }
 
-    if (
-      row.requester_id
-        ? row.requester_id === (decision.principal ?? decision.by)
-        : approval.requestedBy === decision.by
-    ) {
-      throw forbidden('requesters cannot decide their own approvals');
-    }
+    const selfDecision = checkSelfDecision(
+      approval,
+      row.requester_id,
+      decision
+    );
+
     await recordDecision(deps, approval, decision);
 
-    return { id: approval.id };
+    return { id: approval.id, selfDecision };
   });
 
   if ('expired' in decided) {
     throw conflict(`approval ${decided.expired} has expired`);
   }
 
-  return get(deps, decided.id);
+  const approval = await get(deps, decided.id);
+  return { ...approval, selfDecision: decided.selfDecision };
 };
 
 /**

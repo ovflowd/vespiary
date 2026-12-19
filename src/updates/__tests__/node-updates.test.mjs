@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
 import { createClusterModule } from '#cluster/index.mjs';
-import { startTestDaemon } from '#test/daemon.mjs';
+import { ownerPost, startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { SYSTEM_NODE_TARGET, SYSTEM_UPDATE_FILES } from '../constants.mjs';
@@ -397,7 +397,17 @@ describe('Node.js updates', () => {
   });
 
   it('runs the helper on the approved version, then waits for a restart', async () => {
-    const asked = await apply({ version: '24.14.0' });
+    const owner = await daemon.services.people.create({
+      name: 'Owner',
+      roles: ['owner'],
+    });
+    const post = await ownerPost(daemon, owner.id);
+    const asked = await post('/updates/apply', {
+      target: SYSTEM_NODE_TARGET,
+      confirm: SYSTEM_NODE_TARGET,
+      mode: 'after-drain',
+      version: '24.14.0',
+    });
     assert.equal(asked.status, 202);
     const { request } = asked.body;
     assert.deepEqual(
@@ -418,12 +428,24 @@ describe('Node.js updates', () => {
     });
     assert.equal(deps.started.length, 0, 'the helper waits for the approval');
 
-    await daemon.services.approvals.decide(request.approval.ref, {
-      approve: true,
-      by: 'owner',
-      via: 'test',
-      roles: ['owner'],
+    const path = `/approvals/${approval.ref}/approve`;
+    const stale = await post(path, { confirm: approval.ref });
+    assert.equal(stale.status, 403);
+    const fresh = await ownerPost(daemon, owner.id);
+    const unconfirmed = await fresh(path);
+    assert.equal(unconfirmed.status, 403);
+    const denied = await fresh(`/approvals/${approval.ref}/deny`, {
+      confirm: approval.ref,
     });
+    assert.equal(denied.status, 403);
+    const approved = await fresh(path, { confirm: approval.ref });
+    assert.equal(approved.status, 200);
+    assert.equal(approved.body.state, 'approved');
+    const audit = await daemon.services.audit.list({
+      action: 'approval.approve',
+    });
+    assert.equal(audit[0]?.target, approval.ref);
+    assert.equal(audit[0]?.data.selfApproved, true);
     await waitUntil(async () => {
       const row = await self();
       return row.request === null;
