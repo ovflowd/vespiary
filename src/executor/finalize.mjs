@@ -238,6 +238,7 @@ export const finalizeWorkspace = async (context, input) => {
       }
       const created = await publish({
         observe: input.observe,
+        audit: input.audit,
         project: input.project,
         context,
         branchRules: input.branchRules,
@@ -256,6 +257,7 @@ export const finalizeWorkspace = async (context, input) => {
   } catch (error) {
     if (error instanceof PushSecurityError) {
       result.securityAlert = true;
+      result.pushCheckpoint = error.checkpoint;
     }
     result.error = scrubText(/** @type {Error} */ (error).message);
   }

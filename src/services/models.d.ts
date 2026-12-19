@@ -109,7 +109,12 @@ export interface LeaseRequest {
   noFileProjects?: boolean;
 }
 
+export type PushCheckpoint = import('zod').infer<
+  typeof import('./job-branch.mjs').pushCheckpoint
+>;
+
 export interface JobFailure {
+  pushCheckpoint?: PushCheckpoint;
   modelRejected?: boolean;
   error: string;
   retryable?: boolean;

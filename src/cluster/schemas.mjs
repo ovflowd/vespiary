@@ -4,6 +4,7 @@ import { NODE_CAPABILITIES, PROVIDER_IDS } from '#config/constants.mjs';
 import { NODE_NAME_MAX } from '#core/node-name.mjs';
 import { launchLimits } from '#executor/controls.mjs';
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
+import { pushCheckpoint } from '#services/job-branch.mjs';
 import { sampleSchema } from '#services/samples.mjs';
 import { usageSchema } from '#services/usage.mjs';
 
@@ -80,6 +81,7 @@ export const failBody = z.strictObject({
   ...leaseRef,
   error: z.string().min(1).max(4000),
   modelRejected: z.boolean().optional(),
+  pushCheckpoint: pushCheckpoint.optional(),
   retryable: z.boolean().optional(),
   exitCode: z.number().int().nullable().optional(),
   usageLimited: z

@@ -56,6 +56,7 @@ export const commitAndPush = async (runtime, item, settings) => {
     const result = await runtime.workspaces.finalize({
       workspace: /** @type {Workspace} */ (workspace),
       project: grant.pushProject,
+      audit: runtime.ctx.services.audit,
       observe:
         runtime.ctx.config.cluster.mode === 'satellite'
           ? undefined

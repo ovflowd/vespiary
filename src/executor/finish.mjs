@@ -160,7 +160,7 @@ const releaseGit = async (runtime, item) => {
  * @param {TrackedJob} item - The job
  * @param {Record<string, unknown>} metadata - The job's result metadata,
  * changed in place
- * @returns {Promise<string | undefined>} Fatal security failure, if any
+ * @returns {Promise<{error:string,pushCheckpoint?:import('#services/types.d.ts').PushCheckpoint} | undefined>} Fatal security failure, if any
  */
 const saveBranch = async (runtime, item, metadata) => {
   const { workspace, job } = item.state;
@@ -216,7 +216,15 @@ const saveBranch = async (runtime, item, metadata) => {
   // run must overwrite the error an earlier one left.
   metadata.gitError = gitError;
 
-  return reportBranchError(runtime, item, gitError, git.securityAlert);
+  const error = await reportBranchError(
+    runtime,
+    item,
+    gitError,
+    git.securityAlert
+  );
+  if (error) {
+    return { error, pushCheckpoint: git.pushCheckpoint };
+  }
 };
 
 /**
@@ -239,12 +247,12 @@ const succeed = async (runtime, item, { status, metadata }) => {
     .update(item.state.job.project?.source ?? '')
     .digest('hex');
   metadata.mergeReport = status.mergeReport;
-  const error = await saveBranch(runtime, item, metadata);
-  if (error) {
+  const failure = await saveBranch(runtime, item, metadata);
+  if (failure) {
     await releaseGit(runtime, item);
     return settle(runtime, item, () =>
       runtime.queue.fail(item.id, item.token, {
-        error,
+        ...failure,
         retryable: false,
         exitCode: 0,
       })

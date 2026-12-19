@@ -29,6 +29,8 @@ import type { createLogsService } from './logs.mjs';
 import type {
   AccountTester,
   Identities,
+  Job,
+  PushCheckpoint,
   PersonPermissions,
   PersonRole,
 } from './models.d.ts';
@@ -134,6 +136,7 @@ export interface ServiceDeps extends TransactorDeps {
 }
 
 export interface QueueOptions {
+  verifyPush?: (job: Job, checkpoint: PushCheckpoint) => Promise<void>;
   /** How long a lease lasts without a heartbeat (default 60 s). */
   leaseTtlMs?: number;
   /** The delay before a retryable failure is picked up again. */
@@ -376,6 +379,7 @@ export interface ApprovalsDeps extends ServiceDeps {
 }
 
 export interface QueueDeps extends ServiceDeps {
+  verifyPush?: QueueOptions['verifyPush'];
   accounts: AccountsService;
   settings: SettingsService;
   projects: ProjectsService;

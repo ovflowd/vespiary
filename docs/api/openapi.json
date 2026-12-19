@@ -17483,6 +17483,47 @@
                   "modelRejected": {
                     "type": "boolean"
                   },
+                  "pushCheckpoint": {
+                    "type": "object",
+                    "properties": {
+                      "identity": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "branch": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "commit": {
+                        "type": "string",
+                        "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
+                      },
+                      "main": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "digest": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      }
+                    },
+                    "required": [
+                      "identity",
+                      "branch",
+                      "commit",
+                      "main",
+                      "digest"
+                    ],
+                    "additionalProperties": false
+                  },
                   "retryable": {
                     "type": "boolean"
                   },

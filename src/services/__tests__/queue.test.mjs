@@ -527,6 +527,20 @@ for (const driver of DRIVERS) {
       assert.deepEqual(all.ids, [keep.id]);
     });
 
+    it('blocks legacy protected-ref failures without a trusted snapshot', async () => {
+      const job = await enqueue('legacy', { metadata: { pushCheckpoint: {} } });
+      assert.equal(job.metadata.pushCheckpoint, undefined);
+      const { queue } = t.services;
+      const lease = await queue.lease({ nodeId: 'n1' });
+      assert.ok(lease);
+      await queue.fail(job.id, lease.leaseToken, {
+        retryable: false,
+        error: 'SECURITY ALERT: protected refs changed: HEAD',
+      });
+      await assert.rejects(queue.retry(job.id, by), /original remote snapshot/);
+      await expectOrder([]);
+    });
+
     it('parks (holds), resumes in place and retries at the end', async () => {
       const a = await enqueue('a');
       await enqueue('b');

@@ -12,8 +12,10 @@ import {
 
 import { GIT_TIMEOUTS, HARDENED_GIT } from './constants.mjs';
 import { git, gitConfigEnv, gitEnv, gitTry } from './git.mjs';
+import { verifyProtected } from './protected-refs.mjs';
 import { checkProtection, inspectBranch, verifyCreation } from './push.mjs';
 
+/** @import { AuditService, PushCheckpoint } from '#services/types.d.ts' */
 /** @import { PushProject, Transport } from '#git/types.d.ts' */
 /** @import { GitConfigPair, GitOptions, WorkspaceContext } from './types.d.ts' */
 
@@ -105,15 +107,10 @@ const objectPath = options =>
   );
 
 /**
- * Publish only owned job refs. The private hook checks the actual receive-pack
- * advertisement too, closing the race between ls-remote and a fast-forward.
- *
- * @param {{observe?:import('#git/ownership.mjs').Observer,branchRules?:string[],context?:Pick<WorkspaceContext,'run'|'probe'>,project:PushProject, account?:Transport|null, identity:unknown, id:string, recordedBranch?:string|null, branch:string|null, commit:string, options:GitOptions, env:GitOptions['env']}} input - Saved object and authenticated transport
- * @returns {Promise<boolean>} Whether this push created the ref
+ * @param {Parameters<typeof publish>[0]} input - Saved job branch
+ * @returns {string} Only a branch owned by this job
  */
-export const publish = async input => {
-  const { project, account, identity, options, env, observe } = input;
-  const { id, recordedBranch, branch, commit } = input;
+const ownedBranch = ({ id, branch, recordedBranch, project }) => {
   const fix =
     branch &&
     branch === recordedBranch &&
@@ -128,6 +125,21 @@ export const publish = async input => {
   ) {
     throw conflict('push refused: protected or non-job branch');
   }
+  return branch;
+};
+
+/**
+ * Publish only owned job refs. The private hook checks the actual receive-pack
+ * advertisement too, closing the race between ls-remote and a fast-forward.
+ *
+ * @param {{audit?:AuditService,observe?:import('#git/ownership.mjs').Observer,branchRules?:string[],context?:Pick<WorkspaceContext,'run'|'probe'>,project:PushProject, account?:Transport|null, identity:unknown, id:string, recordedBranch?:string|null, branch:string|null, commit:string, options:GitOptions, env:GitOptions['env']}} input - Saved object and authenticated transport
+ * @param {{checkpoint:PushCheckpoint,verifyOnly:boolean}} [recheck] - Verify before retrying a job or a deferred push
+ * @returns {Promise<boolean>} Whether this push created the ref
+ */
+export const publish = async (input, recheck) => {
+  const { project, account, identity, options, env, observe } = input;
+  const { id, commit } = input;
+  const branch = ownedBranch(input);
   const current = await destination(project, options);
   if (!current || current.identity !== identity) {
     throw conflict(
@@ -156,6 +168,10 @@ export const publish = async input => {
       Object.assign(transport.env, credentials);
     }
     const created = await updateRemote(transport, {
+      id,
+      identity: current.identity,
+      audit: input.audit,
+      recheck,
       url,
       commit,
       ref,
@@ -279,16 +295,60 @@ if read -r extra; then exit 1; fi
  * Verify the live default and ancestor immediately before a normal push.
  *
  * @param {GitOptions & {cwd:string}} transport - Private bare repository
- * @param {{observe?:import('#git/ownership.mjs').Observer,destination:Omit<Parameters<typeof checkProtection>[0],'exists'>,url:string,commit:string,ref:string,branchRules:string[],context:Pick<WorkspaceContext,'run'|'probe'>}} target - Verified destination
+ * @param {{id:string,identity:string,audit?:AuditService,recheck?:{checkpoint:PushCheckpoint,verifyOnly:boolean},observe?:import('#git/ownership.mjs').Observer,destination:Omit<Parameters<typeof checkProtection>[0],'exists'>,url:string,commit:string,ref:string,branchRules:string[],context:Pick<WorkspaceContext,'run'|'probe'>}} target - Verified destination
  * @returns {Promise<boolean>} Whether this push created the ref
  */
 const updateRemote = async (transport, target) => {
-  const { url, commit, ref, context } = target;
+  const { url, commit } = target;
   const args = [...HARDENED_GIT, '-c', 'http.followRedirects=false'];
   const inspected = await inspectBranch(target, transport, args);
   if (typeof inspected === 'string') {
     throw conflict(`push refused: ${inspected}`);
   }
+  const old = inspected.expected;
+  const verification = {
+    url,
+    args,
+    commit,
+    options: transport,
+    identity: target.identity,
+    id: target.id,
+    audit: target.audit,
+  };
+  if (target.recheck) {
+    const { checkpoint, verifyOnly } = target.recheck;
+    if (
+      checkpoint.identity !== target.identity ||
+      checkpoint.commit !== commit ||
+      checkpoint.branch !== target.destination.branch ||
+      (old && old !== commit)
+    ) {
+      throw conflict('remote destination changed since the alert');
+    }
+    const safe = await verifyProtected(
+      checkpoint,
+      inspected.protectedRefs,
+      verification
+    );
+    if (!safe) {
+      throw conflict('remote still differs from the pre-push snapshot');
+    }
+    if (verifyOnly) {
+      return false;
+    }
+  }
+  return pushInspected(transport, target, inspected, verification);
+};
+
+/**
+ * @param {GitOptions & {cwd:string}} transport - Private repository
+ * @param {Parameters<typeof updateRemote>[1]} target - Bound destination
+ * @param {Exclude<Awaited<ReturnType<typeof inspectBranch>>,string>} inspected - Live refs
+ * @param {import('./protected-refs.mjs').Verification} verification - Protected-ref check
+ */
+const pushInspected = async (transport, target, inspected, verification) => {
+  const { url, commit, ref, context } = target;
+  const { args } = verification;
   const old = inspected.expected;
   if (old === commit) {
     return false;
@@ -333,10 +393,10 @@ const updateRemote = async (transport, target) => {
     return false;
   }
   await push.catch(async error => {
-    await verifyCreation(inspected, commit, false);
+    await verifyCreation(inspected, verification, false);
     throw error;
   });
-  await verifyCreation(inspected, commit, true);
+  await verifyCreation(inspected, verification, true);
   await target.observe?.(target.destination.branch, commit, since);
   return true;
 };

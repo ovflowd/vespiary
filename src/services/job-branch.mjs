@@ -2,9 +2,36 @@ import { z } from 'zod';
 
 import { gitPolicySchema } from '#config/sections/git-policy.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
-import { invalid } from '#core/errors.mjs';
+import { conflict, invalid } from '#core/errors.mjs';
 
 /** @import {Project} from './types.d.ts' */
+
+const oid = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+
+export const pushCheckpoint = z.strictObject({
+  identity: digest,
+  branch: z.string().min(1).max(200),
+  commit: oid,
+  main: oid.nullable(),
+  digest,
+});
+
+/**
+ * Reject legacy alerts without a trusted pre-push baseline.
+ * @param {unknown} saved - Stored verification evidence
+ * @param {string|null} error - Last job or deferred push failure
+ */
+export const retryCheckpoint = (saved, error) => {
+  if (saved === undefined && !error?.startsWith('SECURITY ALERT:')) {
+    return;
+  }
+  const parsed = pushCheckpoint.safeParse(saved);
+  if (!parsed.success) {
+    throw conflict('retry requires the original remote snapshot');
+  }
+  return parsed.data;
+};
 
 export const patterns = z.array(z.string().regex(/^[\w./-]+\*?$/)).max(256);
 

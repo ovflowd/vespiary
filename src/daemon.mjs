@@ -17,6 +17,7 @@ import { createPaths, ensureHomeDirs } from '#core/paths.mjs';
 import { every } from '#core/schedule.mjs';
 import { createSecrets, loadMasterKey } from '#core/secrets.mjs';
 import { VERSION } from '#core/version.mjs';
+import { verifyFailedPush } from '#executor/push-job.mjs';
 import { checkBootstrapTerms } from '#integrations/terms.mjs';
 import { deployedProblems, RECOVERY } from '#security/deployed-hooks.mjs';
 import { createServices } from '#services/index.mjs';
@@ -470,6 +471,9 @@ const bootNode = async (node, { options, store, shutdown, listenFds }) => {
 
   await prepareStore(store, storeClock, log);
 
+  /** @type {NonNullable<import('#services/types.d.ts').QueueOptions['verifyPush']>} */
+  const verifyPush = (job, checkpoint) =>
+    verifyFailedPush(ctx, job, checkpoint);
   const services = createServices({
     store,
     events: node.events,
@@ -478,7 +482,7 @@ const bootNode = async (node, { options, store, shutdown, listenFds }) => {
     secrets: node.secrets,
     paths,
     nodeId,
-    queue: options.queue,
+    queue: { ...options.queue, verifyPush },
   });
 
   await seedAndRegister(services, { config, env, nodeId, log });

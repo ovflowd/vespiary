@@ -7,6 +7,7 @@ import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
 import { createExecutor } from '#executor/executor.mjs';
+import { verifyFailedPush } from '#executor/push-job.mjs';
 import { mockHookHost } from '#test/hook-host.mjs';
 
 import { GIT_IDENTITY, ISOLATED_GIT_ENV, TEST_KEY } from './constants.mjs';
@@ -187,7 +188,12 @@ const configureSwarm = async (services, { linesFile, options }) => {
  * `await using`
  */
 export const createExecutorHarness = async (options = {}) => {
-  const test = await createTestServices({ queue: { backoffMs: () => 0 } });
+  const test = await createTestServices({
+    queue: {
+      backoffMs: () => 0,
+      verifyPush: (job, checkpoint) => verifyFailedPush(ctx, job, checkpoint),
+    },
+  });
   const { services, paths } = test;
   // Git wrappers can create the hook directory before the gate installs links.
   const bin = join(paths.home, 'bin');

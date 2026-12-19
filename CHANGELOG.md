@@ -668,6 +668,9 @@ Each release's notes are its section of this file (see
 - Each node card now shows owners one Model settings button below the actions, even when
   Remove wraps onto a second row.
 
+- Jobs now log verified concurrent fast-forwards of main in the audit log and finish normally.
+  Retrying a protected-ref alert requires the daemon to verify the remote again.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

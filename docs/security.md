@@ -491,10 +491,16 @@ support. It rejects advertised symbolic destinations and any destination sharing
 tip, including on retries. It checks ancestry and leases the full destination against the
 advertised commit or absence. For branch creation it requests symbolic targets for all refs,
 then checks again after the push. The destination must resolve directly to the pushed commit
-and all advertised protected refs, including configured bases, must remain unchanged.
+and all advertised protected refs, including configured bases, must remain unchanged, with
+one exception. When HEAD still points to main, the daemon accepts a concurrent fast-forward
+of main only after fetching the advertised tip from the same remote and verifying that it
+descends from the previous tip and introduces none of the job's commits. The audit log records
+both tips under `git.protected-fast-forward`.
+
 A failed verification triggers an owner alert and fails the job without automatic retry or
-rollback. Inspect the remote before taking further action. Concurrent base updates can also
-trigger this alert.
+rollback. Inspect the remote before taking further action. On manual retry the daemon checks
+the original repository, the job branch and the protected refs again before requeueing.
+An alert from an older daemon without a saved snapshot cannot be retried safely.
 
 **Hosts must enforce server-side branch protection**, including creation of missing bases.
 A server can omit a dangling symbolic branch from the advertisement and then follow it

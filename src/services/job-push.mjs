@@ -13,9 +13,10 @@ import { toJson } from './utils.mjs';
  * @param {JobsDeps} deps - Store and clock
  * @param {Job} job - The attempt pushed
  * @param {string | null} error - Remote rejection, or null on success
+ * @param {import('./types.d.ts').PushCheckpoint} [checkpoint] - Evidence on a security failure
  * @returns {Promise<Job>} Updated job
  */
-export const recordPush = async (deps, job, error) => {
+export const recordPush = async (deps, job, error, checkpoint) => {
   return deps.tx.run(async () => {
     const row = await lockJob(deps, job.id);
     const current = toJob(row);
@@ -31,6 +32,10 @@ export const recordPush = async (deps, job, error) => {
       ...current.metadata,
       pushed: error === null,
       gitError: error,
+      pushCheckpoint:
+        error === null
+          ? undefined
+          : (checkpoint ?? current.metadata.pushCheckpoint),
       pushSkipped: null,
     };
     await deps.store.run(

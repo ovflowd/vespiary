@@ -544,10 +544,11 @@ export const fail = async (deps, id, token, failure) => {
     assertHolder(row, token);
     await applyFailure(deps, row, {
       error: failure.error,
-      retryable: failure.retryable ?? true,
+      pushCheckpoint: failure.pushCheckpoint,
+      retryable: !failure.pushCheckpoint && (failure.retryable ?? true),
       exitCode: failure.exitCode,
       modelRejected: failure.modelRejected,
-      usageLimited: failure.usageLimited,
+      usageLimited: failure.pushCheckpoint ? undefined : failure.usageLimited,
       guardToken: token,
     });
   });

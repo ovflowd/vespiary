@@ -48,6 +48,7 @@ const ACTIONS = new Map([
   ['git.profile.create', 'added Git profile @'],
   ['git.profile.update', 'updated Git profile @'],
   ['git.profile.delete', 'removed Git profile @'],
+  ['git.protected-fast-forward', 'verified a concurrent fast-forward of main'],
   ['git.sign', 'signed with Git profile @'],
   ['integration.terms', 'acknowledged integration terms'],
   ['integration.test', 'tested an integration'],

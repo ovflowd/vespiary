@@ -39,6 +39,7 @@ import {
   queuedOrder,
   reload,
   unparkedMetadata,
+  verifyRetry,
 } from './rows.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -415,10 +416,10 @@ export const resume = async (deps, id, actor, options = {}) => {
  */
 export const retry = async (deps, id, actor, options = {}) => {
   const { store, tx, clock } = deps;
-
+  const check = await verifyRetry(deps, id);
   await tx.run(async () => {
     const row = await lockJob(deps, id);
-
+    check(row);
     if (!['failed', 'parked', 'cancelled'].includes(row.state)) {
       throw conflict(
         `only failed, parked or cancelled jobs can be retried (job ${id} is ${row.state})`
@@ -426,6 +427,7 @@ export const retry = async (deps, id, actor, options = {}) => {
     }
 
     const metadata = releaseHold(row, options);
+    delete metadata.pushCheckpoint;
     const rank = await endRank(deps, Number(row.priority));
 
     await store.run(

@@ -17,6 +17,7 @@ import { jobSubject } from './rows.mjs';
 
 /**
  * @typedef {object} Failure
+ * @property {JobFailure['pushCheckpoint']} [pushCheckpoint] - Original remote state
  * @property {string} error - What went wrong
  * @property {boolean} [modelRejected] - Confirmed by the agent
  * @property {boolean} retryable - Whether another attempt may succeed
@@ -202,6 +203,15 @@ export const applyFailure = async (deps, row, failure) => {
     attempts,
     usageLimited,
   });
+  if (failure.pushCheckpoint) {
+    change.set += ', metadata = ?';
+    change.params.push(
+      toJson({
+        ...schedulingMetadata(row),
+        pushCheckpoint: failure.pushCheckpoint,
+      })
+    );
+  }
   const guarded = failure.guardToken !== null;
   const result = await deps.store.run(
     `UPDATE jobs SET ${change.set}

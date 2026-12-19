@@ -1,6 +1,7 @@
 import { conflict, notFound } from '#core/errors.mjs';
 
 import { ACTIVE_STATES, ACTIVE_STATES_SQL, RANK_STEP } from '../constants.mjs';
+import { retryCheckpoint } from '../job-branch.mjs';
 import { toJob, toLeasedJob } from '../job-model.mjs';
 import { forUpdate, fromJson } from '../utils.mjs';
 
@@ -173,4 +174,39 @@ export const leasedBy = async ({ store }, nodeId) => {
   );
 
   return rows.map(toLeasedJob);
+};
+
+/**
+ * Do remote I/O before taking the queue lock. Only the same failed attempt
+ * may use the result when the transaction starts.
+ * @param {QueueDeps} deps - Queue and daemon verifier
+ * @param {string} id - Job being retried
+ * @returns {Promise<(row:Row)=>void>} Check against the locked row
+ */
+export const verifyRetry = async (deps, id) => {
+  const prior = await deps.store.get('SELECT * FROM jobs WHERE id = ?', [id]);
+  if (prior?.state === 'failed') {
+    const job = toJob(prior);
+    const checkpoint = retryCheckpoint(job.metadata.pushCheckpoint, job.error);
+    if (checkpoint) {
+      if (!deps.verifyPush) {
+        throw conflict(
+          'retry requires daemon verification of the original remote snapshot'
+        );
+      }
+      await deps.verifyPush(job, checkpoint);
+    }
+  }
+
+  return row => {
+    if (
+      !prior ||
+      row.state !== prior.state ||
+      row.updated_at !== prior.updated_at ||
+      row.error !== prior.error ||
+      JSON.stringify(row.metadata) !== JSON.stringify(prior.metadata)
+    ) {
+      throw conflict('job changed while checking retry');
+    }
+  };
 };

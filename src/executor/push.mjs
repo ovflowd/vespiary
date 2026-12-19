@@ -5,10 +5,22 @@ import { hostRequest } from '#git/http.mjs';
 import { parseRemote } from '#git/remote.mjs';
 import { assertJobBranch, protectedRefMatcher } from '#services/job-branch.mjs';
 
+import { snapshot, verifyProtected } from './protected-refs.mjs';
+
+/** @import {PushCheckpoint} from '#services/types.d.ts' */
 /** @import {GitOptions, WorkspaceContext} from './types.d.ts' */
 
 /** The remote may already have changed. Never retry or roll back automatically. */
-export class PushSecurityError extends Error {}
+export class PushSecurityError extends Error {
+  /**
+   * @param {string} message - Owner alert
+   * @param {PushCheckpoint} checkpoint - Pre-push evidence for a manual retry
+   */
+  constructor(message, checkpoint) {
+    super(message);
+    this.checkpoint = checkpoint;
+  }
+}
 
 const protocol = ['-c', 'protocol.version=2'];
 
@@ -106,27 +118,47 @@ export const inspectBranch = async (target, pushOptions, args) => {
  * Check protected refs first, even if the destination is itself symbolic or
  * the connection failed after receive-pack updated the server.
  * @param {Exclude<Awaited<ReturnType<typeof inspectBranch>>, string>} before - Preflight
- * @param {string} commit - Pushed object
+ * @param {import('./protected-refs.mjs').Verification} verification - Bound push transport
  * @param {boolean} accepted - Whether push reported success
  */
-export const verifyCreation = async (before, commit, accepted) => {
+export const verifyCreation = async (before, verification, accepted) => {
+  const { commit, identity } = verification;
   const { destination, isProtected, protectedRefs } = before;
   const refs = await before.advertise().catch(() => null);
   const after = inspectTips(refs ?? '', destination, isProtected);
   const changed = protectedRefs.symmetricDifference(after.protectedRefs);
+  const checkpoint = {
+    identity,
+    commit,
+    branch: destination.slice('refs/heads/'.length),
+    ...snapshot(protectedRefs),
+  };
+  const independent =
+    !after.error && !after.protectedTip && after.expected === commit;
   let reason;
   if (!refs) {
     reason = 'cannot verify remote refs';
   } else if (changed.size) {
+    if (independent) {
+      const safe = await verifyProtected(
+        checkpoint,
+        after.protectedRefs,
+        verification
+      ).catch(() => false);
+      if (safe) {
+        return;
+      }
+    }
     const names = new Set([...changed].map(line => line.split('\t')[1]));
     reason = `protected refs changed: ${[...names].join(', ')}`;
-  } else if (accepted && (after.error || after.expected !== commit)) {
+  } else if (accepted && !independent) {
     reason = 'cannot verify an independent branch at the pushed commit';
   } else {
     return;
   }
   throw new PushSecurityError(
-    `SECURITY ALERT: ${reason} after creating ${destination} at ${commit}. Inspect the remote immediately. No rollback attempted.`
+    `SECURITY ALERT: ${reason} after creating ${destination} at ${commit}. Inspect the remote immediately. No rollback attempted.`,
+    checkpoint
   );
 };
 

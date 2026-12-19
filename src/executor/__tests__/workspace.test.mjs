@@ -432,6 +432,7 @@ describe('job workspaces', () => {
     'wrong tip',
     'symbolic',
     'moved base',
+    'local advance',
     'origin/foo',
     'foo',
   ]) {
@@ -466,6 +467,18 @@ describe('job workspaces', () => {
           case 'origin/foo':
           case 'foo':
             return `${refs}\n${topic}\trefs/heads/${scenario}\n`;
+          case 'local advance': {
+            const tree = git(source, ['rev-parse', 'main^{tree}']);
+            const local = git(source, [
+              'commit-tree',
+              tree,
+              '-p',
+              main,
+              '-m',
+              'local only',
+            ]);
+            return refs.replaceAll(main, local);
+          }
           case 'moved base':
             return refs.replace(
               `${main}\trefs/heads/main`,
@@ -497,7 +510,9 @@ describe('job workspaces', () => {
       }
       assert.match(
         result.error ?? '',
-        scenario === 'moved base' ? /protected refs changed/ : /cannot verify/
+        ['local advance', 'moved base'].includes(scenario)
+          ? /protected refs changed/
+          : /cannot verify/
       );
     });
   }

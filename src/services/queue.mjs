@@ -66,6 +66,7 @@ export const createQueueService = (
       settings,
       projects,
       accounts,
+      verifyPush: options.verifyPush,
       leaseTtlMs: options.leaseTtlMs ?? LEASE_TTL_MS,
       backoffMs: options.backoffMs ?? defaultBackoffMs,
     },

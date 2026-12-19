@@ -2,7 +2,12 @@ import type { Logger } from 'pino';
 
 import type { Paths } from '#core/types.d.ts';
 import type { PushProject, Transport } from '#git/types.d.ts';
-import type { Job, Project } from '#services/types.d.ts';
+import type {
+  AuditService,
+  Job,
+  Project,
+  PushCheckpoint,
+} from '#services/types.d.ts';
 
 export type GitConfigPair = [string, string];
 
@@ -59,6 +64,7 @@ export interface RepairInput {
 }
 
 export interface FinalizeInput {
+  audit?: AuditService;
   observe?: import('#git/ownership.mjs').Observer;
   project?: PushProject;
   account?: Transport | null;
@@ -81,6 +87,7 @@ export interface FinalizeResult {
   subjectBody?: string;
   createdBranch?: string;
   securityAlert?: boolean;
+  pushCheckpoint?: PushCheckpoint;
   commit: string | null;
   commits: number;
   committed: boolean;
