@@ -619,6 +619,9 @@ Each release's notes are its section of this file (see
   the expanded list. The merge queue now links to project settings when setup is missing.
 - Tunnel now uses the dashboard’s shared status badges, stat tiles and empty states.
 
+- Saving branch settings now keeps the project's Git account even when mappings load
+  slowly. Merge queue setup opens the project selected in the queue.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

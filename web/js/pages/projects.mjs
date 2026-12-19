@@ -188,8 +188,9 @@ const removeProject = async project => {
  * close handler, and what to do after a save
  * @returns {Markup} The dialogs
  */
-const ProjectDialogs = ({ adding, editing, iconOf, git, close, saved }) =>
-  html`<${Modal}
+const ProjectDialogs = ({ adding, editing, iconOf, git, close, saved }) => {
+  const pending = editing?.sourceKind === 'git' ? git.pending : undefined;
+  return html`<${Modal}
       open=${adding}
       title="Import a project"
       onClose=${close}
@@ -203,8 +204,15 @@ const ProjectDialogs = ({ adding, editing, iconOf, git, close, saved }) =>
       onClose=${close}
       wide=${true}
     >
-      ${editing ? html`<${EditProject} project=${editing} icon=${iconOf(editing)} git=${git} onDone=${saved} onCancel=${close} />` : null}
+      <${Loaded}
+        loading=${pending?.loading}
+        empty=${Boolean(pending?.error)}
+        fallback=${html`<${ErrorNotice} error=${pending?.error} retry=${pending?.reload} />`}
+      >
+        ${editing && html`<${EditProject} key=${editing.id} project=${editing} icon=${iconOf(editing)} git=${git} onDone=${saved} onCancel=${close} />`}
+      <//>
     <//>`;
+};
 
 /**
  * The projects table, its empty state and its dialogs.

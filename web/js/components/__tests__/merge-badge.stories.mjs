@@ -1,8 +1,10 @@
-import { expect, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { mergeEntries, pending } from '../../lib/merge-queue.mjs';
+import { location, navigate } from '../../lib/router.mjs';
 import { MergeList } from '../../pages/merge-queue.mjs';
+import { ProjectsPage } from '../../pages/projects.mjs';
 import { MergeBadge } from '../merge-badge.mjs';
 import { Tabs, TabPanel } from '../tabs.mjs';
 import { Badge, StateBadge } from '../ui.mjs';
@@ -76,6 +78,16 @@ export const Badges = {
 
 /** @type {import('@storybook/preact-vite').StoryObj<typeof MergeList>} */
 export const NotSetUp = {
+  beforeEach: () => {
+    const route = location.value;
+    location.value = {
+      path: '/queue',
+      query: new URLSearchParams('project=Worker'),
+    };
+    return () => {
+      location.value = route;
+    };
+  },
   render: () =>
     html`<${MergeList}
       resource=${{ data: [] }}
@@ -89,12 +101,153 @@ export const NotSetUp = {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('Merge queue is not set up')).toBeVisible();
     await expect(canvas.queryByRole('option', { name: 'Files' })).toBeNull();
-    await userEvent.selectOptions(
-      canvas.getByRole('combobox', { name: 'Project' }),
-      'p2'
-    );
+    const picker = canvas.getByRole('combobox', { name: 'Project' });
+    await expect(picker).toHaveValue('p2');
+    await userEvent.selectOptions(picker, 'p1');
+    await expect(
+      canvas.getByRole('link', { name: 'Open Git settings' })
+    ).toHaveAttribute('href', '#/projects?edit=p1');
+    await userEvent.selectOptions(picker, 'p2');
     await expect(
       canvas.getByRole('link', { name: 'Open Git settings' })
     ).toHaveAttribute('href', '#/projects?edit=p2');
   },
 };
+
+const project = {
+  id: 'p2',
+  name: 'Worker',
+  sourceKind: 'git',
+  source: 'https://github.com/team/worker.git',
+  defaultBranch: 'main',
+  pushBranches: false,
+  labels: [],
+  createdAt: Date.now(),
+};
+const account = { id: 'work', label: 'Work account', host: 'github.com' };
+const write = fn();
+let mappings = Promise.withResolvers();
+
+/** Follow the setup link through the dashboard router. */
+const SetupRoute = () =>
+  location.value.path === '/projects'
+    ? html`<${ProjectsPage} />`
+    : html`<${MergeList} resource=${{ data: [] }} projects=${[project]} />`;
+
+/**
+ * Serve the project immediately and let the story release its Git mapping.
+ * @param {string} routePath - Initial dashboard route
+ */
+const setupProject = routePath => {
+  const previous = window.location.href;
+  const route = location.value;
+  const real = globalThis.fetch;
+  navigate(routePath, { replace: true });
+  mappings = Promise.withResolvers();
+  write.mockClear();
+  /** @type {Record<string, unknown>} */
+  const responses = {
+    '/projects': { projects: [project] },
+    '/git/accounts': { accounts: [account] },
+    '/settings/schema': { sections: { mergeQueue: { properties: {} } } },
+  };
+  globalThis.fetch = async (input, init) => {
+    if (!String(input).startsWith('/api/v1/')) {
+      return real(input, init);
+    }
+    const path = String(input).slice('/api/v1'.length);
+    if (init?.method !== 'GET') {
+      write(init?.method, path, JSON.parse(String(init?.body)));
+      return Response.json({});
+    }
+    if (path === '/git/mappings') {
+      await mappings.promise;
+      return Response.json({
+        projects: [
+          {
+            projectId: project.id,
+            repo: project.source,
+            accountFrom: 'mapping',
+            accountId: account.id,
+          },
+        ],
+      });
+    }
+    return Response.json(responses[path] ?? {});
+  };
+  return () => {
+    globalThis.fetch = real;
+    window.history.replaceState(null, '', previous);
+    location.value = route;
+  };
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof MergeList>} */
+export const DelayedMappings = {
+  render: () => html`<${SetupRoute} />`,
+  beforeEach: () => setupProject('/queue?view=merge'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const link = canvas.getByRole('link', { name: 'Open Git settings' });
+    await expect(link).toHaveAttribute('href', '#/projects?edit=p2');
+    navigate(link.getAttribute('href')?.slice(1) ?? '', { replace: true });
+    const dialog = await canvas.findByRole('dialog', { name: 'Edit Worker' });
+    const form = within(dialog);
+    const earlySave = form.queryByRole('button', { name: 'Save' });
+    mappings.resolve(undefined);
+    await canvas.findByText('chosen');
+    const selection = form.getByRole('combobox', { name: 'Git account' });
+    await userEvent.click(
+      form.getByRole('checkbox', { name: /Push job branches/ })
+    );
+    await userEvent.click(form.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull());
+    await expect(write.mock.calls).toEqual([
+      [
+        'PATCH',
+        '/projects/p2',
+        expect.objectContaining({ pushBranches: true }),
+      ],
+    ]);
+    await expect(earlySave).toBeNull();
+    await expect(selection).toHaveValue(account.id);
+  },
+};
+
+/**
+ * The host default is intentional when selected or moving to a new host.
+ * @param {boolean} move - Change the URL instead of the account
+ * @returns {import('@storybook/preact-vite').StoryObj<typeof ProjectsPage>} The edit
+ */
+const useDefault = move => ({
+  render: () => html`<${ProjectsPage} />`,
+  beforeEach: () => {
+    const cleanup = setupProject('/projects?edit=p2');
+    mappings.resolve(undefined);
+    return cleanup;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const selection = await canvas.findByRole('combobox', {
+      name: 'Git account',
+    });
+    await expect(selection).toHaveValue(account.id);
+    if (move) {
+      const url = canvas.getByRole('textbox', { name: 'Repository URL' });
+      await userEvent.clear(url);
+      await userEvent.type(url, 'https://gitlab.com/team/worker.git');
+    } else {
+      await userEvent.selectOptions(selection, '');
+    }
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull());
+    await expect(write).toHaveBeenCalledWith('PUT', '/git/mappings/p2', {
+      account: null,
+      profile: null,
+      tools: false,
+    });
+  },
+});
+
+export const UseHostDefault = useDefault(false);
+export const MoveRepository = useDefault(true);

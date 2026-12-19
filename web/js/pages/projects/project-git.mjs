@@ -8,10 +8,12 @@ import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { isFileProject, kindLabel, repoOf } from './sources.mjs';
 
-/** @import { Markup } from '../../types.d.ts' */
+/** @import { Markup, Resource } from '../../types.d.ts' */
 
 /**
  * @typedef {object} ProjectGit
+ * @property {Resource<unknown> | undefined} pending - A Git resource still
+ * loading or awaiting a retry before editing
  * @property {any[]} accounts - The Git accounts
  * @property {Map<string, any>} rows - What each project uses, by project id,
  * as GET /git/mappings resolves it
@@ -40,6 +42,7 @@ export const useProjectGit = () => {
   );
 
   return {
+    pending: [accounts, mappings].find(item => item.loading || item.error),
     accounts: accounts.data?.accounts ?? [],
     rows: new Map(
       (mappings.data?.projects ?? []).map((/** @type {any} */ row) => [

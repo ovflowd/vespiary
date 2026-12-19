@@ -32,12 +32,15 @@ function MergeSetup({ projects }) {
   /** @type {Project[]} */
   const candidates = projects ?? list.data?.projects ?? [];
   const git = candidates.filter(item => item.sourceKind === 'git');
-  const project = git.find(item => item.id === selected) ?? git[0];
+  const project =
+    git.find(item => item.id === selected) ??
+    git.find(item => item.name === selected) ??
+    git[0];
   return html`<${Card} label="Merge queue setup">
     <${Empty} title=${html`<${Icon} name="queue" /> Merge queue is not set up`}>
       <p>
-        Enable branch pushes and set a default branch on a Git project to use
-        the merge queue.
+        Enable branch pushes and set a default branch on a Git project. Then
+        expand Merge queue and select Enabled.
       </p>
       <${ErrorNotice} error=${list.error} retry=${list.reload} />
       <div class="row filters">

@@ -14,7 +14,13 @@ import { toast } from '../../lib/toast.mjs';
 import { ProjectPolicy } from '../settings/merge-project.mjs';
 import { SnapshotSummary, SyncFields } from './file-settings.mjs';
 import { AccountField, accountOnHost, saveAccount } from './project-git.mjs';
-import { isFileProject, kindLabel, syncBody, syncDraft } from './sources.mjs';
+import {
+  gitHostOf,
+  isFileProject,
+  kindLabel,
+  syncBody,
+  syncDraft,
+} from './sources.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 /** @import { ProjectGit } from './project-git.mjs' */
@@ -142,10 +148,17 @@ const gitSource = (project, source) =>
  * @returns {Promise<void>}
  */
 const saveIfMoved = async (project, git, draft, account) => {
+  if (
+    project.sourceKind !== 'git' ||
+    (draft.account === null &&
+      gitHostOf(project.source) === gitHostOf(draft.source.trim()))
+  ) {
+    return;
+  }
   const picked = accountOnHost(
-    gitSource(project, draft.source),
+    draft.source,
     git.accounts,
-    draft.account
+    draft.account ?? account
   );
   if (picked !== account) {
     await saveAccount(project, git.rows.get(project.id), picked);
@@ -169,10 +182,10 @@ const SourceHeading = ({ project, icon }) =>
     </span>
   </p>`;
 
-/** @param {any} project - Saved project
- * @param {string} account - Selected account */
-const projectDraft = (project, account) => ({
-  account,
+/** @param {any} project - Saved project */
+const projectDraft = project => ({
+  // Null leaves the mapping alone, while '' explicitly picks the host default.
+  account: /** @type {string | null} */ (null),
   preferences: project.providerOverrides ?? {},
   source: project.source,
   policy: JSON.stringify(project.providerOverrides?.gitPolicy ?? {}, null, 2),
@@ -196,7 +209,7 @@ export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
   const [policy, edit] = useState(project.providerOverrides?.mergeQueue);
   const row = git.rows.get(project.id);
   const account = row?.accountFrom === 'mapping' ? row.accountId : '';
-  const [draft, set] = useDraft(projectDraft(project, account));
+  const [draft, set] = useDraft(projectDraft(project));
   const [pushBranches, setPushBranches] = useState(project.pushBranches);
   const [labels, setLabels] = useState(
     /** @type {string[]} */ (project.labels)
@@ -233,7 +246,7 @@ export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
     <${AccountField}
       source=${gitSource(project, draft.source)}
       accounts=${git.accounts}
-      value=${draft.account}
+      value=${draft.account ?? account}
       onChange=${set('account')}
     />
     <${BranchAndSync} project=${project} draft=${draft} set=${set} />
