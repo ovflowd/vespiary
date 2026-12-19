@@ -13,7 +13,12 @@ import {
 } from './constants.mjs';
 import { adoptPane } from './failover.mjs';
 import { evaluateGuard, initialGuardState, markTyped } from './guard.mjs';
-import { recordPane, matchesPane, holdLegacyPane } from './pane-identity.mjs';
+import {
+  recordPane,
+  validatePane,
+  requirePane,
+  holdLegacyPane,
+} from './pane-identity.mjs';
 import { blocksTyping, classifyPane, paneSignature } from './pane.mjs';
 import {
   buildInteractiveInvocation,
@@ -214,15 +219,18 @@ export class TmuxDriver {
       return false;
     }
 
+    await requirePane(this);
     await this.tmux.sendKeys('C-u');
+    await requirePane(this);
     if (text.includes('\n') || text.length > MAX_TYPED_LINE) {
-      await this.tmux.pasteText(text);
+      await this.tmux.pasteText(text, () => requirePane(this));
     } else {
       await this.tmux.sendLiteral(text);
     }
 
     await this.sleep(this.typeDelayMs);
     const typed = await this.tmux.capture({ lines: PANE_LINES });
+    await requirePane(this);
     if (blocksTyping(this.#classify(typed))) {
       // The typed text itself can read as a screen (a pasted sign-in menu
       // hides the prompt), and left in the input box it would block every
@@ -480,19 +488,11 @@ export class TmuxDriver {
       return;
     }
 
+    const valid = await validatePane(this, pane);
+    if (!valid) {
+      return;
+    }
     if (!runtime.session) {
-      const matches = await matchesPane(this, pane);
-      if (matches === null) {
-        return;
-      }
-      if (!matches) {
-        await this.kill();
-        await this.launch({
-          reason: 'session identity mismatch',
-          resume: false,
-        });
-        return;
-      }
       runtime.session = await adoptPane(this);
     }
 

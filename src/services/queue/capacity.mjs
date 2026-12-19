@@ -145,9 +145,10 @@ export const recordWait = async (deps, candidate, options, reason) => {
   if (verification === null) {
     return;
   }
+  const since = metadata.waitingForCapacity?.since;
   if (
     !verification &&
-    Number.isSafeInteger(metadata.waitingForCapacity?.since) &&
+    Number.isSafeInteger(since) &&
     ['is disabled', 'is unavailable', 'is signed out'].includes(reason)
   ) {
     return;
@@ -157,7 +158,10 @@ export const recordWait = async (deps, candidate, options, reason) => {
       options.verificationDue?.(id, candidate.account_id);
     }
   }
+  // A node may exclude every remaining fallback even when the primary
+  // has a different reason. Its capacity report cannot restart verification.
   const waiting = verification ?? {
+    ...(Number.isSafeInteger(since) && { since }),
     reason,
     until: resets.length ? Math.min(...resets) : null,
   };

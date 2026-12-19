@@ -870,7 +870,12 @@ for (const driver of DRIVERS) {
     });
     it('keeps verification deadlines when a disabled node polls between attempts', async () => {
       const { queue, jobs } = t.services;
-      const job = await enqueue('waiting', { provider: 'grok' });
+      const direct = await enqueue('waiting', { provider: 'grok' });
+      const fallback = await enqueue('blocked', { provider: 'claude' });
+      await t.services.settings.update('swarm', {
+        allowedProviders: ['grok'],
+        fallbacks: ['grok'],
+      });
       const since = t.clock.now();
       const due = new Set();
       for (let minute = 0; minute < 180; minute++) {
@@ -884,14 +889,14 @@ for (const driver of DRIVERS) {
             due.add(Math.floor(minute / 15));
           },
         });
-        if (minute < 120) {
+        for (const job of [direct, fallback]) {
           const waiting = await jobs.get(job.id);
-          assert.equal(waiting.metadata.waitingForCapacity.since, since);
-          assert.equal(waiting.state, 'queued');
-        }
-        if (minute === 120) {
-          const parked = await jobs.get(job.id);
-          assert.equal(parked.state, 'parked');
+          if (minute < 120) {
+            assert.equal(waiting.metadata.waitingForCapacity.since, since);
+            assert.equal(waiting.state, 'queued');
+          } else {
+            assert.equal(waiting.state, 'parked');
+          }
         }
         t.clock.advance(60000);
       }

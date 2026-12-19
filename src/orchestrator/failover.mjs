@@ -271,7 +271,9 @@ export const adoptPane = async ({ runtime, usage, setup }) => {
     `started:${runtime.nodeId}:${settings.provider}`
   );
   const tracked = await usage.adopt(settings.provider);
-  const accountId = runtime.alternate ? runtime.alternateAccount : tracked;
+  const accountId = runtime.alternate
+    ? runtime.alternateAccount
+    : (started?.accountId ?? tracked);
   const stale = await setup.staleHooks(settings, started?.hookCommands);
   runtime.log.info('adopted the running orchestrator session');
 

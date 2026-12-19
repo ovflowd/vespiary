@@ -1,4 +1,5 @@
 import { PROVIDER_IDS } from '#config/constants.mjs';
+import { conflict } from '#core/errors.mjs';
 
 /** @import {OrchestratorRuntime} from './runtime.mjs' */
 /** @import {Orchestrator} from './controller.mjs' */
@@ -41,15 +42,20 @@ const matchesRecorded = (runtime, recorded, expected) =>
   recorded?.provider === expected.provider &&
   recorded.session === expected.session &&
   recorded.accountId === expected.accountId &&
+  (!runtime.session ||
+    (runtime.session.mode === 'tmux' &&
+      runtime.session.provider === recorded.provider &&
+      runtime.session.accountId === recorded.accountId &&
+      runtime.conversation === recorded.session)) &&
   (!runtime.alternate ||
     (runtime.conversation === recorded.session &&
       runtime.alternateAccount === recorded.accountId));
 
 /**
  * @param {TmuxDriver} driver - Recovering session
- * @param {import('./types.d.ts').PaneState} pane - Live pane
+ * @param {import('./types.d.ts').PaneState|null} [snapshot] - Guard snapshot, omitted before input
  */
-export const matchesPane = async ({ runtime, tmux }, pane) => {
+const matchesPane = async ({ runtime, tmux }, snapshot) => {
   const identity = await runtime.kvGet(`pane:${runtime.nodeId}`);
   const settings = await runtime.orchestratorSettings();
   const started = await runtime.kvGet(
@@ -59,7 +65,15 @@ export const matchesPane = async ({ runtime, tmux }, pane) => {
   if (settings.account && settings.account !== accountId) {
     return false;
   }
-  const command = pane.command?.split('/').at(-1);
+  // Read the target after all store lookups when about to send input.
+  let pane = snapshot;
+  if (!pane) {
+    pane = await tmux.paneState();
+  }
+  if (!pane || pane.dead) {
+    return false;
+  }
+  const command = String(pane.command).split('/').at(-1);
   const provider = PROVIDER_IDS.find(id => id === command);
   if (identity !== undefined) {
     return (
@@ -70,6 +84,9 @@ export const matchesPane = async ({ runtime, tmux }, pane) => {
         accountId,
       })
     );
+  }
+  if (runtime.session) {
+    return false;
   }
   if (!pane.identity || provider !== settings.provider) {
     if (!runtime.legacyAlerted) {
@@ -125,4 +142,55 @@ export const holdLegacyPane = async runtime => {
     return true;
   }
   return false;
+};
+
+/**
+ * @param {TmuxDriver} driver - Active session
+ * @param {import('./types.d.ts').PaneState} [pane] - Guard snapshot
+ */
+const activePane = async (driver, pane) => {
+  const { runtime } = driver;
+  if (runtime.session) {
+    const matches = await matchesPane(driver, pane);
+    if (matches) {
+      runtime.identityAlerted = false;
+      return true;
+    }
+  }
+  if (!runtime.identityAlerted) {
+    await runtime.alert(
+      'orchestrator.identity',
+      'error',
+      'Cannot confirm the running pane identity. Input stopped. Check the session before restarting.'
+    );
+    runtime.identityAlerted = true;
+    await runtime.setState('failed', { reason: 'session identity mismatch' });
+  }
+  return false;
+};
+
+/** @param {TmuxDriver} driver - Recheck the target before each input */
+export const requirePane = async driver => {
+  const valid = await activePane(driver);
+  if (!valid) {
+    throw conflict('orchestrator pane identity mismatch');
+  }
+};
+
+/**
+ * @param {TmuxDriver} driver - Current or recovering session
+ * @param {import('./types.d.ts').PaneState} pane - Live target
+ */
+export const validatePane = async (driver, pane) => {
+  if (driver.runtime.session) {
+    return activePane(driver, pane);
+  }
+  const matches = await matchesPane(driver, pane);
+  if (matches) {
+    driver.runtime.conversation = pane.identity ?? null;
+  } else if (matches === false) {
+    await driver.kill();
+    await driver.launch({ reason: 'session identity mismatch', resume: false });
+  }
+  return matches;
 };

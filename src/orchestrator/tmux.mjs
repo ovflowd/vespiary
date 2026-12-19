@@ -104,10 +104,17 @@ const readPaneState = async (run, pane) => {
  * @param {{ pane: string, buffer: string }} target - The pane, and the
  * session's buffer
  * @param {string} text - The text
+ * @param {() => Promise<void>} [beforePaste] - Validate after loading the buffer
  * @returns {Promise<void>}
  */
-const pasteThrough = async (run, { pane, buffer }, text) => {
+const pasteThrough = async (run, { pane, buffer }, text, beforePaste) => {
   await run(['load-buffer', '-b', buffer, '-'], text);
+  try {
+    await beforePaste?.();
+  } catch (error) {
+    await run(['delete-buffer', '-b', buffer]).catch(() => '');
+    throw error;
+  }
   await run(['paste-buffer', '-p', '-d', '-b', buffer, '-t', pane]);
 };
 
@@ -214,9 +221,11 @@ export const createTmux = (options = {}) => {
      * Pastes text of any length as one paste (see `pasteThrough`).
      *
      * @param {string} text - The text
+     * @param {() => Promise<void>} [beforePaste] - Check the target after buffering
      * @returns {Promise<void>}
      */
-    pasteText: text => pasteThrough(run, { pane, buffer }, text),
+    pasteText: (text, beforePaste) =>
+      pasteThrough(run, { pane, buffer }, text, beforePaste),
 
     /**
      * Presses keys by name (`Enter`, `C-u`).

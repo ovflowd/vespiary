@@ -448,6 +448,29 @@ describe('orchestrator controller (tmux mode)', () => {
     });
   }
 
+  it('refuses a replacement during a live session and between typing and Enter', async () => {
+    await h.orchestrator.tick();
+    const { state, typed } = h.tmux;
+    const original = state.identity;
+    const nudge = () => h.orchestrator.nudge({ by: 'admin', text: 'hello' });
+    state.command = 'grok';
+    state.identity = 'other';
+    await h.orchestrator.tick();
+    assert.equal(alertsOf(h, 'orchestrator.identity').length, 1);
+    await assert.rejects(nudge(), /identity mismatch/);
+    assert.equal(typed.length, 0);
+    state.command = 'claude';
+    await assert.rejects(nudge(), /identity mismatch/);
+    state.identity = original;
+    h.tmux.sendLiteral = async text => {
+      typed.push(text);
+      state.identity = 'replacement';
+    };
+    await assert.rejects(nudge(), /identity mismatch/);
+    assert.equal(typedLines(h).length, 1);
+    assert.equal(enterPresses(h), 0);
+  });
+
   it('rejects a replaced pane, reused pid or different account on recovery', async () => {
     await h.services.settings.update('orchestrator', { provider: 'codex' });
     await h.orchestrator.tick();
@@ -1227,9 +1250,10 @@ describe('orchestrator controller (headless mode)', () => {
     await h.services.accounts.verifyRun('codex', null, true);
     runtime.state = 'failed';
     await h.orchestrator.tick();
-    await waitUntil(async () => runtime.state === 'idle', {
+    await waitUntil(() => !h.orchestrator.headless.running, {
       what: 'alternate turn',
     });
+    assert.equal(runtime.state, 'idle');
     h.orchestrator.headless.wake('owner message');
     await h.orchestrator.stop();
     runtime.alternate = null;
@@ -1238,11 +1262,18 @@ describe('orchestrator controller (headless mode)', () => {
     assert.equal(runtime.alternate, 'codex');
     assert.deepEqual(runtime.wakes, ['owner message']);
     await h.orchestrator.tick();
-    await waitUntil(async () => runtime.state === 'idle', {
-      what: 'alternate resume',
-    });
+    // The resume turn schedules a separate debounced turn for restored wakes.
+    await waitUntil(
+      () => h.provider.turns.length >= 3 && !h.orchestrator.headless.running,
+      { what: 'the restored wake to finish' }
+    );
+    assert.equal(runtime.state, 'idle');
     assert.equal(runtime.session?.provider, 'codex');
-    assert.equal(h.provider.turns.at(-1)?.sessionId, 'sess-new');
+    assert.equal(h.provider.turns[1]?.sessionId, 'sess-new');
+    assert.equal(h.provider.turns[2]?.sessionId, 'sess-sess-new');
+    assert.deepEqual(runtime.wakes, []);
+    const prompts = h.provider.turns.map(turn => turn.initialPrompt).join('\n');
+    assert.equal(prompts.match(/owner message/g)?.length, 1);
   });
   it('runs the resume prompt as a first turn, keeps the session id and records usage', async () => {
     await h.orchestrator.tick();
