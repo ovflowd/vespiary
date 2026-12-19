@@ -1051,6 +1051,64 @@ describe('orchestrator controller (tmux mode)', () => {
     assert.equal(provider.turns.length, 1);
   });
 
+  it('keeps probing and alerts when both restart signals fail', async t => {
+    const { orchestrator, services, tmux, clock } = h;
+    const child = new ChildProcess();
+    Object.defineProperty(child, 'pid', { value: 4242 });
+    const stopping = Promise.withResolvers();
+    /** @type {unknown[]} */
+    const signals = [];
+    child.kill = signal => {
+      signals.push(signal);
+      child.emit('error', new Error('kill failed'));
+      stopping.resolve(null);
+      return false;
+    };
+    orchestrator.headless.spawn = () => child;
+    await services.settings.update('orchestrator', { mode: 'headless' });
+    await orchestrator.tick();
+    await waitUntil(() => child.listenerCount('close') > 0, {
+      what: 'headless child',
+    });
+    await services.settings.update('orchestrator', { mode: 'tmux' });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const restart = orchestrator.restart({ by: 'admin' });
+    await stopping.promise;
+    await orchestrator.tick();
+    assert.deepEqual(signals, ['SIGTERM']);
+    const kind = 'orchestrator.probe_indeterminate';
+    t.mock.timers.tick(29_999);
+    assert.deepEqual(signals, ['SIGTERM', 'SIGKILL']);
+    assert.equal(alertsOf(h, kind).length, 0);
+    t.mock.timers.tick(1);
+    const status = await restart;
+    t.mock.timers.reset();
+    assert.match(
+      status.error ?? '',
+      /termination failed: pid 4242 still alive/
+    );
+    assert.match(
+      status.error ?? '',
+      /old session not confirmed dead since \d\d:\d\d/
+    );
+    assert.match(
+      String(alertsOf(h, kind)[0]?.data.text),
+      /Confirm the process is gone/
+    );
+    clock.advance(4 * MIN);
+    await orchestrator.tick();
+    await orchestrator.startSession({ by: 'admin' });
+    await orchestrator.restart({ by: 'admin' });
+    assert.equal(alertsOf(h, kind).length, 1);
+    assert.equal(tmux.sessions.length, 0);
+    child.emit('close', 1);
+    await waitUntil(() => orchestrator.headless.probe() === 'present', {
+      what: 'late exit',
+    });
+    await orchestrator.restart({ by: 'admin' });
+    assert.equal(tmux.sessions.length, 1);
+  });
+
   it('holds a headless turn after a child error until close confirms exit', async () => {
     const { orchestrator, services, tmux, clock } = h;
     const child = new ChildProcess();

@@ -25,7 +25,42 @@ export class SessionProbe {
 
   /** The diagnostic shown until a conclusive check. */
   get error() {
-    return this.#uncertain?.error;
+    return this.headless.termination.error ?? this.#uncertain?.error;
+  }
+
+  /**
+   * Wait outside the session lock so guard passes can observe a stuck child.
+   * @param {() => Promise<void>} replace - Replace the session under the lock
+   */
+  async restart(replace) {
+    const { runtime, headless } = this;
+    const pending = await runtime.serial(async () => {
+      const current = await this.check();
+      if (current.state === 'unknown') {
+        return;
+      }
+      if (current.state === 'headless') {
+        return { session: runtime.session, stopped: headless.abort() };
+      }
+      await replace();
+    });
+
+    if (pending) {
+      const stopped = await pending.stopped;
+      if (!stopped) {
+        return;
+      }
+      await runtime.serial(async () => {
+        if (
+          runtime.active &&
+          !runtime.manualStop &&
+          runtime.session === pending.session &&
+          !headless.running
+        ) {
+          await replace();
+        }
+      });
+    }
   }
 
   /**
@@ -35,6 +70,9 @@ export class SessionProbe {
    */
   async check() {
     const { runtime } = this;
+    if (this.headless.termination.error) {
+      return UNKNOWN;
+    }
     const now = runtime.clock.now();
     const pending = this.#uncertain;
     if (pending && now < pending.retryAt) {

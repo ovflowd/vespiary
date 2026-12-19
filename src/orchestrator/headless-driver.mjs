@@ -5,7 +5,12 @@ import { usageLimitOf } from '#providers/limits.mjs';
 
 import { RESUME_REASONS, TURN_TIMEOUT_MS } from './constants.mjs';
 import { evaluateGuard, holdsWakes } from './guard.mjs';
-import { runHeadlessTurn, turnUsage, wakePrompt } from './headless.mjs';
+import {
+  HeadlessTermination,
+  runHeadlessTurn,
+  turnUsage,
+  wakePrompt,
+} from './headless.mjs';
 import { launchTarget } from './instances.mjs';
 import { buildResumePrompt } from './resume.mjs';
 
@@ -39,10 +44,7 @@ export class HeadlessDriver {
   /** @type {Promise<TurnResult | null> | null} */
   #turn = null;
 
-  /** @type {AbortController | null} */
-  #turnAbort = null;
-
-  #uncertain = false;
+  termination = new HeadlessTermination();
 
   #turns = 0;
 
@@ -184,7 +186,6 @@ export class HeadlessDriver {
    */
   async #execute({ adapter, envFor }, invocation, { text, reason }) {
     const { runtime } = this;
-    this.#turnAbort = new AbortController();
     await runtime.setState('working', { reason });
     const result = await runHeadlessTurn({
       invocation: { ...invocation, env: envFor(invocation) },
@@ -192,15 +193,10 @@ export class HeadlessDriver {
       cwd: runtime.dir,
       prompt: text,
       timeoutMs: TURN_TIMEOUT_MS,
-      signal: this.#turnAbort.signal,
+      signal: this.termination.controller.signal,
       spawn: this.spawn,
-      /** Block replacements until the child closes. */
-      onUncertain: () => {
-        this.#uncertain = true;
-      },
+      onUncertain: this.termination.mark,
     });
-    this.#uncertain = false;
-    this.#turnAbort = null;
     this.#turns += 1;
     runtime.guard = {
       ...runtime.guard,
@@ -295,7 +291,7 @@ export class HeadlessDriver {
       initialPrompt: text,
     });
     await writeInvocationFiles(invocation.files);
-    if (runtime.session?.mode !== 'headless') {
+    if (runtime.session?.mode !== 'headless' || this.termination.uncertain) {
       return null;
     }
     runtime.session.accountId = accountId;
@@ -341,6 +337,7 @@ export class HeadlessDriver {
       return null;
     } finally {
       this.#turn = null;
+      this.termination = new HeadlessTermination();
 
       if (this.#wakeLines.length > 0) {
         this.#scheduleWake();
@@ -543,18 +540,19 @@ export class HeadlessDriver {
     }
   }
 
+  /** Whether another turn has taken the session since the last stop. */
+  get running() {
+    return Boolean(this.#turn);
+  }
+
   /**
-   * Aborts a running turn and waits for it to end.
-   *
-   * @returns {Promise<void>}
+   * Requests termination without releasing the turn until close.
+   * @returns {Promise<boolean>} Whether the turn ended before the deadline
    */
-  async abort() {
+  abort() {
     this.#wakeLines = [];
     this.halt();
-    const pending = this.#turn;
-    if (pending) {
-      await pending;
-    }
+    return this.termination.wait(this.#turn, this.runtime);
   }
 
   /**
@@ -566,7 +564,7 @@ export class HeadlessDriver {
   halt() {
     clearTimeout(this.#wakeTimer);
     this.#wakeTimer = undefined;
-    this.#turnAbort?.abort();
+    this.termination.halt(this.running);
   }
 
   /**
@@ -576,8 +574,7 @@ export class HeadlessDriver {
    */
   probe() {
     const session = this.runtime.session?.mode === 'headless';
-    const stopping = this.#uncertain || this.#turnAbort?.signal.aborted;
-    if (this.#turn && (!session || stopping)) {
+    if (this.#turn && (!session || this.termination.uncertain)) {
       return 'unknown';
     }
     return session ? 'present' : 'absent';

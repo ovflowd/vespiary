@@ -113,7 +113,10 @@ export class Orchestrator {
    */
   async stopCurrent() {
     if (this.headless.probe() !== 'absent') {
-      await this.headless.abort();
+      const stopped = await this.headless.abort();
+      if (!stopped) {
+        return;
+      }
     } else {
       await this.tmuxDriver.kill();
     }
@@ -431,11 +434,7 @@ export class Orchestrator {
     await this.#enabledSettings();
     await this.runtime.setManualStop(false);
     this.setup.redetectNext();
-    await runtime.serial(async () => {
-      const current = await this.probe.check();
-      if (current.state === 'unknown') {
-        return;
-      }
+    await this.probe.restart(async () => {
       await this.stopCurrent();
       await runtime.logRestart('manual', actor.by);
       runtime.guard = { ...runtime.guard, lastRestartAt: runtime.clock.now() };

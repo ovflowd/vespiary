@@ -513,6 +513,8 @@ Each release's notes are its section of this file (see
   active session until you restart it or the session ends.
 - Orchestrator recovery waits for confirmed session loss before starting a replacement and
   alerts after three minutes of inconclusive checks.
+- Headless restarts alert after 30 seconds if the old process has not exited. Replacement
+  sessions stay blocked until exit is confirmed.
 
 ## 0.3.0-rc.3 (2026-12-18)
 
