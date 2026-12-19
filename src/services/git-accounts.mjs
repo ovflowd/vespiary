@@ -2,6 +2,7 @@ import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { scrubRecord, scrubText } from '#core/scrub.mjs';
+import { redactUrl } from '#core/url.mjs';
 import { knownSecrets } from '#git/known-secrets.mjs';
 
 import {
@@ -41,6 +42,7 @@ import { parseInput, toFlag, toJson } from './utils.mjs';
 const maskCheck = async (deps, account, check) => {
   const secret = await deps.secretsService.resolve(account.secretRef);
   const { status, at, ...fields } = check;
+  fields.detail = redactUrl(fields.detail);
   return {
     status,
     at,

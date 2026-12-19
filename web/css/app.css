@@ -3664,6 +3664,46 @@ td .error {
   overflow-wrap: anywhere;
 }
 
+.account-error {
+  position: relative;
+  max-width: min(24rem, 70vw);
+  max-height: 12rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.usage-lines {
+  display: grid;
+  grid-template-columns: minmax(3rem, max-content) minmax(
+      4rem,
+      1fr
+    ) 5ch max-content;
+  gap: 0.25rem 0.5rem;
+}
+.meter.usage-line {
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  column-gap: inherit;
+  white-space: nowrap;
+}
+.usage-line progress {
+  min-width: 0;
+  cursor: help;
+}
+.usage-line .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 40rem) {
+  .usage-lines {
+    grid-template-columns: minmax(3rem, max-content) minmax(4rem, 1fr) 5ch;
+    row-gap: 0.5rem;
+  }
+  .usage-line .muted {
+    grid-column: 2 / -1;
+  }
+}
 .usage-windows {
   display: grid;
   gap: 0.4rem;

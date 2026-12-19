@@ -38,7 +38,7 @@ const DeniedButton = ({ reason, children, class: className, label }) =>
  * button says why in a tooltip and does nothing.
  *
  * @param
- * {{ onClick: () => Promise<unknown> | unknown, children: Markup, class?: string, label?: string, disabled?: boolean, title?: string, denied?: string | null }}
+ * {{ onClick: () => Promise<unknown> | unknown, children: Markup, class?: string, label?: string, disabled?: boolean, title?: string, tooltip?:boolean, denied?: string | null }}
  * props - The action, content, classes, accessible label, tooltip, and why
  * the person may not run it
  * @returns {Markup} The button
@@ -50,6 +50,7 @@ export const ActionButton = ({
   label,
   disabled,
   title,
+  tooltip,
   denied,
 }) => {
   const [busy, setBusy] = useState(false);
@@ -75,17 +76,20 @@ export const ActionButton = ({
     >`;
   }
 
-  return html`<button
+  const button = html`<button
     type="button"
     class=${className}
     aria-label=${label}
-    title=${title ?? label}
+    title=${tooltip ? undefined : (title ?? label)}
     disabled=${disabled || busy}
     aria-busy=${busy ? 'true' : undefined}
     onClick=${run}
   >
     ${busy ? html`<${Spinner} />` : null}${children}
   </button>`;
+  return tooltip
+    ? html`<${Tooltip} content=${title ?? label}>${button}<//>`
+    : button;
 };
 
 /**

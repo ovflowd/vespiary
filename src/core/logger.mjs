@@ -1,6 +1,7 @@
 import { pino } from 'pino';
 
 import { MAX_REDACT_DEPTH, REDACT_PATHS } from './constants.mjs';
+import { redactUrl } from './url.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { LoggerOptions } from './types.d.ts' */
@@ -34,6 +35,9 @@ export const createLogger = (options = {}) => {
  * @returns {unknown} The redacted copy
  */
 export const redactDeep = (value, depth = 0) => {
+  if (typeof value === 'string' && value.includes('://')) {
+    return redactUrl(value);
+  }
   if (depth > MAX_REDACT_DEPTH || value === null || typeof value !== 'object') {
     return value;
   }

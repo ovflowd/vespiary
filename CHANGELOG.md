@@ -535,6 +535,10 @@ Each release's notes are its section of this file (see
   Job pushes protect base branches. Logs and Git import errors hide URL credentials
   even when they span multiple lines.
 
+- The Accounts table shows errors, their timing and suggested fixes in the Status tooltip.
+  Sign in appears only when needed. Connected accounts have an icon to sign in again.
+  Usage meters fit on one line with timestamps in tooltips. Last used shows only the time.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

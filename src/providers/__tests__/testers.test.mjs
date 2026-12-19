@@ -52,6 +52,20 @@ describe('account testers', () => {
     assert.equal(calls[0]?.headers['x-api-key'], 'sk-ant-api');
   });
 
+  it('never returns invalid header values or fetch diagnostics', async () => {
+    const test = createAccountTester(createClaudeAdapter(), {
+      ...deps,
+      fetch: async () => {
+        throw new Error('private value');
+      },
+    });
+    for (const key of ['private\nvalue', 'private value']) {
+      const result = await test(account({ authKind: 'api_key' }), key);
+      assert.equal(result.ok, false);
+      assert.doesNotMatch(result.detail ?? '', /private|value/);
+    }
+  });
+
   it('reports a rejected key', async () => {
     const { fn } = fakeFetch(401);
     const test = createAccountTester(createGrokAdapter(), {
