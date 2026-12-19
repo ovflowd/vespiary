@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { glob, readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 
+import { EVENT_TYPES } from '#core/constants.mjs';
 import { LOG_CATEGORIES, LOG_LEVEL_NAMES } from '#services/log-levels.mjs';
 
 /** @import { LogEntry } from '../rows.mjs' */
@@ -27,14 +29,13 @@ const entry = fields => ({
   type: 'job.failed',
   category: 'jobs',
   level: 'warning',
-  nodeId: 'n1',
-  subject: { kind: 'job', id: 'j1' },
+  nodeId: 'n_0000000000000000000001',
+  subject: { kind: 'job', id: 'j_0000000000000000000001' },
   data: { title: 'Fix login', error: 'exit 1', projectId: 'p1' },
   ...fields,
 });
 
-/** @param {string} id */
-const nodeName = id => (id === 'n1' ? 'primary' : id);
+const names = new Map([['n_0000000000000000000001', 'primary']]);
 
 const FILTERS = {
   category: '',
@@ -52,13 +53,13 @@ describe('log rows', () => {
   });
 
   it('describes a job event as the activity feed does, linked to the job', () => {
-    const row = toRow(entry({}), nodeName);
+    const row = toRow(entry({}), names);
 
     assert.equal(row.event, 'Job failed');
     assert.equal(row.description, 'Fix login · exit 1');
     assert.equal(row.category, 'Jobs');
     assert.equal(row.node, 'primary');
-    assert.equal(row.href, '#/jobs/j1');
+    assert.equal(row.href, '#/jobs/j_0000000000000000000001');
   });
 
   it('describes daemon errors, tunnels, janitor passes and the rest', () => {
@@ -74,7 +75,7 @@ describe('log rows', () => {
           error: 'EPIPE',
         },
       }),
-      nodeName
+      names
     );
     assert.equal(daemon.event, 'Daemon error');
     assert.equal(daemon.description, 'tunnel: failed (EPIPE)');
@@ -82,10 +83,14 @@ describe('log rows', () => {
     const tunnel = toRow(
       entry({
         type: 'node.tunnel',
-        subject: { kind: 'node', id: 'n1' },
-        data: { state: 'up', resumed: true, nodeId: 'n1' },
+        subject: { kind: 'node', id: 'n_0000000000000000000001' },
+        data: {
+          state: 'up',
+          resumed: true,
+          nodeId: 'n_0000000000000000000001',
+        },
       }),
-      nodeName
+      names
     );
     assert.equal(tunnel.event, 'Tunnel up');
     assert.equal(tunnel.description, 'primary, resumed');
@@ -101,7 +106,7 @@ describe('log rows', () => {
           freedBytes: 2048,
         },
       }),
-      nodeName
+      names
     );
     assert.equal(janitor.event, 'Janitor pass');
     assert.match(janitor.description, /^Deleted 3 rows and 2 files or folders/);
@@ -112,16 +117,16 @@ describe('log rows', () => {
         subject: null,
         data: { previous: 'idle', state: 'working' },
       }),
-      nodeName
+      names
     );
     assert.equal(state.event, 'Orchestrator state');
     assert.equal(state.description, 'idle → working');
 
     const other = toRow(
-      entry({ type: 'node.capabilities', subject: null, data: { gpu: true } }),
-      nodeName
+      entry({ type: 'other.event', subject: null, data: { gpu: true } }),
+      names
     );
-    assert.equal(other.description, '{"gpu":true}');
+    assert.equal(other.description, 'gpu: true');
   });
 
   it('describes an audit entry by who did it, to what', () => {
@@ -137,11 +142,11 @@ describe('log rows', () => {
         actor: { name: 'cli', via: 'socket' },
         data: {},
       }),
-      nodeName
+      names
     );
 
     assert.equal(row.event, 'Settings set');
-    assert.equal(row.description, 'cli via socket on janitor');
+    assert.equal(row.description, 'the CLI changed janitor settings');
     assert.equal(row.node, '');
     assert.equal(row.href, undefined);
   });
@@ -151,7 +156,7 @@ describe('log rows', () => {
       id: 7,
       at: 1,
       type: 'alert',
-      nodeId: 'n1',
+      nodeId: 'n_0000000000000000000001',
       subject: null,
       data: { text: 'Disk full', projectId: 'p1' },
       level: 'error',
@@ -191,5 +196,283 @@ describe('log rows', () => {
       ).toString(),
       'limit=100&minLevel=info&categories=alerts&q=disk&since=24h&before=5%3Aevent%3A9'
     );
+  });
+});
+
+const { message } = await import('../messages.mjs');
+const { references } = await import('../references.mjs');
+const first = 'j_0000000000000000000001';
+const second = 'j_0000000000000000000002';
+const account = 'ga_0000000000000000000003';
+const person = 'pe_0000000000000000000004';
+const project = 'p_0000000000000000000005';
+const labels = new Map([
+  ...names,
+  [first, 'Repair login'],
+  [second, 'Update docs'],
+  [account, 'Release bot'],
+  [person, 'Robin'],
+  [project, 'Dashboard'],
+]);
+
+describe('log messages', () => {
+  it('has a template for every daemon event', () => {
+    for (const type of EVENT_TYPES) {
+      const record = entry({ type, data: {}, subject: null });
+      assert.ok(message(record, labels), type);
+    }
+  });
+
+  it('formats audit actions independently of the event feed', async () => {
+    // The audit writers have no central enum. Include actions assembled
+    // dynamically alongside literal actions in routes and tools.
+    const actions = new Set([
+      'account.login.start',
+      'account.login.finish',
+      'account.login.fail',
+      'approval.approve',
+      'mcp.confirm.accepted',
+      'mcp.confirm.declined',
+      'messaging.channel.connect',
+      'messaging.channel.disconnect',
+      'messaging.channel.logout',
+      'models.pull',
+      'models.remove',
+      'node.drain',
+      'node.undrain',
+      'node.files.queue',
+      'node.files.accept',
+      'node.files.reject',
+      'orchestrator.start',
+      'orchestrator.stop',
+      'orchestrator.restart',
+      'runner.start',
+      'runner.stop',
+      'runner.drain',
+      'runner.restart',
+      'settings.replace',
+      'settings.set',
+      'source.remote.pin',
+      'source.remote.repin',
+      'source.write.applied',
+      'source.write.conflict',
+      'source.write.failed',
+      'source.write.denied',
+    ]);
+    const literal =
+      /(?:\baction: |\baudit(?:Command)?\(\w+, )'([a-z][\w.-]*\.[\w.-]+)'/g;
+    for await (const file of glob('src/**/*.mjs', {
+      exclude: ['**/__tests__/**'],
+    })) {
+      const source = await readFile(file, 'utf8');
+      for (const [, action] of source.matchAll(literal)) {
+        if (action) {
+          actions.add(action);
+        }
+      }
+    }
+    for (const type of actions) {
+      const record = entry({
+        type,
+        source: 'audit',
+        actor: { name: `person:${person}`, via: 'api' },
+        subject: null,
+        data: {},
+      });
+      assert.ok(message(record, labels), type);
+      const row = toRow(record, labels);
+      assert.match(row.description, /Robin/);
+      assert.doesNotMatch(row.description, /[{@]|undefined/);
+    }
+  });
+
+  it('links the jobs in a wake-up and lists their titles on hover', () => {
+    const record = entry({
+      type: 'orchestrator.nudged',
+      subject: null,
+      data: { reason: 'work', jobIds: [first, second] },
+    });
+    const row = toRow(record, labels);
+    assert.ok(references(record).includes(second));
+    assert.equal(
+      row.description,
+      'Woken for work: 2 jobs · Repair login, Update docs'
+    );
+    assert.match(row.tooltip ?? '', /Repair login, Update docs/);
+    assert.deepEqual(
+      row.parts
+        ?.filter(part => typeof part !== 'string')
+        .map(part => part.href),
+      [`#/jobs/${first}`, `#/jobs/${second}`]
+    );
+  });
+
+  it('shows the lease attempt only when recorded', () => {
+    const record = entry({
+      type: 'job.leased',
+      subject: { kind: 'job', id: first },
+      data: { nodeId: 'n_0000000000000000000001' },
+    });
+    assert.equal(
+      toRow(record, labels).description,
+      'Repair login leased on primary'
+    );
+    record.data.attempt = 1;
+    record.data.maxAttempts = 3;
+    const row = toRow(record, labels);
+    assert.equal(
+      row.description,
+      'Repair login leased on primary (attempt 1/3)'
+    );
+    assert.equal(row.href, `#/jobs/${first}`);
+  });
+
+  it('names both audit principals and targets without exposing ids', () => {
+    const record = entry({
+      type: 'git.grant',
+      source: 'audit',
+      subject: { kind: 'target', id: account },
+      actor: { name: `job:${first}`, via: 'executor' },
+      data: { purpose: 'push', projectId: project },
+    });
+    assert.ok(
+      [first, account, project].every(id => references(record).includes(id))
+    );
+    assert.equal(
+      toRow(record, labels).description,
+      'Repair login received Git credentials from Release bot for a push (Dashboard)'
+    );
+
+    const row = toRow(
+      {
+        ...record,
+        type: 'job.enqueue',
+        actor: { name: 'token:claude-cwunder', via: 'token' },
+        subject: { kind: 'target', id: first },
+        data: {},
+      },
+      labels
+    );
+    assert.equal(row.description, 'Token “claude-cwunder” queued Repair login');
+    assert.equal(row.href, `#/jobs/${first}`);
+  });
+
+  it('scrubs resolved titles in links, messages and tooltips', () => {
+    const row = toRow(
+      entry({ subject: { kind: 'job', id: first }, data: {} }),
+      new Map([[first, 'Build token=example123']])
+    );
+    assert.equal(row.description, 'Build token=[redacted]');
+    assert.match(row.tooltip ?? '', /Build token=\[redacted\]/);
+    assert.doesNotMatch(JSON.stringify(row), /example123/);
+  });
+
+  it('keeps token and passkey labels literal even when a person is known', () => {
+    const login = entry({
+      source: 'audit',
+      type: 'auth.login',
+      actor: { name: `person:${person}`, via: 'api' },
+      subject: null,
+      data: {},
+    });
+    assert.equal(toRow(login, labels).description, 'Person “Robin” signed in');
+    for (const kind of ['passkey', 'token']) {
+      const record = entry({
+        ...login,
+        actor: { name: `${kind}:${person}`, via: kind },
+      });
+      assert.ok(!references(record).includes(person));
+      const row = toRow(record, labels);
+      assert.equal(
+        row.description.toLowerCase(),
+        `${kind} “${person}” signed in`
+      );
+    }
+    assert.equal(
+      toRow(entry({ type: 'alert', data: { text: `Hello ${person}` } }), labels)
+        .description,
+      `Hello ${person}`
+    );
+    assert.equal(
+      toRow(
+        entry({ type: 'request.replied', data: { personId: first } }),
+        labels
+      ).description,
+      'Someone replied to Request'
+    );
+  });
+
+  it('isolates malformed records and formats unknown payloads directly', () => {
+    for (const by of [23, { name: 'Alex' }, { toString: null }]) {
+      const record = entry({ type: 'plugin.event', data: { by, ok: true } });
+      references(record);
+      assert.match(toRow(record, labels).description, /ok: true/);
+    }
+    const rows = [
+      entry({ type: 'alert', data: { kind: { toString: null } } }),
+      entry({}),
+    ].map(record => toRow(record, labels));
+    assert.equal(rows[0].description, 'Alert');
+    assert.equal(rows[1].description, 'Fix login · exit 1');
+    assert.deepEqual(
+      toRow(
+        entry({
+          type: 'alert',
+          subject: null,
+          data: { text: { text: 'fake', href: 'fake' } },
+        }),
+        labels
+      ).parts,
+      ['Alert']
+    );
+    assert.equal(
+      toRow(
+        entry({ type: 'runner.message', data: { from: 'A', to: null } }),
+        labels
+      ).description,
+      'Message from A to everyone'
+    );
+  });
+
+  it('describes SSH, existing credentials, push and tool grants by recorded purpose', () => {
+    // SSH and existing HTTPS credentials both record minted: false.
+    for (const data of [
+      { purpose: 'job', minted: false, tools: false },
+      { purpose: 'push', minted: false, tools: false },
+      { purpose: 'push', minted: true, tools: false },
+      { purpose: 'job', minted: true, tools: true },
+    ]) {
+      const row = toRow(
+        entry({
+          type: 'git.grant',
+          source: 'audit',
+          subject: { kind: 'target', id: account },
+          actor: { name: `job:${first}`, via: 'executor' },
+          data,
+        }),
+        labels
+      );
+      assert.equal(
+        row.description,
+        `Repair login received Git credentials from Release bot for ${data.purpose === 'push' ? 'a push' : 'the job'}`
+      );
+    }
+  });
+
+  it('renders nested fields without JSON for unknown events and actions', () => {
+    for (const source of /** @type {const} */ (['audit', 'event'])) {
+      const record = entry({
+        source,
+        type: 'plugin.check',
+        data: { jobId: first, checks: [{ gpu: true }, { note: '{done}' }] },
+      });
+      const row = toRow(record, labels);
+      assert.equal(
+        row.description,
+        'job: Repair login · checks: gpu: true, note: done'
+      );
+      assert.ok(row.tooltip?.includes(first));
+      assert.doesNotMatch(toRow(record, new Map()).description, /[{]|j_/);
+    }
   });
 });

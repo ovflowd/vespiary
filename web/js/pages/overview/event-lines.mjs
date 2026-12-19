@@ -30,7 +30,7 @@ import { orchestratorPath } from '../orchestrator/fleet.mjs';
  * Kind of each job event, which also names its step in the job's
  * progression.
  */
-const JOB_EVENTS = /** @type {Record<string, TimelineKind>} */ ({
+export const JOB_EVENTS = /** @type {Record<string, TimelineKind>} */ ({
   'job.queued': 'queued',
   'job.started': 'started',
   'job.succeeded': 'finished',

@@ -5,6 +5,8 @@ import { DataTable, Time } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
+/** @typedef {string | {text:string, href:string}} Part */
+
 /**
  * One line of the log as the table shows it.
  *
@@ -14,6 +16,8 @@ import { DataTable, Time } from './ui.mjs';
  * @property {string} event - What happened, e.g. `Job failed`
  * @property {string} type - The event type or audit action, e.g. `job.failed`
  * @property {string} description - What it was about, on one line
+ * @property {Part[]} [parts] - Linked message fragments
+ * @property {string} [tooltip] - Message and original fields
  * @property {string} level - Its severity, e.g. `warning`
  * @property {string} node - The node that wrote it, empty for none
  * @property {number} at - When, in ms since the epoch
@@ -54,7 +58,9 @@ const LogLine = ({ row }) =>
       <div class="muted small mono">${row.type}</div>
     </td>
     <td class="log-description">
-      <span class="log-text" title=${row.description}>${row.description}</span>
+      <span class="log-text" title=${row.tooltip ?? row.description}
+        >${row.parts?.map(part => (typeof part === 'string' ? part : html`<a href=${part.href}>${part.text}</a>`)) ?? row.description}</span
+      >
     </td>
     <td class="nowrap"><${SeverityMeter} level=${row.level} /></td>
     <td class="nowrap small muted">${row.node}</td>

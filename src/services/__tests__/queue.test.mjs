@@ -598,6 +598,8 @@ for (const driver of DRIVERS) {
       assert.equal(pinned?.title, 'pinned');
       const [leasedEvent] = t.eventsOf('job.leased');
       assert.equal(leasedEvent?.data.nodeId, 'n1');
+      assert.equal(leasedEvent?.data.attempt, 1);
+      assert.ok(Number(leasedEvent?.data.maxAttempts) > 0);
     });
 
     it('labels a GPU job and its project labels, and runs one GPU job at a time on a node', async () => {

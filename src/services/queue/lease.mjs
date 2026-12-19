@@ -356,6 +356,9 @@ const leaseInTx = async (deps, request) => {
   }
 
   await tx.append('job.leased', jobSubject(row), {
+    title: row.title,
+    attempt: Number(row.attempts) + 1,
+    maxAttempts: Number(row.max_attempts),
     jobId: row.id,
     projectId: row.project_id,
     nodeId: request.nodeId,

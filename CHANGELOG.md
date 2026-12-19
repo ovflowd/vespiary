@@ -548,6 +548,8 @@ Each release's notes are its section of this file (see
 
 - Reopen a closed request before replying. The CLI shows the command to run.
 
+- Logs now show readable messages with names and linked job titles. Hover over a message for IDs.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,
