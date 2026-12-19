@@ -668,6 +668,10 @@ Each release's notes are its section of this file (see
 - Each node card now shows owners one Model settings button below the actions, even when
   Remove wraps onto a second row.
 
+- Overview cards now line up across each row. Live activity fills the space beside
+  Orchestrator and Running jobs with the newest events. The live badge lines up with
+  the title on Overview, Logs and Nodes, and with the pause control in Audit.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

@@ -1,0 +1,120 @@
+.overview-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+}
+.overview-panels,
+.grid.overview-hosts {
+  align-items: stretch;
+}
+.overview-panels > .card,
+.activity-card {
+  display: flex;
+  flex-direction: column;
+}
+@container page (min-width: 53rem) {
+  .overview-panels {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-areas:
+      'agent agent agent agent agent agent feed feed feed feed feed feed'
+      'jobs jobs jobs jobs jobs jobs feed feed feed feed feed feed';
+  }
+  .overview-orchestrator {
+    grid-area: agent;
+  }
+  .overview-jobs {
+    grid-area: jobs;
+  }
+  .overview-panels > .activity-card {
+    grid-area: feed;
+    --activity-min-rows: 4;
+  }
+}
+
+.overview-orchestrator .usage-windows,
+.overview-jobs .bar-list {
+  gap: 0;
+}
+.overview-orchestrator .meter,
+.overview-jobs .bar-list li {
+  padding-block: 0.35rem;
+  min-height: 3rem;
+  align-content: center;
+}
+.overview-orchestrator .meter-head,
+.overview-jobs .bar-list li {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+@container page (max-width: 26rem) {
+  .overview-jobs .bar-list li > a {
+    flex-basis: 100%;
+  }
+}
+
+.activity-body {
+  --activity-row: 2.25rem;
+  flex: 1 0 auto;
+  display: grid;
+  grid-template-rows: minmax(
+      calc(var(--activity-min-rows, 8) * var(--activity-row)),
+      1fr
+    ) auto;
+  gap: 0.5rem;
+}
+.activity-body .timeline {
+  grid-area: 1 / 1;
+  display: grid;
+  grid-auto-rows: var(--activity-row);
+  contain: size;
+}
+.activity-body .timeline.full {
+  align-content: space-between;
+}
+.activity-body .empty {
+  grid-area: 1 / 1;
+  align-self: center;
+}
+.activity-body > a {
+  justify-self: start;
+}
+.activity-body a {
+  text-decoration: none;
+}
+.activity-body a:is(:hover, :focus) {
+  text-decoration: underline;
+}
+.activity-body .timeline-entry {
+  color: inherit;
+  grid-template-columns: var(--timeline-marker) minmax(0, 1fr) auto;
+  align-items: center;
+  height: 100%;
+  padding: 0;
+}
+.activity-body .timeline-entry::before {
+  display: none;
+}
+.activity-body .timeline-marker {
+  box-shadow: none;
+  background: var(--neutral-soft);
+  grid-area: 1 / 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .activity-body .timeline-entry.fresh {
+    animation: timeline-in 300ms ease-out;
+  }
+}
+
+[data-motion='reduce'] .activity-body .timeline-entry.fresh {
+  animation: none;
+}
+
+/* The live indicator speaks for the feed under the title, so it sits beside
+   the title rather than at the far end, where a card's actions go. */
+.card.activity-card > header {
+  min-height: var(--control-sm);
+  justify-content: flex-start;
+}

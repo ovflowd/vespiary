@@ -6,7 +6,7 @@ import {
   useState,
 } from 'preact/hooks';
 
-import { LiveIndicator } from '../../components/live-indicator.mjs';
+import { LiveBadge } from '../../components/live-badge.mjs';
 import { Marker, TIMELINE_KINDS } from '../../components/timeline.mjs';
 import { Card, Empty, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
@@ -119,6 +119,32 @@ const useActivity = (read, listen, state, limit) => {
 };
 
 /**
+ * Count whole tracks only. Size containment lets the grid set the available
+ * space independently of the number of links we render.
+ */
+const useActivityRows = () => {
+  const list = useRef(/** @type {HTMLOListElement | null} */ (null));
+  const [rows, setRows] = useState(0);
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (!element) {
+      return;
+    }
+    const observer = new ResizeObserver(entries => {
+      const rowHeight = Number.parseFloat(
+        getComputedStyle(element).gridAutoRows
+      );
+      for (const entry of entries) {
+        setRows(Math.floor(entry.contentRect.height / rowHeight));
+      }
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return { list, rows };
+};
+
+/**
  * The latest jobs, requests, approvals and alerts.
  * @param {{read?: typeof readActivity, listen?: typeof subscribe, state?: ConnectionState, limit?: number}} props - Event sources and browser preference
  * @returns {Markup} The card
@@ -137,38 +163,41 @@ export const Activity = ({
     limit ?? preference
   );
   useTick(15_000);
+  const { list, rows } = useActivityRows();
   const entries = useMemo(
     () =>
-      activityTimeline(feed.events, new Set(feed.fresh ? [feed.fresh] : [])),
-    [feed.events]
+      activityTimeline(
+        feed.events,
+        new Set(feed.fresh ? [feed.fresh] : []),
+        rows
+      ),
+    [feed.events, feed.fresh, rows]
   );
 
   return html`<${Card}
     title="Live activity"
     class="activity-card"
-    actions=${html`<${LiveIndicator} state=${state === 'open' ? 'open' : 'connecting'} />`}
+    actions=${html`<${LiveBadge} state=${state === 'open' ? 'open' : 'connecting'} />`}
   >
     <${ErrorNotice} error=${recent.error} retry=${recent.reload} />
     <div class="activity-body">
-      <div>
-        <ol
-          class="timeline small"
-          aria-label="Latest events"
-          aria-live="polite"
-        >
-          ${entries.map(row)}
-        </ol>
-        ${
-          !entries.length && !recent.loading && !recent.error
-            ? html`<${Empty} title="No activity yet">
-                <p class="small">
-                  Jobs, requests, approvals and alerts appear here as they
-                  happen.
-                </p>
-              <//>`
-            : null
-        }
-      </div>
+      <ol
+        ref=${list}
+        class=${classes('timeline small', entries.length === rows && 'full')}
+        aria-label="Latest events"
+        aria-live="polite"
+      >
+        ${entries.map(row)}
+      </ol>
+      ${
+        !feed.events.length && !recent.loading && !recent.error
+          ? html`<${Empty} title="No activity yet">
+              <p class="small">
+                Jobs, requests, approvals and alerts appear here as they happen.
+              </p>
+            <//>`
+          : null
+      }
       <a class="small muted" href=${href('/logs')}>View all activity</a>
     </div>
   <//>`;

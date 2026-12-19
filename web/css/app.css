@@ -1,4 +1,5 @@
 @import './settings-card.css';
+@import './overview.css';
 
 /* Vespiary dashboard. No framework: custom properties for light/dark, a handful of layout primitives. */
 
@@ -580,13 +581,10 @@ button.footer-who {
   }
 }
 
-.grid,
-.overview-panels {
+.grid {
   display: grid;
   align-items: start;
   gap: var(--gap);
-}
-.grid {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
 }
 .grid.wide {
@@ -594,8 +592,7 @@ button.footer-who {
 }
 /* A fixed set of panels side by side, not a list: they share the row's
    width instead of leaving an empty column beside them. */
-.grid.pair,
-.overview-panels {
+.grid.pair {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
 }
 .stack {
@@ -700,9 +697,10 @@ th.select-cell {
   gap: var(--gap);
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
 }
-/* The overview's seven tiles: one row on a desktop, else 4 + 3 or 2 + 2 + 2 + 1
-   with the last tile filling its row. */
+/* The last tile fills any space left over in a partial row. */
 .overview-stats {
+  align-items: stretch;
+  grid-auto-rows: 1fr;
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .overview-stats > :last-child {
@@ -719,6 +717,15 @@ th.select-cell {
 @container page (max-width: 34rem) {
   .overview-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container page (max-width: 26rem) {
+  .overview-stats {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: auto;
+  }
+  .overview-stats > :last-child {
+    grid-column: auto;
   }
 }
 .stat {
@@ -2786,69 +2793,26 @@ button.checks-toggle {
   overscroll-behavior: contain;
   min-width: 0;
 }
-.activity-card {
-  align-self: start;
-}
-.activity-body {
-  --activity-row: 2.25rem;
-  display: grid;
-  height: calc(8 * var(--activity-row) + var(--control-sm) + 0.5rem);
-  grid-template-rows: minmax(0, 1fr) var(--control-sm);
-  gap: 0.5rem;
-}
-.activity-body a {
-  text-decoration: none;
-}
-.activity-body a:is(:hover, :focus) {
-  text-decoration: underline;
-}
-.activity-body .timeline-entry {
-  color: inherit;
-  grid-template-columns: var(--timeline-marker) minmax(0, 1fr) auto;
-  align-items: center;
-  height: var(--activity-row);
-  padding: 0;
-}
-.activity-body .timeline-entry::before {
-  display: none;
-}
-.activity-body .timeline-marker {
-  box-shadow: none;
-  background: var(--neutral-soft);
-  grid-area: 1 / 1;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .activity-body .timeline-entry.fresh {
-    animation: timeline-in 300ms ease-out;
-  }
-}
-
-[data-motion='reduce'] .activity-body .timeline-entry.fresh {
-  animation: none;
-}
-
-/* The live indicator speaks for the feed under the title, so it sits beside
-   the title rather than at the far end, where a card's actions go. */
-.activity-card > header {
-  min-height: var(--control-sm);
-  justify-content: flex-start;
-}
-/* A button only so a tap and the keyboard reach its tooltip: it looks like
-   the plain label it is, with no underline, which next to a heading reads as
-   a link. The help cursor says there is more. The colours are the sidebar's
-   for the same states. */
+/* The badge is a button so its tooltip works with a keyboard or a tap. */
 button.live-indicator,
 button.live-indicator:hover {
+  display: inline-flex;
+  align-items: center;
   min-height: 0;
-  padding: 0;
+  padding: 0.2em 0.65em;
   border: 0;
-  background: none;
+  border-radius: 999px;
+  background: var(--neutral-soft);
   cursor: help;
+  line-height: 1.25;
   font-size: 0.72rem;
   font-weight: 600;
   letter-spacing: 0.05em;
   text-decoration: none;
   text-transform: uppercase;
+}
+button.live-indicator.open {
+  background: var(--ok-soft);
 }
 .live-indicator.connecting {
   color: var(--warn);
@@ -2861,8 +2825,9 @@ button.live-indicator:hover {
 }
 .live-dot {
   position: relative;
-  width: 0.5rem;
-  height: 0.5rem;
+  flex: none;
+  width: 0.65em;
+  height: 0.65em;
   border-radius: 50%;
   background: currentColor;
 }

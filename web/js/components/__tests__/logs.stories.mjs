@@ -1,6 +1,7 @@
 import { expect, within, waitFor } from 'storybook/test';
 
 import { LogsPage } from '../../pages/logs.mjs';
+import { expectLiveAlignment, openStream } from './live-alignment.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 
@@ -96,6 +97,7 @@ export default {
   title: 'Pages/Logs',
   component: LogsPage,
   beforeEach: () => {
+    const restore = openStream();
     const real = globalThis.fetch;
     globalThis.fetch = async input => {
       const url = new URL(String(input), location.href);
@@ -103,6 +105,7 @@ export default {
       return result ? Response.json(result) : real(input);
     };
     return () => {
+      restore();
       globalThis.fetch = real;
     };
   },
@@ -112,6 +115,10 @@ export default {
 export const Mixed = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await expectLiveAlignment(
+      canvasElement,
+      canvas.getByRole('heading', { name: 'Logs' })
+    );
     const docs = await canvas.findByRole('link', { name: 'Update docs' });
     await expect(docs).toHaveAttribute('href', `#/jobs/${second}`);
     await expect(docs.parentElement).toHaveAttribute(

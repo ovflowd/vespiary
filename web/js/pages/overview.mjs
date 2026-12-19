@@ -205,6 +205,7 @@ const OrchestratorCard = ({ current, leader }) => {
   const path = orchestratorPath(MAIN);
 
   return html`<${Card}
+    class="overview-orchestrator"
     title="Orchestrator"
     actions=${pageAllowed(path) ? html`<a class="button small" href=${href(path)}>Open</a>` : null}
   >
@@ -238,6 +239,7 @@ const RunningJobs = () => {
   /** @type {any[]} */
   const items = running.data?.jobs ?? [];
   return html`<${Card}
+    class="overview-jobs"
     title="Running jobs"
     actions=${html`<a class="button small" href=${href('/queue')}>Queue</a>`}
   >
@@ -296,7 +298,7 @@ export const Hosts = ({ nodes, total }) => {
         empty=${list.length === 0}
         fallback=${html`<${Empty} title="No nodes yet" />`}
       >
-        <div class="grid">
+        <div class="grid overview-hosts">
           ${list.map(node => html`<${NodeCard} node=${node} jobLimit=${node.jobCapacity?.limit ?? node.capacity ?? undefined} />`)}
         </div>
       <//>
@@ -327,10 +329,8 @@ export const OverviewPage = () => {
       <${RecentAlerts} />
       ${current ? html`<${Stats} current=${current} />` : html`<${Loading} />`}
       <div class="overview-panels">
-        <div class="stack">
-          <${OrchestratorCard} current=${current} leader=${leader} />
-          <${RunningJobs} />
-        </div>
+        <${OrchestratorCard} current=${current} leader=${leader} />
+        <${RunningJobs} />
         <${Activity} />
       </div>
       <${Hosts} nodes=${nodes} total=${current?.nodes.total} />

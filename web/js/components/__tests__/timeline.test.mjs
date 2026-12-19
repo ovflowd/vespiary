@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { nodes as elements, renderer } from '../../__tests__/nodes.mjs';
-import { LiveIndicator } from '../live-indicator.mjs';
+import { LiveBadge } from '../live-badge.mjs';
 import { Timeline } from '../timeline.mjs';
 import { Tooltip } from '../tooltip.mjs';
 import { Time } from '../ui.mjs';
@@ -173,10 +173,10 @@ describe('Timeline', () => {
   });
 });
 
-describe('LiveIndicator', () => {
+describe('LiveBadge', () => {
   it("says the state of the stream in the sidebar's words, not by its dot alone", () => {
     const said = ['open', 'connecting', 'offline'].map(state => {
-      const tree = expand(LiveIndicator({ state: /** @type {any} */ (state) }));
+      const tree = expand(LiveBadge({ state: /** @type {any} */ (state) }));
       const [button] = [tree.props.children].flat();
       return [button.type, button.props.class, text(button)];
     });
@@ -188,7 +188,7 @@ describe('LiveIndicator', () => {
   });
 
   it('explains the state in a tooltip, which a tap and the keyboard reach', () => {
-    const tree = expand(LiveIndicator({ state: 'offline' }));
+    const tree = expand(LiveBadge({ state: 'offline' }));
     assert.equal(tree.type, Tooltip);
     assert.match(tree.props.content, /retries in a few seconds/);
   });

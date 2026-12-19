@@ -5,6 +5,7 @@ import { TextField } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { FilterBar } from '../../components/list-controls.mjs';
+import { LiveBadge } from '../../components/live-badge.mjs';
 import { useOlderPages } from '../../components/paging.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
 import {
@@ -202,7 +203,6 @@ const AuditHistory = ({ query: key, restart }) => {
   const { items, paging, hasOlder } = useOlderPages(key, live.head, read);
   const older = hasOlder || paging.busy;
   live.older.current = older;
-  const status = live.open ? 'LIVE' : 'Connecting…';
   const waiting = older
     ? 'New entries: reload'
     : plural(live.count, 'new entry', 'new entries');
@@ -214,9 +214,7 @@ const AuditHistory = ({ query: key, restart }) => {
       /><//>`;
   return html`<div class="stack">
     <div class="row">
-      <span class=${live.open && !live.paused ? 'badge ok' : 'badge'}
-        >${live.paused ? 'Paused' : status}</span
-      >
+      ${live.paused ? html`<span class="badge">Paused</span>` : html`<${LiveBadge} state=${live.open ? 'open' : 'connecting'} />`}
       <button
         type="button"
         class="small"

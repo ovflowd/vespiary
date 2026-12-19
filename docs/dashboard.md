@@ -112,8 +112,8 @@ Chronological streams load ahead as you scroll, with skeleton rows while you wai
 logs, audit, job events and transcripts, approval history and request replies.
 Tab reaches the loading control. Scroll up for earlier chat messages and job output.
 Short lists such as active jobs, nodes, projects, integration cards and settings sections show
-everything together. Overview shows the eight latest events, newest first. Choose **View all activity**
-to open Logs.
+everything together. Overview shows as many recent events as fit in the card, newest first. Choose
+**View all activity** to open Logs.
 
 ## Queue and jobs
 

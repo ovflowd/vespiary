@@ -3,6 +3,7 @@ import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 import { api } from '../../lib/api.mjs';
 import { location } from '../../lib/router.mjs';
 import { AuditPanel } from '../../pages/security/audit-panel.mjs';
+import { expectLiveAlignment } from './live-alignment.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 
@@ -63,7 +64,8 @@ export default {
 export const Live = {
   play: async ({ canvasElement: root }) => {
     const canvas = within(root);
-    await canvas.findByText('LIVE');
+    await canvas.findByText('Live');
+    await expectLiveAlignment(root, canvas.getByText('Pause'));
     await expect(url).toBe(`/audit/stream?${filters}&after=au_2`);
     const bar = canvas.getByRole('search');
     const controls = [...bar.querySelectorAll('input,button')];
@@ -120,7 +122,7 @@ export const OlderPages = {
   parameters: { paged: true },
   play: async ({ canvasElement: root }) => {
     const canvas = within(root);
-    await canvas.findByText('LIVE');
+    await canvas.findByText('Live');
     canvas.queryByText('Load older')?.click();
     await canvas.findByText('test-au_1');
     send('au_3');
@@ -136,7 +138,7 @@ export const OlderPages = {
 export const Scrolled = {
   play: async ({ canvasElement: root }) => {
     const canvas = within(root);
-    await canvas.findByText('LIVE');
+    await canvas.findByText('Live');
     window.scrollTo({ top: 0 });
     for (let i = 30; i < 60; i++) {
       send(`au_${i}`);
