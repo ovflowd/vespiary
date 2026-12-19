@@ -10,7 +10,7 @@ import { createTestServices } from '#test/services.mjs';
 import { regressions } from '../evidence.mjs';
 import { fastForward } from '../fast-forward.mjs';
 import { approver } from '../land.mjs';
-import { control, nextEntry, readLane } from '../merge.mjs';
+import { control, controls, nextEntry, readLane, saveLane } from '../merge.mjs';
 import { processProject, tick } from '../processor.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Lane} from '../merge.mjs' */
@@ -36,6 +36,10 @@ it('orders eligible work, skips failed dependencies and gates standing approvals
     entries: [dependent, first, { ...first, id: 'c' }],
   };
   assert.equal(nextEntry(lane), first);
+  for (const state of ['unknown: verify', 'needs verification']) {
+    first.state = state;
+    assert.equal(nextEntry(lane), undefined);
+  }
   first.state = 'failed';
   assert.equal(nextEntry(lane)?.id, 'c');
   first.state = 'landed';
@@ -48,6 +52,12 @@ it('orders eligible work, skips failed dependencies and gates standing approvals
   delete lane.grant;
   assert.equal(approver(lane, dependent, 15), undefined);
 });
+it('rejects unsupported cancel, edit and bulk commands before dispatch', () => {
+  for (const action of ['cancel', 'edit', 'bulk']) {
+    assert.equal(controls.safeParse({ action, id: 'a' }).success, false);
+  }
+});
+
 it('accepts fixed or identical baseline failures and blocks new failures', () => {
   assert.deepEqual(
     regressions(['1-a', '1-b', 'ok', '1-d'], ['ok', '1-b', '1-c', '1-e']),
@@ -66,6 +76,9 @@ async function repository(home) {
       env: {
         PATH: process.env.PATH ?? '',
         HOME: home,
+        // The competing commit contains 401, which can look like an HTTP error.
+        GIT_AUTHOR_DATE: '1700000044 +0000',
+        GIT_COMMITTER_DATE: '1700000044 +0000',
         GIT_AUTHOR_NAME: 'Test',
         GIT_AUTHOR_EMAIL: 't@example.org',
         GIT_COMMITTER_NAME: 'Test',
@@ -83,7 +96,14 @@ async function repository(home) {
   return { source: `file://${cwd}`, run, head, base, moved };
 }
 for (const scenario of [
+  'exit1',
+  'exit255',
+  'refused',
+  'unreadable',
+  'cleanup',
+  'postmove',
   'move',
+  'lease',
   'land',
   'delete',
   'rewrite',
@@ -99,7 +119,12 @@ for (const scenario of [
       /** @type {unknown} */ ({
         ...t,
         isLeader: () => true,
-        verifyLeader: async () => true,
+        verifyLeader: async () => {
+          if (scenario === 'lease') {
+            await run('push', source, `${moved}:refs/heads/main`);
+          }
+          return true;
+        },
         log: console,
       })
     );
@@ -165,6 +190,12 @@ for (const scenario of [
     const pending = await readLane(ctx, p);
     if (scenario === 'failure') {
       assert.equal(pending.entries[0].state, 'failed');
+      await control(ctx, { action: 'remove', id }, 'agent', false);
+      await assert.rejects(
+        control(ctx, { action: 'retry', id }, 'owner', true)
+      );
+      const removed = await readLane(ctx, p);
+      assert.equal(removed.entries[0].state, 'removed');
       return;
     }
     assert.equal(pending.entries[0].state, 'needs decision');
@@ -214,6 +245,19 @@ for (const scenario of [
         await set(...args);
       };
     }
+    const unreadable = ['unreadable', 'cleanup'].includes(scenario);
+    let cleanupState = '';
+    if (['cleanup', 'exit1'].includes(scenario)) {
+      const get = kv.get;
+      kv.get = async (...args) => {
+        if (args[0] === 'git.minted') {
+          const saved = await readLane(ctx, p);
+          cleanupState = saved.entries[0].state;
+          throw new Error('cleanup unavailable');
+        }
+        return get(...args);
+      };
+    }
     /** Simulate concurrent changes to the remote. */
     async function changeRemote() {
       if (scenario === 'delete') {
@@ -225,7 +269,34 @@ for (const scenario of [
       if (scenario === 'diverge') {
         await run('branch', '-f', 'main', moved);
       }
-      if (['move', 'unknown'].includes(scenario)) {
+      if (unreadable || ['exit1', 'exit255', 'refused'].includes(scenario)) {
+        const bin = join(t.paths.home, 'bin');
+        await mkdir(bin);
+        ctx.env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+        await writeFile(
+          join(bin, 'git'),
+          `#!/bin/sh
+PATH=\${PATH#*:}
+if [ "$1" = push ]; then
+  ${scenario === 'refused' ? 'exit 1' : 'git "$@" || exit 99'}
+  touch attempted
+  exit ${scenario === 'exit255' ? 255 : 1}
+fi
+${unreadable ? 'if [ -f attempted ]; then exit 128; fi' : ''}
+exec git "$@"
+`,
+          { mode: 0o700 }
+        );
+      }
+      if (['move', 'postmove', 'unknown', 'exit255'].includes(scenario)) {
+        const tree = await run('rev-parse', `${head}^{tree}`);
+        let next = moved;
+        if (scenario === 'unknown') {
+          next = await run('commit-tree', tree, '-m', 'unrelated');
+        }
+        if (scenario === 'exit255') {
+          next = await run('commit-tree', tree, '-p', head, '-m', 'later');
+        }
         await writeFile(
           join(
             t.paths.home,
@@ -234,7 +305,7 @@ for (const scenario of [
             move ? 'pre-receive' : 'post-receive'
           ),
           `#!/bin/sh
-echo ${moved} >refs/heads/main
+echo ${next} >refs/heads/main
 `,
           { mode: 0o700 }
         );
@@ -246,6 +317,101 @@ echo ${moved} >refs/heads/main
       processProject(ctx, p, 'main'),
     ]);
     const final = await readLane(ctx, p);
+    const status = new Map([
+      ['unreadable', 1],
+      ['cleanup', 1],
+      ['refused', 1],
+      ['move', 1],
+      ['lease', 1],
+      ['postmove', 0],
+      ['exit255', 255],
+    ]).get(scenario);
+    if (status !== undefined) {
+      await verifyPause();
+      return;
+    }
+    /** Verify diagnostics and persistence across a second tick. */
+    async function verifyPause() {
+      if (scenario === 'cleanup') {
+        assert.equal(cleanupState, 'unknown: verify');
+      }
+      assert.equal(
+        final.entries[0].state,
+        'unknown: verify',
+        final.entries[0].reason
+      );
+      assert.equal(final.paused, true);
+      const alerts = await t.services.eventsLog.list({ types: ['alert'] });
+      const alert = alerts.find(row =>
+        String(row.data.text).includes(`${id} unknown: verify`)
+      );
+      assert.ok(alert);
+      const tip = await run('rev-parse', 'main');
+      const observed = unreadable ? 'unreadable' : tip;
+      assert.ok(
+        String(alert.data.text).includes(
+          `observed base ${observed}, candidate ${head}, old base ${base}, git exit ${status}`
+        ),
+        String(alert.data.text)
+      );
+      await tick(ctx);
+      const paused = await readLane(ctx, p);
+      assert.deepEqual(paused, final);
+      if (scenario === 'refused') {
+        await verifyOutcome();
+      }
+      if (scenario === 'unreadable') {
+        assert.equal(tip, head);
+        await verifyBlocked();
+        await tick(ctx);
+        const blocked = await readLane(ctx, p);
+        assert.deepEqual(blocked, final);
+        await control(
+          ctx,
+          { action: 'reconcile', id, candidate: head, outcome: 'landed' },
+          'owner',
+          true
+        );
+        const reconciled = await readLane(ctx, p);
+        assert.equal(reconciled.entries[0].state, 'landed');
+      }
+    }
+    /** An interrupted push may already have landed on the remote. */
+    async function verifyBlocked() {
+      for (const owner of [false, true]) {
+        const actor = owner ? 'owner' : 'agent';
+        for (const action of /** @type {const} */ ([
+          'remove',
+          'retry',
+          'priority',
+          'up',
+          'down',
+          'add',
+          'fix',
+          'approve',
+        ])) {
+          await assert.rejects(
+            control(ctx, { action, id }, actor, owner),
+            /needs reconciliation/
+          );
+        }
+      }
+      await assert.rejects(
+        control(ctx, { action: 'resume', id: p.id }, 'owner', true),
+        /needs reconciliation/
+      );
+    }
+    if (scenario === 'exit1') {
+      assert.equal(cleanupState, 'landed');
+      const reason = 'landed (read-back), git exit 1';
+      assert.equal(final.entries[0].state, 'landed', final.entries[0].reason);
+      assert.equal(final.entries[0].reason, reason);
+      const events = await audit.list({ action: 'merge.landed' });
+      assert.equal(events[0].data.reason, reason);
+      const revision = await run('rev-parse', 'main');
+      assert.equal(revision, head);
+      return;
+    }
     if (['unknown', 'uncertain'].includes(scenario)) {
       await verifyOutcome();
       return;
@@ -267,6 +433,11 @@ echo ${moved} >refs/heads/main
       };
       await assert.rejects(control(ctx, decision, 'agent', false));
       if (scenario === 'unknown') {
+        const legacy = structuredClone(final);
+        legacy.entries[0].state = 'needs verification';
+        await saveLane(ctx, final, legacy);
+        await verifyBlocked();
+        const tip = await run('rev-parse', 'main');
         await assert.rejects(
           control(ctx, decision, 'owner', true),
           /contradicts/
@@ -277,14 +448,100 @@ echo ${moved} >refs/heads/main
           'owner',
           true
         );
+        const events = await audit.list({ action: 'merge.not-landed' });
+        assert.equal(events[0].data.observedBase, tip);
+        assert.equal(events[0].data.new, head);
+        assert.equal(events[0].data.reconciledBy, 'owner');
       } else {
+        const descendant = controls.parse({
+          ...decision,
+          outcome: 'landed-descendant',
+        });
+        const inspect = controls.parse({
+          action: 'inspect',
+          id,
+          candidate: head,
+        });
+        if (scenario === 'refused') {
+          const before = await control(ctx, inspect, 'operator', true);
+          assert.equal(before?.tip, base);
+          assert.equal(before.outcome, 'not-landed');
+          await assert.rejects(
+            control(ctx, descendant, 'operator', true),
+            /contradicts/
+          );
+          // The interrupted push reaches the server after the worker paused.
+          await run('push', source, `${head}:refs/heads/main`);
+        }
+        const exact = await control(ctx, inspect, 'operator', true);
+        assert.equal(exact?.outcome, 'landed');
+        await assert.rejects(
+          control(ctx, descendant, 'operator', true),
+          /contradicts/
+        );
         const tree = await run('rev-parse', `${head}^{tree}`);
         const later = await run('commit-tree', tree, '-p', head, '-m', 'later');
-        await run('branch', '-f', 'main', later);
-        await control(ctx, decision, 'operator', true);
+        await run('push', source, `${later}:refs/heads/main`);
+        await assert.rejects(control(ctx, inspect, 'agent', false), /Owner/);
+        await assert.rejects(control(ctx, descendant, 'agent', false), /Owner/);
+        const preview = await control(ctx, inspect, 'operator', true);
+        assert.equal(preview?.tip, later);
+        assert.equal(preview.outcome, 'landed-descendant');
+        assert.match(preview.explanation, /recorded base/);
+        const inspected = await readLane(ctx, p);
+        assert.deepEqual(inspected, final);
+        if (scenario === 'refused') {
+          const invalid = structuredClone(final);
+          invalid.entries[0].state = 'needs verification';
+          await saveLane(ctx, final, invalid);
+          await assert.rejects(
+            control(ctx, descendant, 'operator', true),
+            /Cannot confirm/
+          );
+          const wrongBase = structuredClone(final);
+          wrongBase.entries[0].base = moved;
+          await saveLane(ctx, invalid, wrongBase);
+          await assert.rejects(
+            control(ctx, descendant, 'operator', true),
+            /recorded base/
+          );
+          await saveLane(ctx, wrongBase, final);
+        }
+        await assert.rejects(
+          control(ctx, decision, 'operator', true),
+          /contradicts/
+        );
+        await assert.rejects(
+          control(
+            ctx,
+            { ...decision, outcome: 'not-landed' },
+            'operator',
+            true
+          ),
+          /contradicts/
+        );
+        await control(ctx, descendant, 'operator', true);
+        const resolved = await readLane(ctx, p);
+        assert.equal(resolved.entries[0].state, 'landed');
+        assert.equal(resolved.entries[0].candidate, head);
+        assert.equal(resolved.entries[0].observedBase, later);
+        await assert.rejects(
+          control(ctx, descendant, 'operator', true),
+          /ambiguous landing/
+        );
+        await assert.rejects(
+          control(ctx, { action: 'retry', id }, 'operator', true)
+        );
+        await assert.rejects(
+          control(ctx, { action: 'add', id }, 'operator', true)
+        );
         const events = await audit.list({ action: 'merge.landed' });
         assert.equal(events.length, 1);
         assert.equal(events[0].actor, 'operator');
+        assert.equal(events[0].data.outcome, 'landed-descendant');
+        assert.equal(events[0].data.observedBase, later);
+        assert.equal(events[0].data.old, base);
+        assert.equal(events[0].data.new, head);
         assert.equal(events[0].data.approver, 'owner');
       }
       await control(ctx, { action: 'resume', id: p.id }, 'owner', true);
@@ -293,13 +550,14 @@ echo ${moved} >refs/heads/main
         nextEntry(recovered)?.id,
         scenario === 'unknown' ? id : dependent.id
       );
-      if (scenario === 'uncertain') {
+      if (scenario !== 'unknown') {
         await tick(ctx);
         const advanced = await readLane(ctx, p);
-        assert.equal(
-          advanced.entries.find(e => e.id === dependent.id)?.state,
-          'rebasing'
-        );
+        const next = advanced.entries.find(e => e.id === dependent.id);
+        const tip = await run('rev-parse', 'main');
+        assert.equal(tip, recovered.entries[0].observedBase);
+        assert.equal(next?.state, 'rebasing');
+        assert.equal(next.base, tip);
       }
     }
     assert.equal(
@@ -323,7 +581,7 @@ echo ${moved} >refs/heads/main
       assert.deepEqual(drained, []);
       return;
     }
-    assert.equal(sha, move || scenario === 'diverge' ? moved : base);
+    assert.equal(sha, scenario === 'diverge' ? moved : base);
     assert.equal(final.entries[0].approved, undefined);
     await tick(ctx);
     const retried = await readLane(ctx, p);
@@ -357,11 +615,14 @@ it('rejects unsigned candidates and fences a concurrent update at push time', as
   );
   options.cwd = join(t.paths.home, 'race');
   await mkdir(options.cwd);
-  await assert.rejects(
-    fastForward(options, { ...target, verify: false }, async () => {
+  const result = await fastForward(
+    options,
+    { ...target, verify: false },
+    async () => {
       await run('push', source, `${moved}:refs/heads/main`);
-    })
+    }
   );
+  assert.equal(result?.confirmed, false);
   const sha = await run('rev-parse', 'main');
   assert.equal(sha, moved);
   options.cwd = join(t.paths.home, 'divergent');

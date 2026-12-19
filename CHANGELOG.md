@@ -635,6 +635,14 @@ Each release's notes are its section of this file (see
   File sharing tests resolve temporary paths on macOS and Windows, and daemon tests keep
   Unix socket paths short even when a temporary directory points to a longer path.
 
+- The merge queue now confirms a landing automatically only when the remote tip matches
+  the candidate. After an update attempt, it retries only if GitHub explicitly rejects
+  a non-fast-forward update and the queue verifies that the base moved. Ambiguous results
+  pause the queue for that base even if cleanup fails. Only an owner can resolve them
+  before removal or resume. If the branch has advanced, the queue can verify and record
+  that the new tip descends from both the candidate and the old base, preserving later
+  commits. Removed entries can no longer be retried.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

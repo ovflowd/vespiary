@@ -39,7 +39,7 @@ const verifyRange = async (options, range, publicKey) => {
  * @param {GitOptions & {cwd:string}} options - Private directory and transport
  * @param {{source:string,base:string,branch:string,head:string,expected:string,method?:string,reviewed?:string,verify:boolean,publicKey?:string|null,transport?:import("./types.d.ts").Transport|null}} target - Approved refs
  * @param {()=>Promise<void>} authorize - Last check before push
- * @returns {Promise<string|null>} Old base or null for a divergent branch
+ * @returns Swap result or null if a ref changed before the attempt
  */
 export const fastForward = async (options, target, authorize) => {
   const { source, base, branch, head, expected } = target;
@@ -93,8 +93,12 @@ export const fastForward = async (options, target, authorize) => {
     return null;
   }
   await authorize();
-  await swap(options, target);
-  return expected;
+  try {
+    const result = await swap(options, target);
+    return result;
+  } catch {
+    return { status: 'exit unavailable', refused: false, confirmed: false };
+  }
 };
 /** @param {GitOptions} options - Private repository
  * @param {{expected:string,head:string,method?:string,reviewed?:string}} target - Approved history */

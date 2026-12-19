@@ -9,13 +9,14 @@ import { leaseKey, leased } from './queue-lease.mjs';
 import { policyFor } from './queue-policy.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
+/** @import {QueueWork} from './land.mjs' */
 /** @import {Lane,Entry} from './merge.mjs' */
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
- * @param {Lane} lane - Working copy
- * @param {Entry} e - Next work */
-async function land(ctx, p, lane, e) {
+ * @param {QueueWork} work - Current entry and resources held until persistence */
+async function land(ctx, p, work) {
+  const { lane, entry: e } = work;
   const { jobs } = ctx.services;
   const policy = await policyFor(ctx, p);
   const source = await jobs.get(e.id);
@@ -43,7 +44,7 @@ async function land(ctx, p, lane, e) {
       throw conflict('Required checks no longer pass');
     }
   }
-  const sha = await remote(ctx, p, lane, e);
+  const sha = await remote(ctx, p, work);
   if (sha !== e.candidate) {
     return requeue(ctx, p, lane, e);
   }
@@ -109,9 +110,9 @@ async function check(ctx, p, source, e) {
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
- * @param {Lane} lane - Working copy
- * @param {Entry} e - Next work */
-async function advance(ctx, p, lane, e) {
+ * @param {QueueWork} work - Current entry and resources held until persistence */
+async function advance(ctx, p, work) {
+  const { lane, entry: e } = work;
   const { jobs } = ctx.services;
   const policy = await policyFor(ctx, p);
 
@@ -121,14 +122,14 @@ async function advance(ctx, p, lane, e) {
     throw conflict('Reviewed work changed');
   }
   if (e.state === 'landing') {
-    return land(ctx, p, lane, e);
+    return land(ctx, p, work);
   }
   if (e.state === 'waiting') {
-    e.base = await remote(ctx, p, lane, e);
+    e.base = await remote(ctx, p, work);
     await integrate(ctx, e, policy, source);
     return;
   }
-  const current = await remote(ctx, p, lane, e);
+  const current = await remote(ctx, p, work);
   if (current !== e.base) {
     return requeue(ctx, p, lane, e);
   }
@@ -177,6 +178,7 @@ export async function processProject(ctx, p, base) {
  * @param {Project} p - Project
  * @param {{base:string,id:string}} claim - Leased branch */
 async function processLane(ctx, p, { base, id }) {
+  await using cleanup = new AsyncDisposableStack();
   let old = await readLane(ctx, p, base);
   const lane = structuredClone(old);
   const policy = await policyFor(ctx, p);
@@ -194,7 +196,7 @@ async function processLane(ctx, p, { base, id }) {
       await saveLane(ctx, old, lane);
       old = structuredClone(lane);
     }
-    await advance(ctx, p, lane, entry);
+    await advance(ctx, p, { lane, entry, cleanup });
   } catch (error) {
     if (policy.pauseOnRedBase && entry.baseline?.some(v => v !== 'ok')) {
       lane.paused = true;
