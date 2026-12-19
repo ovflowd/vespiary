@@ -7,6 +7,9 @@ import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { socketFetch } from '#core/socket-fetch.mjs';
 import { startDaemon } from '#src/daemon.mjs';
+import { mockHookHost } from '#test/hook-host.mjs';
+
+mockHookHost();
 
 /**
  * @import {

@@ -4,6 +4,7 @@ import { access, stat, statfs } from 'node:fs/promises';
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { isNotFound } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
+import { deployedProblems, RECOVERY } from '#security/deployed-hooks.mjs';
 
 import { GIB, LOW_DISK_GIB, MIN_NODE_VERSION } from '../constants.mjs';
 import { which } from '../system.mjs';
@@ -258,4 +259,22 @@ export const diskCheck = async home => {
       detail: /** @type {Error} */ (error).message,
     };
   }
+};
+
+/**
+ * @param {string} home - The daemon home
+ * @param {string|null} user - The daemon account
+ * @param {string|null} agent - The job account
+ * @returns {Promise<Check>} Health of deployed commands
+ */
+export const gateCheck = async (home, user = null, agent = null) => {
+  const problems = await deployedProblems(home, user, agent);
+  return {
+    id: 'orchestrator-gate',
+    label: 'Claude Code hooks',
+    status: problems.length ? 'fail' : 'ok',
+    detail: problems.length
+      ? [...problems, RECOVERY].join(' ')
+      : 'No broken deployed hooks found',
+  };
 };

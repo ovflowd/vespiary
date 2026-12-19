@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
@@ -85,9 +85,12 @@ export async function tempDir(prefix = 'vsp-cli-') {
  */
 export async function fakeBin(dir, scripts) {
   const bin = join(dir, 'bin');
-  await mkdir(bin, { recursive: true });
+  await mkdir(bin, { recursive: true, mode: 0o700 });
+  await chmod(bin, 0o700);
   for (const [name, body] of Object.entries(scripts)) {
-    await writeFile(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    const path = join(bin, name);
+    await writeFile(path, `#!/bin/sh\n${body}\n`, { mode: 0o700 });
+    await chmod(path, 0o700);
   }
   return bin;
 }

@@ -1,3 +1,4 @@
+import { resolveHome } from '#core/paths.mjs';
 import { jobTotal } from '#executor/capacity.mjs';
 
 import { advisoriesCheck } from './advisories.mjs';
@@ -7,6 +8,7 @@ import { daemonChecks } from './daemon.mjs';
 import {
   configCheck,
   diskCheck,
+  gateCheck,
   nodeCheck,
   permissionsCheck,
   toolChecks,
@@ -111,6 +113,20 @@ const jobChecks = async (daemon, environment) => {
 };
 
 /**
+ * @param {import('#config/types.d.ts').BootstrapConfig|null} config - Local config
+ * @param {string|undefined} home - Requested home
+ * @param {NodeJS.ProcessEnv} env - CLI environment
+ * @param {import('./types.d.ts').DaemonEnvironment|null} daemon - Daemon environment
+ * @returns {Promise<Check>} Deployed hooks
+ */
+const checkDeployed = (config, home, env, daemon) =>
+  gateCheck(
+    config?.home ?? home ?? resolveHome(env),
+    daemon?.user,
+    config?.executor.agentUser
+  );
+
+/**
  * Runs every check of this installation, in a fixed order: the platform, the
  * environment the checks use, the tools, the config and its files, the
  * daemon and its store, the agent CLIs, what the daemon reports, and the
@@ -130,6 +146,7 @@ export const runDoctor = async ({ env, home, configFile, client }) => {
   });
   const { config } = environment;
   const tools = await toolChecks(environment.env);
+  const gate = await checkDeployed(config, home, env, daemon.environment);
   const updates = await systemUpdatesCheck({
     home: config?.home ?? null,
     agentUser: config?.executor.agentUser ?? null,
@@ -139,6 +156,7 @@ export const runDoctor = async ({ env, home, configFile, client }) => {
     nodeCheck(),
     environment.check,
     ...tools,
+    gate,
     updates,
     loaded.check,
   ];

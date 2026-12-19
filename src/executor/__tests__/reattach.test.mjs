@@ -101,6 +101,45 @@ describe('executor restart', () => {
     assert.equal(usage[0]?.inputTokens, 1500);
   });
 
+  it('restarts a stale Claude job with fresh hooks without consuming its only attempt', async t => {
+    const h = await createExecutorHarness();
+    const job = await startLongJob(h, { FAKE_AGENT_SLEEP_MS: '2000' }, 1);
+    const first = h.executor({ monitorMs: 60_000 });
+    const second = h.executor({ monitorMs: 300 });
+    t.after(async () => {
+      await first.stop();
+      await second.stop();
+      await h.cleanup();
+    });
+    await first.start();
+    await waitForState(h.services, job.id, ['running']);
+    await pidInfo(h, job.id);
+    await first.stop();
+    const path = join(h.paths.job(job.id).dir, 'claude-settings.json');
+    await writeFile(
+      path,
+      '{"hooks":{"PreToolUse":[{"hooks":[{"command":"/retired/node /retired/cli"}]}]}}'
+    );
+    await second.start();
+    await waitUntil(
+      async () => {
+        const settings = await readFile(path, 'utf8').catch(() => '');
+        return (
+          settings.includes('gate --scope job') &&
+          !settings.includes('/retired')
+        );
+      },
+      { what: 'fresh job hooks' }
+    );
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    assert.equal(done.attempts, 0);
+  });
+
   it('settles a job that finished while the daemon was down', async t => {
     const h = await createExecutorHarness();
     const job = await startLongJob(h, { FAKE_AGENT_SLEEP_MS: '300' });

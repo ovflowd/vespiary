@@ -543,8 +543,12 @@ sign-in answers only the token or web session that started it: another admin get
 
 ## The confirmation gate
 
-Claude Code runs, both jobs and the orchestrator, get `vespiary gate` as a `PreToolUse` hook. It
-checks each Bash, Monitor and PowerShell command, file read and file edit before it runs:
+Claude Code runs, both jobs and the orchestrator, get `vespiary gate` as a `PreToolUse` hook.
+The daemon writes absolute paths to its Node.js executable and Vespiary CLI script so the hook
+works even when the service's `PATH` contains neither program. `vespiary doctor` starts the
+orchestrator hook locally with empty input to check that it can run without requesting approval.
+
+The gate checks each Bash, Monitor and PowerShell command, file read and file edit before it runs:
 
 - **Deny**, always: printing or reading credentials (`gh auth token`, git credential helpers, token
   variables, environment dumps, credential files and keys, `master.key`, `/proc/*/environ`),
@@ -570,9 +574,24 @@ An `ask` becomes an [approval](#approvals) that names every rule the command mat
 whole command. The dashboard shows all of it, and chat shows the first 300 characters. A command
 longer than 2000 characters is denied instead.
 
-If the hook can't start or times out, Claude Code 2.1.295 or later blocks the call. Older versions
-let it through. An error inside the gate itself, such as a tool input it doesn't expect, lets the
-call through and is logged with the decision `error`.
+Gated jobs and orchestrators require Claude Code 2.1.295 or later. Vespiary refuses to launch
+them if it cannot verify that version. Claude Code blocks the call if the hook cannot start,
+crashes or times out (`onFailure: block`). An error inside the gate itself, such as unexpected
+tool input, lets the call through and is logged with the decision `error`.
+
+### Recovering a stale hook
+
+If every Bash call fails after an upgrade, run `vespiary doctor` from an operator shell.
+It checks the deployed gate and status line commands without executing them. A missing
+`/usr/local/lib/node_modules/vespiary/bin/vespiary.mjs` can mean a session still points to a
+retired release. Check `claude --version` and `/usr/local/bin/vespiary version`. If the latter
+fails, reinstall the current release under the same prefix to restore the bin link.
+
+With the fixed release installed, run `sudo systemctl restart vespiary` (or
+`systemctl --user restart vespiary` for a user unit). The daemon alerts on broken settings,
+resumes affected orchestrators with fresh settings and restarts stale live jobs on their
+existing leases. If a session is still blocked, run
+`vespiary orchestrator restart`. Run `vespiary doctor` again to verify recovery.
 
 ### The gate's log
 

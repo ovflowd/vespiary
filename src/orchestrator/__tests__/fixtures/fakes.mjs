@@ -3,9 +3,13 @@ import { setImmediate } from 'node:timers/promises';
 
 import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
+import { buildClaudeInteractive } from '#providers/claude/invocation.mjs';
+import { mockHookHost } from '#test/hook-host.mjs';
 import { createTestServices, TEST_KEY } from '#test/services.mjs';
 
 import { createOrchestrator } from '../../controller.mjs';
+
+mockHookHost();
 
 /**
  * @import {
@@ -146,6 +150,10 @@ export function createFakeProvider(options = {}) {
         },
         stdin: 'ignore',
         files: [
+          ...buildClaudeInteractive({
+            ...opts,
+            detected: { installed: true, version: '2.1.295' },
+          }).files.filter(file => file.path.endsWith('claude-settings.json')),
           {
             path: join(String(opts.filesDir), 'settings.json'),
             content: '{}\n',

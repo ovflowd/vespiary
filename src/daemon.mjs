@@ -17,6 +17,7 @@ import { createPaths, ensureHomeDirs } from '#core/paths.mjs';
 import { every } from '#core/schedule.mjs';
 import { createSecrets, loadMasterKey } from '#core/secrets.mjs';
 import { VERSION } from '#core/version.mjs';
+import { deployedProblems, RECOVERY } from '#security/deployed-hooks.mjs';
 import { createServices } from '#services/index.mjs';
 import { createStoreFilesWatch } from '#store/files-watch.mjs';
 import { openStore, readStoreTime } from '#store/index.mjs';
@@ -429,6 +430,24 @@ const attachLogSink = (sink, services, shutdown) => {
 };
 
 /**
+ * @param {import('./types.d.ts').ModuleContext} ctx - Daemon services
+ */
+const checkHooks = async ({ paths, config, services, log }) => {
+  const problems = await deployedProblems(
+    paths.home,
+    null,
+    config.executor.agentUser
+  );
+  for (const problem of problems) {
+    const text = [problem, RECOVERY].join(' ');
+    log.error(text);
+    await services.eventsLog.append('alert', {
+      data: { level: 'error', kind: 'hooks', text },
+    });
+  }
+};
+
+/**
  * Boots the store-backed part of a node: migrations, services, seed, node
  * registration, API (TCP + unix socket), pidfile, timers, leader election
  * and modules.
@@ -494,6 +513,7 @@ const bootNode = async (node, { options, store, shutdown, listenFds }) => {
   const intervals = { ...DEFAULT_INTERVALS, ...options.intervals };
   const checkFiles = createStoreFilesWatch(store, log);
 
+  await checkHooks(ctx);
   startTimers(ctx, { store, storeClock, intervals, shutdown, checkFiles });
   await startLeadership(elector, registry, { log, shutdown });
   await checkFiles();
