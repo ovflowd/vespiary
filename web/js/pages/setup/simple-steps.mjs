@@ -2,10 +2,11 @@ import { useState } from 'preact/hooks';
 
 import { Modal } from '../../components/dialog.mjs';
 import { AccountForm } from '../../components/forms/account-form.mjs';
-import { ProjectForm } from '../../components/forms/project-form.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { LoginTool } from '../../components/login-tool.mjs';
 import { PeoplePanel, useChatPlatforms } from '../../components/people.mjs';
+import { Badge, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { AUTH_KIND_LABELS } from '../../lib/constants.mjs';
 import { providerLabel } from '../../lib/format.mjs';
@@ -14,43 +15,161 @@ import { html } from '../../lib/html.mjs';
 import { canSignIn } from '../../lib/login.mjs';
 import { href } from '../../lib/router.mjs';
 import { SignIn } from '../accounts/sign-in.mjs';
+import { AccountForm as GitAccountForm } from '../git/account-form.mjs';
+import { DeviceSignIn } from '../git/device-sign-in.mjs';
+import { ProjectWithAccount } from '../projects/import-dialog.mjs';
+import { accountIcon, sourceIcon } from '../projects/sources.mjs';
 import { StepFooter, StepSection } from './steps.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
 /**
- * The accounts added so far, with "Sign in" on the ones the node can sign in.
+ * A saved account and its sign-in state.
  *
- * @param {{ list: any[], onSignIn: (account: any) => void }} props - The
- * accounts and the sign-in opener
- * @returns {Markup} The list
+ * @param {{ account:any, icon:string, detail:string, children:Markup }} props - Account identity and status
+ * @returns {Markup} The row
  */
-const AddedAccounts = ({ list, onSignIn }) =>
-  html`<ul class="bar-list">
-    ${list.map(
-      account =>
-        html`<li class="row between">
-          <span>${account.label}</span><${LoginTool} id=${account.provider} />
-          <span class="row">
-            <span class="muted small"
-              >${providerLabel(account.provider)} ·
-              ${AUTH_KIND_LABELS[account.authKind]}</span
-            >
-            ${
-              canSignIn(account)
-                ? html`<button
-                    type="button"
-                    class="small"
-                    onClick=${() => onSignIn(account)}
-                  >
-                    <${Icon} name="login" />Sign in
-                  </button>`
-                : null
-            }
-          </span>
-        </li>`
-    )}
+const AccountItem = ({ account, icon, detail, children }) =>
+  html`<li class="row between">
+    <span class="with-icon"
+      ><${IntegrationIcon} kind=${icon} size="small" />
+      <span class="name-and-line"
+        ><strong>${account.label}</strong
+        ><span class="muted small">${detail}</span></span
+      ></span
+    >
+    ${children}
+  </li>`;
+
+/**
+ * Only device credentials can renew through the wizard.
+ *
+ * @param {{ account: any, onRenew: (account: any) => void }} props - Host account and sign-in opener
+ * @returns {Markup} The account and any sign-in action
+ */
+const GitItem = ({ account, onRenew }) => {
+  const login = account.username ?? account.lastCheck?.login;
+  const expired = account.expiresAt && account.expiresAt <= Date.now();
+  const failed = account.lastCheck?.status === 'fail';
+  const issue = expired ? 'Expired' : failed && 'Check failed';
+  const canRenew = issue && ['cli', 'oauth'].includes(account.method);
+  return html`<${AccountItem}
+    account=${account}
+    icon=${accountIcon(account)}
+    detail=${login ? `${login} · ${account.host}` : account.host}
+  >
+    <span class="row"
+      ><${Badge} tone=${issue ? 'warn' : 'ok'}>${issue || 'Connected'}<//>
+      ${canRenew ? html`<button type="button" class="small" onClick=${() => onRenew(account)}><${Icon} name="login" />Sign in</button>` : null}</span
+    >
+  <//>`;
+};
+
+/**
+ * Git credentials are optional, even when adding a provider account.
+ *
+ * @returns {Markup} Connected hosts and the add dialog
+ */
+const GitAccounts = () => {
+  const git = useResource(signal => api.get('/git/accounts', { signal }), []);
+  const [adding, setAdding] = useState(false);
+  const [renew, setRenew] = useState(/** @type {any} */ (null));
+  /** Closes the dialog after adding a credential. */
+  const done = () => {
+    setAdding(false);
+    setRenew(null);
+    void git.reload();
+  };
+  return html`<${StepSection} title="Git accounts">
+    <div class="stack">
+      <p>
+        Connect a Git account to access private repositories and push branches.
+      </p>
+      <${ErrorNotice} error=${git.error} retry=${git.reload} />
+      ${
+        git.data?.accounts.length
+          ? html`<ul class="setup-list">
+              ${git.data.accounts.map((/** @type {any} */ account) => html`<${GitItem} key=${account.id} account=${account} onRenew=${setRenew} />`)}
+            </ul>`
+          : null
+      }
+      <div class="row">
+        <button type="button" onClick=${() => setAdding(true)}>
+          <${Icon} name="plus" />Add Git account
+        </button>
+      </div>
+    </div>
+    <${Modal}
+      open=${Boolean(renew)}
+      title=${`Sign in to ${renew?.label ?? ''}`}
+      onClose=${() => setRenew(null)}
+    >
+      ${renew && html`<${DeviceSignIn} account=${renew} onDone=${done} />`}
+    <//>
+    <${Modal}
+      open=${adding}
+      title="Add Git account"
+      onClose=${() => setAdding(false)}
+    >
+      ${adding && html`<${GitAccountForm} onDone=${done} onCancel=${() => setAdding(false)} />`}
+    <//>
+  <//>`;
+};
+
+/**
+ * Only a matching CLI home proves a saved account is signed in. The
+ * provider's default home can belong to someone else.
+ *
+ * @param {{list:any[], onSignIn:(account:any)=>void, completed:string[]}} props - Accounts and sign-ins this visit
+ * @returns {Markup} The provider accounts
+ */
+const AddedAccounts = ({ list, onSignIn, completed }) => {
+  const providers = useResource(
+    signal => api.get('/providers', { signal }),
+    []
+  );
+  return html`<ul class="setup-list">
+    ${list.map(account => {
+      const connected =
+        account.secret?.set ||
+        completed.includes(account.id) ||
+        providers.data?.providers.some(
+          (/** @type {any} */ provider) =>
+            provider.id === account.provider &&
+            provider.detected?.authenticated &&
+            provider.login?.account?.id === account.id
+        );
+      const kind =
+        account.authKind === 'cli_login'
+          ? 'CLI login'
+          : AUTH_KIND_LABELS[account.authKind];
+      let status = null;
+      if (account.enabled === false) {
+        status = html`<${Badge}>Disabled<//>`;
+      } else if (connected) {
+        status = html`<${Badge} tone="ok">Connected<//>`;
+      } else if (canSignIn(account) && !providers.loading) {
+        status = html`<${LoginTool} id=${account.provider}
+          ><button
+            type="button"
+            class="small"
+            onClick=${() => onSignIn(account)}
+          >
+            <${Icon} name="login" />Sign in
+          </button><//
+        >`;
+      }
+      return html`<${AccountItem}
+        key=${account.id}
+        account=${account}
+        icon=${account.provider}
+        detail=${`${providerLabel(account.provider)} · ${kind}`}
+      >
+        ${status}
+      <//>`;
+    })}
   </ul>`;
+};
 
 /**
  * Adds provider accounts, listing the ones added so far. A new CLI-login
@@ -61,6 +180,7 @@ const AddedAccounts = ({ list, onSignIn }) =>
  */
 export const AccountsStep = ({ onChange }) => {
   const accounts = useResource(signal => api.get('/accounts', { signal }), []);
+  const [completed, setCompleted] = useState(/** @type {string[]} */ ([]));
   const [signingIn, setSigningIn] = useState(/** @type {any} */ (null));
   /** @type {any[]} */
   const list = accounts.data?.accounts ?? [];
@@ -75,21 +195,23 @@ export const AccountsStep = ({ onChange }) => {
 
   return html`<div class="stack">
     <p>
-      Add an account for each provider you picked. Add more than one account per
-      provider to spread the load across their rate limits.
+      Add an account for each provider you picked. Multiple accounts let agents
+      share the load across rate limits.
     </p>
-    ${list.length > 0 ? html`<${AddedAccounts} list=${list} onSignIn=${setSigningIn} />` : null}
+    <${ErrorNotice} error=${accounts.error} retry=${accounts.reload} />
+    ${list.length > 0 ? html`<${AddedAccounts} list=${list} completed=${completed} onSignIn=${setSigningIn} />` : null}
     <${StepSection}
       title=${list.length > 0 ? 'Add another account' : 'Add an account'}
     >
       <${AccountForm} onDone=${added} />
     <//>
+    <${GitAccounts} />
     <${Modal}
       open=${Boolean(signingIn)}
-      title=${`Sign ${signingIn?.label ?? ''} in`}
+      title=${`Sign in to ${signingIn?.label ?? ''}`}
       onClose=${() => setSigningIn(null)}
     >
-      ${signingIn ? html`<${SignIn} account=${signingIn} onClose=${() => setSigningIn(null)} />` : null}
+      ${signingIn ? html`<${SignIn} account=${signingIn} onDone=${() => setCompleted(ids => [...ids, signingIn.id])} onClose=${() => setSigningIn(null)} />` : null}
     <//>
     <${StepFooter}
       step="accounts"
@@ -106,31 +228,54 @@ export const AccountsStep = ({ onChange }) => {
  * @returns {Markup} The step
  */
 export const ProjectStep = ({ onChange }) => {
+  const [adding, setAdding] = useState(false);
+  const git = useResource(signal => api.get('/git/accounts', { signal }), []);
   const projects = useResource(signal => api.get('/projects', { signal }), []);
   /** @type {any[]} */
   const list = projects.data?.projects ?? [];
 
   return html`<div class="stack">
-    <p>
-      A project is a git repository (cloned on each node) or a folder on the
-      node. Every job runs in its own worktree of it, on its own branch.
-    </p>
-    ${
-      list.length > 0
-        ? html`<ul class="bar-list">
-            ${list.map(project => html`<li class="row between"><strong>${project.name}</strong><code class="small">${project.source}</code></li>`)}
-          </ul>`
-        : null
-    }
-    <${StepSection}
-      title=${list.length > 0 ? 'Add another project' : 'Add your first project'}
-    >
-      <${ProjectForm}
-        onDone=${() => {
-          void projects.reload();
-          onChange?.();
-        }}
-      />
+    <${ErrorNotice} error=${projects.error} retry=${projects.reload} />
+    <${ErrorNotice} error=${git.error} retry=${git.reload} />
+    <${Loaded} loading=${projects.loading}>
+      ${
+        list.length > 0 &&
+        html`<ul class="setup-list setup-projects">
+          ${list.map(
+            project =>
+              html`<li key=${project.id} class="row between">
+                <strong>${project.name}</strong
+                ><span class="with-icon"
+                  ><${IntegrationIcon}
+                    kind=${sourceIcon(project, git.data?.accounts)}
+                    size="small"
+                  /><code class="small">${project.source}</code></span
+                >
+              </li>`
+          )}
+        </ul>`
+      }
+      ${
+        list.length > 0 && !adding
+          ? html`<div class="row">
+              <button type="button" onClick=${() => setAdding(true)}>
+                <${Icon} name="plus" />Add project
+              </button>
+            </div>`
+          : html` <${StepSection}
+              title=${list.length ? 'Add another project' : 'Add your first project'}
+            >
+              <${ProjectWithAccount}
+                accounts=${git.data?.accounts ?? []}
+                onCancel=${list.length ? () => setAdding(false) : undefined}
+                onDone=${() => {
+                  setAdding(false);
+                  void projects.reload();
+                  onChange?.();
+                }}
+              />
+            <//>`
+      }
     <//>
     <${StepFooter}
       step="project"

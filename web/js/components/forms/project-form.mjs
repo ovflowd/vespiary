@@ -20,7 +20,7 @@ const SOURCE_FIELD = {
   git: {
     label: 'Repository URL',
     placeholder: 'git@github.com:org/repo.git or https://…',
-    hint: 'SSH or HTTPS. Private repositories need a deploy key or credential helper on every node.',
+    hint: 'SSH or HTTPS. Enter the URL to choose a Git account for that host.',
   },
   path: {
     label: 'Absolute path',

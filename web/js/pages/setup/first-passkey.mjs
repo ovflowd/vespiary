@@ -249,7 +249,7 @@ const OwnerStep = ({ code, check, onBack }) => {
           busy=${form.busy}
           disabled=${unsupported}
           icon=${keyIcon()}
-          >Create passkey and continue<//
+          >Create passkey<//
         >
       <//>
     </div>

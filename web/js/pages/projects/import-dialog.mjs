@@ -211,15 +211,27 @@ const ManualImport = ({ onDone, onCancel }) => {
     signal => api.get('/git/accounts', { signal }),
     []
   );
-  /** @type {any[]} */
-  const list = accounts.data?.accounts ?? [];
+  return html`<${ProjectWithAccount}
+    accounts=${accounts.data?.accounts ?? []}
+    onDone=${onDone}
+    onCancel=${onCancel}
+  />`;
+};
+
+/**
+ * Keeps the credential used to check push access as the project's mapping.
+ *
+ * @param {{ accounts: any[], onDone: (project: any) => void, onCancel?: () => void }} props - Host accounts and form actions
+ * @returns {Markup} The project form
+ */
+export const ProjectWithAccount = ({ accounts: list, onDone, onCancel }) => {
   const [account, setAccount] = useState('');
   /** @param {any} project - The project just added */
   const created = async project => {
     const picked = accountOnHost(project.source, list, account);
 
     try {
-      if (picked) {
+      if (picked && project.sourceKind === 'git') {
         await saveAccount(project, null, picked);
       }
     } catch (error) {
