@@ -81,14 +81,22 @@ const copyInto = async (store, dir) => {
  * Backups of a SQLite store, made through the daemon's own connection: no
  * other program may open a live database (store/sqlite-files.mjs says why).
  *
- * @param {{ store: Store, paths: Paths }} deps - The store and the home's
+ * @param {{ store: Store, paths: Paths, clock?:{now:()=>number} }} deps - The store and the home's
  * paths
- * @returns {{ create: () => Promise<StoreBackup> }} The service
+ * @returns {{ create: () => Promise<StoreBackup>, readonly failedAt:number|null }} The service
  */
-export const createBackupService = ({ store, paths }) => {
+export const createBackupService = ({ store, paths, clock = Date }) => {
   let busy = false;
+  let failedAt = /** @type {number|null} */ (null);
 
   return {
+    /**
+     * Last failed copy in this daemon, until the next successful backup.
+     * @returns {number|null} Failure time
+     */
+    get failedAt() {
+      return failedAt;
+    },
     /**
      * Makes one copy of the store, checked, and returns it open with its
      * size and SHA-256. The file is already deleted from disk: the handle
@@ -122,11 +130,15 @@ export const createBackupService = ({ store, paths }) => {
           const { size, sha256 } = await digest(handle);
 
           opened.move();
+          failedAt = null;
 
           return { handle, size, sha256 };
         } finally {
           await rm(dir, { recursive: true, force: true });
         }
+      } catch (error) {
+        failedAt = clock.now();
+        throw error;
       } finally {
         busy = false;
       }

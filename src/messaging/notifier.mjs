@@ -52,7 +52,7 @@ const recordDm = async ({ hub, log }, sent) => {
  * @returns {Promise<DmOutcome>} Skip when the channel cannot reach them
  * privately at all
  */
-const dmOn = async (deps, runtime, person, message) => {
+export const dmOn = async (deps, runtime, person, message) => {
   const platformId = identityOn(person, runtime.config.platform);
 
   if (!platformId || !runtime.config.dm) {

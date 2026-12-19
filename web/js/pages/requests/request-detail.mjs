@@ -53,7 +53,7 @@ const Replies = ({ replies }) => {
  * props - The request id and a callback told whether the reply closed it
  * @returns {Markup} The form
  */
-const ReplyForm = ({ id, onSent }) => {
+export const ReplyForm = ({ id, onSent }) => {
   const [text, setText] = useState('');
   const [close, setClose] = useState(false);
   const [busy, setBusy] = useState(false);

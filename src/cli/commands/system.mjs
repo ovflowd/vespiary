@@ -137,6 +137,41 @@ const registerDaemon = (io, program) => {
  * @returns {void}
  */
 const registerStatus = (io, program) => {
+  const inbox = clientOptions(
+    program
+      .command('notifications')
+      .description('list notifications and pending actions')
+      .option('--delivery <json>', 'set kinds, channels and quiet hours')
+      .option('--cursor <offset>')
+      .option('--action <action>', 'read, dismiss, 1h, 1d or readAll')
+      .option('--key <key>')
+  );
+  bind(io, inbox, async ctx => {
+    const client = await ctx.client();
+    let data;
+    if (ctx.opts.delivery) {
+      data = await client.post('/notifications', {
+        ...JSON.parse(ctx.opts.delivery),
+        action: 'delivery',
+      });
+    } else if (ctx.opts.action) {
+      data = await client.post('/notifications', {
+        action: ctx.opts.action,
+        key: ctx.opts.key,
+      });
+    } else {
+      data = await client.get('/notifications', { cursor: ctx.opts.cursor });
+    }
+    ctx.out.result(data, page => {
+      ctx.out.line(`${page.count} need action`);
+      for (const row of page.items) {
+        ctx.out.line([row.key, row.severity, row.title, row.detail].join('  '));
+      }
+      if (page.next !== null) {
+        ctx.out.line(`--cursor ${page.next}`);
+      }
+    });
+  });
   const command = clientOptions(
     program
       .command('status')

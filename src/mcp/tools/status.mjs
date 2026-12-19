@@ -1,15 +1,50 @@
 import { z } from 'zod';
 
+import { readScope, requestPosterOf } from '#api/auth/scope.mjs';
 import { invalid } from '#core/errors.mjs';
 import { ago, parseSince } from '#core/time.mjs';
 import { orchestratorOfScope } from '#orchestrator/instances.mjs';
 import { boardTextSchema } from '#services/board.mjs';
 import { USAGE_GROUPS } from '#services/constants.mjs';
+import { notificationQuery, notifications } from '#services/notifications.mjs';
 
 import { defineTool, isoTime, projectNames, result } from './shared.mjs';
 import { liveSnapshot, renderSnapshot, usageLine } from './snapshot.mjs';
 
 export const statusTools = [
+  defineTool({
+    name: 'list_notifications',
+    title: 'Notifications',
+    description:
+      'Read current actionable items and recent notices with scoped counts.',
+    access: 'read',
+    input: notificationQuery,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    /**
+     * Read the caller's inbox.
+     * @param args - Page
+     * @param call - Caller
+     * @returns The inbox
+     */
+    async run(args, call) {
+      const { services, auth, ctx } = call;
+      const projectIds = await readScope(services, auth);
+      const data = await notifications(
+        services,
+        {
+          projectIds,
+          personId: requestPosterOf(auth),
+          owner: auth.personId
+            ? `person:${auth.personId}`
+            : (auth.tokenId ?? auth.actor),
+          admin: auth.role === 'admin',
+        },
+        ctx.clock.now(),
+        args
+      );
+      return result(JSON.stringify(data), data);
+    },
+  }),
   defineTool({
     name: 'get_status',
     title: 'Status board',

@@ -1,14 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 
-import {
-  chatAvailable,
-  chatIdentity,
-  chatOpen,
-  chatPreference,
-  followChat,
-  OPEN_KEY,
-  resetChat,
-} from '../lib/chat.mjs';
+import { chatAvailable, chatIdentity, chatOpen } from '../lib/chat.mjs';
 import { RELEASES_URL } from '../lib/constants.mjs';
 import { actorLabel } from '../lib/format.mjs';
 import { classes, html } from '../lib/html.mjs';
@@ -20,9 +12,10 @@ import { status } from '../lib/status.mjs';
 import { cycleTheme, theme } from '../lib/theme.mjs';
 import { toastError } from '../lib/toast.mjs';
 import { TunnelContext, tunnelState } from '../lib/tunnel.mjs';
-import { chatShortcut } from './chat/dock.mjs';
+import { useChat } from './chat/dock.mjs';
 import { ChatButton, ChatDock } from './chat/panel.mjs';
 import { Icon } from './icons.mjs';
+import { Bell, Notifications } from './notifications.mjs';
 import { Tooltip } from './tooltip.mjs';
 
 /** @import { Markup, NavItem, Rights, Status } from '../types.d.ts' */
@@ -292,6 +285,7 @@ const UserRow = () => {
           <//>`
         : html`<span class="footer-who" title=${name}>${who}</span>`
     }
+    <${Bell} />
     ${chatAvailable() ? html`<${ChatButton} class="small" />` : null}
     <${Tooltip} content=${THEME_TEXT[theme.value]}>
       <button
@@ -421,33 +415,6 @@ const skipToContent = event => {
 };
 
 /**
- * Follows the signed-in person's chat while they have one, and opens or
- * closes it with Ctrl+Shift+. (⌘⇧. on a Mac). Without one, the draft goes.
- *
- * @param {boolean} available - Whether they have a chat
- * @returns {void}
- */
-const useChat = available => {
-  const identity = chatIdentity.value;
-  useEffect(() => {
-    if (!available) {
-      resetChat();
-
-      return undefined;
-    }
-
-    chatOpen.value = chatPreference(OPEN_KEY) === 'true';
-    const stop = followChat();
-    window.addEventListener('keydown', chatShortcut);
-
-    return () => {
-      stop();
-      window.removeEventListener('keydown', chatShortcut);
-    };
-  }, [available, identity]);
-};
-
-/**
  * The signed-in frame: skip link, top bar and sidebar on small screens, and the
  * page.
  *
@@ -458,7 +425,6 @@ export const Shell = ({ children }) => {
   const [navOpen, setNavOpen] = useState(false);
   usePageFocus(setNavOpen);
   useEscapeCloses(navOpen, setNavOpen);
-  const instance = authState.value?.instance.name ?? 'Vespiary';
   const chat = chatAvailable();
   useChat(chat);
 
@@ -481,19 +447,25 @@ export const Shell = ({ children }) => {
       >
         <${Icon} name="menu" />
       </button>
-      <strong>${instance}</strong>
+      <strong>${authState.value?.instance.name ?? 'Vespiary'}</strong>
       ${chat ? html`<${ChatButton} class="topbar-chat" />` : null}
+      <${Bell} />
     </div>
     ${navOpen ? html`<button type="button" class="scrim" aria-label="Close navigation" onClick=${() => setNavOpen(false)}></button>` : null}
     <aside class="sidebar" id="sidebar">
       <a class="brand" href=${href('/')}>
         <img src="/ui/favicon.svg" alt="" />
-        <span>Vespiary<small>${instance}</small></span>
+        <span
+          >Vespiary<small
+            >${authState.value?.instance.name ?? 'Vespiary'}</small
+          ></span
+        >
       </a>
       <${Navigation} />
       <${SidebarFooter} />
     </aside>
     ${chat ? html`<${ChatDock} key=${chatIdentity.value} />` : null}
     <main class="main" id="main" tabindex="-1">${children}</main>
+    <${Notifications} key=${chatIdentity.value} />
   </div>`;
 };
