@@ -74,6 +74,24 @@ const query = async (deps, [binary = '', ...args]) => {
 };
 
 /**
+ * Check the resolved file against the formula's keg. Its listing can also
+ * include global packages that npm added to Node's prefix.
+ *
+ * @param {UpdatesDeps} deps - The system
+ * @param {string} name - Formula name
+ * @param {string} real - Resolved executable
+ * @returns {Promise<boolean>} Whether this is a formula file
+ */
+const formulaOwns = async (deps, name, real) => {
+  const node = name === 'node' || name.startsWith('node@');
+  if (node && real.includes('/lib/node_modules/')) {
+    return false;
+  }
+  const files = await query(deps, ['brew', 'list', '--formula', name]);
+  return files.split('\n').includes(real);
+};
+
+/**
  * Verify the keg or cask a Homebrew link points into.
  *
  * @param {UpdatesDeps} deps - The system
@@ -92,9 +110,16 @@ const brewOwner = async (deps, real) => {
     return null;
   }
   const flag = store === 'Cellar' ? '--formula' : '--cask';
-  const list = await query(deps, ['brew', 'list', flag, '--versions', name]);
-  if (!list.split(/\s+/).includes(installed)) {
-    return null;
+  if (store === 'Cellar') {
+    const owns = await formulaOwns(deps, name, real);
+    if (!owns) {
+      return null;
+    }
+  } else {
+    const list = await query(deps, ['brew', 'list', flag, '--versions', name]);
+    if (!list.split(/\s+/).includes(installed)) {
+      return null;
+    }
   }
   const info = await query(deps, ['brew', 'info', '--json=v2', flag, name]);
   let candidate = null;

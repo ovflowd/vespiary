@@ -165,7 +165,7 @@ describe('inspectNode', () => {
     assert.equal(codex?.applicable, false);
     assert.equal(
       codex?.command,
-      'sudo npm install --global --prefix /usr/local @openai/codex@0.178.0'
+      'sudo npm install --global --prefix /usr/local --no-fund --no-audit --allow-scripts=@openai/codex @openai/codex@0.178.0'
     );
   });
 
@@ -443,10 +443,16 @@ describe('inspectNode', () => {
     const root = "/home/v/my apps/vespi'ary";
     const deps = fakeSystem({
       ...debianHost(),
+      links: { [CLAUDE_BIN]: CLAUDE_REAL.replace('/home/v/.local', root) },
+      readOnly: [root],
       packageRoot: root,
       existing: [`${root}/.git`],
     });
     const items = await scan(deps);
+    assert.equal(
+      items.get('agent:claude')?.command,
+      String.raw`sudo npm install --global --prefix '/home/v/my apps/vespi'\''ary' --no-fund --no-audit --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.0.0`
+    );
     assert.equal(
       items.get('vespiary')?.command,
       String.raw`git -C '/home/v/my apps/vespi'\''ary' pull --ff-only && npm --prefix '/home/v/my apps/vespi'\''ary' ci --omit=dev && systemctl --user restart vespiary`
@@ -825,6 +831,88 @@ describe('agent installation ownership', () => {
       'sudo dnf upgrade claude-code'
     );
     assert.equal(items.get('agent:claude')?.latest, '1.9.1-1');
+  });
+
+  for (const formula of ['node', 'node@24']) {
+    it(`keeps global npm packages separate from Homebrew's ${formula} formula`, async () => {
+      const prefix = `/opt/homebrew/Cellar/${formula}/24.13.0`;
+      const node = `${prefix}/bin/node`;
+      const real = CLAUDE_REAL.replace('/home/v/.local', prefix);
+      const items = await scan(
+        fakeSystem({
+          bins: { claude: path },
+          execPath: node,
+          registry: REGISTRY,
+          links: { [path]: real },
+          commands: {
+            ...version,
+            [`${node} --version`]: { stdout: 'v24.13.0' },
+            [`brew list --formula --versions ${formula}`]: {
+              stdout: `${formula} 24.13.0`,
+            },
+            [`brew list --formula ${formula}`]: {
+              stdout: `${node}\n${real}\n`,
+            },
+            [`brew info --json=v2 --formula ${formula}`]: {
+              stdout:
+                '{"formulae":[{"versions":{"stable":"24.14.0"}}],"casks":[]}',
+            },
+          },
+        })
+      );
+      const cli = items.get('agent:claude');
+      assert.deepEqual(
+        [
+          cli?.install,
+          cli?.installed,
+          cli?.latest,
+          cli?.state,
+          cli?.applicable,
+        ],
+        ['npm', '1.9.0', '2.0.0', 'outdated', true]
+      );
+      assert.equal(
+        cli?.command,
+        `npm install --global --prefix ${prefix} --no-fund --no-audit --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.0.0`
+      );
+      assert.equal(
+        items.get('system:node')?.command,
+        `brew upgrade --formula ${formula}`
+      );
+    });
+  }
+
+  it('requires the exact executable in a Homebrew formula’s file list', async () => {
+    const real = CLAUDE_REAL.replace(
+      '/home/v/.local',
+      '/opt/homebrew/Cellar/claude-code/1.9.0/libexec'
+    );
+    for (const listed of [false, true]) {
+      const items = await scan(
+        fakeSystem({
+          bins: { claude: path },
+          links: { [path]: real },
+          registry: REGISTRY,
+          commands: {
+            ...version,
+            'brew list --formula --versions claude-code': {
+              stdout: 'claude-code 1.9.0',
+            },
+            'brew list --formula claude-code': {
+              stdout: listed ? real : `${real}-helper`,
+            },
+          },
+        })
+      );
+      const cli = items.get('agent:claude');
+      assert.equal(cli?.install, listed ? 'package' : 'npm');
+      assert.equal(
+        cli?.command,
+        listed
+          ? 'brew upgrade --formula claude-code'
+          : 'npm install --global --prefix /opt/homebrew/Cellar/claude-code/1.9.0/libexec --no-fund --no-audit --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.0.0'
+      );
+    }
   });
 
   it('checks a Homebrew cask and upgrades it without sudo', async () => {

@@ -618,6 +618,10 @@ Each release's notes are its section of this file (see
 - Updates shows the command or documentation for each outdated component and tells
   you when the distro package of an agent CLI still trails npm.
 
+- Copied npm update commands now allow the agent’s install scripts so Claude Code
+  works on npm 12. Updates also distinguishes global npm packages from the Homebrew
+  Node.js formula that hosts them.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

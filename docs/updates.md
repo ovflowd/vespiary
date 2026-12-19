@@ -140,10 +140,10 @@ An agent CLI whose files the daemon's user can write:
 - npm installs under a prefix the daemon owns, such as `~/.local` from `vespiary install agents`;
 - Claude Code's native install in the daemon's home.
 
-The update runs `npm install --global --prefix <prefix> <package>@<version>` (or the vendor's
-install script for a native install, as `vespiary install agents --method native` does), with an
-argument array, the daemon's environment minus every secret, and a 10-minute timeout. It is the same
-install `vespiary install agents` runs.
+The daemon uses the same install plan as `vespiary install agents`. For npm it allows only
+the agent package’s own install scripts, which Claude Code needs to set up its binary. For a
+native install it runs the vendor’s install script. Both use an argument array, the daemon’s
+environment with secrets removed, and a 10-minute timeout.
 
 How an update goes:
 
@@ -322,7 +322,7 @@ not there fails with the key's id: refresh the keys, upgrade Vespiary and instal
 
 | Installed as                                      | Command                                                                                                                                                                                                                                                                                                             |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| An agent CLI in a prefix root owns                | `sudo npm install --global --prefix <prefix> <package>@<version>`                                                                                                                                                                                                                                                   |
+| An agent CLI in a prefix root owns                | `sudo npm install --global --prefix <prefix> --no-fund --no-audit --allow-scripts=<package> <package>@<version>`                                                                                                                                                                                                    |
 | An agent CLI baked into the image (`/opt/agents`) | Rebuild with `--build-arg CLAUDE_CODE_VERSION=<version>` (or `CODEX_VERSION`), or install a newer copy into the data volume with `vespiary install agents`                                                                                                                                                          |
 | An agent CLI from somewhere else                  | None: update it the way it was installed                                                                                                                                                                                                                                                                            |
 | A system package                                  | `sudo apt-get update && sudo apt-get install --only-upgrade -y <package>`, `sudo pacman -Syu` (Arch does not support partial upgrades) or `sudo dnf upgrade -y <package>`                                                                                                                                           |

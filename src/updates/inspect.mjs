@@ -2,7 +2,7 @@ import { dirname, join, sep } from 'node:path';
 
 import { z } from 'zod';
 
-import { AGENTS } from '#cli/installers.mjs';
+import { AGENTS, planAgentInstall } from '#cli/installers.mjs';
 import { minimalEnv } from '#core/process.mjs';
 import { shellJoin, shellQuote } from '#core/shell.mjs';
 
@@ -91,25 +91,23 @@ export const npmPrefixOf = (real, name) => {
  * prefix, else by hand (with sudo when root owns it).
  *
  * @param {UpdatesDeps} deps - The system
- * @param {{ prefix: string, name: string, version: string }} target - The
- * prefix, the package and the version to install
+ * @param {{ prefix: string, name: 'claude' | 'codex', version: string }}
+ * target - The prefix, the agent and the version to install
  * @returns {Promise<HowInstalled>} How
  */
 const npmInstall = async (deps, { prefix, name, version }) => {
+  const [step] = planAgentInstall([{ name, version }], {
+    method: 'npm',
+    prefix,
+    env: minimalEnv(deps.env),
+  });
   const modules = join(prefix, 'lib', 'node_modules');
   const owned = await allWritable(deps, [
-    join(modules, name),
+    join(modules, AGENTS[name].npm),
     modules,
-    join(prefix, 'bin'),
+    step.binDir,
   ]);
-  const command = shellJoin([
-    'npm',
-    'install',
-    '--global',
-    '--prefix',
-    prefix,
-    `${name}@${version}`,
-  ]);
+  const command = shellJoin([step.command, ...step.args]);
 
   return {
     install: 'npm',
@@ -151,7 +149,7 @@ const agentInstall = async (scan, { name, real, version, container }) => {
   }
 
   if (prefix) {
-    return npmInstall(deps, { prefix, name: agent.npm, version });
+    return npmInstall(deps, { prefix, name, version });
   }
 
   const home = deps.env.HOME;
