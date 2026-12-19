@@ -121,7 +121,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'Read the audit log',
     description:
-      'Admin changes, newest first. Search actor, action or target. Dates are inclusive UTC days. Pass next as before until next is null.',
+      'Admin changes, newest first. Set area=integrations to read installation history, which survives audit cleanup. Search actor, action or target. Dates are inclusive UTC days. Pass next as before until next is null.',
     roles: ADMIN,
     query: auditQuery,
   },

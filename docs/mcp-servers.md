@@ -5,6 +5,14 @@ The executable must already exist in the sandbox. Save, then review the command,
 arguments, scope and tool descriptions before approving the exact revision.
 Every edit resets approval. Existing jobs keep their settings.
 
+When you install another version from a hub, the server keeps its global, project
+and job settings, its default policy and overrides for tools with matching names.
+Review the proposed declaration before installing. If the source, launch settings
+or tool list changes, confirm the differences first. Removed tools lose their
+overrides. For CLI updates, include the installed server's `revision` from
+`vespiary mcp-servers ls` as `reviewedRevision` in the install action after
+reviewing these changes. Omit `global` and `projects` to keep the current scope.
+
 Under **Manage hubs**, select **Refresh MCP Registry** to request up to 50 latest
 listings from the [official directory](https://registry.modelcontextprotocol.io/docs).
 The directory publishes metadata. Supply a local name, launch details and reviewed tools

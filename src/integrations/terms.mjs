@@ -31,6 +31,16 @@ const verifyVersion = (kind, termsVersion) => {
   return kind;
 };
 
+/** Normalize the old acknowledgement spelling before strict validation.
+ * @param {unknown} value - Incoming integration request */
+export function termsBody(value) {
+  if (value && typeof value === 'object' && 'termsAccepted' in value) {
+    const { termsAccepted, ...body } = value;
+    return { accepted: termsAccepted, ...body };
+  }
+  return value;
+}
+
 /** Separate the review fields from the integration input.
  * @param {import('fastify').FastifyRequest} request - Authenticated request
  * @param {string} path - Creation endpoint
@@ -38,19 +48,9 @@ const verifyVersion = (kind, termsVersion) => {
  */
 const readTerms = (request, path, existing) => {
   const auth = termsOwner(request);
-  const {
-    challengeId,
-    accepted,
-    termsVersion,
-    termsAccepted: _legacy,
-    ...body
-  } = validate(
+  const { challengeId, accepted, termsVersion, ...body } = validate(
     acceptance.loose(),
-    request.body &&
-      typeof request.body === 'object' &&
-      'termsAccepted' in request.body
-      ? { accepted: request.body.termsAccepted, ...request.body }
-      : request.body,
+    termsBody(request.body),
     'terms'
   );
   const kind = existing ?? connectionKind(path, body);

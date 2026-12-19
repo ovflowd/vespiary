@@ -244,7 +244,8 @@ that search while browsing new integrations. Filter inventory by status, updates
 Choose **Installation** for shared connections and pins. **Manage** opens each kind's settings.
 
 Owners can open **Activity** to follow installation and removal events, failures, version changes
-and returns to previous pins. Scroll or choose **Load older activity** for earlier audit pages.
+and returns to previous pins. Activity survives audit cleanup. Scroll or choose **Load older
+activity** for earlier entries.
 A dash means no version was recorded. A pull request starts a download. Check Models for its
 progress and final status. The verified installation history preserves older hub receipts
 independently of audit retention.

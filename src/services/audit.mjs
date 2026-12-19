@@ -63,11 +63,6 @@ const record = async ({ store, clock }, entry) => {
   return id;
 };
 
-const integrationWhere = `(action IN ('updates.applied','login-tool.install','models.pull','models.finished','models.remove')
- OR action LIKE 'account.%' OR action LIKE 'runner.pool.%'
- OR action LIKE 'source.remote.%' OR action LIKE 'git.account.%'
- OR action LIKE 'messaging.channel.%' OR action IN ('mcp-server.save','mcp-server.install','mcp-server.remove','mcp-server.scope','mcp-server.failure'))`;
-
 /**
  * Lists audit entries, newest first.
  *
@@ -79,7 +74,6 @@ const integrationWhere = `(action IN ('updates.applied','login-tool.install','mo
 const page = async ({ store }, query = {}) => {
   const limit = clampLimit(query.limit);
   const { where, params } = whereClause([
-    query.area === 'integrations' && [integrationWhere],
     textSearch(['actor', 'action', 'target'], query.search),
     query.since && ['at >= ?', Date.parse(query.since)],
     query.until && ['at <= ?', Date.parse(`${query.until}T23:59:59.999Z`)],
@@ -87,8 +81,10 @@ const page = async ({ store }, query = {}) => {
     query.action && ['action = ?', query.action],
     query.actor && ['actor = ?', query.actor],
   ]);
+  const table =
+    query.area === 'integrations' ? 'installation_history' : 'audit';
   const rows = await store.all(
-    `SELECT * FROM audit ${where} ORDER BY id DESC LIMIT ?`,
+    `SELECT * FROM ${table} ${where} ORDER BY id DESC LIMIT ?`,
     [...params, limit + 1]
   );
 

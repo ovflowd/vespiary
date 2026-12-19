@@ -1,10 +1,16 @@
 import { hash } from 'node:crypto';
 
 import { invalid, conflict, hasErrorCode } from '#core/errors.mjs';
+import { serverUpdate } from '#web/lib/server-update.mjs';
 
 import { canonical } from './canonical.mjs';
 import { packIndex, unpackIndex } from './hub-bundle.mjs';
-import { inspectIndex, refresh, validateHub } from './hub-index.mjs';
+import {
+  inspectIndex,
+  refresh,
+  serverSchema,
+  validateHub,
+} from './hub-index.mjs';
 import { bundledSkills, registryPage } from './market-sources.mjs';
 
 /** @import {Services} from './types.d.ts' */
@@ -32,8 +38,9 @@ export const suspicious = value =>
   );
 
 /** @param {Catalog} catalog - Atomic installation state */
-function verifyHistory(catalog) {
+function restoreHistory(catalog) {
   let previous = '';
+  const latest = new Map();
   for (const { hash: expected, ...row } of catalog.history ?? []) {
     if (
       previous !== row.previous ||
@@ -42,6 +49,25 @@ function verifyHistory(catalog) {
       throw conflict('Invalid catalog history');
     }
     previous = expected;
+    if (row.kind === 'server') {
+      latest.set(row.name, row);
+    }
+  }
+  // Older catalogs kept provenance only in the receipt chain. Never search
+  // past a newer install of the same name to match an unrelated old version.
+  for (const [name, entry] of Object.entries(catalog.servers)) {
+    if (entry.checksum || entry.hub === '') {
+      continue;
+    }
+    const pin = latest.get(name);
+    if (
+      pin &&
+      pin.version === entry.server.version &&
+      (!entry.hub || entry.hub === pin.hub)
+    ) {
+      entry.hub = pin.hub;
+      entry.checksum = pin.checksum;
+    }
   }
 }
 
@@ -55,7 +81,7 @@ export async function readCatalog(services) {
   if (!catalog) {
     return;
   }
-  verifyHistory(catalog);
+  restoreHistory(catalog);
   for (const entry of Object.values(catalog.skills)) {
     if (entry.skill.status === 'verified') {
       entry.approved = true;
@@ -106,7 +132,7 @@ export async function changeCatalog(services, input, review) {
   const next = structuredClone(
     previous ?? { servers: {}, skills: {}, hubs: {} }
   );
-  verifyHistory(next);
+  restoreHistory(next);
   review?.(next);
   switch (input.action) {
     case 'source':
@@ -192,7 +218,7 @@ async function requestApproval(services, server) {
 
 /** @param {Services} services - Store and approvals
  * @param {Catalog} next - Atomic catalog update
- * @param {Extract<Action,{checksum:string}>} input - Reviewed pin */
+ * @param {Extract<Action,{action:'install'}>} input - Reviewed pin */
 async function install(services, next, input) {
   const entry = publication(next, input.hub);
   if (!entry?.index) {
@@ -207,15 +233,7 @@ async function install(services, next, input) {
   }
   const isServer = 'server' in row;
   if (isServer) {
-    if (input.global === undefined || !input.projects) {
-      throw invalid('Select global and project scope for the server');
-    }
-    const server = {
-      ...row.server,
-      global: input.global,
-      projects: input.projects,
-      jobs: {},
-    };
+    const server = reviewedServer(next.servers[input.name], row.server, input);
     const approval = await requestApproval(services, server);
     next.servers[input.name] = {
       ...approval,
@@ -245,6 +263,33 @@ async function install(services, next, input) {
   history.push({ ...receipt, hash: hash('sha256', canonical(receipt)) });
 }
 
+/** @param {Catalog['servers'][string]|undefined} prior - Installed revision
+ * @param {Server} published - Rechecked server
+ * @param {Extract<Action,{action:'install'}>} input - Owner review */
+function reviewedServer(prior, published, input) {
+  if (input.reviewedRevision && input.reviewedRevision !== prior?.revision) {
+    throw conflict('Server changed during review');
+  }
+  if (!prior) {
+    if (input.global === undefined || !input.projects) {
+      throw invalid('Select global and project scope for the server');
+    }
+    return {
+      ...published,
+      global: input.global,
+      projects: input.projects,
+      jobs: {},
+    };
+  }
+  const { server, changes } = serverUpdate(prior, input.hub, published);
+  if (changes.length && !input.reviewedRevision) {
+    throw conflict(
+      `Review changes and supply reviewedRevision. ${changes.join(' ')}`
+    );
+  }
+  return serverSchema.parse({ ...server, ...mergeScope(prior.server, input) });
+}
+
 /** Limit scope changes to an already installed version, even if its hub is gone.
  * @param {Catalog} next - Catalog update
  * @param {Extract<Action,{checksum:string}>} input - Exact pin */
@@ -257,7 +302,7 @@ function changeScope(next, input) {
 }
 
 /** Keep unedited overrides when switching versions or editing a pin.
- * @param {Catalog['skills'][string]|undefined} previous - Existing pin
+ * @param {Pick<Server,'projects'|'global'>|undefined} previous - Existing pin
  * @param {Extract<Action,{checksum:string}>} input - Scope patch */
 function mergeScope(previous, input) {
   return {
@@ -336,6 +381,7 @@ async function saveServer(services, next, server) {
   const prior = next.servers[server.name];
   next.servers[server.name] = {
     ...approval,
-    ...(prior?.hub ? { hub: prior.hub } : {}),
+    hub: prior?.hub ?? '',
+    checksum: prior?.checksum,
   };
 }

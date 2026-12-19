@@ -21,6 +21,20 @@ it('requires a single-use challenge and audits the version removed', async t => 
   await expectJson(installed, 200);
   const replay = await d.adminFetch(url, options);
   assert.equal(replay.status, 409);
+  const hidden = await d.adminFetch(url, {
+    method: 'POST',
+    body: { action: 'source', name: 'vespiary', enabled: false },
+  });
+  await expectJson(hidden, 200);
+  const scope = await d.adminFetch(url, {
+    method: 'POST',
+    body: { ...input, action: 'scope', global: true },
+  });
+  await expectJson(scope, 200);
+  const [changed] = await d.services.audit.list({ action: 'mcp-server.scope' });
+  assert.equal(changed.data.before, version);
+  assert.equal(changed.data.after, version);
+  assert.equal(changed.data.rollback, false);
   const removed = await d.adminFetch(url, {
     method: 'POST',
     body: { action: 'remove', kind: 'skills', name },

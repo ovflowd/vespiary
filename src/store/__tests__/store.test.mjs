@@ -36,6 +36,7 @@ const TABLES = [
   'registration_invites',
   'api_tokens',
   'audit',
+  'installation_history',
   'kv',
 ];
 
@@ -83,6 +84,26 @@ for (const driver of DRIVERS) {
         const row = await t.store.get(`SELECT COUNT(*) AS n FROM ${table}`);
         assert.equal(row?.n, 0, table);
       }
+    });
+
+    it('backfills installation events once and excludes unrelated audit rows', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const { store } = fresh;
+      await migrate(store, { migrations: MIGRATIONS.slice(0, 29) });
+      for (const action of ['models.finished', 'token.create']) {
+        await store.run(
+          "INSERT INTO audit (id,at,actor,via,action) VALUES (?,1,'owner','cli',?)",
+          [action, action]
+        );
+      }
+      await migrate(store);
+      await migrate(store);
+      await store.run('DELETE FROM audit');
+      const history = await store.all('SELECT id FROM installation_history');
+      assert.deepEqual(
+        history.map(row => row.id),
+        ['models.finished']
+      );
     });
 
     it('upgrades the serial queue schema with the account migrations in order', async () => {

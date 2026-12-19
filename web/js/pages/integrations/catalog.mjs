@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 
-import { SelectField } from '../../components/fields.mjs';
+import { CheckField, SelectField } from '../../components/fields.mjs';
 import {
   MarketplaceDetail,
   catalogueHref,
@@ -18,6 +18,21 @@ import { Policies } from './policies.mjs';
 const path = '/integrations/marketplace';
 
 export { actionFor, listings };
+/** @param {any} item - Selected publication
+ * @param {any} initial - Proposed action */
+function declaration(item, initial) {
+  if (item.registry) {
+    return { packages: item.packages, remotes: item.remotes };
+  }
+  return (
+    item.entry?.server ??
+    item.update?.server ??
+    item.server ??
+    item.files ??
+    initial.server
+  );
+}
+
 /** @param {{item:any,apply:(input:any)=>void}} props - Selected item */
 const Detail = ({ item, apply }) => {
   const { entry, name, category } = item;
@@ -46,9 +61,13 @@ const Detail = ({ item, apply }) => {
       <h3 id="review-pin" tabindex="-1">Review installation</h3>
       ${entry ? html`<button onClick=${() => apply({ action: 'remove', kind: category, name })}>Remove</button>` : null}
       <${PinApproval} item=${item} apply=${apply} />
-      <pre>
-${JSON.stringify(item.registry ? { packages: item.packages, remotes: item.remotes } : (entry?.server ?? item.server ?? item.files ?? initial.server), null, 2)}</pre>
-      <${InstallControls} item=${item} initial=${initial} apply=${apply} />
+      <pre>${JSON.stringify(declaration(item, initial), null, 2)}</pre>
+      <${InstallControls}
+        key=${item.update?.revision}
+        item=${item}
+        initial=${initial}
+        apply=${apply}
+      />
     <//>`;
 };
 
@@ -179,6 +198,22 @@ const review = () => document.getElementById('review-pin')?.focus();
 function InstallControls({ item, initial, apply }) {
   const { entry, hub } = item;
   const server = item.category === 'servers';
+  const [reviewed, setReviewed] = useState(false);
+  if (item.update?.changes.length && !reviewed) {
+    return html`<strong>Review changes to the saved configuration</strong>
+      <ul>
+        ${item.update.changes.map((/** @type {string} */ change) => html`<li>${change}</li>`)}
+      </ul>
+      <details>
+        <summary>Current configuration</summary>
+        <pre>${JSON.stringify(item.scope, null, 2)}</pre>
+      </details>
+      <${CheckField}
+        label="I reviewed these changes"
+        checked=${reviewed}
+        onChange=${setReviewed}
+      />`;
+  }
   if (item.registry) {
     return html`<p>
         Supply a local name, reviewed command and tools from the publisher. This

@@ -203,23 +203,25 @@ const addPool = async (ctx, request, reply) => {
   requireKindEnabled(kind, settings, `cannot add a ${kind.id} pool`);
 
   const input = await resolveInput(ctx, body.kind, body);
-  const pool = await ctx.services.runners.addPool(input);
+  return ctx.services.kv.transaction(async () => {
+    const pool = await ctx.services.runners.addPool(input);
 
-  await recordTerms(ctx.services, receipt, pool.id);
-  await audit(ctx.services, request, {
-    action: 'runner.pool.add',
-    target: pool.id,
-    data: {
-      name: pool.name,
-      kind: pool.kind,
-      node: pool.nodeId,
-      instances: pool.instances,
-      secret: Boolean(body.secret),
-    },
+    await recordTerms(ctx.services, receipt, pool.id);
+    await audit(ctx.services, request, {
+      action: 'runner.pool.add',
+      target: pool.id,
+      data: {
+        name: pool.name,
+        kind: pool.kind,
+        node: pool.nodeId,
+        instances: pool.instances,
+        secret: Boolean(body.secret),
+      },
+    });
+    reply.status(201);
+
+    return withSlots(ctx, pool);
   });
-  reply.status(201);
-
-  return withSlots(ctx, pool);
 };
 
 /**
@@ -254,15 +256,17 @@ const updatePool = async (ctx, request) => {
   }
 
   const patch = await resolveInput(ctx, found.kind, body);
-  const updated = await ctx.services.runners.updatePool(found.id, patch);
+  return ctx.services.kv.transaction(async () => {
+    const updated = await ctx.services.runners.updatePool(found.id, patch);
 
-  await audit(ctx.services, request, {
-    action: 'runner.pool.set',
-    target: updated.id,
-    data: body,
+    await audit(ctx.services, request, {
+      action: 'runner.pool.set',
+      target: updated.id,
+      data: body,
+    });
+
+    return withSlots(ctx, updated);
   });
-
-  return withSlots(ctx, updated);
 };
 
 /**
@@ -398,16 +402,18 @@ const removePool = async (ctx, request, reply) => {
   const { pool } = validate(poolParams, request.params, 'params');
   const query = validate(removeQuery, request.query, 'query');
   const found = await ctx.services.runners.getPool(pool);
-  await removePoolAndTokens(ctx.services, found.id, {
-    deleteSecret: query.deleteSecret,
-  });
+  return ctx.services.kv.transaction(async () => {
+    await removePoolAndTokens(ctx.services, found.id, {
+      deleteSecret: query.deleteSecret,
+    });
 
-  await audit(ctx.services, request, {
-    action: 'runner.pool.rm',
-    target: found.id,
-    data: { name: found.name, deleteSecret: query.deleteSecret },
+    await audit(ctx.services, request, {
+      action: 'runner.pool.rm',
+      target: found.id,
+      data: { name: found.name, deleteSecret: query.deleteSecret },
+    });
+    reply.status(204);
   });
-  reply.status(204);
 };
 
 /**

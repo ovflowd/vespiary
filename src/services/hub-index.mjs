@@ -100,6 +100,16 @@ const hub = z.strictObject({
   ref: id.optional(),
   trustUnsigned: z.boolean().optional(),
 });
+const bundle = z.string().max(702000);
+const kind = z.enum(['servers', 'skills', 'hubs']);
+const pin = {
+  hub: z.union([name, z.literal('vespiary')]),
+  name,
+  checksum: digest,
+  global: scope.global.optional(),
+  projects: scope.projects.optional(),
+};
+
 export const catalogBody = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('source'),
@@ -110,25 +120,15 @@ export const catalogBody = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('save'), server: serverSchema }),
   z.strictObject({ action: z.literal('hub'), hub }),
   z.strictObject({ action: z.literal('refresh'), name }),
-  z.strictObject({
-    action: z.literal('import'),
-    name,
-    bundle: z.string().max(702000),
-  }),
+  z.strictObject({ action: z.literal('import'), name, bundle }),
   z.strictObject({ action: z.literal('export'), name }),
   z.strictObject({
-    action: z.enum(['install', 'scope']),
-    hub: z.union([name, z.literal('vespiary')]),
-    name,
-    checksum: digest,
-    global: scope.global.optional(),
-    projects: scope.projects.optional(),
+    action: z.literal('install'),
+    ...pin,
+    reviewedRevision: digest.optional(),
   }),
-  z.strictObject({
-    action: z.literal('remove'),
-    kind: z.enum(['servers', 'skills', 'hubs']),
-    name,
-  }),
+  z.strictObject({ action: z.literal('scope'), ...pin }),
+  z.strictObject({ action: z.literal('remove'), kind, name }),
 ]);
 
 /** @typedef {z.infer<typeof serverSchema>} Server */

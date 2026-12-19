@@ -1,3 +1,5 @@
+import { serverUpdate } from '../../lib/server-update.mjs';
+
 export const starters = [
   {
     name: 'filesystem',
@@ -55,7 +57,14 @@ export function listings(data) {
         !items.some(row => row.hub === hub && row.checksum === skill.checksum)
       ) {
         if (skill.server) {
-          add({ ...skill.server, ...skill }, 'servers', null, hub);
+          const origin = data.servers?.[skill.name];
+          const update = origin
+            ? {
+                revision: origin.revision,
+                ...serverUpdate(origin, hub, skill.server),
+              }
+            : undefined;
+          add({ ...skill.server, ...skill, update }, 'servers', null, hub);
         } else {
           add(skill, 'skills', null, hub);
         }
@@ -91,25 +100,19 @@ function directory(data, add) {
 export function actionFor(item) {
   const { entry, hub, name, checksum, category } = item;
   const server = category === 'servers';
-  const initial =
-    server && (entry || !hub)
-      ? {
-          action: 'save',
-          server: entry?.server ?? starters.find(s => s.name === name),
-        }
-      : {
-          action: entry ? 'scope' : 'install',
-          hub,
-          name,
-          checksum,
-          ...(server
-            ? {
-                global: item.scope?.global ?? false,
-                projects: item.scope?.projects ?? {},
-              }
-            : {}),
-        };
-  return initial;
+  if (server && (entry || !hub)) {
+    return {
+      action: 'save',
+      server: entry?.server ?? starters.find(s => s.name === name),
+    };
+  }
+  const pin = { action: entry ? 'scope' : 'install', hub, name, checksum };
+  if (!server) {
+    return pin;
+  }
+  return item.update
+    ? { ...pin, reviewedRevision: item.update.revision }
+    : { ...pin, global: false, projects: {} };
 }
 
 /** @param {any} data - Catalog
@@ -131,7 +134,7 @@ function append(data, items) {
       scope:
         category === 'skills'
           ? data.skills?.[value.name]
-          : origin?.hub === hub && origin?.server,
+          : (value.update || origin?.hub === hub) && origin?.server,
       jobs: (data.jobs ?? []).filter((/** @type {any} */ job) =>
         job[category]?.some((/** @type {any} */ row) => row.name === value.name)
       ),

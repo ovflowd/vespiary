@@ -49,24 +49,26 @@ const getAccount = (ctx, request) => {
  */
 const createAccount = async (ctx, request, reply) => {
   const receipt = await requireTerms(ctx.services, request, '/accounts');
-  const account = await ctx.services.accounts.create(
-    /** @type {any} */ (request.body ?? {})
-  );
+  return ctx.services.kv.transaction(async () => {
+    const account = await ctx.services.accounts.create(
+      /** @type {any} */ (request.body ?? {})
+    );
 
-  await recordTerms(ctx.services, receipt, account.id);
-  await audit(ctx.services, request, {
-    action: 'account.create',
-    target: account.id,
-    data: {
-      provider: account.provider,
-      label: account.label,
-      authKind: account.authKind,
-    },
+    await recordTerms(ctx.services, receipt, account.id);
+    await audit(ctx.services, request, {
+      action: 'account.create',
+      target: account.id,
+      data: {
+        provider: account.provider,
+        label: account.label,
+        authKind: account.authKind,
+      },
+    });
+
+    reply.status(201);
+
+    return account;
   });
-
-  reply.status(201);
-
-  return account;
 };
 
 /**
@@ -79,18 +81,20 @@ const createAccount = async (ctx, request, reply) => {
 const updateAccount = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const body = /** @type {Record<string, unknown>} */ (request.body ?? {});
-  const account = await ctx.services.accounts.update(
-    id,
-    /** @type {any} */ (body)
-  );
+  return ctx.services.kv.transaction(async () => {
+    const account = await ctx.services.accounts.update(
+      id,
+      /** @type {any} */ (body)
+    );
 
-  await audit(ctx.services, request, {
-    action: 'account.update',
-    target: id,
-    data: body,
+    await audit(ctx.services, request, {
+      action: 'account.update',
+      target: id,
+      data: body,
+    });
+
+    return account;
   });
-
-  return account;
 };
 
 /**
@@ -104,10 +108,15 @@ const updateAccount = async (ctx, request) => {
 const deleteAccount = async (ctx, request, reply) => {
   const { id } = validate(idParams, request.params, 'params');
 
-  await ctx.services.accounts.remove(id);
-  await audit(ctx.services, request, { action: 'account.delete', target: id });
+  return ctx.services.kv.transaction(async () => {
+    await ctx.services.accounts.remove(id);
+    await audit(ctx.services, request, {
+      action: 'account.delete',
+      target: id,
+    });
 
-  reply.status(204);
+    reply.status(204);
+  });
 };
 
 /**

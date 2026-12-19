@@ -101,7 +101,7 @@ export const Activity = ({ receipts, category, q }) => {
   const [error, fail] = useState(/** @type {Error|null} */ (null));
   const button = useRef(/** @type {HTMLButtonElement|null} */ (null));
   const busy = useRef(false);
-  /** Advance one audit cursor even if every entry was unrelated. */
+  /** Advance the installation history cursor. */
   const more = async () => {
     if (busy.current || cursor === null) {
       return;
@@ -196,7 +196,7 @@ function toolActivity(row) {
 /** Attach each verified receipt once, retaining pins older than audit retention.
  * @param {any[]} rows - Newest first
  * @param {any[]} receipts - Verified chain
- * @param {boolean} complete - No older audit rows remain */
+ * @param {boolean} complete - No older history rows remain */
 export function mergeActivity(rows, receipts, complete) {
   const remaining = receipts.toReversed();
   const entries = rows.flatMap(row => {

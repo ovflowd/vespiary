@@ -114,18 +114,21 @@ export const projectRows = async ctx => {
 const addAccount = async (ctx, request, reply) => {
   const receipt = await requireTerms(ctx.services, request, '/git/accounts');
   const input = await accountInput(keyTools(ctx.host), request.body);
-  const account = await ctx.services.git.createAccount(
-    /** @type {any} */ (input)
-  );
-  await recordTerms(ctx.services, receipt, account.id);
-  await audit(ctx.services, request, {
-    action: 'git.account.create',
-    target: account.id,
-    data: { label: account.label, host: account.host, method: account.method },
-  });
-  reply.status(201);
+  return ctx.services.kv.transaction(async () => {
+    const account = await ctx.services.git.createAccount(
+      /** @type {any} */ (input)
+    );
+    const { label, host, method } = account;
+    await recordTerms(ctx.services, receipt, account.id);
+    await audit(ctx.services, request, {
+      action: 'git.account.create',
+      target: account.id,
+      data: { label, host, method },
+    });
+    reply.status(201);
 
-  return accountView(account);
+    return accountView(account);
+  });
 };
 
 /**
@@ -147,14 +150,16 @@ const updateAccount = async (ctx, request) => {
     }
   }
 
-  const account = await ctx.services.git.updateAccount(id, patch);
-  await audit(ctx.services, request, {
-    action: 'git.account.update',
-    target: account.id,
-    data: { fields: Object.keys(patch) },
-  });
+  return ctx.services.kv.transaction(async () => {
+    const account = await ctx.services.git.updateAccount(id, patch);
+    await audit(ctx.services, request, {
+      action: 'git.account.update',
+      target: account.id,
+      data: { fields: Object.keys(patch) },
+    });
 
-  return accountView(account);
+    return accountView(account);
+  });
 };
 
 /**
@@ -170,14 +175,14 @@ const removeAccount = async (ctx, request, reply) => {
   const { id } = validate(idParams, request.params, 'params');
   const account = await ctx.services.git.getAccount(id, { idOnly: true });
   const login = await cliLoginName(ctx.services, account);
-  await ctx.services.git.removeAccount(account.id, { idOnly: true });
+  await ctx.services.kv.transaction(async () => {
+    await ctx.services.git.removeAccount(account.id, { idOnly: true });
+    const entry = { action: 'git.account.delete', target: id };
+    await audit(ctx.services, request, entry);
+  });
   if (login) {
     await removeCliLoginDir(cliLoginDir(ctx.paths.home, login));
   }
-  await audit(ctx.services, request, {
-    action: 'git.account.delete',
-    target: id,
-  });
   reply.status(204);
 };
 

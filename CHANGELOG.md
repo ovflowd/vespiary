@@ -618,6 +618,10 @@ Each release's notes are its section of this file (see
 - Search Installed and Marketplace under Integrations, review model and tool details, manage
   signed hubs and follow changes in Activity.
 
+- Installation history in Integrations → Activity now survives routine audit cleanup.
+- MCP server updates keep project and job overrides and matching tool policies. Review
+  changes to launch settings and tools before installing a new version.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

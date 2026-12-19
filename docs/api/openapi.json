@@ -859,7 +859,7 @@
           "Status"
         ],
         "summary": "Read the audit log",
-        "description": "Roles: `admin`.\n\nAdmin changes, newest first. Search actor, action or target. Dates are inclusive UTC days. Pass next as before until next is null.",
+        "description": "Roles: `admin`.\n\nAdmin changes, newest first. Set area=integrations to read installation history, which survives audit cleanup. Search actor, action or target. Dates are inclusive UTC days. Pass next as before until next is null.",
         "parameters": [
           {
             "name": "area",
@@ -8423,13 +8423,13 @@
           "Settings"
         ],
         "summary": "Manage MCP policies, verified installs and hub bundles",
-        "description": "Roles: `admin`.\n\nFor save and sync include the MCP terms challenge. For install include a skill challenge for the bundled vespiary collection or a marketplace challenge for custom hubs. Supply challengeId, accepted and termsVersion alongside the action.",
+        "description": "Roles: `admin`.\n\nFor save and sync include the MCP terms challenge. For install include a skill challenge for the bundled vespiary collection or a marketplace challenge for custom hubs. Supply challengeId, accepted and termsVersion alongside the action. Server updates keep existing scope and policies for matching tools. After reviewing changes to the source, launch settings or tools, pass the installed server revision as reviewedRevision.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "oneOf": [
+                "anyOf": [
                   {
                     "type": "object",
                     "properties": {
@@ -8466,11 +8466,26 @@
                       "name": {
                         "type": "string",
                         "const": "registry"
+                      },
+                      "challengeId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "accepted": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "termsVersion": {
+                        "type": "string",
+                        "minLength": 1
                       }
                     },
                     "required": [
                       "action",
-                      "name"
+                      "name",
+                      "challengeId",
+                      "accepted",
+                      "termsVersion"
                     ],
                     "additionalProperties": false
                   },
@@ -8738,11 +8753,26 @@
                             "additionalProperties": false
                           }
                         ]
+                      },
+                      "challengeId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "accepted": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "termsVersion": {
+                        "type": "string",
+                        "minLength": 1
                       }
                     },
                     "required": [
                       "action",
-                      "server"
+                      "server",
+                      "challengeId",
+                      "accepted",
+                      "termsVersion"
                     ],
                     "additionalProperties": false
                   },
@@ -8894,10 +8924,75 @@
                     "properties": {
                       "action": {
                         "type": "string",
-                        "enum": [
-                          "install",
-                          "scope"
+                        "const": "install"
+                      },
+                      "hub": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                          },
+                          {
+                            "type": "string",
+                            "const": "vespiary"
+                          }
                         ]
+                      },
+                      "name": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                      },
+                      "checksum": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "global": {
+                        "type": "boolean"
+                      },
+                      "projects": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^[\\w-]{1,100}$"
+                        },
+                        "additionalProperties": {
+                          "type": "boolean"
+                        }
+                      },
+                      "reviewedRevision": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "challengeId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "accepted": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "termsVersion": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "hub",
+                      "name",
+                      "checksum",
+                      "challengeId",
+                      "accepted",
+                      "termsVersion"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "scope"
                       },
                       "hub": {
                         "anyOf": [
