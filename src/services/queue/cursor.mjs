@@ -7,7 +7,7 @@ import {
 
 import { z } from 'zod';
 
-import { invalid } from '#core/errors.mjs';
+import { invalid, VespiaryError } from '#core/errors.mjs';
 
 import { idCursor } from '../utils.mjs';
 
@@ -55,7 +55,10 @@ const decodePosition = (cursor, filter) => {
   } catch {
     // Invalid JSON, tuple or filter.
   }
-  throw invalid('Invalid queue cursor for these filters');
+  throw new VespiaryError(
+    'E_INVALID_CONTINUATION',
+    'Invalid queue cursor for these filters'
+  );
 };
 
 /**

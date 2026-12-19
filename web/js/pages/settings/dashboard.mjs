@@ -1,0 +1,48 @@
+import { useState } from 'preact/hooks';
+
+import { TextField } from '../../components/fields.mjs';
+import { Card } from '../../components/ui.mjs';
+import { html } from '../../lib/html.mjs';
+
+const KEY = 'vespiary.activityLimit';
+const MIN = 10;
+const MAX = 100;
+
+/**
+ * Check both stored preferences and edits before applying them.
+ * @param {number} limit - Event count
+ * @returns {boolean} Whether the count fits the feed
+ */
+const valid = limit => Number.isInteger(limit) && limit >= MIN && limit <= MAX;
+
+/** Read this browser's activity limit, ignoring stale or invalid values. */
+export const activityLimit = () => {
+  const count = Number(localStorage.getItem(KEY));
+  return valid(count) ? count : 25;
+};
+
+/** Browser preferences stay separate from the daemon's settings editor. */
+export const DashboardSettings = () => {
+  const [value, setValue] = useState(() => String(activityLimit()));
+
+  /** @param {string} next - Draft count */
+  const edit = next => {
+    setValue(next);
+    if (valid(Number(next))) {
+      localStorage.setItem(KEY, String(Number(next)));
+    }
+  };
+
+  return html`<${Card} title="Dashboard">
+    <${TextField}
+      label="Live activity events"
+      type="number"
+      min=${MIN}
+      max=${MAX}
+      value=${value}
+      onInput=${edit}
+      error=${valid(Number(value)) ? null : 'Enter a whole number from 10 to 100.'}
+      hint="Show the latest 10–100 events on Overview. Saved automatically in this browser."
+    />
+  <//>`;
+};

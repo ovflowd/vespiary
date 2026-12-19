@@ -1,7 +1,14 @@
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import {
+  PageBudget,
+  readMore,
+  recoverPage,
+  RecoveryError,
+  REPLAY,
+} from '../lib/paging.mjs';
 import { Skeleton } from './skeleton.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -10,28 +17,38 @@ import { Skeleton } from './skeleton.mjs';
  * Serializes requests from the observer and keyboard, cancelling on filter changes.
  * @param {string} key - Applied filters
  * @param {string|null} next - Cursor or end
- * @param {(cursor:string,signal:AbortSignal)=>Promise<number>} append - Returns how many rows were added
+ * @param {(cursor:string,signal:AbortSignal,budget:PageBudget)=>Promise<number>} append - Returns how many rows were added
+ * @param {PageBudget} [initial] - Budget used to seed this list
  * @returns The state for the footer and table
  */
-export const usePaging = (key, next, append) => {
+export const usePaging = (key, next, append, initial) => {
+  const operation = useMemo(
+    () => ({ current: initial ?? new PageBudget(1) }),
+    [key, initial]
+  );
   const request = useRef(/** @type {AbortController|null} */ (null));
   const [busy, setBusy] = useState(false);
+  const [reload, setReload] = useState(false);
   const [failed, setFailed] = useState(false);
   const [message, setMessage] = useState('');
   useLayoutEffect(() => {
     setBusy(false);
+    setReload(false);
     setFailed(false);
     setMessage('');
     return () => {
       request.current?.abort();
       request.current = null;
     };
-  }, [key]);
+  }, [key, initial]);
 
-  /** Reads one page, keeping the cursor available after failure. */
-  const load = async () => {
-    if (!next || request.current) {
+  /** @param {boolean} [manual] - User action starts a fresh search */
+  const load = async (manual = false) => {
+    if (!next || request.current || (!manual && operation.current.full)) {
       return;
+    }
+    if (manual) {
+      operation.current = new PageBudget();
     }
     const controller = new AbortController();
     request.current = controller;
@@ -39,12 +56,19 @@ export const usePaging = (key, next, append) => {
     setFailed(false);
     setMessage('');
     try {
-      const count = await append(next, controller.signal);
+      const count = await recoverPage(
+        reload ? REPLAY : next,
+        controller.signal,
+        append,
+        operation.current
+      );
       if (!controller.signal.aborted) {
+        setReload(false);
         setMessage(`Loaded ${count} more`);
       }
-    } catch {
+    } catch (error) {
       if (!controller.signal.aborted) {
+        setReload(error instanceof RecoveryError);
         setFailed(true);
       }
     } finally {
@@ -54,7 +78,9 @@ export const usePaging = (key, next, append) => {
       }
     }
   };
-  return { busy, failed, message, next, load };
+  const { full, empty } = operation.current;
+  const paused = Boolean(next && full && !busy && !failed);
+  return { busy, failed, reload, message, next, load, paused, empty };
 };
 
 /**
@@ -78,8 +104,11 @@ export const useOlderPages = (key, first, read) => {
   const paging = usePaging(
     key,
     extra ? extra.next : (first?.next ?? null),
-    async (cursor, signal) => {
-      const page = await read(cursor, signal);
+    async (cursor, signal, budget) => {
+      const page = await readMore(cursor, signal, read, {
+        seen: new Set(items.map(item => item.id)),
+        budget,
+      });
       if (!signal.aborted) {
         setExtra({
           items: [...(extra?.items ?? []), ...page.items],
@@ -109,19 +138,27 @@ const scrollRoot = marker => {
 /** @typedef {ReturnType<typeof usePaging>} Paging */
 
 /**
- * Re-observes after each page so short lists can fill a tall viewport.
- * @param {{up?:boolean,table?:boolean,grid?:string,paging:Paging}} props - Current paging state
- * @returns {Markup} Status and keyboard fallback
+ * @param {number} empty - Consecutive pages without new rows
+ * @returns Visible status at the automatic request limit
  */
-export const PagingFooter = ({
-  up = false,
-  table = false,
-  grid,
-  paging: { busy, failed, message, next, load },
-}) => {
+const searchStatus = empty =>
+  empty
+    ? `Searched ${empty} pages without finding more entries`
+    : 'More entries may be available';
+
+/**
+ * Prefetch near the edge of the nearest scroll container.
+ * @param {Paging} paging - Current page and request state
+ * @param {boolean} automatic - Whether scrolling may request another page
+ * @param {boolean} up - Watch the top edge for prepended history
+ * @returns The footer marker
+ */
+const usePrefetch = ({ next, busy, failed, paused, load }, automatic, up) => {
   const marker = useRef(/** @type {HTMLDivElement|null} */ (null));
   useLayoutEffect(() => {
     if (
+      paused ||
+      !automatic ||
       !next ||
       busy ||
       failed ||
@@ -149,15 +186,33 @@ export const PagingFooter = ({
       active = false;
       observer.disconnect();
     };
-  }, [next, busy, failed, load, up]);
+  }, [automatic, next, busy, failed, paused, load, up]);
+  return marker;
+};
+
+/**
+ * Re-observes after each page so short lists can fill a tall viewport.
+ * @param {{automatic?:boolean,endLabel?:string,up?:boolean,table?:boolean,grid?:string,paging:Paging}} props - Current paging state
+ * @returns {Markup} Status and keyboard fallback
+ */
+export const PagingFooter = ({
+  up = false,
+  table,
+  grid,
+  automatic = true,
+  endLabel = 'No older entries',
+  paging,
+}) => {
+  const marker = usePrefetch(paging, automatic, up);
+  const { busy, failed, reload, message, next, load, paused, empty } = paging;
   const fallback = next
     ? html`<button
         type="button"
-        class=${typeof IntersectionObserver === 'undefined' ? 'small' : 'small paging-button'}
+        class=${paused || !automatic || typeof IntersectionObserver === 'undefined' ? 'small' : 'small paging-button'}
         aria-disabled=${busy}
-        onClick=${load}
+        onClick=${() => load(true)}
       >
-        Load older
+        ${paused ? 'Keep searching' : 'Load older'}
       </button>`
     : html`<button
         type="button"
@@ -165,12 +220,14 @@ export const PagingFooter = ({
         aria-disabled="true"
         tabIndex="-1"
       >
-        No older entries
+        ${endLabel}
       </button>`;
   return html`<div ref=${marker} class="paging-footer">
     ${next && !table ? html`<div class="paging-rows" aria-hidden="true"><${Skeleton} grid=${grid} /></div>` : null}
-    <span class="sr-only" aria-live="polite">${message}</span>
-    ${failed ? html`<span role="alert">Could not load older entries.</span> <button type="button" class="small" onClick=${load}>Retry</button>` : fallback}
+    <span class=${paused ? 'muted small' : 'sr-only'} aria-live="polite"
+      >${paused ? searchStatus(empty) : message}</span
+    >
+    ${failed ? html`<span role="alert">Could not load older entries.</span> <button type="button" class="small" onClick=${() => load(true)}>${reload ? 'Reload list' : 'Retry'}</button>` : fallback}
   </div>`;
 };
 
@@ -199,34 +256,61 @@ export const useWindowedList = (rows, key = '', size = 50) => {
   };
 };
 
+/** @typedef {(before:string,signal:AbortSignal)=>Promise<{items:any[],next:string|null,total?:number,waiting?:number}>} PageReader */
+
+/**
+ * Refill the visible range without dropping rows beyond the request limit.
+ * @param {PageReader} read - Filtered page request
+ * @param {AbortSignal} signal - Lifetime of this refresh
+ * @param {any[]} previous - Rows visible before this refresh
+ * @returns Refreshed list and the remaining automatic request budget
+ */
+const refreshRange = async (read, signal, previous) => {
+  const budget = new PageBudget(1);
+  const first = await readMore('', signal, read, {
+    seen: new Set(),
+    budget,
+  });
+  const items = [...first.items];
+  let next = first.next;
+  while (items.length < previous.length && next && !budget.full) {
+    await budget.take(signal);
+    const page = await readMore(next, signal, read, {
+      seen: new Set(items.map(item => item.id)),
+      budget,
+    });
+    items.push(...page.items);
+    next = page.next;
+  }
+  if (next && items.length < previous.length) {
+    const seen = new Set(items.map(item => item.id));
+    items.push(
+      ...previous.slice(items.length).filter(item => !seen.has(item.id))
+    );
+  }
+  return { ...first, items, next, budget };
+};
+
 /**
  * Refreshes the loaded range on live changes, including decisions or
  * deletions below the first page. Appends only fetch the next cursor.
  * @param {string} key - Applied filters
- * @param {(before:string,signal:AbortSignal)=>Promise<{items:any[],next:string|null,total?:number,waiting?:number}>} read - Fetch one page
+ * @param {PageReader} read - Fetch one page
  * @param {string[]} events - Live changes
  * @returns Resource with all loaded items
  */
 export const useCursorList = (key, read, events) => {
-  const depth = useRef(1);
+  const previous = useRef(/** @type {any[]} */ ([]));
   const [extra, setExtra] = useState(
     /** @type {{base:unknown,items:any[],next:string|null}|null} */ (null)
   );
   useLayoutEffect(() => {
-    depth.current = 1;
     setExtra(null);
   }, [key]);
   const resource = useResource(
     async signal => {
-      const first = await read('', signal);
-      const items = [...first.items];
-      let next = first.next;
-      for (let i = 1; i < depth.current && next && !signal.aborted; i++) {
-        const page = await read(next, signal);
-        items.push(...page.items);
-        next = page.next;
-      }
-      return { ...first, items, next, key };
+      const page = await refreshRange(read, signal, previous.current);
+      return { ...page, key };
     },
     [key],
     { events }
@@ -239,17 +323,21 @@ export const useCursorList = (key, read, events) => {
   const items = [
     ...new Map((current?.items ?? []).map(item => [item.id, item])).values(),
   ];
+  previous.current = items;
   const paging = usePaging(
     key,
     current?.next ?? null,
-    async (before, signal) => {
-      const page = await read(before, signal);
+    async (before, signal, budget) => {
+      const page = await readMore(before, signal, read, {
+        seen: new Set(items.map(item => item.id)),
+        budget,
+      });
       if (!signal.aborted && latest.current === base) {
-        depth.current++;
         setExtra({ base, items: [...items, ...page.items], next: page.next });
       }
       return page.items.length;
-    }
+    },
+    base?.budget
   );
   return { ...resource, data: base, items, paging };
 };
@@ -282,13 +370,13 @@ export const useIdList = (key, get, field, events) =>
  * @param {{current:HTMLElement|null}} box - Scroll container
  * @param {string} key - Stream identity
  * @param {string|null} cursor - Previous page
- * @param {(cursor:string,signal:AbortSignal)=>Promise<{count:number,insert:()=>void}>} read - Fetch without changing layout
+ * @param {(cursor:string,signal:AbortSignal,budget:PageBudget)=>Promise<{count:number,insert:()=>void}>} read - Fetch without changing layout
  * @returns Paging state for a top sentinel
  */
 export const usePrepend = (box, key, cursor, read) => {
   const anchor = useRef(/** @type {number|null} */ (null));
-  const paging = usePaging(key, cursor, async (before, signal) => {
-    const page = await read(before, signal);
+  const paging = usePaging(key, cursor, async (before, signal, budget) => {
+    const page = await read(before, signal, budget);
     if (!signal.aborted && box.current) {
       anchor.current = box.current.scrollHeight - box.current.scrollTop;
       page.insert();

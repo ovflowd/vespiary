@@ -2597,9 +2597,51 @@ button.checks-toggle {
   }
 }
 
+.overview-scroll {
+  position: relative;
+  max-height: 28rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-width: 0;
+}
+.activity-body {
+  display: grid;
+  height: 28rem;
+  grid-template-rows: minmax(0, 1fr) var(--control-sm);
+  gap: 0.5rem;
+}
+.activity-scroll {
+  overflow-anchor: none;
+}
+.activity-new {
+  border-radius: 999px;
+}
+.activity-scroll .timeline-entry {
+  grid-template-columns: var(--timeline-marker) minmax(0, 1fr) auto;
+  align-items: center;
+  height: 2.25rem;
+  padding: 0;
+}
+.activity-scroll .timeline-entry::before {
+  display: none;
+}
+.activity-scroll .timeline-marker {
+  grid-area: 1 / 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .activity-scroll .timeline-entry.fresh {
+    animation: timeline-in 300ms ease-out;
+  }
+}
+
+[data-motion='reduce'] .activity-scroll .timeline-entry.fresh {
+  animation: none;
+}
+
 /* The live indicator speaks for the feed under the title, so it sits beside
    the title rather than at the far end, where a card's actions go. */
 .activity-card > header {
+  min-height: var(--control-sm);
   justify-content: flex-start;
 }
 /* A button only so a tap and the keyboard reach its tooltip: it looks like
@@ -5265,7 +5307,7 @@ button.chat-thumb {
 }
 .paging-footer {
   overflow-anchor: none;
-  min-height: 2rem;
+  min-height: calc(var(--control-sm) + 1rem);
   text-align: center;
   padding: 0.5rem 0.5rem 2rem;
 }

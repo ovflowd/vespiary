@@ -1,3 +1,5 @@
+import { VespiaryError } from '#core/errors.mjs';
+
 import { registerAccountRoutes } from './accounts.mjs';
 import { registerApprovalRoutes } from './approvals.mjs';
 import { registerAuditRoutes } from './audit.mjs';
@@ -53,6 +55,30 @@ const REGISTRARS = [
  * @returns {Promise<void>}
  */
 export const registerCoreRoutes = async (app, ctx) => {
+  const checkPage = app.createRateLimit({
+    max: 20,
+    timeWindow: 1000,
+    allowList: [],
+    /** @param {import('fastify').FastifyRequest} request - Authenticated history request */
+    keyGenerator: request => {
+      const { auth } = request;
+      return auth?.personId ?? auth?.tokenId ?? auth?.actor ?? 'anonymous';
+    },
+  });
+  app.addHook('preHandler', async (request, reply) => {
+    const path = request.routeOptions.url;
+    if (
+      !request.auth ||
+      (path !== '/api/v1/logs' && path !== '/api/v1/events/recent')
+    ) {
+      return;
+    }
+    const limit = await checkPage(request);
+    if (!limit.isAllowed && limit.isExceeded) {
+      reply.header('Retry-After', limit.ttlInSeconds);
+      throw new VespiaryError('E_RATE_LIMITED', 'Too many history requests');
+    }
+  });
   for (const register of REGISTRARS) {
     await register(app, ctx);
   }

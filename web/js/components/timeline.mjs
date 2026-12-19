@@ -21,7 +21,7 @@ const NOTHING_CUT = Object.freeze({ text: false, note: false });
  *
  * @type {Readonly<Record<TimelineKind, { icon: string | null, tone: string }>>}
  */
-const TIMELINE_KINDS = Object.freeze({
+export const TIMELINE_KINDS = Object.freeze({
   queued: { icon: 'plus', tone: 'neutral' },
   started: { icon: 'play', tone: 'info' },
   finished: { icon: 'check', tone: 'ok' },
@@ -49,7 +49,7 @@ const TIMELINE_KINDS = Object.freeze({
  * @param {{ icon: string | null }} props - The icon, if the kind has one
  * @returns {Markup} The marker, hidden from assistive tech (the label says it)
  */
-const Marker = ({ icon }) =>
+export const Marker = ({ icon }) =>
   html`<span
     class=${classes('timeline-marker', !icon && 'dot')}
     aria-hidden="true"

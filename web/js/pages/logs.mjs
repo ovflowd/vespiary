@@ -18,12 +18,12 @@ import { useDebounced, useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { subscribe } from '../lib/live.mjs';
 import { scrubText } from '../lib/log-text.mjs';
+import { PageBudget, readMore, REPLAY } from '../lib/paging.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { location, setQuery } from '../lib/router.mjs';
 import { useLogNames } from './logs/references.mjs';
 import {
   CATEGORY_LABELS,
-  cursorOf,
   fromLive,
   LEVELS,
   logsQuery,
@@ -212,35 +212,34 @@ const useLiveEntries = (filters, shown, add) => {
  */
 
 /**
- * A reader of a page of the log, which adds it after what is shown, or in
- * its place for the first page.
+ * Append unseen log entries, preserving live arrivals during a replay.
  *
  * @param {LogFilters} filters - The filters
  * @param {{ current: Set<string> }} shown - The ids shown or waiting
  * @param {PageSetters} set - Where the page goes
- * @returns {(before:string|null,signal:AbortSignal)=>Promise<number>} Reads one page
+ * @returns {(before:string|null,signal:AbortSignal,budget:PageBudget)=>Promise<number>} Reads one page
  */
-const pageReader = (filters, shown, set) => async (before, signal) => {
-  const page = await api.get(`/logs?${logsQuery(filters, before)}`, {
+const pageReader = (filters, shown, set) => async (before, signal, budget) => {
+  const page = await readMore(
+    before ?? '',
     signal,
-  });
-
-  if (signal.aborted) {
-    return 0;
-  }
-
-  /** @type {LogEntry[]} */
-  const fresh = before
-    ? page.entries.filter(
-        (/** @type {LogEntry} */ entry) => !shown.current.has(entry.id)
-      )
-    : page.entries;
-
+    async cursor => {
+      const result = await api.get(`/logs?${logsQuery(filters, cursor)}`, {
+        signal,
+      });
+      return {
+        items: /** @type {LogEntry[]} */ (result.entries),
+        next: result.next,
+      };
+    },
+    { seen: shown.current, budget }
+  );
+  const fresh = page.items.filter(entry => !shown.current.has(entry.id));
   for (const entry of fresh) {
     shown.current.add(entry.id);
   }
 
-  set.setEntries(current => (before ? [...current, ...fresh] : fresh));
+  set.setEntries(current => [...current, ...fresh]);
   set.setNext(page.next);
   return fresh.length;
 };
@@ -273,7 +272,7 @@ const liveAdder = set => entry => {
     for (const dropped of current.slice(MAX_LIVE - 1)) {
       set.shown.current.delete(dropped.id);
     }
-    set.setNext(cursorOf(/** @type {LogEntry} */ (kept.at(-1))));
+    set.setNext(REPLAY);
 
     return kept;
   });
@@ -320,12 +319,8 @@ const useLog = filters => {
   const controller = useRef(new AbortController());
 
   const read = pageReader(filters, shown, { setEntries, setNext });
-  const [generation, setGeneration] = useState(0);
-  const paging = usePaging(
-    JSON.stringify([key, generation]),
-    loading ? null : next,
-    read
-  );
+  const [initial, setInitial] = useState(new PageBudget(1));
+  const paging = usePaging(key, loading ? null : next, read, initial);
 
   /**
    * Reads the first page, with placeholders until it is in.
@@ -338,12 +333,13 @@ const useLog = filters => {
     shown.current = new Set();
     setLoading(true);
     setWaiting([]);
-    setGeneration(n => n + 1);
     setNext(null);
     setEntries([]);
     setError(null);
     try {
-      await read(null, signal);
+      const budget = new PageBudget(1);
+      setInitial(budget);
+      await read(null, signal, budget);
     } catch (caught) {
       if (!signal.aborted) {
         setError(/** @type {Error} */ (caught));
