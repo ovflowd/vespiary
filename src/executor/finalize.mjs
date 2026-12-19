@@ -1,8 +1,17 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { z } from 'zod';
+
 import { conflict } from '#core/errors.mjs';
+import { readTextFile } from '#core/fs.mjs';
+import { assertJobBranch } from '#services/job-branch.mjs';
 import { scrubText } from '#services/logs.mjs';
 
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
 import { publish, repositoryIdentity } from './publish.mjs';
+import { PushSecurityError } from './push.mjs';
 
 /**
  * @import {
@@ -21,6 +30,83 @@ import { publish, repositoryIdentity } from './publish.mjs';
  */
 const configArgs = pairs =>
   pairs.flatMap(([key, value]) => ['-c', `${key}=${value}`]);
+
+const reserved =
+  /^[^\S\n]*(?:co-authored-by|reviewed-by|approved-by|signed-off-by|vespiary-[\w-]*|assisted-by)[^\S\n]*[:=]/im;
+const unsafe = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/u;
+
+/** @param {string} value - Message or trailer */
+const clean = value => !unsafe.test(value.replaceAll(/[\n\t]/g, ''));
+
+/**
+ * @param {string|null} raw - File contents
+ * @param {string} title - Fallback subject
+ * @param {string[]} names - Configured trailers
+ */
+const messageText = (raw, title, names) => {
+  const keys = new Set(names.map(name => name.toLowerCase()));
+  /** @param {string} value - Agent input or title */
+  const safeText = value =>
+    clean(value) &&
+    !reserved.test(value) &&
+    !value
+      .split('\n')
+      .some(line => keys.has(line.split(/[:=]/, 1)[0].trim().toLowerCase()));
+  const subject = raw?.split('\n', 1)[0].trim() ?? '';
+  const fallback =
+    safeText(title) && title.trim() ? title.trim() : 'Job changes';
+  return raw && subject && [...subject].length <= 100 && safeText(raw)
+    ? raw.trim()
+    : fallback;
+};
+
+/**
+ * Reads bounded agent input without following links and appends trusted trailers.
+ * @param {Pick<FinalizeInput,'messagePath'|'model'|'trailers'> & {job:Pick<FinalizeInput['job'],'title'|'id'|'provider'>}} input - Commit context
+ * @returns {Promise<string>} The message
+ */
+export const commitMessage = async input => {
+  const { job, messagePath } = input;
+  let raw = null;
+  if (messagePath) {
+    raw = await readTextFile(messagePath, { maxBytes: 65537 }).catch(
+      () => null
+    );
+  }
+  const trailers = z
+    .record(z.string().regex(/^[\w-]+$/), z.string().max(512))
+    .safeParse(input.trailers);
+  const lines = [
+    messageText(raw, job.title, Object.keys(trailers.data ?? {})),
+    '',
+    `Vespiary-Job: ${job.id}`,
+  ];
+  for (const [key, value] of Object.entries(trailers.data ?? {})) {
+    if (
+      /^(?:co-authored-by$|reviewed-by$|approved-by$|signed-off-by$|vespiary-)/i.test(
+        key
+      )
+    ) {
+      throw new Error('Reserved commit trailer');
+    }
+    const expanded = value
+      .replaceAll('{provider}', () => job.provider)
+      .replaceAll('{model}', () => input.model ?? 'default');
+    if (expanded.includes('\n')) {
+      throw new Error('Invalid multiline trailer');
+    }
+    lines.push(`${key}: ${expanded}`);
+  }
+  const message = lines.join('\n');
+  if (
+    !clean(message) ||
+    job.id.includes('\n') ||
+    Buffer.byteLength(message) > 65536
+  ) {
+    throw new Error('Invalid or oversized commit message');
+  }
+  return message;
+};
 
 /**
  * A job the previous release started, then picked up again after an upgrade,
@@ -56,27 +142,49 @@ const commitLeftovers = async (context, input, options) => {
   }
 
   await context.run(['add', '-A'], options);
+  const message = await commitMessage(input);
   const identity = configArgs([
     ['user.name', input.gitUser.name],
     ['user.email', input.gitUser.email ?? DEFAULT_GIT_EMAIL],
   ]);
-  await context.run(
-    [
-      ...identity,
-      ...configArgs(input.signing ?? []),
-      'commit',
-      '--quiet',
-      '-m',
-      `${input.job.title}\n\nVespiary-Job: ${input.job.id}`,
-    ],
-    {
-      ...options,
-      env: { ...options.env, ...input.commitEnv },
-      timeoutMs: GIT_TIMEOUTS.commit,
-    }
-  );
-
+  const dir = await mkdtemp(join(tmpdir(), 'vespiary-message-'));
+  try {
+    const file = join(dir, 'message');
+    await writeFile(file, message, { mode: 0o600, flag: 'wx' });
+    await context.run(
+      [
+        ...identity,
+        ...configArgs(input.signing ?? []),
+        'commit',
+        '--quiet',
+        '--cleanup=verbatim',
+        '-F',
+        file,
+      ],
+      {
+        ...options,
+        env: { ...options.env, ...input.commitEnv },
+        timeoutMs: GIT_TIMEOUTS.commit,
+      }
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
   return true;
+};
+
+/**
+ * @param {WorkspaceContext} context - Git runners
+ * @param {GitOptions} options - Worktree options
+ */
+const detachedError = async (context, options) => {
+  const status = await context.run(
+    ['status', '--porcelain', '--untracked-files=normal'],
+    options
+  );
+  return status.trim()
+    ? 'Detached HEAD has uncommitted changes that could not be saved to a branch'
+    : null;
 };
 
 /**
@@ -107,15 +215,11 @@ export const finalizeWorkspace = async (context, input) => {
   const options = { cwd: workspace.root, env: context.worktreeEnv(workspace) };
   try {
     if (!workspace.branch) {
-      const status = await context.run(
-        ['status', '--porcelain', '--untracked-files=normal'],
-        options
-      );
-      if (status.trim()) {
-        result.error =
-          'Detached HEAD has uncommitted changes that could not be saved to a branch';
-      }
+      result.error = await detachedError(context, options);
       return result;
+    }
+    if (input.branchRules) {
+      assertJobBranch(workspace.branch, input.branchRules);
     }
     result.committed = await commitLeftovers(context, input, options);
     const head = await context.run(['rev-parse', 'HEAD'], options);
@@ -130,12 +234,14 @@ export const finalizeWorkspace = async (context, input) => {
     }
 
     if (input.push && result.commits > 0) {
-      if (!input.project) {
-        throw conflict('missing project for push');
+      if (!input.project || !input.branchRules) {
+        throw conflict('missing project or branch rules for push');
       }
       await recordLegacyIdentity(workspace, input.project, options);
       await publish({
         project: input.project,
+        context,
+        branchRules: input.branchRules,
         account: input.account,
         identity: workspace.repositoryIdentity,
         id: input.job.id,
@@ -148,6 +254,9 @@ export const finalizeWorkspace = async (context, input) => {
       result.pushed = true;
     }
   } catch (error) {
+    if (error instanceof PushSecurityError) {
+      result.securityAlert = true;
+    }
     result.error = scrubText(/** @type {Error} */ (error).message);
   }
 

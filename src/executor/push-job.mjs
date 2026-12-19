@@ -12,6 +12,7 @@ import { isFileProject } from '#services/projects.mjs';
 import { HARDENED_GIT } from './constants.mjs';
 import { git, gitEnvironmentFrom } from './git.mjs';
 import { publish } from './publish.mjs';
+import { PushSecurityError } from './push.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Job } from '#services/types.d.ts' */
@@ -66,6 +67,20 @@ const pushTarget = async (ctx, project, commit) => {
 };
 
 /**
+ * @param {ModuleContext} ctx - Daemon
+ * @param {string} id - Finished job
+ * @param {string} message - Scrubbed verification error
+ */
+const securityAlert = async ({ services, log }, id, message) => {
+  log.error({ jobId: id }, message);
+  await services.eventsLog
+    .append('alert', {
+      subject: { kind: 'job', id },
+      data: { level: 'error', kind: 'security', jobId: id, text: message },
+    })
+    .catch(() => log.warn({ jobId: id }, 'could not raise alert'));
+};
+/**
  * Publishes the recorded object even after worktree cleanup. Never use HEAD
  * here, since the clone or a later job can be on a different commit.
  *
@@ -100,11 +115,12 @@ const pushOnce = async (ctx, id) => {
     });
     const transport = await prepareTransport(paths.home, grant.transport);
     try {
-      if (!grant.pushProject) {
-        throw conflict('missing project for push');
+      if (!grant.pushProject || !grant.branchRules) {
+        throw conflict('missing project or branch rules for push');
       }
       await publish({
         project: grant.pushProject,
+        branchRules: grant.branchRules,
         account: grant.transport,
         identity: job.metadata.repositoryIdentity,
         id,
@@ -119,6 +135,9 @@ const pushOnce = async (ctx, id) => {
     }
   } catch (error) {
     const message = scrubText(/** @type {Error} */ (error).message);
+    if (error instanceof PushSecurityError) {
+      await securityAlert(ctx, id, message);
+    }
     await services.jobs.recordPush(job, message);
     throw conflict(message);
   } finally {

@@ -73,7 +73,13 @@ const read = async ({ store }, section) => {
     };
   }
 
-  const parsed = schema.safeParse(fromJson(row.value, {}));
+  // Falling back to an empty list would silently unprotect stored bases.
+  const parsed = schema.safeParse(
+    fromJson(row.value, section === 'mergeQueue' ? null : {})
+  );
+  if (section === 'mergeQueue' && !parsed.success) {
+    throw invalid('Cannot determine protected merge queue bases');
+  }
 
   return {
     section,
@@ -286,6 +292,9 @@ const persist = async ({ store, tx, clock, cache }, current, { value, by }) => {
  * @returns {Promise<SettingsEntry>} The new entry
  */
 const write = async (deps, section, { patch, options }) => {
+  if (section === 'mergeQueue') {
+    throw invalid('Merge queue settings are disabled');
+  }
   if (!options.replace && !isPlainObject(patch)) {
     throw invalid(`settings patch for ${section} must be an object`);
   }

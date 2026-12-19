@@ -327,6 +327,21 @@ with the daemon running, using your installation's user and home. This writes th
 larger of the installed and configured memory limits. If the installed limit is unknown or
 unlimited, the node admits one job at a time.
 
+### mergeQueue
+
+The [merge queue](merge-queue.md) is disabled. This section is read-only.
+Stored `mergeQueue.baseBranches` remain protected from executor pushes.
+
+These legacy fields have no effect on landing, even if enabled in the store.
+
+- Enrollment and authorization include `mergeQueue.enabled`, `mergeQueue.queueReviewedWork`,
+  `mergeQueue.approvalMode`, `mergeQueue.approvalHours` and `mergeQueue.requireSignature`.
+- Integration and checks include `mergeQueue.mergeMethod`, `mergeQueue.speculativeGroupSize`,
+  `mergeQueue.checks`, `mergeQueue.allowBaselineFailures`, `mergeQueue.waitForRequiredCI`
+  and `mergeQueue.pauseOnRedBase`.
+- Recovery includes `mergeQueue.requeueOnMovedBase`, `mergeQueue.maxRetries` and
+  `mergeQueue.queueFixOnFailure`.
+
 ### security
 
 | Key                       | Default | Meaning                                                                                  |

@@ -65,15 +65,22 @@ export const readResultFile = async path => {
 };
 
 /**
- * Removes everything inside a directory, as far as this process may.
+ * Preserve bounded, untrusted message input with daemon-readable permissions.
  *
  * @param {string} dir - The directory to empty
  * @returns {Promise<void>}
  */
-const clearDirectory = async dir => {
+export const clearScratch = async dir => {
+  const path = join(dir, 'commit-message');
+  const message = await readTextFile(path, { maxBytes: 65537 }).catch(
+    () => null
+  );
   const names = await readdir(dir).catch(() => []);
   for (const name of names) {
     await rm(join(dir, name), { recursive: true, force: true }).catch(() => {});
+  }
+  if (message) {
+    await writeFileAtomic(path, message, { mode: 0o660 });
   }
 };
 
@@ -378,7 +385,7 @@ export const runExecWrapper = async options => {
   // Run as the agent user, whatever the agent left in scratch may be closed to
   // the daemon that removes it later.
   if (run.spec.shared) {
-    await clearDirectory(files.scratch);
+    await clearScratch(files.scratch);
   }
 
   const output = collector.result();

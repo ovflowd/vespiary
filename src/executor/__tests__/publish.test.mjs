@@ -25,6 +25,8 @@ const repo = async t => {
 const fixture = async t => {
   const remote = await repo(t);
   const cwd = await repo(t);
+  // The job must have its own tip even when both fixtures start in the same second.
+  git(cwd, ['commit', '--allow-empty', '-m', 'job work']);
   const source = `file://${remote}`;
   git(cwd, ['remote', 'add', 'origin', source]);
   git(cwd, ['remote', 'set-url', '--push', 'origin', source]);

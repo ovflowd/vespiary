@@ -162,7 +162,9 @@ describe('tunnel stats', () => {
     assert.equal(closeReason(1006), 'dropped');
     assert.equal(closeReason(4999), 'closed');
     assert.equal(
-      bareUrl('https://user:secret@primary.example.com/x?key=hidden#secret'),
+      bareUrl(
+        'https://user@example.org:dummy @secret@primary.example.com/x?key=hidden#secret'
+      ),
       'https://primary.example.com/x'
     );
   });

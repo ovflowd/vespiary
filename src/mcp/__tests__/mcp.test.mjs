@@ -701,6 +701,16 @@ describe('MCP server', () => {
     assert.equal(direct.data.cancelled, 1);
   });
 
+  it('exposes no merge queue writes to agents or administrators', async () => {
+    for (const client of Object.values(clients)) {
+      const names = await toolNames(client);
+      assert.deepEqual(
+        names.filter(name => name.startsWith('merge_queue')),
+        []
+      );
+    }
+  });
+
   it('queues chat notifications for the messaging module', async () => {
     await d.services.people.create({
       name: 'Alice',

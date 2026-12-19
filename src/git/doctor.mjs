@@ -134,7 +134,7 @@ const fallbackCheck = executor => {
  * What `vespiary doctor` reports about git, from the stored checks: no
  * request reaches a host.
  *
- * @param {Pick<Services, 'git' | 'settings' | 'secrets'>} services - Profiles, accounts
+ * @param {Pick<Services, 'git' | 'settings' | 'secrets' | 'projects'>} services - Profiles, accounts
  * and the executor settings
  * @param {number} now - The time
  * @returns {Promise<DoctorCheck[]>} The checks
@@ -171,6 +171,17 @@ export const doctorChecks = async (services, now) => {
           : 'warn';
     }
     checks.push(check);
+  }
+
+  const affected = await services.projects.credentialProjects();
+  for (const name of affected) {
+    checks.push({
+      id: `git-source-${name}`,
+      label: `git project ${name}`,
+      status: 'warn',
+      detail:
+        'Remove embedded credentials from the project URL and rotate the exposed credentials.',
+    });
   }
 
   return checks;

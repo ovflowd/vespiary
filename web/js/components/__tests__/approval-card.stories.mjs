@@ -1,3 +1,5 @@
+import { expect, within } from 'storybook/test';
+
 import { html } from '../../lib/html.mjs';
 import {
   ApprovalCard,
@@ -67,6 +69,19 @@ export default {
   component: ApprovalCard,
   subcomponents: { ApprovalKind, ApprovalState },
   args: { onDecide: async () => {} },
+};
+
+/** @type {StoryObj<typeof ApprovalCard>} */
+export const DisabledLand = {
+  args: { approval: approval({ kind: 'land', summary: 'Land previous job' }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('Land is disabled')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: /Deny/ })).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: /Approve|Withdraw/ })
+    ).toBeNull();
+  },
 };
 
 /** @type {StoryObj<typeof ApprovalCard>} */

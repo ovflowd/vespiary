@@ -222,6 +222,7 @@ export const agentEnv = async (runtime, input) => {
   return {
     ...base,
     TMPDIR: scratch,
+    VESPIARY_COMMIT_MESSAGE: join(scratch, 'commit-message'),
     TMP: scratch,
     TEMP: scratch,
     GIT_TERMINAL_PROMPT: '0',

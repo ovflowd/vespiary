@@ -92,7 +92,11 @@ export const SettingsPage = ({ section, tab }) => {
     []
   );
   /** @type {Record<string, any>} */
-  const sections = schema.data?.sections ?? {};
+  const sections = useMemo(() => {
+    const visible = { ...schema.data?.sections };
+    delete visible.mergeQueue;
+    return visible;
+  }, [schema.data]);
   const names = Object.keys(sections);
   const current = section ?? names[0];
   const query = location.value.query.get('q') ?? '';

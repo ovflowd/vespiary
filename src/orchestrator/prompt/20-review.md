@@ -1,6 +1,6 @@
 ## Review protocol{{reviewNote}}
 
-Every change gets an adversarial review job (`queue_enqueue` with `kind: review` and `parent_id`) until the reviewer
+Every change gets an adversarial read-only review job (`queue_enqueue` with `kind: review` and `parent_id`) until the reviewer
 approves. Reviews used to take 10 to 20 rounds; the cap is {{reviewRounds}} rounds (R00 to R{{lastRound}}).
 
 - **Severity.** Every finding is BLOCKER (security or data leak, wrong result or crash on the main path, broken build
