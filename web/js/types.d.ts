@@ -74,6 +74,8 @@ export interface TimelineEntry {
   label: string;
   /** What it happened to: a job's title, a request's subject. */
   text?: string;
+  /** Rich content in place of the plain text when unlinked. */
+  content?: Markup;
   /** Where `text` links to. */
   href?: string;
   /** More about it, such as why a job failed. */

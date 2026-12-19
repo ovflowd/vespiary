@@ -445,7 +445,7 @@
           "Status"
         ],
         "summary": "List personal notifications and action counts",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nOwners who can acknowledge terms receive all pending integrations in `reviews` on every page. Terms notices stay unread until a current receipt is recorded.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nAdmins receive `requestedBy` and, when available, `requesterPersonId` for pending approvals. Owners who can acknowledge terms receive all pending integrations in `reviews` on every page. Terms notices stay unread until a current receipt is recorded.",
         "parameters": [
           {
             "name": "cursor",
@@ -860,7 +860,7 @@
           "Status"
         ],
         "summary": "Read the audit log",
-        "description": "Roles: `admin`.\n\nAdmin changes, newest first. Search actor, action or target. Dates are inclusive UTC days. Pass next as before until next is null.",
+        "description": "Roles: `admin`.\n\nAdmin changes, newest first. `actorPersonId` identifies the person behind the actor label when recorded. Search actor, action or target. Dates are inclusive UTC days. Pass next as before until next is null.",
         "parameters": [
           {
             "name": "search",
@@ -956,7 +956,7 @@
           "Status"
         ],
         "summary": "Read the log",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nEvents and, for an admin, the audit log as one list, newest first, each with its `category` and `level` (`debug`, `info`, `notice`, `warning`, `error`, `critical`). `minLevel` keeps that level and above; `categories` takes a comma-separated list; `subject` is `kind:id`; `project` and `node` take an id or a name; `q` matches the type, actor or data; `since` and `until` take ms, an ISO date or a duration like `24h`. 50 entries by default, at most 200; pass opaque `next` as `before` with the same filters even on empty pages until null. At the scoped scan limit, `exhausted: false` and `scanned` report the number of rows examined alongside the continuation. Logs and recent events share a limit of 20 requests per second per principal. Cursors expire after 15 minutes or a daemon restart. A person limited to some projects reads only the events about them, and never the audit log.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nEvents and, for an admin, the audit log as one list, newest first, each with its `category` and `level` (`debug`, `info`, `notice`, `warning`, `error`, `critical`). `minLevel` keeps that level and above; `categories` takes a comma-separated list; `subject` is `kind:id`; `project` and `node` take an id or a name; `q` matches the type, actor or data; `since` and `until` take ms, an ISO date or a duration like `24h`. 50 entries by default, at most 200; pass opaque `next` as `before` with the same filters even on empty pages until null. At the scoped scan limit, `exhausted: false` and `scanned` report the number of rows examined alongside the continuation. Audit actors include `personId` when recorded. Logs and recent events share a limit of 20 requests per second per principal. Cursors expire after 15 minutes or a daemon restart. A person limited to some projects reads only the events about them, and never the audit log.",
         "parameters": [
           {
             "name": "limit",
@@ -2260,7 +2260,7 @@
           "Jobs"
         ],
         "summary": "List jobs in every state",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first. Pass `offset` to skip matching jobs. `before=<id>` gives the jobs older than that one, `after=<id>` the newer ones. `total` is how many jobs match the filters and `offset` how many of those are newer than the page, so a page shows jobs `offset + 1` to `offset + jobs.length`. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case, and combines with the other filters and the cursors.\n\nCounting costs one extra query per call, and a second one for a page asked for with `before` or `after`. With `q` each of these reads every job the other filters leave, prompts included, so a search is slower on a long history.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nNewest first. Jobs queued by a person include `requesterPersonId` when available. Pass `offset` to skip matching jobs. `before=<id>` gives the jobs older than that one, `after=<id>` the newer ones. `total` is how many jobs match the filters and `offset` how many of those are newer than the page, so a page shows jobs `offset + 1` to `offset + jobs.length`. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case, and combines with the other filters and the cursors.\n\nCounting costs one extra query per call, and a second one for a page asked for with `before` or `after`. With `q` each of these reads every job the other filters leave, prompts included, so a search is slower on a long history.",
         "parameters": [
           {
             "name": "state",
@@ -3398,7 +3398,7 @@
           "Approvals"
         ],
         "summary": "List approvals",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy state (`decided` for every state but pending) and by text in the ref, kind, summary or either person, or with `kinds` (comma-separated) in those kinds too, newest first. For the next page, pass the id of the last approval as `before`. Filter by `jobId` for one job. For earliest deadlines first, start with `fromExpiry=0`, then send the last expiresAt as `fromExpiry` and id as `before` together.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy state (`decided` for every state but pending) and by text in the ref, kind, summary or either person, or with `kinds` (comma-separated) in those kinds too, newest first. For the next page, pass the id of the last approval as `before`. Filter by `jobId` for one job. Personal approvals include `requesterPersonId` and `deciderPersonId` when recorded. For earliest deadlines first, start with `fromExpiry=0`, then send the last expiresAt as `fromExpiry` and id as `before` together.",
         "parameters": [
           {
             "name": "jobId",
@@ -13721,7 +13721,7 @@
           "Integrations"
         ],
         "summary": "List every integration",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nProvider accounts and the local model runtimes in use (`agent`), Git accounts (`git`), file remotes (`file`), runner pools (`ci`) and chat channels (`chat`), each as `{ id, ref, group, kind, name, status, detail, usedBy, users, checkedAt, signIn, removable, acceptance }`. A current receipt includes the person, time in milliseconds, kind and terms version. Missing and superseded receipts appear as null. `status` is `ok`, `failing`, `needs_pairing` (a WhatsApp channel with no phone linked yet), `needs_setup` (a step left to do: an SSH remote's host key to pin, a connected channel's group to pick, a runner pool's slots to install), `untested` or `disabled`. Runner pools, and runner pools among `users`, are listed to admins only; `usedBy` still counts them.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.\n\nProvider accounts and the local model runtimes in use (`agent`), Git accounts (`git`), file remotes (`file`), runner pools (`ci`) and chat channels (`chat`), each as `{ id, ref, group, kind, name, status, detail, usedBy, users, checkedAt, signIn, removable, acceptance }`. A current receipt includes the person, time in milliseconds, kind and terms version. Admins also receive `personId` for personal acknowledgements. Missing and superseded receipts appear as null. `status` is `ok`, `failing`, `needs_pairing` (a WhatsApp channel with no phone linked yet), `needs_setup` (a step left to do: an SSH remote's host key to pin, a connected channel's group to pick, a runner pool's slots to install), `untested` or `disabled`. Runner pools, and runner pools among `users`, are listed to admins only; `usedBy` still counts them.",
         "parameters": [
           {
             "name": "group",

@@ -13,6 +13,7 @@ import {
   StateBadge,
   Time,
 } from '../../components/ui.mjs';
+import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
@@ -39,7 +40,7 @@ const Replies = ({ replies }) => {
         item =>
           html`<li class="card">
             <div class="muted small">
-              ${item.by} ·
+              <${UserLink} actor=${item.by} /> ·
               <${Time} at=${item.at} />${item.deliveredAt ? ' · delivered' : ''}
             </div>
             <${Markdown} text=${item.text} />
@@ -132,8 +133,13 @@ export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
 
   return html`<${Card} title=${data.title} actions=${actions}>
     <p class="muted small">
-      From ${data.fromLabel} via
-      ${data.source}${data.chatKind ? ` (${data.chatKind})` : ''} ·
+      From
+      <${UserLink}
+        personId=${data.personId}
+        actor=${data.fromLabel}
+        via=${data.source}
+      />
+      via ${data.source}${data.chatKind ? ` (${data.chatKind})` : ''} ·
       <${Time} at=${data.createdAt} />
       ${data.priority > 0 ? html` · <${Badge} tone="warn" plain=${true}>priority ${data.priority}<//>` : null}
     </p>
@@ -145,7 +151,7 @@ export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
       closed
         ? html`<div class="row between">
             <p class="muted small">
-              Closed${data.closedAt ? html` <${Time} at=${data.closedAt} />` : null}${data.closedBy ? ` by ${data.closedBy}` : ''}.${isAdmin() ? ' Reopen it to reply.' : ''}
+              Closed${data.closedAt ? html` <${Time} at=${data.closedAt} />` : null}${data.closedBy ? html` by <${UserLink} actor=${data.closedBy} />` : ''}.${isAdmin() ? ' Reopen it to reply.' : ''}
             </p>
             ${
               isAdmin() &&

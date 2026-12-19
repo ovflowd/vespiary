@@ -4,7 +4,7 @@ import { newApprovalRef, newId, normalizeApprovalRef } from '#core/ids.mjs';
 
 import { checkSelfDecision } from './approval-decision.mjs';
 import { createApprovalSchema, scrubApproval } from './approval-input.mjs';
-import { approvalConditions, projectOf } from './approval-query.mjs';
+import { approvalConditions, personId, projectOf } from './approval-query.mjs';
 import {
   APPROVAL_LONG_REF_LENGTH,
   APPROVAL_POLL_MS,
@@ -62,6 +62,8 @@ const toApproval = row => ({
   summary: row.summary,
   detail: fromJson(row.detail, {}),
   requestedBy: row.requested_by,
+  ...(personId(row.requester_id) && { requesterPersonId: row.requester_id }),
+  ...(row.decider_person_id && { deciderPersonId: row.decider_person_id }),
   sessionId: row.session_id ?? null,
   jobId: row.job_id ?? null,
   state: row.state,
@@ -286,9 +288,16 @@ const pending = async ({ store, clock }) => {
 const recordDecision = async ({ store, tx, clock }, approval, decision) => {
   const state = decision.approve ? 'approved' : 'denied';
   const result = await store.run(
-    `UPDATE approvals SET state = ?, decided_by = ?, decided_via = ?, decided_at = ?
+    `UPDATE approvals SET state = ?, decided_by = ?, decided_via = ?, decider_person_id = ?, decided_at = ?
      WHERE id = ? AND state = 'pending'`,
-    [state, decision.by, decision.via, clock.now(), approval.id]
+    [
+      state,
+      decision.by,
+      decision.via,
+      personId(decision.principal),
+      clock.now(),
+      approval.id,
+    ]
   );
 
   if (result.changes === 0) {
@@ -400,8 +409,8 @@ const cancel = async (deps, idOrRef, actor) => {
 
   await tx.run(async () => {
     const result = await store.run(
-      "UPDATE approvals SET state = 'cancelled', decided_by = ?, decided_at = ? WHERE id = ? AND state = 'pending'",
-      [actor.by, clock.now(), approval.id]
+      "UPDATE approvals SET state = 'cancelled', decided_by = ?, decider_person_id = ?, decided_at = ? WHERE id = ? AND state = 'pending'",
+      [actor.by, actor.personId ?? null, clock.now(), approval.id]
     );
 
     if (result.changes === 0) {

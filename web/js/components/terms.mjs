@@ -10,7 +10,8 @@ import { ActionButton } from './buttons.mjs';
 import { DialogActions, Modal } from './dialog.mjs';
 import { Icon } from './icons.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
-import { Badge } from './ui.mjs';
+import { Badge, Time } from './ui.mjs';
+import { UserLink } from './user-link.mjs';
 
 /** @typedef {{id:string,kind:string,name?:string,version?:string}} Target */
 /** @typedef {Target & {key:string}} Pending */
@@ -225,12 +226,15 @@ export const TermsHost = () => {
   <//>`;
 };
 
-/** @param {{item:Target & {acceptance?:{person:string,at:number}|null},reload:()=>void}} props - Integration and refresh */
+/** @param {{item:Target & {acceptance?:{person:string,personId?:string,at:number,version:string}|null},reload:()=>void}} props - Integration and refresh */
 export const TermsStatus = ({ item, reload }) => {
   if (item.acceptance) {
+    const { person, personId, at, version } = item.acceptance;
+    const utc = new Date(at).toISOString().slice(0, 16).replace('T', ' ');
     return html`<p class="small muted">
-      Terms accepted by ${item.acceptance.person} on
-      ${new Date(item.acceptance.at).toLocaleDateString()}
+      Terms accepted by
+      <${UserLink} personId=${personId} name=${person} via="web" />${' '}
+      <${Time} at=${at} title=${`${utc} UTC, terms version ${version}`} />
     </p>`;
   }
   return isAdmin() && Object.hasOwn(TERMS, item.kind)

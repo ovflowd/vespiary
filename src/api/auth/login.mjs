@@ -331,6 +331,7 @@ const loginVerify = async (ctx, request, reply) => {
 
   await ctx.services.audit.record({
     actor: `passkey:${stored.userLabel}`,
+    actorPersonId: stored.personId,
     via: 'web',
     action: 'auth.login',
     target: stored.id,

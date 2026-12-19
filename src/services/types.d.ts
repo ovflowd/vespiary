@@ -428,6 +428,6 @@ export interface LogEntry {
   /** What it is about; an audit entry's target is a `target`. */
   subject: Subject | null;
   /** Who made an audited change, and through what. */
-  actor: { name: string; via: string } | null;
+  actor: { name: string; via: string; personId?: string } | null;
   data: Record<string, unknown>;
 }

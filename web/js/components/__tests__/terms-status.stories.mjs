@@ -1,5 +1,6 @@
 import { expect, fn, within } from 'storybook/test';
 
+import { ago } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { IntegrationItem } from '../../pages/integrations/card.mjs';
 import { TermsStatus } from '../terms.mjs';
@@ -13,12 +14,45 @@ export default {
 
 const item = { kind: 'github', id: 'git:demo' };
 export const Legacy = { args: { item } };
+const at = Date.UTC(2026, 11, 19, 11, 36);
+/** @type {import('@storybook/preact-vite').StoryObj<typeof TermsStatus>} */
 export const Accepted = {
   args: {
     item: {
       ...item,
-      acceptance: { person: 'Rae', at: Date.UTC(2026, 11, 19, 12) },
+      acceptance: {
+        person: 'Claudio',
+        personId: 'person_story',
+        at,
+        version: '2026-12-19',
+      },
     },
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByRole('link', { name: 'Claudio' })).toHaveAttribute(
+      'href',
+      '#/people?person=person_story'
+    );
+    const time = canvasElement.querySelector('time');
+    await expect(time).toHaveTextContent(ago(at));
+    await expect(time).toHaveAttribute('datetime', new Date(at).toISOString());
+    await expect(time).toHaveAttribute(
+      'title',
+      '2026-12-19 11:36 UTC, terms version 2026-12-19'
+    );
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof TermsStatus>} */
+export const LocalOperator = {
+  args: {
+    item: { ...item, acceptance: { person: 'cli', at, version: '2026-12-19' } },
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvas.queryByRole('link')).toBeNull();
+    await expect(canvasElement).toHaveTextContent(
+      `Terms accepted by cli ${ago(at)}`
+    );
   },
 };
 

@@ -149,7 +149,7 @@ const EntryDetails = ({ entry, steps }) => {
     hidden=${!folded && !cut.text && !cut.note}
     label=${folded ? `${steps.length} events` : 'Full text'}
   >
-    ${cut.text ? html`<p>${entry.text}</p>` : null}
+    ${cut.text ? html`<p>${entry.content ?? entry.text}</p>` : null}
     ${cut.note && !folded ? html`<p class="muted">${entry.note}</p>` : null}
     ${folded ? html`<${History} steps=${steps} />` : null}
   <//>`;
@@ -171,7 +171,7 @@ const TimelineItem = ({ entry }) => {
         >${entry.text}</a
       >`
     : html`<span class="timeline-text" title=${entry.text}
-        >${entry.text}</span
+        >${entry.content ?? entry.text}</span
       >`;
 
   return html`<li

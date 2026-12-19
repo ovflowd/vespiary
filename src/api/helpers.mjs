@@ -71,10 +71,11 @@ export const actorOf = request => {
  * @returns {Promise<void>}
  */
 export const audit = async (services, request, entry) => {
-  const { actor, via } = authOf(request);
+  const { actor, via, personId } = authOf(request);
 
   await services.audit.record({
     actor,
+    actorPersonId: personId,
     via,
     action: entry.action,
     target: entry.target ?? null,

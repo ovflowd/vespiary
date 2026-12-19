@@ -44,7 +44,7 @@ export const label = (names, id) => {
  * @returns {(string|null)[]} Typed references
  */
 export const references = ({ actor, subject, type, data, source }) => [
-  actorId(actor?.name ?? ''),
+  actorId(actor?.name ?? '', type, actor?.personId),
   actorId(data?.by),
   source === 'audit'
     ? targetId({ action: type, target: subject?.id })

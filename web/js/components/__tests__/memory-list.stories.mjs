@@ -1,5 +1,6 @@
-import { expect, userEvent } from 'storybook/test';
+import { expect, spyOn, userEvent } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { MemoryPage } from '../../pages/memory.mjs';
 import { MemoryList } from '../memory-list.mjs';
@@ -44,6 +45,22 @@ export default {
 export const Review = {
   play: async ({ canvas }) => {
     await expect(canvas.getByText(/Needs review/)).toBeVisible();
+  },
+};
+/** @type {import('@storybook/preact-vite').StoryObj<typeof MemoryList>} */
+export const Author = {
+  args: { items: [{ ...note, author: 'person:pe_01ma4x5v3pxxekvtdmf97q' }] },
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      people: [
+        { id: 'pe_01ma4x5v3pxxekvtdmf97q', name: 'Rae', roles: ['member'] },
+      ],
+    });
+    return () => get.mockRestore();
+  },
+  play: async ({ canvas }) => {
+    const author = await canvas.findByRole('link', { name: 'Rae' });
+    await expect(author).toHaveAccessibleDescription('Rae · member · Passkey');
   },
 };
 export const Reader = { args: { editable: false } };

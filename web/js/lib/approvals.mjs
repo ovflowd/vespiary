@@ -31,7 +31,7 @@ const KIND_LABELS = /** @type {Record<string, string>} */ ({
 });
 
 /** How each decision reads after "by". */
-const DECISIONS = /** @type {Record<string, string>} */ ({
+export const DECISIONS = /** @type {Record<string, string>} */ ({
   approved: 'Approved',
   denied: 'Denied',
   cancelled: 'Withdrawn',

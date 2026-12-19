@@ -218,6 +218,9 @@ const auditTarget = ({ type, subject, data }, names) => {
   if (id.startsWith('j_') && type !== 'job.delete') {
     return { name: job(id, names, name), link: href(jobPath(id)) };
   }
+  if (id.startsWith('pe_')) {
+    return { name: { text: name || 'a person', personId: id } };
+  }
   if (id.startsWith('r_')) {
     return { name: name || 'a request', link: href(`/requests/${id}`) };
   }
@@ -312,8 +315,13 @@ export const auditMessage = (entry, names) => {
     };
   }
   const [before, after] = phrase.split('@');
+  const raw = actor?.name ?? '';
+  const personId = actorId(raw, type, actor?.personId);
+  const text = who(raw, names);
   /** @type {Part[]} */
-  const parts = [`${who(actor?.name ?? '', names)} ${before}`];
+  const parts = personId?.startsWith('pe_')
+    ? [{ text, personId, actor: raw, via: actor?.via }, ` ${before}`]
+    : [`${text} ${before}`];
   if (after !== undefined) {
     parts.push(name, after);
   }

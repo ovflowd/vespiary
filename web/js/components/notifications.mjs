@@ -16,9 +16,10 @@ import { Icon } from './icons.mjs';
 import { Skeleton } from './skeleton.mjs';
 import { pendingReviews, reviewExisting } from './terms.mjs';
 import { ErrorNotice } from './ui.mjs';
+import { UserLink } from './user-link.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
-/** @typedef {{key:string,title:string,detail:string,kind:string,severity:string,at:number,path:string,ref?:string,read:boolean,leaving?:boolean,review?:import('./terms.mjs').Target,update?:any}} Entry */
+/** @typedef {{key:string,title:string,detail:string,kind:string,severity:string,at:number,path:string,ref?:string,requestedBy?:string,requesterPersonId?:string,read:boolean,leaving?:boolean,review?:import('./terms.mjs').Target,update?:any}} Entry */
 /** @typedef {(action:string,key?:string)=>void} Change */
 const open = observable(false);
 export const notificationTotals = observable({ count: 0, critical: 0 });
@@ -105,7 +106,9 @@ const Row = ({ row, change }) => {
         >${row.title}</strong
       ><span class="count" data-tone=${row.severity}>${row.severity}</span>
     </div>
-    <p class="small muted">${row.detail}${timing(row)}</p>
+    <p class="small muted">
+      ${row.detail}${row.requestedBy ? html` · Asked by <${UserLink} personId=${row.requesterPersonId} actor=${row.requestedBy} onClick=${toggle} />` : null}${timing(row)}
+    </p>
     <div class="inbox-buttons">
       ${
         target

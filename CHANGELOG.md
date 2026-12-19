@@ -620,6 +620,9 @@ Each release's notes are its section of this file (see
 - Owners can review integration terms from a card, the notification center or Overview. Review all
   shows each notice with its own checkbox. Pending reviews can also reach configured private chats.
 
+- Owners can open a person’s card from terms receipts, approvals, jobs, audit entries and sessions.
+  Terms receipts show how long ago someone accepted, with the UTC time and version on hover.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

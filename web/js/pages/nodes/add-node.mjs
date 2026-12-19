@@ -13,6 +13,7 @@ import {
 import { Notice } from '../../components/notice.mjs';
 import { Snippet } from '../../components/snippet.mjs';
 import { FormError } from '../../components/ui.mjs';
+import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { DOCS_URL } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
@@ -164,7 +165,7 @@ const JoinCommand = ({ created, onDone }) =>
       Copy the command now. Its token won’t be shown again. If you lose it,
       revoke the token under Security and add the node again.
     <//>
-    <p>Choose one command for ${created.token.label}.</p>
+    <p>Choose one command for <${UserLink} name=${created.token.label} />.</p>
     <${Snippet}
       text=${created.command}
       label="Copy command"

@@ -4,8 +4,9 @@ import { html } from '../../lib/html.mjs';
 import { connection } from '../../lib/live.mjs';
 import { authState } from '../../lib/session.mjs';
 import { status } from '../../lib/status.mjs';
-import { initials, SidebarFooter } from '../layout.mjs';
+import { SidebarFooter } from '../layout.mjs';
 import { notificationTotals } from '../notifications.mjs';
+import { initials } from '../user-link.mjs';
 import styles from './sidebar-footer.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -111,8 +112,8 @@ export const LongName = {
     const name = canvas.getByText(longName);
     await expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
     await expect(
-      canvas.getByRole('button', { name: longName })
-    ).toHaveAccessibleDescription(`${longName} · Passkey: story`);
+      canvas.getByRole('link', { name: longName })
+    ).toHaveAccessibleDescription(`${longName} · owner · Passkey: story`);
     const actions = canvasElement.querySelectorAll('.footer-actions button');
     await expect(actions).toHaveLength(4);
     for (const action of actions) {
@@ -162,13 +163,13 @@ export const PasskeyTooltip = {
     given({ node: LEADER, person: { id: 'p_1', name: 'Claudio Wunder' } }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const who = canvas.getByRole('button', { name: /Claudio Wunder/ });
+    const who = canvas.getByRole('link', { name: /Claudio Wunder/ });
     for (let step = 0; step < 5 && document.activeElement !== who; step++) {
       await userEvent.tab();
     }
     await expect(who).toHaveFocus();
     await expect(who).toHaveAccessibleDescription(
-      'Claudio Wunder · Passkey: story'
+      'Claudio Wunder · owner · Passkey: story'
     );
   },
 };

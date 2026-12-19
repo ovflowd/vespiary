@@ -16,7 +16,7 @@ import { fields, label, words } from './references.mjs';
  * @property {string} level - e.g. `warning`
  * @property {string | null} nodeId - The node that wrote it
  * @property {{ kind: string, id: string } | null} subject - What it is about
- * @property {{ name: string, via: string } | null} [actor] - Who, for an
+ * @property {{ name: string, via: string, personId?:string } | null} [actor] - Who, for an
  * audit entry
  * @property {Record<string, any>} data - Its data
  * @property {boolean} [fresh] - Arrived live since the page loaded

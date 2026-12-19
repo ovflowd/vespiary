@@ -20,7 +20,9 @@ it('scopes before counting, keeps decisions separate and drops resolved approval
     { project: 'hidden', title: 'private', prompt: 'work' },
     { by: 'test' }
   );
+  const requester = await s.people.create({ name: 'Sam' });
   const approval = await s.approvals.create({
+    requesterId: requester.id,
     kind: 'git.push',
     summary: 'push',
     jobId: job.id,
@@ -29,6 +31,7 @@ it('scopes before counting, keeps decisions separate and drops resolved approval
   });
   const keyPage = await notifications(s, all, now, page);
   assert.equal(keyPage.count, 1);
+  assert.equal(keyPage.items[0]?.requesterPersonId, requester.id);
   const key = keyPage.items[0]?.key ?? '';
   const limited = {
     ...all,
@@ -53,6 +56,8 @@ it('scopes before counting, keeps decisions separate and drops resolved approval
     page
   );
   assert.equal(allowed.count, 1);
+  assert.equal(allowed.items[0]?.requesterPersonId, undefined);
+  assert.equal(allowed.items[0]?.requestedBy, undefined);
   const read = await notifications(s, all, now, {
     ...page,
     change: { action: 'readAll' },

@@ -13,7 +13,7 @@ import {
 } from '../auth/guard.mjs';
 import { readScope, visibleApproval } from '../auth/scope.mjs';
 import { MAX_APPROVAL_WAIT_SEC } from '../constants.mjs';
-import { audit, authOf, mountRoutes, validate } from '../helpers.mjs';
+import { actorOf, audit, authOf, mountRoutes, validate } from '../helpers.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { PersonPermissions } from '#services/types.d.ts' */
@@ -206,9 +206,7 @@ const decide = action =>
  */
 const cancelApproval = async (ctx, request) => {
   const { ref } = validate(refParams, request.params, 'params');
-  const approval = await ctx.services.approvals.cancel(ref, {
-    by: authOf(request).actor,
-  });
+  const approval = await ctx.services.approvals.cancel(ref, actorOf(request));
 
   await audit(ctx.services, request, {
     action: 'approval.cancel',

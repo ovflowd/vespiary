@@ -1,7 +1,9 @@
+import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { DASH } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { usePeople } from '../../lib/people.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -20,7 +22,6 @@ const SOURCES = [
   ['j_', signal => api.get('/jobs?limit=200', { signal }), 'jobs', 'title'],
   ['ga_', signal => api.get('/git/accounts', { signal }), 'accounts', 'label'],
   ['p_', signal => api.get('/projects', { signal }), 'projects', 'name'],
-  ['pe_', signal => api.get('/people', { signal }), 'people', 'name'],
   ['t_', signal => api.get('/tokens?all=1', { signal }), 'tokens', 'label'],
 ];
 
@@ -82,11 +83,19 @@ const FIELDS = new Map([
  * Token and passkey actors contain arbitrary labels, even on agent calls.
  *
  * @param {string} value - Actor or approver
+ * @param {string} [action] - Terms receipts also recorded bare person ids
+ * @param {string} [personId] - Authenticated actor behind a label
  * @returns {string | null} Typed principal id
  */
-export const actorId = value => {
-  if (typeof value !== 'string') {
+export const actorId = (value, action, personId) => {
+  if (typeof value !== 'string' || value.startsWith('token:')) {
     return null;
+  }
+  const person =
+    checked(personId, 'pe') ??
+    (action === 'integration.terms' && checked(value, 'pe'));
+  if (person) {
+    return person;
   }
   const match = /^(job|person):(.+)$/.exec(value);
   return match ? checked(match[2], ACTORS.get(match[1])) : null;
@@ -147,6 +156,7 @@ export const dataId = (key, value, action) => {
  * @returns {Map<string,string>} Labels by id
  */
 export const useNames = ids => {
+  const people = usePeople(ids.some(id => id?.startsWith('pe_')));
   const sources = SOURCES.filter(([prefix]) =>
     ids.some(id => id?.startsWith(prefix))
   );
@@ -167,7 +177,14 @@ export const useNames = ids => {
     },
     [sources.map(source => source[0]).join()]
   );
-  return names.data ?? new Map();
+  const result = new Map(names.data);
+  for (const id of ids) {
+    const person = id && people?.get(id);
+    if (person) {
+      result.set(person.id, person.name);
+    }
+  }
+  return result;
 };
 
 const KINDS = new Map([
@@ -190,12 +207,12 @@ export const referenceName = (id, names) =>
   id ? names.get(id) || KINDS.get(id.slice(0, id.indexOf('_'))) : undefined;
 
 /**
- * Link a job, request or Git account while retaining the original reference.
+ * Link a known record while retaining the original reference.
  *
- * @param {{value: string | null, id: string | null, names: Map<string,string>, evidence?: boolean}} props - A reference and its lookup table
+ * @param {{value: string | null, id: string | null, names: Map<string,string>, evidence?: boolean, via?:string}} props - A reference and its lookup table
  * @returns {Markup} The name or original text
  */
-export const Reference = ({ value, id, names, evidence }) => {
+export const Reference = ({ value, id, names, evidence, via }) => {
   if (!value) {
     return DASH;
   }
@@ -212,9 +229,17 @@ export const Reference = ({ value, id, names, evidence }) => {
     path = `/requests/${encodeURIComponent(id)}`;
   }
 
-  const label = path
-    ? html`<a href=${href(path)}>${name ?? value}</a>`
-    : (name ?? value);
+  let label = name ?? value;
+  if (id.startsWith('pe_')) {
+    label = html`<${UserLink}
+      personId=${id}
+      name=${via && !names.has(id) ? value : label}
+      actor=${via ? value : null}
+      via=${via}
+    />`;
+  } else if (path) {
+    label = html`<a href=${href(path)}>${label}</a>`;
+  }
   if (name && evidence) {
     return html`<span
       >${label} <span class="muted small">(${value})</span></span

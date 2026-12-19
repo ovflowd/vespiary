@@ -2,10 +2,11 @@ import { classes, html } from '../lib/html.mjs';
 import { navigate } from '../lib/router.mjs';
 import { SeverityMeter } from './severity-meter.mjs';
 import { DataTable, Time } from './ui.mjs';
+import { UserLink } from './user-link.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
-/** @typedef {string | {text:string, href:string}} Part */
+/** @typedef {string | {text:string, href:string} | {text:string, personId:string, href?:never, actor?:string, via?:string}} Part */
 
 /**
  * One line of the log as the table shows it.
@@ -42,6 +43,24 @@ const openRow = (event, link) => {
 };
 
 /**
+ * @param {Part} part - One piece of a message
+ * @returns {Markup} Text, an entity link or a person
+ */
+const messagePart = part => {
+  if (typeof part === 'string') {
+    return part;
+  }
+  return 'personId' in part
+    ? html`<${UserLink}
+        personId=${part.personId}
+        actor=${part.actor}
+        via=${part.via}
+        name=${part.text}
+      />`
+    : html`<a href=${part.href}>${part.text}</a>`;
+};
+
+/**
  * One line of the log.
  *
  * @param {{ row: LogRow }} props - The line
@@ -59,7 +78,7 @@ const LogLine = ({ row }) =>
     </td>
     <td class="log-description">
       <span class="log-text" title=${row.tooltip ?? row.description}
-        >${row.parts?.map(part => (typeof part === 'string' ? part : html`<a href=${part.href}>${part.text}</a>`)) ?? row.description}</span
+        >${row.parts?.map(messagePart) ?? row.description}</span
       >
     </td>
     <td class="nowrap"><${SeverityMeter} level=${row.level} /></td>

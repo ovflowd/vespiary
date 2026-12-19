@@ -22,6 +22,28 @@ export default {
   args: { items: items.slice(0, 3), change: fn() },
 };
 export const Mixed = {};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const Approval = {
+  args: {
+    items: [
+      {
+        ...items[0],
+        kind: 'approval',
+        title: 'Publish release',
+        detail: 'git.push',
+        requestedBy: 'passkey:Laptop',
+        requesterPersonId: 'person_story',
+      },
+    ],
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('link', { name: 'Claudio' })).toHaveAttribute(
+      'href',
+      '#/people?person=person_story'
+    );
+  },
+};
 export const Empty = { args: { items: [] } };
 export const LongList = { args: { items } };
 export const Snoozed = { args: { items: items.slice(1, 3) } };

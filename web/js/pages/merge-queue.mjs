@@ -1,5 +1,6 @@
 import { ActionButton } from '../components/buttons.mjs';
 import { Card, ErrorNotice, Loaded } from '../components/ui.mjs';
+import { UserLink } from '../components/user-link.mjs';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
@@ -54,7 +55,7 @@ export function MergeList({ resource, approvals = false }) {
         >
           <p>
             ${lane.paused ? 'Paused' : 'Active'} ·
-            ${lane.grant?.until > Date.now() ? `Approved by ${lane.grant.actor} until ${new Date(lane.grant.until).toLocaleString()}` : 'Per-entry approval'}
+            ${lane.grant?.until > Date.now() ? html`Approved by <${UserLink} actor=${lane.grant.actor} via="web" /> until ${new Date(lane.grant.until).toLocaleString()}` : 'Per-entry approval'}
           </p>
           ${
             approvals

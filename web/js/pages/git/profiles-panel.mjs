@@ -14,6 +14,7 @@ import {
   Empty,
   Loaded,
 } from '../../components/ui.mjs';
+import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
@@ -93,7 +94,7 @@ const ProfileRow = ({ profile, edit, reload }) =>
   html`<tr id=${`git-profiles-${profile.id}`} tabindex="-1">
     <th scope="row">${profile.name} <${Defaults} profile=${profile} /></th>
     <td>
-      ${profile.userName}
+      <${UserLink} name=${profile.userName} />
       <div class="muted small">${profile.userEmail}</div>
     </td>
     <td>
