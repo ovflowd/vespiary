@@ -19,6 +19,7 @@ import { gateCheck } from '#cli/doctor/environment.mjs';
 import { accountHome } from '#providers/accounts.mjs';
 import { createClaudeAdapter } from '#providers/claude/index.mjs';
 import { readStatusLineWindows } from '#providers/claude/status-line.mjs';
+import { createCodexAdapter } from '#providers/codex/index.mjs';
 import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -1890,6 +1891,134 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     await h.services.settings.update('orchestrator', { mode });
     await h.orchestrator.start();
   };
+
+  /** Wait through preparation even when the previous turn already failed. */
+  const turnEnded = () =>
+    waitUntil(() => !h.orchestrator.headless.running, { what: 'turn to end' });
+
+  for (const provider of /** @type {const} */ (['codex', 'claude'])) {
+    it(`applies a saved ${provider} pin only on headless restart`, async () => {
+      await open();
+      const codex = { ...createFakeProvider(), id: 'codex' };
+      h.orchestrator.setup.getProvider = id =>
+        id === 'codex' ? codex : h.provider;
+      const original = await addAccount(h, 'original');
+      await h.orchestrator.tick();
+      await turnEnded();
+
+      const target = await h.services.accounts.create({
+        provider,
+        label: 'target',
+        authKind: 'api_key',
+        secret: 'sk-test-target',
+        weight: 0,
+      });
+      await h.services.settings.update('orchestrator', {
+        provider,
+        account: target.id,
+      });
+      await h.orchestrator.nudge({ by: 'user:admin' });
+      await turnEnded();
+      const active = await h.orchestrator.status();
+      assert.equal(active.error, null);
+      assert.equal(active.provider, 'claude');
+      assert.equal(active.configured?.account, target.id);
+      assert.equal(h.provider.turns[1]?.account?.id, original.id);
+
+      await h.orchestrator.restart({ by: 'user:admin' });
+      await turnEnded();
+      const restarted = await h.orchestrator.status();
+      assert.equal(restarted.provider, provider);
+      const adapter = provider === 'claude' ? h.provider : codex;
+      assert.equal(adapter.turns.at(-1)?.account?.id, target.id);
+    });
+  }
+
+  for (const blocked of [false, true]) {
+    it(`retries a five-minute usage limit ${blocked ? 'after temporary selection failure' : 'at reset'}`, async () => {
+      await open({
+        headlessScript:
+          'process.stderr.write("Usage limit reached. Try again in 5 minutes."); process.exit(1);',
+      });
+      const account = await addAccount(h, 'only');
+      await h.orchestrator.tick();
+      await turnEnded();
+      await h.orchestrator.tick();
+      const reset = h.clock.now() + 5 * MIN;
+      const paused = await h.orchestrator.status();
+      assert.equal(paused.usageLimited?.resetsAt, reset);
+      h.clock.advance(4 * MIN);
+      if (blocked) {
+        await h.services.accounts.setError(account.id, 'connection refused');
+      }
+      await h.orchestrator.tick();
+      assert.equal(h.provider.turns.length, 1);
+      h.clock.set(reset);
+      await h.orchestrator.tick();
+      await turnEnded();
+      if (blocked) {
+        const failed = await h.orchestrator.status();
+        assert.match(failed.error ?? '', /no claude account available/);
+        assert.equal(h.provider.turns.length, 1);
+        h.clock.advance(24 * 60 * MIN);
+        await h.orchestrator.tick();
+        await turnEnded();
+      }
+      assert.equal(h.provider.turns.length, 2);
+      assert.match(
+        String(h.provider.turns[1]?.initialPrompt),
+        /usage limit should have reset/
+      );
+      await h.orchestrator.tick();
+      await turnEnded();
+      const again = await h.orchestrator.status();
+      assert.equal(again.usageLimited?.resetsAt, h.clock.now() + 5 * MIN);
+      assert.equal(h.provider.turns.length, 2);
+    });
+  }
+
+  for (const provider of ['claude', 'codex']) {
+    it(`keeps the original ${provider} reset on an unchanged tmux notice`, async () => {
+      await open({}, 'tmux');
+      const account = await addAccount(h, 'only');
+      const claude = provider === 'claude';
+      h.provider.paneHints = claude
+        ? createClaudeAdapter().paneHints
+        : createCodexAdapter().paneHints;
+      h.clock.set(Date.UTC(2026, 0, 1, 10));
+      await h.orchestrator.tick();
+      const notice = claude
+        ? fixture('claude-five-hour')
+        : "› check the queue\n\n■ You've hit your usage limit. Upgrade to Pro or try again in 3 hours 20 minutes.\n\n› \n  100% context left";
+      h.tmux.state.pane = notice;
+      const reset = h.clock.now() + (claude ? 300 : 200) * MIN;
+      await h.orchestrator.tick();
+      const first = await h.services.accounts.get(account.id);
+      assert.equal(first.cooldownUntil, reset);
+      h.clock.advance(MIN);
+      await h.orchestrator.tick();
+      h.clock.set(reset + MIN);
+      await h.orchestrator.tick();
+      const after = await h.services.accounts.get(account.id);
+      assert.equal(after.cooldownUntil, reset);
+      assert.equal(after.lastErrorAt, first.lastErrorAt);
+      const status = await h.orchestrator.status();
+      assert.equal(status.usageLimited?.resetsAt, reset);
+      const picked = await h.services.accounts.pick('claude');
+      assert.equal(picked?.id, account.id);
+      assert.equal(typedLines(h).length, 1);
+
+      h.tmux.state.pane = notice
+        .replace('3pm', '5pm')
+        .replace('3 hours', '4 hours');
+      await h.orchestrator.tick();
+      const next = await h.services.accounts.get(account.id);
+      assert.equal(
+        next.cooldownUntil,
+        claude ? Date.UTC(2026, 0, 1, 17) : h.clock.now() + 260 * MIN
+      );
+    });
+  }
 
   it('passes what detection found to the builder and refuses a provider that is not installed', async () => {
     await open({

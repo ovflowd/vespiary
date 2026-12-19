@@ -89,11 +89,11 @@ export class HeadlessDriver {
   /**
    * The resume prompt, rebuilt from the database.
    *
-   * @param {{ reason: string, continued: boolean }} options - Why it
-   * (re)starts, and whether the conversation continues
+   * @param {string} reason - Why the session starts
+   * @param {boolean} [continued] - Whether the conversation continues
    * @returns {Promise<string>} The prompt
    */
-  async #resumePrompt({ reason, continued }) {
+  async #resumePrompt(reason, continued = false) {
     return buildResumePrompt({
       services: this.runtime.services,
       now: this.runtime.clock.now(),
@@ -128,10 +128,9 @@ export class HeadlessDriver {
       return { sessionId, text: prompt };
     }
 
-    const preamble = await this.#resumePrompt({
-      reason: 'its previous session could not be resumed',
-      continued: false,
-    });
+    const preamble = await this.#resumePrompt(
+      'its previous session could not be resumed'
+    );
 
     return { sessionId, text: `${preamble}\n\n${prompt}` };
   }
@@ -321,6 +320,8 @@ export class HeadlessDriver {
    */
   async #runGuarded(prompt, reason, refs) {
     const { runtime } = this;
+    const retry = reason === 'nudge' ? runtime.guard.usageLimit : null;
+    const before = this.lastTurn;
     try {
       const result = await this.#runTurn(prompt, reason);
       if (result && !result.error) {
@@ -346,6 +347,11 @@ export class HeadlessDriver {
 
       return null;
     } finally {
+      // A retry only counts once a turn ran. Account selection can fail
+      // temporarily even after the reported reset.
+      if (retry && this.lastTurn === before) {
+        retry.retriedFor = null;
+      }
       this.#turn = null;
       this.termination = new HeadlessTermination();
 
@@ -428,10 +434,7 @@ export class HeadlessDriver {
     runtime.launches += 1;
     await runtime.kvSet('node', runtime.nodeId);
     const previous = await runtime.kvGet(this.#sessionKey(current.provider));
-    const prompt = await this.#resumePrompt({
-      reason,
-      continued: Boolean(previous),
-    });
+    const prompt = await this.#resumePrompt(reason, Boolean(previous));
     this.startTurn(prompt, 'start');
   }
 
@@ -453,10 +456,9 @@ export class HeadlessDriver {
     if (action.type === 'restart') {
       await runtime.kvDelete(this.#sessionKey(session.provider));
       await runtime.logRestart(action.reason, 'guard');
-      const prompt = await this.#resumePrompt({
-        reason: `the guard started a fresh session (${action.reason})`,
-        continued: false,
-      });
+      const prompt = await this.#resumePrompt(
+        `the guard started a fresh session (${action.reason})`
+      );
       this.startTurn(prompt, 'restart');
 
       return;

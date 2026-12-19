@@ -148,13 +148,14 @@ export class OrchestratorRuntime {
     if (!this.session) {
       return settings;
     }
-    const { provider, model, effort, mode } = this.session;
+    const { provider, model, effort, mode, account } = this.session;
     return {
       ...settings,
       provider: /** @type {typeof settings.provider} */ (provider),
       model,
       effort,
       mode,
+      account,
     };
   }
 
@@ -577,11 +578,10 @@ export class OrchestratorRuntime {
       return seen;
     }
 
-    const settings = await this.orchestratorSettings();
     const usable = accounts.filter(
       account =>
-        (settings.account
-          ? account.id === settings.account
+        (session.account
+          ? account.id === session.account
           : account.weight > 0) && account.autoHeadroom > 0
     );
     for (const account of usable) {

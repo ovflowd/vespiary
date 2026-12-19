@@ -94,6 +94,8 @@ export interface Session {
   model: string | null;
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
   mode: SessionMode;
+  /** The launch pin stays null for automatic selection even after a pick. */
+  account: string | null;
   accountId: string | null;
   startedAt: number;
   reason: string;

@@ -618,6 +618,11 @@ Each release's notes are its section of this file (see
 - Owners can edit account weights in Integrations or with `vespiary accounts weight <id> <n>`.
   Automatic picks favor higher weights and more usage left. Set 0 for pinned runs only.
 
+- Orchestrators keep the original usage reset when a notice stays on screen. Headless
+  sessions retry when an account becomes available after the reset.
+
+- Saving a new orchestrator account now applies it together with the provider on restart.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

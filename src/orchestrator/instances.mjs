@@ -205,9 +205,10 @@ export const removeInstancePatch = (section, id) => {
 
 /**
  * @param {OrchestratorSection} settings - Session settings
- * @returns {Pick<OrchestratorSpec,'provider'|'model'|'effort'|'mode'>} Active target
+ * @returns {Pick<OrchestratorSpec,'provider'|'model'|'effort'|'mode'|'account'>} Active target
  */
-export const launchTarget = ({ provider, model, effort, mode }) => ({
+export const launchTarget = ({ provider, model, effort, mode, account }) => ({
+  account,
   provider,
   model,
   effort,
@@ -223,7 +224,7 @@ export const statusTarget = (settings, session) => ({
   provider: session?.provider ?? settings.provider,
   model: session ? session.model : settings.model,
   effort: session ? session.effort : settings.effort,
-  configured: { ...launchTarget(settings), account: settings.account },
+  configured: launchTarget(settings),
   ...(session &&
     session.mode !== settings.mode && {
       modeChange: `mode change pending: ${settings.mode} (applies on restart)`,

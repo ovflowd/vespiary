@@ -384,10 +384,18 @@ const pool = async (
   const accounts = await list(deps, { provider });
   const result = [];
   for (const account of accounts) {
+    // Short rate errors also have class "limit", but no reset of their own.
+    const timedLimit =
+      account.lastErrorClass === 'limit' &&
+      account.cooldownUntil !== null &&
+      account.lastErrorAt !== null &&
+      account.cooldownUntil > account.lastErrorAt;
     const healthy =
       account.enabled &&
       !limitedNow(account, now) &&
-      (account.lastErrorAt === null || now - account.lastErrorAt >= cooldownMs);
+      (timedLimit ||
+        account.lastErrorAt === null ||
+        now - account.lastErrorAt >= cooldownMs);
     let autoHeadroom = 0;
     if (healthy) {
       autoHeadroom = await accountHeadroom(deps, account.id, now);

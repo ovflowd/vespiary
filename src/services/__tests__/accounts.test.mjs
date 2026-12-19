@@ -444,6 +444,23 @@ describe('accounts service', () => {
     ]);
   });
 
+  it('honors a short usage reset and still cools down a later rate error', async () => {
+    const { accounts } = t.services;
+    const account = await accounts.create({
+      provider: 'codex',
+      label: 'only',
+      authKind: 'cli_login',
+    });
+    const until = t.clock.now() + 5 * 60_000;
+    await accounts.setCooldown(account.id, { until, error: 'usage limit' });
+    t.clock.set(until);
+    const available = await accounts.pick('codex');
+    assert.equal(available?.id, account.id);
+    await accounts.setError(account.id, 'rate limited');
+    const cooling = await accounts.pick('codex');
+    assert.equal(cooling, null);
+  });
+
   it('caps weights saved before the maximum changed', async () => {
     const { accounts } = t.services;
     const account = await accounts.create({

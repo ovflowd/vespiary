@@ -190,6 +190,8 @@ export class TmuxDriver {
     runtime.log.info('adopted the running orchestrator session');
 
     return {
+      // Older launch records lack the configured account pin.
+      account: settings.account,
       ...(started?.target ?? launchTarget(settings)),
       mode: 'tmux',
       accountId,
@@ -374,6 +376,13 @@ export class TmuxDriver {
     const now = runtime.clock.now();
     const provider = runtime.getProvider(session.provider);
     const view = panes.classifyPane(text, provider.paneHints, now);
+    // Re-reading the same clock time or relative delay after a tick must
+    // not move the reset into the future.
+    const previous = runtime.guard.usageLimit;
+    const limited =
+      previous && view.limited?.text === previous.text
+        ? previous
+        : view.limited;
     const pending = await runtime.gatherPending();
     const accountReady = await runtime.accountReady(session, view.screen);
     const result = evaluateGuard({
@@ -385,7 +394,7 @@ export class TmuxDriver {
         busy: view.busy,
         dialog: view.dialog,
         signature: panes.paneSignature(text),
-        limited: view.limited,
+        limited,
         activity,
         screen: view.screen,
         prompt: view.prompt && {
@@ -400,11 +409,7 @@ export class TmuxDriver {
       dialogAlertMs: messaging.approvals.timeoutSec * 1000,
     });
     const limit = result.state.usageLimit;
-    if (
-      session.accountId &&
-      limit &&
-      limit.resetsAt !== runtime.guard.usageLimit?.resetsAt
-    ) {
+    if (session.accountId && limit && limit.resetsAt !== previous?.resetsAt) {
       await runtime.blameAccount(session.accountId, limit.text, limit);
     }
     runtime.guard = result.state;
