@@ -70,6 +70,7 @@ export interface JobState {
   /** Written with credentials (MCP config): removed at the end. */
   secretFiles: string[];
   catalogRoot?: string;
+  closeCatalog?: () => Promise<void>;
   lentLogin: LentLogin | null;
   /** Set when the agent starts (setup does not count). */
   timeoutAt: number | null;

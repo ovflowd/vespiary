@@ -7,6 +7,7 @@ import { isOpencodeV1 } from '#providers/opencode/models.mjs';
 import { readCatalog } from '#services/catalog.mjs';
 
 import { ACCOUNT_DIR } from './constants.mjs';
+import { listenForTools, toolGate } from './tool-policy.mjs';
 
 /** @import {Invocation} from '#providers/types.d.ts' */
 /** @import {ExecutorRuntime,TrackedJob} from './types.d.ts' */
@@ -116,6 +117,12 @@ export async function deliver(runtime, item, run, version) {
     await mkdir(home);
     await chmod(home, 0o2770);
   }
+  if (servers.length) {
+    item.state.closeCatalog = await listenForTools(
+      root,
+      toolGate(services, job.id, servers)
+    );
+  }
   const entries = await materialize({ servers, skills, root, home });
   configure(
     run,
@@ -123,6 +130,14 @@ export async function deliver(runtime, item, run, version) {
     home,
     entries
   );
+  await recordSnapshot(services, job.id, servers, skills);
+}
+
+/** @param {import('#services/types.d.ts').Services} services - Daemon
+ * @param {string} id - Job
+ * @param {{server:import('#services/hub-index.mjs').Server}[]} servers - Available servers
+ * @param {{skill:import('#services/hub-index.mjs').Skill}[]} skills - Installed skills */
+async function recordSnapshot(services, id, servers, skills) {
   const snapshot = {
     servers: servers.map(({ server }) => ({
       name: server.name,
@@ -133,12 +148,12 @@ export async function deliver(runtime, item, run, version) {
       version: skill.version,
     })),
   };
-  await services.kv.set('catalog-jobs', job.id, snapshot);
+  await services.kv.set('catalog-jobs', id, snapshot);
   await services.audit.record({
     actor: 'executor',
     via: 'job',
     action: 'catalog.available',
-    target: job.id,
+    target: id,
     data: snapshot,
   });
 }
@@ -152,6 +167,7 @@ export async function collectCalls(runtime, item) {
   }
   const { services } = runtime.ctx;
   try {
+    await item.state.closeCatalog?.();
     const snapshot = await services.kv.get('catalog-jobs', item.id);
     for (const server of snapshot?.servers ?? []) {
       const lines = await readTextFile(
@@ -198,7 +214,7 @@ function copilot(run, entries) {
   }
 }
 
-/** @param {{root:string,home:string,servers:{server:import('#services/catalog.mjs').Server}[],skills:{skill:import('#services/catalog.mjs').Skill}[]}} input - Isolated job files */
+/** @param {{root:string,home:string,servers:{server:import('#services/hub-index.mjs').Server}[],skills:{skill:import('#services/hub-index.mjs').Skill}[]}} input - Isolated job files */
 async function materialize({ servers, skills, root, home }) {
   /** @type {Record<string,{command:string,args:string[]}>} */
   const entries = {};

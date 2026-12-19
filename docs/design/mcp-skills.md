@@ -23,5 +23,6 @@ produce notices and require a fresh decision.
 
 1. For 0.3.0 build owner management, approval, job delivery, audit and
    marketplace views. Test provider formats and trust boundaries.
-2. Plan transparency logs for signed hubs, per-tool approval policies and
-   air-gapped mirrors.
+2. For 0.3.0 verify [signed hubs and offline mirrors](../skills.md), chain
+   installation receipts and enforce [tool policies](../mcp-servers.md)
+   in the daemon. A job socket carries requests for the approved snapshot.

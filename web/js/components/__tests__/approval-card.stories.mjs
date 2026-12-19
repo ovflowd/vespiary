@@ -183,3 +183,18 @@ export const DecidingDenied = {
     withdraw: false,
   },
 };
+
+/** @type {StoryObj<typeof ApprovalCard>} */
+export const ToolCall = {
+  args: {
+    approval: approval({
+      kind: 'mcp-server',
+      summary: 'Allow files.write this time?',
+      detail: {
+        tool: 'write',
+        description: 'Save text',
+        arguments: { path: 'notes.md', text: 'Notes' },
+      },
+    }),
+  },
+};

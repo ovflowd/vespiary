@@ -60,13 +60,13 @@ const routes = [
           target,
           data: { action: input.action },
         });
-        await changeCatalog(ctx.services, input);
+        const result = await changeCatalog(ctx.services, input);
         await audit(ctx.services, request, {
           action: `mcp-server.${input.action}`,
           target,
           data: input.action === 'install' ? input : {},
         });
-        return { ok: true };
+        return { ok: true, ...result };
       },
   },
 ];

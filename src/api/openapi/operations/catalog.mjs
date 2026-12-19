@@ -17,7 +17,7 @@ export const CATALOG_OPERATIONS = [
     path: `${V1}/mcp-servers`,
     id: 'changeAgentCatalog',
     tag: 'Settings',
-    summary: 'Manage MCP servers, approval and skill installation',
+    summary: 'Manage MCP policies, verified installs and hub bundles',
     roles: ADMIN,
     body: catalogBody,
   },

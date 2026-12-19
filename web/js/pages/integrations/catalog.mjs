@@ -12,6 +12,8 @@ import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { location, href, jobPath } from '../../lib/router.mjs';
+import { History, download, Editor, Mirror } from './hubs.mjs';
+import { Policies } from './policies.mjs';
 
 const path = '/integrations/marketplace';
 const categories = { servers: 'MCP servers', skills: 'Skills' };
@@ -97,7 +99,11 @@ export function listings(data) {
       if (
         !items.some(row => row.hub === hub && row.checksum === skill.checksum)
       ) {
-        add(skill, 'skills', null, hub);
+        if (skill.server) {
+          add({ ...skill.server, ...skill }, 'servers', null, hub);
+        } else {
+          add(skill, 'skills', null, hub);
+        }
       }
     }
   }
@@ -111,45 +117,24 @@ export function listings(data) {
   return items;
 }
 
-/** @param {{initial:any,apply:(input:any)=>void}} props - Owner action */
-const Editor = ({ initial, apply }) => {
-  const [text, set] = useState(JSON.stringify(initial, null, 2));
-  const [error, fail] = useState('');
-  /** Submit only valid JSON. */
-  const submit = () => {
-    try {
-      apply(JSON.parse(text));
-    } catch {
-      fail('Enter valid JSON');
-    }
-  };
-  return html`<label
-      >Catalog action (JSON)<textarea
-        rows="12"
-        value=${text}
-        onInput=${(/** @type {any} */ e) => set(e.target.value)}
-      ></textarea>
-    </label>
-    ${error}<button onClick=${submit}>Apply action</button>`;
-};
-
 /** @param {any} item - Selected version */
 function actionFor(item) {
   const { entry, hub, name, checksum, category } = item;
   const server = category === 'servers';
-  const initial = server
-    ? {
-        action: 'save',
-        server: entry?.server ?? starters.find(s => s.name === name),
-      }
-    : {
-        action: 'install',
-        hub,
-        name,
-        checksum,
-        global: entry?.global ?? false,
-        projects: entry?.projects ?? {},
-      };
+  const initial =
+    server && !hub
+      ? {
+          action: 'save',
+          server: entry?.server ?? starters.find(s => s.name === name),
+        }
+      : {
+          action: entry ? 'scope' : 'install',
+          hub,
+          name,
+          checksum,
+          global: entry?.global ?? false,
+          projects: entry?.projects ?? {},
+        };
   return initial;
 }
 /** @param {{item:any,apply:(input:any)=>void}} props - Selected item */
@@ -175,7 +160,8 @@ const Detail = ({ item, apply }) => {
         approval.</strong
       >
       <pre>
-${JSON.stringify(entry?.server ?? item.files ?? item.tools, null, 2)}</pre>
+${JSON.stringify(entry?.server ?? item.server ?? item.files ?? item.tools, null, 2)}</pre>
+      ${initial.server ? html`<${Policies} key=${entry?.revision} server=${initial.server} apply=${apply} />` : null}
       ${approve ? html`<button onClick=${() => apply({ action: 'approve', ref: entry.approvalId })}>Approve server and listed tools</button>` : null}
       ${
         server || hub
@@ -215,7 +201,12 @@ const Catalog = ({ id }) => {
       if (input.action === 'approve') {
         await api.post(`/approvals/${input.ref}/approve`, {});
       } else {
-        await api.post('/mcp-servers', input);
+        const result = await api.post('/mcp-servers', input);
+        if (result.bundle) {
+          download(input.name, result.bundle);
+          set('Bundle exported');
+          return;
+        }
       }
       await resource.reload();
       set('Catalog updated');
@@ -237,8 +228,14 @@ const Catalog = ({ id }) => {
               path=${path}
               loading=${resource.loading}
             />
-            <${Card} title="Skill hubs">
-              ${Object.keys(data.hubs ?? {}).map(name => html`<p>${name} <button onClick=${() => apply({ action: 'refresh', name })}>Refresh index</button> <button onClick=${() => apply({ action: 'remove', kind: 'hubs', name })}>Remove hub</button></p>`)}
+            <${History} rows=${data.history ?? []} />
+            <${Card} title="Skill and MCP hubs">
+              ${Object.keys(data.hubs ?? {}).map(name => html`<${Mirror} key=${name} hub=${data.hubs[name]} apply=${apply} />`)}
+              <p>
+                Use an HTTPS index, absolute directory on the daemon, or offline
+                as the URL. Add trusted PEM keys in keys and revoked
+                fingerprints in revoked.
+              </p>
               <${Editor}
                 initial=${{ action: 'hub', hub: { name: 'example', url: 'https://example.org/index.json' } }}
                 apply=${apply}
@@ -256,7 +253,11 @@ export const SkillUpdates = () => {
     []
   );
   const updates = listings(data ?? {}).filter(
-    row => row.hub && !row.entry && data?.skills?.[row.name]?.hub === row.hub
+    row =>
+      row.category === 'skills' &&
+      row.hub &&
+      !row.entry &&
+      data?.skills?.[row.name]?.hub === row.hub
   );
   return updates.length
     ? html`<${Card} title="Other skill versions"
@@ -295,6 +296,6 @@ const Scope = ({ initial, apply }) => {
       options=${[{ value: '', label: 'Installation default' }, ...options]}
     />
     <button onClick=${toggle}>
-      ${active ? 'Disable' : 'Enable'}${initial.server ? ' and request approval' : ' pinned skill'}
+      ${active ? 'Disable' : 'Enable'}${initial.server ? ' and request approval' : ' pinned version'}
     </button>`;
 };

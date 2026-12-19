@@ -502,6 +502,9 @@ Each release's notes are its section of this file (see
 
 - Owners can review MCP servers and pin skills from HTTPS indexes for isolated jobs under Integrations.
 
+- Owners can verify signed skill and MCP hubs, review installation history and move hubs offline.
+- MCP tools now ask before each call by default. Owners can set server and tool policies.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

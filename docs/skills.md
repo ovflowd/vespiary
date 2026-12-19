@@ -8,11 +8,12 @@ Refresh the index with `{"action":"refresh","name":"manuals"}`. Inspect the
 publisher, signature status and files before installing. The action
 `{"action":"install","hub":"manuals","name":"guide","checksum":"...","global":false,"projects":{"p_example":true}}`
 pins the reviewed content. Refreshing only changes previews. Updates shows
-other indexed versions. Removing a source leaves its pins in place.
+other indexed versions. Removing a source leaves its pins in place. Use the same fields with
+`"action":"scope"` to change access to an existing pin offline.
 
 ## Publishing an HTTPS index
 
-Serve a JSON array up to 512 KiB with at most 100 records. Each record has
+For unsigned hubs, serve a JSON array up to 512 KiB with at most 100 records. Each record has
 name, version (commit or tag), publisher, description, tags (strings), files
 (a map of relative paths to UTF-8 text including SKILL.md), checksum and
 optional signature. Use at most 64 files and 128 KiB per bundle.
@@ -20,6 +21,58 @@ optional signature. Use at most 64 files and 128 KiB per bundle.
 Compute the lowercase hex SHA-256 checksum over the UTF-8 bytes of
 `JSON.stringify([name,version,publisher,description,tags,entries])`, where
 entries are path and text pairs sorted by ascending ASCII path. Sign the
-same bytes with Ed25519 and encode the signature as base64. Owners can
-provide the trusted public PEM in the hub's key field to require verification.
-Without a key publisher claims are unverified. No install hooks run.
+same bytes with Ed25519 and encode the signature as base64. An unsigned hub has no authenticated publisher.
+The marketplace warns about this even when individual signatures are present.
+No install hooks run.
+
+## Signing and rotating publishers
+
+For a signed hub, serve `{"entries":[...],"signature":"..."}` within the same
+size limit. Sign every entry and the complete entries array with the same
+Ed25519 key. The index signature covers the UTF-8 bytes of compact
+`JSON.stringify` of the array, including entry signatures. Before serializing,
+rebuild every object recursively in ascending JavaScript key order with
+`Object.keys(value).toSorted()`. Keep arrays in order. Encode signatures as
+base64. Sign skills using the path-pair format above.
+
+For an MCP entry use `{"server":{...},"checksum":"...","signature":"..."}`.
+Use the [server declaration](mcp-servers.md), including empty scope maps.
+Compute the SHA-256 digest and signature of the server object using the
+same sorted JSON encoding as the index. Installation replaces scope with
+the owner's selections, clears job overrides and requests server approval.
+
+Obtain publisher public keys separately. In **Edit trust and source**, set
+`keys` to an array of trusted SPKI public PEM strings or use `key` for one.
+A configured key requires the signed envelope, including for previously
+configured hubs. Add the new key before rotating. To revoke a key, add its
+lowercase SHA-256 fingerprint of SPKI DER to the hub's `revoked` array.
+The verified hub displays this fingerprint. Saving trust clears the preview.
+Refresh or import again. Revocation blocks new installs and updates signed
+by that key. Remove existing pins separately if needed.
+
+Every install rechecks the reviewed index, signatures and checksums.
+**Installation history** shows the hub, version, checksum, signer and
+SHA-256 chain. Each hash covers the sorted JSON receipt without its hash,
+including the previous hash (empty at the start). The daemon checks the
+chain on read and appends atomically with the pin. Removing a hub or pin
+keeps history. Save the latest hash separately to detect a database rollback.
+
+## Offline mirrors
+
+For a local directory, set the hub URL to an absolute directory on the
+daemon containing a regular `index.json`. Refresh reads that file.
+
+To transfer a snapshot, refresh the online hub and choose **Export bundle**.
+On the destination create a hub with URL `offline`, configure its trust
+independently, then choose **Import bundle**. Review and pin as usual.
+The same steps work from the CLI after configuring each hub with
+`mcp-servers apply`.
+
+```sh
+vespiary mcp-servers export manuals manuals.tar
+vespiary mcp-servers import manuals manuals.tar
+```
+
+The uncompressed tar contains one index.json with embedded signatures
+and files. Transfer it unchanged. Import accepts the exported layout only,
+never extracts paths and never contacts the source.

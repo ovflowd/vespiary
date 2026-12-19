@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, hash, sign } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
 import {
   catalogBody,
+  canonical,
+  inspectIndex,
   changeCatalog,
   checkSkill,
   indexUrl,
@@ -145,5 +149,143 @@ it('maps a GitHub ref to its static index only', () => {
   assert.throws(
     () => indexUrl({ ...source, url: 'https://example.org/docs' }),
     /GitHub/
+  );
+});
+
+it('checks signed publications, rotation, revocation and offline installs', async () => {
+  await using fixture = await createTestServices();
+  const { services } = fixture;
+  const pair = generateKeyPairSync('ed25519');
+  const pem = pair.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  const old = generateKeyPairSync('ed25519')
+    .publicKey.export({ type: 'spki', format: 'pem' })
+    .toString();
+  const hub = { name: 'mirror', url: 'offline', keys: [old, pem] };
+  /** @param {string} data - Published bytes */
+  const signature = data =>
+    sign(null, Buffer.from(data), pair.privateKey).toString('base64');
+  const entries = [
+    { ...skill, signature: signature(payload(skill)) },
+    {
+      server,
+      checksum: hash('sha256', canonical(server)),
+      signature: signature(canonical(server)),
+    },
+  ];
+  const index = JSON.stringify({
+    entries,
+    signature: signature(canonical(entries)),
+  });
+  const { signer } = inspectIndex(hub, index);
+  assert.throws(
+    () => inspectIndex({ ...hub, revoked: [signer] }, index),
+    /revoked/
+  );
+  assert.throws(
+    () => inspectIndex(hub, index.replace('Docs', 'Changed')),
+    /signature/
+  );
+  const broken = [{ ...entries[0], signature: 'bad' }];
+  assert.throws(
+    () =>
+      inspectIndex(
+        hub,
+        JSON.stringify({
+          entries: broken,
+          signature: signature(canonical(broken)),
+        })
+      ),
+    /signature/
+  );
+  await writeFile(join(fixture.paths.home, 'index.json'), index);
+  await changeCatalog(services, {
+    action: 'hub',
+    hub: { ...hub, url: fixture.paths.home },
+  });
+  await changeCatalog(services, { action: 'refresh', name: hub.name });
+  const result = await changeCatalog(services, {
+    action: 'export',
+    name: hub.name,
+  });
+  assert.ok(result);
+  await changeCatalog(services, { action: 'hub', hub });
+  await assert.rejects(
+    changeCatalog(services, {
+      action: 'import',
+      name: hub.name,
+      bundle: result.bundle.slice(4),
+    }),
+    /bundle/
+  );
+  await changeCatalog(services, {
+    action: 'import',
+    name: hub.name,
+    bundle: result.bundle,
+  });
+  for (const row of entries) {
+    await changeCatalog(services, {
+      action: 'install',
+      hub: hub.name,
+      name: 'manual',
+      global: true,
+      projects: {},
+      checksum: row.checksum,
+    });
+  }
+  const catalog = await readCatalog(services);
+  assert.ok(catalog?.history);
+  assert.equal(catalog.history[1].previous, catalog.history[0].hash);
+  assert.equal(catalog.skills.manual.skill.status, 'verified');
+  assert.equal(catalog.servers.manual.approved, false);
+  catalog.history[0].version = 'changed';
+  await services.kv.set('agent-catalog', 'catalog', catalog);
+  await assert.rejects(readCatalog(services), /history/);
+});
+
+it('rechecks the publication on update and can restrict an old pin offline', async t => {
+  await using fixture = await createTestServices();
+  const { services } = fixture;
+  const hub = { name: 'manuals', url: 'https://example.org/index.json' };
+  const update = {
+    ...skill,
+    version: 'v2',
+    files: { 'SKILL.md': 'Second edition' },
+  };
+  update.checksum = hash('sha256', payload(update));
+  let current = skill;
+  t.mock.method(globalThis, 'fetch', async () => Response.json([current]));
+  await changeCatalog(services, { action: 'hub', hub });
+  const refresh = /** @type {const} */ ({ action: 'refresh', name: hub.name });
+  await changeCatalog(services, refresh);
+  const pin = /** @type {const} */ ({
+    action: 'install',
+    hub: hub.name,
+    name: skill.name,
+    global: true,
+    projects: {},
+    checksum: skill.checksum,
+  });
+  await changeCatalog(services, pin);
+  current = update;
+  await changeCatalog(services, refresh);
+  const catalog = await readCatalog(services);
+  assert.ok(catalog?.hubs.manuals.index);
+  catalog.hubs.manuals.index = catalog.hubs.manuals.index.replace(
+    'Second edition',
+    'Tampered'
+  );
+  await services.kv.set('agent-catalog', 'catalog', catalog);
+  const install = { ...pin, checksum: update.checksum };
+  await assert.rejects(changeCatalog(services, install), /checksum/);
+  await changeCatalog(services, { ...pin, action: 'scope', global: false });
+  const old = await readCatalog(services);
+  assert.equal(old?.skills.manual.global, false);
+  assert.equal(old?.skills.manual.skill.version, 'v1');
+  await changeCatalog(services, refresh);
+  await changeCatalog(services, install);
+  const updated = await readCatalog(services);
+  assert.deepEqual(
+    updated?.history?.map(row => row.version),
+    ['v1', 'v2']
   );
 });

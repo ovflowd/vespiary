@@ -38,3 +38,27 @@ Only isolated local launches use the catalog. Claude, Codex, Grok, Copilot
 and OpenCode run a stdio bridge under the job identity. The bridge exposes
 only declared tool names and descriptions. The job view reports calls after
 cleanup. The [built-in connection](mcp.md) is managed separately.
+
+## Tool approvals
+
+Open a server in the marketplace. Choose a server default and any tool
+overrides, then save and approve the new declaration. From the CLI set
+`policy` on the server or on individual objects in `tools` in the save action.
+The tool setting takes precedence. Without either setting every call asks,
+including reads, writes, execution and network access.
+
+| Policy  | Effect                                                                                                      |
+| ------- | ----------------------------------------------------------------------------------------------------------- |
+| `ask`   | Ask an owner each time.                                                                                     |
+| `once`  | Reuse the owner's approval or denial for this tool, server revision and job, even with different arguments. |
+| `allow` | Forward without another prompt.                                                                             |
+| `deny`  | Block the call.                                                                                             |
+
+The approval card shows the reviewed description and the supplied arguments.
+Treat both as untrusted. Arguments are stored in the approval, so keep secrets
+out of them. A timeout after 50 seconds denies that call. The daemon audits
+decisions as `mcp-server.decision`. Only admins manage declarations. Job agents
+can request a call through the job socket and cannot set policy there.
+These policies govern calls through the catalog bridge. Keep sandbox and
+network restrictions in place for commands or endpoints a job can access
+independently.

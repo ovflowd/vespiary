@@ -4,10 +4,13 @@ import { mkdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import { authorize } from '#mcp/tool-decision.mjs';
 import { changeCatalog, payload } from '#services/catalog.mjs';
-import { createTestServices } from '#test/services.mjs';
+import { createProject, createTestServices } from '#test/services.mjs';
+import { waitUntil } from '#test/wait.mjs';
 
 import { configure, deliver, collectCalls } from '../catalog.mjs';
+import { listenForTools, toolGate } from '../tool-policy.mjs';
 
 for (const provider of ['claude', 'codex', 'grok', 'copilot', 'opencode']) {
   it(`configures a private ${provider} tool bridge`, () => {
@@ -96,4 +99,88 @@ it('materializes a reviewed folder read-only only in selected private homes', as
   assert.equal(info.mode & 0o333, 0);
   await collectCalls(runtime, item);
   await assert.rejects(stat(file), { code: 'ENOENT' });
+});
+
+it('enforces tool overrides and asks the owner once per job or per call', async () => {
+  await using fixture = await createTestServices();
+  const { services } = fixture;
+  await createProject(services);
+  const job = await services.queue.enqueue(
+    { project: 'demo', title: 'test', prompt: 'test' },
+    { by: 'test' }
+  );
+  const server = /** @type {import('#services/hub-index.mjs').Server} */ ({
+    name: 'docs',
+    publisher: 'example',
+    version: '1',
+    description: 'docs',
+    tags: [],
+    transport: 'http',
+    url: 'https://example.org',
+    global: true,
+    projects: {},
+    jobs: {},
+    tools: [
+      { name: 'read', description: 'Read', policy: 'allow' },
+      { name: 'write', description: 'Write', policy: 'once' },
+      { name: 'exec', description: 'Execute', policy: 'deny' },
+      { name: 'send', description: 'Send' },
+    ],
+  });
+  const gate = toolGate(services, job.id, [{ server, revision: 'v1' }]);
+  /** @param {string} name - Tool */
+  const call = name => gate({ server: 'docs', name, arguments: { x: 1 } });
+  for (const name of ['read', 'exec', 'unknown']) {
+    const allowed = await call(name);
+    assert.equal(allowed, name === 'read');
+  }
+  for (const name of ['write', 'send', 'send']) {
+    const pending = call(name);
+    await waitUntil(async () => {
+      const rows = await services.approvals.pending();
+      return rows.length;
+    });
+    const [approval] = await services.approvals.pending();
+    assert.deepEqual(approval.detail.arguments, { x: 1 });
+    assert.equal(
+      approval.detail.description,
+      name === 'write' ? 'Write' : 'Send'
+    );
+    await services.approvals.decide(approval.id, {
+      approve: name === 'write',
+      by: 'human',
+      roles: ['owner'],
+      via: 'cli',
+    });
+    const allowed = await pending;
+    assert.equal(allowed, name === 'write');
+  }
+  const cached = await call('write');
+  assert.ok(cached);
+  const inherited = toolGate(services, job.id, [
+    { server: { ...server, policy: 'deny' }, revision: 'v2' },
+  ]);
+  const denied = await inherited({ server: 'docs', name: 'send' });
+  assert.equal(denied, false);
+});
+
+it('passes the exact tool request over the job socket and fails closed', async () => {
+  await using fixture = await createTestServices();
+  const root = fixture.paths.home;
+  const close = await listenForTools(
+    root,
+    async request =>
+      request.server === 'docs' &&
+      request.name === 'read' &&
+      request.arguments?.file === 'manual'
+  );
+  try {
+    for (const name of ['read', 'write']) {
+      const result = await authorize(root, 'docs', name, { file: 'manual' });
+      assert.equal(result, name === 'read');
+    }
+  } finally {
+    await close();
+  }
+  await assert.rejects(authorize(root, 'docs', 'read', { file: 'manual' }));
 });

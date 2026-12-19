@@ -1,4 +1,5 @@
 import { appendFile, readFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -11,6 +12,8 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 
 import { serverSchema } from '#services/catalog.mjs';
+
+import { authorize } from './tool-decision.mjs';
 
 const file = process.argv[2];
 const text = await readFile(file, 'utf8');
@@ -43,7 +46,13 @@ bridge.setRequestHandler(ListToolsRequestSchema, async () => {
   };
 });
 bridge.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-  if (!allowed.has(params.name)) {
+  const approved = await authorize(
+    dirname(file),
+    spec.name,
+    params.name,
+    params.arguments
+  );
+  if (!approved || !allowed.has(params.name)) {
     return {
       isError: true,
       content: [{ type: 'text', text: 'Tool not approved' }],

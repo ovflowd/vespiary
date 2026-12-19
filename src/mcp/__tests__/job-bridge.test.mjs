@@ -71,7 +71,7 @@ it(
       command: process.execPath,
       args: ['-e', program],
       env: {},
-      tools: [{ name: 'read', description: 'Reviewed' }],
+      tools: [{ name: 'read', description: 'Reviewed', policy: 'allow' }],
       global: false,
       projects: { p_example: false },
       jobs: { [id]: true },

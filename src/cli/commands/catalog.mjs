@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 
 import { bind, clientOptions } from '../context.mjs';
 
@@ -8,7 +8,7 @@ export function registerCatalogCommands(io, program) {
   const group = program
     .command('mcp-servers')
     .description('manage job MCP servers and skill hubs');
-  const route = '/mcp-servers';
+
   bind(
     io,
     clientOptions(
@@ -39,4 +39,38 @@ export function registerCatalogCommands(io, program) {
       ctx.out.result(result, () => ctx.out.success('Catalog updated'));
     }
   );
+  mirrors(io, group);
+}
+const route = '/mcp-servers';
+/** @param {import('../types.d.ts').Io} io - Streams
+ * @param {import('commander').Command} group - Catalog CLI */
+function mirrors(io, group) {
+  for (const action of ['import', 'export']) {
+    bind(
+      io,
+      clientOptions(
+        group
+          .command(action)
+          .argument('<hub>', 'configured hub name')
+          .argument('<file>', 'path to tar bundle')
+          .description(`${action} a hub tar bundle`)
+      ),
+      async (ctx, name, file) => {
+        const client = await ctx.client();
+        if (action === 'import') {
+          const bundle = await readFile(file, 'base64');
+          await client.post(route, { action, name, bundle });
+        } else {
+          const result = await client.post(route, { action, name });
+          await writeFile(file, Buffer.from(result.bundle, 'base64'), {
+            flag: 'wx',
+            mode: 0o600,
+          });
+        }
+        ctx.out.result({ ok: true }, () =>
+          ctx.out.success(`Hub ${action} complete`)
+        );
+      }
+    );
+  }
 }
