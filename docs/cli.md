@@ -284,7 +284,7 @@ Model and effort resolve independently. An explicit job value wins, followed by 
 then the selected node's preference and the swarm defaults. Within those defaults the
 first preferred model precedes `swarm.model`. For an unpinned job the node preference
 is selected at lease time from the queued snapshot. Check `jobs show <id>` for the
-result. Edit preferences in Settings → Providers or on an agent's
+result. Edit preferences in Settings → Agents or on an agent's
 Integrations card. A star marks preferred suggestions.
 
 A confirmed model rejection tries the remaining preferred models before the fallback

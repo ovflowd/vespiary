@@ -266,7 +266,7 @@ category as tags, what uses it, and an agent account's usage windows. Each group
 name, so a box never moves when its status changes, and on a wider screen every box of a group is
 as tall as the tallest, its buttons lined up. A group with nothing in it yet is one box too, with
 **Connect**, which opens Add integration at that group's kinds. A local model runtime has no record
-to disconnect: its card links to Settings → Providers, where it is turned off.
+to disconnect: its card links to Settings → Agents, where it is turned off.
 
 The status is **Connected**, **Error**, **Needs pairing**, **Needs setup**, **Not tested** or
 **Disabled** (`ok`, `failing`, `needs_pairing`, `needs_setup`, `untested` and `disabled` in the API

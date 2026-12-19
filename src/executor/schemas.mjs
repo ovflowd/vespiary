@@ -78,6 +78,7 @@ export const jobStatusSchema = z.object({
     'cancelled',
     'spawn-error',
     'setup-error',
+    'provider-config',
   ]),
   error: z
     .string()

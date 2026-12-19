@@ -69,7 +69,7 @@ const Menu = ({ query: initial }) => {
         link=${(/** @type {string} */ name) => `#/settings/${name}`}
       />
     </div>
-    <${Card} title="Providers">
+    <${Card} title="Agents">
       <${SettingsMatches.Provider} value=${matches?.paths ?? new Set()}>
         <${SchemaForm}
           section="providers.claude"
@@ -121,7 +121,7 @@ export const Sections = {};
 export const Matches = {
   args: { query: 'extraArgs' },
   play: async ({ canvasElement }) => {
-    await expect(shown(canvasElement)).toEqual(['Providers, 2 matches']);
+    await expect(shown(canvasElement)).toEqual(['Agents, 2 matches']);
     await expect(
       canvasElement.querySelector('[role="status"]')
     ).toHaveTextContent('2 settings in 1 section.');

@@ -28,6 +28,36 @@ describe('settings schema', () => {
     }
   });
 
+  it('takes Grok command rules without allowing mode overrides', () => {
+    const parse = SECTION_SCHEMAS.providers;
+    const allowRules = ['Bash(cargo test)', 'Bash(make check *)'];
+    assert.deepEqual(
+      parse.parse({ grok: { allowRules } }).grok.allowRules,
+      allowRules
+    );
+    for (const rule of [
+      '',
+      'Bash',
+      'Edit',
+      'Bash(foo\nbar)',
+      '--always-approve',
+    ]) {
+      assert.equal(
+        parse.safeParse({ grok: { allowRules: [rule] } }).success,
+        false
+      );
+    }
+    for (const flag of [
+      '--always-approve',
+      '--permission-mode=bypassPermissions',
+    ]) {
+      assert.equal(
+        parse.safeParse({ grok: { extraArgs: [flag] } }).success,
+        false
+      );
+    }
+  });
+
   it('has the documented defaults', () => {
     const settings = defaultSettings();
     assert.deepEqual(SETTINGS_SECTIONS, [
@@ -91,6 +121,7 @@ describe('settings schema', () => {
     assert.equal(settings.providers.codex.sandbox, 'workspace-write');
     assert.equal(settings.providers.codex.networkAccess, true);
     assert.equal(settings.providers.grok.via, 'auto');
+    assert.deepEqual(settings.providers.grok.allowRules, []);
     assert.equal(settings.providers.perplexity.model, 'sonar-pro');
     assert.deepEqual(settings.messaging.channels, []);
     assert.deepEqual(settings.messaging.progress, {

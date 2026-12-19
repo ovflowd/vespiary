@@ -3,7 +3,7 @@ import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationCard } from '../../components/integration-card.mjs';
 import { InlineCode } from '../../components/markdown.mjs';
-import { PreferredModels } from '../../components/model-picker.mjs';
+import { ProviderListSetting } from '../../components/model-picker.mjs';
 import { TermsStatus } from '../../components/terms.mjs';
 import { Time } from '../../components/ui.mjs';
 import { UsageWindows } from '../../components/usage-windows.mjs';
@@ -245,7 +245,7 @@ export const IntegrationItem = ({
         >Test<//
       >
       ${setUp ? null : html`<a class="button small" href=${href(manage)}><${Icon} name="settings" />Manage</a>`}
-      ${item.group === 'agent' && isAdmin() ? html`<${PreferredModels} provider=${item.kind} />` : null}
+      ${item.group === 'agent' && isAdmin() ? html`<${ProviderListSetting} provider=${item.kind} setting="preferredModels" />` : null}
       <${RemoveAction} item=${item} reload=${reload} />
     </div>
   <//>`;

@@ -10,9 +10,11 @@ import {
   providerShown,
   useNodes,
 } from '../lib/provider-hosts.mjs';
+import { isAdmin } from '../lib/rights.mjs';
 import { ActionButton, CopyCommand } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { installation } from './login-tool.mjs';
+import { ProviderListSetting } from './model-picker.mjs';
 import { Badge, Card, DataTable, ErrorNotice, Loading } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -209,7 +211,10 @@ const ProviderRow = ({ provider, opencodeMissing, where }) => {
   const { roles, blocked } = rolesOf(provider);
 
   return html`<tr>
-    <th scope="row">${provider.label ?? providerLabel(provider.id)}${where}</th>
+    <th scope="row">
+      ${provider.label ?? providerLabel(provider.id)}${where}
+      ${provider.id === 'grok' && isAdmin() ? html`<div><${ProviderListSetting} provider="grok" setting="allowRules" /></div>` : null}
+    </th>
     <td>
       <${InstalledBadge}
         provider=${provider}

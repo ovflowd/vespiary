@@ -615,6 +615,10 @@ Each release's notes are its section of this file (see
   `--accept-terms` with the reviewed version. Acknowledgements expire after ten minutes
   and work once. Releases include third-party notices, and CI checks licenses and assets.
 
+- Grok Build can inspect Git history and run project checks in headless jobs. A permission
+  denial now stops retries and names the command. Manage rules in **Settings → Agents →
+  Grok → Allowed commands**. The Providers section is now called Agents.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

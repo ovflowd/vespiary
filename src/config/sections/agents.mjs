@@ -204,6 +204,27 @@ export const providersSchema = z
       .strictObject({
         ...providerCommon,
         command: z.string().min(1).default('grok'),
+        allowRules: z
+          .array(
+            z
+              .string()
+              .max(2048)
+              .regex(
+                /^Bash\([^()\p{Cc}]+\)$/u,
+                'Use a Grok command rule such as Bash(cargo test)'
+              )
+          )
+          .max(128)
+          .default([]),
+        extraArgs: extraArgs.refine(
+          args =>
+            !args.some(arg =>
+              /^--always-approve(?:=|$)|^(?:--permission-mode=)?bypassPermissions$/.test(
+                arg
+              )
+            ),
+          'Use allowRules to approve specific commands'
+        ),
         via: z.enum(['auto', 'cli', 'opencode']).default('auto'),
         model: modelId.nullable().default(null),
       })

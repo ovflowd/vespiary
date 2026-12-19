@@ -23,7 +23,7 @@ export const GROK_FLAGS = Object.freeze({
   resume: '-r',
   continue: '-c',
   permissionMode: '--permission-mode',
-  rwPermissionMode: 'bypassPermissions',
+  rwPermissionMode: 'acceptEdits',
   roPermissionMode: 'dontAsk',
   noAutoUpdate: '--no-auto-update',
   trust: '--trust',

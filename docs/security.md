@@ -16,6 +16,8 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
 - Keep the providers' sandboxes on, such as Codex's `workspace-write` and Claude Code's permission
   modes ([providers.md](providers.md)). The [confirmation gate](#the-confirmation-gate) is no
   sandbox.
+- Grok Build checks and npm scripts execute repository code. Review the project before running
+  checks and keep `providers.grok.allowRules` narrow. Those grants also apply during reviews.
 - Serve the dashboard over HTTPS, or only on `localhost` through an SSH tunnel.
 - Back up the master key somewhere other than the store's backups.
 - Give a role (owner, approver, member or observer) only to people you would give a shell to, and

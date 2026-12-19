@@ -5,6 +5,7 @@ import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { choices } from '../lib/model-choices.mjs';
 import { providerOptions, useNodes } from '../lib/provider-hosts.mjs';
+import { HINTS } from '../lib/settings-labels.mjs';
 import { loadSection, patchSection } from '../lib/settings.mjs';
 import { toast, toastError } from '../lib/toast.mjs';
 import { ActionButton } from './buttons.mjs';
@@ -233,24 +234,26 @@ export const JobModelButton = ({ job, reload, denied }) => {
 };
 
 /**
- * Edit just this agent's ordered preferences with a settings version check.
- * @param {{provider:string}} props - Provider id
+ * Edit one list on the agent's Manage page with a settings version check.
+ * @param {{provider:string,setting:'preferredModels'|'allowRules'}} props - Provider and list
  * @returns {Markup} Preferences dialog
  */
-export const PreferredModels = ({ provider }) => {
+export const ProviderListSetting = ({ provider, setting }) => {
+  const label =
+    setting === 'allowRules' ? 'Allowed commands' : 'Preferred models';
   const [version, setVersion] = useState(/** @type {number|null} */ (null));
   const [values, setValues] = useState(/** @type {string[]} */ ([]));
-  /** Load the latest order when editing starts. */
+  /** Load the latest values when editing starts. */
   const show = async () => {
     try {
       const entry = await loadSection('providers');
-      setValues(entry.value[provider].preferredModels);
+      setValues(entry.value[provider][setting] ?? []);
       setVersion(entry.version);
     } catch (error) {
       toastError(error);
     }
   };
-  /** Patch only the ordered list. */
+  /** Patch only the selected list. */
   const save = async () => {
     if (version === null) {
       return;
@@ -258,27 +261,25 @@ export const PreferredModels = ({ provider }) => {
     try {
       await patchSection(
         'providers',
-        { [provider]: { preferredModels: values } },
+        { [provider]: { [setting]: values } },
         version
       );
       setVersion(null);
-      toast('Preferred models saved.', 'ok');
+      toast(`${label} saved.`, 'ok');
     } catch (error) {
       toastError(error);
     }
   };
-  return html`<${ActionButton} class="small" onClick=${show}
-      >Preferred models<//
-    >
+  return html`<${ActionButton} class="small" onClick=${show}>${label}<//>
     <${Modal}
       open=${version !== null}
-      title=${`Preferred models for ${provider}`}
+      title=${`${label} for ${provider}`}
       onClose=${() => setVersion(null)}
       onSubmit=${save}
     >
       <${ChipsField}
-        label="Preferred models"
-        hint="The first is the default for new jobs. Remove and add again to move a model to the end."
+        label=${label}
+        hint=${HINTS[`providers.${provider}.${setting}`]}
         values=${values}
         onChange=${setValues}
       />

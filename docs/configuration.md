@@ -249,6 +249,7 @@ Each provider has a block. The `<id>` rows apply to every provider:
 | `providers.opencode.command`         | `opencode`               | OpenCode binary                                                                                                     |
 | `providers.grok.command`             | `grok`                   | xAI's Grok CLI binary                                                                                               |
 | `providers.grok.via`                 | `auto`                   | `cli` (the Grok CLI), `opencode` (OpenCode with `xai/<model>`) or `auto` (the CLI when installed)                   |
+| `providers.grok.allowRules`          | `[]`                     | Additional Grok Build command rules such as `Bash(cargo test)`, including for read-only jobs                        |
 | `providers.grok.model`               | `null`                   | Grok model                                                                                                          |
 | `providers.copilot.command`          | `copilot`                | GitHub Copilot CLI binary                                                                                           |
 | `providers.copilot.model`            | `null`                   | Copilot model, such as `gpt-5.3-codex`; Copilot's default without one ([providers.md](providers.md#github-copilot)) |

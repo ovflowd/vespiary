@@ -8,6 +8,7 @@ import { html } from '../../lib/html.mjs';
 import { location, navigate } from '../../lib/router.mjs';
 import { SettingsPage } from '../../pages/settings.mjs';
 import { activityLimit } from '../../pages/settings/dashboard.mjs';
+import { ProviderListSetting } from '../model-picker.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -83,6 +84,7 @@ export default {
         }
         return Response.json({
           value,
+          version: 1,
           updatedBy: 'Robin',
           updatedAt: Date.now() - 3_600_000,
         });
@@ -223,6 +225,47 @@ const sectionSearch = (section, tab) => ({
 
 export const MessagingSearch = sectionSearch('messaging', 'progress');
 export const ProvidersSearch = sectionSearch('providers', 'grok');
+/** @type {StoryObj<typeof SettingsPage>} */
+export const GrokCommands = {
+  args: { section: 'providers', tab: 'grok' },
+  play: async ({ canvas }) => {
+    const input = await canvas.findByLabelText('Allowed commands');
+    await userEvent.type(input, 'Bash(cargo test){Enter}');
+    await userEvent.click(canvas.getByRole('button', { name: 'Save Agents' }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          grok: expect.objectContaining({ allowRules: ['Bash(cargo test)'] }),
+        })
+      )
+    );
+  },
+};
+
+/** @type {StoryObj<typeof SettingsPage>} */
+export const ManageGrok = {
+  args: { section: 'providers', tab: 'grok' },
+  render: () =>
+    html`<${ProviderListSetting} provider="grok" setting="allowRules" />`,
+  play: async ({ canvas }) => {
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Allowed commands' })
+    );
+    const dialog = await within(document.body).findByRole('dialog');
+    const form = within(dialog);
+    await userEvent.type(
+      form.getByLabelText('Allowed commands'),
+      'Bash(make check){Enter}'
+    );
+    await userEvent.click(form.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledExactlyOnceWith({
+        grok: { allowRules: ['Bash(make check)'] },
+      })
+    );
+  },
+};
+
 export const RunnersSearch = sectionSearch('runners', 'approval');
 
 /** @type {StoryObj<typeof SettingsPage>} */

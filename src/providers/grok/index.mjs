@@ -9,7 +9,7 @@ import {
   GROK_PANE_HINTS,
 } from './constants.mjs';
 import { detectGrok } from './detect.mjs';
-import { parseGrokLine } from './parser.mjs';
+import { grokConfigurationError, parseGrokLine } from './parser.mjs';
 
 /**
  * @import {
@@ -107,5 +107,6 @@ export const createGrokAdapter = () => ({
   buildInteractive: grokBuilder('interactive'),
   buildHeadlessTurn: grokBuilder('headless'),
   parseOutputLine: parseGrokLine,
+  configurationError: grokConfigurationError,
   paneHints: GROK_PANE_HINTS,
 });

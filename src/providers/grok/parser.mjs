@@ -50,6 +50,7 @@ const parseEnd = end => {
   /** @type {ProviderEvent} */
   const event = {
     type: 'result',
+    ...(typeof end.error === 'string' && { message: end.error }),
     isError: endFailed(end),
     sessionId: end.sessionId,
   };
@@ -157,4 +158,21 @@ export const parseGrokLine = line => {
     event.type === 'step_finish';
 
   return fromOpencode ? parseOpencodeLine(line) : parseGrokCliLine(line);
+};
+
+/**
+ * A headless refusal can arrive only on stderr, even after a successful
+ * end_turn. Ignore ordinary assistant text that might quote the diagnostic.
+ *
+ * @param {string} stderr - Grok's diagnostics
+ * @param {string | null} error - Streaming error, if any
+ * @returns {string | null} Actionable configuration error
+ */
+export const grokConfigurationError = (stderr, error) => {
+  const denial = /^[ \t]*(?:error: )?permission required\b[^\r\n]*/im.exec(
+    `${stderr}\n${error ?? ''}`
+  );
+  return denial
+    ? `Grok provider configuration: ${denial[0].trim()} — add an allow rule in Settings > Agents > Grok > Allowed commands`
+    : null;
 };

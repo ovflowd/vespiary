@@ -302,6 +302,33 @@ With Grok Build, only the orchestrator runs with `--trust`, so only it reads `AG
 trust would also load the checkout's own MCP servers, hooks and permission rules, so Grok Build jobs
 ignore a repository's `AGENTS.md`.
 
+Grok Build jobs allow Git inspection, file reads, searches, directory listings and project
+checks. Read-only jobs and reviews use `dontAsk` and remove editing tools. Ordinary read-only
+jobs use Grok's `read-only` sandbox, which requires working bubblewrap on Linux. Parent reviews
+already run inside Vespiary's disposable export sandbox. Writable jobs use `acceptEdits` because
+Vespiary's command gate only covers Claude Code. Remove `--always-approve` and
+`bypassPermissions` from Grok's extra arguments before upgrading.
+
+Grok gets exact commands from the merge queue and Git landing checks when each argument is a
+simple word. The checkout's `test`, `lint` and `typecheck` scripts enable their npm commands.
+Scripts starting with `node --test` or `tsc` also enable `node --test` or `npx tsc`.
+
+If a job fails with `permission required`, review the command before adding a rule in
+**Settings → Agents → Grok → Allowed commands** or on the **Integrations → Agents** page.
+This command allows a Cargo test prefix.
+
+```sh
+vespiary config set providers.grok.allowRules '["Bash(cargo test)"]'
+```
+
+These rules apply across projects. A plain command matches prefixes, including longer words.
+A glob like `Bash(cargo test *)` requires a space and further arguments. Grok through OpenCode
+uses OpenCode's permissions.
+
+The permission rules were tested with Grok Build 1.0.112 and 1.0.116. To repeat the check
+against a local model stub, set `VESPIARY_TEST_GROK` to the binary's absolute path and run
+`node --test src/providers/grok/__tests__/contract.test.mjs`.
+
 ## GitHub Copilot
 
 ```sh

@@ -22,6 +22,7 @@ import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 
 import { checkOutput } from './check-output.mjs';
 import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
+import { configurationFailure } from './failure.mjs';
 import { runGitHooks } from './git-hooks.mjs';
 import { gitConfigEnv } from './git.mjs';
 import { jobEnvironment } from './job-environment.mjs';
@@ -216,6 +217,9 @@ const runAgent = async (run, supervisor, io) => {
   clearTimeout(timeout);
   io.collector.flush();
   await pidWrite;
+  if (supervisor.reason === 'exit' && !exit.spawnError) {
+    exit.configurationError = await configurationFailure(run, io.collector);
+  }
 
   return exit;
 };
@@ -270,6 +274,15 @@ async function runChecks(run, supervisor, output) {
   }
   return exit;
 }
+
+/**
+ * @param {ChildExit} exit - CLI exit and provider diagnostics
+ * @param {Supervisor} supervisor - Child lifecycle
+ * @returns {boolean} Whether the agent finished successfully
+ */
+const canRunHooks = (exit, supervisor) =>
+  exit.code === 0 && supervisor.reason === 'exit' && !exit.configurationError;
+
 /**
  * Runs setup (when the launch asks for it) and then the agent, with the job's
  * output files open.
@@ -335,7 +348,7 @@ const runChildren = async (run, collector) => {
   }
 
   await saveLogin?.().catch(() => {});
-  if (exit.code === 0 && supervisor.reason === 'exit') {
+  if (canRunHooks(exit, supervisor)) {
     const hookFailure = await runGitHooks(spec, supervisor, stderr, run.env);
     if (hookFailure) {
       exit = { ...exit, code: 1 };
@@ -361,6 +374,9 @@ const describeExit = (run, { exit, setupError, reason }, output) => {
   if (setupFailed) {
     finalReason = 'setup-error';
     error = setupError;
+  } else if (exit.configurationError) {
+    finalReason = 'provider-config';
+    error = exit.configurationError;
   } else if (cliMissing(exit, run.spec.command, run.env, run.spec.cwd)) {
     finalReason = 'spawn-error';
     error = missingCliMessage(run.adapter?.label ?? run.spec.command);
@@ -375,7 +391,7 @@ const describeExit = (run, { exit, setupError, reason }, output) => {
     signal: exit.signal,
     reason: finalReason,
     error: error ? scrubText(error, Infinity, run.env.VESPIARY_TOKEN) : null,
-    isError: output.isError,
+    isError: output.isError || Boolean(exit.configurationError),
     sessionId: output.sessionId,
     usage: output.usage.map(entry => ({
       ...entry,

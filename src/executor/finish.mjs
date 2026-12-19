@@ -349,9 +349,11 @@ const fail = async (runtime, item, status) => {
   const failure = scrubText(message, Infinity, item.token);
   const output = `${diagnosis}\n${stderrTail}`;
   const now = runtime.ctx.clock.now();
-  const agentFailed = !resource && status && item.stopping === null;
+  const configurationError = status?.reason === 'provider-config';
+  const agentFailed =
+    !configurationError && !resource && status && item.stopping === null;
   const limit = agentFailed ? usageLimitOf(output, now) : null;
-  if (!resource) {
+  if (!resource && !configurationError) {
     await coolAccount(runtime, item, { failure, output, limit, now });
   }
 
@@ -364,6 +366,7 @@ const fail = async (runtime, item, status) => {
         MODEL_REJECTION.test(output)
       ),
       retryable:
+        !configurationError &&
         !resource &&
         item.stopping !== 'timeout' &&
         status?.reason !== 'spawn-error',

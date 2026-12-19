@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { parseStream } from '../../__tests__/fixtures/stream.mjs';
-import { parseGrokLine } from '../parser.mjs';
+import { grokConfigurationError, parseGrokLine } from '../parser.mjs';
 
 /**
  * Parses one `end` event.
@@ -14,6 +14,19 @@ const ended = fields =>
   parseGrokLine(JSON.stringify({ type: 'end', sessionId: 'g', ...fields }));
 
 describe('grok streaming-json', () => {
+  it('recognizes permission errors from stderr or a failed stream', () => {
+    const message = 'permission required: Execute `make check` was not run';
+    const end = ended({ error: message });
+    assert.equal(end?.message, message);
+    const denial = grokConfigurationError('', end?.message ?? null);
+    assert.match(String(denial), /Execute `make check`/);
+    assert.equal(
+      grokConfigurationError(`warning\n${message}\nfooter`, null),
+      denial
+    );
+    assert.equal(grokConfigurationError('network failure', null), null);
+  });
+
   it("reads Grok Build's text, tools, usage and end events", () => {
     const { events, usage } = parseStream(parseGrokLine, [
       { type: 'text', data: 'Checking.' },

@@ -29,6 +29,9 @@ const applyEvent = (collected, event) => {
   } else if (event.type === 'result') {
     collected.resultText = event.text || collected.resultText;
     collected.isError ||= Boolean(event.isError);
+    if (event.isError && event.message) {
+      collected.lastError = event.message;
+    }
   } else if (event.type === 'error') {
     collected.lastError = event.message ?? 'error';
   }

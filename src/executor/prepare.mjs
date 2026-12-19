@@ -2,7 +2,10 @@ import { mkdir, rm } from 'node:fs/promises';
 
 import { unavailable } from '#core/errors.mjs';
 import { writeFileAtomic } from '#core/fs.mjs';
+import { effectivePolicy } from '#git/policy.mjs';
+import { policyFor } from '#git/queue-policy.mjs';
 import { prepareTransport } from '#git/transport.mjs';
+import { grokChecks } from '#providers/grok/permissions.mjs';
 import { getProvider } from '#providers/registry.mjs';
 import { roleProblem } from '#providers/roles.mjs';
 import { commandsOf } from '#security/deployed-hooks.mjs';
@@ -32,7 +35,7 @@ import { saveState } from './state.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { GitGrant } from '#git/types.d.ts' */
-/** @import { DetectResult } from '#providers/types.d.ts' */
+/** @import { BuildOptions, DetectResult } from '#providers/types.d.ts' */
 /** @import { LeasedJob, Project } from '#services/types.d.ts' */
 /**
  * @import {
@@ -279,6 +282,38 @@ const writableRootsOf = (job, scratch, workspace) => {
 };
 
 /**
+ * Only Grok Build needs shell grants from the project's check policy.
+ *
+ * @param {ExecutorRuntime} runtime - The executor
+ * @param {LeasedJob} job - Current job
+ * @param {ResolvedJob} resolved - Checkout and detected backend
+ * @param {Settings} all - Instance defaults
+ * @returns {Promise<Partial<BuildOptions>>} Permissions
+ */
+const jobPermissions = async (
+  runtime,
+  job,
+  { project, workspace, detected },
+  all
+) => {
+  let checkCommands;
+  if (job.provider === 'grok' && detected.via === 'cli') {
+    const queue = await policyFor(runtime.ctx, project);
+    const policy = effectivePolicy(all.gitPolicy, project.providerOverrides);
+    checkCommands = await grokChecks(workspace.cwd, [
+      ...queue.checks,
+      ...policy.landing.checks,
+    ]);
+  }
+  return {
+    mode: job.mode,
+    instructionCwd: workspace.cwd,
+    review: job.kind === 'review',
+    checkCommands,
+  };
+};
+
+/**
  * The signing config of a read-write job's agent: commits the agent makes
  * itself are signed the same way as the one the executor makes at the end.
  *
@@ -326,22 +361,22 @@ export const prepare = async (runtime, item) => {
   const gate = await gateCommand(runtime, endpoint, job.provider);
 
   const signing = await agentSigning(runtime, item, grant, all);
+  const permissions = await jobPermissions(runtime, job, resolved, all);
   const invocation = adapter.buildExec({
-    instructionCwd: workspace.cwd,
+    ...permissions,
+    writableRoots: writableRootsOf(job, scratch, workspace),
     reviewExport,
     cwd: reviewExport ? reviewCwd(workspace, scratch) : workspace.cwd,
     settings,
     allProviders: all.providers,
     model: item.state.model,
     effort: job.effort,
-    mode: job.mode,
     promptFile: files.prompt,
     resultFile: reviewExport ? undefined : files.result,
     mcp: endpoint && { url: endpoint.mcpUrl, token: endpoint.token },
     gateCommand: gate,
     approvalTimeoutSec: all.messaging.approvals.timeoutSec,
     filesDir: files.dir,
-    writableRoots: writableRootsOf(job, scratch, workspace),
     account,
     detected,
   });

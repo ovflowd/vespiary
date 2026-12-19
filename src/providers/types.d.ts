@@ -236,6 +236,10 @@ export interface BuildOptions {
   writableRoots?: string[];
   /** Runs inside a disposable, write-confined Git export. */
   reviewExport?: boolean;
+  /** Review jobs can also be requested without a parent export. */
+  review?: boolean;
+  /** Literal shell commands derived from project checks and package scripts. */
+  checkCommands?: string[];
   /** Checkout to inspect before a review export exists. */
   instructionCwd?: string;
   account?: AccountCredential | null;
@@ -383,6 +387,8 @@ export interface ProviderAdapter {
   buildInteractive: InvocationBuilder;
   buildHeadlessTurn?: InvocationBuilder;
   parseOutputLine: LineParser;
+  /** A permanent provider failure, even when the CLI exited successfully. */
+  configurationError?: (stderr: string, error: string | null) => string | null;
   paneHints: PaneHints;
   /**
    * Records first-run answers for the orchestrator's own directory before its

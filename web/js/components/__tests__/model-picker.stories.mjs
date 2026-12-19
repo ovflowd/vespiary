@@ -5,7 +5,7 @@ import { html } from '../../lib/html.mjs';
 import {
   ModelPicker,
   JobModelButton,
-  PreferredModels,
+  ProviderListSetting,
   TargetFields,
   ModelPreferences,
   NodeModels,
@@ -19,7 +19,7 @@ export default {
   component: ModelPicker,
   subcomponents: {
     JobModelButton,
-    PreferredModels,
+    ProviderListSetting,
     TargetFields,
     ModelPreferences,
     NodeModels,
