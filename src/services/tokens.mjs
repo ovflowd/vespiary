@@ -30,6 +30,7 @@ import { bindOperations, fromFlag, num, parseInput } from './utils.mjs';
 const TOKEN_FORMAT = /^vsp_([a-z]+_[0-9a-z]+)_([A-Za-z0-9_-]{20,})$/;
 
 const createSchema = z.strictObject({
+  ownerId: z.string().optional(),
   label: z.string().trim().min(1).max(200),
   role: z.enum(TOKEN_ROLES),
   ttl: z.number().int().min(1000).nullable().optional(),
@@ -81,8 +82,8 @@ const create = async ({ store, clock }, input) => {
   const expiresAt = data.ttl ? now + data.ttl : null;
 
   await store.run(
-    `INSERT INTO api_tokens (id, label, role, token_hash, scope, created_at, expires_at, revoked)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 0)`,
+    `INSERT INTO api_tokens (id, label, role, token_hash, scope, created_at, expires_at, owner_id, revoked)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
     [
       id,
       data.label,
@@ -91,6 +92,7 @@ const create = async ({ store, clock }, input) => {
       data.scope ?? null,
       now,
       expiresAt,
+      data.ownerId ?? null,
     ]
   );
 
@@ -110,7 +112,7 @@ const create = async ({ store, clock }, input) => {
  * @param {ServiceDeps} deps - The store and clock
  * @param {string} token - The bearer token
  * @returns {Promise<{ id: string, role: TokenRole, label: string,
- * scope: string | null } | null>} The token's identity, or null when it is
+ * ownerId?:string, scope: string | null } | null>} The token's identity, or null when it is
  * malformed, unknown, revoked or expired
  */
 const verify = async ({ store, clock }, token) => {
@@ -148,7 +150,13 @@ const verify = async ({ store, clock }, token) => {
     ]);
   }
 
-  return { id, role: row.role, label: row.label, scope: row.scope ?? null };
+  return {
+    id,
+    ...(row.owner_id ? { ownerId: row.owner_id } : {}),
+    role: row.role,
+    label: row.label,
+    scope: row.scope ?? null,
+  };
 };
 
 /**

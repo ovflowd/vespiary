@@ -36,8 +36,8 @@ An identity on a platform with no channel reaches nothing until you add one. The
 form asks for ids only on platforms that have a channel, and marks an identity on any other, which
 can then only be removed; `people add --identity` and `people link` warn about it.
 
-`--prefer-dm` sends questions to that person privately, with a copy to the group as information. If
-the direct message cannot be delivered, the question goes to the group instead.
+`--prefer-dm` sends questions to that person privately, with only a receipt in the group. If
+the direct message cannot be delivered, the group mention still omits the question.
 
 A person can also have dashboard passkeys ([dashboard.md](dashboard.md#people-and-passkeys)). Their
 roles decide what those may do there too: an owner's passkey is an admin, and anyone else's reads
@@ -155,7 +155,8 @@ instructions.
   - `normal` (default): also jobs finishing or failing, and warnings.
   - `verbose`: also jobs queued, starting, retried or cancelled, and the agents' progress lines.
 - **Questions, blockers and alerts** from the orchestrator (`notify_humans`), mentioning only the
-  people or roles it names.
+  people or roles it names. Use `role:owner` to select owners. A bare `owner` names a person.
+  Vespiary resolves names and roles when it queues the message.
 - **Usage-limit notices**: when a [usage limit](architecture.md#usage-limits) pauses the
   orchestrator and when it resumes, to every channel whatever the progress level. Someone who writes
   during the pause gets one reply saying their message is saved and when the limit resets.
@@ -169,7 +170,7 @@ vespiary messaging approvals --in-dm on --timeout 30m --reactions off
 vespiary messaging brief                          # preview the brief; --send posts it now
 ```
 
-`messaging.rateLimit.perHour` (30 by default) caps questions, information and blockers per group.
+`messaging.rateLimit.perHour` (30 by default) caps questions, information and blockers per channel.
 The rest wait for a free slot. Progress has its own budget of the same size, so it never crowds out
 questions. Approvals and alerts are never held back.
 
@@ -186,18 +187,23 @@ Each person signed in to the dashboard has one thread with the orchestrator, ope
 button or Ctrl+Shift+. (⌘⇧. on a Mac). It works like a direct message: the same checks, commands
 and requests as above. You need a dashboard session and `ask` or `request`. If your permissions
 restrict chats or channels, they must allow direct messages on `web`. A message becomes a
-request, and the answer comes back to the thread, with a link to the request. Approvals still work
-by typing `yes K7Q2` or `no K7Q2`. The thread has no separate conversations: the orchestrator gets
+request, and the answer comes back to the thread, with a link to the request. Web chat refuses typed
+approval decisions. The thread has no separate conversations: the orchestrator gets
 the last answer it sent as context, as in any direct message.
+
+Notifications addressed to you appear in this thread. Owners also receive instance-wide updates,
+including job failures and alerts. Replies to requests you posted on the dashboard come here too.
+The chat button counts unread messages. Decisions require `approve` for the project. Requesters
+cannot approve or deny their own requests on any channel. Follow the link on the approval
+card to review and decide on the Approvals page.
 
 Owners and approvers can attach files (Attach, a drop or a pasted image). Each is checked like any
 chat attachment, against `messaging.attachments.types` and `maxBytes`, and stored once, under
 `$VESPIARY_HOME/files/web/`. Removing a file before sending deletes it; one nobody sends within the
 hour is deleted at the next cleanup.
 
-Notices reach the dashboard chat only for someone no chat app reaches: a person with an identity on
-any running channel gets them there, as before. An approval notice in the thread shows the approval
-itself, with Approve and Deny for whoever may decide it.
+An explicit private message goes to one channel. Vespiary tries your chat apps first and uses
+the dashboard when you have no identity on a running app or the sender selects `web`.
 
 The chat runs on the cluster leader, which keeps its files. The dashboard of another node hides the
 button. Behind a load balancer, send the dashboard to the leader.

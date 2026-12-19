@@ -270,7 +270,7 @@ describe('messaging router', () => {
       assert.ok(notice?.type === 'group');
       assert.deepEqual(
         notice.mentions.map(mention => mention.name).toSorted(),
-        ['Alice', 'Bob', 'Carol']
+        ['Alice', 'Bob']
       );
       await h.receive({ from: PHONES.carol, text: `yes ${approval.ref}` });
       const stored = await h.services.approvals.get(approval.id);

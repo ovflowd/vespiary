@@ -81,7 +81,7 @@ export const createServices = options => {
     }),
     sourceWrites: createSourceWritesService(deps),
     integrationCache: createIntegrationCacheService(deps),
-    webChat: createWebChatService(deps),
+    webChat: createWebChatService({ ...deps, people }),
     usage: createUsageService(deps),
     usageWindows: createUsageWindowsService(deps),
     samples: createSamplesService(deps),

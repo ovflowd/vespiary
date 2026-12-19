@@ -103,8 +103,9 @@ export const unreadOf = (messages, readId) =>
     .length;
 
 /** Unread answers in the loaded thread. */
-export const chatUnread = computed(() =>
-  unreadOf(chatMessages.value, chatReadId.value)
+const serverUnread = signal(/** @type {number|null} */ (null));
+export const chatUnread = computed(
+  () => serverUnread.value ?? unreadOf(chatMessages.value, chatReadId.value)
 );
 
 /**
@@ -351,6 +352,7 @@ export const resetChat = () => {
   clearChatDraft();
   chatMessages.value = [];
   chatReadId.value = 0;
+  serverUnread.value = null;
   chatLoading.value = false;
   chatSending.value = false;
   chatCommands.value = null;
@@ -400,7 +402,7 @@ export const saveChatPreference = (key, value) => {
  * One page of the thread.
  *
  * @param {number | undefined} after - Only what came after this message
- * @returns {Promise<{ messages: ChatMessage[], readId: number }>} The page
+ * @returns {Promise<{ messages: ChatMessage[], readId: number,unread:number }>} The page
  */
 const readPage = after =>
   after === undefined
@@ -432,6 +434,7 @@ export const loadChat = async after => {
       after === undefined
         ? answer.messages
         : mergeMessages(chatMessages.value, answer.messages);
+    serverUnread.value = answer.unread;
     chatReadId.value = Math.max(chatReadId.value, answer.readId);
     chatError.value = null;
   } catch (error) {
@@ -536,14 +539,24 @@ export const markChatRead = async () => {
   const visible =
     typeof document === 'undefined' || document.visibilityState === 'visible';
 
-  if (!chatOpen.value || !visible || chatUnread.value === 0) {
+  if (
+    !chatOpen.value ||
+    !visible ||
+    chatUnread.value === 0 ||
+    newest <= chatReadId.peek()
+  ) {
     return;
   }
 
+  const generation = chatGeneration;
   chatReadId.value = newest;
+  serverUnread.value = 0;
 
   try {
-    await api.post('/messaging/web/read', { messageId: newest });
+    const answer = await api.post('/messaging/web/read', { messageId: newest });
+    if (generation === chatGeneration && chatReadId.peek() === newest) {
+      serverUnread.value = answer.unread;
+    }
   } catch {
     // Read state is a convenience; the next look marks it again.
   }
@@ -574,7 +587,7 @@ export const followChat = () => {
     const open = connection.value === 'open';
 
     if (generation === chatGeneration && open && !wasOpen) {
-      void loadChat(lastId());
+      void loadChat();
     }
 
     wasOpen = open;

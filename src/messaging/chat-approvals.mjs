@@ -10,7 +10,7 @@ import {
   replyTo,
   verdictText,
 } from './chat-utils.mjs';
-import { THUMBS_DOWN, THUMBS_UP } from './constants.mjs';
+import { THUMBS_DOWN, THUMBS_UP, WEB_CHANNEL_ID } from './constants.mjs';
 import { isBareAnswer, parseApprovalAnswer } from './intent.mjs';
 import { mayApprove } from './model.mjs';
 
@@ -89,6 +89,9 @@ const firstKnown = async ({ services }, refs) => {
  * @returns {Promise<void>}
  */
 export const decide = async (deps, who, approval, approve) => {
+  if (who.runtime.id === WEB_CHANNEL_ID) {
+    throw forbidden('Open the Approvals page to approve or deny this request');
+  }
   if (approve && !approvableInChat(approval)) {
     throw forbidden(
       `${approval.ref} lists more files than a chat message shows; read and approve it on the dashboard's Approvals page or with \`vespiary approvals approve ${approval.ref}\``
@@ -98,6 +101,7 @@ export const decide = async (deps, who, approval, approve) => {
   await deps.services.approvals.decide(approval.ref, {
     approve,
     by: who.person.name,
+    principal: who.person.id,
     via: `${who.runtime.config.platform}:${who.runtime.id}`,
     roles: who.person.roles,
     permissions: who.person.permissions,
@@ -177,7 +181,10 @@ const explainMissing = async (deps, inbound, answer) => {
  * @param {Person} person - The sender
  * @returns {string | null} The refusal, or null when they may answer
  */
-const refusal = ({ hub }, { message }, person) => {
+const refusal = ({ hub }, { message, runtime }, person) => {
+  if (runtime.id === WEB_CHANNEL_ID) {
+    return 'Open the Approvals page to approve or deny this request.';
+  }
   if (message.chatKind === 'dm' && !hub.messagingSettings().approvals.inDm) {
     return 'Approvals are answered in the group, not in a private chat.';
   }

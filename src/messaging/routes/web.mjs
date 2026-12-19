@@ -11,7 +11,6 @@ import {
   unauthenticated,
   VespiaryError,
 } from '#core/errors.mjs';
-import { listensTo, may } from '#services/permissions.mjs';
 
 import { discardFile, storeAttachment } from '../attachments.mjs';
 import { commandsFor } from '../commands.mjs';
@@ -21,7 +20,7 @@ import {
   WEB_PENDING_UPLOADS,
 } from '../constants.mjs';
 import { isTrusted } from '../model.mjs';
-import { inboundOf, webUploadDir } from '../web-chat.mjs';
+import { canUseWebChat, inboundOf, webUploadDir } from '../web-chat.mjs';
 import {
   webMessageBody,
   webMessagesQuery,
@@ -88,7 +87,9 @@ const chatPerson = async (ctx, request) => {
   let person;
 
   try {
-    person = await ctx.services.people.get(String(auth.personId));
+    person = await ctx.services.people.get(String(auth.personId), {
+      idOnly: true,
+    });
   } catch (error) {
     if (hasErrorCode(error, 'E_NOT_FOUND')) {
       throw forbidden('this person is no longer in People');
@@ -97,12 +98,7 @@ const chatPerson = async (ctx, request) => {
     throw error;
   }
 
-  const listens = listensTo(person, {
-    chatKind: 'dm',
-    channelId: WEB_CHANNEL_ID,
-  });
-
-  if (!listens || (!may(person, 'ask') && !may(person, 'request'))) {
+  if (!canUseWebChat(person)) {
     throw forbidden(
       `${person.name} may not talk to the orchestrator from the dashboard`
     );

@@ -59,7 +59,7 @@ export default {
       : {
           channels: [],
           prefix: 'chat',
-          web: { title: 'Inbox' },
+          web: { title: 'Inbox', enabled: true },
           progress: { level: 'normal' },
           voice: { transcriber: 'none' },
         };
@@ -130,6 +130,11 @@ export const General = {
     const canvas = within(canvasElement);
     const general = await canvas.findByRole('tab', { name: 'General' });
     await userEvent.click(general);
+    await expect(
+      canvas.getByText(
+        /Notifications reach 1 chat channel, including the dashboard chat/
+      )
+    ).toBeVisible();
     await expect(location.value.path).toBe('/settings/messaging/general');
     await expect(
       canvas.getByRole('link', { name: /Integrations/ })
@@ -181,7 +186,7 @@ export const SaveAcrossTabs = {
     await waitFor(() =>
       expect(save).toHaveBeenCalledExactlyOnceWith({
         prefix: 'chat-bot',
-        web: { title: 'Inbox' },
+        web: { title: 'Inbox', enabled: true },
         progress: { level: 'quiet' },
         voice: { transcriber: 'local' },
       })

@@ -1,6 +1,7 @@
 import { DAY_MS } from '#core/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
+import { scrubRecord, scrubText } from '#core/scrub.mjs';
 
 import { audit, isoTime, result } from './shared.mjs';
 
@@ -94,19 +95,26 @@ export const approvalFor = async (call, request) => {
       call.auth.actor
     );
   } else {
+    // Never authorize an operation by matching two redacted inputs.
+    const detail = scrubRecord(request.detail);
+    if (JSON.stringify(detail) !== JSON.stringify(request.detail)) {
+      throw forbidden('remove credentials from the approval details');
+    }
     approval = await call.services.approvals.create(
       {
         kind: request.kind,
-        summary: request.summary ?? request.kind,
-        detail: request.detail,
+        summary: scrubText(request.summary ?? request.kind, Infinity),
+        detail,
         requestedBy: call.auth.actor,
+        requesterId:
+          call.auth.personId ?? call.auth.principal ?? call.auth.actor,
       },
       { system: true }
     );
 
     await audit(call, 'approval.request', approval.ref, {
       kind: request.kind,
-      ...request.detail,
+      ...detail,
     });
   }
 

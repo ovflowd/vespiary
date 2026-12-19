@@ -75,7 +75,7 @@ const senderOf = async ({ services }, runtime, message) => {
   }
 
   try {
-    return await services.people.get(platformId);
+    return await services.people.get(platformId, { idOnly: true });
   } catch (error) {
     if (hasErrorCode(error, 'E_NOT_FOUND')) {
       return null;

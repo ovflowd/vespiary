@@ -86,6 +86,7 @@ const bearerAuth = async (header, services) => {
     actor: `token:${token.label}`,
     via: 'token',
     tokenId: token.id,
+    principal: token.ownerId ?? token.id,
     scope: token.scope,
   };
 };
@@ -124,7 +125,7 @@ const sessionAuth = async (sessionId, deps) => {
  */
 export const resolveAuth = async (request, deps) => {
   if (deps.isSocket) {
-    return { role: 'admin', actor: 'cli', via: 'socket' };
+    return { role: 'admin', actor: 'cli', principal: 'cli', via: 'socket' };
   }
 
   const header = request.headers.authorization;

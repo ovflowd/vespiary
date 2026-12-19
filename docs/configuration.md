@@ -109,8 +109,16 @@ The CLI also reads `VESPIARY_URL` and `VESPIARY_TOKEN` to talk to a remote daemo
 
 Every secret in the store is encrypted with the master key. `vespiary init`, or the daemon if it
 starts first, creates `master.key` (32 random bytes, base64, mode 0600) and warns you to back it up.
-If you lose it, you lose the stored secrets. Everything else keeps working, and you can enter the
-secrets again.
+Keep an encrypted copy of the key separate from database backups. Losing it also makes sealed
+outbox messages unreadable. To restore, stop every node, restore the database and its matching
+key (mode 0600, owned by the daemon user) or restore the original environment secret before
+starting any node. Verify that a stored secret opens before resuming delivery.
+
+The drain retains damaged or unresolved entries in `messaging-outbox` and records their keys and
+reasons in `messaging-outbox-recovery`. With delivery stopped, an administrator can restore the
+matching key or repair a damaged entry from backup and remove its recovery marker to retry.
+For an uncertain audience, verify the recipients and prior deliveries, requeue privately for
+missing recipients and retire the original entry and marker together.
 
 Every member of a cluster needs the same key. Generate one with `openssl rand -base64 32` and give
 it to each node with `VESPIARY_MASTER_KEY` or `VESPIARY_MASTER_KEY_FILE`.

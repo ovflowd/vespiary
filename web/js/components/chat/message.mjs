@@ -1,12 +1,10 @@
-import { useRef, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 
 import { api, ApiError } from '../../lib/api.mjs';
 import { bytes, clock, dateTime } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { classes, html } from '../../lib/html.mjs';
-import { deniedReason, isAdmin } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
-import { decideApproval } from '../../pages/approvals/decide.mjs';
 import { useApprovalFacts } from '../../pages/approvals/facts.mjs';
 import { ApprovalCard } from '../approval-card.mjs';
 import { Modal } from '../dialog.mjs';
@@ -15,7 +13,6 @@ import { Icon } from '../icons.mjs';
 import { Markdown } from '../markdown.mjs';
 import { Loading } from '../ui.mjs';
 
-/** @import { Decision } from '../approval-card.mjs' */
 /** @import { ChatMessage, ChatPart, Markup } from '../../types.d.ts' */
 
 /**
@@ -28,43 +25,21 @@ export const uploadUrl = id =>
   `/api/v1/messaging/web/uploads/${encodeURIComponent(id)}`;
 
 /**
- * An approval the message announces, as the Approvals page shows it, with
- * its decision buttons when the person may decide. One outside their
- * projects is not shown.
- *
- * @param {{ approval: any, reload: () => Promise<void> }} props - The
- * approval and what reloads it
+ * A read-only preview linking to the dashboard decision flow.
+ * @param {{ approval: any }} props - The visible approval
  * @returns {Markup} The card
  */
-const DecidableApproval = ({ approval, reload }) => {
+const ApprovalPreview = ({ approval }) => {
   const writes =
     approval.kind === 'source.write' ? (approval.detail?.project ?? '') : '';
   const factsOf = useApprovalFacts([approval], writes);
   const facts = factsOf(approval);
-  const status = useRef(/** @type {HTMLParagraphElement | null} */ (null));
-  const [decided, setDecided] = useState('');
-
-  /** @param {Decision} decision - The decision */
-  const decide = async decision => {
-    const done = await decideApproval(approval, decision, facts);
-    if (!done) {
-      return;
-    }
-
-    setDecided(decision === 'approve' ? 'Approved.' : 'Answered.');
-    await reload();
-    status.current?.focus();
-  };
 
   return html`<div class="chat-approval">
-    <${ApprovalCard}
-      approval=${approval}
-      facts=${facts}
-      onDecide=${decide}
-      denied=${deniedReason('approve', { name: facts.projectName ?? undefined })}
-      withdraw=${isAdmin()}
-    />
-    <p class="sr-only" tabindex="-1" ref=${status} role="status">${decided}</p>
+    <${ApprovalCard} approval=${approval} facts=${facts} />
+    <a href=${href(`/approvals?ref=${encodeURIComponent(approval.ref)}`)}
+      >Review approval ${approval.ref}</a
+    >
   </div>`;
 };
 
@@ -95,10 +70,7 @@ const ApprovalPart = ({ approvalRef }) => {
     return html`<${Loading} label="Loading the approval…" />`;
   }
 
-  return html`<${DecidableApproval}
-    approval=${approval.data}
-    reload=${approval.reload}
-  />`;
+  return html`<${ApprovalPreview} approval=${approval.data} />`;
 };
 
 /**

@@ -1,10 +1,9 @@
-import { z } from 'zod';
-
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
 import { newApprovalRef, newId, normalizeApprovalRef } from '#core/ids.mjs';
 
-import { approvalConditions } from './approval-query.mjs';
+import { createApprovalSchema, scrubApproval } from './approval-input.mjs';
+import { approvalConditions, projectOf } from './approval-query.mjs';
 import {
   APPROVAL_LONG_REF_LENGTH,
   APPROVAL_POLL_MS,
@@ -27,6 +26,7 @@ import {
   whereClause,
 } from './utils.mjs';
 
+/** @import { z } from 'zod' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { ApprovalQuery } from './approval-query.mjs' */
 /**
@@ -47,16 +47,6 @@ import {
  * action, never a caller's.
  */
 const SYSTEM_KINDS = new Set(SYSTEM_APPROVAL_KINDS);
-
-export const createApprovalSchema = z.strictObject({
-  kind: z.string().trim().min(1).max(64),
-  summary: z.string().trim().min(1).max(2000),
-  detail: z.record(z.string(), z.unknown()).default({}),
-  requestedBy: z.string().trim().min(1).max(200),
-  sessionId: z.string().min(1).max(200).nullable().optional(),
-  jobId: z.string().min(1).nullable().optional(),
-  timeoutSec: z.number().int().min(5).max(86_400).optional(),
-});
 
 /**
  * Maps an `approvals` row.
@@ -86,9 +76,9 @@ const toApproval = row => ({
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} idOrRef - The id, or the ref in any case
- * @returns {Promise<Approval>} The approval
+ * @returns {Promise<Row>} The approval row
  */
-const get = async ({ store }, idOrRef) => {
+const getRow = async ({ store }, idOrRef) => {
   const row = await store.get(
     'SELECT * FROM approvals WHERE id = ? OR ref = ?',
     [idOrRef, normalizeApprovalRef(idOrRef)]
@@ -98,6 +88,16 @@ const get = async ({ store }, idOrRef) => {
     throw notFound(`approval ${idOrRef} not found`);
   }
 
+  return row;
+};
+
+/**
+ * @param {ServiceDeps} deps - The store
+ * @param {string} ref - The id or ref
+ * @returns {Promise<Approval>} The public approval
+ */
+const get = async (deps, ref) => {
+  const row = await getRow(deps, ref);
   return toApproval(row);
 };
 
@@ -192,6 +192,9 @@ const create = async (deps, input, origin = {}) => {
   if (data.kind === 'land' && !data.detail.queue) {
     throw forbidden('Unbound Land requests are disabled');
   }
+  if (!origin.system) {
+    scrubApproval(data);
+  }
   await assertJobExists(deps, data.jobId);
 
   const messaging = await settings.get('messaging');
@@ -203,8 +206,8 @@ const create = async (deps, input, origin = {}) => {
     const now = clock.now();
 
     await store.run(
-      `INSERT INTO approvals (id, ref, kind, summary, detail, requested_by, session_id, job_id, state, created_at,
-         expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+      `INSERT INTO approvals (id, ref, kind, summary, detail, requested_by, requester_id, session_id, job_id, state, created_at,
+         expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
       [
         id,
         ref,
@@ -212,6 +215,7 @@ const create = async (deps, input, origin = {}) => {
         data.summary,
         toJson(data.detail),
         data.requestedBy,
+        data.requesterId ?? data.requestedBy,
         data.sessionId ?? null,
         data.jobId ?? null,
         now,
@@ -305,27 +309,6 @@ const recordDecision = async ({ store, tx, clock }, approval, decision) => {
 };
 
 /**
- * The project an approval is about: its job's, or null for one tied to no
- * job.
- *
- * @param {ServiceDeps} deps - The store
- * @param {Approval} approval - The approval
- * @returns {Promise<{ id: string, name: string } | null>} The project
- */
-const projectOf = async ({ store }, approval) => {
-  if (!approval.jobId) {
-    return null;
-  }
-
-  const row = await store.get(
-    'SELECT p.id, p.name FROM jobs j JOIN projects p ON p.id = j.project_id WHERE j.id = ?',
-    [approval.jobId]
-  );
-
-  return row ? { id: row.id, name: row.name } : null;
-};
-
-/**
  * Refuses a decider whose projects leave this approval out (an approval tied
  * to no job needs every project).
  *
@@ -361,17 +344,13 @@ const assertMayDecide = async (deps, approval, decision) => {
  * @returns {Promise<Approval>} The decided approval
  */
 const decide = async (deps, ref, decision) => {
-  if (
-    !may(
-      { roles: decision.roles, permissions: decision.permissions ?? null },
-      'approve'
-    )
-  ) {
+  if (!may(decision, 'approve')) {
     throw forbidden('only owners and approvers can decide approvals');
   }
 
   const decided = await deps.tx.run(async () => {
-    const approval = await get(deps, ref);
+    const row = await getRow(deps, ref);
+    const approval = toApproval(row);
 
     await assertMayDecide(deps, approval, decision);
 
@@ -385,6 +364,13 @@ const decide = async (deps, ref, decision) => {
       return { expired: approval.ref };
     }
 
+    if (
+      row.requester_id
+        ? row.requester_id === (decision.principal ?? decision.by)
+        : approval.requestedBy === decision.by
+    ) {
+      throw forbidden('requesters cannot decide their own approvals');
+    }
     await recordDecision(deps, approval, decision);
 
     return { id: approval.id };

@@ -70,6 +70,8 @@ export const approvalTools = [
         summary: args.summary,
         detail: args.detail ?? {},
         requestedBy: call.auth.actor,
+        requesterId:
+          call.auth.personId ?? call.auth.principal ?? call.auth.actor,
         sessionId: args.session_id ?? null,
         jobId,
         timeoutSec: args.timeout_sec,
@@ -181,6 +183,7 @@ export const approvalTools = [
       const denied = await call.services.approvals.decide(approval.ref, {
         approve: false,
         by: call.auth.actor,
+        principal: call.auth.personId ?? call.auth.principal ?? call.auth.actor,
         via: 'mcp',
         roles: ['owner'],
       });

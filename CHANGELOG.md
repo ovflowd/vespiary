@@ -557,6 +557,9 @@ Each release's notes are its section of this file (see
   and fullscreen viewing. The server masks credentials in snapshots and live output,
   shares captures, limits concurrent readers and stops streams when admin access ends.
 
+- Notifications now reach the built-in dashboard chat. The chat button counts unread messages,
+  and you can approve or deny requests in the thread.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

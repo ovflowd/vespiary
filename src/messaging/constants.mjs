@@ -15,10 +15,8 @@ export const REQUEST_MESSAGE_NAMESPACE = 'messaging-request-message';
 export const APPROVAL_MESSAGES_NAMESPACE = 'messaging-approval-messages';
 export const DM_CONTEXT_NAMESPACE = 'messaging-dm-last';
 export const BRIEF_NAMESPACE = 'messaging-brief';
-export const INTAKE_NAMESPACE = 'messaging-intake';
 /** Per person, the usage-limit pause they were last told about. */
 export const USAGE_LIMIT_REPLY_NAMESPACE = 'messaging-usage-limit-reply';
-export const INTAKE_CURSOR_KEY = 'notifyCursor';
 
 /** Prefix of the kv namespace each channel's adapter gets for itself. */
 export const CHANNEL_KV_PREFIX = 'messaging:';
@@ -77,13 +75,6 @@ export const REQUEST_TEXT_LIMIT = 50_000;
  */
 export const REPLY_MAX_AGE_MS = 2 * DAY_MS;
 export const REPLY_BATCH = 1000;
-
-/**
- * On the very first start there is no cursor: older notifications are history,
- * not something to send now.
- */
-export const INTAKE_FIRST_START_WINDOW_MS = HOUR_MS;
-export const INTAKE_PAGE = 200;
 
 /**
  * A brief missed by more than this (daemon down at the time) is skipped for the

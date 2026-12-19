@@ -5,6 +5,7 @@ import { after, before, describe, it, mock } from 'node:test';
 
 import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import {
@@ -109,7 +110,7 @@ const send = async (headers, method, path, body = {}) => {
 
   const response = await d.daemon.server.app.inject({
     method: /** @type {any} */ (method),
-    url: `${API}${path}`,
+    url: `${path.startsWith('/api/') ? '' : API}${path}`,
     remoteAddress: `198.51.100.${host % 250}`,
     headers: { ...headers, ...extra },
     payload,
@@ -166,6 +167,202 @@ before(async () => {
 after(() => d.stop());
 
 describe('dashboard chat', () => {
+  it('rejects both dashboard decisions from the requesting owner', async () => {
+    const owner = await signIn('Self', { roles: ['owner'] });
+    const asked = await send(owner.headers, 'POST', '/api/v1/approvals', {
+      json: { kind: 'deploy', summary: 'self' },
+    });
+    assert.equal(asked.status, 201);
+    const issued = await send(owner.headers, 'POST', '/api/v1/tokens', {
+      json: { role: 'admin', label: 'other label' },
+    });
+    assert.equal(issued.status, 201);
+    const tokenDecision = await send(
+      { authorization: `Bearer ${issued.body.token}` },
+      'POST',
+      `/api/v1/approvals/${asked.body.ref}/approve`
+    );
+    assert.equal(tokenDecision.status, 403);
+    for (const action of ['approve', 'deny']) {
+      const res = await send(
+        owner.headers,
+        'POST',
+        `/api/v1/approvals/${asked.body.ref}/${action}`
+      );
+      assert.equal(res.status, 403);
+    }
+  });
+  it('removes owner and approval notices from history and unread after revocation', async () => {
+    const owner = await signIn('Former', { roles: ['owner'] });
+    const hub = module.hub();
+    assert.ok(hub);
+    await hub.notifyNow({ kind: 'progress', text: 'private' });
+    await d.services.approvals.create({
+      kind: 'deploy',
+      summary: 'private',
+      requestedBy: 'bot',
+    });
+    await hub.progress.idle();
+    await hub.drainOutbox();
+    const initial = await send(owner.headers, 'GET', '/messages');
+    assert.ok(initial.body.unread >= 2);
+    assert.equal(initial.body.messages.at(-1).text, '');
+    await d.services.people.update(owner.id, { roles: ['member'] });
+    const remaining = await d.services.webChat.list(owner.id);
+    assert.deepEqual(remaining, []);
+    const read = await d.services.webChat.readState(owner.id);
+    assert.equal(read.unread, 0);
+  });
+  it('checks project scope before delivery and again on history and unread reads', async () => {
+    const reviewer = await signIn('Scoped', { roles: ['approver'] });
+    await createProject(d.services, 'release');
+    const job = await d.services.queue.enqueue(
+      { project: 'release', title: 't', prompt: 'p' },
+      { by: 'test' }
+    );
+    const hub = module.hub();
+    assert.ok(hub);
+    const input = {
+      kind: 'test',
+      summary: 'project detail',
+      jobId: job.id,
+      requestedBy: 'bot',
+    };
+    await d.services.approvals.create(input);
+    await hub.progress.idle();
+    await hub.drainOutbox();
+    const initial = await send(reviewer.headers, 'GET', '/messages');
+    assert.equal(initial.body.unread, 1);
+    await d.services.approvals.create(input);
+    await hub.progress.idle();
+    await d.services.people.update(reviewer.id, {
+      permissions: { actions: ['ask', 'approve'], projects: [] },
+    });
+    await hub.drainOutbox();
+    const restricted = await send(reviewer.headers, 'GET', '/messages?after=0');
+    assert.equal(restricted.body.unread, 0);
+    assert.deepEqual(restricted.body.messages, []);
+    await d.services.people.update(reviewer.id, { permissions: null });
+    const restored = await send(reviewer.headers, 'GET', '/messages');
+    assert.equal(restored.body.unread, 1);
+  });
+  it('routes notices by person, counts unread and attaches live approval refs', async () => {
+    const reviewer = await signIn('Reviewer', { roles: ['approver'] });
+    const member = await signIn('Reader', { roles: ['member'] });
+    const scoped = await signIn('ScopedReviewer', {
+      roles: ['member'],
+      permissions: { actions: ['ask', 'approve'], projects: [] },
+    });
+    const restricted = await signIn('Restricted', {
+      roles: ['member'],
+      permissions: { actions: ['ask'], channels: ['other'] },
+    });
+    const hub = module.hub();
+    assert.ok(hub);
+    await hub.notifyNow({
+      kind: 'alert',
+      text: 'Low disk',
+      to: ['Reviewer', 'Restricted'],
+    });
+    await hub.notifyNow({
+      kind: 'info',
+      text: 'Elsewhere',
+      to: ['Reviewer'],
+      channel: 'other',
+    });
+    const approval = await d.services.approvals.create({
+      kind: 'deploy',
+      summary: 'Ship it?',
+      requestedBy: 'orchestrator',
+    });
+    await hub.progress.idle();
+    await hub.drainOutbox();
+    const read = await send(reviewer.headers, 'GET', '/messages');
+    assert.equal(read.body.unread, 2);
+    assert.match(read.body.messages[0].text, /Low disk/);
+    const card = read.body.messages[1];
+    assert.deepEqual(card.parts, [{ type: 'approval', ref: approval.ref }]);
+    const marked = await send(reviewer.headers, 'POST', '/read', {
+      json: { messageId: card.id },
+    });
+    assert.equal(marked.body.unread, 0);
+    for (const person of [member, restricted, scoped]) {
+      const messages = await d.services.webChat.list(person.id);
+      assert.deepEqual(messages, []);
+    }
+  });
+
+  it('routes instance updates to owners and dashboard replies only to their poster', async () => {
+    const owner = await signIn('Operator', { roles: ['owner'] });
+    const poster = await signIn('Poster', { roles: ['member'] });
+    const hub = module.hub();
+    assert.ok(hub);
+    await hub.notifyNow({ kind: 'progress', text: 'Failed build' });
+    const request = await d.services.requests.post({
+      source: 'web',
+      personId: poster.id,
+      fromLabel: 'Poster',
+      text: 'What happened?',
+    });
+    await d.services.requests.reply(request.id, 'Timed out', {
+      by: 'orchestrator',
+    });
+    await hub.sweepReplies();
+    await hub.sweepReplies();
+    const updates = await d.services.webChat.list(owner.id);
+    assert.equal(updates.length, 1);
+    assert.match(updates[0]?.text ?? '', /Failed build/);
+    const replies = await d.services.webChat.list(poster.id);
+    assert.equal(replies.length, 1);
+    assert.equal(replies[0]?.requestId, request.id);
+  });
+
+  it('drops a reply when another person aliases the deleted poster ID', async () => {
+    const poster = await signIn('DeletedPoster');
+    const request = await d.services.requests.post({
+      source: 'web',
+      personId: poster.id,
+      fromLabel: 'DeletedPoster',
+      text: 'Private question',
+    });
+    await d.services.people.remove(poster.id);
+    const other = await d.services.people.create({
+      name: 'OtherPoster',
+      aliases: [poster.id],
+    });
+    await d.services.requests.reply(request.id, 'Private reply', {
+      by: 'orchestrator',
+    });
+    await module.hub()?.sweepReplies();
+    const rows = await d.services.webChat.list(other.id);
+    assert.deepEqual(rows, []);
+    const waiting = await d.services.requests.undeliveredReplies();
+    assert.ok(!waiting.some(row => row.requestId === request.id));
+  });
+
+  it('refuses typed web decisions on another person’s approval', async () => {
+    const reviewer = await signIn('WebReviewer', { roles: ['owner'] });
+    const approval = await d.services.approvals.create({
+      kind: 'deploy',
+      summary: 'Check',
+      requestedBy: 'bot',
+    });
+    for (const answer of ['yes', '/deny']) {
+      const posted = await send(reviewer.headers, 'POST', '/messages', {
+        json: { text: `${answer} ${approval.ref}` },
+      });
+      assert.equal(posted.status, 201);
+      await threadUntil(
+        reviewer.id,
+        rows =>
+          rows.filter(row => row.text.includes('Open the Approvals page'))
+            .length === (answer === 'yes' ? 1 : 2)
+      );
+      const current = await d.services.approvals.get(approval.ref);
+      assert.equal(current.state, 'pending');
+    }
+  });
+
   it('is for dashboard sessions only, and for people who may ask', async () => {
     const anonymous = await send({}, 'GET', '/messages');
     assert.equal(anonymous.status, 401);

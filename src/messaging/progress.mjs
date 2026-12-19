@@ -88,7 +88,8 @@ const onAlert = async (deps, event) => {
       kind: 'alert',
       text: truncate(String(data.text ?? data.kind ?? 'alert'), ALERT_CHARS),
       title: data.kind ? `Alert: ${String(data.kind)}` : null,
-      to: alertLevel === 0 ? ['owner'] : [],
+      to: alertLevel === 0 ? ['role:owner'] : [],
+      ownerOnly: true,
     },
     deps.clock.now()
   );
