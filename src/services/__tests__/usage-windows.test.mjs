@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
-import { peakPercent, windowActive } from '../usage-windows.mjs';
+import {
+  mergeUsageWindows,
+  peakPercent,
+  windowActive,
+} from '../usage-windows.mjs';
 
 const HOUR = 60 * 60_000;
 
@@ -216,6 +220,21 @@ describe('usage windows service', () => {
 });
 
 describe('usage window helpers', () => {
+  it('retains unknown quota kinds until their own reset', () => {
+    const now = t.clock.now();
+    const custom = seen('custom', 100);
+    const weekly = seen('weekly', 20, { resetsAt: now + 2 * HOUR });
+    const merged = mergeUsageWindows(
+      [custom],
+      [weekly, seen('custom', 5), seen('expired', 100, { resetsAt: now })],
+      now,
+      true
+    );
+    assert.deepEqual(merged, [custom, weekly]);
+    assert.deepEqual(mergeUsageWindows(merged, [], now + HOUR, true), [weekly]);
+    assert.deepEqual(mergeUsageWindows(merged, [], now + 2 * HOUR, true), []);
+  });
+
   it('counts a window without a reset for its length after it was seen', () => {
     const now = 10 * HOUR;
     const window = {

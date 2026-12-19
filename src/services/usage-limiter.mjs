@@ -1,7 +1,11 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 import { parseJsonOrNull } from '#core/text.mjs';
 
-import { lenientWindowsSchema, windowActive } from './usage-windows.mjs';
+import {
+  lenientWindowsSchema,
+  mergeUsageWindows,
+  windowActive,
+} from './usage-windows.mjs';
 
 /** @import {ObservedWindow} from '#providers/types.d.ts' */
 /** @import {ServiceDeps} from './types.d.ts' */
@@ -19,6 +23,60 @@ const readWindows = (reading, now) => {
 };
 
 /**
+ * Seed a newly attached label without reserving a provider call.
+ * @param {ServiceDeps} deps - Store and clock
+ * @param {string} provider - Provider name
+ * @param {string} generation - Full credential fingerprint
+ */
+export const sharedWindows = async ({ store, clock }, provider, generation) => {
+  const prior = await store.get(
+    'SELECT reading FROM usage_refresh WHERE provider = ? AND generation = ?',
+    [provider, generation]
+  );
+  return readWindows(prior?.reading, clock.now());
+};
+
+/**
+ * Bind the write to this attempt so a late reply cannot replace a newer one.
+ * @param {ServiceDeps} deps - Store and clock
+ * @param {string[]} key - Provider and generation
+ * @param {number} now - Reservation time
+ * @param {import('#store/types.d.ts').Row | undefined | null} prior - Previous attempt
+ */
+const completeReservation = ({ store, clock }, key, now, prior) => {
+  /**
+   * @param {ObservedWindow[]} [windows] - Successful observations
+   * @param {string} [error] - Safe failure message
+   * @param {number} [retry] - Retry-After delay
+   */
+  return async (windows, error, retry = 0) => {
+    const finishedAt = clock.now();
+    const known = readWindows(prior?.reading, finishedAt);
+    const merged =
+      windows?.length && !error
+        ? mergeUsageWindows(known ?? [], windows, finishedAt, true)
+        : known;
+    const failures = error ? Number(prior?.failures ?? 0) + 1 : 0;
+    const delay = error
+      ? Math.max(retry, Math.min(60, 2 ** failures) * MINUTE_MS)
+      : MIN_INTERVAL;
+    await store.run(
+      `UPDATE usage_refresh SET next_at = ?, busy_until = 0, failures = ?, error = ?, reading = COALESCE(?, reading)
+       WHERE provider = ? AND generation = ? AND attempted_at = ?`,
+      [
+        Math.min(Number.MAX_SAFE_INTEGER, finishedAt + delay),
+        failures,
+        error ?? null,
+        merged?.length && !error ? JSON.stringify(merged) : null,
+        ...key,
+        now,
+      ]
+    );
+    return merged;
+  };
+};
+
+/**
  * Reserve a credential and a provider slot together across daemons. A
  * crashed worker releases its slot after the eight-second HTTP timeout.
  * @param {ServiceDeps} deps - Store and clock
@@ -27,13 +85,14 @@ const readWindows = (reading, now) => {
  * @param {{interval:number,concurrency:number}} limits - Scheduled minutes and provider call cap
  */
 export const reserveUsage = (
-  { tx, store, clock },
+  deps,
   provider,
   generation,
   { interval, concurrency }
 ) =>
-  tx.run(
+  deps.tx.run(
     async () => {
+      const { store, clock } = deps;
       const now = clock.now();
       const key = [provider, generation];
       const prior = await store.get(
@@ -56,7 +115,7 @@ export const reserveUsage = (
         [provider, now]
       );
       if (Number(active?.total) >= concurrency) {
-        return { status: 'backoff' };
+        return { status: 'backoff', windows: readWindows(prior?.reading, now) };
       }
       await store.run(
         `INSERT INTO usage_refresh (provider, generation, attempted_at, next_at, busy_until, failures)
@@ -64,30 +123,7 @@ export const reserveUsage = (
          attempted_at = excluded.attempted_at, next_at = excluded.next_at, busy_until = excluded.busy_until`,
         [...key, now, now + MIN_INTERVAL, now + MIN_INTERVAL]
       );
-      /**
-       * @param {ObservedWindow[]} [windows] - Successful observations
-       * @param {string} [error] - Safe failure message
-       * @param {number} [retry] - Retry-After delay
-       */
-      const finish = async (windows, error, retry = 0) => {
-        const failures = error ? Number(prior?.failures ?? 0) + 1 : 0;
-        const delay = error
-          ? Math.max(retry, Math.min(60, 2 ** failures) * MINUTE_MS)
-          : MIN_INTERVAL;
-        await store.run(
-          `UPDATE usage_refresh SET next_at = ?, busy_until = 0, failures = ?, error = ?, reading = ?
-           WHERE provider = ? AND generation = ? AND attempted_at = ?`,
-          [
-            Math.min(Number.MAX_SAFE_INTEGER, clock.now() + delay),
-            failures,
-            error ?? null,
-            windows ? JSON.stringify(windows) : null,
-            ...key,
-            now,
-          ]
-        );
-      };
-      return { finish };
+      return { finish: completeReservation(deps, key, now, prior) };
     },
     { serializable: true }
   );

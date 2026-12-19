@@ -1,9 +1,7 @@
-import { MINUTE_MS } from '#core/constants.mjs';
 import { canProbe, probeUsage } from '#providers/usage-probe.mjs';
 
-import { USAGE_WINDOW_DEFAULT_MINUTES } from './constants.mjs';
 import { reserveUsage } from './usage-limiter.mjs';
-import { peakPercent } from './usage-windows.mjs';
+import { saveProbeWindows } from './usage-windows.mjs';
 
 /** @import {Account,AccountsService,ServiceDeps,SettingsService,UsageWindowsService} from './types.d.ts' */
 /** @import {ObservedWindow} from '#providers/types.d.ts' */
@@ -78,30 +76,6 @@ class UsageRefresh {
   };
 
   /**
-   * @param {Account} account - Verified account
-   * @param {import('#providers/types.d.ts').ObservedWindow[]} measured - Provider observations
-   */
-  save = async ({ provider, id }, measured) => {
-    const { clock, accounts, usageWindows } = this.deps;
-    const { windows } = await usageWindows.record(
-      { provider, accountId: id, windows: measured },
-      true
-    );
-    const until = Math.max(
-      0,
-      ...windows
-        .filter(w => (peakPercent([w], clock.now()) ?? 0) >= 100)
-        .map(
-          w =>
-            w.resetsAt ??
-            w.observedAt +
-              (w.windowMinutes ?? USAGE_WINDOW_DEFAULT_MINUTES) * MINUTE_MS
-        )
-    );
-    await accounts.setCooldown(id, { source: 'probe', until: until || null });
-  };
-
-  /**
    * @param {string} provider - Provider name
    * @param {Awaited<ReturnType<AccountsService['credential']>>} credential - Resolved login
    * @param {{interval:number,request:typeof fetch,signal:AbortSignal}} options - Refresh context
@@ -126,10 +100,16 @@ class UsageRefresh {
     });
     const observedAt = clock.now();
     const windows = result.windows?.map(window => ({ ...window, observedAt }));
-    await reservation.finish(windows, result.error, result.retryMs);
-    return windows
-      ? { status: 'refreshed', reading: { windows } }
-      : { status: 'failed', error: result.error };
+    const merged = await reservation.finish(
+      windows,
+      result.error,
+      result.retryMs
+    );
+    return {
+      status: windows ? 'refreshed' : 'failed',
+      error: result.error,
+      reading: merged && { windows: merged },
+    };
   };
 
   /**
@@ -139,7 +119,7 @@ class UsageRefresh {
    * @param {ObservedWindow[]} windows - Original observations
    */
   share = async (current, generation, windows) => {
-    await this.save(current, windows);
+    await saveProbeWindows(this.deps, current, windows);
     if (current.authKind === 'cli_login') {
       return;
     }
@@ -158,7 +138,7 @@ class UsageRefresh {
       }
       const credential = await accounts.credential(peer.id, 'usage');
       if (credential.generation === generation) {
-        await this.save(peer, windows);
+        await saveProbeWindows(this.deps, peer, windows);
       }
     }
   };
@@ -194,7 +174,7 @@ class UsageRefresh {
           return { id, status: 'skipped' };
         }
         if (reading && !single) {
-          await this.save(current, reading.windows);
+          await saveProbeWindows(this.deps, current, reading.windows);
         } else if (reading) {
           reading.saved ??= this.share(
             current,

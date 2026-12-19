@@ -456,7 +456,7 @@ it('bounds concurrent calls across credentials and daemons for one provider', as
   assert.equal(calls, 2);
 });
 
-it('reuses a full reading across labels for the minimum interval and clears only its probe limit', async () => {
+it('keeps overlapping weekly limits distinct until each reset', async () => {
   await using t = await createTestServices();
   const { accounts, usageRefresh } = t.services;
   t.clock.set(1000000);
@@ -484,10 +484,22 @@ it('reuses a full reading across labels for the minimum interval and clears only
   assert.equal(full.cooldownUntil, 9000000);
   assert.equal(calls, 1);
   t.clock.advance(1);
-  await usageRefresh.refresh(second.id, 0, request);
+  const overlap = await usageRefresh.refresh(second.id, 0, request);
+  assert.deepEqual(
+    overlap.results[0].windows?.map(w => w.usedPercent),
+    [100, 5]
+  );
   const limited = await accounts.get(second.id);
-  assert.equal(limited.cooldownUntil, 6000000);
-  assert.equal(calls, 2);
+  assert.equal(limited.cooldownUntil, 9000000);
+  t.clock.set(9000000);
+  const after = await usageRefresh.refresh(second.id, 0, request);
+  assert.deepEqual(
+    after.results[0].windows?.map(w => w.usedPercent),
+    [5]
+  );
+  const free = await accounts.get(second.id);
+  assert.equal(free.cooldownUntil, null);
+  assert.equal(calls, 3);
 });
 
 for (const order of [0, 1]) {
@@ -507,7 +519,12 @@ for (const order of [0, 1]) {
     let calls = 0;
     const request = async () => {
       calls++;
-      return Response.json(quota('claude', reset));
+      if (calls === 3) {
+        return order === 0
+          ? new Response(null, { status: 503 })
+          : Response.json(quota('claude', t.clock.now(), 5));
+      }
+      return Response.json(quota('claude', reset, calls === 1 ? 100 : 5));
     };
     const fresh = await usageRefresh.refresh(ids[order], 0, request);
     assert.equal(fresh.results[0].status, 'refreshed');
@@ -521,8 +538,11 @@ for (const order of [0, 1]) {
 
     assert.ok(t.storePath);
     const path = t.storePath;
-    /** @param {number} interval - Scheduled minutes */
-    const reopen = async interval => {
+    /**
+     * @param {number} interval - Scheduled minutes
+     * @param {string} [status] - Expected outcome
+     */
+    const reopen = async (interval, status = 'recent') => {
       const store = openStore({ driver: 'sqlite', path });
       try {
         const services = createServices({
@@ -535,7 +555,7 @@ for (const order of [0, 1]) {
           interval,
           request
         );
-        assert.equal(result.results[0].status, 'recent');
+        assert.equal(result.results[0].status, status);
         return result.results[0].windows;
       } finally {
         await store.close();
@@ -544,9 +564,14 @@ for (const order of [0, 1]) {
     t.clock.advance(1000);
     const recent = await reopen(0);
     assert.deepEqual(recent, fresh.results[0].windows);
-    t.clock.advance(59000);
+    t.clock.advance(29000);
+    const lower = await reopen(0, 'refreshed');
+    assert.deepEqual(lower, recent);
+    t.clock.advance(30000);
+    const failed = await reopen(0, 'failed');
+    assert.deepEqual(failed, recent);
     const third = await accounts.create({ ...shared, label: 'new' });
-    await reopen(10);
+    assert.equal(third.cooldownUntil, reset);
     const restored = await accounts.get(third.id);
     assert.equal(restored.cooldownUntil, reset);
     const record = await usageWindows.get({
@@ -554,11 +579,18 @@ for (const order of [0, 1]) {
       accountId: third.id,
     });
     assert.deepEqual(record?.windows, recent);
+    await accounts.update(third.id, { secret: 'other' });
+    const attached = await accounts.update(third.id, { secret: shared.secret });
+    assert.equal(attached.cooldownUntil, reset);
+    const cached = await reopen(10, 'backoff');
+    assert.deepEqual(cached, recent);
     t.clock.set(reset);
-    const expired = await reopen(10);
+    const expired = await reopen(10, 'backoff');
     assert.deepEqual(expired, []);
     const candidates = await accounts.candidates('claude');
     assert.equal(candidates.length, 3);
-    assert.equal(calls, 1);
+    const late = await accounts.create({ ...shared, label: 'late' });
+    assert.equal(late.cooldownUntil, null);
+    assert.equal(calls, 3);
   });
 }

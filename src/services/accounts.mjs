@@ -6,7 +6,12 @@ import { conflict, invalid, notFound, unavailable } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
-import { resolveCredential, storeCredential } from './account-credential.mjs';
+import {
+  seedUsage,
+  credentialChange,
+  resolveCredential,
+  storeCredential,
+} from './account-credential.mjs';
 import { exhausted, limitedNow, setCooldown } from './account-limits.mjs';
 import {
   ACCOUNT_COOLDOWN_MS,
@@ -224,52 +229,13 @@ const create = async (deps, input) => {
         clock.now(),
       ]
     );
+    if (secretId) {
+      const account = await get(deps, id);
+      await seedUsage(deps, account, credential);
+    }
   });
 
   return get(deps, id);
-};
-
-/**
- * The SET clauses for an account's new credential. A replaced secret keeps
- * its id; a new one is stored; dropping one is only allowed for `cli_login`.
- * Any change clears the account's last error.
- *
- * @param {AccountsDeps} deps - The secrets service
- * @param {Row} row - The account's row
- * @param {string | null} value - The new credential, or null to drop it
- * @returns {Promise<{ sets: string[], params: SqlValue[] }>} The clauses and
- * their parameters
- */
-const credentialChange = async ({ secretsService }, row, value) => {
-  /** @type {string[]} */
-  const sets = [];
-  /** @type {SqlValue[]} */
-  const params = [];
-
-  if (value === null) {
-    if (row.auth_kind !== 'cli_login') {
-      throw invalid('only cli_login accounts can drop their secret');
-    }
-
-    sets.push('secret_id = NULL');
-  } else if (row.secret_id) {
-    await secretsService.update(row.secret_id, value);
-  } else {
-    const secretId = await storeCredential(secretsService, value, {
-      authKind: row.auth_kind,
-      name: `${row.provider}/${row.label}`,
-    });
-
-    sets.push('secret_id = ?');
-    params.push(secretId);
-  }
-
-  sets.push(
-    'last_error = NULL, last_error_at = NULL',
-    'execution_until = NULL, manual_until = NULL, probe_until = NULL, cooldown_until = NULL'
-  );
-
-  return { sets, params };
 };
 
 /**
@@ -320,6 +286,11 @@ const update = async (deps, id, patch) => {
 
     if (data.secret !== undefined) {
       await forgetAccountWindows(deps, id);
+    }
+
+    if (data.secret || data.enabled) {
+      const account = await get(deps, id);
+      await seedUsage(deps, account, credential);
     }
 
     if (data.secret === null && row.secret_id) {

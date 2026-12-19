@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { newestWindows } from '#providers/usage-windows.mjs';
 
+import { setCooldown } from './account-limits.mjs';
 import {
   MODEL_WINDOW_KINDS,
   USAGE_HEADROOM_STEP,
@@ -239,6 +240,31 @@ const boundWindow = (window, now, monthly) => {
 };
 
 /**
+ * Apply the same bounds and expiry to account and credential readings.
+ * @param {ObservedWindow[]} known - Stored observations
+ * @param {ObservedWindow[]} incoming - New observations
+ * @param {number} now - Current time
+ * @param {boolean} direct - Measurements from a provider endpoint
+ */
+export const mergeUsageWindows = (known, incoming, now, direct) => {
+  const reported = incoming.map(window =>
+    boundWindow(
+      window,
+      now,
+      direct && ['monthly', 'premium'].includes(window.kind)
+    )
+  );
+  return newestWindows(
+    direct ? known.filter(window => windowActive(window, now)) : known,
+    reported.filter(
+      window =>
+        (!direct && window.resetsAt === null) || windowActive(window, now)
+    ),
+    direct
+  ).slice(0, USAGE_WINDOWS_MAX);
+};
+
+/**
  * Records the usage windows a run reported, keeping the newest of each kind.
  *
  * @param {ServiceDeps} deps - The store, master key and clock
@@ -251,22 +277,43 @@ const record = async (deps, input, direct = false) => {
   const key = windowsKey(data);
   const known = await readRecord(deps, key);
   const now = deps.clock.now();
-  const reported = data.windows.map(window =>
-    boundWindow(
-      window,
-      now,
-      direct && ['monthly', 'premium'].includes(window.kind)
-    )
-  );
-  const windows = newestWindows(
+  const windows = mergeUsageWindows(
     known?.windows ?? [],
-    reported.filter(window => window.resetsAt === null || window.resetsAt > now)
-  ).slice(0, USAGE_WINDOWS_MAX);
+    data.windows,
+    now,
+    direct
+  );
   /** @type {UsageWindowsRecord} */
   const next = { provider: data.provider, accountId: data.accountId, windows };
   await setValue(deps, { namespace: USAGE_WINDOWS_KV, key, value: next });
 
   return next;
+};
+
+/**
+ * @param {ServiceDeps} deps - Store and clock
+ * @param {Account} account - Verified account
+ * @param {ObservedWindow[]} measured - Provider observations
+ */
+export const saveProbeWindows = async (deps, { provider, id }, measured) => {
+  const { clock } = deps;
+  const { windows } = await record(
+    deps,
+    { provider, accountId: id, windows: measured },
+    true
+  );
+  const until = Math.max(
+    0,
+    ...windows
+      .filter(w => (peakPercent([w], clock.now()) ?? 0) >= 100)
+      .map(
+        w =>
+          w.resetsAt ??
+          w.observedAt +
+            (w.windowMinutes ?? USAGE_WINDOW_DEFAULT_MINUTES) * MINUTE_MS
+      )
+  );
+  await setCooldown(deps, id, { source: 'probe', until: until || null });
 };
 
 /**
