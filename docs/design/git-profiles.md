@@ -24,6 +24,9 @@ was one signing key per node, no way to use different identities for different r
   - `oauth`: a token from the OAuth device flow (RFC 8628), run by Vespiary against the host with
     the client id of an App the owner registered. Refreshed when the host gave a refresh token
     and a client secret is stored.
+  - `cli`: a gh or glab login in a private directory on the signing-in node. That node reads
+    the token from the CLI on each lookup and updates the encrypted copy when it changes.
+    Nodes without the login directory use the encrypted copy.
   - `ssh`: an SSH private key (a deploy key or a user key), generated or imported.
     One account per host can be that host's default.
 - **Profile**: who commits. `user.name`, `user.email` and signing: `none`, `signer` (the existing

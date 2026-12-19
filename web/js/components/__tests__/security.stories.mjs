@@ -48,6 +48,16 @@ export default {
  * @param {{canvasElement: HTMLElement}} context - The rendered story
  */
 const fits = async ({ canvasElement }) => {
+  const table = within(canvasElement).getByRole('table');
+  const headers = within(table).getAllByRole('columnheader');
+  for (const row of table.querySelectorAll('tbody tr')) {
+    await expect(row.querySelectorAll('[data-label]')).toHaveLength(
+      headers.length
+    );
+    if (window.innerWidth < 600) {
+      await expect(getComputedStyle(row).display).toBe('grid');
+    }
+  }
   for (const box of canvasElement.querySelectorAll(
     '.security-table, .data-cell'
   )) {
@@ -223,6 +233,7 @@ export const MalformedGate = {
     await waitFor(() =>
       expect(root.querySelectorAll('tbody tr')).toHaveLength(4)
     );
+    await fits({ canvasElement: root });
     await expect(root.querySelectorAll('a')).toHaveLength(0);
     for (const row of root.querySelectorAll('tbody tr')) {
       await expect(row.querySelector('[data-label="Scope"]')).toHaveTextContent(
@@ -285,6 +296,7 @@ export const ScopedTokens = {
   },
   play: async ({ canvasElement: root }) => {
     await waitFor(() => expect(root).toHaveTextContent('Build release'));
+    await fits({ canvasElement: root });
     const rows = root.querySelectorAll('tbody tr');
     await expect(rows[0]).not.toHaveTextContent('Build release');
     await expect(rows[0]).toHaveTextContent(`job ${job}`);
@@ -323,6 +335,7 @@ export const DuplicatePeople = {
     await waitFor(() =>
       expect(root.querySelectorAll('tbody tr')).toHaveLength(2)
     );
+    await fits({ canvasElement: root });
     for (const [index, row] of root.querySelectorAll('tbody tr').entries()) {
       await expect(row).toHaveTextContent('Alex');
       const id = `pe_01ma4x5v3pxxekvtdmf97${index}`;
@@ -335,5 +348,30 @@ export const DuplicatePeople = {
         'Actions'
       );
     }
+  },
+};
+
+/** @type {StoryObj<typeof AuditTable>} */
+export const ForbiddenLookup = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/jobs?limit=200') {
+        throw new Error('Forbidden');
+      }
+      if (path === '/git/accounts') {
+        return { accounts: [{ id: account, label: 'Release bot' }] };
+      }
+      if (path === '/projects') {
+        return { projects: [] };
+      }
+      throw new Error(`Unexpected GET ${path}`);
+    });
+    return () => get.mockRestore();
+  },
+  play: async ({ canvasElement: root }) => {
+    await waitFor(() => expect(root).toHaveTextContent('Release bot'));
+    const link = root.querySelector(`a[href="#/jobs/${job}"]`);
+    await expect(link).toHaveTextContent('Job');
+    await expect(link?.parentElement).toHaveAttribute('title', entry.actor);
   },
 };

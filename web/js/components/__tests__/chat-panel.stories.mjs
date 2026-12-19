@@ -485,7 +485,7 @@ const paste = (canvas, content) => {
   }
   const box = within(canvas).getByRole('textbox');
   box.focus();
-  box.dispatchEvent(
+  return box.dispatchEvent(
     new ClipboardEvent('paste', {
       clipboardData,
       bubbles: true,
@@ -917,5 +917,39 @@ export const AccountPreferences = {
     } finally {
       authState.value = previous;
     }
+  },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const FailedAndCancelledPaste = {
+  args: {
+    composer: {
+      ...pasteComposer,
+      upload: async (file, signal) => {
+        if (file.name === 'slow.txt') {
+          await new Promise(resolve =>
+            signal?.addEventListener('abort', resolve, { once: true })
+          );
+        }
+        throw new Error('Upload refused.');
+      },
+    },
+  },
+  play: async ({ canvas, canvasElement }) => {
+    const native = paste(canvasElement, 'inline');
+    await expect(native).toBe(true);
+    paste(canvasElement, [
+      new File(['a'], 'slow.txt'),
+      new File(['b'], 'failed.txt'),
+    ]);
+    const notice = await canvas.findByText(
+      'failed.txt was not attached. Upload refused.'
+    );
+    await expect(notice).toBeInTheDocument();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Remove slow.txt' })
+    );
+    await expect(canvas.queryByText('slow.txt')).toBeNull();
+    await expect(canvas.getByText('failed.txt')).toBeVisible();
   },
 };

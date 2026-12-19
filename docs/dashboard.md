@@ -46,7 +46,7 @@ Existing group notifications are independent.
 | Projects     | Import and manage projects, file remotes and write-backs ([below](#projects))                         |
 | Integrations | Every connection to something outside ([below](#integrations))                                        |
 | People       | People, roles, permissions, identities, passkeys and invites ([below](#people-and-passkeys))          |
-| Settings     | Every settings section as a form from its schema, with tabs per provider, reset and a search          |
+| Settings     | Every settings section as a form from its schema, with tabs per group, reset and a search             |
 | Security     | Sessions, API tokens, the command gate and the audit log                                              |
 | Setup wizard | The first-run wizard ([below](#first-sign-in))                                                        |
 
@@ -57,9 +57,10 @@ page where you talk to the orchestrator: Ctrl+Shift+. (⌘⇧. on a Mac) opens a
 closes it. Its badge counts the answers you have not read. Answers are formatted text, an approval
 notice shows the approval with its buttons, and a leading `/` lists the commands you may run. Owners
 and approvers can attach files with Attach, drag and drop, or paste, including screenshots.
-Pasting more than 1,000 characters or 20 lines creates a removable `.txt` attachment. Preview it
-and choose **Edit in message** to insert the text at the cursor. Drag the panel's edge, or
-focus it and use the arrow keys, to resize it; on a narrow screen it opens full screen. On a touch
+Pasting more than 1,000 UTF-16 code units (an emoji such as 😀 counts as two) or 20 lines creates a
+removable `.txt` attachment. Preview it and choose **Edit in message** to insert the text at the cursor.
+Drag the panel's edge, or focus it and use the arrow keys, to resize it. On a narrow screen it
+opens full screen. On a touch
 screen, Enter starts a new line and the send button sends. Closing the panel keeps what you typed
 and attached.
 

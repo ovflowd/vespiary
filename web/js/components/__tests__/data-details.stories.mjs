@@ -1,4 +1,4 @@
-import { expect, userEvent, waitFor } from 'storybook/test';
+import { expect, fn, userEvent, waitFor } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { DataCell, DataTree } from '../data-details.mjs';
@@ -191,5 +191,31 @@ export const FocusReturns = {
     ).click();
     await done;
     await expect(button).toHaveFocus();
+  },
+};
+
+const readNested = fn(() => 'deep value');
+
+/** @type {StoryObj<typeof DataCell>} */
+export const LazyDetails = {
+  render: args =>
+    html`<${InRow}
+      ...${args}
+      data=${{
+        kind: 'merge',
+        nested: {
+          get value() {
+            return readNested();
+          },
+        },
+      }}
+    />`,
+  play: async context => {
+    await expect(readNested).not.toHaveBeenCalled();
+    await openDetails(context);
+    await expect(readNested).toHaveBeenCalled();
+    await expect(
+      context.canvasElement.querySelector('dialog')
+    ).toHaveTextContent('deep value');
   },
 };

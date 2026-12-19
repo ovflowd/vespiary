@@ -177,13 +177,22 @@ const paste = data => chatPaste(/** @type {DataTransfer} */ (data));
 
 describe('chatPaste', () => {
   it('keeps short pastes inline through both thresholds', () => {
-    for (const text of ['', 'a'.repeat(1000), 'a\r\n'.repeat(19)]) {
+    for (const text of [
+      '',
+      'a'.repeat(1000),
+      '😀'.repeat(500),
+      'a\r\n'.repeat(19),
+    ]) {
       assert.deepEqual(paste({ getData: () => text }).files, []);
     }
   });
 
   it('uploads long or many-line text verbatim', async () => {
-    for (const text of ['a'.repeat(1001), '\tλ  \r\n'.repeat(20)]) {
+    for (const text of [
+      'a'.repeat(1001),
+      '😀'.repeat(501),
+      '\tλ  \r\n'.repeat(20),
+    ]) {
       const { files, snippet } = paste({ getData: () => text });
       assert.equal(snippet, text);
       assert.equal(files[0]?.name, 'pasted.txt');

@@ -8,7 +8,7 @@ import { DeviceSignInLayout } from '../device-sign-in-layout.mjs';
 import { FormActions, TextField } from '../fields.mjs';
 import { Notice } from '../notice.mjs';
 import { DeviceCode } from '../qr-code.mjs';
-import { ErrorNotice, Loading } from '../ui.mjs';
+import { ErrorNotice, Spinner } from '../ui.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -149,6 +149,7 @@ const PairingCode = ({ info, error }) => {
 
   if (info?.svg) {
     return html`<${DeviceSignInLayout}
+      live=${false}
       status=${{ label: 'waiting', text: 'Scan with WhatsApp.', tone: 'info' }}
       qr=${info.svg}
       alt="WhatsApp pairing QR code: scan it from WhatsApp → Linked devices → Link a device"
@@ -160,7 +161,9 @@ const PairingCode = ({ info, error }) => {
     <//>`;
   }
 
-  return error ? null : html`<${Loading} label="Waiting for a QR code…" />`;
+  return error
+    ? null
+    : html`<div class="loading"><${Spinner} />Waiting for a QR code…</div>`;
 };
 
 /**
@@ -229,27 +232,34 @@ export const PairingPanel = ({ channelId, onPaired }) => {
     onPaired
   );
 
-  if (paired) {
-    return html`<${DeviceSignInLayout}
-      status=${{ label: 'Paired', text: 'WhatsApp is linked.', tone: 'ok' }}
-    >
-      <p>Pick the group next.</p>
-    <//>`;
-  }
-
   /** @param {any} pairing - The answer with the pairing code */
   const showCode = pairing => {
     setInfo(pairing);
     setError(null);
   };
 
-  return html`<div class="stack device-dialog" aria-live="polite">
+  return html`<div class="stack device-dialog">
     <${ErrorNotice} error=${error} title="Pairing is not available" />
-    <${PairingCode} info=${info} error=${error} />
-    <${PhoneLink}
-      channelId=${channelId}
-      onCode=${showCode}
-      onError=${setError}
-    />
+    <div class="stack" aria-live="polite">
+      ${
+        paired
+          ? html`<${DeviceSignInLayout}
+              live=${false}
+              status=${{ label: 'Paired', text: 'WhatsApp is linked.', tone: 'ok' }}
+            >
+              <p>Pick the group next.</p>
+            <//>`
+          : html`<${PairingCode} info=${info} error=${error} />`
+      }
+    </div>
+    ${
+      paired
+        ? null
+        : html`<${PhoneLink}
+            channelId=${channelId}
+            onCode=${showCode}
+            onError=${setError}
+          />`
+    }
   </div>`;
 };

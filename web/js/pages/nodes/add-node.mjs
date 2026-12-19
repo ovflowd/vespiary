@@ -114,8 +114,8 @@ const AddNodeForm = ({ onCreated, onCancel }) => {
     }}
   >
     <p class="muted small">
-      The new machine joins with a <code>node</code> token over HTTPS.
-      Satellites connect over an outbound tunnel, so they need no open port.
+      The new machine joins with a <code>node</code> token over HTTPS. By
+      default, satellites connect over an outbound tunnel and need no open port.
       Each satellite’s card on the Nodes page shows its tunnel status.
     </p>
     <${TextField}

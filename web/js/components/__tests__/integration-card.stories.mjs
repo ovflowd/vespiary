@@ -273,9 +273,18 @@ export const AllGroups = {
     const cards = canvasElement.querySelectorAll('.integration-card');
     await expect(cards).toHaveLength(3);
     const card = cards[0].getBoundingClientRect();
-    const adjacent = cards[1].getBoundingClientRect();
-    await expect(adjacent.top).toBe(card.top);
-    await expect(adjacent.height).toBe(card.height);
+    for (const group of groups) {
+      const bounds = group.getBoundingClientRect();
+      if (bounds.left <= first.left) {
+        continue;
+      }
+      await expect(bounds.top).toBe(first.top);
+      const adjacent = group
+        .querySelector('.integration-card')
+        ?.getBoundingClientRect();
+      await expect(adjacent?.top).toBe(card.top);
+      await expect(adjacent?.height).toBe(card.height);
+    }
   },
 };
 
