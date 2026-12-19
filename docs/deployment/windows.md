@@ -23,11 +23,23 @@ and service installation for a different home. Local admin requests use a named 
 to your Windows account. The satellite connects outbound to the primary over HTTPS. No Windows
 service, admin rights, Defender exclusions or inbound rules are needed.
 
+## Move a legacy home
+
 Upgrades keep an existing `$XDG_DATA_HOME/vespiary` or `~/.local/share/vespiary` unless
-`VESPIARY_HOME` overrides it. Run `vespiary doctor` to see which home was selected.
-To switch, stop the daemon and run `vespiary home migrate` to preview. Run
-`vespiary home migrate --apply` to copy into an unused default location, keep the old home
-as a backup and update the installed login service. Sign in again to start it.
+`VESPIARY_HOME` overrides it. Run `vespiary.cmd doctor` to see which home is in use.
+You can keep using it. To switch to the new default location, follow these steps.
+
+1. Stop the service with `Stop-ScheduledTask -TaskName "Vespiary-$env:USERNAME"`.
+   Stop any manually started daemon too.
+2. Copy the whole home directory to an unused, private destination. Check that symlinks
+   and absolute paths in the copied `config.yaml` still point to the intended files.
+3. Set `VESPIARY_HOME` for the CLI with
+   `$env:VESPIARY_HOME = "$env:LOCALAPPDATA\Vespiary"`.
+   Keep this setting in future shells while the old home remains in place.
+4. Reinstall and restart the login service with
+   `vespiary.cmd install service --windows --home "$env:VESPIARY_HOME"`.
+5. Keep the old directory until `vespiary.cmd doctor` shows the new home and you verify
+   that the satellite reconnects to the primary.
 
 ## Folders and permissions
 

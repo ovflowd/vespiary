@@ -25,11 +25,23 @@ The default home is `~/Library/Application Support/Vespiary`, including `config.
 owner-only Unix socket `run/vespiary.sock` (0600). Set `VESPIARY_HOME` before init and installation
 to override it. Keep the path short enough for a Unix socket.
 
+## Move a legacy home
+
 Upgrades keep an existing `$XDG_DATA_HOME/vespiary` or `~/.local/share/vespiary` unless
-`VESPIARY_HOME` overrides it. Run `vespiary doctor` to see which home was selected.
-To switch, stop the daemon and run `vespiary home migrate` to preview. Run
-`vespiary home migrate --apply` to copy into an unused default location, keep the old home
-as a backup and update the installed login service. Sign in again to start it.
+`VESPIARY_HOME` overrides it. Run `vespiary doctor` to see which home is in use.
+You can keep using it. To switch to the new default location, follow these steps.
+
+1. Stop the service with `launchctl bootout "gui/$(id -u)/org.vespiary.satellite"`.
+   Stop any manually started daemon too.
+2. Copy the whole home directory to an unused, private destination. Check that symlinks
+   and absolute paths in the copied `config.yaml` still point to the intended files.
+3. Set `VESPIARY_HOME` for the CLI with
+   `export VESPIARY_HOME="$HOME/Library/Application Support/Vespiary"`.
+   Keep this setting in future shells while the old home remains in place.
+4. Reinstall and restart the login service with
+   `vespiary install service --launchd --home "$VESPIARY_HOME"`.
+5. Keep the old directory until `vespiary doctor` shows the new home and you verify
+   that the satellite reconnects to the primary.
 
 ## Folders and permissions
 

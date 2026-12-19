@@ -139,18 +139,18 @@ const checkDeployed = (config, home, env, daemon) =>
 export const homeCheck = (selection, home = selection.home, flag) => {
   const reason =
     home === selection.home ? selection.reason : 'bootstrap config';
-  const both =
-    !flag &&
-    selection.legacy &&
-    home === selection.home &&
-    existsSync(selection.target);
-  const warning = both
-    ? `. Also found ${selection.target}. Using the legacy home.`
+  const legacy = !flag && selection.legacy && home === selection.home;
+  const other =
+    legacy && existsSync(selection.target)
+      ? ` Also found ${selection.target}.`
+      : '';
+  const warning = legacy
+    ? `. Legacy home in use.${other} To switch, stop the service, copy the whole home directory to an unused location, set VESPIARY_HOME (or reinstall the service with --home), then restart. Keep the old directory until you verify the new home with vespiary doctor.`
     : '';
   return {
     id: 'home',
     label: 'data home',
-    status: both ? 'warn' : 'ok',
+    status: legacy ? 'warn' : 'ok',
     detail: `${home} (${flag ? '--home' : reason})${warning}`,
   };
 };

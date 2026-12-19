@@ -506,8 +506,8 @@ Each release's notes are its section of this file (see
 - Add node now offers per-user file satellites for macOS and Windows. Doctor checks the login
   service and shared folders.
 
-- Desktop upgrades keep existing homes. `vespiary doctor` explains the selection and
-  `vespiary home migrate` previews a switch to the new location with a backup.
+- macOS and Windows upgrades keep existing homes. `vespiary doctor` explains how to move
+  a legacy home manually.
 
 ## 0.3.0-rc.3 (2026-12-18)
 
