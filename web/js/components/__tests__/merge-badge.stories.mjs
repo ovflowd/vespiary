@@ -1,3 +1,5 @@
+import { expect, userEvent, within } from 'storybook/test';
+
 import { html } from '../../lib/html.mjs';
 import { mergeEntries, pending } from '../../lib/merge-queue.mjs';
 import { MergeList } from '../../pages/merge-queue.mjs';
@@ -70,4 +72,29 @@ export const Badges = {
     html`<div class="stack">
       ${mergeEntries([lane]).map(merge => html`<div><${StateBadge} state="succeeded" /> <${MergeBadge} job=${{ state: 'succeeded', merge }} /></div>`)}
     </div>`,
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof MergeList>} */
+export const NotSetUp = {
+  render: () =>
+    html`<${MergeList}
+      resource=${{ data: [] }}
+      projects=${[
+        { id: 'p1', name: 'Dashboard', sourceKind: 'git' },
+        { id: 'p2', name: 'Worker', sourceKind: 'git' },
+        { id: 'p3', name: 'Files', sourceKind: 'path' },
+      ]}
+    />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('Merge queue is not set up')).toBeVisible();
+    await expect(canvas.queryByRole('option', { name: 'Files' })).toBeNull();
+    await userEvent.selectOptions(
+      canvas.getByRole('combobox', { name: 'Project' }),
+      'p2'
+    );
+    await expect(
+      canvas.getByRole('link', { name: 'Open Git settings' })
+    ).toHaveAttribute('href', '#/projects?edit=p2');
+  },
 };

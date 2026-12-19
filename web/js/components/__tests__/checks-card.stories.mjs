@@ -60,6 +60,12 @@ export const Expanded = {
       canvas.getByRole('button', { name: 'All 2 checks passed' })
     );
     await expect(canvas.getAllByRole('listitem')).toHaveLength(2);
+    await expect(
+      canvas.getByRole('link', { name: 'git account Personal' })
+    ).toHaveAttribute('href', '#/integrations/git');
+    await expect(
+      canvas.getByRole('button', { name: 'Re-check git account Personal' })
+    ).toHaveClass('ghost');
     await userEvent.click(
       canvas.getByRole('button', { name: 'Re-check git account Personal' })
     );

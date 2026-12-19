@@ -186,7 +186,7 @@ export const FormError = ({ message }) =>
 /**
  * Placeholder of an empty list.
  *
- * @param {{ title: string, children?: Markup }} props - Headline and
+ * @param {{ title: Markup, children?: Markup }} props - Headline and
  * explanation
  * @returns {Markup} The empty state
  */

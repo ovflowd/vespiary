@@ -45,6 +45,11 @@ export default {
 export const NoSatellites = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole('heading', { name: 'Tunnel', level: 1 })
+    ).toBeVisible();
+    await expect(canvas.getByText('Listening')).toBeVisible();
+    await expect(canvas.getByText('No connection events yet')).toBeVisible();
     await expect(canvas.getByText('No satellites connected')).toBeVisible();
     await expect(
       canvas.getAllByRole('button', { name: 'Add a node' })
@@ -162,3 +167,21 @@ export const Healthy = {
 
 /** @type {StoryObj<typeof TunnelSummary>} */
 export const Loading = { args: { view: null } };
+
+/** @type {StoryObj<typeof TunnelSummary>} */
+export const Satellite = {
+  args: {
+    view: {
+      transport: 'tunnel',
+      state: 'connecting',
+      primary: 'primary.example.org',
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole('heading', { name: 'Primary connection', level: 2 })
+    ).toBeVisible();
+    await expect(canvas.getByText('connecting')).toBeVisible();
+  },
+};

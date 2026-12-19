@@ -7,6 +7,10 @@ import { html } from '../lib/html.mjs';
  * aria-label on the control.
  */
 const PATHS = /** @type {Record<string, string[]>} */ ({
+  first: ['M6 5v14M18 5l-7 7 7 7'],
+  previous: ['M15 5l-7 7 7 7'],
+  next: ['M9 5l7 7-7 7'],
+  last: ['M18 5v14M6 5l7 7-7 7'],
   memory: [
     'M5 3h14v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2',
     'M3 19a2 2 0 0 1 2-2h14',

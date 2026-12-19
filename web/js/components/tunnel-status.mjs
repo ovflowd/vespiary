@@ -82,12 +82,12 @@ export const TunnelBadge = ({ tunnel, health }) => {
 
     return html`<${Badge}
       tone="ok"
-      detail=${html`Up since <${Time} at=${tunnel.since} />.${ms === null ? null : ` ${ms} ms is the last ping's round trip.`}`}
+      detail=${html`Up since <${Time} at=${tunnel.since} />.${ms === null ? null : ` ${num(ms)} ms is the last ping's round trip.`}`}
       >connected${
         ms === null
           ? null
           : html` ·
-              <span class="sr-only">round trip</span> ${ms} ms`
+              <span class="sr-only">round trip</span> ${num(ms)} ms`
       }<//
     >`;
   }

@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
 import { location, navigate } from '../lib/router.mjs';
+import { Icon } from './icons.mjs';
 import { Skeleton } from './skeleton.mjs';
 
 const sizes = [25, 50, 100];
@@ -48,6 +49,7 @@ export const Pagination = ({
   }
   const last = Math.max(1, Math.ceil(total / size));
   const start = Math.max(1, Math.min(page - 2, last - 4));
+  const end = Math.min(start + 4, last);
   const offset = (page - 1) * size;
   /**
    * @param {number} target - Destination page
@@ -56,20 +58,20 @@ export const Pagination = ({
   const button = (target, text) =>
     html`<button
       type="button"
-      class=${!text && target === page ? 'small primary' : 'small'}
+      class=${!text && target === page ? 'primary' : ''}
       disabled=${target < 1 || target > last || Boolean(text && target === page)}
       aria-current=${!text && target === page ? 'page' : undefined}
       aria-label=${text ?? `Page ${target}`}
       onClick=${() => change(target, size)}
     >
-      ${text ?? target}
+      ${text ? html`<${Icon} name=${text.toLowerCase()} />` : target}
     </button>`;
-  return html`<nav class="row filters" aria-label=${label}>
-    <span role="status"
+  return html`<nav class="pagination row small" aria-label=${label}>
+    <span class="muted" role="status"
       >${total ? `Showing ${offset + 1}–${Math.min(total, offset + size)} of ${total}` : 'Showing 0 of 0'}</span
     >
-    <label
-      >Per page
+    <label class="row muted"
+      >Rows
       <select
         value=${size}
         onChange=${(/** @type {Event} */ event) => change(1, Number(/** @type {HTMLSelectElement} */ (event.currentTarget).value))}
@@ -77,9 +79,20 @@ export const Pagination = ({
         ${sizes.map(n => html`<option value=${n}>${n}</option>`)}
       </select></label
     >
-    ${button(1, 'First')}${button(page - 1, 'Previous')}
-    ${Array.from({ length: Math.min(5, last) }, (_, i) => button(start + i))}
-    ${button(page + 1, 'Next')}${button(last, 'Last')}
+    <div class="page-buttons">
+      ${button(1, 'First')}${button(page - 1, 'Previous')}
+      <span class="page-count" aria-current="page"
+        >Page ${page} of ${last}</span
+      >
+      <div class="page-numbers">
+        ${start > 1 && button(1)}
+        ${start > 2 && html`<span aria-hidden="true">…</span>`}
+        ${Array.from({ length: end - start + 1 }, (_, i) => button(start + i))}
+        ${end < last - 1 && html`<span aria-hidden="true">…</span>`}
+        ${end < last && button(last)}
+      </div>
+      ${button(page + 1, 'Next')}${button(last, 'Last')}
+    </div>
   </nav>`;
 };
 

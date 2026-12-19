@@ -456,7 +456,7 @@ export const QueuePage = () => {
     />
     ${
       merging
-        ? html`<${MergePanel} resource=${merges} />`
+        ? html`<${MergePanel} projects=${projectList} resource=${merges} />`
         : html`<${JobsPanel}
             query=${query}
             jobs=${{ ...jobs, data: jobs.data && { ...jobs.data, jobs: jobs.data.jobs.map((/** @type {any} */ job) => ({ ...job, merge: entries.find(e => e.id === job.id) })) } }}

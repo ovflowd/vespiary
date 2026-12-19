@@ -1,5 +1,10 @@
+import { useState } from 'preact/hooks';
+
 import { ActionButton } from '../components/buttons.mjs';
-import { Card, ErrorNotice, Loaded } from '../components/ui.mjs';
+import { SelectField } from '../components/fields.mjs';
+import { Icon } from '../components/icons.mjs';
+import { TabPanel } from '../components/tabs.mjs';
+import { Card, Empty, ErrorNotice, Loaded } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
@@ -7,6 +12,45 @@ import { mergeEntries } from '../lib/merge-queue.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, location, jobPath } from '../lib/router.mjs';
 import { signIn } from '../lib/session.mjs';
+
+/** @typedef {{id:string,name:string,sourceKind:string}} Project */
+
+/**
+ * Open the editor for the selected Git project, including from Approvals
+ * where the project list isn't already loaded.
+ * @param {{projects?:Project[]}} props - Queue filter options
+ */
+function MergeSetup({ projects }) {
+  const [selected, select] = useState(location.value.query.get('project'));
+  const list = useResource(
+    signal =>
+      projects
+        ? Promise.resolve({ projects })
+        : api.get('/projects', { signal }),
+    [Boolean(projects)]
+  );
+  /** @type {Project[]} */
+  const candidates = projects ?? list.data?.projects ?? [];
+  const git = candidates.filter(item => item.sourceKind === 'git');
+  const project = git.find(item => item.id === selected) ?? git[0];
+  return html`<${Card} label="Merge queue setup">
+    <${Empty} title=${html`<${Icon} name="queue" /> Merge queue is not set up`}>
+      <p>
+        Enable branch pushes and set a default branch on a Git project to use
+        the merge queue.
+      </p>
+      <${ErrorNotice} error=${list.error} retry=${list.reload} />
+      <div class="row filters">
+        ${git.length > 1 && html`<${SelectField} label="Project" value=${project.id} onChange=${select} options=${git.map(item => ({ label: item.name, value: item.id }))} />`}
+        <a
+          class="button primary"
+          href=${href(project ? `/projects?edit=${encodeURIComponent(project.id)}` : '/projects')}
+          >Open Git settings</a
+        >
+      </div>
+    <//><//
+  >`;
+}
 
 /** Refresh positions and decisions while jobs run. */
 export const useMergeQueue = () =>
@@ -22,8 +66,8 @@ export function MergeQueue({ approvals = false }) {
   const resource = useMergeQueue();
   return html`<${MergeList} resource=${resource} approvals=${approvals} />`;
 }
-/** @param {{resource:any,approvals?:boolean}} props - Loaded queues */
-export function MergeList({ resource, approvals = false }) {
+/** @param {{resource:any,projects?:Project[],approvals?:boolean}} props - Loaded queues */
+export function MergeList({ resource, projects, approvals = false }) {
   /** @param {string} action - Command
    * @param {string} id - Project or job
    * @param {string} label - Visible name
@@ -42,7 +86,7 @@ export function MergeList({ resource, approvals = false }) {
   return html`<div class="stack">
     <${ErrorNotice} error=${resource.error} />
     <${Loaded} loading=${resource.loading}>
-      ${!resource.data?.length && html`<p>Enable branch pushes and set a default branch on a Git project to use the merge queue.</p>`}
+      ${resource.data?.length === 0 && html`<${MergeSetup} projects=${projects} />`}
       ${resource.data?.map((/** @type {any} */ lane) => {
         const entries = mergeEntries([lane]);
         /** @type {typeof command} */
@@ -138,11 +182,11 @@ function entryRow(e, button) {
     </div>
   </article>`;
 }
-/** @param {{resource:any}} props - Shared queue data */
-export const MergePanel = ({ resource }) =>
-  html`<div role="tabpanel" id="panel-merge" aria-labelledby="tab-merge">
-    <${MergeList} resource=${resource} />
-  </div>`;
+/** @param {{resource:any,projects:Project[]}} props - Shared queue data and project choices */
+export const MergePanel = ({ resource, projects }) =>
+  html`<${TabPanel} id="merge">
+    <${MergeList} resource=${resource} projects=${projects} />
+  <//>`;
 
 /** @param {any} e - Failed work
  * @param {(action:string,id:string,label:string)=>any} button - Command control */

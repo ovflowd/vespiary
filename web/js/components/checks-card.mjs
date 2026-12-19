@@ -33,7 +33,7 @@ const Summary = ({ checks, loading, error, count, open, toggle }) => {
     : checksSummary(checks);
   return html`<button
     type="button"
-    class="ghost checks-toggle"
+    class="small ghost checks-toggle"
     aria-expanded=${open}
     onClick=${toggle}
   >

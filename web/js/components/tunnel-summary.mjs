@@ -1,5 +1,5 @@
 import { api } from '../lib/api.mjs';
-import { bytes, num, DASH } from '../lib/format.mjs';
+import { bytes, num, plural, DASH } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { href } from '../lib/router.mjs';
@@ -9,8 +9,17 @@ import { Disclosure } from './disclosure.mjs';
 import { Icon } from './icons.mjs';
 import { PagingFooter, useWindowedList } from './paging.mjs';
 import { Skeleton } from './skeleton.mjs';
+import { StatGrid } from './stat-grid.mjs';
 import { Calls, ReasonBadge, TunnelBadge } from './tunnel-status.mjs';
-import { Badge, Card, DataTable, Time, Stat, PageHeader } from './ui.mjs';
+import {
+  Badge,
+  Card,
+  DataTable,
+  Empty,
+  Time,
+  Stat,
+  PageHeader,
+} from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -18,7 +27,7 @@ import { Badge, Card, DataTable, Time, Stat, PageHeader } from './ui.mjs';
  * @returns {Markup} Settings action
  */
 export const TunnelSettings = () =>
-  html`<a class="button" href=${href('/settings/cluster/tunnel')}
+  html`<a class="button small" href=${href('/settings/cluster/tunnel')}
     ><${Icon} name="settings" />Tunnel settings</a
   >`;
 
@@ -48,8 +57,10 @@ const Counters = ({ node }) => {
     ...Object.values(view.calls),
     ...Object.values(view.requests),
   ].reduce((sum, row) => sum + row.total, 0);
-  return html`<td>${num(calls)}</td>
-    <td>${bytes(view.traffic.bytesIn + view.traffic.bytesOut)}</td>`;
+  return html`<td class="num">${num(calls)}</td>
+    <td class="num nowrap">
+      ${bytes(view.traffic.bytesIn + view.traffic.bytesOut)}
+    </td>`;
 };
 
 /** Pair the state and round trip with session times.
@@ -73,7 +84,14 @@ const Satellite = ({ node }) => {
 const Satellites = ({ view, add }) => {
   const { items, paging } = useWindowedList(view.satellites, '', 12);
   return html`<${Card} title="Satellites">
-    ${!view.connected ? html`<div class="row wrap">No satellites connected ${add}</div>` : null}
+    ${
+      !view.connected
+        ? html`<${Empty} title="No satellites connected"
+            ><p>Join a node to this listener to see its activity.</p>
+            ${add}<//
+          >`
+        : null
+    }
     ${
       items.length
         ? html`<${DataTable}
@@ -101,9 +119,9 @@ const Traffic = ({ traffic }) => {
     ${['hour', 'day'].map(period => {
       const row = traffic[period];
       return html`<div class="small">
-        <strong>Last ${period}</strong> · ${num(row.total)} calls ·
+        <strong>Last ${period}</strong> · ${plural(row.total, 'call')} ·
         <${Badge} tone=${row.errors ? 'warn' : 'neutral'}
-          >${num(row.errors)} errors<//
+          >${plural(row.errors, 'error')}<//
         >
         ${['In', 'Out'].map(
           direction =>
@@ -164,7 +182,7 @@ const Connections = ({ view }) => {
             ${paging?.busy ? html`<${Skeleton} count=${2} />` : null}
             ${paging ? html`<${PagingFooter} paging=${paging} />` : null}
           </div>`
-        : html`<p class="muted small">No connection events yet.</p>`
+        : html`<${Empty} title="No connection events yet" />`
     }
   <//>`;
 };
@@ -175,32 +193,34 @@ const Connections = ({ view }) => {
  */
 const Hub = ({ view, add }) => {
   const hour = view.traffic?.hour;
-  return html` <div class="stats tunnel-stats">
+  return html` <${StatGrid} class="tunnel-stats">
       <${Stat}
         label="Endpoint"
-        value=${view.listening ? 'Listening' : 'Idle'}
+        value=${html`<${Badge} tone=${view.listening ? 'ok' : 'neutral'}>${view.listening ? 'Listening' : 'Idle'}<//>`}
       />
       <${Stat}
         label="Satellites connected"
         value=${num(view.connected)}
-        hint=${`of ${view.satellites.length}`}
+        hint=${`of ${num(view.satellites.length)}`}
       />
       <${Stat}
         label="Calls · last hour"
         value=${hour ? num(hour.total) : DASH}
-        hint=${hour ? `${num(hour.errors)} errors` : ''}
+        hint=${hour ? plural(hour.errors, 'error') : ''}
       />
       <${Stat}
         label="Traffic · last hour"
         value=${hour ? `${bytes(hour.bytesIn)} in` : DASH}
         hint=${hour ? `${bytes(hour.bytesOut)} out` : ''}
       />
-    </div>
-    <div class="row wrap small">
-      <${CopyValue} value=${view.url} label="Copy" /><span class="muted"
-        >${view.authentication}</span
-      >
-    </div>
+    <//>
+    <${Card} title="Listener address">
+      <div class="row wrap small">
+        <${CopyValue} value=${view.url} label="Copy" /><span class="muted"
+          >${view.authentication}</span
+        >
+      </div>
+    <//>
     <div class="grid tunnel-columns">
       <${Satellites} view=${view} add=${add} />
       <${Card} title="Traffic"
@@ -211,11 +231,33 @@ const Hub = ({ view, add }) => {
                   Tracked since <${Time} at=${view.trackedSince} />. Errors
                   include timeouts.
                 </p>`
-            : 'Traffic unavailable.'
+            : html`<${Empty} title="Traffic unavailable" />`
         }<//
       >
     </div>
     <${Connections} view=${view} />`;
+};
+
+/**
+ * A satellite also reports transitional states that the hub does not see.
+ * @param {{view:any}} props - Local satellite snapshot
+ * @returns {Markup} Transport and primary address
+ */
+const PrimaryConnection = ({ view }) => {
+  let tone = 'neutral';
+  if (view.state === 'connected') {
+    tone = 'ok';
+  } else if (view.state === 'reconnecting') {
+    tone = 'warn';
+  }
+  return html`<${Card} title="Primary connection">
+    <p class="break-anywhere">
+      This satellite uses
+      ${view.transport === 'https' ? 'HTTPS' : html`a tunnel <${Badge} tone=${tone}>${view.state}<//>`}
+      to reach ${view.primary}. Open Tunnel on the primary to see its listener
+      and satellites.
+    </p>
+  <//>`;
 };
 
 /** Show local activity without requiring a first join.
@@ -228,11 +270,15 @@ export const TunnelSummary = ({ view, onAdd, error }) => {
   </button>`;
   const hub = view?.transport === 'hub';
   const loading = !view && !error;
-  return html`<${PageHeader} title="Tunnel"
+  return html`<${PageHeader}
+      title="Tunnel"
+      description="Monitor connections and traffic between the primary and its satellites."
       ><${TunnelSettings} />${hub ? add : null}<//
     >
-    ${error}
-    ${loading ? html`<${Skeleton} grid="stats tunnel-stats" /><${Skeleton} count=${6} />` : null}
-    ${view && !hub ? html`<p>This satellite uses ${view.transport === 'https' ? 'HTTPS' : `a tunnel (${view.state})`} to reach ${view.primary}. Open Tunnel on the primary to see its listener and satellites.</p>` : null}
-    ${hub ? html`<${Hub} view=${view} add=${add} />` : null}`;
+    <div class="stack">
+      ${error}
+      ${loading ? html`<${Skeleton} grid="stats tunnel-stats" /><${Skeleton} count=${6} />` : null}
+      ${view && !hub ? html`<${PrimaryConnection} view=${view} />` : null}
+      ${hub ? html`<${Hub} view=${view} add=${add} />` : null}
+    </div>`;
 };

@@ -615,6 +615,10 @@ Each release's notes are its section of this file (see
   `--accept-terms` with the reviewed version. Acknowledgements expire after ten minutes
   and work once. Releases include third-party notices, and CI checks licenses and assets.
 
+- Page through records with compact controls and retry individual Git checks from
+  the expanded list. The merge queue now links to project settings when setup is missing.
+- Tunnel now uses the dashboard’s shared status badges, stat tiles and empty states.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

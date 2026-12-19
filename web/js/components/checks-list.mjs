@@ -64,7 +64,7 @@ const CheckRow = ({ check }) => {
       <span class="check-name"
         >${check.href ? html`<a href=${check.href}>${check.name}</a>` : check.name}</span
       >
-      ${check.recheck && html`<${ActionButton} class="small icon" label=${`Re-check ${check.name}`} onClick=${check.recheck}><${Icon} name="refresh" /><//>`}
+      ${check.recheck && html`<${ActionButton} class="small icon ghost" label=${`Re-check ${check.name}`} onClick=${check.recheck}><${Icon} name="refresh" /><//>`}
       ${check.message ? html`<span class="check-message">${check.message}</span>` : null}
       ${check.hint && html`<span class="muted small">${check.hint}</span>`}
       ${check.action ? html`<${RowAction} action=${check.action} name=${check.name} />` : null}

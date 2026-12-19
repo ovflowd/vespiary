@@ -35,7 +35,7 @@ const example = (page, total = 340, loading = false) => ({
     html`<${Demo} initial=${page} total=${total} loading=${loading} />`,
 });
 export const FirstPage = example(1);
-export const MiddlePage = example(2);
+export const MiddlePage = example(6, 546);
 export const LastPage = example(7);
 export const Loading = example(2, 340, true);
 export const Empty = example(1, 0);
@@ -44,11 +44,24 @@ export const SmallScreen = {
   ...example(4),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    canvas.getByRole('button', { name: 'Last' }).click();
+    const nav = canvas.getByRole('navigation', { name: 'Pagination' });
+    const last = canvas.queryByRole('button', { name: 'Last' });
+    if (!last) {
+      await expect(canvas.getByText('Page 4 of 7')).toBeVisible();
+      canvas.getByRole('button', { name: 'Previous' }).click();
+      await canvas.findByText('Page 3 of 7');
+      canvas.getByRole('button', { name: 'Next' }).click();
+      await canvas.findByText('Showing 151–200 of 340');
+      return;
+    }
+    await expect(
+      within(nav).getByRole('button', { name: 'Page 4' })
+    ).toHaveAttribute('aria-current', 'page');
+    last.click();
     await canvas.findByText('Showing 301–340 of 340');
     await expect(canvas.getByRole('button', { name: 'Next' })).toBeDisabled();
     const select = /** @type {HTMLSelectElement} */ (
-      canvas.getByRole('combobox')
+      canvas.getByRole('combobox', { name: 'Rows' })
     );
     select.value = '25';
     select.dispatchEvent(new Event('change', { bubbles: true }));

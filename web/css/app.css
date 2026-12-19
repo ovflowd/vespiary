@@ -13,6 +13,7 @@
   --sidebar: 15rem;
   /* A small button's height, and an icon-only one's width. */
   --control-sm: 1.9rem;
+  --control-page: 2.2rem;
 
   /* Each colour is light-dark(light, dark): the root's color-scheme picks
      one, from the system or from data-theme (lib/theme.mjs). */
@@ -594,6 +595,80 @@ form.row {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.pagination {
+  container: pagination / inline-size;
+  font-variant-numeric: tabular-nums;
+  row-gap: 0.75rem;
+  margin-top: var(--gap);
+}
+.pagination [role='status'] {
+  margin-inline-end: auto;
+}
+.pagination label.row {
+  flex-wrap: nowrap;
+}
+.pagination select,
+.page-buttons button {
+  height: var(--control-page);
+  min-height: var(--control-page);
+  width: auto;
+  padding: 0 0.45rem;
+  font-size: inherit;
+}
+.page-buttons,
+.page-numbers {
+  display: flex;
+  align-items: center;
+}
+.page-buttons button,
+.page-buttons span {
+  min-width: var(--control-page);
+  border-radius: 0;
+  margin-inline-start: -1px;
+}
+.page-buttons span {
+  text-align: center;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  line-height: calc(var(--control-page) - 2px);
+}
+.page-buttons > button:first-child {
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+.page-buttons > button:last-child {
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.page-buttons button:focus-visible {
+  z-index: 1;
+}
+.page-count {
+  display: none;
+}
+@container pagination (max-width: 52rem) {
+  .page-numbers,
+  .page-buttons > button:is(:first-child, :last-child) {
+    display: none;
+  }
+  .page-count {
+    display: block;
+    padding-inline: 0.55rem;
+  }
+  .page-buttons > button:nth-child(2) {
+    border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+  }
+  .page-buttons > button:nth-last-child(2) {
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+}
+@container pagination (max-width: 32rem) {
+  .pagination [role='status'] {
+    flex-basis: 100%;
+  }
+  .page-buttons {
+    margin-inline-start: auto;
+  }
 }
 
 /* Filters */
@@ -2288,7 +2363,7 @@ button.identity-name {
   grid-template-columns: 1.6rem minmax(0, 1fr);
   gap: 0.65rem;
   align-items: start;
-  padding: 0.6rem 0;
+  padding: 0.5rem 0;
   border-bottom: 1px solid var(--border);
 }
 /* The card's edge or the note under the list closes it; a last rule would
@@ -2314,15 +2389,18 @@ button.identity-name {
   display: grid;
   gap: 0.15rem;
   min-width: 0;
-  padding-top: 0.15rem;
 }
 .check-body:has(> button) {
   grid-template-columns: minmax(0, 1fr) auto;
   column-gap: 0.5rem;
 }
-.check-body > button {
+.check-body > button.icon.small {
   grid-column: 2;
-  grid-row: 1 / span 4;
+  grid-row: 1;
+  align-self: center;
+  min-width: 1.6rem;
+  min-height: 1.6rem;
+  padding: 0;
 }
 .check-body > :not(button) {
   grid-column: 1;
@@ -2335,8 +2413,19 @@ button.checks-toggle {
   transform: rotate(180deg);
 }
 .check-name {
-  font-weight: 600;
+  line-height: 1.6rem;
   overflow-wrap: anywhere;
+}
+.check-name a {
+  color: inherit;
+  text-decoration: none;
+}
+.check-name a:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+.check-row.tone-danger .check-name {
+  color: var(--tone);
+  font-weight: 600;
 }
 .check-message {
   color: var(--muted);
@@ -5423,21 +5512,12 @@ button.chat-thumb {
 .tunnel-icon[data-state='degraded']::after {
   background: var(--chart-1);
 }
-.tunnel-stats {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.tunnel-stats .value {
-  font-size: 1.15rem;
-  overflow-wrap: anywhere;
+.tunnel-stats .small {
+  display: inline-block;
 }
 .tunnel-columns {
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
-}
-@media (min-width: 950px) {
-  .tunnel-stats {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
 }
 @media (min-width: 1250px) {
   .tunnel-columns {
