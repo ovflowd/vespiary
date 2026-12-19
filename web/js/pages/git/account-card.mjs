@@ -55,7 +55,10 @@ export const AccountCard = ({ account, onTest, onRemove }) => {
 
   return html`<${ItemCard}
     class="account-card"
-    title=${html`<span class="with-icon"
+    title=${html`<span
+      id=${`git-accounts-${account.id}`}
+      tabindex="-1"
+      class="with-icon"
       ><${Avatar} name=${login ?? account.label} />${account.label}</span
     >`}
     subtitle=${login ? `@${login}` : undefined}

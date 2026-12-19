@@ -18,7 +18,7 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import { ProfileForm } from './profile-form.mjs';
-import { CheckBadge } from './shared.mjs';
+import { CheckBadge, runProfileCheck } from './shared.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -44,9 +44,7 @@ const SIGNING = /** @type {Record<string, string>} */ ({
  */
 const checkProfile = async profile => {
   try {
-    const check = await api.post(
-      `/git/profiles/${encodeURIComponent(profile.id)}/check`
-    );
+    const check = await runProfileCheck(profile.id);
     toast(
       `${profile.name}: ${check.status}: ${check.detail}`,
       TOAST_TONES[check.status] ?? 'info'
@@ -92,7 +90,7 @@ const Defaults = ({ profile }) =>
  * @returns {Markup} The row
  */
 const ProfileRow = ({ profile, edit, reload }) =>
-  html`<tr>
+  html`<tr id=${`git-profiles-${profile.id}`} tabindex="-1">
     <th scope="row">${profile.name} <${Defaults} profile=${profile} /></th>
     <td>
       ${profile.userName}

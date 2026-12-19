@@ -505,6 +505,9 @@ Each release's notes are its section of this file (see
 
 - The Files dialog now guides you through sharing folders and shows when Files is on.
 
+- Git checks now appear above the tabs with links and individual retries. Git and runner checks
+  expand automatically when they need attention.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,
