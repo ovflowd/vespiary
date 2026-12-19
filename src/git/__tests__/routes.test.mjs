@@ -19,6 +19,10 @@ import { createFakeHost } from '#test/fake-git-host.mjs';
 import { acknowledge } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
+import {
+  projectDraft,
+  projectPatch,
+} from '#web/pages/projects/edit-project.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -875,6 +879,48 @@ describe('git routes', () => {
     assert.equal(removed.status, 204);
     const afterRemoval = await readdir(root);
     assert.deepEqual(afterRemoval, []);
+  });
+
+  it('keeps a repository move and its mapping when a stale editor saves a branch', async () => {
+    const { projects, git } = d.services;
+    const project = await projects.create({
+      name: 'concurrent-edit',
+      sourceKind: 'git',
+      source: 'https://a.example/team/worker.git',
+      defaultBranch: 'main',
+    });
+    const account = await git.createAccount({
+      label: 'host-b',
+      host: 'b.example',
+      hostType: 'generic',
+      method: 'token',
+      secret: 'test',
+    });
+    const first = projectDraft(project);
+    const second = projectDraft(project);
+    first.source = 'https://b.example/team/worker.git';
+    first.account = account.id;
+    const path = `/projects/${project.id}`;
+    const moved = await call(path, {
+      method: 'PATCH',
+      body: projectPatch(project, first, [account], ''),
+    });
+    assert.equal(moved.status, 200);
+    assert.equal(moved.body.source, first.source);
+    const mapped = await git.getMapping(project.id);
+    assert.equal(mapped?.accountId, account.id);
+
+    second.defaultBranch = 'release';
+    const body = projectPatch(project, second, [account], '');
+    const saved = await call(path, { method: 'PATCH', body });
+    assert.equal(saved.status, 200);
+    const stored = await projects.get(project.id);
+    const mapping = await git.getMapping(project.id);
+    assert.deepEqual(
+      [stored.defaultBranch, stored.source, mapping?.accountId],
+      ['release', first.source, account.id]
+    );
+    assert.deepEqual(body, { defaultBranch: 'release' });
   });
 
   it('clears only the mapped account when the repository changes ports', async () => {

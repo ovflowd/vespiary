@@ -163,7 +163,7 @@ const setupProject = (routePath, initial = account.id) => {
       const body = JSON.parse(String(init?.body));
       write(init?.method, path, body);
       if (path === '/projects/p2' && 'gitAccount' in body) {
-        saved.source = body.source;
+        saved.source = body.source ?? saved.source;
         accountId = body.gitAccount;
       }
       return Response.json({});
@@ -211,11 +211,7 @@ export const DelayedMappings = {
     await userEvent.click(form.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull());
     await expect(write.mock.calls).toEqual([
-      [
-        'PATCH',
-        '/projects/p2',
-        expect.objectContaining({ pushBranches: true }),
-      ],
+      ['PATCH', '/projects/p2', { pushBranches: true }],
     ]);
     await expect(write.mock.calls[0][2]).not.toHaveProperty('gitAccount');
     await expect(earlySave).toBeNull();
@@ -254,10 +250,9 @@ const useDefault = move => ({
       [
         'PATCH',
         '/projects/p2',
-        expect.objectContaining({
-          source: move ? 'https://gitlab.com/team/worker.git' : project.source,
-          gitAccount: null,
-        }),
+        move
+          ? { source: 'https://gitlab.com/team/worker.git', gitAccount: null }
+          : { gitAccount: null },
       ],
     ]);
   },

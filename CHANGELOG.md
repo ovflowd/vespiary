@@ -623,6 +623,8 @@ Each release's notes are its section of this file (see
   slowly. Merge queue setup opens the project selected in the queue.
 - Moving a repository to another host or port now updates its Git account in the
   same save. If the new account cannot provide job tools, the project stays unchanged.
+- Saving a branch change in an older editor now keeps the repository URL and Git
+  account saved in another editor.
 
 ## 0.3.0-rc.3 (2026-12-18)
 
