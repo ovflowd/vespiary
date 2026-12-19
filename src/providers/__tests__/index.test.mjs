@@ -82,7 +82,7 @@ printf '#!/bin/sh\\necho 1.0.0\\n' > "$HOME/.local/bin/copilot"
     const claude = body.providers[0];
     assert.equal(claude.detected.installed, false);
     assert.equal(claude.capabilities.orchestrator, true);
-    assert.equal(body.providers[4].roles.orchestrator === null, false);
+    assert.equal(body.providers[4].roles.orchestrator, null);
 
     const one = await daemon.adminFetch('/api/v1/providers/codex');
     assert.equal(one.status, 200);

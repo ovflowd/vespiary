@@ -1,0 +1,34 @@
+{
+  "claude": {
+    "job": true,
+    "orchestrator": true
+  },
+  "codex": {
+    "job": true,
+    "orchestrator": true
+  },
+  "opencode": {
+    "job": true,
+    "orchestrator": true
+  },
+  "grok": {
+    "job": true,
+    "orchestrator": true
+  },
+  "copilot": {
+    "job": true,
+    "orchestrator": true
+  },
+  "perplexity": {
+    "job": true,
+    "orchestrator": true
+  },
+  "ollama": {
+    "job": true,
+    "orchestrator": true
+  },
+  "mlx": {
+    "job": true,
+    "orchestrator": true
+  }
+}

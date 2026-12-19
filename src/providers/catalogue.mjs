@@ -83,6 +83,7 @@ const builtins = {
     'gpt-4.1',
   ],
   perplexity: [
+    'perplexity-agent/anthropic/claude-sonnet-5',
     'sonar',
     'sonar-pro',
     'sonar-reasoning-pro',

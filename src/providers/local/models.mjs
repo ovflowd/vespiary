@@ -39,9 +39,10 @@ export const localOpencodeModel = (runtime, model) => {
  * The model entry OpenCode needs to accept a model of a custom provider.
  *
  * @param {string | null} name - The runtime's model name
- * @returns {Record<string, { name: string }>} One entry, or none
+ * @returns {Record<string, { name: string, limit:{context:number,output:number} }>} One entry, or none
  */
-const modelEntries = name => (name ? { [name]: { name } } : {});
+const modelEntries = name =>
+  name ? { [name]: { name, limit: { context: 32768, output: 4096 } } } : {};
 
 /**
  * OpenCode 1 has no local providers of its own: each runtime is an
@@ -74,7 +75,7 @@ const v1Config = (runtime, url, name) => ({
  * @returns {Record<string, any>} The `providers` config, or nothing
  */
 const v2Config = (runtime, url, name) => {
-  if (runtime.id === 'ollama') {
+  if (runtime.opencodeProvider === 'ollama') {
     return url === OLLAMA_DEFAULT_URL
       ? {}
       : { providers: { ollama: { settings: { baseURL: url } } } };

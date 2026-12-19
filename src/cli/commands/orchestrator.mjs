@@ -281,7 +281,9 @@ const registerSession = (io, orchestrator) => {
  * @returns {Promise<void>}
  */
 const useProvider = async (ctx, spec) => {
-  const { mode, account } = ctx.opts;
+  const { account } = ctx.opts;
+  const automatic = spec.provider === 'copilot' && !ctx.opts.mode;
+  const mode = automatic ? 'headless' : ctx.opts.mode;
   const client = await ctx.client();
   const entry = await patchSection(client, 'orchestrator', {
     provider: spec.provider,
@@ -292,6 +294,11 @@ const useProvider = async (ctx, spec) => {
   });
 
   ctx.out.result(entry, data => {
+    if (automatic) {
+      ctx.out.line(
+        'Copilot uses headless mode (one turn per wake) because its interactive screens are unsupported.'
+      );
+    }
     const next = data.value.enabled
       ? 'run `vespiary orchestrator restart` to apply'
       : 'it is disabled: `vespiary orchestrator enable` starts it with this';

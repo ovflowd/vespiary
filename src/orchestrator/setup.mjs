@@ -6,6 +6,7 @@ import { invalid } from '#core/errors.mjs';
 import { minimalEnv } from '#core/process.mjs';
 import { accountCredential } from '#providers/accounts.mjs';
 import { createDetector } from '#providers/detector.mjs';
+import { checkLocalTools } from '#providers/local/tools.mjs';
 import { adapterRoleProblem } from '#providers/roles.mjs';
 import { GATE_CONFIG_FILE } from '#security/constants.mjs';
 import { commandsOf, hookProblem } from '#security/deployed-hooks.mjs';
@@ -37,12 +38,7 @@ import { buildInstructions, writeInstructions } from './prompt.mjs';
  */
 
 /**
- * The status line a tmux session's TUI runs (Claude Code reads it): it saves
- * the usage windows the CLI passes it to the session's files, where the
- * daemon reads them. Headless turns report them in their stream. With
- * `orchestrator.statusLine` off the session keeps the owner's own status
- * line, and its windows come only from jobs and headless turns.
- *
+ * Status line for an interactive Claude session.
  * @param {SessionMode} mode - How the orchestrator runs
  * @param {{ home: string, filesDir: string, enabled: boolean }} options - The session's
  * own files, and `orchestrator.statusLine`
@@ -89,6 +85,7 @@ const detectProvider = async ({ adapter, all, mode, detector, redetect }) => {
     );
   }
 
+  await checkLocalTools(detected, all.orchestrator.model);
   const problem = adapterRoleProblem(
     adapter,
     {
@@ -107,14 +104,10 @@ const detectProvider = async ({ adapter, all, mode, detector, redetect }) => {
 };
 
 /**
- * The environment of an invocation: a minimal base, the provider's settings and
- * the invocation's own, then Vespiary's, which nothing may override.
- *
+ * Vespiary variables override provider settings.
  * @param {object} options - Where each part comes from
- * @param {NodeJS.ProcessEnv} options.env - The daemon's environment, of which
- * sessions get a minimal part
- * @param {Record<string, string> | undefined} options.providerEnv - The
- * provider's configured environment
+ * @param {NodeJS.ProcessEnv} options.env - Daemon environment
+ * @param {Record<string, string> | undefined} options.providerEnv - Provider settings
  * @param {Invocation} options.invocation - The invocation
  * @param {Record<string, string>} options.vespiary - Vespiary's own variables
  * @returns {Record<string, string>} The environment

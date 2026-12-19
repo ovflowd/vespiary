@@ -84,6 +84,8 @@ describe('local model providers', () => {
     assert.equal(detected.local?.version, '0.13.5');
     assert.equal(detected.local?.modelPulled, true);
     assert.deepEqual(detected.local?.models[0], {
+      toolProblem:
+        'tool probe returned HTTP 404. Check the model and /v1/chat/completions',
       name: 'qwen3-coder:30b',
       size: 18_600_000_000,
       detail: '30.5B Q4_K_M',
@@ -295,7 +297,10 @@ describe('local model providers', () => {
       package: '@ai-sdk/openai-compatible',
       settings: { baseURL: 'http://127.0.0.1:8080/v1' },
       models: {
-        'mlx-community/Qwen3-4bit': { name: 'mlx-community/Qwen3-4bit' },
+        'mlx-community/Qwen3-4bit': {
+          name: 'mlx-community/Qwen3-4bit',
+          limit: { context: 32768, output: 4096 },
+        },
       },
     });
     assert.ok(mlx?.args.includes('ses_1'));
@@ -313,7 +318,12 @@ describe('local model providers', () => {
       npm: '@ai-sdk/openai-compatible',
       name: 'Ollama (local)',
       options: { baseURL: 'http://127.0.0.1:11434/v1' },
-      models: { 'gpt-oss:20b': { name: 'gpt-oss:20b' } },
+      models: {
+        'gpt-oss:20b': {
+          name: 'gpt-oss:20b',
+          limit: { context: 32768, output: 4096 },
+        },
+      },
     });
     assert.equal(v1.stdin, 'ignore');
   });

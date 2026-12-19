@@ -91,7 +91,10 @@ describe('settings schema', () => {
     assert.equal(settings.providers.codex.sandbox, 'workspace-write');
     assert.equal(settings.providers.codex.networkAccess, true);
     assert.equal(settings.providers.grok.via, 'auto');
-    assert.equal(settings.providers.perplexity.model, 'sonar-pro');
+    assert.equal(
+      settings.providers.perplexity.model,
+      'perplexity-agent/anthropic/claude-sonnet-5'
+    );
     assert.deepEqual(settings.messaging.channels, []);
     assert.deepEqual(settings.messaging.progress, {
       level: 'normal',

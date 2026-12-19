@@ -3,6 +3,7 @@ import { mkdir, rm } from 'node:fs/promises';
 import { unavailable } from '#core/errors.mjs';
 import { writeFileAtomic } from '#core/fs.mjs';
 import { prepareTransport } from '#git/transport.mjs';
+import { checkLocalTools } from '#providers/local/tools.mjs';
 import { getProvider } from '#providers/registry.mjs';
 import { roleProblem } from '#providers/roles.mjs';
 import { commandsOf } from '#security/deployed-hooks.mjs';
@@ -23,6 +24,7 @@ import {
   writeLaunchSpec,
 } from './launch-files.mjs';
 import { promptText } from './prompt.mjs';
+import { confineReadOnly } from './provider-sandbox.mjs';
 import { repositoryIdentity } from './publish.mjs';
 import { parentReview, reviewCwd } from './review-export.mjs';
 import { attemptScratch } from './review-scratch.mjs';
@@ -98,7 +100,11 @@ export const chooseModel = (item, all, detected) => {
     },
     detected
   );
-  if (problem && detected.local && !detected.local.supported) {
+  if (
+    problem &&
+    detected.local &&
+    (!detected.local.supported || !detected.local.running)
+  ) {
     throw unavailable(problem);
   }
 
@@ -232,6 +238,7 @@ const resolveJob = async (runtime, item, all) => {
   const detected = await runtime.detector.detect(job.provider, all.providers, {
     force: job.provider === 'claude' && all.security.gate.enabled,
   });
+  await checkLocalTools(detected, job.model);
   item.state.model = chooseModel(item, all, detected);
   let project = job.project;
   if (!project) {
@@ -299,6 +306,28 @@ const agentSigning = async (runtime, item, grant, all) => {
 };
 
 /**
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {Settings} all - Current settings
+ */
+async function prepareProvider(runtime, item, all) {
+  const resolved = await resolveJob(runtime, item, all);
+  const { workspace, project } = resolved;
+  const adapter = getProvider(item.state.job.provider);
+  const settings = providerSettings(all, item.state.job.provider);
+  const dirs = await prepareScratch(runtime, item, {
+    project,
+    workspace,
+    commits: adapter.canCommit?.(settings) ?? true,
+  });
+  const restrict =
+    item.state.job.mode === 'ro' &&
+    !dirs.reviewExport &&
+    !adapter.capabilitiesFor(settings, resolved.detected).sandbox;
+  return { ...resolved, ...dirs, adapter, settings, restrict };
+}
+
+/**
  * Everything an attempt needs before its wrapper starts: job directory,
  * account, workspace, prompt, agent access, provider files, setup and
  * `launch.json`. Runs as `preparing`: any failure fails the lease.
@@ -310,23 +339,20 @@ const agentSigning = async (runtime, item, grant, all) => {
  */
 export const prepare = async (runtime, item) => {
   const { job } = item.state;
-  const files = runtime.paths.job(job.id);
   await prepareJobDir(runtime, item);
   const all = await runtime.ctx.services.settings.getAll();
-  const resolved = await resolveJob(runtime, item, all);
-  const { account, workspace, project, detected, grant } = resolved;
-  const adapter = getProvider(job.provider);
-  const settings = providerSettings(all, job.provider);
-  const { gpu, scratch, reviewExport } = await prepareScratch(runtime, item, {
-    project,
-    workspace,
-    commits: adapter.canCommit?.(settings) ?? true,
-  });
+  const files = runtime.paths.job(job.id);
+  const target = await prepareProvider(runtime, item, all);
+  const { account, workspace, project, detected, grant } = target;
+  const { adapter, settings, gpu, scratch, reviewExport } = target;
   const endpoint = await agentAccess(runtime, item, all.swarm.jobTimeoutMin);
   const gate = await gateCommand(runtime, endpoint, job.provider);
 
   const signing = await agentSigning(runtime, item, grant, all);
   const invocation = adapter.buildExec({
+    promptFile: files.prompt,
+    resultFile: reviewExport ? undefined : files.result,
+    filesDir: files.dir,
     instructionCwd: workspace.cwd,
     reviewExport,
     cwd: reviewExport ? reviewCwd(workspace, scratch) : workspace.cwd,
@@ -335,12 +361,9 @@ export const prepare = async (runtime, item) => {
     model: item.state.model,
     effort: job.effort,
     mode: job.mode,
-    promptFile: files.prompt,
-    resultFile: reviewExport ? undefined : files.result,
     mcp: endpoint && { url: endpoint.mcpUrl, token: endpoint.token },
     gateCommand: gate,
     approvalTimeoutSec: all.messaging.approvals.timeoutSec,
-    filesDir: files.dir,
     writableRoots: writableRootsOf(job, scratch, workspace),
     account,
     detected,
@@ -348,6 +371,11 @@ export const prepare = async (runtime, item) => {
   item.state.hookCommands = commandsOf({ gateCommand: gate });
   await deliver(runtime, item, invocation, detected?.version);
   await writeAgentFiles(runtime, item, invocation);
+  await confineReadOnly(invocation, runtime.baseEnv, {
+    needed: target.restrict,
+    scratch,
+    home: account?.home,
+  });
   const setup = await setupSpec(runtime, { job, project, workspace });
   item.state.guard = await runtime.workspaces.snapshot(workspace.commonDir);
   await writeLaunchSpec(runtime, item, {
@@ -367,6 +395,5 @@ export const prepare = async (runtime, item) => {
     scratch,
     invocation,
   });
-
   return { env: { ...env, ...gpuEnv(gpu) }, account, workspace };
 };

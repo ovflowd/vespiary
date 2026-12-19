@@ -138,6 +138,7 @@ export interface DetectResult {
 
 /** A model a local runtime has on disk. */
 export interface LocalModel {
+  toolProblem?: string | null;
   /** The name a run asks for, such as `qwen3-coder:30b` */
   name: string;
   /** Bytes on disk, when the runtime says */
@@ -221,7 +222,7 @@ export interface BuildOptions {
   resultFile?: string;
   /** Interactive/headless: text of the first message */
   initialPrompt?: string;
-  /** Headless turn: session to resume */
+  /** Job or headless turn with an explicit session to resume */
   sessionId?: string;
   /** Interactive: continue the last conversation in `cwd` */
   resume?: boolean;

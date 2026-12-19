@@ -218,13 +218,14 @@ export const providersSchema = z
     perplexity: z
       .strictObject({
         ...providerCommon,
-        model: modelId.default('sonar-pro'),
+        model: modelId.default('perplexity-agent/anthropic/claude-sonnet-5'),
       })
       .prefault({}),
     ollama: z
       .strictObject({
         ...localCommon,
         command: z.string().min(1).default('ollama'),
+        protocol: z.enum(['ollama', 'openai']).optional(),
         url: origin.default('http://127.0.0.1:11434'),
       })
       .prefault({}),

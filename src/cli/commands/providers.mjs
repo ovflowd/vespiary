@@ -1,7 +1,9 @@
+import { PROVIDER_IDS } from '#config/constants.mjs';
 import { jobCapacityText } from '#executor/capacity.mjs';
 
-import { enc } from '../arguments.mjs';
+import { choice, enc } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
+import { CliExit } from '../prompts.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, Io, Output } from '../types.d.ts' */
@@ -122,6 +124,14 @@ const PROVIDER_COLUMNS = [
  * @returns {void}
  */
 const printVerdicts = (out, provider) => {
+  for (const kind of ['live', 'offline']) {
+    for (const result of Object.values(provider.conformance?.[kind] ?? {})) {
+      const row = /** @type {any} */ (result);
+      out.line(
+        `  ${provider.id} ${kind} ${row.role} ${row.ok ? '✓' : row.reason} (${row.date.slice(0, 10)}, v${row.version})`
+      );
+    }
+  }
   for (const [role, problem] of Object.entries(provider.roles ?? {})) {
     if (problem) {
       out.line(`  ${out.style('dim', `${provider.id} ${role}:`)} ${problem}`);
@@ -160,6 +170,7 @@ const MODEL_COLUMNS = [
   { key: 'detail' },
   { key: 'size', get: sizeCell },
   { key: 'configured', get: configuredCell },
+  { key: 'tools' },
 ];
 
 /**
@@ -213,6 +224,7 @@ export const registerProviderCommands = (io, program) => {
   const providers = program
     .command('providers')
     .description('agent CLIs on this node and what each can do');
+  registerConform(io, providers);
   const ls = providers
     .command('ls', { isDefault: true })
     .alias('list')
@@ -278,3 +290,53 @@ export const registerProviderCommands = (io, program) => {
     });
   });
 };
+
+/**
+ * @param {Io} io - Streams
+ * @param {Command} providers - CLI group
+ */
+function registerConform(io, providers) {
+  const command = providers
+    .command('conform')
+    .argument(
+      '<provider>',
+      'provider id or all',
+      choice([...PROVIDER_IDS, 'all'], 'provider')
+    )
+    .option(
+      '--role <role>',
+      'job, orchestrator or both',
+      choice(['job', 'orchestrator', 'both'], 'role'),
+      'both'
+    )
+    .option('--live', 'use the configured account (may incur charges)')
+    .description(
+      'run the offline provider contract or live sandbox acceptance'
+    );
+  bind(io, clientOptions(command), async (ctx, id) => {
+    const client = await ctx.client();
+    const results = [];
+    if (ctx.opts.live && !ctx.out.json) {
+      ctx.out.warn('Live checks use account quota and may incur charges.');
+    }
+    for (const provider of id === 'all' ? PROVIDER_IDS : [id]) {
+      const body = await client.post(`/providers/${enc(provider)}/conform`, {
+        role: ctx.opts.role,
+        live: Boolean(ctx.opts.live),
+      });
+      results.push(...body.results);
+    }
+    ctx.out.result(results, rows =>
+      ctx.out.table(rows, [
+        { key: 'provider' },
+        { key: 'role' },
+        { key: 'live' },
+        { key: 'ok' },
+        { key: 'reason' },
+      ])
+    );
+    if (results.some(row => !row.ok)) {
+      throw new CliExit(1);
+    }
+  });
+}

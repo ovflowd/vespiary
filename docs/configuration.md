@@ -235,32 +235,33 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 
 Each provider has a block. The `<id>` rows apply to every provider:
 
-| Key                                  | Default                  | Meaning                                                                                                             |
-| ------------------------------------ | ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `providers.<id>.preferredModels`     | `[]`                     | Ordered model names. The first is the default for new jobs.                                                         |
-| `providers.<id>.enabled`             | `true`                   | `false` refuses jobs and the orchestrator role for this provider                                                    |
-| `providers.<id>.extraArgs`           | `[]`                     | Arguments added to every run                                                                                        |
-| `providers.<id>.env`                 | `{}`                     | Non-secret environment variables for every run (keys go in accounts)                                                |
-| `providers.claude.command`           | `claude`                 | Claude Code binary                                                                                                  |
-| `providers.claude.permissionMode`    | `auto`                   | `--permission-mode` for read-write jobs: `auto`, `default`, `acceptEdits`, `plan`, `dontAsk` or `bypassPermissions` |
-| `providers.codex.command`            | `codex`                  | Codex binary                                                                                                        |
-| `providers.codex.sandbox`            | `workspace-write`        | `--sandbox` for read-write jobs: `read-only`, `workspace-write` or `danger-full-access`                             |
-| `providers.codex.networkAccess`      | `true`                   | Network inside the `workspace-write` sandbox (installs, tests that fetch)                                           |
-| `providers.opencode.command`         | `opencode`               | OpenCode binary                                                                                                     |
-| `providers.grok.command`             | `grok`                   | xAI's Grok CLI binary                                                                                               |
-| `providers.grok.via`                 | `auto`                   | `cli` (the Grok CLI), `opencode` (OpenCode with `xai/<model>`) or `auto` (the CLI when installed)                   |
-| `providers.grok.model`               | `null`                   | Grok model                                                                                                          |
-| `providers.copilot.command`          | `copilot`                | GitHub Copilot CLI binary                                                                                           |
-| `providers.copilot.model`            | `null`                   | Copilot model, such as `gpt-5.3-codex`; Copilot's default without one ([providers.md](providers.md#github-copilot)) |
-| `providers.perplexity.model`         | `sonar-pro`              | Perplexity model, run through OpenCode ([providers.md](providers.md#perplexity))                                    |
-| `providers.ollama.command`           | `ollama`                 | Ollama binary, for detection ([providers.md](providers.md#local-models-ollama-and-mlx))                             |
-| `providers.ollama.url`               | `http://127.0.0.1:11434` | Origin of the Ollama server on each node                                                                            |
-| `providers.ollama.model`             | `null`                   | Ollama model, such as `qwen3-coder:30b`; a run without one is refused                                               |
-| `providers.ollama.maxConcurrentJobs` | `1`                      | Ollama jobs each node runs at once (one GPU serves one well)                                                        |
-| `providers.mlx.command`              | `mlx_lm.server`          | mlx-lm's server binary, for detection                                                                               |
-| `providers.mlx.url`                  | `http://127.0.0.1:8080`  | Origin of `mlx_lm.server` on each node                                                                              |
-| `providers.mlx.model`                | `null`                   | MLX model, a Hugging Face repo such as `mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit`                            |
-| `providers.mlx.maxConcurrentJobs`    | `1`                      | MLX jobs each node runs at once                                                                                     |
+| Key                                  | Default                                      | Meaning                                                                                                             |
+| ------------------------------------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `providers.<id>.preferredModels`     | `[]`                                         | Ordered model names. The first is the default for new jobs.                                                         |
+| `providers.<id>.enabled`             | `true`                                       | `false` refuses jobs and the orchestrator role for this provider                                                    |
+| `providers.<id>.extraArgs`           | `[]`                                         | Arguments added to every run                                                                                        |
+| `providers.<id>.env`                 | `{}`                                         | Non-secret environment variables for every run (keys go in accounts)                                                |
+| `providers.claude.command`           | `claude`                                     | Claude Code binary                                                                                                  |
+| `providers.claude.permissionMode`    | `auto`                                       | `--permission-mode` for read-write jobs: `auto`, `default`, `acceptEdits`, `plan`, `dontAsk` or `bypassPermissions` |
+| `providers.codex.command`            | `codex`                                      | Codex binary                                                                                                        |
+| `providers.codex.sandbox`            | `workspace-write`                            | `--sandbox` for read-write jobs: `read-only`, `workspace-write` or `danger-full-access`                             |
+| `providers.codex.networkAccess`      | `true`                                       | Network inside the `workspace-write` sandbox (installs, tests that fetch)                                           |
+| `providers.opencode.command`         | `opencode`                                   | OpenCode binary                                                                                                     |
+| `providers.grok.command`             | `grok`                                       | xAI's Grok CLI binary                                                                                               |
+| `providers.grok.via`                 | `auto`                                       | `cli` (the Grok CLI), `opencode` (OpenCode with `xai/<model>`) or `auto` (the CLI when installed)                   |
+| `providers.grok.model`               | `null`                                       | Grok model                                                                                                          |
+| `providers.copilot.command`          | `copilot`                                    | GitHub Copilot CLI binary                                                                                           |
+| `providers.copilot.model`            | `null`                                       | Copilot model, such as `gpt-5.3-codex`; Copilot's default without one ([providers.md](providers.md#github-copilot)) |
+| `providers.perplexity.model`         | `perplexity-agent/anthropic/claude-sonnet-5` | Perplexity model, run through OpenCode ([providers.md](providers.md#perplexity))                                    |
+| `providers.ollama.command`           | `ollama`                                     | Ollama binary, for detection ([providers.md](providers.md#local-models-ollama-and-mlx))                             |
+| `providers.ollama.protocol`          | `ollama`                                     | Set `openai` for another local OpenAI-compatible server with a /v1 API                                              |
+| `providers.ollama.url`               | `http://127.0.0.1:11434`                     | Origin of the Ollama server on each node                                                                            |
+| `providers.ollama.model`             | `null`                                       | Ollama model, such as `qwen3-coder:30b`; a run without one is refused                                               |
+| `providers.ollama.maxConcurrentJobs` | `1`                                          | Ollama jobs each node runs at once (one GPU serves one well)                                                        |
+| `providers.mlx.command`              | `mlx_lm.server`                              | mlx-lm's server binary, for detection                                                                               |
+| `providers.mlx.url`                  | `http://127.0.0.1:8080`                      | Origin of `mlx_lm.server` on each node                                                                              |
+| `providers.mlx.model`                | `null`                                       | MLX model, a Hugging Face repo such as `mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit`                            |
+| `providers.mlx.maxConcurrentJobs`    | `1`                                          | MLX jobs each node runs at once                                                                                     |
 
 ### messaging
 

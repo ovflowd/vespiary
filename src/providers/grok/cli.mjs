@@ -71,19 +71,16 @@ const headlessPromptFile = opts => {
  * a headless turn resumes.
  *
  * @param {BuildOptions} opts - The run's build options
- * @param {RunKind} kind - Exec or headless
  * @param {string} promptFile - The prompt file
  * @returns {string[]} The leading flags
  */
-const headlessFlags = (opts, kind, promptFile) => [
+const headlessFlags = (opts, promptFile) => [
   GROK_FLAGS.promptFile,
   promptFile,
   GROK_FLAGS.outputFormat,
   GROK_FLAGS.streamingJson,
   GROK_FLAGS.noAutoUpdate,
-  ...(kind === 'headless' && opts.sessionId
-    ? [GROK_FLAGS.resume, opts.sessionId]
-    : []),
+  ...(opts.sessionId ? [GROK_FLAGS.resume, opts.sessionId] : []),
 ];
 
 /**
@@ -132,7 +129,7 @@ export const buildGrokCli = (opts, kind) => {
 
   const prompt = kind === 'interactive' ? null : headlessPromptFile(opts);
   const resume = opts.resume ? [GROK_FLAGS.continue] : [];
-  const leading = prompt ? headlessFlags(opts, kind, prompt.path) : resume;
+  const leading = prompt ? headlessFlags(opts, prompt.path) : resume;
   /** @type {FileToWrite[]} */
   const files = prompt?.file ? [prompt.file] : [];
   /** @type {Record<string, string>} */

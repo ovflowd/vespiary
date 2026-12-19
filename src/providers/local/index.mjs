@@ -3,7 +3,11 @@ import { buildOpencodePresetInvocation } from '../opencode/invocation.mjs';
 import { copyPaneHints } from '../utils.mjs';
 import { LOCAL_CAPABILITIES } from './constants.mjs';
 import { detectLocal, runtimeSupported } from './detect.mjs';
-import { localOpencodeModel, localProviderConfig } from './models.mjs';
+import {
+  localModelName,
+  localOpencodeModel,
+  localProviderConfig,
+} from './models.mjs';
 import { parseLocalLine } from './parser.mjs';
 import { LOCAL_RUNTIMES } from './runtimes.mjs';
 
@@ -31,13 +35,17 @@ import { LOCAL_RUNTIMES } from './runtimes.mjs';
 const localBuilder = (runtime, kind) => opts => {
   const model = opts.model ?? opts.settings.model ?? null;
 
+  const target =
+    opts.settings.protocol === 'openai'
+      ? { ...runtime, opencodeProvider: 'local', label: 'OpenAI compatible' }
+      : runtime;
   return buildOpencodePresetInvocation(opts, {
     kind,
-    model: localOpencodeModel(runtime, model),
+    model: localOpencodeModel(target, localModelName(runtime, model)),
     parser: runtime.id,
-    config: localProviderConfig(runtime, {
+    config: localProviderConfig(target, {
       url: opts.settings.url ?? runtime.defaultUrl,
-      model,
+      model: localModelName(runtime, model),
       version: opts.detected?.version,
     }),
   });
@@ -72,8 +80,30 @@ const localRoleProblem = (runtime, query, host) => {
     return `${runtime.label} needs a model: set providers.${runtime.id}.model or use ${runtime.id}:<model>`;
   }
 
-  return null;
+  return toolProblem(runtime, query);
 };
+
+/**
+ * @param {LocalRuntime} runtime - Server
+ * @param {RoleQuery} query - Actual role and model
+ */
+function toolProblem(runtime, query) {
+  const local = query.detected?.local;
+  if (local) {
+    const name = localModelName(runtime, query.model ?? query.settings.model);
+    const entry = local.models.find(item => item.name === name);
+    if (!local.running || !entry) {
+      return `${runtime.label} model unavailable. Start the server and load ${name}`;
+    }
+    if (
+      entry.toolProblem !== null &&
+      !(query.role === 'swarm' && query.jobMode === 'ro')
+    ) {
+      return `${name} is research only — ${entry.toolProblem ?? 'refresh to probe tool calling'}`;
+    }
+  }
+  return null;
+}
 
 /**
  * The adapter of a model runtime on the node itself, run through OpenCode.

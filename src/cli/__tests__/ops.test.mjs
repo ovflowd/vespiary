@@ -110,7 +110,7 @@ describe('node and provider views', () => {
     const claude = body.providers[0];
     assert.equal(claude.detected.installed, false);
     const perplexity = await json(['providers', 'show', 'perplexity']);
-    assert.match(perplexity.roles.orchestrator, /research|tool|orchestrat/i);
+    assert.equal(perplexity.roles.orchestrator, null);
     assert.equal(body.node.id, d.daemon.ctx.nodeId);
     const table = await cli(['providers'], {
       env: { VESPIARY_SOCKET: d.socket },

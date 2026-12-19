@@ -254,7 +254,11 @@ const invocation = (opts, shape) => {
 export const buildClaudeExec = opts =>
   invocation(opts, {
     prefix: '',
-    leading: [...PRINT_ARGS, ...jobIsolationFlags(opts)],
+    leading: [
+      ...PRINT_ARGS,
+      ...(opts.sessionId ? [CLAUDE_FLAGS.resume, opts.sessionId] : []),
+      ...jobIsolationFlags(opts),
+    ],
     stdin: 'prompt',
   });
 

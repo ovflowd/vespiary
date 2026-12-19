@@ -285,6 +285,7 @@ The agent CLIs on a node, the accounts they run with, and guided sign-ins.
 
 | Route                           | Who   | What                                     |
 | ------------------------------- | ----- | ---------------------------------------- |
+| `POST /providers/:id/conform`   | admin | Check job and orchestrator support       |
 | `GET /login-tools`              | read  | Check sign-in CLIs on this node          |
 | `POST /login-tools/:id`         | admin | Install a missing sign-in CLI            |
 | `GET /providers`                | read  | List the providers                       |

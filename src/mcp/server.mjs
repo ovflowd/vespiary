@@ -198,9 +198,10 @@ const elicitFor = (server, extra) => {
  * @param {Auth} auth - The caller
  * @param {McpClient | null} [client] - The client, when known before
  * `initialize` (its user agent)
+ * @param { {allowed: ReadonlySet<string>, success:(name:string,args:Record<string,unknown>)=>void} } [subset] - Further restrict the available tools
  * @returns {McpServer} The server
  */
-export const buildMcpServer = (ctx, auth, client = null) => {
+export const buildMcpServer = (ctx, auth, client = null, subset) => {
   const role = /** @type {Exclude<Role, 'node'>} */ (auth.role);
   const server = new McpServer(
     { name: 'vespiary', title: 'Vespiary', version: VERSION },
@@ -209,6 +210,9 @@ export const buildMcpServer = (ctx, auth, client = null) => {
   const log = ctx.log.child({ component: 'mcp' });
 
   for (const tool of toolsFor(role)) {
+    if (subset && !subset.allowed.has(tool.name)) {
+      continue;
+    }
     const view = toolView(tool, auth);
 
     server.registerTool(
@@ -219,8 +223,8 @@ export const buildMcpServer = (ctx, auth, client = null) => {
         inputSchema: view.input,
         annotations: tool.annotations,
       },
-      (/** @type {any} */ args, extra) =>
-        runTool(
+      async (/** @type {any} */ args, extra) => {
+        const result = await runTool(
           tool,
           {
             ctx,
@@ -235,7 +239,12 @@ export const buildMcpServer = (ctx, auth, client = null) => {
             elicit: elicitFor(server, extra),
           },
           args
-        )
+        );
+        if (!result.isError) {
+          subset?.success(tool.name, args);
+        }
+        return result;
+      }
     );
   }
 

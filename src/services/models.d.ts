@@ -257,7 +257,7 @@ export interface ExhaustedProvider {
   until: number;
 }
 
-export type AccountFailure = 'auth' | 'limit' | 'network' | 'cli' | 'other';
+export type AccountFailure = import('./account-failure.d.ts').AccountFailure;
 
 export interface AccountTestResult {
   ok: boolean;

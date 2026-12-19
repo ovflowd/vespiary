@@ -203,7 +203,7 @@ const PropertyFields = ({ path, schema, value, onChange }) =>
       return html`<${TargetFields}
         fixed
         target=${{ provider, model: value.model }}
-        onChange=${(/** @type {any} */ next) => onChange({ ...value, model: next.model ?? (provider === 'perplexity' ? 'sonar-pro' : null) })}
+        onChange=${(/** @type {any} */ next) => onChange({ ...value, model: next.model ?? (provider === 'perplexity' ? 'perplexity-agent/anthropic/claude-sonnet-5' : null) })}
       />`;
     }
     return html`<${SchemaField}

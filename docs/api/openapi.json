@@ -4997,7 +4997,7 @@
                             }
                           },
                           "model": {
-                            "default": "sonar-pro",
+                            "default": "perplexity-agent/anthropic/claude-sonnet-5",
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 200,
@@ -5066,6 +5066,13 @@
                             "default": "ollama",
                             "type": "string",
                             "minLength": 1
+                          },
+                          "protocol": {
+                            "type": "string",
+                            "enum": [
+                              "ollama",
+                              "openai"
+                            ]
                           },
                           "url": {
                             "default": "http://127.0.0.1:11434",
@@ -10282,6 +10289,70 @@
           "operator"
         ],
         "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/providers/{id}/conform": {
+      "post": {
+        "operationId": "conformProvider",
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Check job and orchestrator support",
+        "description": "Roles: `admin`.\n\nRuns offline by default. Live checks use the configured account and may cost money. Results are saved per node and role.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "default": "both",
+                    "type": "string",
+                    "enum": [
+                      "job",
+                      "orchestrator",
+                      "both"
+                    ]
+                  },
+                  "live": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
       }
     },
     "/api/v1/login-tools": {

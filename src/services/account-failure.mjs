@@ -21,6 +21,12 @@ export const classifyFailure = (text, { failure, status, code } = {}) => {
     if (/^(?:ECONN\w+|ETIMEDOUT|ENOTFOUND|EAI_AGAIN)$/i.test(code)) {
       return 'network';
     }
+    if (/^(?:EACCES|EPERM|permission_denied)$/i.test(code)) {
+      return 'permission';
+    }
+    if (/^model_(?:not_found|unavailable)$/i.test(code)) {
+      return 'model';
+    }
     if (/^ENOENT$/i.test(code)) {
       return 'cli';
     }
@@ -37,6 +43,12 @@ export const classifyFailure = (text, { failure, status, code } = {}) => {
       return 'auth';
     }
   }
+  return diagnostic(text);
+};
+
+/** @param {string} text - Provider diagnostic
+ * @returns {AccountFailure} Recovery category */
+function diagnostic(text) {
   if (
     /\b(?:HTTP|status)(?:\s*[:=]\s*|\s+)429\b|\brate[ -]?limit|\bquota\b|usage limit|usage exhausted|exhausted usage|limit reached|weekly limit|session limit|hit your .*limit|overloaded|too many requests|out of credits/i.test(
       text
@@ -65,5 +77,15 @@ export const classifyFailure = (text, { failure, status, code } = {}) => {
   ) {
     return 'auth';
   }
+  if (/permission denied|access denied|\b(?:EACCES|EPERM)\b/i.test(text)) {
+    return 'permission';
+  }
+  if (
+    /model[_ ](?:not[_ ]found|unavailable)|unknown model|model .* (?:unavailable|does not exist)/i.test(
+      text
+    )
+  ) {
+    return 'model';
+  }
   return 'other';
-};
+}

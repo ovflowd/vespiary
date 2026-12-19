@@ -42,8 +42,9 @@ describe('perplexity', () => {
     );
   });
 
-  it("lets the orchestrator's own Agent API model decide, over the provider's Sonar default", () => {
+  it("lets the orchestrator's own Agent API model decide, over the provider's Sonar setting", () => {
     const providers = defaultSettings().providers;
+    providers.perplexity.model = 'sonar-pro';
     const query = {
       role: /** @type {const} */ ('orchestrator'),
       mode: /** @type {const} */ ('headless'),
@@ -120,7 +121,10 @@ describe('perplexity', () => {
       })
     );
     assert.equal(run.command, 'opencode');
-    assert.equal(run.args[run.args.indexOf('-m') + 1], 'perplexity/sonar-pro');
+    assert.equal(
+      run.args[run.args.indexOf('-m') + 1],
+      'perplexity-agent/anthropic/claude-sonnet-5'
+    );
     assert.equal(run.parser, 'perplexity');
   });
 });

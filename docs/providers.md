@@ -4,21 +4,23 @@ A provider is an agent CLI that Vespiary runs. Any of them can be the swarm, and
 orchestrator. Vespiary runs jobs through the vendor's own CLI, so you get the
 CLI's tools, sandbox and session handling, and the vendor's terms apply.
 
-| Provider     | CLI                                                               | Orchestrator               | Swarm | Gate | Sandbox          | Accounts                               |
-| ------------ | ----------------------------------------------------------------- | -------------------------- | ----- | ---- | ---------------- | -------------------------------------- |
-| `claude`     | Claude Code (`@anthropic-ai/claude-code`)                         | yes                        | yes   | yes  | permission modes | API key, OAuth token, login            |
-| `codex`      | Codex (`@openai/codex`)                                           | yes                        | yes   | no   | yes              | API key, login                         |
-| `opencode`   | OpenCode (`@opencode/cli`, or v1 `opencode-ai`)                   | yes                        | yes   | no   | no               | API key of the model's provider, login |
-| `grok`       | Grok Build (`@xai-official/grok`), or OpenCode with `xai/` models | yes                        | yes   | no   | permission modes | API key, login                         |
-| `copilot`    | GitHub Copilot CLI (`@github/copilot`)                            | headless only              | yes   | no   | no               | GitHub token, login                    |
-| `perplexity` | OpenCode with Perplexity models                                   | Agent API models only      | yes   | no   | no               | API key                                |
-| `ollama`     | OpenCode with a model in Ollama on the node                       | yes (weak models struggle) | yes   | no   | no               | none                                   |
-| `mlx`        | OpenCode with a model in `mlx_lm.server` (Apple silicon)          | yes (weak models struggle) | yes   | no   | no               | none                                   |
+| Provider     | CLI                                                               | Gate | Sandbox          | Accounts                               |
+| ------------ | ----------------------------------------------------------------- | ---- | ---------------- | -------------------------------------- |
+| `claude`     | Claude Code (`@anthropic-ai/claude-code`)                         | yes  | permission modes | API key, OAuth token, login            |
+| `codex`      | Codex (`@openai/codex`)                                           | no   | yes              | API key, login                         |
+| `opencode`   | OpenCode (`@opencode/cli`, or v1 `opencode-ai`)                   | no   | no               | API key of the model's provider, login |
+| `grok`       | Grok Build (`@xai-official/grok`), or OpenCode with `xai/` models | no   | permission modes | API key, login                         |
+| `copilot`    | GitHub Copilot CLI (`@github/copilot`)                            | no   | no               | GitHub token, login                    |
+| `perplexity` | OpenCode with Perplexity models                                   | no   | no               | API key                                |
+| `ollama`     | OpenCode with a model in Ollama on the node                       | no   | no               | none                                   |
+| `mlx`        | OpenCode with a model in `mlx_lm.server` (Apple silicon)          | no   | no               | none                                   |
 
 **Gate** is the [confirmation gate](security.md#the-confirmation-gate), a Claude Code hook. Other
 providers don't have it: only their sandbox and their own approval prompts stand between an agent
 and a destructive command.
 
+Read-only jobs on providers without a native sandbox require Bubblewrap on Linux
+or sandbox-exec on macOS. Only scratch and the provider account home are writable.
 Read-only reviews of a parent Git job require Linux bubblewrap. Run `vespiary doctor`
 to check namespace support. Providers run in a writable export of the parent commit.
 The checkout and host files outside scratch are mounted read-only. Codex uses
@@ -38,6 +40,65 @@ vespiary queue add -p web --provider opencode:anthropic/claude-sonnet-5 "..."   
 ```
 
 `provider:model` works in `orchestrator use`, `swarm use` and `--provider`.
+
+## Provider conformance
+
+<!-- contract -->
+
+| Provider   | Job | Orchestrator             |
+| ---------- | --- | ------------------------ |
+| claude     | yes | interactive and headless |
+| codex      | yes | interactive and headless |
+| opencode   | yes | interactive and headless |
+| grok       | yes | interactive and headless |
+| copilot    | yes | headless only            |
+| perplexity | yes | interactive and headless |
+| ollama     | yes | interactive and headless |
+| mlx        | yes | interactive and headless |
+
+<!-- end contract -->
+
+The generated table shows the offline contract for each adapter. For this node's configured
+models, platform and latest checks, run `vespiary providers ls`. A failing check on this
+version overrides the corresponding pass until that check succeeds. Installation and sign-in
+have their own columns. Only a **live** pass earns a dated verification badge.
+
+```sh
+vespiary providers conform all
+vespiary providers conform --role orchestrator copilot
+vespiary providers conform --live --role job codex
+vespiary providers conform --live --role both ollama
+```
+
+The admin command uses the answering daemon. Offline checks use fake CLIs and a private
+SQLite store. They exercise job output, read-only and write flags, cancellation, failure
+classification, job and orchestrator session continuation, coordinator handoff and six MCP operations. Interactive
+checks use a private tmux socket when available and pipes otherwise. CLI permission flags
+alone cannot guarantee filesystem isolation, particularly for providers with shell tools.
+
+**Live checks spend account quota and can cost money.** Each provider gets two minutes per
+role, three for local models. The job check reads a random Git commit subject in a disposable
+repository, then writes a file there. The orchestrator check runs one wake in
+`conform-<provider>`, using the current orchestrator's mode for its provider and headless
+otherwise. The private server accepts only `list_requests` and `set_status` and checks for
+`conformance ok`. The real queue, requests and status board are separate. The private home
+and server are removed after the run. The daemon saves results per node, version and role.
+A failure exits with status 1 and a troubleshooting hint.
+
+Live checks require a configured account for hosted providers. OpenCode needs an API-key
+account because its global login cannot be isolated. All live checks require a working sandbox
+(Linux Bubblewrap or macOS sandbox-exec). Nodes using a separate agent user refuse live
+checks because their launcher only accepts managed jobs. Use **Run conformance** in
+Integrations → Agents for both live checks. To repeat only one role, use the CLI.
+
+### Adding a provider
+
+Implement `ProviderAdapter` in `src/providers/`, register the adapter and its settings,
+and supply its fake CLI dialect and permission checks in `src/providers/conformance/`.
+Declare unsupported modes in the adapter and return an actionable reason from `checkRole`.
+Run `node scripts/provider-matrix.mjs`, format the generated table and proof, and run
+`npm test`. The contract tests compare the registry, proof and documentation. Verify the
+installed version separately with `vespiary providers conform --live <provider>`.
 
 ## Choosing a model
 
@@ -311,7 +372,7 @@ vespiary swarm use copilot
 ```
 
 Jobs run `copilot` with the prompt on stdin and `--output-format=json`, and the orchestrator runs it
-the same way in headless turns (`vespiary orchestrator use copilot --mode headless`), resuming its
+the same way in headless turns (`vespiary orchestrator use copilot`), resuming its
 session with `--resume`. Copilot has a TUI, but the tmux driver doesn't know its screens yet, so
 Vespiary refuses `--mode tmux`. Instructions go in `AGENTS.md`. Set a model in
 `providers.copilot.model` (for example `gpt-5.3-codex` or `claude-sonnet-4.5`), or leave it empty
@@ -320,7 +381,7 @@ for Copilot's default.
 Nobody can answer a permission prompt in a headless run, so runs get `--allow-all-tools`,
 `--no-ask-user` and `--add-dir` for the job's extra writable folders; Vespiary's own approvals and
 isolation gate the job. Read-only jobs get `--deny-tool=write`, which stops file edits but not the
-shell. URLs stay behind Copilot's prompt, so the URL fetch tool is refused unless you add
+shell. OS write confinement also applies to the shell. URLs stay behind Copilot's prompt, so the URL fetch tool is refused unless you add
 `--allow-all-urls` or `--allow-url` in `providers.copilot.extraArgs`. Copilot's built-in MCP servers
 are off (`--disable-builtin-mcps`): its GitHub server acts as the signed-in user, past Vespiary's
 approvals. Vespiary's MCP server goes in `--additional-mcp-config`, its token in the environment.
@@ -342,17 +403,16 @@ approvals. Vespiary's MCP server goes in `--additional-mcp-config`, its token in
 
 Copilot prefers `GH_TOKEN` over its saved login. A job with a GitHub git grant gets `GH_TOKEN`, so
 on such projects a login account runs as the grant's token: use a token account there, since
-`COPILOT_GITHUB_TOKEN` comes first. Copilot's JSON output has no token counts, so its runs show no
-usage or windows. Flags and events were checked against GitHub's CLI reference and the changelog of
+`COPILOT_GITHUB_TOKEN` comes first. Copilot 1.0.128 reports premium requests without token counts. Vespiary counts tokens
+only when the CLI supplies them. Flags and events were checked against GitHub's CLI reference and the changelog of
 `@github/copilot` 1.0.128. The device flow was checked with that CLI against a local mock server.
 
 ## Perplexity
 
-Perplexity runs through OpenCode, so install OpenCode. What a job can do depends on the model,
-because Perplexity has two APIs:
+Perplexity runs through OpenCode. The default for new configurations is
+`perplexity-agent/anthropic/claude-sonnet-5`. Explicit model selections are preserved.
 
-- **Sonar** models (`sonar`, `sonar-pro`, `sonar-reasoning-pro`, `sonar-deep-research`; the default
-  is `sonar-pro`) answer from web search and **cannot call tools**: no file edits, commands or MCP
+- **Sonar** models (`sonar`, `sonar-pro`, `sonar-reasoning-pro`, `sonar-deep-research`) answer from web search and **cannot call tools**: no file edits, commands or MCP
   tools, so no orchestrating or reviewing either. Use them for read-only research jobs
   (`--mode ro`), such as "find out what changed in library X between versions 4 and 5".
 - **Agent API** models (`perplexity-agent/<vendor>/<model>`) can call tools, so they can do
@@ -362,7 +422,7 @@ because Perplexity has two APIs:
 
 ```sh
 vespiary accounts add perplexity --api-key -
-vespiary queue add -p web --provider perplexity --mode ro "Summarize the breaking changes in ..."
+vespiary queue add -p web --provider perplexity:sonar-pro --mode ro "Summarize the breaking changes in ..."
 vespiary config set providers.perplexity.model anthropic/claude-sonnet-5   # Agent API
 ```
 
@@ -397,6 +457,19 @@ pulled models and which can call tools by itself) and gets MLX as an OpenAI-comp
 - Claude Code can run against Ollama's Anthropic-compatible endpoint, but it is built and tuned for
   Claude models, and it would not cover MLX either.
 
+To use another local OpenAI-compatible server, set `providers.ollama.protocol` to
+`openai`, set `providers.ollama.url` to the origin without `/v1`, and choose a model.
+Vespiary lists `/v1/models` and uses OpenCode's compatible provider. Manage downloads on
+the server. The inline custom model configuration allows 32,768 context and 4,096 output
+tokens. For MLX on Apple silicon, use `vespiary orchestrator use mlx:<model>`.
+
+Detection sends a 64-token probe asking the selected model to call `ping`. A structured
+call within 15 seconds enables tooling. A failed probe leaves read-only research available
+and reports why. An admin can run `vespiary providers models ollama --refresh` or the MLX
+equivalent to probe other installed models. Refresh stops starting new probes after 30 seconds.
+Remaining models show as unprobed until selected. Loading a cold model may take longer than the
+probe timeout. Warm it on the server and refresh again.
+
 **Detection.** `vespiary providers`, `GET /providers[/:id]`, the Agent CLIs card (Integrations →
 Agents) and `vespiary doctor` show whether the runtime is installed (its CLI is on `PATH`, or its
 server answers), whether the server answers at `providers.<id>.url`, its version and the models it
@@ -413,8 +486,8 @@ only, `ollama` and `mlx`: the primary never hands it another provider's job, goi
 its node token first joined with. Its executor starts each job detached in its own process group, as
 the daemon's user: there is no [agent user](security.md#agent-user), systemd unit or cgroup
 accounting on macOS, and after a daemon restart a running job is recognized by its pid alone.
-Neither local runtime has the gate or a sandbox on any platform, so a Mac runs them as a Linux node
-without an agent user does, and a job there can act as the node
+Neither local runtime has the gate or its own sandbox. Writable jobs on a Mac run with
+the permissions of the node user
 ([what that reaches](security.md#agent-user)). The executor's tests run on Linux only, and no MLX
 job has run on a real Mac yet: report what you find.
 
@@ -484,8 +557,7 @@ model's own context.
 
 **Roles.** Any role works as long as the model calls tools reliably. A coding model in the 30B
 range does swarm jobs and reviews; the orchestrator role works but small models lose track of a
-long plan, so a hosted model is the safer orchestrator. Neither has the gate or a sandbox: like
-OpenCode, only its own permission prompts stand between the agent and a destructive command.
+long plan, so a hosted model is the safer orchestrator. Both rely on OpenCode permissions for writable jobs. Read-only jobs also require OS write confinement.
 
 `providers.<id>.url` may point at a runtime on another host, but each node then shares that one
 GPU, and the per-node limit no longer protects it.

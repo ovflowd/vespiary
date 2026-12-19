@@ -2,6 +2,7 @@ import { idParams } from '#api/helpers.mjs';
 import { listQuery as accountsQuery } from '#api/routes/accounts.mjs';
 import { signInQrQuery } from '#core/qr.mjs';
 import { acceptance } from '#integrations/terms.mjs';
+import { conformBody } from '#providers/conformance/routes.mjs';
 import {
   catalogueQuery,
   modelActionBody,
@@ -32,6 +33,18 @@ const OWN_SIGN_IN =
 
 /** @type {Operation[]} */
 export const PROVIDER_OPERATIONS = [
+  {
+    method: 'POST',
+    path: `${V1}/providers/:id/conform`,
+    id: 'conformProvider',
+    tag: 'Providers',
+    summary: 'Check job and orchestrator support',
+    description:
+      'Runs offline by default. Live checks use the configured account and may cost money. Results are saved per node and role.',
+    roles: ADMIN,
+    params: idParams,
+    body: conformBody,
+  },
   {
     method: 'GET',
     path: `${V1}/login-tools`,

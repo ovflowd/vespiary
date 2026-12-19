@@ -657,6 +657,11 @@ Each release's notes are its section of this file (see
   and Escape closes the dialog before the menu. Project names in dashboard lists now link
   to the project and show its repository on hover.
 
+- Check job and orchestrator support with `vespiary providers conform`. Add `--live` to
+  verify the configured account and see dated results in the dashboard and `providers ls`.
+- Copilot defaults to headless orchestration. Perplexity defaults to the Agent API, and local
+  models report whether they can call tools.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

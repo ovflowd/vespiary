@@ -1,4 +1,4 @@
-import { parseJsonLine } from '../utils.mjs';
+import { parseJsonLine, runTotalUsage } from '../utils.mjs';
 
 /** @import { ProviderEvent } from '../types.d.ts' */
 
@@ -39,8 +39,8 @@ const parseAgentEvent = event => {
 /**
  * Parses `copilot --output-format json`: the session's events (`type` and
  * `data`, as the Copilot SDK documents them) and a final `result` record with
- * the session and exit code. Token counts are not in the stream
- * (github/copilot-cli#4107), so a run reports no usage.
+ * the session and exit code. Older CLIs only report premium requests
+ * (github/copilot-cli#4107). Those cannot be converted to tokens.
  *
  * @param {string} line - One line of the stream
  * @returns {ProviderEvent | null} The event, or null for lines Vespiary ignores
@@ -64,13 +64,34 @@ export const parseCopilotLine = line => {
       return { type: 'error', message: String(data.message ?? 'error') };
     case 'session.warning':
       return { type: 'notice', message: String(data.message ?? 'warning') };
-    case 'result':
-      return {
-        type: 'result',
-        isError: typeof event.exitCode === 'number' && event.exitCode !== 0,
-        sessionId: event.sessionId,
-      };
+    case 'result': {
+      return parseResult(event);
+    }
     default:
       return null;
   }
 };
+
+/** @param {Record<string,any>} event - CLI totals
+ * @returns {ProviderEvent} Normalized result */
+function parseResult(event) {
+  const counts = event.usage;
+  const usage = runTotalUsage({
+    modelUsage: event.modelUsage,
+    usage:
+      counts &&
+      (typeof counts.inputTokens === 'number' ||
+        typeof counts.outputTokens === 'number')
+        ? {
+            input_tokens: counts.inputTokens,
+            output_tokens: counts.outputTokens,
+          }
+        : undefined,
+  });
+  return {
+    type: 'result',
+    isError: typeof event.exitCode === 'number' && event.exitCode !== 0,
+    sessionId: event.sessionId,
+    ...(usage ? { usage } : {}),
+  };
+}

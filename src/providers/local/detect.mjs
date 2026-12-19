@@ -1,5 +1,7 @@
 import { detectVersion } from '../detect.mjs';
 import { localModelName } from './models.mjs';
+import { LOCAL_RUNTIMES } from './runtimes.mjs';
+import { checkLocalTools } from './tools.mjs';
 
 /**
  * @import {
@@ -195,9 +197,13 @@ export const detectLocal = async (runtime, opts, deps = {}) => {
     opts.env,
     runtime.probeArgs
   );
-  const server = await probeServer(runtime, base.url, deps.fetch ?? fetch);
+  const protocol =
+    settings.protocol === 'openai' ? LOCAL_RUNTIMES.mlx : runtime;
+  const server = await probeServer(protocol, base.url, deps.fetch ?? fetch);
   const model = localModelName(runtime, settings.model);
   const local = runtimeStatus(runtime, { base, cli, model }, server);
 
-  return combine(runtime, local, opencode);
+  const detected = combine(runtime, local, opencode);
+  await checkLocalTools(detected, model, deps.fetch);
+  return detected;
 };

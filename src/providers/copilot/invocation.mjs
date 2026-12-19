@@ -125,7 +125,7 @@ const promptInvocation = (opts, sessionId) => {
  * @param {BuildOptions} opts - The job's build options
  * @returns {Invocation} The job's invocation
  */
-export const buildCopilotExec = opts => promptInvocation(opts, undefined);
+export const buildCopilotExec = opts => promptInvocation(opts, opts.sessionId);
 
 /**
  * One headless orchestrator turn, resuming its session by id.

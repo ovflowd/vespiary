@@ -86,6 +86,9 @@ describe('local models', () => {
         size: 18_600_000_000,
         detail: '30.5B Q4_K_M',
         configured: true,
+        toolProblem: 'no valid ping tool call. Choose a tool-calling model',
+        tools:
+          'research only — no valid ping tool call. Choose a tool-calling model',
       },
     ]);
 

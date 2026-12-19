@@ -498,6 +498,7 @@ describe('executor lifecycle', () => {
         title: 'y',
         prompt: 'y',
         provider: 'perplexity',
+        model: 'sonar-pro',
         mode: 'rw',
         maxAttempts: 3,
       },
