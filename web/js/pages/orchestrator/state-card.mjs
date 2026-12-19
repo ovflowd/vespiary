@@ -109,7 +109,9 @@ const StateFacts = ({ data }) =>
     <${Entry} term="Provider"
       >${data.provider ?? DASH}${data.model ? ` · ${data.model}` : ''}${data.effort ? ` · ${data.effort}` : ''}<//
     >
-    <${Entry} term="Mode">${data.mode ?? DASH}<//>
+    <${Entry} term="Mode"
+      >${data.mode ?? DASH}${data.modeChange ? ` · ${data.modeChange}` : ''}<//
+    >
     <${Entry} term="Usage limits"
       ><${UsageWindows} windows=${data.usageWindows}
     /><//>

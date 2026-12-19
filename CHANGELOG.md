@@ -507,6 +507,11 @@ Each release's notes are its section of this file (see
   fallbacks and individual orchestrators. Usage reports can group costs by effort.
 - Orchestrator model changes wait for restart. Choose **Restart now** to apply them immediately.
 
+- The queue skips incompatible fallback efforts and explains which settings to fix if a job
+  has to park. Other jobs can still run.
+- Orchestrator status shows pending mode changes. Messages and guard restarts stay with the
+  active session until you restart it or the session ends.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

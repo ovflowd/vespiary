@@ -213,3 +213,20 @@ export const launchTarget = ({ provider, model, effort, mode }) => ({
   effort,
   mode,
 });
+
+/**
+ * Show pending changes alongside the active session.
+ * @param {OrchestratorSection} settings - Saved target
+ * @param {import('./types.d.ts').Session|null} session - Running target
+ */
+export const statusTarget = (settings, session) => ({
+  provider: session?.provider ?? settings.provider,
+  model: session ? session.model : settings.model,
+  effort: session ? session.effort : settings.effort,
+  configured: launchTarget(settings),
+  ...(session &&
+    session.mode !== settings.mode && {
+      modeChange: `mode change pending: ${settings.mode} (applies on restart)`,
+    }),
+  mode: session?.mode ?? settings.mode,
+});

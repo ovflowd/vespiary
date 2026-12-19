@@ -386,6 +386,7 @@ export interface OrchestratorStatus {
   node: string;
   enabled: boolean;
   stoppedManually: boolean;
+  modeChange?: string;
   configured?: Pick<OrchestratorSpec, 'provider' | 'model' | 'effort' | 'mode'>;
   provider: string;
   model: string | null;

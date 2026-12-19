@@ -15,9 +15,8 @@ import { completionOutcome, toLeasedJob } from '../job-model.mjs';
 import { getValue, setValue } from '../kv.mjs';
 import { runsProviderJobs } from '../nodes.mjs';
 import { fromJson, sqlList, toJson } from '../utils.mjs';
-import { applyFailure } from './failure.mjs';
+import { applyFailure, parkTarget } from './failure.mjs';
 import { routeJob, recordFallback, fallbackPolicy } from './fallbacks.mjs';
-import { selectNodeTarget } from './model.mjs';
 import { claim, assertHolder, jobSubject, lockJob, reload } from './rows.mjs';
 
 /** @import { Row, SqlValue, StoreDriver } from '#store/types.d.ts' */
@@ -290,13 +289,14 @@ const claimFirst = async (deps, request, filter) => {
       offset,
     });
     for (const candidate of candidates) {
-      selectNodeTarget(candidate, request.nodeId);
-      let decision;
-      if (routing) {
-        decision = await routeJob(deps, candidate, routing);
-        if (decision === null) {
-          continue;
-        }
+      const decision = await routeJob(deps, candidate, request.nodeId, routing);
+      if (decision === null) {
+        continue;
+      }
+      if (decision && 'park' in decision) {
+        const removed = await parkTarget(deps, candidate, decision.park);
+        offset -= removed;
+        continue;
       }
       const claimed = await claim(deps, candidate, lease);
       if (!claimed) {

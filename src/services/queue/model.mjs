@@ -19,13 +19,13 @@ export const modelSchema = z.strictObject({
 
 /**
  * Snapshot defaults so a later settings edit cannot change a queued job.
- * @param {QueueDeps} deps - Queue services
+ * @param {Pick<import('#config/types.d.ts').Settings, 'providers'|'swarm'>} config - Routing defaults
  * @param {Record<string, unknown>} overrides - Project overrides
  * @param {string} provider - Provider id
  * @param {{model?:string|null, effort?:string|null,nodeAffinity?:string|null}} input - Job fields
- * @returns {Promise<{model:string|null,effort:string|null,targets:string|null}>} Snapshot
+ * @returns {{model:string|null,effort:string|null,targets:string|null,problem?:string}} Snapshot and any incompatible selection
  */
-export const resolveTarget = async (deps, overrides, provider, input) => {
+const candidateTarget = ({ providers, swarm }, overrides, provider, input) => {
   const override = overrides[provider];
   const project =
     typeof override === 'string'
@@ -33,9 +33,7 @@ export const resolveTarget = async (deps, overrides, provider, input) => {
       : /** @type {{model?:string|null,effort?:string|null}} */ (
           override ?? {}
         );
-  const providers = await deps.settings.get('providers');
   const settings = providers[/** @type {keyof typeof providers} */ (provider)];
-  const swarm = await deps.settings.get('swarm');
   const defaults = provider === swarm.provider ? swarm : null;
   const fallback =
     settings.preferredModels[0] ??
@@ -47,6 +45,7 @@ export const resolveTarget = async (deps, overrides, provider, input) => {
         entry.provider === provider &&
         (!input.nodeAffinity || entry.nodeId === input.nodeAffinity)
     ) ?? [];
+  let problem;
   /** Resolve each field independently.
    * @param {{model?:string|null,effort?:string|null}} [node] - Node preference
    * @returns {{model:string|null,effort:string|null}} Effective choice
@@ -61,11 +60,7 @@ export const resolveTarget = async (deps, overrides, provider, input) => {
         ? (project.effort ?? node.effort ?? defaults?.effort ?? null)
         : input.effort;
     if (!validEffort({ provider, model, effort: level })) {
-      if (input.effort) {
-        throw invalid(
-          `Unsupported effort for ${provider}:${model ?? 'default'}`
-        );
-      }
+      problem = `effort ${level} not supported by ${model ?? provider}`;
       return { model, effort: null };
     }
     return { model, effort: level };
@@ -77,7 +72,61 @@ export const resolveTarget = async (deps, overrides, provider, input) => {
         nodes: nodes.map(entry => ({ nodeId: entry.nodeId, ...choose(entry) })),
       })
     : null;
-  return { ...base, targets };
+  return { ...base, targets, problem };
+};
+
+/**
+ * Apply the effort stored under the complete fallback spec.
+ * @param {Parameters<typeof candidateTarget>[0]} config - Routing defaults
+ * @param {Record<string, unknown>} overrides - Project preferences
+ * @param {string} spec - Provider or provider:model
+ * @param {string|null} [nodeAffinity] - Pinned node
+ */
+export const fallbackTarget = (config, overrides, spec, nodeAffinity) => {
+  const [provider, ...parts] = spec.split(':');
+  const target = candidateTarget(config, overrides, provider, {
+    model: parts.join(':').trim() || undefined,
+    effort: config.swarm.fallbackEfforts?.[spec],
+    nodeAffinity,
+  });
+  return { provider, ...target };
+};
+
+/**
+ * Resolve provider-only fallbacks against the same defaults as a lease.
+ * @param {Parameters<typeof candidateTarget>[0]} config - Routing defaults
+ * @param {Record<string, unknown>} overrides - Project preferences
+ * @param {string|null} [nodeAffinity] - Pinned node
+ */
+export const validateFallbacks = (config, overrides, nodeAffinity) => {
+  const { swarm } = config;
+  for (const spec of swarm.fallbacks) {
+    const target = fallbackTarget(config, overrides, spec, nodeAffinity);
+    if (target.problem) {
+      throw invalid(
+        `Unsupported fallback effort for ${spec}: ${target.problem}`
+      );
+    }
+  }
+};
+
+/**
+ * Reject invalid snapshots before saving a job.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Record<string, unknown>} overrides - Project preferences
+ * @param {string} provider - Provider id
+ * @param {Parameters<typeof candidateTarget>[3]} input - Job fields
+ */
+export const resolveTarget = async (deps, overrides, provider, input) => {
+  const providers = await deps.settings.get('providers');
+  const swarm = await deps.settings.get('swarm');
+  const config = { providers, swarm };
+  const target = candidateTarget(config, overrides, provider, input);
+  if (target.problem) {
+    throw invalid(`Unsupported effort for ${provider}: ${target.problem}`);
+  }
+  validateFallbacks(config, overrides, input.nodeAffinity);
+  return target;
 };
 
 /**
@@ -142,19 +191,27 @@ export const setModel = async (deps, id, input, actor) => {
   return reload(deps, id);
 };
 
+const snapshot = z.object({ model: modelId.nullable(), effort });
+const nodeTargets = z.object({
+  base: snapshot,
+  nodes: z.array(snapshot.extend({ nodeId: z.string() })),
+});
+
 /**
  * Apply the node snapshot before checking rejected or exhausted models.
  * @param {import('#store/types.d.ts').Row} candidate - Queued job
  * @param {string} nodeId - Leasing node
  */
 export const selectNodeTarget = (candidate, nodeId) => {
-  const targets = fromJson(candidate.node_targets, null);
-  if (targets) {
-    const match = targets.nodes.find(
-      /** @param {{nodeId:string}} node - Preference */ node =>
-        node.nodeId === nodeId
-    );
-    const { model, effort: level } = match ?? targets.base;
-    Object.assign(candidate, { model, effort: level });
+  if (!candidate.node_targets) {
+    return;
   }
+  const targets = parseInput(
+    nodeTargets,
+    fromJson(candidate.node_targets, null),
+    'node targets'
+  );
+  const match = targets.nodes.find(node => node.nodeId === nodeId);
+  const { model, effort: level } = match ?? targets.base;
+  Object.assign(candidate, { model, effort: level });
 };

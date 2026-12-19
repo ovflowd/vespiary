@@ -140,12 +140,12 @@ export class OrchestratorRuntime {
   }
 
   /**
-   * Freeze launch settings across headless turns until the session ends.
+   * Keep the running target through turns and guard restarts.
    * @returns {Promise<Settings['orchestrator']>} Active settings
    */
   async activeSettings() {
     const settings = await this.orchestratorSettings();
-    if (this.session?.mode !== 'headless') {
+    if (!this.session) {
       return settings;
     }
     const { provider, model, effort, mode } = this.session;

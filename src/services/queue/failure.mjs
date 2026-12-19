@@ -64,7 +64,7 @@ const failureOutcome = (row, { retryable, usageLimited }, attempts) => {
  * @param {QueueDeps} deps - The clock and backoff
  * @param {Row} row - The job's row
  * @param
- * {{ outcome: FailureOutcome, common: SqlValue[], modelRejected:boolean, attempts: number, usageLimited?: JobFailure['usageLimited'] }}
+ * {{ outcome: FailureOutcome, common: SqlValue[], modelRejected:boolean, incompatible:boolean, attempts: number, usageLimited?: JobFailure['usageLimited'] }}
  * failure - The outcome, the leading parameters every outcome sets
  * (attempts, error, exit code), the attempt count and the usage limit, if any
  * @returns {FailureChange} The change
@@ -84,14 +84,17 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
   }
 
   if (outcome === 'parked') {
-    const metadata = { ...schedulingMetadata(row), parkReason: 'attempts' };
+    const metadata = {
+      ...schedulingMetadata(row),
+      parkReason: failure.incompatible ? 'target' : 'attempts',
+    };
 
     return {
       set: `state = 'parked', attempts = ?, error = ?, exit_code = ?, finished_at = ?, updated_at = ?,
         lease_token = NULL, lease_expires_at = NULL, metadata = ?`,
       params: [...common, now, now, toJson(metadata)],
       event: 'job.parked',
-      extra: { reason: 'attempts' },
+      extra: { reason: metadata.parkReason },
     };
   }
 
@@ -130,6 +133,40 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
 };
 
 /**
+ * Park only the snapshot we evaluated, leaving concurrent edits alone.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Row} row - Queued snapshot
+ * @param {string} message - Routing problem
+ */
+export const parkTarget = async ({ store, tx, clock }, row, message) => {
+  const error = scrubText(message, JOB_ERROR_MAX);
+  const metadata = { ...schedulingMetadata(row), parkReason: 'target' };
+  const result = await store.run(
+    "UPDATE jobs SET state = 'parked', error = ?, metadata = ?, updated_at = ? WHERE id = ? AND state = 'queued' AND updated_at = ? AND provider = ?",
+    [error, toJson(metadata), clock.now(), row.id, row.updated_at, row.provider]
+  );
+  if (result.changes) {
+    await tx.append('job.parked', jobSubject(row), {
+      jobId: row.id,
+      projectId: row.project_id,
+      title: row.title,
+      reason: 'target',
+      error,
+    });
+  }
+  return result.changes;
+};
+
+/**
+ * @param {Failure} failure - Runner outcome
+ * @param {JobFailure['usageLimited']} usageLimited - Active quota wait
+ */
+const rejectedModel = (failure, usageLimited) =>
+  !usageLimited &&
+  failure.retryable &&
+  (failure.modelRejected ?? MODEL_REJECTION.test(failure.error));
+
+/**
  * Shared by `fail` and `reclaimExpired`: back to queued with backoff, or
  * parked once attempts run out, or failed when not retryable.
  *
@@ -143,21 +180,24 @@ export const applyFailure = async (deps, row, failure) => {
   const usageLimited =
     requeues < MAX_USAGE_LIMIT_REQUEUES ? failure.usageLimited : undefined;
   const attempts = Number(row.attempts) + (usageLimited ? 0 : 1);
-  const error = scrubText(failure.error, JOB_ERROR_MAX, failure.guardToken);
-  const modelRejected =
-    !usageLimited &&
-    failure.retryable &&
-    (failure.modelRejected ?? MODEL_REJECTION.test(failure.error));
+  let error = scrubText(failure.error, JOB_ERROR_MAX, failure.guardToken);
+  const modelRejected = rejectedModel(failure, usageLimited);
   let outcome = failureOutcome(row, { ...failure, usageLimited }, attempts);
+  let incompatible = false;
   if (modelRejected && outcome === 'requeued') {
     const next = await rejectModel(deps, row);
-    if (!next) {
+    if (next && 'park' in next) {
+      incompatible = true;
+      outcome = 'parked';
+      error = scrubText(next.park, JOB_ERROR_MAX, failure.guardToken);
+    } else if (!next) {
       outcome = 'failed';
     }
   }
   const change = failureChange(deps, row, {
     outcome,
     modelRejected,
+    incompatible,
     common: [attempts, error, failure.exitCode ?? null],
     attempts,
     usageLimited,

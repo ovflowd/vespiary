@@ -21,16 +21,15 @@ import { ownerChatMessage, teamChangedText } from './messages.mjs';
  */
 
 /**
- * Types an owner's chat message into the tmux session, unless a dialog is open
- * there.
+ * Deliver owner chat under the same lock as session changes.
  *
  * @param {Wiring} wiring - The controller's parts
  * @param {string} requestId - The request the message became
  * @param {string} line - The line to type
  * @returns {Promise<void>}
  */
-const typeOwnerLine = async (
-  { runtime, tmux, tmuxDriver },
+const deliverOwnerLine = async (
+  { runtime, tmux, tmuxDriver, headless },
   requestId,
   line
 ) => {
@@ -39,6 +38,10 @@ const typeOwnerLine = async (
       return;
     }
 
+    if (runtime.session.mode === 'headless') {
+      headless.wake(line);
+      return;
+    }
     const alive = await tmux.hasSession();
     if (!alive) {
       return;
@@ -105,14 +108,7 @@ const onRequestPosted = async (wiring, event) => {
     dm: request.chatKind === 'dm',
     text: request.text,
   });
-  const settings = await runtime.orchestratorSettings();
-  if (settings.mode === 'headless') {
-    headless.wake(line);
-
-    return;
-  }
-
-  await typeOwnerLine(wiring, request.id, line);
+  await deliverOwnerLine(wiring, request.id, line);
 };
 
 /**

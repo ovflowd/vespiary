@@ -789,6 +789,7 @@ describe('orchestrator controller (tmux mode)', () => {
     });
     await settle();
     await h.orchestrator.tick();
+    await h.services.settings.update('orchestrator', { mode: 'headless' });
     await postRequest(h);
     await settle();
     for (let minute = 0; minute < 3; minute += 1) {
@@ -797,6 +798,9 @@ describe('orchestrator controller (tmux mode)', () => {
     }
     assert.equal(h.countOf('orchestrator.nudged'), 2);
     assert.equal(h.tmux.sessions.length, 2);
+    const status = await h.orchestrator.status();
+    assert.equal(status.session?.mode, 'tmux');
+    assert.equal(h.provider.turns.length, 0);
     assert.equal(h.tmux.state.kills, 1);
     const restarted = h.recorded.find(
       event => event.type === 'orchestrator.restarted'
@@ -918,6 +922,97 @@ describe('orchestrator controller (tmux mode)', () => {
       String(h.tmux.sessions[1]?.argv.at(-1)),
       /because user:admin started it/
     );
+  });
+
+  it('keeps nudges, owner chat and pane capture on tmux until explicit restart', async () => {
+    const { orchestrator, services, provider, tmux } = h;
+    await orchestrator.tick();
+    await services.settings.update('orchestrator', { mode: 'headless' });
+    await orchestrator.startSession({ by: 'admin' });
+    await orchestrator.nudge({ by: 'admin' });
+    await orchestrator.nudge({ by: 'admin', text: 'still there?' });
+    const owner = await services.people.create({
+      name: 'Alice',
+      roles: ['owner'],
+    });
+    await services.requests.post({
+      text: 'hello',
+      source: 'chat',
+      fromLabel: 'Alice',
+      personId: owner.id,
+    });
+    await waitUntil(() => enterPresses(h) === 3, {
+      what: 'both nudges and chat',
+    });
+    assert.match(pastedTexts(h)[0] ?? '', /hello/);
+    const pane = await orchestrator.pane();
+    assert.equal(pane.mode, 'tmux');
+    assert.ok(pane.text);
+    const status = await orchestrator.status();
+    assert.equal(status.mode, 'tmux');
+    assert.equal(
+      status.modeChange,
+      'mode change pending: headless (applies on restart)'
+    );
+    assert.equal(provider.turns.length, 0);
+    const restarted = await orchestrator.restart({ by: 'admin' });
+    assert.equal(restarted.mode, 'headless');
+    assert.equal(restarted.modeChange, undefined);
+    assert.equal(tmux.state.alive, false);
+    await idle(h);
+    assert.equal(provider.turns.length, 1);
+  });
+
+  it('keeps tmux on hook refresh and adopts the saved mode after pane loss', async () => {
+    const { orchestrator, services, provider, tmux } = h;
+    await orchestrator.tick();
+    await services.settings.update('orchestrator', { mode: 'headless' });
+    await services.settings.update('security', { gate: { enabled: false } });
+    await orchestrator.tick();
+    await orchestrator.tick();
+    const refreshed = await orchestrator.status();
+    assert.equal(refreshed.session?.mode, 'tmux');
+    assert.equal(tmux.sessions.length, 2);
+    assert.equal(provider.turns.length, 0);
+    await orchestrator.stop();
+    await orchestrator.start();
+    await orchestrator.tick();
+    const adopted = await orchestrator.status();
+    assert.equal(adopted.session?.mode, 'tmux');
+    assert.equal(adopted.session?.reason, 'adopted a running session');
+    tmux.state.alive = false;
+    await orchestrator.tick();
+    await waitUntil(() => provider.turns.length === 1, {
+      what: 'the recovery turn',
+    });
+    await idle(h);
+    const recovered = await orchestrator.status();
+    assert.equal(recovered.session?.mode, 'headless');
+    assert.equal(tmux.sessions.length, 2);
+    assert.equal(provider.turns.length, 1);
+  });
+
+  it('retains a live headless session and recovers in tmux once it is gone', async () => {
+    const { orchestrator, services, tmux } = h;
+    await services.settings.update('orchestrator', { mode: 'headless' });
+    await orchestrator.tick();
+    await idle(h);
+    await services.settings.update('orchestrator', { mode: 'tmux' });
+    await orchestrator.startSession({ by: 'admin' });
+    await orchestrator.nudge({ by: 'admin' });
+    await waitUntil(() => h.provider.turns.length === 2, {
+      what: 'headless nudge',
+    });
+    await idle(h);
+    const pane = await orchestrator.pane();
+    assert.equal(pane.mode, 'headless');
+    assert.equal(tmux.sessions.length, 0);
+    await orchestrator.stop();
+    await orchestrator.start();
+    await orchestrator.tick();
+    const recovered = await orchestrator.status();
+    assert.equal(recovered.session?.mode, 'tmux');
+    assert.equal(tmux.sessions.length, 1);
   });
 
   it('applies model and effort on restart and resumes the same provider', async () => {
