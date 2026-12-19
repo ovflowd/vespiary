@@ -4,7 +4,7 @@ import { openSse } from '#api/sse.mjs';
 import { VespiaryError } from '#core/errors.mjs';
 
 /** @import { Auth, RouteContext, SseStream } from '#api/types.d.ts' */
-/** @typedef {{text:string,columns?:number,mode:string}} Frame */
+/** @typedef {{text:string,columns?:number,height?:number,mode:string}} Frame */
 /** @typedef {{stream:SseStream, principal:string, allowed?:()=>boolean, version:number}} Reader */
 /** @typedef {{readers:Set<Reader>, timer?:NodeJS.Timeout, running:boolean}} Feed */
 
@@ -64,6 +64,7 @@ const watchAdmin = async (ctx, auth, stream) => {
  */
 const differs = (last, frame) =>
   last?.text !== frame.text ||
+  last.height !== frame.height ||
   last.columns !== frame.columns ||
   last.mode !== frame.mode;
 
@@ -89,7 +90,8 @@ const follow = (feed, capture) => {
       const changed = differs(last, frame);
       let keep = 0;
       if (changed) {
-        const lines = text.trimEnd().split('\n').slice(-2000);
+        const output = text.replace(/\n$/u, '');
+        const lines = output.split('\n').slice(-2000);
         while (keep < lines.length && lines[keep] === previous[keep]) {
           keep++;
         }
@@ -110,6 +112,7 @@ const follow = (feed, capture) => {
             data: {
               mode,
               columns,
+              height: frame.height,
               keep: prefix,
               lines: previous.slice(prefix),
             },

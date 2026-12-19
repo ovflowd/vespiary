@@ -66,6 +66,7 @@ export function createFakeTmux() {
       return state.alive
         ? {
             columns: 132,
+            height: 40,
             dead: state.dead,
             exitStatus: state.dead ? state.exitStatus : null,
           }

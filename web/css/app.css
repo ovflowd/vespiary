@@ -1656,14 +1656,6 @@ dialog header h2 {
     0.8rem
   );
 }
-.pane-note {
-  margin: 0.75rem 0 0;
-}
-.pane-note code {
-  overflow-wrap: anywhere;
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
-}
 .prose {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -2604,37 +2596,44 @@ button.checks-toggle {
   overscroll-behavior: contain;
   min-width: 0;
 }
+.activity-card {
+  align-self: start;
+}
 .activity-body {
+  --activity-row: 2.25rem;
   display: grid;
-  height: 28rem;
+  height: calc(8 * var(--activity-row) + var(--control-sm) + 0.5rem);
   grid-template-rows: minmax(0, 1fr) var(--control-sm);
   gap: 0.5rem;
 }
-.activity-scroll {
-  overflow-anchor: none;
+.activity-body a {
+  text-decoration: none;
 }
-.activity-new {
-  border-radius: 999px;
+.activity-body a:is(:hover, :focus) {
+  text-decoration: underline;
 }
-.activity-scroll .timeline-entry {
+.activity-body .timeline-entry {
+  color: inherit;
   grid-template-columns: var(--timeline-marker) minmax(0, 1fr) auto;
   align-items: center;
-  height: 2.25rem;
+  height: var(--activity-row);
   padding: 0;
 }
-.activity-scroll .timeline-entry::before {
+.activity-body .timeline-entry::before {
   display: none;
 }
-.activity-scroll .timeline-marker {
+.activity-body .timeline-marker {
+  box-shadow: none;
+  background: var(--neutral-soft);
   grid-area: 1 / 1;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .activity-scroll .timeline-entry.fresh {
+  .activity-body .timeline-entry.fresh {
     animation: timeline-in 300ms ease-out;
   }
 }
 
-[data-motion='reduce'] .activity-scroll .timeline-entry.fresh {
+[data-motion='reduce'] .activity-body .timeline-entry.fresh {
   animation: none;
 }
 
@@ -5489,7 +5488,7 @@ button.chat-thumb {
   border-color: currentColor;
 }
 .console-view {
-  max-height: 65vh;
+  max-height: none;
   font-size: var(--console-size, 14px);
   font-variant-ligatures: none;
   overscroll-behavior: contain;
@@ -5498,18 +5497,15 @@ button.chat-thumb {
 .console-line {
   min-height: 1lh;
 }
-.console-grid .console-line {
-  width: calc(var(--cols, 80) * 1ch);
-  white-space: break-spaces;
-  word-break: break-all;
-  overflow-wrap: anywhere;
+.console-grid .console-screen {
+  width: max-content;
+  min-width: calc(var(--cols, 80) * 1ch);
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
 }
-.console-fit {
-  font-size: clamp(
-    12px,
-    (100cqi - 1.8rem - 18px) / (var(--cols, 80) * 0.61),
-    20px
-  );
+.console-history {
+  max-height: 65vh;
 }
 .console-full {
   position: fixed;

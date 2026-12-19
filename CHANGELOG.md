@@ -583,9 +583,8 @@ Each release's notes are its section of this file (see
   Scrolling lists fetch older entries before you reach the edge and show placeholder rows
   while more are available.
 
-- Live activity keeps the latest 25 events by default. Choose 10–100 in Settings → Dashboard
-  or select View all to open Logs. History lists recover from expired cursors without losing
-  loaded rows and pause after ten requests. Select **Keep searching** to continue.
+- History lists recover from expired cursors without losing loaded rows and pause after
+  ten requests. Select **Keep searching** to continue.
 
 - Manual sign-in commands use the selected login method. The orchestrator can send literal
   text starting with a hyphen through tmux. A newline in a task name can no longer make an
@@ -614,6 +613,11 @@ Each release's notes are its section of this file (see
 - Review integration terms in the dashboard or run `vespiary terms` before using
   `--accept-terms` with the reviewed version. Acknowledgements expire after ten minutes
   and work once. Releases include third-party notices, and CI checks licenses and assets.
+
+- Overview shows the eight latest events in a fixed live feed. Host cards grow with
+  their running jobs so you can scroll the page in one place.
+- The orchestrator console fits the live pane to its card. Open Scrollback for history
+  or the terminal icon to copy the attach and watch commands.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

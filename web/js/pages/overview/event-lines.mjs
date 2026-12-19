@@ -21,9 +21,7 @@ import { orchestratorPath } from '../orchestrator/fleet.mjs';
  * @property {string} [name] - What names it without `text`: the job's id
  * @property {string} [note] - More about it, e.g. why the job failed
  * @property {string} [href] - Where `text` links to
- * @property {string | null} group - Events of one subject that fold together
- * share it; null for events that never fold
- * @property {string} [noun] - What a folded entry's steps are of: `Job`
+ * @property {string | null} group - Subject key for looking up missing titles
  */
 
 /**
@@ -165,9 +163,14 @@ const jobLine = event => {
     note: jobNote(event),
     href: subjectHref({ kind: 'job', id }),
     group: id ? `job:${id}` : null,
-    noun: 'Job',
   };
 };
+
+/**
+ * Match a decision to its original request even when its short ref is absent.
+ * @param {LiveEvent['subject']} subject - Approval subject
+ */
+const subjectGroup = subject => (subject ? `approval:${subject.id}` : null);
 
 /**
  * The line of an approval event: what was asked, or how it ended and who
@@ -183,8 +186,7 @@ const approvalLine = event => {
   const common = {
     name: ref,
     href: ref ? href(approvalPath(ref)) : subjectHref(event.subject),
-    group: event.subject ? `approval:${event.subject.id}` : null,
-    noun: 'Approval',
+    group: subjectGroup(event.subject),
   };
 
   if (event.type === 'approval.requested') {
@@ -192,7 +194,9 @@ const approvalLine = event => {
 
     return {
       ...common,
-      kind: 'approval-requested',
+      kind: ['land', 'merge'].includes(data.kind)
+        ? 'merge'
+        : 'approval-requested',
       label: 'Approval requested',
       step: 'requested',
       text: what ? `${ref}: ${what}` : undefined,

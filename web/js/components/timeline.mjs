@@ -22,6 +22,7 @@ const NOTHING_CUT = Object.freeze({ text: false, note: false });
  * @type {Readonly<Record<TimelineKind, { icon: string | null, tone: string }>>}
  */
 export const TIMELINE_KINDS = Object.freeze({
+  merge: { icon: 'git', tone: 'info' },
   queued: { icon: 'plus', tone: 'neutral' },
   started: { icon: 'play', tone: 'info' },
   finished: { icon: 'check', tone: 'ok' },
