@@ -3,6 +3,7 @@
 //   FAKE_AGENT_LINES_FILE  file whose lines are printed verbatim to stdout (instead of the default JSON stream)
 //   FAKE_AGENT_RESULT      text for the result file (default "fake result")
 //   FAKE_AGENT_SLEEP_MS    sleep before finishing (to test heartbeats, cancel and reattach)
+//   FAKE_AGENT_PAUSE_FILE  sleep until this file disappears (daemon upgrade)
 //   FAKE_AGENT_CRASH       "1": SIGKILL itself mid-run, after printing the first lines (no result, no usage)
 //   FAKE_AGENT_EXIT        exit code (default 0)
 //   FAKE_AGENT_STDERR      text written to stderr
@@ -14,7 +15,7 @@
 // The result file is taken from `-o <path>`, `--output-last-message <path>` or `--result <path>`, else
 // FAKE_AGENT_RESULT_FILE. The first stdout line always echoes argv, cwd and the VESPIARY_/FAKE_ env names.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -115,6 +116,16 @@ if (env.FAKE_AGENT_LINES_FILE) {
 
 if (env.FAKE_AGENT_CRASH === '1') {
   process.kill(process.pid, 'SIGKILL');
+}
+
+if (env.FAKE_AGENT_PAUSE_FILE) {
+  const deadline = Date.now() + 60000;
+  while (existsSync(env.FAKE_AGENT_PAUSE_FILE)) {
+    if (Date.now() > deadline) {
+      throw new Error('timed out waiting for daemon upgrade');
+    }
+    await sleep(50);
+  }
 }
 
 const sleepMs = Number(env.FAKE_AGENT_SLEEP_MS ?? 0);

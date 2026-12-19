@@ -38,7 +38,11 @@ export interface AgentAccess {
 }
 
 /** A leased job. On a satellite it also carries the primary's project and agent access. */
-export type ExecJob = LeasedJob & { project?: Project; agent?: AgentAccess };
+export type ExecJob = LeasedJob & {
+  project?: Project;
+  agent?: AgentAccess;
+  restart?: Pick<Workspace, 'repositoryIdentity'>;
+};
 
 /** Isolated: the login files copied into the job's own account home, by name, with the digest they had then. */
 export interface LentLogin {

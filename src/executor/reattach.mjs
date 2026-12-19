@@ -119,7 +119,12 @@ const stopIfStale = async (runtime, item) => {
     // Transfer the lease to the replacement. The monitor renews deferred
     // leases and release() launches only after the old wrapper has exited.
     if (!item.stopping) {
-      runtime.deferred.set(job.id, job);
+      // Refreshing hooks must not authorize a new repository, even for an
+      // older workspace that never recorded a fingerprint.
+      runtime.deferred.set(job.id, {
+        ...job,
+        restart: { repositoryIdentity: state.workspace?.repositoryIdentity },
+      });
       stopJob(runtime, item, 'lost');
     }
     return true;

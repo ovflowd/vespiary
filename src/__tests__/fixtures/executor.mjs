@@ -259,9 +259,10 @@ export const createExecutorHarness = async (options = {}) => {
  * @param {Services} services - The services to read the job from
  * @param {string} id - Job id
  * @param {string[]} states - Accepted states
+ * @param {number} [timeoutMs] - Maximum wait for a state change
  * @returns {ReturnType<Services['jobs']['get']>} The job in its accepted state
  */
-export const waitForState = async (services, id, states) => {
+export const waitForState = async (services, id, states, timeoutMs) => {
   /** @type {string | undefined} */
   let last;
 
@@ -272,7 +273,7 @@ export const waitForState = async (services, id, states) => {
         last = job.state;
         return states.includes(job.state);
       },
-      { what: `job ${id} to reach ${states.join('/')}` }
+      { timeoutMs, what: `job ${id} to reach ${states.join('/')}` }
     );
   } catch (error) {
     throw new Error(

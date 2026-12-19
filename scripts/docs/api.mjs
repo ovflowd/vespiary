@@ -41,6 +41,10 @@ export const whoLabel = op => {
     return 'anyone';
   }
 
+  if (op.sessionOnly && !op.action) {
+    return 'owner session';
+  }
+
   const roles = new Set(op.roles);
   /** @type {string[]} */
   const parts = [];

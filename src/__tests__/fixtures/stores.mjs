@@ -68,6 +68,35 @@ const createSqliteStore = async options => {
 };
 
 /**
+ * Isolates connections opened independently by successive daemons.
+ *
+ * @param {string} url - PostgreSQL test database
+ * @returns {Promise<AsyncDisposable & {url: string}>} Schema-scoped URL
+ */
+export const createTestSchema = async url => {
+  const schema = `vsp_test_${randomBytes(6).toString('hex')}`;
+  const admin = openStore({ driver: 'postgres', url });
+  const scoped = new URL(url);
+  scoped.searchParams.set('options', `-c search_path=${schema}`);
+  try {
+    await admin.exec(`CREATE SCHEMA ${schema}`);
+  } catch (error) {
+    await admin.close();
+    throw error;
+  }
+  return {
+    url: scoped.href,
+    async [Symbol.asyncDispose]() {
+      try {
+        await admin.exec(`DROP SCHEMA ${schema} CASCADE`);
+      } finally {
+        await admin.close();
+      }
+    },
+  };
+};
+
+/**
  * Opens a postgres store in a throwaway schema of the VESPIARY_TEST_PG_URL
  * database.
  *
@@ -76,20 +105,18 @@ const createSqliteStore = async options => {
  * @returns {Promise<TestStore>} The store, whose schema is dropped on cleanup
  */
 const createPostgresStore = async (url, options) => {
-  const schema = `vsp_test_${randomBytes(6).toString('hex')}`;
-  const admin = openStore({ driver: 'postgres', url });
-  await admin.exec(`CREATE SCHEMA ${schema}`);
-  const store = openStore({ driver: 'postgres', url, schema });
+  await using resources = new AsyncDisposableStack();
+  const schema = await createTestSchema(url);
+  resources.use(schema);
+  const store = openStore({ driver: 'postgres', url: schema.url });
+  resources.defer(() => store.close());
 
   if (options.migrate ?? true) {
     await migrate(store);
   }
 
-  return disposableStore(store, null, async () => {
-    await store.close();
-    await admin.exec(`DROP SCHEMA ${schema} CASCADE`);
-    await admin.close();
-  });
+  const cleanup = resources.move();
+  return disposableStore(store, null, () => cleanup.disposeAsync());
 };
 
 /**

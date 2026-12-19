@@ -1,4 +1,5 @@
 import { idParams, samplesQuery } from '#api/helpers.mjs';
+import { recoverySchema } from '#api/routes/job-push.mjs';
 import { listQuery, tailQuery } from '#api/routes/jobs.mjs';
 import { removeSchema } from '#services/jobs.mjs';
 
@@ -39,6 +40,19 @@ const jobFile = (file, summary, what = '') => ({
 
 /** @type {Operation[]} */
 export const JOB_OPERATIONS = [
+  {
+    method: 'POST',
+    path: `${V1}/jobs/:id/recover-push`,
+    id: 'recoverJobPush',
+    body: recoverySchema,
+    tag: 'Jobs',
+    summary: 'Authorize a legacy push to a named Git repository',
+    description:
+      'Only for jobs without a recorded identity. Verify the destination independently. It must match the project and clone URLs. Normal branch and node safeguards apply. The request and outcome are audited.',
+    roles: ADMIN,
+    sessionOnly: true,
+    params: idParams,
+  },
   {
     method: 'GET',
     path: `${V1}/jobs`,

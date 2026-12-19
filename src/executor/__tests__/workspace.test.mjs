@@ -37,7 +37,18 @@ async function setup(t) {
     }),
     log: createLogger({ level: 'silent' }),
   };
-  return { source, manager: createWorkspaceManager(deps), deps };
+  const manager = createWorkspaceManager(deps);
+  /** @param {Job} task - Job with a repository recorded before execution */
+  const preparePush = async task => {
+    const target = project(source);
+    const workspace = await manager.prepare(task, target);
+    workspace.repositoryIdentity = await repositoryIdentity(target, {
+      cwd: workspace.root,
+      env: deps.env,
+    });
+    return workspace;
+  };
+  return { source, manager, deps, preparePush };
 }
 
 /**
@@ -330,7 +341,7 @@ describe('job workspaces', () => {
   });
 
   it('overrides inherited protocol v0 and refuses a remote alias without advancing main', async t => {
-    const { source, manager } = await setup(t);
+    const { source, manager, preparePush } = await setup(t);
     const bare = join(source, 'origin.git');
     git(source, ['clone', '--bare', '--quiet', source, bare]);
     git(bare, [
@@ -341,7 +352,7 @@ describe('job workspaces', () => {
     git(source, ['remote', 'add', 'origin', bare]);
     const old = git(bare, ['rev-parse', 'main']);
     const task = job('j_alias', { branch: 'vespiary/j_alias', title: 'work' });
-    const workspace = await manager.prepare(task, project(source));
+    const workspace = await preparePush(task);
     await writeFile(join(workspace.cwd, 'new'), 'work');
     const result = await manager.finalize({
       workspace,
@@ -362,7 +373,7 @@ describe('job workspaces', () => {
   });
 
   it('fails closed on downgrade or an undisclosed alias at a protected tip', async t => {
-    const { source, manager, deps } = await setup(t);
+    const { source, deps, preparePush } = await setup(t);
     const bare = join(source, 'origin.git');
     git(source, ['clone', '--bare', '--quiet', source, bare]);
     git(source, ['remote', 'add', 'origin', bare]);
@@ -376,7 +387,7 @@ describe('job workspaces', () => {
       branch: 'vespiary/j_hidden',
       title: 'work',
     });
-    const workspace = await manager.prepare(task, project(source));
+    const workspace = await preparePush(task);
     await writeFile(join(workspace.cwd, 'new'), 'work');
     const context = createWorkspaceContext(deps);
     const { probe } = context;
@@ -425,7 +436,7 @@ describe('job workspaces', () => {
     'foo',
   ]) {
     it(`fails closed on a bad creation advertisement: ${scenario}`, async t => {
-      const { source, manager, deps } = await setup(t);
+      const { source, deps, preparePush } = await setup(t);
       const bare = join(source, 'origin.git');
       git(source, ['clone', '--bare', '--quiet', source, bare]);
       git(source, ['remote', 'add', 'origin', bare]);
@@ -433,7 +444,7 @@ describe('job workspaces', () => {
         branch: 'vespiary/j_verify',
         title: 'work',
       });
-      const workspace = await manager.prepare(task, project(source));
+      const workspace = await preparePush(task);
       await writeFile(join(workspace.cwd, 'new'), 'work');
       const context = createWorkspaceContext(deps);
       const { probe } = context;
@@ -492,12 +503,12 @@ describe('job workspaces', () => {
   }
 
   it('blocks even the creating job on retry when a protected branch now shares its tip', async t => {
-    const { source, manager, deps } = await setup(t);
+    const { source, manager, deps, preparePush } = await setup(t);
     const bare = join(source, 'origin.git');
     git(source, ['clone', '--bare', '--quiet', source, bare]);
     git(source, ['remote', 'add', 'origin', bare]);
     const task = job('j_retry', { branch: 'vespiary/j_retry', title: 'work' });
-    const workspace = await manager.prepare(task, project(source));
+    const workspace = await preparePush(task);
     const input = {
       workspace,
       job: task,
@@ -528,13 +539,13 @@ describe('job workspaces', () => {
   });
 
   it('leases a missing destination against an alias created after inspection', async t => {
-    const { source, manager, deps } = await setup(t);
+    const { source, deps, preparePush } = await setup(t);
     const bare = join(source, 'origin.git');
     git(source, ['clone', '--bare', '--quiet', source, bare]);
     git(source, ['remote', 'add', 'origin', bare]);
     const old = git(bare, ['rev-parse', 'main']);
     const task = job('j_race', { branch: 'vespiary/j_race', title: 'work' });
-    const workspace = await manager.prepare(task, project(source));
+    const workspace = await preparePush(task);
     await writeFile(join(workspace.cwd, 'new'), 'work');
     const context = createWorkspaceContext(deps);
     const { run } = context;
@@ -564,14 +575,14 @@ describe('job workspaces', () => {
   });
 
   it('rechecks protected branches and the live remote default before pushing', async t => {
-    const { source, manager } = await setup(t);
+    const { source, manager, preparePush } = await setup(t);
     const bare = join(source, 'origin.git');
     git(source, ['branch', 'trunk']);
     git(source, ['clone', '--bare', '--quiet', source, bare]);
     git(bare, ['symbolic-ref', 'HEAD', 'refs/heads/trunk']);
     git(source, ['remote', 'add', 'origin', bare]);
     const task = job('j_push', { branch: 'trunk', title: 'work' });
-    const workspace = await manager.prepare(task, project(source));
+    const workspace = await preparePush(task);
     const old = git(bare, ['rev-parse', 'trunk']);
     await writeFile(join(workspace.cwd, 'new'), 'work');
     for (const [branch, branchRules] of /** @type {[string,string[]][]} */ ([

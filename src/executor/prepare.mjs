@@ -224,7 +224,9 @@ const resolveJob = async (runtime, item, all) => {
   item.state.accountId = account?.id ?? null;
   job.project = project;
   const { grant, workspace } = await gitWorkspace(runtime, item, project);
-  if (job.mode === 'rw' && workspace.isGit && !isFileProject(project)) {
+  if (job.restart) {
+    workspace.repositoryIdentity = job.restart.repositoryIdentity;
+  } else if (job.mode === 'rw' && workspace.isGit && !isFileProject(project)) {
     workspace.repositoryIdentity = await repositoryIdentity(project, {
       cwd: workspace.root,
       env: runtime.gitEnvironment,

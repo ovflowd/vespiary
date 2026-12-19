@@ -1068,6 +1068,14 @@ Who sees what:
   files. The first connection to a host
   records its SSH host key in `$VESPIARY_HOME/git/known_hosts` (`StrictHostKeyChecking=accept-new`),
   and a changed key fails later commands.
+- **Recovering commits from 0.3.0-rc.3** requires an owner's dashboard session. Jobs that
+  started on rc.3 have no repository fingerprint, so both automatic and ordinary manual
+  pushes are refused. Independently verify the intended repository before sending
+  `POST /api/v1/jobs/:id/recover-push` on the original node with a JSON body such as
+  `{"destination":"https://example.org/team/project.git"}`. The URL must match the Git
+  project and its clone's fetch and push URLs. The audit log records the actor, job,
+  destination hash and outcome. Tokens and the socket cannot authorize recovery.
+  Recovery cannot override a recorded fingerprint or an explicitly unsafe origin.
 - **Branch pushes without a Git account** use credential settings defined directly in the
   daemon's system and global Git configuration. Both automatic and manual pushes ignore
   `include` and `includeIf` when collecting credentials because included files can point into
