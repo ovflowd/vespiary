@@ -1623,6 +1623,137 @@
         ]
       }
     },
+    "/api/v1/merge-queue": {
+      "get": {
+        "operationId": "listMergeQueue",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "List merge queues and standing approvals",
+        "description": "Roles: `admin`.\n\nOne queue per configured project and base branch.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "changeMergeQueue",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Manage reviewed work and landing grants",
+        "description": "Roles: `admin`.\n\nUse the project ID for automatic, manual, pause, resume, grant and revoke. Other actions take the reviewed job ID. Only a fresh owner passkey session can grant, approve or reconcile. Reconcile requires the candidate SHA and outcome (landed or not-landed). Approval requires the exact candidate and expected base commit IDs.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "add",
+                      "up",
+                      "down",
+                      "priority",
+                      "approve",
+                      "remove",
+                      "retry",
+                      "reconcile",
+                      "pause",
+                      "resume",
+                      "grant",
+                      "revoke",
+                      "automatic",
+                      "manual",
+                      "fix"
+                    ]
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "landed",
+                      "not-landed"
+                    ]
+                  },
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "base": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "pattern": "^(?!-)(?!.*\\.\\.)(?!.*\\.lock(?:\\/|$))[\\w-][\\w.-]*(?:\\/[\\w-][\\w.-]*)*(?<!\\.)$"
+                  },
+                  "priority": {
+                    "type": "integer",
+                    "minimum": -1000,
+                    "maximum": 1000
+                  },
+                  "depends": {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  },
+                  "hours": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 168
+                  },
+                  "expected": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{40}$"
+                  },
+                  "candidate": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{40}$"
+                  }
+                },
+                "required": [
+                  "action",
+                  "id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/jobs": {
       "get": {
         "operationId": "listJobs",
@@ -4677,7 +4808,7 @@
                         "default": 1,
                         "type": "integer",
                         "minimum": 1,
-                        "maximum": 16
+                        "maximum": 1
                       },
                       "waitForRequiredCI": {
                         "default": false,

@@ -1,21 +1,126 @@
 # Merge queue
 
-**Protected-branch landing is disabled**, including manual approvals and standing grants.
-A destination lease cannot ensure that the candidate still exists at the reviewed commit
-when the remote updates the base. Checking the source before pushing leaves a race.
+Use **Queue → Merge queue** for reviewed Git jobs. Each project and base has a queue. The
+leader processes one eligible entry at a time in arrival order within each priority.
+The integration and check jobs run on the executor fleet.
 
-Use the repository host's protected pull request workflow for human review, required
-checks and merging. Verify the exact candidate and base there. Vespiary job success,
-review text, signatures and check output do not grant permission to land.
+## Configure a project
 
-The daemon has no queue processor, decision endpoint or integration worker. It neither
-creates integration jobs nor leases jobs marked as created by `merge-queue`. Legacy fix
-jobs requested manually under a user's identity can still run as ordinary jobs. Review
-and cancel any unwanted queued fixes before restarting. The daemon ignores
-stored grants and entries. There is no baseline exemption, CI shortcut or speculative
-landing. The dashboard offers no landing actions. CLI and MCP controls are unavailable.
+Set a default branch and enable job branch pushes. Configure a signing identity and make
+the public key available for verification on the leader. Then enable the queue in
+**Settings → Merge queue** or set project overrides with the CLI.
 
-When upgrading, stop old daemons and drain active integration jobs on every node first.
-Review outstanding branches on the host. Existing records remain in storage, so running
-an older build could reactivate old grants. Queue settings and legacy Land overrides are
-read-only. Their configured bases remain [protected from job pushes](security.md#job-pushes-and-experimental-land).
+```sh
+vespiary projects set demo defaultBranch main
+vespiary projects set demo pushBranches on
+vespiary merge-queue settings --project demo '{"enabled":true,"baseBranches":["main"],"checks":[["npm","test"]],"allowBaselineFailures":false}'
+```
+
+The default check list is empty. Configure dependency installation for read-only check jobs.
+Checks are argument arrays run with the setup environment. They execute code from the
+repository, so only enable them on trusted projects. Signatures are required by default.
+Keep speculative group size at 1, the only supported value in 0.3.0. Configured bases
+remain protected from ordinary job pushes even if the queue is off.
+
+## Queue and review
+
+Run a read-only review with the work job as its parent. Without a base override the
+review starts at the parent's commit. The latest review must succeed on that pushed
+commit, start its result with `APPROVED` alone on a line and contain no line beginning
+with `BLOCKER`. Review the newest fix round. Jobs without checkout evidence need a
+fresh run and review.
+
+Choose **Add to merge queue** on the job page. Enable automatic enrollment to queue
+newly approved work on the first configured base. Agents can use `merge_queue_add` to
+add, reorder or remove work in their project. Removal requires confirmation.
+Use `merge_queue_list` to see queues. Administrators can use `merge_queue_manage` for
+pause, resume, retry and revocation.
+
+```sh
+vespiary merge-queue add j_first --base main
+vespiary merge-queue add j_second --depends j_first
+vespiary merge-queue ls
+vespiary merge-queue up j_second
+vespiary merge-queue pause demo
+vespiary merge-queue resume demo
+```
+
+Dependencies must already be queued and must land first. The leader records the base
+SHA and queues an integration job to apply the reviewed head. By default the executor
+commits a squash with the source message. It can also replay a linear range or keep
+the reviewed head as a merge parent. Check jobs record results for the exact base and
+candidate. With baseline failures allowed, a failing check needs the same exit code and
+output fingerprint on both commits. Variable output may prevent a match. Inspect both
+logs. Set `waitForRequiredCI` for GitHub.com protected status checks.
+
+## Authorize landing
+
+Inspect the two SHAs, review, integration log and check results. Select **Approve Land**
+and verify with an owner passkey. The requester cannot approve. The decision covers
+only that candidate and base. The CLI, agent tools, chat and bearer tokens cannot grant
+approval. To authorize a time window instead, select standing approval in settings,
+then grant it in **Approvals → Merge queue**. Only work reviewed during the window
+qualifies. Revoke the grant there or with `vespiary merge-queue revoke demo`.
+Revoke grants before changing policy. Changes to the remote, branch or verification
+policy can select a separate queue.
+
+## How the update works
+
+Database leases serialize the worker and each base. Before sending a write the leader
+persists an in-progress marker, verifies the integration and check records, fetches the
+named branches, checks ancestry and verifies every incoming signature when required.
+It rechecks leadership, review and authorization. The update always names the immutable
+candidate SHA. Repointing the integration branch cannot substitute another commit.
+
+- For Git remotes, the leader uses an explicit `--force-with-lease=refs/heads/<base>:<expected>`
+  with the verified candidate as source. The remote must still have the expected old SHA
+  when it locks the ref. A concurrent update after advertisement also fails that test.
+- For GitHub.com HTTPS grants and a single-parent squash, the ref API receives the
+  candidate and `force: false` when branch protection prevents force pushes and deletion
+  and applies to administrators. Otherwise the leader uses the explicit Git lease. Any
+  competing forward change then puts the candidate off the new history. Fast-forward
+  alone does not detect a rewind or an intermediate commit in a longer range, so
+  multi-commit updates use the explicit Git lease.
+- For GitLab.com HTTPS grants the leader checks the branch API and uses the Git lease
+  for the write. A merge request's source SHA alone cannot pin the target or guarantee
+  the resulting commit ID.
+
+The leader reads the base back. On confirmation it audits both commits, approver and
+checks and attempts to remove the integration branch under `vespiary/` with a lease
+on its exact tip. A cleanup warning leaves the landed change in place.
+
+## Recover a queue
+
+A moved base or missing or rewritten candidate sends the work back to the front for
+fresh integration and checks. The old decision is discarded. The default limit is
+three retries. A failed entry raises an alert. Inspect its logs, fix and review the
+work again, or use `vespiary merge-queue retry j_first` after a transient failure.
+
+After a lost response the leader reads the base again. An unreadable or inconclusive
+outcome, a mismatch after a successful write, or an interrupted landing pauses the
+queue with **unknown: verify**. Check the host's ref history and audit log for the
+candidate and confirm no write is still in flight. In **Queue**, sign in with a
+fresh owner passkey when prompted and choose the outcome.
+
+- **Mark as landed** verifies that the protected branch contains the candidate,
+  even if the branch has advanced. This satisfies jobs that depend on the entry.
+- **Mark as not landed** verifies that the candidate is absent and requeues the
+  work for fresh integration, checks and approval.
+
+If the host is unavailable or contradicts the selected outcome, the entry stays
+unresolved. After reconciliation, resume the queue. Use **Remove** only to abandon
+work that did not land. Removal leaves its dependents blocked.
+
+The same decision is available through `POST /merge-queue` and MCP
+`merge_queue_manage` with action `reconcile`, the job ID, base, candidate SHA and
+outcome (`landed` or `not-landed`). The CLI takes the fresh passkey session ID
+from a secret input. Use the dashboard origin and omit any API token.
+
+```sh
+vespiary merge-queue reconcile j_first landed --base main --candidate "$SHA" \
+  --url https://vespiary.example.org --session -
+```
+
+The queue stores confirmed landings with both commits and a pending audit record.
+The leader retries audit delivery independently of dependent jobs. Reconciliation
+records the operator and the original approver.

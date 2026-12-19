@@ -450,10 +450,17 @@ once.
 
 ### Job pushes and experimental Land
 
-The [merge queue](merge-queue.md) and experimental Land are disabled. The admin socket,
-sessions, tokens and MCP cannot authorize landing. Review output, check reports and stored
-grants confer no authority. Queue settings are frozen, including project overrides. Extra
-bases in stored global, project and legacy Land policies remain protected.
+Only an owner with a fresh passkey session can authorize the [merge queue](merge-queue.md).
+The dashboard requests a passkey for each grant or decision. The server requires a session
+created within five minutes and accepts it for one landing decision. The admin socket, bearer tokens, chat and agents cannot approve.
+The reserved `land` decision records the tested base and candidate or a time-limited grant.
+A review, message or check report alone cannot authorize an update. A standing grant trusts
+the integration executor and review workflow for its duration. Revoke it before changing
+project settings. Restrict who can change checks, signing and repository configuration.
+
+The leader verifies ancestry before a leased push and uses a non-forcing GitHub ref update
+for single-parent squashes with HTTPS credentials. Protect GitHub bases against force pushes
+and deletion. A missing confirmation can pause the queue for manual verification.
 
 For executor pushes, `main`, `master`, `release/*`, the configured default and the remote's
 advertised default are protected. Add names or trailing-star prefixes in the project's

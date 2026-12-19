@@ -40,6 +40,7 @@ import {
 } from '../helpers.mjs';
 import { follow } from '../job-follow.mjs';
 import { PUSH_ROUTES } from './job-push.mjs';
+import { MERGE_ROUTES } from './merge-queue.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
@@ -379,6 +380,7 @@ const ownJob = requireReadOrOwnJob();
 /** @type {RouteSpec[]} */
 const ROUTES = [
   ...PUSH_ROUTES,
+  ...MERGE_ROUTES,
   { method: 'GET', url: '/jobs', preHandler: requireRead(), handler: listJobs },
   {
     method: 'POST',

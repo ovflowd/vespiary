@@ -1,0 +1,69 @@
+import { randomUUID } from 'node:crypto';
+
+import { saveLane } from './queue-state.mjs';
+/** @import {ModuleContext} from '#src/types.d.ts' */
+/** @import {Lane,Entry} from './merge.mjs' */
+
+const namespace = 'merge.audit';
+
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Lane} old - Leased snapshot
+ * @param {Lane} lane - Confirmed result
+ * @param {{entry:Entry,operator?:string}} outcome - Tested commits and optional reconciler */
+export async function saveOutcome(ctx, old, lane, { entry: e, operator }) {
+  const key = randomUUID();
+  const { kv } = ctx.services;
+  const record = {
+    actor: operator ?? e.actor ?? 'unknown',
+    via: 'merge-queue',
+    action: e.state === 'landed' ? 'merge.landed' : 'merge.not-landed',
+    target: e.id,
+    data: {
+      checks: e.checks,
+      results: e.results,
+      baseline: e.baseline,
+      review: e.review,
+      old: e.base,
+      new: e.candidate,
+      base: lane.base,
+      project: lane.project,
+      approver: e.actor,
+      reconciledBy: operator,
+      confirmedAt: ctx.clock.now(),
+    },
+  };
+  await kv.transaction(async () => {
+    await saveLane(ctx, old, lane);
+    await kv.set(namespace, key, record);
+  });
+  return key;
+}
+
+/** Claim and deliver atomically so a crash cannot duplicate the audit.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {string} [key] - Newly persisted outcome, or drain all pending rows */
+export async function deliver(ctx, key) {
+  const { kv, audit } = ctx.services;
+  let keys;
+  if (key) {
+    keys = [key];
+  } else {
+    keys = await kv.keys(namespace);
+  }
+  for (const id of keys) {
+    try {
+      await kv.transaction(async () => {
+        const row = await kv.get(namespace, id);
+        if (!row) {
+          return;
+        }
+        const claimed = await kv.compareAndSet(namespace, id, row, undefined);
+        if (claimed) {
+          await audit.record(row);
+        }
+      });
+    } catch (error) {
+      ctx.log.warn({ err: error }, 'Will retry merge queue audit');
+    }
+  }
+}

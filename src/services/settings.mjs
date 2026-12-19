@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { storedMergeQueue } from '#config/sections/merge-queue.mjs';
 import {
   assertSection,
   defaultSettings,
@@ -55,10 +56,12 @@ const collectRefs = (section, value) =>
  *
  * @param {SettingsDeps} deps - The store
  * @param {SettingsSection} section - The section
+ * @param {boolean} [replace] - Ignore corrupt queue data on a full replacement
  * @returns {Promise<SettingsEntry>} The section's entry
  */
-const read = async ({ store }, section) => {
-  const schema = SECTION_SCHEMAS[section];
+const read = async ({ store }, section, replace = false) => {
+  const schema =
+    section === 'mergeQueue' ? storedMergeQueue : SECTION_SCHEMAS[section];
   const row = await store.get('SELECT * FROM settings WHERE key = ?', [
     section,
   ]);
@@ -77,7 +80,7 @@ const read = async ({ store }, section) => {
   const parsed = schema.safeParse(
     fromJson(row.value, section === 'mergeQueue' ? null : {})
   );
-  if (section === 'mergeQueue' && !parsed.success) {
+  if (section === 'mergeQueue' && !parsed.success && !replace) {
     throw invalid('Cannot determine protected merge queue bases');
   }
 
@@ -119,12 +122,16 @@ const load = async (deps, section) => {
  * Reads every section.
  *
  * @param {SettingsDeps} deps - The store and cache
+ * @param {SettingsSection} [skip] - Section supplied by the writer
  * @returns {Promise<Settings>} The settings
  */
-const loadAll = async deps => {
+const loadAll = async (deps, skip) => {
   const all = /** @type {any} */ ({});
 
   for (const section of SETTINGS_SECTIONS) {
+    if (section === skip) {
+      continue;
+    }
     const entry = await load(deps, section);
 
     all[section] = entry.value;
@@ -215,7 +222,7 @@ const parseSection = (section, value) => {
  * @returns {Promise<void>}
  */
 const runValidators = async (deps, section, value) => {
-  const stored = await loadAll(deps);
+  const stored = await loadAll(deps, section);
   const all = /** @type {Settings} */ ({ ...stored, [section]: value });
 
   for (const validator of deps.validators) {
@@ -292,14 +299,11 @@ const persist = async ({ store, tx, clock, cache }, current, { value, by }) => {
  * @returns {Promise<SettingsEntry>} The new entry
  */
 const write = async (deps, section, { patch, options }) => {
-  if (section === 'mergeQueue') {
-    throw invalid('Merge queue settings are disabled');
-  }
   if (!options.replace && !isPlainObject(patch)) {
     throw invalid(`settings patch for ${section} must be an object`);
   }
 
-  const current = await load(deps, section);
+  const current = await read(deps, section, options.replace);
   const { expectedVersion } = options;
 
   if (

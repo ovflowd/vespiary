@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { isVespiaryError } from '#core/errors.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
 import {
@@ -193,6 +195,7 @@ const saveBranch = async (runtime, item, metadata) => {
     Object.assign(metadata, {
       repositoryIdentity: workspace.repositoryIdentity,
       commit: git.commit,
+      subjectBody: git.subjectBody,
       commits: git.commits,
       committed: git.committed,
       pushed: git.pushed,
@@ -222,6 +225,13 @@ const saveBranch = async (runtime, item, metadata) => {
 const succeed = async (runtime, item, { status, metadata }) => {
   item.state.model = status.usage.at(-1)?.model ?? item.state.model;
   metadata.model = item.state.model;
+
+  metadata.baseCommit = item.state.workspace?.baseCommit;
+  metadata.mergeBranch = item.state.workspace?.branch;
+  metadata.mergeSource = createHash('sha256')
+    .update(item.state.job.project?.source ?? '')
+    .digest('hex');
+  metadata.mergeReport = status.mergeReport;
   const error = await saveBranch(runtime, item, metadata);
   if (error) {
     await releaseGit(runtime, item);

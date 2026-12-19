@@ -25,6 +25,7 @@ it('rejects invalid refs, commands, durations and retry limits', () => {
     { approvalHours: 169 },
     { maxRetries: -1 },
     { speculativeGroupSize: 0 },
+    { speculativeGroupSize: 2 },
     { mergeMethod: 'force' },
     { enabled: 'true' },
     { unexpected: true },

@@ -6,6 +6,7 @@ import { CLI_REFRESH_MS, refreshCliAccounts } from './cli-tokens.mjs';
 import { MIGRATED_KEY } from './constants.mjs';
 import { createDeviceFlows } from './device.mjs';
 import { hostDeps } from './host-deps.mjs';
+import { tick } from './processor.mjs';
 import { registerGitRoutes } from './routes.mjs';
 
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
@@ -67,6 +68,7 @@ export const createGitModule = (options = {}) => {
   let devices = null;
   /** @type {NodeJS.Timeout | undefined} */
   let timer;
+  /** @type {NodeJS.Timeout|undefined} */ let queueTimer;
 
   return {
     name: 'git',
@@ -96,6 +98,11 @@ export const createGitModule = (options = {}) => {
           }
         };
         void resume();
+        queueTimer = every(
+          15000,
+          () => tick(ctx),
+          err => ctx.log.warn({ err }, 'Merge queue failed')
+        );
       }
     },
 
@@ -105,8 +112,9 @@ export const createGitModule = (options = {}) => {
      * @returns {Promise<void>}
      */
     async stop() {
-      clearInterval(timer);
+      clearInterval(queueTimer);
       devices?.stop();
+      clearInterval(timer);
     },
 
     /**

@@ -1,5 +1,7 @@
 import { useState } from 'preact/hooks';
 
+import { ActionButton } from '../components/buttons.mjs';
+import { SelectField } from '../components/fields.mjs';
 import { JobActions } from '../components/job-actions.mjs';
 import { Markdown } from '../components/markdown.mjs';
 import { Notice } from '../components/notice.mjs';
@@ -9,6 +11,8 @@ import { api, ApiError } from '../lib/api.mjs';
 import { ACTIVE_STATES, FINISHED_STATES } from '../lib/constants.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { mergeEntries } from '../lib/merge-queue.mjs';
+import { isAdmin } from '../lib/rights.mjs';
 import { jobPath, navigate } from '../lib/router.mjs';
 import { JobApprovals } from './job/approval-notice.mjs';
 import { JobDetails, JobTimeline } from './job/job-details.mjs';
@@ -16,6 +20,7 @@ import { JobHeader, PromptCard } from './job/job-header.mjs';
 import { LogView } from './job/log-view.mjs';
 import { PushNotice } from './job/push-notice.mjs';
 import { UsageAndLoad } from './job/usage-and-load.mjs';
+import { useMergeQueue } from './merge-queue.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -146,6 +151,7 @@ const JobFiles = ({ job, tab, setTab }) => {
  */
 const JobView = ({ job, reload, tab, setTab }) =>
   html`<${JobHeader} job=${job}>
+      <${MergeAction} key=${job.id} job=${job} />
       <${JobActions}
         job=${job}
         reload=${reload}
@@ -182,6 +188,7 @@ const JobView = ({ job, reload, tab, setTab }) =>
  * @returns {Markup} The page
  */
 export const JobPage = ({ id }) => {
+  const merges = useMergeQueue();
   const job = useResource(
     signal => api.get(`/jobs/${encodeURIComponent(id)}`, { signal }),
     [id],
@@ -200,9 +207,39 @@ export const JobPage = ({ id }) => {
   }
 
   return html`<${JobView}
-    job=${job.data}
+    job=${{ ...job.data, bases: (merges.data ?? []).filter((/** @type {any} */ lane) => lane.project === job.data.projectId).map((/** @type {any} */ lane) => lane.base), merge: mergeEntries(merges.data).find(e => e.id === id) }}
     reload=${job.reload}
     tab=${tab}
     setTab=${setTab}
   />`;
 };
+
+/** @param {{job:any}} props - Reviewed work and eligible branches */
+function MergeAction({ job }) {
+  const [target, setTarget] = useState('');
+  if (
+    !isAdmin() ||
+    job.kind !== 'agent' ||
+    job.state !== 'succeeded' ||
+    !job.metadata?.pushed ||
+    !job.bases.length ||
+    ['landing', 'landed'].includes(job.merge?.state)
+  ) {
+    return null;
+  }
+  const base =
+    job.merge?.target ?? (job.bases.includes(target) ? target : job.bases[0]);
+  /** Apply the action to the displayed branch. */
+  const change = async () => {
+    await api.post('/merge-queue', {
+      action: job.merge ? 'remove' : 'add',
+      id: job.id,
+      base,
+    });
+    navigate('/queue?view=merge');
+  };
+  return html`${!job.merge && job.bases.length > 1 && html`<${SelectField} label="Base branch" value=${base} options=${job.bases} onChange=${setTarget} />`}<${ActionButton}
+      onClick=${change}
+      >${job.merge ? 'Remove from merge queue' : 'Add to merge queue'}<//
+    >`;
+}

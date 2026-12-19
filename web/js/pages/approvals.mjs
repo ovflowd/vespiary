@@ -5,12 +5,13 @@ import { Tabs } from '../components/tabs.mjs';
 import { PageHeader } from '../components/ui.mjs';
 import { DECIDED_APPROVAL_STATES } from '../lib/constants.mjs';
 import { html } from '../lib/html.mjs';
-import { isProjectLimited } from '../lib/rights.mjs';
+import { isAdmin, isProjectLimited } from '../lib/rights.mjs';
 import { location, setQuery } from '../lib/router.mjs';
 import { status } from '../lib/status.mjs';
 import { HistoryView } from './approvals/history.mjs';
 import { focusPageTitle, PendingView } from './approvals/pending.mjs';
 import { SingleView } from './approvals/single.mjs';
+import { MergeQueue } from './merge-queue.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -27,6 +28,7 @@ const tabsOf = pending => [
       ? html`Pending <span class="count">${pending}</span>`
       : 'Pending',
   },
+  ...(isAdmin() ? [{ id: 'merge', label: 'Merge queue' }] : []),
   { id: 'history', label: 'History' },
 ];
 
@@ -62,7 +64,10 @@ export const ApprovalsPage = () => {
   const { query } = location.value;
   const ref = query.get('ref');
   useFocusOnRef(ref);
-  const view = query.get('view') === 'history' ? 'history' : 'pending';
+  let view = query.get('view') === 'history' ? 'history' : 'pending';
+  if (isAdmin() && query.get('view') === 'merge') {
+    view = 'merge';
+  }
   const state = query.get('state') ?? '';
   const header = html`<${PageHeader}
     title="Approvals"
@@ -100,7 +105,8 @@ export const ApprovalsPage = () => {
           ? html`<${HistoryView}
               state=${DECIDED_APPROVAL_STATES.includes(state) ? state : ''}
             />`
-          : html`<${PendingView} />`
+          : view === 'pending' && html`<${PendingView} />`
       }
+      ${view === 'merge' && html`<${MergeQueue} approvals />`}
     </div>`;
 };

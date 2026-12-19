@@ -263,33 +263,26 @@ describe('git routes', () => {
     await call(path, { method: 'DELETE' });
   });
 
-  it('has no landing or control endpoint even on the admin socket', async () => {
-    for (const action of [
-      'add',
-      'approve',
-      'grant',
-      'automatic',
-      'remove',
-      'priority',
-      'up',
-      'down',
-      'retry',
-      'fix',
-      'resume',
-    ]) {
+  it('requires a passkey for landing even on the admin socket', async () => {
+    const { token } = await d.services.tokens.create({
+      label: 'queue admin',
+      role: 'admin',
+    });
+    for (const action of ['approve', 'grant']) {
+      const denied = await d.httpFetch('/api/v1/merge-queue', {
+        token,
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action, id: 'web' }),
+      });
+      assert.equal(denied.status, 403);
       const result = await call('/merge-queue', {
         method: 'POST',
         body: { action, id: 'web' },
       });
-      assert.equal(result.status, 404, action);
+      assert.equal(result.status, 403);
     }
-    const settings = await call('/settings/mergeQueue', {
-      method: 'PATCH',
-      body: { enabled: true },
-    });
-    assert.equal(settings.status, 400);
   });
-
   it('adds accounts and profiles without ever answering with a secret', async () => {
     const token = await call('/git/accounts', {
       method: 'POST',

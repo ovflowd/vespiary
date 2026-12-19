@@ -77,6 +77,7 @@ export interface FinalizeInput {
 }
 
 export interface FinalizeResult {
+  subjectBody?: string;
   securityAlert?: boolean;
   commit: string | null;
   commits: number;

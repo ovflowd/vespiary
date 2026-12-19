@@ -159,7 +159,8 @@ The executor rejects forged approval, sign-off and attribution trailers in agent
 An unsafe title falls back to `Job changes`. The final message including trailers is limited
 to 65,536 bytes. Invalid trailer expansions or an oversized result stop the commit.
 
-The [merge queue](merge-queue.md) is disabled. A message never authorizes landing.
+The [merge queue](merge-queue.md) runs on the leader. Database leases serialize processing
+and landing. The executor fleet builds and checks candidates. Only the leader updates a base.
 
 ## The orchestrator
 

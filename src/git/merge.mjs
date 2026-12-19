@@ -1,0 +1,355 @@
+import { z } from 'zod';
+
+import { baseBranch } from '#config/sections/merge-queue.mjs';
+import { conflict, forbidden } from '#core/errors.mjs';
+
+import { edit, waitingEntry } from './edit-entry.mjs';
+import { containsCandidate } from './land.mjs';
+import { saveOutcome, deliver } from './queue-audit.mjs';
+import { policyFor, commitRoot } from './queue-policy.mjs';
+import { readLane, saveLane, reviewed } from './queue-state.mjs';
+/** @import {Project, Job} from '#services/types.d.ts' */
+/** @import {ModuleContext} from '#src/types.d.ts' */
+/**
+ * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,retries?:number,fix?:string}} Entry
+ * @typedef {{project:string,name:string,base:string,key:string,paused:boolean,automatic?:boolean,entries:Entry[],grant?:{actor:string,until:number,since:number}}} Lane
+ */
+export { readLane, saveLane, reviewed };
+
+const publicActions = new Set(['add', 'up', 'down', 'priority', 'remove']);
+export const controls = z.strictObject({
+  action: z.enum([
+    'add',
+    'up',
+    'down',
+    'priority',
+    'approve',
+    'remove',
+    'retry',
+    'reconcile',
+    'pause',
+    'resume',
+    'grant',
+    'revoke',
+    'automatic',
+    'manual',
+    'fix',
+  ]),
+  outcome: z.enum(['landed', 'not-landed']).optional(),
+  id: z.string().min(1).max(100),
+  base: baseBranch.optional(),
+  priority: z.number().int().min(-1000).max(1000).optional(),
+  depends: z.array(z.string().min(1).max(100)).max(50).optional(),
+  hours: z.number().int().min(1).max(168).optional(),
+  expected: z
+    .string()
+    .regex(/^[a-f0-9]{40}$/)
+    .optional(),
+  candidate: z
+    .string()
+    .regex(/^[a-f0-9]{40}$/)
+    .optional(),
+});
+/** @param {ModuleContext} ctx - Daemon */
+export async function lanes(ctx) {
+  const projects = await ctx.services.projects.list();
+  const out = [];
+  for (const p of projects) {
+    if (p.sourceKind !== 'git' || !p.pushBranches) {
+      continue;
+    }
+    const policy = await policyFor(ctx, p);
+    for (const base of policy.enabled ? policy.bases : []) {
+      const lane = await readLane(ctx, p, base);
+      out.push({
+        ...lane,
+        approvalHours: policy.approvalHours,
+        approvalMode: policy.approvalMode,
+        commitRoot: commitRoot(p.source),
+        automatic: lane.automatic ?? policy.queueReviewedWork,
+        requireSignature: policy.requireSignature,
+        checks: policy.checks,
+      });
+    }
+  }
+  return out;
+}
+/** @param {Lane} lane - Current queue */
+export function nextEntry(lane) {
+  if (lane.paused) {
+    return;
+  }
+  return (
+    lane.entries.find(e =>
+      [
+        'checking',
+        'rebasing',
+        'landing',
+        'approved',
+        'needs decision',
+      ].includes(e.state)
+    ) ??
+    lane.entries.find(
+      e =>
+        e.state === 'waiting' &&
+        e.depends.every(id =>
+          lane.entries.some(d => d.id === id && d.state === 'landed')
+        )
+    )
+  );
+}
+
+/** @param {ModuleContext} ctx - Daemon
+ * @param {z.infer<typeof controls>} input - Command */
+async function resolveWork(ctx, { action, id }) {
+  const { jobs } = ctx.services;
+  let job = null;
+  if (
+    !['pause', 'resume', 'grant', 'revoke', 'automatic', 'manual'].includes(
+      action
+    )
+  ) {
+    job = await jobs.get(id);
+    if (action === 'add') {
+      job = await jobs.latestRound(job);
+    }
+  }
+  return job;
+}
+/** @param {Lane} lane - Project queue
+ * @param {z.infer<typeof controls>} input - Command
+ * @param {string} actor - Owner
+ * @param {number} now - Grant start */
+function configure(lane, input, actor, now) {
+  const { action } = input;
+  if (action === 'grant') {
+    lane.grant = {
+      actor,
+      since: now,
+      until: now + (input.hours ?? 1) * 3600000,
+    };
+  } else if (action === 'revoke') {
+    delete lane.grant;
+  } else if (action === 'automatic' || action === 'manual') {
+    lane.automatic = action === 'automatic';
+  } else {
+    lane.paused = action === 'pause';
+  }
+}
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Project
+ * @param {Job} job - Failed work
+ * @param {string} actor - Operator */
+async function fix(ctx, lane, job, actor) {
+  const e = lane.entries.find(item => item.id === job.id);
+  if (e?.state !== 'failed' || e.fix || !job.branch) {
+    throw conflict('No failed work to fix');
+  }
+  const root = job.branch.replace(/-r\d+$/, '');
+  const round = Number(job.branch.match(/-r(\d+)$/)?.[1] ?? 0) + 1;
+  const child = await ctx.services.queue.enqueue(
+    {
+      project: job.projectId,
+      parentId: job.id,
+      title: `Fix integration of ${job.id}`,
+      prompt: `Resolve the integration failure of ${job.id}. See integration job ${e.integration ?? 'unavailable'} and check jobs ${e.checks?.join(', ') ?? 'unavailable'}. Preserve the original change and leave a fix for review.`,
+      mode: 'rw',
+      baseRef: e.head,
+      branch: `${root}-r${round}`,
+    },
+    { by: actor }
+  );
+  e.fix = child.id;
+}
+/** @param {ModuleContext} ctx - Daemon
+ * @param {z.infer<typeof controls>} input - Validated command
+ * @param {string} actor - Caller
+ * @param {boolean} owner - Owner session or local socket */
+export async function control(ctx, input, actor, owner) {
+  const { action } = input;
+  if (!allowed(action, owner)) {
+    throw forbidden('Owner approval required');
+  }
+  const { projects, audit } = ctx.services;
+  const job = await resolveWork(ctx, input);
+  const id = job?.id ?? input.id;
+  const p = await projects.get(job?.projectId ?? id);
+  const old = await readLane(ctx, p, input.base);
+  if (old.entries.some(e => e.inFlight)) {
+    throw conflict('Landing in progress');
+  }
+
+  if (action === 'reconcile') {
+    return resolveOutcome(ctx, p, old, { input, actor });
+  }
+  const lane = structuredClone(old);
+  const entries = lane.entries;
+  if (!job) {
+    const policy = await policyFor(ctx, p);
+    if (action === 'grant' && policy.approvalMode !== 'standing') {
+      throw conflict('Select standing approval in merge queue settings first');
+    }
+    configure(
+      lane,
+      {
+        ...input,
+        hours: Math.min(
+          input.hours ?? policy.approvalHours,
+          policy.approvalHours
+        ),
+      },
+      actor,
+      ctx.clock.now()
+    );
+  } else if (action === 'fix') {
+    await fix(ctx, lane, job, actor);
+  } else if (action === 'add') {
+    const review = await reviewed(ctx, p, job);
+    if (owner) {
+      forgetRemoval(entries, job.id);
+    }
+    addReviewed(entries, job, review, { ...input, requester: actor });
+  } else {
+    edit(entries, input, actor);
+  }
+  sortEntries(entries);
+  await recordLand(ctx, lane, input, actor);
+  await saveLane(ctx, old, lane);
+  await audit.record({
+    actor,
+    via: 'merge-queue',
+    action: `merge.${action}`,
+    target: id,
+    data: input,
+  });
+}
+
+/** Invalidate prior checks and decisions on a new review, preserving explicit removals.
+ * @param {Entry[]} entries - Queue
+ * @param {string} id - Reviewed work
+ * @param {string} review - Latest verdict */
+function replaceReview(entries, id, review) {
+  const index = entries.findIndex(e => e.id === id);
+  const existing = entries[index];
+  if (!existing) {
+    return;
+  }
+  if (
+    existing.review === review ||
+    ['removed', 'landed', 'landing', 'unknown: verify'].includes(existing.state)
+  ) {
+    throw conflict('Already queued');
+  }
+  entries.splice(index, 1);
+  return existing;
+}
+
+/** @param {Entry[]} entries - Queue
+ * @param {Job} job - Reviewed work
+ * @param {Job} review - Latest verdict
+ * @param {z.infer<typeof controls> & {requester:string}} input - Ordering */
+function addReviewed(entries, job, review, input) {
+  const { id } = job;
+  const previous = replaceReview(entries, id, review.id);
+  const depends = input.depends ?? previous?.depends ?? [];
+  if (
+    depends.some(d => !entries.some(e => e.id === d && e.state !== 'removed'))
+  ) {
+    throw conflict('Queue dependencies first');
+  }
+  entries.push({
+    id,
+    author: job.createdBy,
+    requester: input.requester,
+    reviewedAt: Number(review.finishedAt),
+    review: review.id,
+    head: job.metadata.commit,
+    depends,
+    priority: input.priority ?? previous?.priority ?? 0,
+    state: 'waiting',
+  });
+}
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Project queue
+ * @param {z.infer<typeof controls>} input - Decision
+ * @param {string} actor - Owner */
+async function recordLand(ctx, lane, input, actor) {
+  const { action, id } = input;
+  if (action === 'approve' || action === 'grant') {
+    const requester =
+      lane.entries.find(e => e.id === id)?.requester ?? 'merge-queue';
+    const approval = await ctx.services.approvals.create(
+      {
+        kind: 'land',
+        summary: `Land ${input.candidate ?? 'reviewed work'} on ${lane.name}/${lane.base}`,
+        requestedBy: requester,
+        detail: { ...input, queue: lane.key },
+        jobId: action === 'approve' ? id : undefined,
+      },
+      { system: true }
+    );
+    await ctx.services.approvals.decide(approval.id, {
+      approve: true,
+      by: actor,
+      via: 'merge-queue',
+      roles: ['owner'],
+    });
+  }
+}
+/** @param {Entry[]} entries - Queue
+ * @param {string} id - Reviewed job */
+function forgetRemoval(entries, id) {
+  const index = entries.findIndex(e => e.id === id && e.state === 'removed');
+  if (index >= 0) {
+    entries.splice(index, 1);
+  }
+}
+/** Preserve a moved entry's place ahead of new work.
+ * @param {Entry[]} entries - Queue in arrival order */
+function sortEntries(entries) {
+  entries.sort((a, b) => {
+    if (a.state === 'waiting' && b.state === 'waiting') {
+      return (
+        Number(Boolean(b.retries)) - Number(Boolean(a.retries)) ||
+        b.priority - a.priority
+      );
+    }
+    return Number(a.state === 'waiting') - Number(b.state === 'waiting');
+  });
+}
+
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Project} p - Target project
+ * @param {Lane} old - Snapshot before verification
+ * @param {{input:z.infer<typeof controls>,actor:string}} decision - Owner decision */
+async function resolveOutcome(ctx, p, old, { input, actor }) {
+  const lane = structuredClone(old);
+  const entry = lane.entries.find(e => e.id === input.id);
+  if (
+    entry?.state !== 'unknown: verify' ||
+    !input.outcome ||
+    !input.candidate ||
+    entry.candidate !== input.candidate
+  ) {
+    throw conflict('Expected an ambiguous landing and its exact candidate');
+  }
+  const landed = await containsCandidate(ctx, p, lane, entry);
+  if (landed !== (input.outcome === 'landed')) {
+    throw conflict('Remote history contradicts the selected outcome');
+  }
+  if (landed) {
+    entry.state = 'landed';
+    delete entry.reason;
+  } else {
+    lane.entries[lane.entries.indexOf(entry)] = waitingEntry(entry);
+    sortEntries(lane.entries);
+  }
+  const key = await saveOutcome(ctx, old, lane, { entry, operator: actor });
+  await deliver(ctx, key);
+}
+
+/** @param {string} action - Requested operation
+ * @param {boolean} owner - Privileged caller */
+function allowed(action, owner) {
+  return owner || publicActions.has(action);
+}

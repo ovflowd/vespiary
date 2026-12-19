@@ -35,7 +35,7 @@ it('uses valid messages and adds trailers even on fallback', async () => {
   }
 });
 
-it('disables even internal experimental Land approvals', async () => {
+it('rejects unbound Land approvals even from internal callers', async () => {
   await using t = await createTestServices();
   await assert.rejects(
     t.services.approvals.create(

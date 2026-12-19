@@ -19,9 +19,11 @@ import { api } from '../lib/api.mjs';
 import { plural } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { mergeEntries } from '../lib/merge-queue.mjs';
 import { deniedReason, isAdmin, isProjectLimited } from '../lib/rights.mjs';
-import { setQuery } from '../lib/router.mjs';
+import { location, setQuery } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
+import { useMergeQueue, MergePanel } from './merge-queue.mjs';
 import { DeleteButtons, HISTORY_STATES } from './queue/history.mjs';
 import { JobRow } from './queue/job-row.mjs';
 import { useJobs } from './queue/jobs.mjs';
@@ -462,6 +464,9 @@ export const QueuePage = () => {
   const projectList = projects.data?.projects ?? [];
   const queueable = projectList.filter(item => !deniedReason('queue', item));
   const { key, jobs } = useJobs(query);
+  const merges = useMergeQueue();
+  const entries = mergeEntries(merges.data);
+  const merging = isAdmin() && location.value.query.get('view') === 'merge';
   const selection = useSelection([key]);
   /** Closes the dialog and reloads. */
   const queued = () => {
@@ -491,16 +496,20 @@ export const QueuePage = () => {
     <//>
     <${Tabs}
       label="Queue views"
-      value=${view}
+      value=${merging ? 'merge' : view}
       onChange=${switchView}
-      tabs=${VIEW_TABS}
+      tabs=${isAdmin() ? [...VIEW_TABS, { id: 'merge', label: 'Merge queue' }] : VIEW_TABS}
     />
-    <${JobsPanel}
-      query=${query}
-      jobs=${jobs}
-      projects=${projectList}
-      selection=${selection}
-    />
+    ${
+      merging
+        ? html`<${MergePanel} resource=${merges} />`
+        : html`<${JobsPanel}
+            query=${query}
+            jobs=${{ ...jobs, data: jobs.data && { ...jobs.data, jobs: jobs.data.jobs.map((/** @type {any} */ job) => ({ ...job, merge: entries.find(e => e.id === job.id) })) } }}
+            projects=${projectList}
+            selection=${selection}
+          />`
+    }
     <${EnqueueDialog}
       open=${enqueueing}
       projects=${queueable}

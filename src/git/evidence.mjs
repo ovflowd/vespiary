@@ -1,0 +1,93 @@
+import { z } from 'zod';
+
+import { conflict } from '#core/errors.mjs';
+/** @import {ModuleContext} from '#src/types.d.ts' */
+/** @import {Entry} from './merge.mjs' */
+/** @import {policyFor} from './queue-policy.mjs' */
+/** @param {string[]} baseline - One fingerprint per check
+ * @param {string[]} result - Same commands on the proposed commit */
+export const regressions = (baseline, result) =>
+  result.flatMap((v, i) => (v === 'ok' || baseline[i] === v ? [] : [i + 1]));
+
+/** @param {import('#services/types.d.ts').Job} job - Finished integration
+ * @param {Entry} e - Expected base
+ * @param {string} sourceHash - Original remote
+ * @param {string} method - History policy */
+export function validateIntegration(job, e, sourceHash, method) {
+  const m = job.metadata;
+  if (
+    job.state !== 'succeeded' ||
+    !/^INTEGRATED(?:\r?\n|$)/.test(job.resultSummary ?? '') ||
+    m.committed !== true ||
+    m.pushed !== true ||
+    !z
+      .string()
+      .regex(/^[a-f0-9]{40}$/)
+      .safeParse(m.commit).success ||
+    (method === 'squash' ? m.commits !== 1 : !(m.commits > 0)) ||
+    m.baseCommit !== e.base ||
+    !z
+      .string()
+      .regex(/^(?!-)(?!.*\.\.)[\w./-]+$/)
+      .safeParse(m.mergeBranch).success ||
+    m.mergeSource !== sourceHash
+  ) {
+    throw conflict(
+      job.error ?? job.pushError ?? job.resultSummary ?? 'Integration failed'
+    );
+  }
+  e.branch = m.mergeBranch;
+  e.candidate = m.commit;
+}
+/** @param {ModuleContext} ctx - Leader
+ * @param {Entry} e - Work
+ * @param {Awaited<ReturnType<typeof policyFor>>} policy - Checks
+ * @param {string} sourceHash - Original remote */
+export async function compare(ctx, e, policy, sourceHash) {
+  const count = policy.checks.length;
+  const { jobs } = ctx.services;
+  if (count && e.checks?.length !== 2) {
+    throw conflict('Missing check jobs');
+  }
+  const reports = [];
+  for (const id of e.checks ?? []) {
+    const job = await jobs.get(id);
+    if (['queued', 'leased', 'running'].includes(job.state)) {
+      return;
+    }
+    const report = z
+      .array(z.string().regex(/^(?:ok|[1-9]\d*-[a-f0-9]{64})$/))
+      .length(count)
+      .safeParse(job.metadata.mergeReport);
+    if (
+      job.state !== 'succeeded' ||
+      !report.success ||
+      job.metadata.baseCommit !== [e.base, e.candidate][reports.length] ||
+      job.metadata.mergeSource !== sourceHash
+    ) {
+      throw conflict(job.error ?? 'Missing check results');
+    }
+    reports.push(report.data);
+  }
+  evaluate(e, reports, policy);
+}
+/** @param {Entry} e - Candidate
+ * @param {string[][]} reports - Baseline and candidate
+ * @param {Awaited<ReturnType<typeof policyFor>>} policy - Check requirements */
+function evaluate(e, reports, policy) {
+  e.checkedHead = e.candidate;
+  e.checkedBase = e.base;
+  e.results = reports[1] ?? [];
+  e.baseline = reports[0] ?? [];
+  if (policy.pauseOnRedBase && e.baseline.some(v => v !== 'ok')) {
+    throw conflict('Base checks failed');
+  }
+  const failures = regressions(
+    policy.allowBaselineFailures ? e.baseline : [],
+    reports[1] ?? []
+  );
+  if (failures.length) {
+    throw conflict(`New failures in checks ${failures.join(', ')}`);
+  }
+  e.state = 'needs decision';
+}
