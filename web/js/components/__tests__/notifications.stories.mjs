@@ -30,6 +30,7 @@ export const SmallScreen = {
   beforeEach: () => {
     const get = api.get;
     api.get = async () => ({
+      unconfirmedChats: ['telegram'],
       count: 2,
       critical: 1,
       next: null,
@@ -51,5 +52,9 @@ export const SmallScreen = {
     await waitFor(() => expect(canvas.getByText('Job failed')).toBeVisible());
     await waitFor(() => expect(canvas.queryByText('Work finished')).toBeNull());
     await userEvent.clear(search);
+    await userEvent.click(canvas.getByText('Chat delivery'));
+    await expect(
+      canvas.getByText(/telegram — Confirm this chat/)
+    ).toBeVisible();
   },
 };

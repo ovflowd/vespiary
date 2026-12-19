@@ -63,7 +63,7 @@ export const Bell = () => {
 /**
  * Load successive pages while the panel is visible.
  * @param {AbortSignal} signal - Cancellation
- * @returns {Promise<{expanded:boolean,delivery?:any,items:Entry[],count:number,critical:number}>} Inbox
+ * @returns {Promise<{expanded:boolean,delivery?:any,unconfirmedChats?:string[],items:Entry[],count:number,critical:number}>} Inbox
  */
 const load = async signal => {
   const size = open.value ? 500 : 1;
@@ -254,10 +254,10 @@ const useShortcut = () => {
 
 /**
  * Manage optional direct messages without affecting shared channels.
- * @param {{delivery:any,reload:()=>Promise<void>}} props - Personal settings
+ * @param {{delivery:any,unconfirmedChats?:string[],reload:()=>Promise<void>}} props - Personal settings
  * @returns {Markup} Editor
  */
-const Delivery = ({ delivery, reload }) => {
+const Delivery = ({ delivery, unconfirmedChats = [], reload }) => {
   /**
    * Save the selected kinds, destinations and quiet hours.
    * @param {SubmitEvent} event - Form submission
@@ -296,6 +296,7 @@ const Delivery = ({ delivery, reload }) => {
             </div>
           </fieldset>`
       )}
+      ${unconfirmedChats.map(platform => html`<p key=${platform}>${platform} — Confirm this chat by sending <code>/link</code> to the bot privately. Include your link code after the command.</p>`)}
       <p>Quiet hours (UTC, equal hours disable)</p>
       ${['start', 'end'].map(name => html`<label>${name}<input type="number" name=${name} value=${delivery?.[name] ?? 0} min="0" max="23" required /></label>`)}
       <button type="submit">Save delivery</button>
@@ -358,7 +359,7 @@ export const Notifications = () => {
               </button>
             </div>
             <${ErrorNotice} error=${error} retry=${reload} />
-            ${data?.expanded ? html`<${Delivery} delivery=${data.delivery} reload=${reload} /><${Inbox} items=${data.items} change=${change} />` : !error && html`<${Skeleton} />`}
+            ${data?.expanded ? html`<${Delivery} delivery=${data.delivery} unconfirmedChats=${data.unconfirmedChats} reload=${reload} /><${Inbox} items=${data.items} change=${change} />` : !error && html`<${Skeleton} />`}
           </aside>`
         : null
     }`;

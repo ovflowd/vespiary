@@ -228,3 +228,9 @@ export const debianHost = () => ({
     },
   },
 });
+
+export const tmuxPolicy = {
+  'apt-cache policy tmux': {
+    stdout: 'tmux:\n  Installed: 3.3a-3\n  Candidate: 3.3a-3+deb12u1\n',
+  },
+};

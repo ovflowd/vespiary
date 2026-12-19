@@ -1,6 +1,7 @@
 import { startOfUtcDay } from '#core/clock.mjs';
 import { VERSION } from '#core/version.mjs';
 import { isTrusted } from '#messaging/model.mjs';
+import { unconfirmedChats } from '#messaging/notification-delivery.mjs';
 import { webChatOn } from '#messaging/web-chat.mjs';
 import { orchestratorSpecs } from '#orchestrator/instances.mjs';
 import { USAGE_LIMITED_KV } from '#services/constants.mjs';
@@ -217,7 +218,7 @@ const getStatus = async (ctx, request) => {
 const inbox = async (ctx, request) => {
   const auth = authOf(request);
   const projectIds = await readScope(ctx.services, auth);
-  return notifications(
+  const page = await notifications(
     ctx.services,
     {
       projectIds,
@@ -236,6 +237,11 @@ const inbox = async (ctx, request) => {
           : undefined,
     }
   );
+  if (!auth.personId) {
+    return page;
+  }
+  const pending = await unconfirmedChats(ctx.services, auth.personId);
+  return { ...page, unconfirmedChats: pending };
 };
 
 /** @type {RouteSpec[]} */

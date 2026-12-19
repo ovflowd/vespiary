@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { scrubText } from '#core/scrub.mjs';
+
 import {
   advisoriesSchema,
   advisoryStatusSchema,
@@ -13,9 +15,9 @@ import { INSTALL_COMMAND } from './constants.mjs';
  * @returns {z.ZodString} The schema
  */
 const text = (max = 500) => z.string().max(max);
-// System tools also report package versions such as 1:2.47.2-0.1.
-const version = text(64)
-  .regex(/^(?:v|\d+:)?\d+\.\d+(?:[.+~-][0-9A-Za-z]+)*$/)
+const version = text(128)
+  .regex(/^[0-9A-Za-z.+~:_^-]+$/)
+  .refine(value => scrubText(value) === value)
   .nullable();
 
 /** A target: `agent:<name>`, `system:<tool>` or `vespiary`. */

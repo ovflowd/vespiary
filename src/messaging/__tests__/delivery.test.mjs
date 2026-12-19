@@ -8,7 +8,7 @@ import {
   APPROVAL_MESSAGES_NAMESPACE,
   OUTBOX_NAMESPACE,
 } from '../constants.mjs';
-import { deliverInbox } from '../notification-delivery.mjs';
+import { deliverInbox, unconfirmedChats } from '../notification-delivery.mjs';
 import { enqueueInternal, enqueueNotification } from '../outbox.mjs';
 import { createHarness, GROUP, PHONES } from './fixtures/harness.mjs';
 
@@ -787,6 +787,11 @@ for (const change of [
       );
       h.sent(channel).length = 0;
     }
+    const pending = await unconfirmedChats(services, person.id);
+    assert.deepEqual(
+      pending,
+      ['unverified', 'group'].includes(change) ? ['telegram'] : []
+    );
     await createProject(services, 'restricted');
     const job = await services.queue.enqueue(
       { project: 'restricted', title: 'private', prompt: 'work' },

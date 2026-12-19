@@ -15679,8 +15679,8 @@
                                   "anyOf": [
                                     {
                                       "type": "string",
-                                      "maxLength": 64,
-                                      "pattern": "^(?:v|\\d+:)?\\d+\\.\\d+(?:[.+~-][0-9A-Za-z]+)*$"
+                                      "maxLength": 128,
+                                      "pattern": "^[0-9A-Za-z.+~:_^-]+$"
                                     },
                                     {
                                       "type": "null"
@@ -15691,8 +15691,8 @@
                                   "anyOf": [
                                     {
                                       "type": "string",
-                                      "maxLength": 64,
-                                      "pattern": "^(?:v|\\d+:)?\\d+\\.\\d+(?:[.+~-][0-9A-Za-z]+)*$"
+                                      "maxLength": 128,
+                                      "pattern": "^[0-9A-Za-z.+~:_^-]+$"
                                     },
                                     {
                                       "type": "null"
@@ -15912,8 +15912,8 @@
                                     "anyOf": [
                                       {
                                         "type": "string",
-                                        "maxLength": 64,
-                                        "pattern": "^(?:v|\\d+:)?\\d+\\.\\d+(?:[.+~-][0-9A-Za-z]+)*$"
+                                        "maxLength": 128,
+                                        "pattern": "^[0-9A-Za-z.+~:_^-]+$"
                                       },
                                       {
                                         "type": "null"
@@ -15924,8 +15924,8 @@
                                     "anyOf": [
                                       {
                                         "type": "string",
-                                        "maxLength": 64,
-                                        "pattern": "^(?:v|\\d+:)?\\d+\\.\\d+(?:[.+~-][0-9A-Za-z]+)*$"
+                                        "maxLength": 128,
+                                        "pattern": "^[0-9A-Za-z.+~:_^-]+$"
                                       },
                                       {
                                         "type": "null"

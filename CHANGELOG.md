@@ -510,6 +510,10 @@ Each release's notes are its section of this file (see
   access before each send. To receive Telegram or Discord digests, use `/link` in a private
   chat with the bot, even for an account linked before this change.
 
+- Satellites can sync updates and receive instructions when packages have versions such as
+  Debian’s `3.3a-3+deb12u1`.
+- Chat delivery preferences show how to confirm a linked Telegram or Discord account privately.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

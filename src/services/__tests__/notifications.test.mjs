@@ -266,7 +266,7 @@ it('scrubs every update confirmation field from stored reports', async () => {
   assert.doesNotMatch(JSON.stringify(result), /samplevalue/);
 });
 
-it('rejects credentials in every satellite version field', () => {
+it('accepts package manager versions and rejects unsafe satellite versions', () => {
   const item = {
     id: 'agent:a',
     kind: 'agent',
@@ -296,11 +296,45 @@ it('rejects credentials in every satellite version field', () => {
     items: [item],
     last,
   };
-  syncBody.parse({ report });
+  for (const installed of [
+    '3.3a-3',
+    '3.3a-3+deb12u1',
+    '1:2.47.2-0.1',
+    '2:1.0~rc1-0ubuntu1',
+    '1.0~beta2-4.el9',
+    '1.0^20260101gitabc-1.el9',
+    '1.2.3-r0',
+    '1.2.3_rc1-r2',
+    '1:2.47.2-1',
+    '2.47.2-1.2',
+    '3.12.2_1',
+    '10.0.22631.3155',
+    '2.0.0-rc.1+build',
+    '1',
+    'a'.repeat(128),
+  ]) {
+    syncBody.parse({ report: { ...report, items: [{ ...item, installed }] } });
+  }
+  for (const installed of [
+    '',
+    'a'.repeat(129),
+    '1 2',
+    '1\n',
+    '1\t',
+    '1\0',
+    'token=samplevalue',
+  ]) {
+    assert.equal(
+      syncBody.safeParse({
+        report: { ...report, items: [{ ...item, installed }] },
+      }).success,
+      false
+    );
+  }
   for (const field of ['installed', 'latest', 'from', 'to']) {
     const bad = { ...report, items: [{ ...item }], last: { ...last } };
     Object.assign(field in item ? bad.items[0] : bad.last, {
-      [field]: 'token=samplevalue',
+      [field]: '1.2.3+ghp_samplevalue',
     });
     assert.equal(syncBody.safeParse({ report: bad }).success, false, field);
   }

@@ -44,6 +44,38 @@ const inboxOf = async (services, person, owner, now) => {
 };
 
 /**
+ * Identify linked accounts that still need proof from the delivery bot.
+ * @param {HubDeps['services']} services - Current data
+ * @param {string} personId - Signed-in person
+ * @returns Platforms awaiting confirmation
+ */
+export const unconfirmedChats = async (services, personId) => {
+  const person = await services.people.get(personId);
+  const { channels } = await services.settings.get('messaging');
+  const pending = [];
+  for (const platform of /** @type {const} */ (['telegram', 'discord'])) {
+    const id = identityOn(person, platform);
+    const bot = channels.find(
+      channel =>
+        channel.platform === platform &&
+        channel.enabled &&
+        channel.dm &&
+        listensTo(person, { channelId: channel.id, chatKind: 'dm' })
+    );
+    if (id && bot) {
+      const confirmed = await services.people.verifiedDm(person, platform, {
+        channelId: bot.id,
+        id,
+      });
+      if (!confirmed) {
+        pending.push(platform);
+      }
+    }
+  }
+  return pending;
+};
+
+/**
  * Resolve a permitted bot and verify its private destination.
  * @param {HubDeps} deps - Messaging
  * @param {Person} person - Current recipient
