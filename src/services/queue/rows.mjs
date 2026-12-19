@@ -141,9 +141,19 @@ export const claim = async (
   { nodeId, token, now }
 ) => {
   const result = await store.run(
-    `UPDATE jobs SET state = 'leased', lease_node = ?, lease_token = ?, lease_expires_at = ?, updated_at = ?
+    `UPDATE jobs SET state = 'leased', model = ?, effort = ?, lease_node = ?, lease_token = ?, lease_expires_at = ?, updated_at = ?
      WHERE id = ? AND state = 'queued' AND provider = ? AND updated_at = ?`,
-    [nodeId, token, now + leaseTtlMs, now, row.id, row.provider, row.updated_at]
+    [
+      row.model,
+      row.effort,
+      nodeId,
+      token,
+      now + leaseTtlMs,
+      now,
+      row.id,
+      row.provider,
+      row.updated_at,
+    ]
   );
   return result.changes === 1;
 };

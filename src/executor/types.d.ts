@@ -63,6 +63,7 @@ export interface JobState {
   phase: JobPhase;
   accountId: string | null;
   model: string | null;
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
   workspace: Workspace | null;
   guard: GuardSnapshot | null;
   push: boolean;

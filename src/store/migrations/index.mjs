@@ -26,6 +26,7 @@ import * as requestRevision from './025_request_revision.mjs';
 import * as memories from './026_memories.mjs';
 import * as suggestions from './027_memory_suggestions.mjs';
 import * as personalContext from './028_job_personal_context.mjs';
+import * as effort from './029_effort.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -59,4 +60,5 @@ export const MIGRATIONS = [
   memories,
   suggestions,
   personalContext,
+  effort,
 ];

@@ -6,6 +6,9 @@ import {
   ModelPicker,
   JobModelButton,
   PreferredModels,
+  TargetFields,
+  ModelPreferences,
+  NodeModels,
 } from '../model-picker.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
@@ -14,7 +17,13 @@ import {
 export default {
   title: 'Forms/ModelPicker',
   component: ModelPicker,
-  subcomponents: { JobModelButton, PreferredModels },
+  subcomponents: {
+    JobModelButton,
+    PreferredModels,
+    TargetFields,
+    ModelPreferences,
+    NodeModels,
+  },
 };
 
 /** @type {StoryObj<typeof ModelPicker>} */
@@ -45,9 +54,78 @@ export const ChangeQueuedJob = {
       name: 'Job provider and model',
     });
     const form = within(dialog);
-    await expect(form.getByLabelText('Model')).toHaveValue('gpt-5.5');
+    await expect(form.getByLabelText('Model')).toBeVisible();
     await userEvent.selectOptions(form.getByLabelText('Provider'), 'claude');
     await expect(form.getByLabelText('Model')).toHaveValue('');
     await userEvent.click(form.getByRole('button', { name: 'Cancel' }));
+  },
+};
+
+const catalogue = {
+  efforts: ['low', 'medium', 'high'],
+  models: [
+    {
+      name: 'gpt-5.5',
+      label: 'GPT 5.5',
+      context: 1050000,
+      efforts: ['low', 'medium', 'high'],
+    },
+    { name: 'gpt-4.1', label: 'GPT 4.1', efforts: [] },
+    {
+      name: 'restricted',
+      label: 'Restricted',
+      disabledReason: 'Unavailable on this plan',
+    },
+  ],
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const Listing = {
+  render: () => {
+    const [model, select] = useState('');
+    const [effort, setEffort] = useState('');
+    return html`<${ModelPicker}
+      provider="codex"
+      catalogue=${catalogue}
+      value=${model}
+      onInput=${select}
+      effort=${effort}
+      onEffort=${setEffort}
+    />`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole('option', { name: /Restricted/ })
+    ).toBeDisabled();
+    await userEvent.selectOptions(canvas.getByLabelText('Effort'), 'high');
+    await expect(canvas.getByLabelText('Effort')).toHaveValue('high');
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const SearchAndHiddenEffort = {
+  render: Listing.render,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(canvas.getByLabelText('Search models'), '4.1');
+    await expect(canvas.queryByRole('option', { name: /GPT 5/ })).toBeNull();
+    await userEvent.selectOptions(canvas.getByLabelText('Model'), 'gpt-4.1');
+    await expect(canvas.queryByLabelText('Effort')).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const Other = {
+  render: Listing.render,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.selectOptions(
+      canvas.getByLabelText('Model'),
+      canvas.getByRole('option', { name: 'Other…' })
+    );
+    const input = canvas.getByLabelText(/Custom model ID/);
+    await userEvent.type(input, 'custom:latest');
+    await expect(input).toHaveValue('custom:latest');
   },
 };

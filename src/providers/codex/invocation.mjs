@@ -84,6 +84,12 @@ const sandboxFlags = opts => {
  */
 const commonFlags = opts => {
   const args = sandboxFlags(opts);
+  if (opts.effort) {
+    args.push(
+      CODEX_FLAGS.config,
+      `model_reasoning_effort=${tomlString(opts.effort)}`
+    );
+  }
   if (opts.model) {
     args.push(CODEX_FLAGS.model, opts.model);
   }

@@ -43,6 +43,152 @@ for (const driver of DRIVERS) {
       );
     };
 
+    it('resolves job, project, node and swarm targets in order', async () => {
+      const { settings, projects, queue } = t.services;
+      await settings.update('swarm', {
+        provider: 'codex',
+        model: 'base',
+        effort: 'low',
+        nodeModels: [
+          { nodeId: 'n1', provider: 'codex', model: 'node', effort: 'medium' },
+        ],
+      });
+      const queued = await enqueue('unpinned');
+      assert.equal(queued.model, 'base');
+      assert.equal(queued.effort, 'low');
+      const leased = await queue.lease({ nodeId: 'n1' });
+      assert.equal(leased?.model, 'node');
+      assert.equal(leased?.effort, 'medium');
+      await projects.update(project.id, {
+        providerOverrides: { codex: { model: 'project', effort: 'high' } },
+      });
+      const inherited = await enqueue('pinned', { nodeAffinity: 'n1' });
+      assert.equal(inherited.model, 'project');
+      assert.equal(inherited.effort, 'high');
+      const explicit = await enqueue('custom', {
+        nodeAffinity: 'n1',
+        model: 'other:custom',
+        effort: 'low',
+      });
+      assert.equal(explicit.model, 'other:custom');
+      assert.equal(explicit.effort, 'low');
+      await assert.rejects(
+        enqueue('bad', { effort: 'max' }),
+        /Unsupported effort/
+      );
+      await assert.rejects(
+        queue.setModel(explicit.id, { provider: 'grok', effort: 'low' }, by),
+        /Unsupported effort/
+      );
+      await assert.rejects(settings.update('swarm', { effort: 'xhigh' }));
+    });
+
+    const haiku = { providerOverrides: { claude: 'claude-haiku-4-5' } };
+    const high = { fallbacks: ['claude'], fallbackEfforts: { claude: 'high' } };
+    const incompatible = /effort high not supported by claude-haiku-4-5/;
+
+    it('validates provider-only fallback effort against project and node models on save', async () => {
+      const { settings, projects } = t.services;
+      await assert.rejects(
+        settings.update('swarm', {
+          ...high,
+          nodeModels: [
+            { nodeId: 'n1', provider: 'claude', model: 'claude-haiku-4-5' },
+          ],
+        }),
+        incompatible
+      );
+      const job = await enqueue('edit');
+      await projects.update(project.id, haiku);
+      await assert.rejects(settings.update('swarm', high), incompatible);
+      await assert.rejects(
+        t.services.queue.setModel(
+          job.id,
+          { provider: 'claude', effort: 'high' },
+          by
+        ),
+        incompatible
+      );
+      await assert.rejects(
+        enqueue('bad', { provider: 'claude', effort: 'high' }),
+        incompatible
+      );
+    });
+
+    for (const rejected of [false, true]) {
+      for (const alternative of [false, true]) {
+        it(`handles incompatible effort after ${rejected ? 'model rejection' : 'provider outage'} with ${alternative ? 'another fallback' : 'no fallback left'}`, async () => {
+          const { settings, projects, queue, jobs } = t.services;
+          await settings.update(
+            'swarm',
+            alternative
+              ? { ...high, fallbacks: ['claude', 'claude:opus'] }
+              : high
+          );
+          const first = await enqueue('stale fallback');
+          const good = await enqueue('healthy', { provider: 'grok' });
+          await projects.update(project.id, haiku);
+          await assert.rejects(enqueue('invalid fallback'), incompatible);
+          if (rejected) {
+            const lease = await queue.lease({ nodeId: 'n1' });
+            const failed = await queue.fail(
+              first.id,
+              String(lease?.leaseToken),
+              { error: 'unknown model old' }
+            );
+            assert.equal(failed.state, alternative ? 'queued' : 'parked');
+          }
+          const next = await queue.lease({
+            nodeId: 'n1',
+            unavailable: rejected ? {} : { codex: 'offline' },
+          });
+          if (alternative) {
+            assert.equal(next?.id, first.id);
+            assert.equal(next.model, 'opus');
+            assert.match(next.metadata.fallback.reason, incompatible);
+          } else {
+            assert.equal(next?.id, good.id);
+            const parked = await jobs.get(first.id);
+            assert.equal(parked.state, 'parked');
+            assert.match(String(parked.error), incompatible);
+          }
+        });
+      }
+    }
+
+    it('isolates malformed target snapshots from later jobs', async () => {
+      const bad = await enqueue('bad snapshot');
+      const invalid = await enqueue('bad model');
+      const good = await enqueue('healthy');
+      await t.store.run('UPDATE jobs SET node_targets = ? WHERE id = ?', [
+        '{}',
+        bad.id,
+      ]);
+      await t.store.run('UPDATE jobs SET node_targets = ? WHERE id = ?', [
+        JSON.stringify({ nodes: [], base: { model: {}, effort: null } }),
+        invalid.id,
+      ]);
+      const lease = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.equal(lease?.id, good.id);
+      const parked = await t.services.jobs.get(bad.id);
+      assert.equal(parked.state, 'parked');
+      assert.match(String(parked.error), /Check job target/);
+    });
+
+    it('applies the fallback target’s own effort', async () => {
+      await t.services.settings.update('swarm', {
+        fallbacks: ['claude:opus'],
+        fallbackEfforts: { 'claude:opus': 'max' },
+      });
+      await enqueue('reroute', { provider: 'codex', effort: 'low' });
+      const leased = await t.services.queue.lease({
+        nodeId: 'n1',
+        unavailable: { codex: 'offline' },
+      });
+      assert.equal(leased?.model, 'opus');
+      assert.equal(leased?.effort, 'max');
+    });
+
     it('enqueues with defaults from settings and the project', async () => {
       await t.services.settings.update('swarm', {
         provider: 'opencode',

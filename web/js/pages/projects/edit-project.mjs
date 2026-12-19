@@ -4,6 +4,7 @@ import { DialogActions } from '../../components/dialog.mjs';
 import { CheckField, ChipsField, TextField } from '../../components/fields.mjs';
 import { GitPolicy } from '../../components/git-policy.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
+import { ModelPreferences } from '../../components/model-picker.mjs';
 import { FormError, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { clusterPush, CLUSTER_PUSH_NOTE } from '../../lib/branch-push.mjs';
@@ -87,15 +88,16 @@ const BranchAndSync = ({ project, draft, set }) => {
  * other's default branch.
  *
  * @param {any} project - The project
- * @param {Record<string, string>} draft - The form's text fields
+ * @param {Record<string, any>} draft - The form values
  * @param {{ pushBranches: boolean, labels: string[],policy?:any }} options - The push
  * option and the labels
  * @returns {Record<string, unknown>} The PATCH body
  */
 const patchBody = (project, draft, { pushBranches, labels, policy }) => ({
+  providerOverrides: draft.preferences,
   ...(policy !== project.providerOverrides?.mergeQueue
     ? {
-        providerOverrides: { ...project.providerOverrides, mergeQueue: policy },
+        providerOverrides: { ...draft.preferences, mergeQueue: policy },
       }
     : {}),
   source: draft.source.trim(),
@@ -103,7 +105,7 @@ const patchBody = (project, draft, { pushBranches, labels, policy }) => ({
   JSON.stringify(project.providerOverrides?.gitPolicy ?? {}, null, 2)
     ? {
         providerOverrides: {
-          ...project.providerOverrides,
+          ...draft.preferences,
           mergeQueue: policy,
           gitPolicy: JSON.parse(draft.policy),
         },
@@ -135,7 +137,7 @@ const gitSource = (project, source) =>
  *
  * @param {any} project - The project
  * @param {ProjectGit} git - The accounts and what each project resolves to
- * @param {Record<string, string>} draft - The form's text fields
+ * @param {Record<string, any>} draft - The form values
  * @param {string} account - The account it had, '' for the default
  * @returns {Promise<void>}
  */
@@ -167,6 +169,18 @@ const SourceHeading = ({ project, icon }) =>
     </span>
   </p>`;
 
+/** @param {any} project - Saved project
+ * @param {string} account - Selected account */
+const projectDraft = (project, account) => ({
+  account,
+  preferences: project.providerOverrides ?? {},
+  source: project.source,
+  policy: JSON.stringify(project.providerOverrides?.gitPolicy ?? {}, null, 2),
+  defaultBranch: project.defaultBranch ?? '',
+  setupCommand: project.setupCommand ?? '',
+  ...syncDraft(project.sync),
+});
+
 /**
  * Edits the source, Git account, branch, setup command, labels and push option of a
  * project; a file project has sync options instead of a branch. Its source's
@@ -182,14 +196,7 @@ export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
   const [policy, edit] = useState(project.providerOverrides?.mergeQueue);
   const row = git.rows.get(project.id);
   const account = row?.accountFrom === 'mapping' ? row.accountId : '';
-  const [draft, set] = useDraft({
-    account,
-    source: project.source,
-    policy: JSON.stringify(project.providerOverrides?.gitPolicy ?? {}, null, 2),
-    defaultBranch: project.defaultBranch ?? '',
-    setupCommand: project.setupCommand ?? '',
-    ...syncDraft(project.sync),
-  });
+  const [draft, set] = useDraft(projectDraft(project, account));
   const [pushBranches, setPushBranches] = useState(project.pushBranches);
   const [labels, setLabels] = useState(
     /** @type {string[]} */ (project.labels)
@@ -231,6 +238,10 @@ export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
     />
     <${BranchAndSync} project=${project} draft=${draft} set=${set} />
     <${ChipsField} label="Labels" values=${labels} onChange=${setLabels} />
+    <${ModelPreferences}
+      values=${draft.preferences}
+      onChange=${set('preferences')}
+    />
     <${PushOption}
       project=${project}
       checked=${pushBranches}

@@ -82,7 +82,7 @@ export const PROVIDER_OPERATIONS = [
     tag: 'Providers',
     summary: 'List known and preferred provider models',
     description:
-      'Configured names for remote providers, or the models Ollama or MLX has on this node, marking the configured one. Only an admin can ask the runtime again with `refresh=1`.',
+      'Built-in, configured and discovered models with effort levels, known context sizes and account restrictions, or installed Ollama and MLX models on this node. Admins can refresh discovery with `refresh=1`.',
     roles: READ,
     params: idParams,
     query: detectQuery,

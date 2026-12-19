@@ -20,6 +20,7 @@ for (const driver of DRIVERS) {
       await t.services.usage.record({
         provider: 'codex',
         model: 'm1',
+        effort: 'high',
         role: 'swarm',
         inputTokens: 100,
         outputTokens: 10,
@@ -36,11 +37,15 @@ for (const driver of DRIVERS) {
       await t.services.usage.record({
         provider: 'claude',
         model: 'm1',
+        effort: 'high',
         role: 'orchestrator',
         outputTokens: 7,
         jobId: 'j_1',
         at: day0 + DAY,
       });
+      const byEffort = await t.services.usage.summary({ by: 'effort' });
+      assert.equal(byEffort.find(row => row.key === 'high')?.costUsd, 0.5);
+
       const byProvider = await t.services.usage.summary({ by: 'provider' });
       assert.deepEqual(
         byProvider.map(row => [

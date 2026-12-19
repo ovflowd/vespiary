@@ -119,7 +119,7 @@ export class TranscriptUsage {
       await this.runtime.recordUsage(read.entries, {
         provider: source.provider,
         accountId: source.accountId,
-        model: null,
+        model: this.runtime.session?.model ?? null,
       });
       await this.#save();
 

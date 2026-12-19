@@ -9,6 +9,7 @@ import {
   MANAGED_ELSEWHERE,
 } from '../lib/settings-labels.mjs';
 import { Fieldset, TextField } from './fields.mjs';
+import { TargetFields } from './model-picker.mjs';
 import {
   BooleanField,
   BytesField,
@@ -119,6 +120,51 @@ const fieldFor = (schema, name, value) => {
 };
 
 /**
+ * Edit ordered fallback targets, keeping the legacy provider:model strings.
+ * @param {{value:any,onChange:(next:any)=>void}} props - Swarm draft
+ * @returns {Markup} Ordered targets
+ */
+const Fallbacks = ({ value, onChange }) =>
+  html`<${Fieldset} legend="Fallbacks">
+    ${value.fallbacks.map(
+      (/** @type {string} */ spec, /** @type {number} */ index) => {
+        const [provider, ...parts] = spec.split(':');
+        const target = {
+          provider,
+          model: parts.join(':'),
+          effort: value.fallbackEfforts?.[spec],
+        };
+        /** @param {any} next - Updated target */
+        const update = next => {
+          const key = [next.provider, next.model].filter(Boolean).join(':');
+          onChange({
+            ...value,
+            fallbacks: value.fallbacks.with(index, key),
+            fallbackEfforts: {
+              ...value.fallbackEfforts,
+              [spec]: null,
+              [key]: next.effort,
+            },
+          });
+        };
+        return html`<${TargetFields} target=${target} onChange=${update} />
+          <button
+            type="button"
+            onClick=${() => onChange({ ...value, fallbacks: value.fallbacks.toSpliced(index, 1), fallbackEfforts: { ...value.fallbackEfforts, [spec]: null } })}
+          >
+            Remove fallback ${index + 1}
+          </button> `;
+      }
+    )}
+    <button
+      type="button"
+      onClick=${() => onChange({ ...value, fallbacks: [...value.fallbacks, 'claude'] })}
+    >
+      Add fallback
+    </button>
+  <//>`;
+
+/**
  * One field per property of an object schema.
  *
  * @param
@@ -127,16 +173,47 @@ const fieldFor = (schema, name, value) => {
  * @returns {Markup} The fields
  */
 const PropertyFields = ({ path, schema, value, onChange }) =>
-  Object.entries(schema.properties ?? {}).map(
-    ([key, child]) =>
-      html`<${SchemaField}
-        path=${`${path}.${key}`}
-        name=${key}
-        schema=${child}
-        value=${value?.[key]}
-        onChange=${(/** @type {any} */ next) => onChange({ ...value, [key]: next })}
-      />`
-  );
+  Object.entries(schema.properties ?? {}).map(([key, child]) => {
+    if (
+      (path === 'swarm' || path === 'orchestrator') &&
+      schema.properties.model
+    ) {
+      if (key === 'provider') {
+        return html`<${TargetFields} target=${value} onChange=${onChange} />`;
+      }
+      if (['model', 'effort', 'nodeModels', 'fallbackEfforts'].includes(key)) {
+        return null;
+      }
+      if (key === 'fallbacks') {
+        return html`<${Fallbacks} value=${value} onChange=${onChange} />`;
+      }
+      if (key === 'instances') {
+        return value.instances?.map(
+          (/** @type {any} */ item, /** @type {number} */ index) =>
+            html` <${Fieldset} legend=${item.id}
+              ><${TargetFields}
+                target=${item}
+                onChange=${(/** @type {any} */ next) => onChange({ ...value, instances: value.instances.with(index, next) })}
+            /><//>`
+        );
+      }
+    }
+    if (path.startsWith('providers.') && key === 'model') {
+      const provider = path.slice(10);
+      return html`<${TargetFields}
+        fixed
+        target=${{ provider, model: value.model }}
+        onChange=${(/** @type {any} */ next) => onChange({ ...value, model: next.model ?? (provider === 'perplexity' ? 'sonar-pro' : null) })}
+      />`;
+    }
+    return html`<${SchemaField}
+      path=${`${path}.${key}`}
+      name=${key}
+      schema=${child}
+      value=${value?.[key]}
+      onChange=${(/** @type {any} */ next) => onChange({ ...value, [key]: next })}
+    />`;
+  });
 
 /**
  * A fieldset for a nested object setting.

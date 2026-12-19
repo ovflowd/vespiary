@@ -215,6 +215,7 @@ export interface BuildOptions {
   /** Every `providers.*` section (presets read OpenCode's command) */
   allProviders?: Record<string, ProviderSettings>;
   model?: string | null;
+  effort?: string | null;
   mode?: JobMode;
   promptFile?: string;
   resultFile?: string;

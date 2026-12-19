@@ -62,6 +62,7 @@ const recordUsage = async (runtime, item, status) => {
       provider: state.job.provider,
       accountId: state.accountId,
       model: entry.model ?? state.model,
+      effort: state.effort,
       role: /** @type {const} */ ('swarm'),
       nodeId: runtime.ctx.nodeId,
     };

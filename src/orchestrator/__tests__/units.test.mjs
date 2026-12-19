@@ -430,6 +430,52 @@ describe('resume prompt', () => {
 });
 
 describe('tmux control', () => {
+  it('requires an exact missing session or a corroborated missing server', async () => {
+    let diagnostic = '';
+    const tmux = createTmux({
+      session: 'orch',
+      run: async args => {
+        assert.deepEqual(args, ['has-session', '-t', '=orch']);
+        throw new Error(`tmux has-session failed: ${diagnostic}`);
+      },
+    });
+    const missing = join(tmpdir(), `missing-${process.pid}`);
+    for (const message of [
+      'timed out after 5000 ms',
+      'spawn tmux ENOENT',
+      'permission denied',
+      "can't find session: other",
+      'no server running',
+      'unexpected failure',
+    ]) {
+      diagnostic = message;
+      const result = await tmux.probe();
+      assert.equal(result.state, 'unknown', message);
+    }
+    for (const message of [
+      "can't find session: orch",
+      `no server running on ${missing}`,
+      `error connecting to ${missing} (No such file or directory)`,
+    ]) {
+      diagnostic = message;
+      const result = await tmux.probe();
+      assert.equal(result.state, 'absent', message);
+    }
+  });
+
+  it('keeps an unreadable pane indeterminate on a live server', async () => {
+    const tmux = createTmux({
+      run: async ([command]) => {
+        if (command === 'display-message') {
+          throw new Error('timed out');
+        }
+        return '';
+      },
+    });
+    const result = await tmux.probe();
+    assert.equal(result.state, 'unknown');
+  });
+
   it('passes exact targets and argument arrays to tmux', async () => {
     /** @type {string[][]} */
     const calls = [];

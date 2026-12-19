@@ -4,6 +4,7 @@ import { LineChart } from '../components/chart.mjs';
 import { CliCommands } from '../components/cli-commands.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
+import { NodeModels } from '../components/model-picker.mjs';
 import { NodeCard } from '../components/node-card.mjs';
 import { Skeleton } from '../components/skeleton.mjs';
 import { TunnelSettings } from '../components/tunnel-summary.mjs';
@@ -249,6 +250,7 @@ const NodeGrid = ({ nodes, selfId, open, reload }) => {
         >
           <${CpuHistory} nodeId=${node.id} />
           <${NodeCapabilities} node=${node} reload=${reload} />
+          ${isAdmin() ? html`<${NodeModels} node=${node} />` : null}
           <${NodeActions}
             node=${node}
             selfId=${selfId}

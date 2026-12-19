@@ -37,10 +37,12 @@ describe('orchestrator instances', () => {
   it("merges an orchestrator's own fields over the shared ones", () => {
     const value = section({
       promptAppend: 'house rules',
+      effort: 'max',
       instances: [{ id: 'night', provider: 'codex', mode: 'headless' }],
     });
     const night = settingsFor(value, 'night');
     assert.equal(night.provider, 'codex');
+    assert.equal(night.effort, undefined);
     assert.equal(night.mode, 'headless');
     assert.equal(night.promptAppend, 'house rules');
     assert.equal(settingsFor(value, 'gone').enabled, false);

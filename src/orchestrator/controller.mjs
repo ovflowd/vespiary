@@ -4,7 +4,7 @@ import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
 import { conflict, unavailable } from '#core/errors.mjs';
 import { localUrl } from '#core/net.mjs';
 import { every } from '#core/schedule.mjs';
-import { getProvider as defaultGetProvider } from '#providers/registry.mjs';
+import { getProvider as lookup } from '#providers/registry.mjs';
 
 import { chatViewOf } from './chat-view.mjs';
 import {
@@ -20,11 +20,12 @@ import { subscribeEvents } from './controller-events.mjs';
 import { soloCoordinator } from './coordinator.mjs';
 import { usageLimitedOf } from './guard.mjs';
 import { HeadlessDriver } from './headless-driver.mjs';
-import { identityOf } from './instances.mjs';
+import { statusTarget, identityOf } from './instances.mjs';
 import { LAUNCHER_PATH } from './launch.mjs';
 import { nudgeLine } from './messages.mjs';
 import { maskedCapture, viewableCapture } from './pane.mjs';
 import { OrchestratorRuntime } from './runtime.mjs';
+import { SessionProbe } from './session-probe.mjs';
 import { SessionSetup } from './setup.mjs';
 import { TmuxDriver } from './tmux-driver.mjs';
 
@@ -52,34 +53,13 @@ export class Orchestrator {
   /** @type {NodeJS.Timeout | undefined} */
   #timer;
 
-  /** @type {OrchestratorDeps['ctx']} */
-  ctx;
-
-  /** @type {OrchestratorRuntime} */
-  runtime;
-
-  /** @type {SessionSetup} */
-  setup;
-
-  /** @type {OrchestratorDeps['tmux']} */
-  tmux;
-
-  /** @type {TmuxDriver} */
-  tmuxDriver;
-
-  /** @type {HeadlessDriver} */
-  headless;
-
-  /** @type {number} */
-  tickMs;
-
   /**
    * Creates the controller of this node.
    *
    * @param {OrchestratorDeps} deps - What the controller works with
    */
   constructor(deps) {
-    const { ctx, tmux, getProvider = defaultGetProvider } = deps;
+    const { ctx, tmux, probeAlertMs, getProvider = lookup } = deps;
     const identity = identityOf(deps.id ?? MAIN_ORCHESTRATOR, ctx.paths);
     const coordinator = deps.coordinator ?? soloCoordinator(ctx);
     const runtime = new OrchestratorRuntime({
@@ -97,7 +77,7 @@ export class Orchestrator {
         localUrl(ctx.config.listen.host, ctx.config.listen.port),
       env: deps.env ?? process.env,
       identity,
-      settingsOf: runtime.orchestratorSettings.bind(runtime),
+      settingsOf: runtime.activeSettings.bind(runtime),
     });
     this.id = identity.id;
     this.coordinator = coordinator;
@@ -109,6 +89,7 @@ export class Orchestrator {
       runtime,
       setup,
       tmux,
+      relaunch: this.#launch.bind(this),
       sleep: deps.sleep ?? sleep,
       typeDelayMs: deps.typeDelayMs ?? TYPE_DELAY_MS,
       nodePath: deps.nodePath ?? process.execPath,
@@ -120,6 +101,7 @@ export class Orchestrator {
       spawn: deps.spawn,
       wakeDebounceMs: deps.wakeDebounceMs ?? WAKE_DEBOUNCE_MS,
     });
+    this.probe = new SessionProbe(runtime, this.headless, tmux, probeAlertMs);
     this.tickMs = deps.tickMs ?? TICK_MS;
   }
 
@@ -129,12 +111,33 @@ export class Orchestrator {
    * @returns {Promise<void>}
    */
   async stopCurrent() {
-    if (this.runtime.session?.mode === 'headless' || this.headless.running) {
-      await this.headless.abort();
+    if (this.headless.probe() !== 'absent') {
+      const stopped = await this.headless.abort();
+      if (!stopped) {
+        return;
+      }
+    } else {
+      await this.tmuxDriver.kill();
     }
-
-    await this.tmuxDriver.kill();
     this.runtime.session = null;
+  }
+
+  /**
+   * A guard restart retains its session. Manual restarts and recovery after
+   * exit clear it first, so the saved mode takes effect.
+   * @param {string} reason - Why the session starts
+   */
+  async #launch(reason) {
+    const previous = await this.probe.check();
+    if (previous.state !== 'absent') {
+      return;
+    }
+    const target = await this.runtime.activeSettings();
+    if (target.mode === 'headless') {
+      await this.headless.launch(target, reason);
+    } else {
+      await this.tmuxDriver.launch({ reason, resume: true });
+    }
   }
 
   /**
@@ -151,7 +154,7 @@ export class Orchestrator {
     const settings = await runtime.orchestratorSettings();
     if (!settings.enabled || runtime.manualStop) {
       const leftover = await this.tmux.paneState();
-      if (runtime.session || this.headless.running || leftover) {
+      if (runtime.session || this.headless.probe() !== 'absent' || leftover) {
         await this.stopCurrent();
       }
 
@@ -164,10 +167,16 @@ export class Orchestrator {
       return;
     }
 
-    if (settings.mode === 'headless') {
+    const current = await this.probe.check();
+    if (current.state === 'unknown') {
+      return;
+    }
+    if (current.state === 'headless') {
       await this.headless.tick();
     } else {
-      await this.tmuxDriver.tick();
+      await this.tmuxDriver.tick(
+        current.state === 'present' ? current.pane : null
+      );
     }
 
     await runtime.saveGuard();
@@ -282,7 +291,7 @@ export class Orchestrator {
       this.ctx.isLeader() && runtime.session?.mode !== 'headless';
     await runtime.serial(async () => {
       if (!keepSession) {
-        await this.tmuxDriver.kill();
+        await this.stopCurrent();
       }
     });
     await runtime.saveGuard().catch(() => {});
@@ -328,7 +337,7 @@ export class Orchestrator {
     const { runtime } = this;
     const settings = await runtime.orchestratorSettings();
     const { session, lastObservation, guard } = runtime;
-    const lastTurn = this.headless.lastTurn;
+    const { lastTurn } = this.headless;
     const usageWindows = await this.#usageWindows(settings.provider);
 
     const usageToday = await runtime.usageToday();
@@ -342,9 +351,7 @@ export class Orchestrator {
       node: runtime.nodeId,
       enabled: settings.enabled,
       stoppedManually: runtime.manualStop,
-      provider: session?.provider ?? settings.provider,
-      model: session ? session.model : settings.model,
-      mode: session?.mode ?? settings.mode,
+      ...statusTarget(settings, session),
       session: session ? { ...session } : null,
       busy: lastObservation.busy,
       dialog: lastObservation.dialog,
@@ -358,7 +365,7 @@ export class Orchestrator {
       nudgesInRow: guard.nudgesInRow,
       usageLimited: usageLimitedOf(guard.usageLimit),
       usageWindows,
-      error: runtime.lastError,
+      error: this.probe.error ?? runtime.lastError,
       ...(lastTurn && {
         lastTurn: {
           at: lastTurn.at,
@@ -380,29 +387,18 @@ export class Orchestrator {
    */
   async startSession(actor) {
     this.#ensureActive();
-    const settings = await this.#enabledSettings();
+    await this.#enabledSettings();
     await this.runtime.setManualStop(false);
     this.setup.redetectNext();
     await this.runtime.serial(async () => {
-      if (settings.mode === 'headless') {
+      const current = await this.probe.check();
+      if (current.state !== 'absent') {
         return;
       }
-
-      const alive = await this.tmux.hasSession();
-      if (alive) {
-        return;
-      }
-
+      this.runtime.session = null;
       this.tmuxDriver.resetBackoff();
-      await this.tmuxDriver.launch({
-        reason: `${actor.by} started it`,
-        resume: true,
-      });
+      await this.#launch(`${actor.by} started it`);
     });
-
-    if (settings.mode === 'headless') {
-      await this.tick();
-    }
 
     return this.status();
   }
@@ -435,25 +431,16 @@ export class Orchestrator {
   async restart(actor) {
     const { runtime } = this;
     this.#ensureActive();
-    const settings = await this.#enabledSettings();
+    await this.#enabledSettings();
     await this.runtime.setManualStop(false);
     this.setup.redetectNext();
-    await runtime.serial(async () => {
+    await this.probe.restart(async () => {
       await this.stopCurrent();
       await runtime.logRestart('manual', actor.by);
       runtime.guard = { ...runtime.guard, lastRestartAt: runtime.clock.now() };
 
-      if (settings.mode === 'tmux') {
-        await this.tmuxDriver.launch({
-          reason: `${actor.by} restarted it`,
-          resume: true,
-        });
-      }
+      await this.#launch(`${actor.by} restarted it`);
     });
-
-    if (settings.mode === 'headless') {
-      await this.tick();
-    }
 
     return this.status();
   }
@@ -465,14 +452,11 @@ export class Orchestrator {
    * @returns {Promise<void>}
    */
   async #typeNudge(line) {
-    const typed = await this.runtime.serial(async () => {
-      const alive = await this.tmux.hasSession();
-      if (!alive) {
-        throw conflict('the orchestrator session is not running');
-      }
-
-      return this.tmuxDriver.typeLine(line);
-    });
+    const alive = await this.tmux.hasSession();
+    if (!alive) {
+      throw conflict('the orchestrator session is not running');
+    }
+    const typed = await this.tmuxDriver.typeLine(line);
     if (typed !== 'sent') {
       throw conflict(
         typed === 'uncertain'
@@ -493,19 +477,20 @@ export class Orchestrator {
    */
   async nudge({ by, text }) {
     this.#ensureActive();
-    const settings = await this.#enabledSettings();
-    if (this.runtime.manualStop) {
-      throw conflict(STOPPED);
-    }
-
-    const pending = await this.runtime.gatherPending();
-    const line = nudgeLine({ by, text }, pending);
-    if (settings.mode !== 'headless') {
-      await this.#typeNudge(line);
-      this.runtime.guard.lastNudgeAt = this.runtime.clock.now();
-    } else if (!this.headless.startTurn(line, 'manual')) {
-      this.headless.wake(line);
-    }
+    await this.runtime.serial(async () => {
+      await this.#enabledSettings();
+      if (this.runtime.manualStop) {
+        throw conflict(STOPPED);
+      }
+      const pending = await this.runtime.gatherPending();
+      const line = nudgeLine({ by, text }, pending);
+      if (this.runtime.session?.mode !== 'headless') {
+        await this.#typeNudge(line);
+        this.runtime.guard.lastNudgeAt = this.runtime.clock.now();
+      } else if (!this.headless.startTurn(line, 'manual')) {
+        this.headless.wake(line);
+      }
+    });
 
     await this.runtime.logNudge({ reason: text ? 'message' : 'manual', by });
 
@@ -523,7 +508,7 @@ export class Orchestrator {
    */
   async pane({ lines = PANE_VIEW_LINES, ansi, view } = {}) {
     this.#ensureActive();
-    const settings = await this.runtime.orchestratorSettings();
+    const settings = await this.runtime.activeSettings();
     if (settings.mode === 'headless') {
       return { text: this.headless.lastTurn?.text ?? '', mode: 'headless' };
     }

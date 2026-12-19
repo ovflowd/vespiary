@@ -86,7 +86,7 @@ const useForSwarm = async (nodes, runtime, model) => {
 
   await patchSection(
     'swarm',
-    { provider: runtime, model: model.name },
+    { provider: runtime, model: model.name, effort: null },
     swarm.version
   );
   toast(`The swarm now runs ${model.name}.`, 'ok');

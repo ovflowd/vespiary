@@ -62,6 +62,7 @@ export const freshState = job => ({
   phase: 'preparing',
   accountId: null,
   model: job.model ?? null,
+  effort: job.effort,
   workspace: null,
   guard: null,
   push: false,

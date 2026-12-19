@@ -6,7 +6,13 @@ import { maskPane } from '#web/lib/pane-lines.mjs';
 
 import { RESUME_REASONS, TURN_TIMEOUT_MS } from './constants.mjs';
 import { evaluateGuard } from './guard.mjs';
-import { runHeadlessTurn, turnUsage, wakePrompt } from './headless.mjs';
+import {
+  HeadlessTermination,
+  runHeadlessTurn,
+  turnUsage,
+  wakePrompt,
+} from './headless.mjs';
+import { launchTarget } from './instances.mjs';
 import { buildResumePrompt } from './resume.mjs';
 import { flushEvents } from './wake-events.mjs';
 
@@ -40,13 +46,12 @@ export class HeadlessDriver {
   /** @type {Promise<TurnResult | null> | null} */
   #turn = null;
 
-  /** @type {AbortController | null} */
-  #turnAbort = null;
+  termination = new HeadlessTermination();
 
   #turns = 0;
 
   /** @type {LastTurn | null} */
-  #lastTurn = null;
+  lastTurn = null;
 
   /** @type {ReturnType<typeof usageLimitOf>} The limit its last turn hit. */
   #limited = null;
@@ -181,7 +186,6 @@ export class HeadlessDriver {
    */
   async #execute({ adapter, envFor }, invocation, { text, reason }) {
     const { runtime } = this;
-    this.#turnAbort = new AbortController();
     await runtime.setState('working', { reason });
     const result = await runHeadlessTurn({
       invocation: { ...invocation, env: envFor(invocation) },
@@ -189,21 +193,21 @@ export class HeadlessDriver {
       cwd: runtime.dir,
       prompt: text,
       timeoutMs: TURN_TIMEOUT_MS,
-      signal: this.#turnAbort.signal,
+      signal: this.termination.controller.signal,
       spawn: this.spawn,
+      onUncertain: this.termination.mark,
     });
-    this.#turnAbort = null;
-    this.#turns += 1;
+
     runtime.guard = {
       ...runtime.guard,
-      signature: `turn:${this.#turns}`,
+      signature: `turn:${++this.#turns}`,
       lastActivityAt: runtime.clock.now(),
       nudgesInRow: 0,
       awaitingSince: null,
       waitingSince: {},
     };
     result.error = result.error && maskPane(result.error);
-    this.#lastTurn = {
+    this.lastTurn = {
       at: runtime.clock.now(),
       exitCode: result.exitCode,
       error: result.error,
@@ -257,7 +261,7 @@ export class HeadlessDriver {
    */
   async #runTurn(prompt, reason) {
     const { runtime } = this;
-    const current = await runtime.orchestratorSettings();
+    const current = await runtime.activeSettings();
     if (!current.enabled || runtime.manualStop) {
       return null;
     }
@@ -271,7 +275,7 @@ export class HeadlessDriver {
     const prepared = await this.setup.prepare('headless', {
       preferAccount: saved?.accountId,
     });
-    const { adapter, account, build, settings } = prepared;
+    const { adapter, account, build } = prepared;
     if (!adapter.buildHeadlessTurn) {
       throw invalid(`${adapter.label} has no headless mode`);
     }
@@ -290,15 +294,11 @@ export class HeadlessDriver {
       initialPrompt: text,
     });
     await writeInvocationFiles(invocation.files);
-    runtime.session = {
-      provider: adapter.id,
-      model: settings.model,
-      mode: 'headless',
-      accountId,
-      startedAt: runtime.session?.startedAt ?? runtime.clock.now(),
-      reason: runtime.session?.reason ?? reason,
-      gated: build.gateCommand !== null,
-    };
+    if (runtime.session?.mode !== 'headless' || this.termination.uncertain) {
+      return null;
+    }
+    runtime.session.accountId = accountId;
+    runtime.session.gated = build.gateCommand !== null;
     const result = await this.#execute(prepared, invocation, { text, reason });
     await this.#recordTurn(prepared, result, { sessionId, saved });
     await this.#settle(result, {
@@ -347,6 +347,7 @@ export class HeadlessDriver {
       return null;
     } finally {
       this.#turn = null;
+      this.termination = new HeadlessTermination();
 
       if (this.#wakeLines.length > 0) {
         this.#scheduleWake();
@@ -364,7 +365,7 @@ export class HeadlessDriver {
    * @returns {boolean} True when the turn started
    */
   startTurn(prompt, reason, refs = []) {
-    if (this.#turn) {
+    if (this.#turn || this.runtime.session?.mode !== 'headless') {
       return false;
     }
 
@@ -401,26 +402,24 @@ export class HeadlessDriver {
    * @returns {void}
    */
   wake(line = '') {
-    if (line || !this.#wakeLines.length) {
-      this.#wakeLines.push(line);
+    if (this.runtime.session?.mode === 'headless') {
+      if (line || !this.#wakeLines.length) {
+        this.#wakeLines.push(line);
+      }
+      this.#scheduleWake();
     }
-    this.#scheduleWake();
   }
 
   /**
    * Starts the first turn of a session.
-   *
-   * @returns {Promise<void>}
+   * @param {import('#config/types.d.ts').Settings['orchestrator']} current - Launch settings
+   * @param {string} reason - Why the session starts
    */
-  async #begin() {
+  async launch(current, reason) {
     const { runtime } = this;
-    const current = await runtime.orchestratorSettings();
     const security = await runtime.services.settings.get('security');
-    const reason = await runtime.startReason();
     runtime.session = {
-      provider: current.provider,
-      model: null,
-      mode: 'headless',
+      ...launchTarget(current),
       accountId: null,
       startedAt: runtime.clock.now(),
       reason,
@@ -476,8 +475,7 @@ export class HeadlessDriver {
   }
 
   /**
-   * One guard pass: start the first turn, or let the guard nudge, heartbeat or
-   * restart between turns.
+   * Let the guard nudge, heartbeat or restart between turns.
    *
    * @returns {Promise<void>}
    */
@@ -489,9 +487,7 @@ export class HeadlessDriver {
       return;
     }
 
-    if (!runtime.session) {
-      await this.#begin();
-
+    if (runtime.session?.mode !== 'headless') {
       return;
     }
 
@@ -509,7 +505,7 @@ export class HeadlessDriver {
         ready: true,
         busy: false,
         dialog: false,
-        signature: `turn:${this.#turns}`,
+        signature: `turn:${++this.#turns}`,
         limited: this.#limited,
         activity,
       },
@@ -535,17 +531,19 @@ export class HeadlessDriver {
     }
   }
 
+  /** Whether another turn has taken the session since the last stop. */
+  get running() {
+    return Boolean(this.#turn);
+  }
+
   /**
-   * Aborts a running turn and waits for it to end.
-   *
-   * @returns {Promise<void>}
+   * Requests termination without releasing the turn until close.
+   * @returns {Promise<boolean>} Whether the turn ended before the deadline
    */
-  async abort() {
-    this.#turnAbort?.abort();
-    const pending = this.#turn;
-    if (pending) {
-      await pending;
-    }
+  abort() {
+    this.#wakeLines = [];
+    this.halt();
+    return this.termination.wait(this.#turn, this.runtime);
   }
 
   /**
@@ -557,24 +555,19 @@ export class HeadlessDriver {
   halt() {
     clearTimeout(this.#wakeTimer);
     this.#wakeTimer = undefined;
-    this.#turnAbort?.abort();
+    this.termination.halt(this.running);
   }
 
   /**
-   * Whether a turn runs.
-   *
-   * @returns {boolean} True while a turn runs
+   * An idle session still owns its slot. A child whose termination is
+   * pending cannot release it until close.
+   * @returns {import('./types.d.ts').Presence} The headless session's liveness
    */
-  get running() {
-    return this.#turn !== null;
-  }
-
-  /**
-   * How the last turn ended.
-   *
-   * @returns {LastTurn | null} The last turn, or null before the first
-   */
-  get lastTurn() {
-    return this.#lastTurn;
+  probe() {
+    const session = this.runtime.session?.mode === 'headless';
+    if (this.#turn && (!session || this.termination.uncertain)) {
+      return 'unknown';
+    }
+    return session ? 'present' : 'absent';
   }
 }

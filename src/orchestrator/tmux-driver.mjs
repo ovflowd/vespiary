@@ -12,6 +12,7 @@ import {
   STARTING_GRACE_MS,
 } from './constants.mjs';
 import { evaluateGuard, initialGuardState } from './guard.mjs';
+import { launchTarget } from './instances.mjs';
 import * as panes from './pane.mjs';
 import { submitLine } from './tmux-input.mjs';
 import {
@@ -58,29 +59,23 @@ export class TmuxDriver {
    * @param {object} deps - What the driver works with
    * @param {OrchestratorRuntime} deps.runtime - The shared runtime
    * @param {SessionSetup} deps.setup - Prepares sessions
+   * @param {(reason: string) => Promise<void>} deps.relaunch - Controller launch policy
    * @param {Tmux} deps.tmux - The tmux session
    * @param {(ms: number) => Promise<void>} deps.sleep - Waits
    * @param {number} deps.typeDelayMs - The pause after typing, before Enter
    * @param {string} deps.nodePath - The Node.js binary that runs the launcher
    * @param {string} deps.launcherPath - The launcher script
    */
-  constructor({
-    runtime,
-    setup,
-    tmux,
-    sleep,
-    typeDelayMs,
-    nodePath,
-    launcherPath,
-  }) {
-    this.runtime = runtime;
-    this.setup = setup;
-    this.tmux = tmux;
-    this.sleep = sleep;
-    this.typeDelayMs = typeDelayMs;
+  constructor(deps) {
+    this.runtime = deps.runtime;
+    this.setup = deps.setup;
+    this.tmux = deps.tmux;
+    this.relaunch = deps.relaunch;
+    this.sleep = deps.sleep;
+    this.typeDelayMs = deps.typeDelayMs;
     /** @type {[string, string]} */
-    this.launcher = [nodePath, launcherPath];
-    this.usage = new TranscriptUsage(runtime);
+    this.launcher = [deps.nodePath, deps.launcherPath];
+    this.usage = new TranscriptUsage(deps.runtime);
   }
 
   /**
@@ -105,7 +100,9 @@ export class TmuxDriver {
     const { runtime } = this;
     const accountId = account?.id ?? null;
     const gated = build.gateCommand !== null;
+    const target = launchTarget({ ...settings, mode: 'tmux' });
     await runtime.kvSet(this.#startedKey(adapter.id), {
+      target,
       accountId,
       gated,
       hookCommands: commandsOf(build),
@@ -125,9 +122,7 @@ export class TmuxDriver {
     this.#exitProvider = null;
 
     return {
-      provider: adapter.id,
-      model: settings.model,
-      mode: 'tmux',
+      ...target,
       accountId,
       startedAt: runtime.clock.now(),
       reason,
@@ -151,7 +146,7 @@ export class TmuxDriver {
       throw unavailable('this node no longer leads the cluster');
     }
 
-    const current = await runtime.orchestratorSettings();
+    const current = await runtime.activeSettings();
     const started = await runtime.kvGet(this.#startedKey(current.provider));
     const prepared = await this.setup.prepare('tmux', {
       preferAccount: started?.accountId,
@@ -192,8 +187,7 @@ export class TmuxDriver {
     runtime.log.info('adopted the running orchestrator session');
 
     return {
-      provider: settings.provider,
-      model: settings.model,
+      ...(started?.target ?? launchTarget(settings)),
       mode: 'tmux',
       accountId,
       startedAt: runtime.clock.now(),
@@ -234,7 +228,7 @@ export class TmuxDriver {
   async #restart({ reason, by, launchReason }) {
     await this.kill();
     await this.runtime.logRestart(reason, by);
-    await this.launch({ reason: launchReason, resume: true });
+    await this.relaunch(launchReason);
   }
 
   /**
@@ -293,11 +287,14 @@ export class TmuxDriver {
   async #autoStart(reason) {
     const now = this.runtime.clock.now();
     if (now < this.#nextStartAt) {
-      return;
+      const target = await this.runtime.activeSettings();
+      if (target.mode === 'tmux') {
+        return;
+      }
     }
 
     try {
-      await this.launch({ reason, resume: true });
+      await this.relaunch(reason);
       this.#nextStartAt = 0;
     } catch (error) {
       this.runtime.lastError = /** @type {Error} */ (error).message;
@@ -432,12 +429,12 @@ export class TmuxDriver {
 
   /**
    * One guard pass over the pane.
+   * @param {PaneState | null} pane - Null only after confirmed absence
    *
    * @returns {Promise<void>}
    */
-  async tick() {
+  async tick(pane) {
     const { runtime } = this;
-    const pane = await this.tmux.paneState();
     if (!pane || pane.dead) {
       await this.#paneGone(pane);
 
