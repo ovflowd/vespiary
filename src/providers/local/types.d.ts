@@ -23,6 +23,9 @@ export interface CatalogueModel {
   runtime: LocalRuntimeId;
   name: string;
   family: string;
+  sourceUrl: string;
+  updatedAt: string;
+  downloads: number;
   description: string | null;
   license: string | null;
   tags: CatalogueTag[];

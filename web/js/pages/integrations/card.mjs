@@ -110,7 +110,7 @@ const disconnect = async (item, reload) => {
  * reload
  * @returns {Markup} The action
  */
-const RemoveAction = ({ item, reload }) =>
+export const RemoveAction = ({ item, reload }) =>
   item.removable
     ? html`<${ActionButton}
         class="small danger"

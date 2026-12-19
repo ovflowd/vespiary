@@ -2,19 +2,27 @@ import { useState } from 'preact/hooks';
 
 import { CliCommands } from '../../components/cli-commands.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
-import { SearchField, SelectField } from '../../components/fields.mjs';
-import { FilterChips } from '../../components/filter-chips.mjs';
-import { FilterBar } from '../../components/list-controls.mjs';
+import { Disclosure } from '../../components/disclosure.mjs';
+import { SelectField } from '../../components/fields.mjs';
+import {
+  Marketplace,
+  browseQuery,
+  changeFilter,
+  catalogueHref,
+} from '../../components/marketplace.mjs';
 import {
   InstalledModels,
   ModelCard,
+  RUNTIME_LABELS,
 } from '../../components/model-catalogue.mjs';
 import { Card, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { plural } from '../../lib/format.mjs';
+import { bytes, plural } from '../../lib/format.mjs';
 import { usePoll, useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { browse, variantTags } from '../../lib/marketplace.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
+import { location } from '../../lib/router.mjs';
 import { loadSection, patchSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
 
@@ -22,20 +30,6 @@ import { toast } from '../../lib/toast.mjs';
 
 /** How often a node is asked again while it pulls. */
 const PULL_POLL_MS = 1500;
-
-const RUNTIME_CHIPS = [
-  { value: '', label: 'All' },
-  { value: 'ollama', label: 'Ollama' },
-  { value: 'mlx', label: 'MLX' },
-];
-
-const TAG_OPTIONS = [
-  { value: '', label: 'Any' },
-  { value: 'tools', label: 'Tools' },
-  { value: 'thinking', label: 'Thinking' },
-  { value: 'vision', label: 'Vision' },
-  { value: 'embedding', label: 'Embedding' },
-];
 
 /**
  * What a node has and is pulling, by `<runtime>:<name>`.
@@ -99,6 +93,34 @@ const useForSwarm = async (nodes, runtime, model) => {
 };
 
 /**
+ * Removes a model from a node, once confirmed.
+ *
+ * @param {any} entry - The node's answer
+ * @param {()=>Promise<void>} reload - Refreshes the list
+ * @returns {(runtime: string, model: any) => Promise<void>} The remover
+ */
+const remover = (entry, reload) => async (runtime, model) => {
+  const sure = await confirmAction({
+    title: `Remove ${model.name}?`,
+    body: `It is deleted from ${entry.node.name}. Jobs that ask for it fail until it is pulled again.`,
+    confirmLabel: 'Remove',
+    danger: true,
+  });
+
+  if (!sure) {
+    return;
+  }
+
+  await api.post('/models/remove', {
+    node: entry.node.id,
+    runtime,
+    model: model.name,
+  });
+  toast(`Removed ${model.name}.`, 'ok');
+  await reload();
+};
+
+/**
  * The models each node has, with its pulls' progress and Use and Remove.
  *
  * @param {{ nodes: any[], reload: () => Promise<void> }} props - The nodes'
@@ -107,33 +129,6 @@ const useForSwarm = async (nodes, runtime, model) => {
  */
 const NodeModels = ({ nodes, reload }) => {
   const admin = isAdmin();
-  /**
-   * Removes a model from a node, once confirmed.
-   *
-   * @param {any} entry - The node's answer
-   * @returns {(runtime: string, model: any) => Promise<void>} The remover
-   */
-  const remover = entry => async (runtime, model) => {
-    const sure = await confirmAction({
-      title: `Remove ${model.name}?`,
-      body: `It is deleted from ${entry.node.name}. Jobs that ask for it fail until it is pulled again.`,
-      confirmLabel: 'Remove',
-      danger: true,
-    });
-
-    if (!sure) {
-      return;
-    }
-
-    await api.post('/models/remove', {
-      node: entry.node.id,
-      runtime,
-      model: model.name,
-    });
-    toast(`Removed ${model.name}.`, 'ok');
-    await reload();
-  };
-
   return nodes.map(
     entry =>
       html`<${Card} title=${entry.node.name}>
@@ -143,158 +138,228 @@ const NodeModels = ({ nodes, reload }) => {
             : html`<${InstalledModels}
                 entry=${entry}
                 onUse=${admin ? (/** @type {string} */ runtime, /** @type {any} */ model) => useForSwarm(nodes, runtime, model) : undefined}
-                onRemove=${admin ? remover(entry) : undefined}
+                onRemove=${admin ? remover(entry, reload) : undefined}
               />`
         }
       <//>`
   );
 };
 
-/**
- * The catalogue's query with the filters that are set.
- *
- * @param {Record<string, string>} filters - The search, runtime and tag
- * @returns {URLSearchParams} The query
- */
-const catalogueQuery = filters =>
-  new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
+const PATH = '/integrations/models';
+const FILTERS = {
+  tag: {
+    label: 'Capability',
+    values: {
+      '': 'Any',
+      tools: 'Tools',
+      vision: 'Vision',
+      thinking: 'Thinking',
+      embedding: 'Embedding',
+    },
+  },
+  size: {
+    label: 'Download',
+    values: {
+      '': 'Any',
+      small: 'Under 4 GB',
+      medium: '4 to <16 GB',
+      large: '16 GB or more',
+    },
+  },
+  fit: { label: 'Memory', values: { '': 'Any', yes: 'Fits this node' } },
+  state: {
+    label: 'Status',
+    values: { '': 'All', installed: 'Installed here' },
+  },
+  sort: {
+    label: 'Sort',
+    values: { '': 'Popular', newest: 'Newest', name: 'Name', size: 'Size' },
+  },
+};
+const compact = new Intl.NumberFormat('en', { notation: 'compact' });
 
 /**
- * @typedef {object} CatalogueFiltersProps
- * @property {{ q: string, runtime: string, tag: string }} filters - What the
- * catalogue is narrowed to
- * @property {Record<string, (value: string) => void>} set - The setters
- * @property {number} count - How many models match
- * @property {any[]} nodes - The nodes that answered
- * @property {string} target - The node to install on
+ * Project a family onto the target node while counting installs across nodes.
+ * @param {any} model - Catalogue family
+ * @param {any[]} nodes - Inventory
+ * @param {any} node - Selected node
+ * @returns {import('../../lib/marketplace.mjs').Listing} Searchable entry
  */
+const modelListing = (model, nodes, node) => {
+  const installed = modelsOn(node).installed;
+  const sizes = model.variants.map((/** @type {any} */ variant) => ({
+    id: variant.id,
+    tags: variantTags(model.tags, variant),
+    sizeBytes: variant.sizeBytes,
+    installed: installed.has(`${model.runtime}:${variant.id}`),
+    fits: variant.fits.some(
+      (/** @type {any} */ fit) =>
+        fit.nodeId === node?.node.id &&
+        ['gpu', 'partial', 'cpu'].includes(fit.level)
+    ),
+  }));
+  const local = familyNodes(model, nodes);
+  const count = local.filter(entry =>
+    entry.runtimes.some((/** @type {any} */ r) => r.models.length)
+  ).length;
+  const recent = Date.parse(model.updatedAt);
+  const popularity = compact.format(model.downloads);
+  const downloads = sizes.map((/** @type {any} */ size) => size.sizeBytes);
+  const range = [...new Set([Math.min(...downloads), Math.max(...downloads)])]
+    .map(bytes)
+    .join(' – ');
+  return {
+    id: model.name,
+    name: model.family,
+    category: model.runtime,
+    icon: model.runtime,
+    description: model.description ?? '',
+    tags: [RUNTIME_LABELS[model.runtime], ...model.tags],
+    count,
+    recent,
+    downloads: model.downloads,
+    sizes,
+    meta: count
+      ? `${range} · Installed on ${plural(count, 'node')}`
+      : `${range} · ${popularity} downloads`,
+  };
+};
 
 /**
- * The catalogue's search, capability, runtime and the node to install on.
- *
- * @param {CatalogueFiltersProps} props - The filters, their setters, the
- * count and the nodes
- * @returns {Markup} The filters
+ * @param {any} model - Catalogue family
+ * @param {any[]} nodes - Inventory
+ * @returns {any[]} Matching installations and transfers
  */
-const CatalogueFilters = ({ filters, set, count, nodes, target }) =>
-  html`<${FilterBar}
-      label="Model filters"
-      summary=${html`<span class="muted small">${plural(count, 'model')}</span>`}
-    >
-      <${SearchField}
-        label="Search"
-        value=${filters.q}
-        onChange=${set.setQ}
-        placeholder="coder, qwen3, vision…"
-        maxLength=${200}
-      />
-      <${SelectField}
-        label="Capability"
-        value=${filters.tag}
-        onChange=${set.setTag}
-        options=${TAG_OPTIONS}
-      />
-      ${
-        nodes.length > 1
-          ? html`<${SelectField}
-              label="Install on"
-              value=${target}
-              onChange=${set.setTarget}
-              options=${nodes.map(entry => ({ value: entry.node.id, label: entry.node.name }))}
-            />`
-          : null
-      }
-    <//>
-    <${FilterChips}
-      label="Runtime"
-      value=${filters.runtime}
-      onChange=${set.setRuntime}
-      chips=${RUNTIME_CHIPS}
-    />`;
+const familyNodes = (model, nodes) => {
+  const ids = new Set(model.variants.map((/** @type {any} */ v) => v.id));
+  return nodes.map(entry => ({
+    ...entry,
+    runtimes: entry.runtimes
+      .filter((/** @type {any} */ r) => r.runtime === model.runtime)
+      .map((/** @type {any} */ r) => ({
+        ...r,
+        models: r.models.filter((/** @type {any} */ m) => ids.has(m.name)),
+      })),
+    pulls: entry.pulls.filter(
+      (/** @type {any} */ p) => p.runtime === model.runtime && ids.has(p.model)
+    ),
+  }));
+};
 
 /**
- * The catalogue: search, filters, the node to install on, and a card per
- * model.
+ * Starts a pull of a size onto the chosen node.
  *
- * @param {{ nodes: any[], reload: () => Promise<void> }} props - The nodes'
- * answers and a reload once a pull starts
- * @returns {Markup} The catalogue
+ * @param {any} node - Target node
+ * @param {any} model - The catalogue entry
+ * @param {()=>Promise<void>} reload - Refresh inventory
+ * @returns {(variant: any) => Promise<void>} The installer
  */
-const Catalogue = ({ nodes, reload }) => {
-  const [q, setQ] = useState('');
-  const [runtime, setRuntime] = useState('');
-  const [tag, setTag] = useState('');
-  const [target, setTarget] = useState('');
+const installer = (node, model, reload) => async variant => {
+  const sure = await confirmAction({
+    title: `Install ${variant.id}?`,
+    body: `Download ${bytes(variant.sizeBytes)} to ${node.node.name} (${node.node.id}).`,
+    confirmLabel: 'Install',
+  });
+  if (!sure) {
+    return;
+  }
+  await api.post('/models/pull', {
+    node: node.node.id,
+    runtime: model.runtime,
+    model: variant.id,
+  });
+  toast(`Pulling ${variant.id} onto ${node.node.name}.`, 'ok');
+  await reload();
+};
+
+/**
+ * @param {{reachable:any[],node:any}} props - Available targets
+ * @returns {Markup} Node selector
+ */
+const NodeSelector = ({ reachable, node }) =>
+  reachable.length
+    ? html`<${SelectField}
+        label="Install on"
+        value=${node?.node.id ?? ''}
+        onChange=${changeFilter('node')}
+        options=${[...(node ? [] : [{ value: '', label: 'Target unavailable. Choose a node' }]), ...reachable.map(entry => ({ value: entry.node.id, label: entry.node.name }))]}
+      />`
+    : html`<span class="muted">No reachable node</span>`;
+
+/**
+ * @param {{ nodes:any[], reload:()=>Promise<void>, name?:string }} props - Inventory and selected family
+ * @returns {Markup} Catalogue or family details
+ */
+const Catalogue = ({ nodes, reload, name }) => {
+  const query = browseQuery(location.value.query, RUNTIME_LABELS, FILTERS);
   const catalogue = useResource(
-    signal =>
-      api.get(`/models/catalogue?${catalogueQuery({ q, runtime, tag })}`, {
-        signal,
-      }),
-    [q, runtime, tag]
+    signal => api.get('/models/catalogue', { signal }),
+    []
   );
   const reachable = nodes.filter(entry => !entry.error);
-  const node =
-    reachable.find(entry => entry.node.id === target) ?? reachable[0];
+  const node = query.has('node')
+    ? reachable.find(entry => entry.node.id === query.get('node'))
+    : reachable[0];
   const { installed, pulling } = modelsOn(node);
   /** @type {any[]} */
   const models = catalogue.data?.models ?? [];
-  /**
-   * Starts a pull of a size onto the chosen node.
-   *
-   * @param {any} model - The catalogue entry
-   * @returns {(variant: any) => Promise<void>} The installer
-   */
-  const installer = model => async variant => {
-    await api.post('/models/pull', {
-      node: node.node.id,
-      runtime: model.runtime,
-      model: variant.id,
-    });
-    toast(`Pulling ${variant.id} onto ${node.node.name}.`, 'ok');
-    await reload();
-  };
-
-  return html`<div class="stack">
-    <${CatalogueFilters}
-      filters=${{ q, runtime, tag }}
-      set=${{ setQ, setRuntime, setTag, setTarget }}
-      count=${models.length}
-      nodes=${reachable}
-      target=${node?.node.id ?? ''}
+  const target = html`<${NodeSelector} reachable=${reachable} node=${node} />`;
+  const model = models.find(item => item.name === name);
+  const entries = model ? [modelListing(model, nodes, node)] : [];
+  const eligible = browse(entries, query)[0]?.sizes ?? [];
+  return html`<${ErrorNotice}
+      error=${catalogue.error}
+      retry=${catalogue.reload}
     />
-    <${ErrorNotice} error=${catalogue.error} retry=${catalogue.reload} />
-    <${Loaded}
-      loading=${catalogue.loading}
-      empty=${models.length === 0}
-      fallback=${html`<${Card}><${Empty} title="No model matches" /><//>`}
-    >
-      <div class="model-grid">
-        ${models.map(
-          model =>
-            html`<${ModelCard}
-              model=${model}
-              installed=${installed}
-              pulling=${pulling}
-              onInstall=${isAdmin() && node ? installer(model) : undefined}
-              target=${node?.node}
-            />`
-        )}
-      </div>
-    <//>
+    ${
+      name
+        ? html`<a href=${catalogueHref(PATH, query)}>← Back to models</a>
+            <${Loaded}
+              loading=${catalogue.loading}
+              empty=${!model}
+              fallback=${html`<${Empty} title="Model not found" />`}
+            >
+              ${
+                model
+                  ? html`<${ModelCard}
+                      model=${model}
+                      eligible=${eligible.map(size => size.id)}
+                      installed=${installed}
+                      pulling=${pulling}
+                      target=${node?.node}
+                      selector=${target}
+                      updated=${model.updatedAt}
+                      onInstall=${isAdmin() && node ? installer(node, model, reload) : undefined}
+                      inventory=${familyNodes(model, nodes)}
+                      remove=${isAdmin() ? (/** @type {any} */ entry) => remover(entry, reload) : undefined}
+                    />`
+                  : null
+              }
+            <//>`
+        : html`<${Marketplace}
+            path=${PATH}
+            items=${models.map(item => modelListing(item, nodes, node))}
+            loading=${catalogue.loading}
+            target=${target}
+            categories=${RUNTIME_LABELS}
+            filters=${FILTERS}
+            categoryLabel="Runtime"
+          />`
+    }
     <p class="muted small">
       Sizes as of ${catalogue.data?.refreshedAt ?? '…'}. Memory is an estimate
       at the default context.
-    </p>
-  </div>`;
+    </p> `;
 };
 
 /**
  * The model browser: the models each node has, and a catalogue of popular
  * Ollama and MLX models with what fits each node, to install with a click.
  *
+ * @param {{name?:string}} props - Selected model
  * @returns {Markup} The panel
  */
-export const ModelsPanel = () => {
+export const ModelsPanel = ({ name }) => {
   const answer = useResource(signal => api.get('/models', { signal }), []);
   const [fresh, setFresh] = useState(/** @type {Record<string, any>} */ ({}));
   /** @type {any[]} */
@@ -334,24 +399,31 @@ export const ModelsPanel = () => {
 
   return html`<div class="stack">
     <${ErrorNotice} error=${answer.error} retry=${answer.reload} />
-    <section class="stack" aria-label="Installed models">
-      <div class="row between">
-        <h2>Installed</h2>
-        <${CliCommands}
-          commands=${['vespiary models ls', 'vespiary models search coder', 'vespiary models pull <model> --node <id>']}
-        />
-      </div>
-      <${Loaded}
-        loading=${answer.loading}
-        empty=${nodes.length === 0}
-        fallback=${html`<${Card}><${Empty} title="No node runs agents" /><//>`}
-      >
-        <${NodeModels} nodes=${nodes} reload=${reload} />
-      <//>
-    </section>
+    ${
+      name
+        ? null
+        : html`<${Disclosure}
+            label="Installed models"
+            open=${pulling.length > 0}
+            card=${true}
+          >
+            <div class="row between">
+              <h2>Local inventory</h2>
+              <${CliCommands}
+                commands=${['vespiary models ls', 'vespiary models search coder', 'vespiary models pull <model> --node <id>']}
+              />
+            </div>
+            <${Loaded}
+              loading=${answer.loading}
+              empty=${nodes.length === 0}
+              fallback=${html`<${Card}><${Empty} title="No node runs agents" /><//>`}
+            >
+              <${NodeModels} nodes=${nodes} reload=${reload} />
+            <//>
+          <//>`
+    }
     <section class="stack" aria-label="Catalogue">
-      <h2>Catalogue</h2>
-      <${Catalogue} nodes=${nodes} reload=${reload} />
+      <${Catalogue} nodes=${nodes} reload=${reload} name=${name} />
     </section>
   </div>`;
 };

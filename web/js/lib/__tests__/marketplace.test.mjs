@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+
+import { browse } from '../marketplace.mjs';
+
+const base = {
+  name: 'Zeta',
+  id: 'z',
+  icon: 'ollama',
+  category: 'ollama',
+  description: 'Code assistant',
+  tags: ['tools'],
+  count: 2,
+  recent: 1,
+  meta: '',
+};
+const entries = [
+  {
+    ...base,
+    sizes: [
+      { id: 'z:2b', sizeBytes: 2e9, fits: true, installed: false },
+      { id: 'z:32b', sizeBytes: 20e9, fits: false, installed: true },
+    ],
+  },
+  {
+    ...base,
+    name: 'Alpha',
+    id: 'a',
+    category: 'mlx',
+    count: 0,
+    recent: 2,
+    sizes: [{ id: 'a:7b', sizeBytes: 6e9, fits: true, installed: false }],
+  },
+];
+
+/**
+ * @param {string} query - Browse filters
+ * @returns {string[]} Ordered results
+ */
+const search = query =>
+  browse(entries, new URLSearchParams(query)).map(item => item.id);
+
+it('matches every term across names, descriptions and variants', () => {
+  assert.deepEqual(search('q=CODE+2b&category=ollama&tag=tools'), ['z']);
+  assert.deepEqual(search('q=code&tag=vision'), []);
+  assert.deepEqual(search('category=mlx&size=medium'), ['a']);
+});
+it('requires a single matching download on the target', () => {
+  assert.deepEqual(search('fit=yes&state=installed'), []);
+  assert.deepEqual(search('size=large&state=installed'), ['z']);
+  assert.deepEqual(search('size=small&fit=yes'), ['z']);
+});
+it('filters integrations with known connection counts', () => {
+  assert.deepEqual(
+    browse(
+      [base, { ...base, count: null }, { ...base, count: 0 }],
+      new URLSearchParams('state=available')
+    ).map(item => item.count),
+    [0]
+  );
+});
+it('sorts by local popularity, recency, name and smallest eligible size', () => {
+  assert.deepEqual(search('sort=newest'), ['a', 'z']);
+  assert.deepEqual(search('sort=name'), ['a', 'z']);
+  assert.deepEqual(search('sort=size'), ['z', 'a']);
+  assert.deepEqual(search('sort=popular'), ['z', 'a']);
+});
+
+it('ranks model downloads independently of local installations', () => {
+  const models = entries.map((item, index) => ({
+    ...item,
+    downloads: index + 1,
+  }));
+  assert.deepEqual(
+    browse(models, new URLSearchParams()).map(item => item.id),
+    ['a', 'z']
+  );
+});
+
+it('requires vision, fit, size, installation and search on the same Gemma variant', () => {
+  const gemma = {
+    ...base,
+    id: 'gemma3',
+    tags: ['vision'],
+    sizes: [
+      { id: 'gemma3:1b', sizeBytes: 1e9, fits: true, installed: false },
+      { id: 'gemma3:12b', sizeBytes: 8e9, fits: false, installed: true },
+    ],
+  };
+  for (const query of [
+    'tag=vision&fit=yes',
+    'tag=vision&size=small',
+    'q=vision+gemma3:1b',
+    'q=gemma3:1b+gemma3:12b',
+    'tag=vision&state=installed&q=gemma3:1b',
+  ]) {
+    assert.deepEqual(browse([gemma], new URLSearchParams(query)), []);
+  }
+  assert.deepEqual(
+    browse(
+      [gemma],
+      new URLSearchParams('tag=vision&state=installed&size=medium')
+    )[0].sizes,
+    [gemma.sizes[1]]
+  );
+});

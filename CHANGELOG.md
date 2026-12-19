@@ -514,6 +514,9 @@ Each release's notes are its section of this file (see
 - Diagnostics now mask credentials across mixed URL, JSON and HTML escapes even when a
   decoded line break belongs to the credential.
 
+- Models and Add integration now share a searchable catalogue with compact rows and detail pages.
+  Compare variants against a node’s memory or review connections before adding another.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

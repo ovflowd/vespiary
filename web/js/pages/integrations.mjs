@@ -1,5 +1,3 @@
-import { useState } from 'preact/hooks';
-
 import { CliCommands } from '../components/cli-commands.mjs';
 import { Icon } from '../components/icons.mjs';
 import { TabPanel, Tabs } from '../components/tabs.mjs';
@@ -10,7 +8,6 @@ import { AccountsPanel } from './accounts.mjs';
 import { GitPanel } from './git.mjs';
 import { ModelsPanel } from './integrations/models.mjs';
 import { IntegrationsList } from './integrations/overview.mjs';
-import { AddIntegration } from './integrations/picker.mjs';
 import { SECTIONS, sectionPath } from './integrations/sections.mjs';
 import { ChannelsPanel } from './messaging.mjs';
 import { RemotesPanel } from './projects/remotes-panel.mjs';
@@ -53,12 +50,6 @@ const PANELS = /** @type {Record<string, (props: PanelProps) => Markup>} */ ({
  */
 export const IntegrationsPage = ({ section = 'all' }) => {
   const current = Object.hasOwn(PANELS, section) ? section : 'all';
-  // False when closed, true for every kind, or the group whose kinds it
-  // opens at.
-  const [adding, setAdding] = useState(/** @type {boolean | string} */ (false));
-  // Bumped when the add dialog closes: the panel mounts again and reloads,
-  // since adding an account raises no live event.
-  const [version, setVersion] = useState(0);
   const Panel = PANELS[current] ?? AllPanel;
 
   return html`<${PageHeader}
@@ -68,7 +59,11 @@ export const IntegrationsPage = ({ section = 'all' }) => {
       <${CliCommands}
         commands=${['vespiary integrations ls', 'vespiary integrations kinds']}
       />
-      <button type="button" class="primary" onClick=${() => setAdding(true)}>
+      <button
+        type="button"
+        class="primary"
+        onClick=${() => navigate('/integrations/catalogue')}
+      >
         <${Icon} name="plus" />Add integration
       </button>
     <//>
@@ -79,16 +74,7 @@ export const IntegrationsPage = ({ section = 'all' }) => {
       onChange=${(/** @type {string} */ next) => navigate(sectionPath(next))}
     />
     <${TabPanel} id=${current}
-      ><${Panel} key=${version} onConnect=${setAdding}
-    /><//>
-    <${AddIntegration}
-      open=${adding !== false}
-      group=${typeof adding === 'string' ? adding : null}
-      onClose=${(/** @type {boolean} */ changed) => {
-        setAdding(false);
-        if (changed) {
-          setVersion(version + 1);
-        }
-      }}
-    />`;
+      ><${Panel}
+        onConnect=${(/** @type {string} */ group) => navigate(`/integrations/catalogue?category=${group}`)}
+    /><//> `;
 };
