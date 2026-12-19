@@ -617,7 +617,8 @@ Each release's notes are its section of this file (see
 
 - The dashboard sidebar now shows your name above the action buttons so it has room to fit.
 
-- On the Nodes page, action buttons now wrap above Model settings without covering its label.
+- Each node card now shows owners one Model settings button below the actions, even when
+  Remove wraps onto a second row.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

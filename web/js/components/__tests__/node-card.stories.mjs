@@ -6,6 +6,7 @@ import { NodeActions } from '../../pages/nodes/node-actions.mjs';
 import { reachBadge } from '../../pages/nodes/reach.mjs';
 import { NodeCard } from '../node-card.mjs';
 import { Badge } from '../ui.mjs';
+import { expectCardPadding } from './card-padding.mjs';
 import styles from './node-card.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -104,6 +105,58 @@ export default {
 };
 
 /**
+ * The owner's actions must clear Model settings even when Remove wraps.
+ *
+ * @type {StoryObj<typeof NodeCard>}
+ */
+export const ModelSettings = {
+  decorators: [story => html`<div class=${styles.viewport}>${story()}</div>`],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    if (matchMedia('(max-width: 600px)').matches) {
+      const drain = canvas.getByRole('button', { name: 'Drain node-2' });
+      const remove = canvas.getByRole('button', { name: 'Remove' });
+      await expect(remove.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+        drain.getBoundingClientRect().bottom
+      );
+    }
+    const rem = Number.parseFloat(
+      getComputedStyle(document.documentElement).fontSize
+    );
+    for (const card of canvas.getAllByRole('article')) {
+      const settings = within(card).getByRole('button', {
+        name: 'Model settings',
+      });
+      const actions = /** @type {HTMLElement} */ (
+        card.querySelector('.row-actions')
+      );
+      const row = actions.getBoundingClientRect();
+      await expect(
+        settings.getBoundingClientRect().top - row.bottom
+      ).toBeGreaterThanOrEqual(rem / 2);
+      await expect(actions.scrollWidth).toBeLessThanOrEqual(
+        actions.clientWidth
+      );
+    }
+
+    const card = canvas.getByRole('article', {
+      name: 'angelthesis',
+    });
+    const badge = within(card).getByText('3');
+    await expect(badge).toBeVisible();
+    const bounds = badge.getBoundingClientRect();
+    await expect(bounds.top).toBeGreaterThanOrEqual(
+      within(card)
+        .getByRole('group', { name: 'Capabilities' })
+        .getBoundingClientRect().bottom
+    );
+    await expect(bounds.right).toBeLessThanOrEqual(
+      card.getBoundingClientRect().right
+    );
+  },
+};
+
+/**
  * Two nodes side by side: their sections line up whatever each holds, the
  * actions are named icon buttons, and an unreachable satellite says why in a
  * badge.
@@ -141,54 +194,17 @@ export const Grid = {
     const [first, second] = /** @type {HTMLElement[]} */ ([
       ...canvasElement.querySelectorAll('.node-card'),
     ]);
+    for (const card of [first, second]) {
+      const actions = card.querySelector('.node-actions');
+      await expect(actions).toContainElement(
+        within(card).getByRole('button', { name: 'Model settings' })
+      );
+      await expectCardPadding(card);
+    }
     if (first && second && first.offsetTop === second.offsetTop) {
       await expect(Math.abs(chartTop(first) - chartTop(second))).toBeLessThan(
         1
       );
     }
-  },
-};
-
-/**
- * The owner's actions must clear Model settings even when Remove wraps.
- *
- * @type {StoryObj<typeof NodeCard>}
- */
-export const ModelSettings = {
-  decorators: [story => html`<div class=${styles.viewport}>${story()}</div>`],
-  play: async ({ canvasElement }) => {
-    const rem = Number.parseFloat(
-      getComputedStyle(document.documentElement).fontSize
-    );
-    for (const card of within(canvasElement).getAllByRole('article')) {
-      const settings = within(card).getByRole('button', {
-        name: 'Model settings',
-      });
-      const actions = /** @type {HTMLElement} */ (
-        card.querySelector('.row-actions')
-      );
-      const row = actions.getBoundingClientRect();
-      await expect(
-        settings.getBoundingClientRect().top - row.bottom
-      ).toBeGreaterThanOrEqual(rem / 2);
-      await expect(actions.scrollWidth).toBeLessThanOrEqual(
-        actions.clientWidth
-      );
-    }
-
-    const card = within(canvasElement).getByRole('article', {
-      name: 'angelthesis',
-    });
-    const badge = within(card).getByText('3');
-    await expect(badge).toBeVisible();
-    const bounds = badge.getBoundingClientRect();
-    await expect(bounds.top).toBeGreaterThanOrEqual(
-      within(card)
-        .getByRole('group', { name: 'Capabilities' })
-        .getBoundingClientRect().bottom
-    );
-    await expect(bounds.right).toBeLessThanOrEqual(
-      card.getBoundingClientRect().right
-    );
   },
 };

@@ -128,37 +128,35 @@ export const NodeActions = ({ node, selfId, updates, open, reload }) => {
     return html`<${RowActions}>${info}<//>`;
   }
 
-  const buttons = html`<${RowActions}>
-    ${info}
-    <${IconAction}
-      label=${`Update ${node.name}`}
-      icon="updates"
-      count=${updates}
-      onClick=${() => open('update')}
-    />
-    <${IconAction}
-      label=${`Housekeeping on ${node.name}`}
-      icon="wrench"
-      blocked=${blocked.housekeeping}
-      onClick=${() => open('housekeeping')}
-    />
-    <${IconAction}
-      label=${`Files on ${node.name}`}
-      icon="download"
-      blocked=${blocked.files}
-      onClick=${() => open('files')}
-    />
-    ${node.tunnel ? html`<${IconAction} label=${`Tunnel of ${node.name}`} icon="network" onClick=${() => open('tunnel')} />` : null}
-    <${IconAction}
-      label=${node.draining ? `Resume ${node.name}` : `Drain ${node.name}`}
-      icon=${node.draining ? 'play' : 'pause'}
-      onClick=${() => void run(toggleDrain)}
-    />
-    ${node.id === selfId ? null : html`<${ActionButton} class="small danger" onClick=${() => run(removeNode)}><${Icon} name="trash" />Remove<//>`}
-  <//>`;
-
   return html`<div class="stack node-actions">
-    ${buttons}
+    <${RowActions}>
+      ${info}
+      <${IconAction}
+        label=${`Update ${node.name}`}
+        icon="updates"
+        count=${updates}
+        onClick=${() => open('update')}
+      />
+      <${IconAction}
+        label=${`Housekeeping on ${node.name}`}
+        icon="wrench"
+        blocked=${blocked.housekeeping}
+        onClick=${() => open('housekeeping')}
+      />
+      <${IconAction}
+        label=${`Files on ${node.name}`}
+        icon="download"
+        blocked=${blocked.files}
+        onClick=${() => open('files')}
+      />
+      ${node.tunnel ? html`<${IconAction} label=${`Tunnel of ${node.name}`} icon="network" onClick=${() => open('tunnel')} />` : null}
+      <${IconAction}
+        label=${node.draining ? `Resume ${node.name}` : `Drain ${node.name}`}
+        icon=${node.draining ? 'play' : 'pause'}
+        onClick=${() => void run(toggleDrain)}
+      />
+      ${node.id === selfId ? null : html`<${ActionButton} class="small danger" onClick=${() => run(removeNode)}><${Icon} name="trash" />Remove<//>`}
+    <//>
     <${NodeModels} node=${node} />
   </div>`;
 };
