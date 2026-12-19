@@ -1,4 +1,7 @@
-import { listQuery as auditQuery } from '#api/routes/audit.mjs';
+import {
+  auditStreamQuery,
+  listQuery as auditQuery,
+} from '#api/routes/audit.mjs';
 import { boardBody } from '#api/routes/board.mjs';
 import { recentQuery, streamQuery } from '#api/routes/events.mjs';
 import { logsQuery } from '#api/routes/logs.mjs';
@@ -124,6 +127,25 @@ export const STATUS_OPERATIONS = [
       'Admin changes, newest first. Search actor, action or target. Dates are inclusive UTC days. Pass next as before until next is null.',
     roles: ADMIN,
     query: auditQuery,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/audit/stream`,
+    id: 'streamAudit',
+    tag: 'Status',
+    summary: 'Follow the audit log',
+    description:
+      'Sends matching audit entries as audit events in ascending ID order. Pass the newest matching ID as after to follow a page, or omit it to replay all matches. Filters follow the audit list, including inclusive UTC dates.',
+    roles: ADMIN,
+    query: auditStreamQuery,
+    produces: 'sse',
+    headers: [
+      {
+        name: 'Last-Event-ID',
+        description:
+          'Last received audit ID. Takes precedence over after on reconnect.',
+      },
+    ],
   },
   {
     method: 'GET',

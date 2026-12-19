@@ -64,10 +64,10 @@ const record = async ({ store, clock }, entry) => {
 };
 
 /**
- * Lists audit entries, newest first.
+ * Reads newest first for history, oldest first when following a cursor.
  *
  * @param {ServiceDeps} deps - The store
- * @param {{ limit?: number, before?: string, action?: string,
+ * @param {{ limit?: number, before?: string, after?: string, action?: string,
  * actor?: string, search?: string, since?: string, until?: string }} [query] - Filters and a page cursor
  * @returns {Promise<{entries: AuditEntry[], next: string | null}>} The entries
  */
@@ -77,12 +77,13 @@ const page = async ({ store }, query = {}) => {
     textSearch(['actor', 'action', 'target'], query.search),
     query.since && ['at >= ?', Date.parse(query.since)],
     query.until && ['at <= ?', Date.parse(`${query.until}T23:59:59.999Z`)],
+    query.after !== undefined && ['id > ?', query.after],
     query.before && ['id < ?', query.before],
     query.action && ['action = ?', query.action],
     query.actor && ['actor = ?', query.actor],
   ]);
   const rows = await store.all(
-    `SELECT * FROM audit ${where} ORDER BY id DESC LIMIT ?`,
+    `SELECT * FROM audit ${where} ORDER BY id ${query.after === undefined ? 'DESC' : 'ASC'} LIMIT ?`,
     [...params, limit + 1]
   );
 
@@ -105,6 +106,16 @@ const list = async (deps, query) => {
 };
 
 /**
+ * Avoid reading and redacting payloads on idle stream ticks.
+ * @param {ServiceDeps} deps - Audit store
+ * @returns {Promise<string>} Newest ID or an empty cursor
+ */
+const latestId = async ({ store }) => {
+  const row = await store.get('SELECT id FROM audit ORDER BY id DESC LIMIT 1');
+  return row?.id ?? '';
+};
+
+/**
  * Deletes entries recorded before a time.
  *
  * @param {ServiceDeps} deps - The store
@@ -124,4 +135,4 @@ const prune = async ({ store }, olderThan) => {
  * @returns The audit service
  */
 export const createAuditService = deps =>
-  bindOperations(deps, { record, list, page, prune });
+  bindOperations(deps, { record, list, page, latestId, prune });

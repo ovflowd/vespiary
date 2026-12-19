@@ -71,6 +71,42 @@ async function readEvents(response, count, received) {
 }
 
 describe('SSE events', () => {
+  it(
+    'resumes filtered audit records after the last delivered ID',
+    { timeout: 15000 },
+    async () => {
+      const { audit } = d.services;
+      const entry = {
+        actor: 'tester',
+        action: 'fixture.live',
+        target: 'matched_1',
+        via: 'socket',
+      };
+      const initial = await audit.record(entry);
+      const last = await audit.record(entry);
+      const day = new Date().toISOString().slice(0, 10);
+      const response = await d.adminFetch(
+        `/api/v1/audit/stream?after=${initial}&action=fixture.live&actor=tester&search=MATCHED_1&since=${day}&until=${day}`,
+        { headers: { 'last-event-id': last } }
+      );
+      assert.equal(response.status, 200);
+      const frames = readEvents(response, 2);
+      await audit.record({ ...entry, actor: 'other' });
+      await audit.record({ ...entry, action: 'other' });
+      await audit.record({ ...entry, target: 'matchedX1' });
+      const first = await audit.record(entry);
+      const second = await audit.record(entry);
+      const received = await frames;
+      assert.deepEqual(
+        received.map(frame => [frame.event, frame.id, frame.data.id]),
+        [
+          ['audit', first, first],
+          ['audit', second, second],
+        ]
+      );
+    }
+  );
+
   it('replays from the events table after `since`, then streams live events', async () => {
     await d.services.eventsLog.append('alert', {
       data: { level: 'info', kind: 'test', text: 'one' },
