@@ -158,6 +158,58 @@ const clientPairs = view => {
   ];
 };
 
+/** Print the listener and recent activity across all satellites.
+ * @param {Output} out - The output layer
+ * @param {any} view - Hub summary
+ */
+const printHub = (out, view) => {
+  out.pairs([
+    ['Tunnel', view.listening ? 'listening' : 'not listening'],
+    ['URL', view.url],
+    ['authentication', view.authentication],
+    ['connected', view.connected],
+    ['tracked since', formatTime(view.trackedSince)],
+  ]);
+  out.table(
+    view.satellites,
+    [
+      { key: 'name' },
+      { key: 'state' },
+      {
+        key: 'latency',
+        /** Last ping round trip.
+         * @param {any} row - Satellite
+         * @returns {string} Latency
+         */
+        get: row => formatMs(row.latencyMs),
+      },
+      { key: 'since', format: 'time' },
+      { key: 'lastReconnect', format: 'time' },
+    ],
+    { empty: 'No satellites connected' }
+  );
+  if (view.traffic) {
+    for (const period of ['hour', 'day']) {
+      const traffic = view.traffic[period];
+      out.line(
+        `Last ${period} · ${traffic.total} calls, ${traffic.errors} errors, ${formatBytes(traffic.bytesIn)} in, ${formatBytes(traffic.bytesOut)} out`
+      );
+      out.table(callRows(traffic, true), CALL_COLUMNS, { empty: 'No calls' });
+    }
+  }
+  out.line('Recent connections');
+  out.table(
+    view.events,
+    [
+      { key: 'at', format: 'time' },
+      { key: 'nodeId' },
+      { key: 'event' },
+      { key: 'reason' },
+    ],
+    { empty: 'none yet' }
+  );
+};
+
 /**
  * Prints a tunnel's view: the facts, then its disconnects and its calls.
  *
@@ -166,6 +218,10 @@ const clientPairs = view => {
  * @returns {void}
  */
 export const printTunnel = (out, view) => {
+  if (view.transport === 'hub') {
+    printHub(out, view);
+    return;
+  }
   if (view.transport === 'https') {
     out.pairs([
       ['transport', 'https (no tunnel: cluster.transport is https)'],
@@ -212,10 +268,10 @@ export const registerNodeTunnel = (io, nodes) => {
     .command('tunnel')
     .argument(
       '[id]',
-      "a satellite's node id, on its primary; leave it out on a satellite for its own end"
+      "a satellite's node id, on its primary; omit for the local hub or satellite"
     )
     .description(
-      "a satellite's tunnel: state, round trips, disconnects, traffic and calls"
+      "local tunnel or a satellite's tunnel: state, round trips, disconnects, traffic and calls"
     );
 
   examples(command, [

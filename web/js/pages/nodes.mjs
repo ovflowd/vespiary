@@ -7,7 +7,10 @@ import { Icon } from '../components/icons.mjs';
 import { NodeCard } from '../components/node-card.mjs';
 import { PagingFooter, useWindowedList } from '../components/paging.mjs';
 import { Skeleton } from '../components/skeleton.mjs';
-import { Tooltip } from '../components/tooltip.mjs';
+import {
+  TunnelSettings,
+  TunnelSummary,
+} from '../components/tunnel-summary.mjs';
 import {
   Badge,
   Card,
@@ -23,7 +26,6 @@ import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { cpuScale, loadCluster } from '../lib/node-stats.mjs';
 import { isAdmin } from '../lib/rights.mjs';
-import { href } from '../lib/router.mjs';
 import { status } from '../lib/status.mjs';
 import { availableUpdates } from '../lib/updates.mjs';
 import { AddNodeDialog } from './nodes/add-node.mjs';
@@ -178,12 +180,12 @@ const DialogBody = ({ kind, node, selfId, reload }) => {
  * tunnel or info.
  *
  * @param
- * {{ dialog: { kind: NodeDialogKind, node: any } | null, selfId: string | undefined, onClose: () => void, reload: () => Promise<void> }}
+ * {{ summary: Markup, dialog: { kind: NodeDialogKind, node: any } | null, selfId: string | undefined, onClose: () => void, reload: () => Promise<void> }}
  * props - The dialog and its node (null when none is open), the node serving
  * the dashboard, how to close it and a reload of the page
  * @returns {Markup} The dialog
  */
-const NodeDialog = ({ dialog, selfId, onClose, reload }) =>
+const NodeDialog = ({ dialog, selfId, onClose, reload, summary }) =>
   html`<${Modal}
     open=${Boolean(dialog)}
     title=${dialog ? `${DIALOG_TITLES[dialog.kind]} ${dialog.node.name}`.trim() : ''}
@@ -192,6 +194,7 @@ const NodeDialog = ({ dialog, selfId, onClose, reload }) =>
     actions=${dialog ? html`<${CliCommands} commands=${dialogCommands(dialog.kind, dialog.node)} />` : null}
   >
     ${dialog ? html`<${DialogBody} ...${dialog} selfId=${selfId} reload=${reload} />` : null}
+    ${dialog?.kind === 'info' && dialog.node.id === selfId ? summary : null}
   <//>`;
 
 /**
@@ -261,33 +264,15 @@ const NodeGrid = ({ nodes, selfId, open, reload }) => {
 };
 
 /**
- * Show where tunnel status will appear once the first satellite joins.
+ * Offer enrollment on nodes that accept satellites.
  *
- * @param {{ description: string, admin: boolean, mode?: string, nodes?: { role: string }[], onAdd: () => void }} props - Cluster summary, permissions, loaded nodes and add action
+ * @param {{ description: string, admin: boolean, mode?: string, onAdd: () => void }} props - Cluster summary, permissions, and add action
  * @returns {Markup} The Nodes page header
  */
-export const NodesHeader = ({ description, admin, mode, nodes, onAdd }) => {
+export const NodesHeader = ({ description, admin, mode, onAdd }) => {
   const canAdd = admin && mode && mode !== 'satellite';
-  const standalone =
-    canAdd && nodes && !nodes.some(node => node.role === 'satellite');
-
-  return html`<${PageHeader}
-    title="Nodes"
-    description=${html`${description}
-    ${standalone ? html`<br /><span class="muted small">No satellites yet: their tunnel status shows on their cards</span>` : null}`}
-  >
-    ${
-      admin
-        ? html`<${Tooltip} content="Tunnel settings">
-            <a
-              class="button"
-              href=${href('/settings/cluster')}
-              aria-label="Tunnel settings"
-              ><${Icon} name="settings"
-            /></a>
-          <//>`
-        : null
-    }
+  return html`<${PageHeader} title="Nodes" description=${description}>
+    ${admin && mode === 'satellite' ? html`<${TunnelSettings} />` : null}
     ${
       canAdd
         ? html`<button type="button" class="primary" onClick=${onAdd}>
@@ -296,6 +281,27 @@ export const NodesHeader = ({ description, admin, mode, nodes, onAdd }) => {
         : null
     }
   <//>`;
+};
+
+/** Share one refresh between the page and the local node dialog.
+ * @param {string|undefined} mode - Local cluster mode
+ * @param {()=>void} onAdd - Start enrollment
+ * @returns {Markup} The local endpoint
+ */
+const useTunnelSummary = (mode, onAdd) => {
+  const showHub = isAdmin() && Boolean(mode && mode !== 'satellite');
+  const hub = useResource(
+    signal =>
+      showHub ? api.get('/cluster/tunnel', { signal }) : Promise.resolve(null),
+    [showHub],
+    { intervalMs: CLUSTER_REFRESH_MS }
+  );
+  return showHub
+    ? html`<${ErrorNotice}
+          error=${hub.error}
+          retry=${hub.reload}
+        />${hub.data?.transport === 'hub' ? html`<${TunnelSummary} view=${hub.data} onAdd=${onAdd} />` : null}`
+    : null;
 };
 
 /**
@@ -324,6 +330,10 @@ export const NodesPage = () => {
   const mode = nodes.data?.mode ?? current?.node.mode;
   const open = list.find(node => node.id === dialog?.nodeId);
 
+  const summary = useTunnelSummary(mode, () => {
+    setDialog(null);
+    setAdding(true);
+  });
   return html`<${NodesHeader}
       description=${
         current
@@ -332,10 +342,10 @@ export const NodesPage = () => {
       }
       admin=${isAdmin()}
       mode=${mode}
-      nodes=${nodes.data?.nodes}
       onAdd=${() => setAdding(true)}
     />
     <${ErrorNotice} error=${nodes.error} retry=${nodes.reload} />
+    ${summary}
     <${Loaded}
       loading=${nodes.loading}
       skeleton=${html`<${Skeleton} grid="grid node-grid" />`}
@@ -354,6 +364,7 @@ export const NodesPage = () => {
       ${paging ? html`<${PagingFooter} paging=${paging} />` : null}
     <//>
     <${NodeDialog}
+      summary=${summary}
       dialog=${open && dialog ? { kind: dialog.kind, node: open } : null}
       selfId=${selfId}
       onClose=${() => setDialog(null)}

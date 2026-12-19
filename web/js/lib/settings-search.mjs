@@ -40,7 +40,7 @@ const isGroup = schema =>
   typeof schema.properties === 'object';
 
 /**
- * Give each top-level group a tab when there are at least two. Keep
+ * Give each top-level group a tab when there are at least two or a direct Tunnel link. Keep
  * standalone settings together under General at their original paths.
  *
  * @param {any} schema - The section's JSON Schema
@@ -52,7 +52,7 @@ export const entryKeys = schema => {
     .filter(([, child]) => isGroup(child))
     .map(([key]) => key);
   if (
-    groups.length < 2 ||
+    (groups.length < 2 && !groups.includes('tunnel')) ||
     (groups.includes('general') && groups.length < children.length)
   ) {
     return null;

@@ -6,6 +6,7 @@ import { choice, enc, intArg, list } from '../arguments.mjs';
 import { SAMPLE_COLUMNS, USAGE_COLUMNS } from '../columns.mjs';
 import { DEFAULT_LIMIT, DEFAULT_LOG_TAIL } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
+import { escapeLines } from '../format.mjs';
 import {
   followFile,
   printJobTable,
@@ -84,7 +85,7 @@ const printLogs = async (ctx, id) => {
       if (pretty) {
         pretty(data.text, true);
       } else {
-        ctx.io.stdout.write(data.text);
+        ctx.io.stdout.write(escapeLines(data.text));
       }
     });
     return;
@@ -96,7 +97,7 @@ const printLogs = async (ctx, id) => {
   } else if (pretty) {
     pretty(String(text), true);
   } else {
-    ctx.io.stdout.write(String(text));
+    ctx.io.stdout.write(escapeLines(String(text)));
   }
 };
 
@@ -330,7 +331,7 @@ const registerOutput = (io, jobs) => {
       return;
     }
 
-    const shown = String(text);
+    const shown = escapeLines(String(text));
 
     ctx.io.stdout.write(shown.endsWith('\n') ? shown : `${shown}\n`);
   });

@@ -5,6 +5,7 @@ import { CommanderError, InvalidArgumentError } from 'commander';
 import { invalid } from '#core/errors.mjs';
 
 import { createClient } from './client.mjs';
+import { escapeControls } from './format.mjs';
 import { isInteractive } from './io.mjs';
 import { createOutput } from './output.mjs';
 import { createPrompter } from './prompts.mjs';
@@ -136,7 +137,7 @@ const createContext = (io, opts) => {
       }
 
       const ok = await prompt.confirm({
-        message: question,
+        message: escapeControls(question),
         initialValue: false,
       });
 
