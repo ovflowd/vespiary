@@ -1,12 +1,12 @@
 import { WriteChanges } from '../../components/changes-dialog.mjs';
 import { CliCommands } from '../../components/cli-commands.mjs';
 import { Disclosure } from '../../components/disclosure.mjs';
-import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import {
   PagingFooter,
   useIdList,
   useWindowedList,
 } from '../../components/paging.mjs';
+import { ProjectLink } from '../../components/project-link.mjs';
 import { Skeleton } from '../../components/skeleton.mjs';
 import {
   Badge,
@@ -23,7 +23,6 @@ import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
-import { kindLabel, sourceIcon } from './sources.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -60,21 +59,6 @@ const OutcomeCell = ({ write }) => {
 };
 
 /**
- * The project of a write back, its source's icon before its name.
- *
- * @param {{ id: string, project: any }} props - The project's id, and the
- * project unless it is gone
- * @returns {Markup} The name
- */
-const ProjectName = ({ id, project }) =>
-  project
-    ? html`<span class="with-icon" title=${kindLabel(project.sourceKind)}>
-        <${IntegrationIcon} kind=${sourceIcon(project)} size="small" />
-        ${project.name}
-      </span>`
-    : id;
-
-/**
  * One write back in the table.
  *
  * @param {{ write: any, projects: Map<string, any> }} props - The write, and
@@ -85,8 +69,8 @@ export const WriteRow = ({ write, projects }) =>
   html`<tr>
     <td><${StateBadge} state=${write.state} /></td>
     <th scope="row">
-      <${ProjectName}
-        id=${write.projectId}
+      <${ProjectLink}
+        fallback=${write.projectId}
         project=${projects.get(write.projectId)}
       />
     </th>

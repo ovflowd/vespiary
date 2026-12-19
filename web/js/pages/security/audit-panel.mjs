@@ -6,6 +6,7 @@ import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { FilterBar } from '../../components/list-controls.mjs';
 import { useOlderPages } from '../../components/paging.mjs';
+import { ProjectLink } from '../../components/project-link.mjs';
 import {
   Card,
   DataTable,
@@ -34,7 +35,7 @@ import {
  * What the details of an entry say before its data: who did it, through
  * which surface, when, and to what.
  *
- * @param {{ entry: any, names: Map<string,string> }} props - An entry of GET /audit
+ * @param {{ entry: any, names: import('./names.mjs').Names }} props - An entry of GET /audit
  * @returns {Markup} The facts
  */
 const EntryFacts = ({ entry, names }) =>
@@ -61,7 +62,7 @@ const EntryFacts = ({ entry, names }) =>
 /**
  * One audit entry, its data summed up in one line.
  *
- * @param {{ entry: any, names: Map<string,string> }} props - An entry of GET /audit
+ * @param {{ entry: any, names: import('./names.mjs').Names }} props - An entry of GET /audit
  * @returns {Markup} The table row
  */
 const AuditRow = ({ entry, names }) =>
@@ -89,7 +90,16 @@ const AuditRow = ({ entry, names }) =>
     </td>
     <td data-label="Data" class="small">
       <${DataCell}
-        summaryLabel=${(/** @type {string} */ key, /** @type {string} */ value) => referenceName(dataId(key, value, entry.action), names)}
+        summaryLabel=${(
+          /** @type {string} */ key,
+          /** @type {string} */ value
+        ) => {
+          const id = dataId(key, value, entry.action);
+          const project = id && names.projects?.get(id);
+          return project
+            ? html`<${ProjectLink} project=${project} />`
+            : referenceName(id, names);
+        }}
         record=${{ actor: entry.actor, target: entry.target, action: entry.action, via: entry.via, at: entry.at }}
         data=${entry.data}
         title=${entry.action}

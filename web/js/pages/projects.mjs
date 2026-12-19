@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { ActionButton } from '../components/buttons.mjs';
 import { confirmAction, Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
+import { ProjectLink } from '../components/project-link.mjs';
 import { Tabs } from '../components/tabs.mjs';
 import {
   ACTIONS_COLUMN,
@@ -104,9 +105,14 @@ const ProjectActions = ({ project, onEdit, onRemove }) =>
 const ProjectRow = ({ project, icon, git, onEdit, onRemove }) =>
   html`<tr>
     <th scope="row">
-      <a href=${href(`/queue?project=${encodeURIComponent(project.name)}`)}
-        >${project.name}</a
-      >
+      <${ProjectLink} project=${project} icon=${icon} />
+      <div class="small">
+        <a
+          href=${href(`/queue?project=${encodeURIComponent(project.name)}`)}
+          aria-label=${`Jobs for ${project.name}`}
+          >Jobs</a
+        >
+      </div>
     </th>
     <td class="small">
       <${ProjectSource}
@@ -220,7 +226,9 @@ const ProjectsPanel = () => {
   const adding = isAdmin() && location.value.query.get('import') === '1';
   const [editing, setEditing] = useState(/** @type {any} */ (null));
   /** @type {any[]} */
-  const list = projects.data?.projects ?? [];
+  const all = projects.data?.projects ?? [];
+  const selected = location.value.query.get('project');
+  const list = all.filter(item => !selected || item.id === selected);
 
   /** @param {any} project - The project to remove */
   const remove = async project => {
@@ -251,11 +259,12 @@ const ProjectsPanel = () => {
           <//>`
         : null
     }
+    ${selected && html`<a href=${href('/projects')}>All projects</a>`}
     <${ErrorNotice} error=${projects.error} retry=${projects.reload} />
     <${Loaded}
       loading=${projects.loading}
       empty=${list.length === 0}
-      fallback=${html`<${Card}><${Empty} title="No projects yet">Import a git repository, a local folder, or a folder on an SFTP server or Samba share to start queueing work.<//><//>`}
+      fallback=${selected ? html`<${Empty} title="Project unavailable" />` : html`<${Card}><${Empty} title="No projects yet">Import a git repository, a local folder, or a folder on an SFTP server or Samba share to start queueing work.<//><//>`}
     >
       <${DataTable}
         class="card flush table-wrap"

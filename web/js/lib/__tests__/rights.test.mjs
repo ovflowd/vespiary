@@ -28,6 +28,7 @@ const {
   pageRefusal,
 } = await import('../rights.mjs');
 const { navGroups } = await import('../../components/layout.mjs');
+const { ProjectLink } = await import('../../components/project-link.mjs');
 const { JobActions } = await import('../../components/job-actions.mjs');
 
 /** @import { Rights } from '../../types.d.ts' */
@@ -131,6 +132,35 @@ describe('dashboard rights', () => {
     assert.ok(!paths(SCOPED).includes('/orchestrator'));
     assert.ok(paths(SCOPED).includes('/queue'));
     assert.ok(paths(MEMBER).includes('/orchestrator'));
+  });
+
+  it('links visible projects by id and keeps missing or restricted ones plain', () => {
+    const project = {
+      id: 'p_1',
+      name: 'site',
+      sourceKind: 'git',
+      source: 'git@github.com:org/site.git',
+    };
+    for (const projects of [['site'], ['p_1'], null]) {
+      signInAs({ ...MEMBER, projects });
+      const tree = nodes(ProjectLink({ project }));
+      assert.equal(
+        tree.find(node => node.type === 'a')?.props.href,
+        '#/projects?project=p_1'
+      );
+      assert.equal(
+        tree.find(node => node.type?.name === 'Tooltip')?.props.content,
+        project.source
+      );
+      assert.equal(
+        tree.find(node => node.type?.name === 'IntegrationIcon')?.props.kind,
+        'github'
+      );
+    }
+    signInAs({ ...MEMBER, projects: [] });
+    assert.equal(ProjectLink({ project }), 'site');
+    signInAs(OWNER);
+    assert.equal(ProjectLink({ fallback: 'deleted' }), 'deleted');
   });
 
   it('says why an action is refused, project by project', () => {

@@ -1,6 +1,8 @@
+import { AgentLabel } from '../../components/agent-label.mjs';
 import { JobActions } from '../../components/job-actions.mjs';
 import { PriorityBadge } from '../../components/job-priority.mjs';
 import { MergeBadge } from '../../components/merge-badge.mjs';
+import { ProjectLink } from '../../components/project-link.mjs';
 import { Badge, StateBadge, Time } from '../../components/ui.mjs';
 import { attemptLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
@@ -29,7 +31,7 @@ const JobTitle = ({ job }) => {
  * @property {any} job - The job
  * @property {boolean} active - Whether the active view is shown (else the
  * history)
- * @property {string} project - Name of the job's project
+ * @property {import('../../components/project-link.mjs').Project} [project] - The job's project
  * @property {() => void} reload - Reloads the jobs
  * @property {boolean} [selected] - Whether the job is picked (history only)
  * @property {(id: string, on: boolean) => void} [onSelect] - Picks or drops
@@ -58,27 +60,25 @@ export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
         : null
     }
     ${active ? html`<td class="num">${job.position ?? ''}</td>` : null}
-    <td><${JobTitle} job=${job} /></td>
-    <td>${project}</td>
+    <td class="job-title"><${JobTitle} job=${job} /></td>
+    <td><${ProjectLink} project=${project} fallback=${job.projectId} /></td>
     <td>
       <${StateBadge} state=${job.state} /> <${MergeBadge} job=${job} />
       <${PushBadge}
         reason=${job.pushError ?? (job.pushSkipped ? 'Project keeps job branches local.' : null)}
       />
     </td>
-    <td class="small">
-      ${job.provider}
-      <div>
-        <${Badge} plain=${true}
-          >${[job.metadata?.model ?? job.model ?? 'Provider default', job.effort].filter(Boolean).join(' · ')}<//
-        >
-      </div>
-      ${typeof job.metadata?.fallback?.reason === 'string' ? html`<div>${job.metadata.fallback.reason}</div>` : null}
+    <td class="small job-agent">
+      <${AgentLabel} agent=${job} />
     </td>
     <td class="small nowrap">
       <${Time} at=${active ? job.createdAt : job.finishedAt} />
     </td>
     <td class="actions-cell">
-      <${JobActions} job=${job} reload=${reload} project=${project} />
+      <${JobActions}
+        job=${job}
+        reload=${reload}
+        project=${project?.name ?? job.projectId}
+      />
     </td>
   </tr>`;

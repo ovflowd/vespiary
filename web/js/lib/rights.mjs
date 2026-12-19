@@ -124,7 +124,7 @@ export const pageAllowed = (path, current = rights.value) =>
  * @param {{ id?: string, name?: string }} project - The project
  * @returns {boolean} True when it is, or when they are not limited
  */
-const inProjects = (current, project) =>
+export const inProjects = (current, project) =>
   current.projects === null ||
   current.projects.some(item => item === project.id || item === project.name);
 

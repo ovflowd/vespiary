@@ -1,4 +1,9 @@
+import { useEffect, useState } from 'preact/hooks';
+
 import { html } from '../lib/html.mjs';
+import { ActionButton } from './buttons.mjs';
+import { Icon } from './icons.mjs';
+import { Toggletip } from './tooltip.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -6,11 +11,55 @@ import { html } from '../lib/html.mjs';
  * Compact buttons side by side, right-aligned: the actions of a table row or
  * of one item.
  *
- * @param {{ children: Markup }} props - The buttons
+ * @param {{ children: Markup, overflow?: string }} props - Buttons and optional small-screen menu label
  * @returns {Markup} The button row
  */
-export const RowActions = ({ children }) =>
-  html`<div class="row-actions">${children}</div>`;
+export const RowActions = ({ children, overflow }) =>
+  overflow
+    ? html`<${CompactActions} name=${overflow}>${children}<//>`
+    : html`<div class="row-actions">${children}</div>`;
+
+/**
+ * Keeps a single set of controls in the tab order at either width.
+ * @param {{ children: Markup, name: string }} props - Buttons and menu name
+ * @returns {Markup} Inline controls or their overflow panel
+ */
+const CompactActions = ({ children, name }) => {
+  const [media] = useState(() => matchMedia('(max-width: 600px)'));
+  const [small, setSmall] = useState(media.matches);
+  useEffect(() => {
+    /** Follows viewport changes. */
+    const change = () => setSmall(media.matches);
+    media.addEventListener('change', change);
+    return () => media.removeEventListener('change', change);
+  }, [media]);
+  const actions = html`<div class="row-actions compact-actions">
+    ${children}
+  </div>`;
+  return small
+    ? html`<div class="row-actions">
+        <${Toggletip} label=${name} icon=${html`<${Icon} name="more" />`}
+          >${actions}<//
+        >
+      </div>`
+    : actions;
+};
+
+/**
+ * An icon action with a short hint and a row-specific accessible name.
+ * @param {{label:string, icon:string, title:string, danger?:boolean, denied?:string|null, onClick:()=>unknown}} props - Action and presentation
+ * @returns {Markup} The button
+ */
+export const RowAction = ({ label, icon, title, danger, denied, onClick }) =>
+  html`<${ActionButton}
+    class=${danger ? 'small icon ghost destructive' : 'small icon ghost'}
+    label=${label}
+    title=${title}
+    tooltip="both"
+    denied=${denied}
+    onClick=${onClick}
+    ><${Icon} name=${icon}
+  /><//>`;
 
 /**
  * The last cell of a table row, holding its actions (see ACTIONS_COLUMN). The

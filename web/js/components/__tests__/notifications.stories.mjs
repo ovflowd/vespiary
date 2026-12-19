@@ -117,3 +117,35 @@ export const Terms = {
     );
   },
 };
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const JobProjects = {
+  args: {
+    items: [
+      { ...items[1], projectId: 'p_build' },
+      { ...items[2], projectId: 'p_deleted' },
+    ],
+  },
+  beforeEach: () => {
+    const get = api.get;
+    api.get = async () => ({
+      projects: [
+        {
+          id: 'p_build',
+          name: 'build-service',
+          sourceKind: 'git',
+          source: 'git@github.com:org/build.git',
+        },
+      ],
+    });
+    return () => {
+      api.get = get;
+    };
+  },
+  play: async ({ canvas }) => {
+    const project = await canvas.findByRole('link', { name: 'build-service' });
+    await expect(project).toHaveAttribute('href', '#/projects?project=p_build');
+    await expect(canvas.queryByRole('link', { name: 'p_deleted' })).toBeNull();
+    await waitFor(() => expect(canvas.getByText(/p_deleted/)).toBeVisible());
+  },
+};
