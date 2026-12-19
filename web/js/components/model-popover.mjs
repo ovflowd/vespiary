@@ -102,8 +102,13 @@ const usePanel = (open, dismiss) => {
   const modelButton = useRef(/** @type {HTMLButtonElement|null} */ (null));
   /** Restore focus when the top layer closes. */
   const close = () => {
+    if (
+      document.activeElement === document.body ||
+      panel.current?.contains(document.activeElement)
+    ) {
+      anchor.current?.focus();
+    }
     dismiss();
-    anchor.current?.focus();
   };
   usePlacement(open, close, anchor, panel);
   useLayoutEffect(() => {

@@ -625,6 +625,11 @@ Each release's notes are its section of this file (see
 - Choose a provider and search recent and older models in one panel for jobs, defaults and
   orchestrators. Switching models keeps compatible effort settings and explains any adjustment.
 
+- Provider choices wait for node discovery. Vespiary rejects providers that cannot run on
+  a pinned node and model defaults that would give new jobs an unsupported effort.
+- Saving project merge queue overrides now warns when another editor has changed the
+  project, preserving the earlier edit.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

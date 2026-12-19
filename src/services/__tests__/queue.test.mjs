@@ -87,6 +87,46 @@ for (const driver of DRIVERS) {
     const high = { fallbacks: ['claude'], fallbackEfforts: { claude: 'high' } };
     const incompatible = /effort high not supported by claude-haiku-4-5/;
 
+    const opus = { provider: 'claude', model: 'opus', effort: 'high' };
+
+    it('rejects a node model that inherits unsupported swarm effort without fallbacks', async () => {
+      const { settings } = t.services;
+      await settings.update('swarm', opus);
+      await assert.rejects(
+        settings.update('swarm', {
+          nodeModels: [
+            {
+              nodeId: 'n1',
+              provider: 'claude',
+              model: 'claude-haiku-4-5',
+              effort: null,
+            },
+          ],
+        }),
+        incompatible
+      );
+      const job = await enqueue('unpinned');
+      assert.equal(job.model, 'opus');
+      assert.equal(job.effort, 'high');
+    });
+
+    it('checks existing project models when swarm effort changes without fallbacks', async () => {
+      const { settings, projects } = t.services;
+      await projects.update(project.id, haiku);
+      await assert.rejects(settings.update('swarm', opus), incompatible);
+    });
+
+    it('checks preferred models against inherited effort without fallbacks', async () => {
+      const { settings } = t.services;
+      await settings.update('swarm', opus);
+      await assert.rejects(
+        settings.update('providers', {
+          claude: { preferredModels: ['claude-haiku-4-5'] },
+        }),
+        incompatible
+      );
+    });
+
     it('checks project models against inherited node effort on create and update', async () => {
       const { settings, projects } = t.services;
       await settings.update('swarm', {
@@ -623,6 +663,50 @@ for (const driver of DRIVERS) {
         providerLimits: { mlx: 1 },
       });
       assert.equal(mac?.title, 'mlx job');
+    });
+
+    it('keeps a Mac-pinned Ollama job leaseable when a client switches to Claude', async () => {
+      const { nodes, queue } = t.services;
+      await nodes.register({
+        id: 'mac',
+        name: 'mac',
+        role: 'member',
+        version: '0',
+        platform: 'darwin',
+        capabilities: ['agents'],
+      });
+      const job = await enqueue('pinned', {
+        nodeAffinity: 'mac',
+        provider: 'ollama',
+      });
+      await assert.rejects(
+        queue.setModel(
+          job.id,
+          { provider: 'claude', model: null, effort: null },
+          by
+        ),
+        { code: 'E_INVALID' }
+      );
+      const linux = await queue.lease({ nodeId: 'linux' });
+      assert.equal(linux, null);
+      const local = await queue.lease({ nodeId: 'mac' });
+      assert.equal(local?.id, job.id);
+      assert.equal(local?.provider, 'ollama');
+    });
+
+    it('rejects an MLX job pinned to Linux at enqueue', async () => {
+      await t.services.nodes.register({
+        id: 'linux',
+        name: 'linux',
+        role: 'member',
+        version: '0',
+        platform: 'linux',
+      });
+      await assert.rejects(
+        enqueue('pinned', { nodeAffinity: 'linux', provider: 'mlx' }),
+        { code: 'E_INVALID' }
+      );
+      await expectOrder([]);
     });
 
     it('leases a Mac local-model jobs only, whatever limits it sends', async () => {

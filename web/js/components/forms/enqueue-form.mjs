@@ -129,6 +129,18 @@ const JobBasics = ({ projects, draft, set, errors }) =>
     />`;
 
 /**
+ * An explicit model can rule out inherited effort, even at the default setting.
+ * @param {Record<string, string>} draft - Job fields
+ */
+const jobModel = ({ model, effort }) => {
+  const id = model?.trim();
+  if (id) {
+    return { model: id, effort: effort || null };
+  }
+  return effort ? { effort } : {};
+};
+
+/**
  * The POST /queue body of a draft: optional fields only when set.
  *
  * @param {Record<string, string>} draft - Field values
@@ -138,7 +150,6 @@ const JobBasics = ({ projects, draft, set, errors }) =>
  * @returns {Record<string, unknown>} The request body
  */
 export const jobBody = (draft, labels, gpu = false) => {
-  const model = draft.model?.trim();
   const baseRef = draft.baseRef?.trim();
 
   return {
@@ -148,8 +159,7 @@ export const jobBody = (draft, labels, gpu = false) => {
     priority: numberInput(draft.priority ?? '', 0),
     labels,
     ...(draft.provider ? { provider: draft.provider } : {}),
-    ...(model ? { model } : {}),
-    ...(draft.effort ? { effort: draft.effort } : {}),
+    ...jobModel(draft),
     ...(draft.nodeAffinity ? { nodeAffinity: draft.nodeAffinity } : {}),
     ...(draft.mode ? { mode: draft.mode } : {}),
     ...(baseRef ? { baseRef } : {}),

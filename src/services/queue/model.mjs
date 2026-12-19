@@ -4,7 +4,9 @@ import { PROVIDER_IDS } from '#config/constants.mjs';
 import { effort, validEffort } from '#config/effort.mjs';
 import { modelId } from '#config/fields.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
+import { MLX_PLATFORMS } from '#providers/local/constants.mjs';
 
+import { runsProviderJobs } from '../nodes.mjs';
 import { fromJson, parseInput, toJson } from '../utils.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { jobSubject, lockJob, reload } from './rows.mjs';
@@ -98,7 +100,7 @@ export const fallbackTarget = (config, overrides, spec, nodeAffinity) => {
  * @param {Record<string, unknown>} overrides - Project preferences
  * @param {string|null} [nodeAffinity] - Pinned node
  */
-export const validateFallbacks = (config, overrides, nodeAffinity) => {
+const validateFallbacks = (config, overrides, nodeAffinity) => {
   const { swarm } = config;
   for (const spec of swarm.fallbacks) {
     const target = fallbackTarget(config, overrides, spec, nodeAffinity);
@@ -134,18 +136,49 @@ const checkedTarget = (config, overrides, provider, input) => {
 
 /**
  * Check every provider a job can select, including inherited efforts.
- * @param {QueueDeps['settings']} settings - Current routing settings
- * @param {Record<string, unknown>} [overrides] - Proposed project preferences
+ * @param {Parameters<typeof candidateTarget>[0]} config - Proposed routing defaults
+ * @param {Record<string, unknown>} overrides - Project preferences
  */
-export const validateProjectTargets = async (settings, overrides) => {
-  if (!overrides) {
-    return;
-  }
-  const config = await routing(settings);
+export const validateTargets = (config, overrides) => {
   for (const provider of PROVIDER_IDS) {
     checkedTarget(config, overrides, provider, {});
   }
   validateFallbacks(config, overrides);
+};
+
+/**
+ * Check proposed project preferences against the current routing defaults.
+ * @param {QueueDeps['settings']} settings - Current routing settings
+ * @param {Record<string, unknown>} [overrides] - Proposed project preferences
+ */
+export const validateProjectTargets = async (settings, overrides) => {
+  if (overrides) {
+    const config = await routing(settings);
+    validateTargets(config, overrides);
+  }
+};
+
+/**
+ * A pinned job cannot move to another platform when its provider changes.
+ * @param {QueueDeps} deps - Queue services
+ * @param {string} nodeId - Pinned node
+ * @param {string} provider - Requested provider
+ */
+const validatePin = async ({ store }, nodeId, provider) => {
+  const node = await store.get('SELECT platform FROM nodes WHERE id = ?', [
+    nodeId,
+  ]);
+  const platform = node?.platform;
+  if (!platform) {
+    return;
+  }
+  if (
+    !runsProviderJobs(platform, provider) ||
+    (provider === 'mlx' &&
+      !MLX_PLATFORMS.some(host => host.startsWith(`${platform}-`)))
+  ) {
+    throw invalid(`Node ${nodeId} (${platform}) cannot run ${provider} jobs`);
+  }
 };
 
 /**
@@ -156,6 +189,9 @@ export const validateProjectTargets = async (settings, overrides) => {
  * @param {Parameters<typeof candidateTarget>[3]} input - Job fields
  */
 export const resolveTarget = async (deps, overrides, provider, input) => {
+  if (input.nodeAffinity) {
+    await validatePin(deps, input.nodeAffinity, provider);
+  }
   const config = await routing(deps.settings);
   const target = checkedTarget(config, overrides, provider, input);
   validateFallbacks(config, overrides, input.nodeAffinity);

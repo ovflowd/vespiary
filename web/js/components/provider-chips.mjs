@@ -17,6 +17,7 @@ export const ProviderChips = ({ inherit, select, ...target }) => {
   const { provider, role } = target;
   const nodes = useNodes(role !== 'orchestrator');
   const status = useResource(signal => api.get('/providers', { signal }), []);
+  const pending = status.loading || (role !== 'orchestrator' && nodes === null);
   const options = providerChips(status.data, nodes, target);
   if (inherit) {
     options.unshift({ id: '', label: 'Swarm default' });
@@ -29,9 +30,9 @@ export const ProviderChips = ({ inherit, select, ...target }) => {
             type="button"
             class="small"
             aria-pressed=${id === provider}
-            aria-disabled=${Boolean(reason) || status.loading}
+            aria-disabled=${Boolean(reason) || pending}
             onClick=${() => {
-              if (!reason && !status.loading && id !== provider) {
+              if (!reason && !pending && id !== provider) {
                 select(id);
               }
             }}

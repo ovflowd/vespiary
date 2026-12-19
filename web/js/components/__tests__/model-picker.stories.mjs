@@ -47,9 +47,9 @@ export const LocalModel = {
 export const ChangeQueuedJob = {
   render: () =>
     html`<${JobModelButton}
-      job=${{ title: 'Fix checkout', provider: 'codex', model: 'gpt-5.5' }}
-      reload=${() => {}}
-    />`,
+        job=${{ title: 'Fix checkout', provider: 'codex', model: 'gpt-5.5' }}
+        reload=${() => {}}
+      /><input aria-label="Job title" />`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(
@@ -60,6 +60,11 @@ export const ChangeQueuedJob = {
     await expect(
       canvas.getByRole('button', { name: 'Model of Fix checkout' })
     ).toHaveFocus();
+    await userEvent.click(canvas.getByRole('button'));
+    const title = canvas.getByRole('textbox');
+    await userEvent.click(title);
+    await expect(canvas.queryByRole('dialog')).toBeNull();
+    await expect(title).toHaveFocus();
   },
 };
 
@@ -565,6 +570,65 @@ export const UnavailableProvider = {
         'Default'
       );
       await userEvent.hover(grok);
+    } finally {
+      globalThis.fetch = real;
+    }
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const DelayedPinnedNode = {
+  render: () =>
+    html`<${JobModelButton}
+      job=${{ id: 'one', title: 'Pinned', provider: 'ollama', nodeAffinity: 'mac' }}
+      reload=${() => {}}
+    />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const real = globalThis.fetch;
+    const nodes = Promise.withResolvers();
+    const writes = /** @type {unknown[]} */ ([]);
+    globalThis.fetch = async (input, init) => {
+      const path = new URL(String(input), location.href).pathname;
+      if (path.endsWith('/nodes')) {
+        return nodes.promise;
+      }
+      if (path.endsWith('/providers')) {
+        return Response.json({
+          providers: [
+            { id: 'ollama' },
+            { id: 'claude' },
+            { id: 'grok', roles: { swarm: 'Unavailable for jobs' } },
+          ],
+        });
+      }
+      if (init?.body) {
+        writes.push(init.body);
+      }
+      return Response.json({ models: [] });
+    };
+    try {
+      await userEvent.click(canvas.getByRole('button'));
+      await canvas.findByText('Unavailable for jobs');
+      const claude = canvas.getByRole('button', { name: 'Claude Code' });
+      await userEvent.click(claude);
+      await expect(writes).toHaveLength(0);
+      await expect(claude).toHaveAttribute('aria-disabled', 'true');
+      nodes.resolve(
+        Response.json({
+          nodes: [
+            { id: 'mac', name: 'Mac', platform: 'darwin' },
+            { id: 'linux', name: 'Linux', platform: 'linux' },
+          ],
+        })
+      );
+      await canvas.findAllByText('This node cannot run this provider');
+      await expect(
+        canvas.getByRole('button', { name: 'Claude Code' })
+      ).toHaveAttribute('aria-disabled', 'true');
+      await expect(
+        canvas.getByRole('button', { name: /Ollama/ })
+      ).toHaveAttribute('aria-disabled', 'false');
     } finally {
       globalThis.fetch = real;
     }
