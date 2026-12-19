@@ -3674,6 +3674,18 @@
                           "maxLength": 220
                         }
                       },
+                      "verificationHours": {
+                        "default": 24,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 720
+                      },
+                      "maxProviderRequeues": {
+                        "default": 20,
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000
+                      },
                       "allowedProviders": {
                         "type": "array",
                         "items": {
@@ -8335,6 +8347,32 @@
           "operator"
         ],
         "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/providers/grok/probe": {
+      "post": {
+        "operationId": "probeGrok",
+        "tags": [
+          "Providers"
+        ],
+        "summary": "Verify Grok Build with a read-only job",
+        "description": "Roles: `admin`.\n\nTests the selected API key on this node and records the result for failover.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
       }
     },
     "/api/v1/login-tools": {
@@ -14687,9 +14725,27 @@
                         "is disabled",
                         "is unavailable",
                         "is signed out",
+                        "is unverified",
                         "has no enabled accounts",
                         "hit its weekly limit",
                         "has no account outside cooldown or usage limits"
+                      ]
+                    }
+                  },
+                  "verifiedProviders": {
+                    "maxItems": 8,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "claude",
+                        "codex",
+                        "opencode",
+                        "grok",
+                        "copilot",
+                        "perplexity",
+                        "ollama",
+                        "mlx"
                       ]
                     }
                   },

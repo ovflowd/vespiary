@@ -260,6 +260,7 @@ export interface PanePrompt {
 export type TmuxRunner = (args: string[], input?: string) => Promise<string>;
 
 export interface PaneState {
+  identity?: string;
   /** The program exited; the pane stays (remain-on-exit) so its output can be read. */
   dead: boolean;
   exitStatus: number | null;

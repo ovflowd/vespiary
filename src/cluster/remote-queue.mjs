@@ -236,6 +236,7 @@ export const createRemoteQueueClient = options => {
         labels: request.labels,
         projects: request.projects,
         unavailable: request.unavailable,
+        verifiedProviders: request.verifiedProviders,
         signedOut: request.signedOut,
         providerLimits: request.providerLimits,
       });

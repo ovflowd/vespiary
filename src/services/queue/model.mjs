@@ -2,12 +2,13 @@ import { z } from 'zod';
 
 import { PROVIDER_IDS } from '#config/constants.mjs';
 import { modelId } from '#config/fields.mjs';
-import { conflict } from '#core/errors.mjs';
+import { conflict, invalid } from '#core/errors.mjs';
 
 import { parseInput, toJson } from '../utils.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { jobSubject, lockJob, reload } from './rows.mjs';
 
+/** @import {Row} from '#store/types.d.ts' */
 /** @import { Actor, Job, QueueDeps } from '../types.d.ts' */
 
 export const modelSchema = z.strictObject({
@@ -75,7 +76,6 @@ export const setModel = async (deps, id, input, actor) => {
         available = null;
       }
       delete metadata.usageLimitUntil;
-      delete metadata.usageLimitRequeues;
     }
     await deps.store.run(
       'UPDATE jobs SET provider = ?, model = ?, available_at = ?, metadata = ?, updated_at = ? WHERE id = ?',
@@ -91,4 +91,46 @@ export const setModel = async (deps, id, input, actor) => {
     });
   });
   return reload(deps, id);
+};
+/**
+ * @param {QueueDeps} deps - Services
+ * @param {Row} row - Job
+ * @param {string} provider - Candidate provider
+ * @param {{swarm:{verificationHours:number},remote?:string[]}} options - Policy and satellite verification
+ */
+export const eligibleAccount = async (
+  deps,
+  row,
+  provider,
+  { swarm, remote }
+) => {
+  if (row.account_id && provider !== row.provider) {
+    return false;
+  }
+  const free = await deps.accounts.candidates(provider);
+  const selected = free.find(a => !row.account_id || a.id === row.account_id);
+  if (row.account_id && !selected) {
+    return false;
+  }
+  if (provider === row.provider && !schedulingMetadata(row).fallback) {
+    return true;
+  }
+  if (remote) {
+    return remote.includes(provider);
+  }
+  return deps.accounts.verified(provider, selected, swarm.verificationHours);
+};
+/**
+ * @param {QueueDeps} deps - Services
+ * @param {string|null|undefined} id - Pin
+ * @param {string} provider - Requested provider
+ */
+export const checkPin = async (deps, id, provider) => {
+  if (!id) {
+    return;
+  }
+  const account = await deps.accounts.get(id);
+  if (account.provider !== provider) {
+    throw invalid('Pinned account belongs to another provider');
+  }
 };

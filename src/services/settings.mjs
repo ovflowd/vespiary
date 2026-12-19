@@ -75,15 +75,25 @@ const read = async ({ store }, section) => {
 
   // Falling back to an empty list would silently unprotect stored bases.
   const parsed = schema.safeParse(
-    fromJson(row.value, section === 'mergeQueue' ? null : {})
+    fromJson(
+      row.value,
+      section === 'mergeQueue' || section === 'swarm' ? null : {}
+    )
   );
   if (section === 'mergeQueue' && !parsed.success) {
     throw invalid('Cannot determine protected merge queue bases');
   }
 
+  let value = parsed.success ? parsed.data : schema.parse(undefined);
+  if (!parsed.success && section === 'swarm') {
+    value = Object.assign(value, {
+      allowedProviders: [],
+      invalidProviderPolicy: true,
+    });
+  }
   return {
     section,
-    value: parsed.success ? parsed.data : schema.parse(undefined),
+    value,
     version: Number(row.version),
     updatedAt: Number(row.updated_at),
     updatedBy: row.updated_by ?? null,

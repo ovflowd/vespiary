@@ -18,7 +18,7 @@ import {
 } from './constants.mjs';
 import { subscribeEvents } from './controller-events.mjs';
 import { soloCoordinator } from './coordinator.mjs';
-import { routeSession } from './failover.mjs';
+import { routeSession, saveWakes } from './failover.mjs';
 import { usageLimitedOf } from './guard.mjs';
 import { HeadlessDriver } from './headless-driver.mjs';
 import { identityOf } from './instances.mjs';
@@ -30,7 +30,7 @@ import { SessionSetup } from './setup.mjs';
 import { TmuxDriver } from './tmux-driver.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
-/** @import { ObservedWindow } from '#providers/types.d.ts' */
+
 /**
  * @import {
  *   Actor,
@@ -139,9 +139,6 @@ export class Orchestrator {
     this.runtime.session = null;
   }
 
-  /** @type {Map<string,number>} */
-  unavailableUntil = new Map();
-  dwellUntil = 0;
   /**
    * One guard pass, run serially with the other session work.
    *
@@ -169,7 +166,10 @@ export class Orchestrator {
       return;
     }
 
-    await routeSession(this);
+    const blocked = await routeSession(this);
+    if (blocked) {
+      return;
+    }
     if (settings.mode === 'headless') {
       await this.headless.tick();
     } else {
@@ -284,6 +284,7 @@ export class Orchestrator {
 
     this.#unsubscribers = [];
     this.headless.halt();
+    await this.headless.abort();
     const keepSession =
       this.ctx.isLeader() && runtime.session?.mode !== 'headless';
     await runtime.serial(async () => {
@@ -291,26 +292,10 @@ export class Orchestrator {
         await this.tmuxDriver.kill();
       }
     });
+    await saveWakes(runtime);
     await runtime.saveGuard().catch(() => {});
     runtime.session = null;
     runtime.state = 'stopped';
-  }
-
-  /**
-   * The usage windows last seen for the session's account, or for the
-   * provider's own login.
-   *
-   * @param {string} provider - The provider the settings select
-   * @returns {Promise<ObservedWindow[]>} The windows
-   */
-  async #usageWindows(provider) {
-    const session = this.runtime.session;
-    const record = await this.runtime.services.usageWindows.get({
-      provider: session?.provider ?? provider,
-      accountId: session?.accountId ?? null,
-    });
-
-    return record?.windows ?? [];
   }
 
   /**
@@ -335,7 +320,8 @@ export class Orchestrator {
     const settings = await runtime.orchestratorSettings();
     const { session, lastObservation, guard } = runtime;
     const lastTurn = this.headless.lastTurn;
-    const usageWindows = await this.#usageWindows(settings.provider);
+    const source = session ?? { provider: settings.provider, accountId: null };
+    const record = await runtime.services.usageWindows.get(source);
 
     const usageToday = await runtime.usageToday();
 
@@ -348,7 +334,7 @@ export class Orchestrator {
       node: runtime.nodeId,
       enabled: settings.enabled,
       stoppedManually: runtime.manualStop,
-      provider: session?.provider ?? settings.provider,
+      provider: source.provider,
       model: session ? session.model : settings.model,
       mode: session?.mode ?? settings.mode,
       session: session ? { ...session } : null,
@@ -362,7 +348,7 @@ export class Orchestrator {
       lastRestartAt: guard.lastRestartAt || null,
       nudgesInRow: guard.nudgesInRow,
       usageLimited: usageLimitedOf(guard.usageLimit),
-      usageWindows,
+      usageWindows: record?.windows ?? [],
       error: runtime.lastError,
       ...(lastTurn && {
         lastTurn: {

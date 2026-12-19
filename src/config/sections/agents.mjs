@@ -109,6 +109,8 @@ export const swarmSchema = z
     provider: providerId.default('codex'),
     model: modelId.nullable().default(null),
     fallbacks: chain.default([]),
+    verificationHours: positiveInt.max(720).default(24),
+    maxProviderRequeues: nonNegativeInt.max(1000).default(20),
     allowedProviders: z.array(providerId).optional(),
     projectPolicies: z.record(z.string(), policy).optional(),
     jobPolicies: z.record(z.string(), policy).optional(),

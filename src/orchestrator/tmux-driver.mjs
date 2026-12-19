@@ -2,7 +2,6 @@ import { unavailable } from '#core/errors.mjs';
 import { commandsOf } from '#security/deployed-hooks.mjs';
 
 import {
-  ADOPTED,
   EXIT_LINES,
   FAILED_STARTS_ALERT,
   MAX_TYPED_LINE,
@@ -12,6 +11,7 @@ import {
   START_BACKOFF_MS,
   STARTING_GRACE_MS,
 } from './constants.mjs';
+import { adoptPane, recordPane, matchesPane } from './failover.mjs';
 import { evaluateGuard, initialGuardState, markTyped } from './guard.mjs';
 import { blocksTyping, classifyPane, paneSignature } from './pane.mjs';
 import {
@@ -164,6 +164,7 @@ export class TmuxDriver {
       continued,
     });
     const cursor = await startTmuxSession(this, prepared, invocation);
+    await recordPane(this, current.provider, accountId);
     const session = await this.#recordStart(prepared, reason);
     const env = prepared.envFor(invocation);
     await this.usage.start(prepared.adapter, accountId, { cursor, env });
@@ -173,34 +174,6 @@ export class TmuxDriver {
       'orchestrator session started'
     );
     await runtime.setState('starting', { reason });
-  }
-
-  /**
-   * Takes over a session this node finds running after a daemon restart,
-   * counting its usage where the last run stopped.
-   *
-   * @returns {Promise<Session>} The adopted session
-   */
-  async #adopt() {
-    const { runtime } = this;
-    const settings = await runtime.orchestratorSettings();
-    const started = await runtime.kvGet(this.#startedKey(settings.provider));
-    const accountId = await this.usage.adopt(settings.provider);
-    const stale = await this.setup.staleHooks(settings, started?.hookCommands);
-    runtime.log.info('adopted the running orchestrator session');
-
-    return {
-      provider: settings.provider,
-      model: settings.model,
-      mode: 'tmux',
-      accountId,
-      startedAt: runtime.clock.now(),
-      reason: ADOPTED,
-      // Without a record of its start the session is not known to have the
-      // gate: with the gate on, it is restarted.
-      gated: started?.gated === true,
-      staleHooks: stale,
-    };
   }
 
   /**
@@ -503,7 +476,16 @@ export class TmuxDriver {
     }
 
     if (!runtime.session) {
-      runtime.session = await this.#adopt();
+      const matches = await matchesPane(this, pane);
+      if (!matches) {
+        await this.kill();
+        await this.launch({
+          reason: 'session identity mismatch',
+          resume: false,
+        });
+        return;
+      }
+      runtime.session = await adoptPane(this);
     }
 
     const session = runtime.session;

@@ -255,12 +255,27 @@ export const parseResetsAt = (
 ) => {
   const fixed = epochReset(text) ?? relativeReset(text, now);
   if (fixed !== null) {
-    return fixed;
+    return validReset(fixed, now);
   }
 
   const absolute = RESET_AT.exec(text)?.groups;
 
-  return absolute ? absoluteReset(absolute, { now, zone }) : null;
+  return absolute
+    ? validReset(absoluteReset(absolute, { now, zone }), now)
+    : null;
+};
+/**
+ * @param {number|null} time - Reported reset
+ * @param {number} now - Observation time
+ */
+export const validReset = (time, now) => {
+  return time !== null &&
+    Number.isSafeInteger(time) &&
+    time >= now - MINUTE_MS &&
+    time <= now + 30 * DAY_MS &&
+    Number.isFinite(new Date(time).getTime())
+    ? time
+    : null;
 };
 
 /**
@@ -294,7 +309,9 @@ export const usageLimitOf = (text, now) => {
  * @returns {number} The reset, or an hour from now when it gave none
  */
 export const cooldownUntil = (limit, now) =>
-  limit.resetsAt !== null && limit.resetsAt > now
+  limit.resetsAt !== null &&
+  validReset(limit.resetsAt, now) !== null &&
+  limit.resetsAt > now
     ? limit.resetsAt
     : now + USAGE_LIMIT_FALLBACK_MS;
 
@@ -305,6 +322,9 @@ export const cooldownUntil = (limit, now) =>
  * @returns {string} "2026-12-19 00:00 UTC", or "at an unknown time"
  */
 export const describeReset = resetsAt =>
-  resetsAt === null
+  resetsAt === null || !Number.isFinite(new Date(resetsAt).getTime())
     ? 'at an unknown time'
     : `${new Date(resetsAt).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+
+export const AUTH_FAILURE =
+  /not signed in|invalid api key|authentication failed|unauthorized|expired token|\b401\b/i;

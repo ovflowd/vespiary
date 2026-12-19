@@ -6,6 +6,7 @@ import {
 } from '#providers/usage-windows.mjs';
 
 import { APPROVAL_MEMORY_MS } from './constants.mjs';
+import { activeSettings, restoreRoute } from './failover.mjs';
 import { initialGuardState, usageLimitedOf } from './guard.mjs';
 import { settingsFor } from './instances.mjs';
 import { loginStamp } from './login-stamp.mjs';
@@ -142,13 +143,22 @@ export class OrchestratorRuntime {
   /** @type {Settings['orchestrator']['provider']|null} */
   alternate = null;
   handoff = '';
+  /** @type {string|null} */
+  alternateAccount = null;
+  /** @type {string|null} */
+  conversation = null;
+  since = 0;
+  moveReason = '';
+  /** @type {Map<string,number>} */
+  unavailableUntil = new Map();
+  /** @type {string[]} */
+  wakes = [];
+  switching = false;
 
   /** Resolve the active provider without changing the configured primary. */
   async orchestratorSettings() {
     const primary = await this.primarySettings();
-    return this.alternate
-      ? { ...primary, provider: this.alternate, model: null, account: null }
-      : primary;
+    return activeSettings(this, primary);
   }
 
   /**
@@ -226,6 +236,7 @@ export class OrchestratorRuntime {
    * @returns {Promise<void>}
    */
   async restore() {
+    await restoreRoute(this);
     const saved = await this.kvGet('guard');
     if (saved) {
       this.guard = {

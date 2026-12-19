@@ -71,11 +71,22 @@ describe('usage-limit resets', () => {
       NOW + 51 * HOUR + 5 * 60_000
     );
     assert.equal(
-      parseResetsAt('Claude AI usage limit reached|1766102400', NOW),
-      1_766_102_400_000
+      parseResetsAt('Claude AI usage limit reached|1797638400', NOW),
+      1_797_638_400_000
     );
   });
 
+  it('bounds relative, stale and invalid resets before cooldown', () => {
+    assert.equal(parseResetsAt('Try again in 100000000 days', NOW), null);
+    assert.equal(
+      parseResetsAt('Claude AI usage limit reached|1766102400', NOW),
+      null
+    );
+    assert.equal(
+      cooldownUntil({ resetsAt: Number.MAX_SAFE_INTEGER, text: '' }, NOW),
+      NOW + USAGE_LIMIT_FALLBACK_MS
+    );
+  });
   it('gives null when there is no reset or it cannot be read', () => {
     assert.equal(parseResetsAt("You've hit your weekly limit", NOW), null);
     assert.equal(parseResetsAt('resets 25pm (UTC)', NOW), null);

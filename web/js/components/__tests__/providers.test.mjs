@@ -95,7 +95,7 @@ describe('LoginBadge', () => {
     );
     assert.deepEqual(
       loginCell({ ...loggedOut, enabled: true, login: { needed: true } }),
-      'no'
+      'unverified'
     );
   });
 });

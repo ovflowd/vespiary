@@ -8,13 +8,13 @@ import { shellJoin, shellQuote } from '#core/shell.mjs';
 import { jobTotal, ownJobCapacity } from '#executor/capacity.mjs';
 
 import { accountHome } from './accounts.mjs';
-import { DETECT_REFRESH_FLOOR_MS } from './constants.mjs';
 import { localModelName } from './local/models.mjs';
 import { LOCAL_RUNTIMES } from './local/runtimes.mjs';
 import { loginFlowsFor } from './login-cli.mjs';
 import { loginNeeded } from './login.mjs';
 import { getProvider, listProviders } from './registry.mjs';
 import { adapterRoleProblem } from './roles.mjs';
+import { registerGrokProbe, providerStatus } from './verification.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
@@ -451,26 +451,8 @@ export const registerProviderRoutes = (app, ctx, detector, logins) => {
   registerLoginRoutes(app, ctx, logins);
   registerSessionRoutes(app, logins);
 
-  /**
-   * Detects a provider and its login with this node's enabled accounts.
-   *
-   * @param {ProviderAdapter} adapter - The provider
-   * @param {Settings} all - Every settings section
-   * @param
-   * {{ accounts: Account[], force: boolean, admin: boolean }}
-   * opts - The accounts, whether to skip the cache and whether an admin asks
-   * @returns {Promise<ProviderStatus>} The detection and the login
-   */
-  const statusOf = (adapter, all, { accounts, force, admin }) =>
-    detector.status(adapter.id, all.providers, {
-      accounts,
-      home: ctx.paths.home,
-      force,
-      // A refresh runs the CLI in every login account's home, so only an
-      // admin may set that off at will.
-      refreshFloorMs: admin ? 0 : DETECT_REFRESH_FLOOR_MS,
-    });
-
+  registerGrokProbe(app, ctx);
+  const statusOf = providerStatus(ctx, detector);
   app.get('/providers', { preHandler: requireRead() }, async request => {
     const { refresh } = validate(detectQuery, request.query);
     const all = await ctx.services.settings.getAll();

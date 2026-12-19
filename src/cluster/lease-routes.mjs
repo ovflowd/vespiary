@@ -140,6 +140,7 @@ const leaseJob = async (ctx, request) => {
     labels: node.labels,
     projects: body.projects,
     unavailable: body.unavailable,
+    verifiedProviders: body.verifiedProviders,
     signedOut: body.signedOut,
     providerLimits: body.providerLimits,
     requestId: body.requestId,

@@ -1,5 +1,6 @@
 import { StringDecoder } from 'node:string_decoder';
 
+import { scrubText } from '#core/scrub.mjs';
 import { newestWindows, observed } from '#providers/usage-windows.mjs';
 import { createUsageAccumulator } from '#providers/usage.mjs';
 
@@ -30,11 +31,11 @@ const applyEvent = (collected, event) => {
     collected.resultText = event.text || collected.resultText;
     collected.isError ||= Boolean(event.isError);
     if (event.isError && event.message) {
-      collected.lastError = event.message;
+      collected.lastError = scrubText(event.message, Infinity);
     }
   } else if (event.type === 'error') {
     collected.isError ||= Boolean(event.isError);
-    collected.lastError = event.message ?? 'error';
+    collected.lastError = scrubText(event.message ?? 'error', Infinity);
   }
 };
 

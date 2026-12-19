@@ -4,13 +4,13 @@ import {
   MODEL_REJECTION,
   cooldownUntil,
   SHORT_RATE_LIMIT_PATTERN,
-  usageLimitOf,
+  AUTH_FAILURE,
 } from '#providers/limits.mjs';
 
 import { returnLogin } from './account-lending.mjs';
 import { cleanup } from './cleanup.mjs';
 import { RATE_LIMIT_NOTE_CHARS, SUMMARY_CHARS } from './constants.mjs';
-import { describeFailure, failureLog } from './failure.mjs';
+import { providerLimit, describeFailure, failureLog } from './failure.mjs';
 import { readStatus } from './job-files.mjs';
 import { reap } from './reap.mjs';
 import { causedExit, wrapperOom } from './resource-events.mjs';
@@ -244,6 +244,13 @@ const succeed = async (runtime, item, { status, metadata }) => {
       metadata,
     })
   );
+  if (done) {
+    await runtime.ctx.services.accounts.verifyRun(
+      item.state.job.provider,
+      item.state.accountId,
+      true
+    );
+  }
   runtime.log.info(
     { jobId: item.id },
     done
@@ -296,32 +303,6 @@ const coolAccount = async (runtime, item, { failure, output, limit, now }) => {
 };
 
 /**
- * @param {JobStatus} status - Failed run
- * @param {string} output - Diagnostic
- * @param {number} now - Failure time
- */
-const providerLimit = (status, output, now) => {
-  const temporary =
-    status.reason !== 'setup-error' &&
-    (SHORT_RATE_LIMIT_PATTERN.test(output) ||
-      /not signed in|invalid api key|authentication failed|unauthorized|expired token|\b401\b|service unavailable/i.test(
-        output
-      ) ||
-      (status.reason === 'spawn-error' &&
-        /ENOENT|EACCES|not found/i.test(output)));
-  return (
-    usageLimitOf(output, now) ??
-    (temporary
-      ? {
-          text: SHORT_RATE_LIMIT_PATTERN.test(output)
-            ? 'rate limited'
-            : 'provider unavailable',
-          resetsAt: now + 300000,
-        }
-      : null)
-  );
-};
-/**
  * Fails the job (retryable unless it timed out or its agent could not start),
  * cooling its account down after a rate or usage limit. A usage limit is the
  * account's, not the job's: the job goes back to the queue without using up an
@@ -358,14 +339,23 @@ const fail = async (runtime, item, status) => {
   const output = `${diagnosis}\n${stderrTail}`;
   const now = runtime.ctx.clock.now();
   const agentFailed = !resource && status && item.stopping === null;
-  const limit = agentFailed ? providerLimit(status, output, now) : null;
+  const auth = agentFailed && AUTH_FAILURE.test(output);
+  const limit =
+    agentFailed && !auth ? providerLimit(status, output, now) : null;
+  if (agentFailed) {
+    await runtime.ctx.services.accounts.verifyRun(
+      item.state.job.provider,
+      item.state.accountId,
+      false
+    );
+  }
   if (!resource) {
     await coolAccount(runtime, item, { failure, output, limit, now });
   }
 
   const done = await settle(runtime, item, () =>
     runtime.queue.fail(item.id, item.token, {
-      error: failure,
+      error: auth ? `Authentication failed. ${failure}` : failure,
       modelRejected: Boolean(
         agentFailed &&
         status.reason !== 'setup-error' &&
@@ -376,10 +366,10 @@ const fail = async (runtime, item, status) => {
         item.stopping !== 'timeout' &&
         status?.reason !== 'spawn-error',
       exitCode: status?.exitCode ?? null,
-      // Without an account to cool down, the job itself waits for the reset.
+      // The queue grows the delay when the provider supplied no reset.
       ...(limit && {
         usageLimited: {
-          availableAt: item.state.accountId ? now : cooldownUntil(limit, now),
+          availableAt: limit.resetsAt ?? now,
         },
       }),
     })

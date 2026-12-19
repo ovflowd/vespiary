@@ -87,9 +87,10 @@ const agentsFor = async (daemon, environment, capacity) => {
  *
  * @param {DaemonState} daemon - What the daemon answered
  * @param {DoctorEnvironment} environment - What the local checks use
+ * @param {()=>Promise<Client>} connect - Daemon client
  * @returns {Promise<Check[]>} The checks
  */
-const jobChecks = async (daemon, environment) => {
+const jobChecks = async (daemon, environment, connect) => {
   const { config, env } = environment;
   const capacity = nodeCapacity(daemon.runtime.executor);
   const agents = await agentsFor(daemon, environment, capacity);
@@ -102,22 +103,16 @@ const jobChecks = async (daemon, environment) => {
   const gpu = await gpuCheck({ config, env });
 
   const checks = [...agents, sandbox, gpu];
-  const grok = agents.find(check => check.id === 'agent:grok');
-  if (
-    grok?.status === 'ok' &&
-    daemon.settings?.providers?.grok?.via !== 'opencode'
-  ) {
-    const result = await probeGrok(env);
+  if (daemon.settings?.swarm?.invalidProviderPolicy) {
     checks.push({
-      id: 'grok-job',
-      label: 'Grok can run a job',
-      status: result === 'success' ? 'ok' : 'warn',
+      id: 'provider-policy',
+      label: 'Provider policy',
+      status: 'warn',
       detail:
-        result === 'auth'
-          ? 'Local probe needs XAI_API_KEY. Stored accounts were not tested.'
-          : result,
+        'invalid provider policy in swarm settings. Repair it before leasing jobs.',
     });
   }
+  await grokCheck(daemon, env, connect, checks);
   if (daemon.settings?.executor?.limits) {
     const check = await limitsCheck(
       daemon.settings.executor,
@@ -185,7 +180,7 @@ export const runDoctor = async ({ env, home, configFile, client }) => {
     checks.push(permissions, disk);
   }
 
-  const jobs = await jobChecks(daemon, environment);
+  const jobs = await jobChecks(daemon, environment, client);
 
   checks.push(...daemon.checks, ...jobs);
 
@@ -217,4 +212,36 @@ export const runDoctor = async ({ env, home, configFile, client }) => {
   }
 
   return checks;
+};
+
+/**
+ * @param {DaemonState} daemon - Daemon availability
+ * @param {NodeJS.ProcessEnv} env - Local probe environment
+ * @param {()=>Promise<Client>} connect - Daemon client
+ * @param {Check[]} checks - Checks so far
+ */
+const grokCheck = async (daemon, env, connect, checks) => {
+  const grok = checks.find(check => check.id === 'agent:grok');
+  if (
+    grok?.status === 'ok' &&
+    daemon.settings?.providers?.grok?.via !== 'opencode'
+  ) {
+    let result;
+    if (daemon.up) {
+      const api = await connect();
+      const reply = await api.post('/providers/grok/probe').catch(() => null);
+      result = reply?.result ?? 'failed';
+    } else {
+      result = await probeGrok(env);
+    }
+    checks.push({
+      id: 'grok-job',
+      label: 'Grok can run a job',
+      status: result === 'success' ? 'ok' : 'warn',
+      detail:
+        result === 'auth'
+          ? 'Grok Build needs an API key to verify this login.'
+          : result,
+    });
+  }
 };

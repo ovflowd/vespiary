@@ -21,6 +21,9 @@ for (const driver of DRIVERS) {
         queue: { leaseTtlMs: 60_000, backoffMs: () => 30_000 },
       });
       project = await createProject(t.services);
+      for (const id of ['codex', 'grok', 'claude', 'ollama']) {
+        await t.services.accounts.verifyRun(id, null, true);
+      }
     });
     afterEach(() => t.cleanup());
 
@@ -821,7 +824,10 @@ for (const driver of DRIVERS) {
         );
         assert.equal(requeued.state, 'queued');
         assert.equal(requeued.attempts, 0);
-        assert.equal(requeued.availableAt, t.clock.now());
+        assert.ok(
+          requeued.availableAt && requeued.availableAt >= t.clock.now() + 1000
+        );
+        t.clock.advance(requeued.availableAt - t.clock.now());
       }
 
       assert.equal(t.eventsOf('job.requeued')[0]?.data.reason, 'usage_limit');
@@ -835,10 +841,168 @@ for (const driver of DRIVERS) {
           usageLimited: { availableAt: t.clock.now() },
         }
       );
-      assert.equal(parked.state, 'queued');
+      assert.equal(parked.state, 'parked');
       assert.equal(parked.attempts, 0);
     });
 
+    it('waits and alerts on malformed JSON and invalid policy scopes', async () => {
+      const { queue, settings } = t.services;
+      await settings.update('swarm', { fallbacks: ['grok'] });
+      const job = await enqueue('policy');
+      for (const value of [
+        '{',
+        '{"allowedProviders":"bad"}',
+        '{"projectPolicies":{"p":{"allowedProviders":true}}}',
+        '{"jobPolicies":{"j":{"allowedProviders":[1]}}}',
+      ]) {
+        await t.store.run("UPDATE settings SET value=? WHERE key='swarm'", [
+          value,
+        ]);
+        const lease = await queue.lease({ nodeId: 'n1' });
+        assert.equal(lease, null);
+        const waiting = await t.services.jobs.get(job.id);
+        assert.equal(
+          waiting.metadata.waitingForCapacity.reason,
+          'invalid provider policy'
+        );
+      }
+      assert.equal(t.eventsOf('alert').length, 1);
+    });
+    it('requires a current successful verification even for explicit Grok', async () => {
+      const { queue, accounts, settings } = t.services;
+      await settings.update('swarm', {
+        fallbacks: ['grok'],
+        verificationHours: 1,
+      });
+      const account = await accounts.create({
+        provider: 'grok',
+        authKind: 'api_key',
+        label: 'untested',
+        secret: 'synthetic',
+      });
+      await enqueue('verify');
+      const request = { nodeId: 'n1', signedOut: ['codex'] };
+      const missing = await queue.lease(request);
+      assert.equal(missing, null);
+      await accounts.verifyRun('grok', account.id, true);
+      t.clock.advance(3600000);
+      const stale = await queue.lease(request);
+      assert.equal(stale, null);
+      await accounts.verifyRun('grok', account.id, true);
+      const ready = await queue.lease(request);
+      assert.equal(ready?.provider, 'grok');
+    });
+    it('rejects invalid pins and parks deleted accounts', async () => {
+      const { queue, accounts } = t.services;
+      await assert.rejects(enqueue('missing', { accountId: 'absent' }));
+      const account = await accounts.create({
+        provider: 'codex',
+        label: 'pin',
+        authKind: 'cli_login',
+      });
+      await assert.rejects(
+        enqueue('wrong', { provider: 'claude', accountId: account.id })
+      );
+      const job = await enqueue('deleted', { accountId: account.id });
+      await accounts.remove(account.id);
+      const lease = await queue.lease({ nodeId: 'n1' });
+      assert.equal(lease, null);
+      const parked = await t.services.jobs.get(job.id);
+      assert.equal(parked.state, 'parked');
+      assert.match(String(parked.error), /was deleted: unpin/);
+      assert.equal(t.eventsOf('alert').length, 1);
+    });
+    it('holds a rejected model on a cooling pin and checks again at pick', async () => {
+      const { queue, accounts, settings } = t.services;
+      await settings.update('providers', {
+        codex: { preferredModels: ['next'] },
+      });
+      const account = await accounts.create({
+        provider: 'codex',
+        label: 'pin',
+        authKind: 'cli_login',
+      });
+      await accounts.create({
+        provider: 'codex',
+        label: 'free',
+        authKind: 'cli_login',
+      });
+      const job = await enqueue('pinned', {
+        model: 'bad',
+        accountId: account.id,
+      });
+      const until = t.clock.now() + 60000;
+      await accounts.setCooldown(account.id, { until, error: 'limit' });
+      await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+        JSON.stringify({ attemptedTargets: { '["codex","bad"]': null } }),
+        job.id,
+      ]);
+      const lease = await queue.lease({ nodeId: 'n1' });
+      assert.equal(lease, null);
+      const waiting = await t.services.jobs.get(job.id);
+      assert.equal(waiting.metadata.waitingForCapacity.until, until);
+      await assert.rejects(
+        accounts.pick('codex', { pinned: account.id }),
+        /cooling/
+      );
+    });
+    it('does not abort leasing on finite out-of-range resets', async () => {
+      const { queue, settings } = t.services;
+      await settings.update('swarm', { fallbacks: ['grok'] });
+      const job = await enqueue('invalid time');
+      const first = await queue.lease({ nodeId: 'n1' });
+      const retry = await queue.fail(job.id, String(first?.leaseToken), {
+        error: 'limit',
+        usageLimited: { availableAt: Number.MAX_SAFE_INTEGER },
+      });
+      assert.equal(retry.availableAt, t.clock.now() + 3600000);
+      await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+        JSON.stringify({
+          providerCooldowns: { codex: Number.MAX_SAFE_INTEGER },
+          usageLimitUntil: retry.availableAt,
+        }),
+        job.id,
+      ]);
+      const later = await enqueue('later', { provider: 'claude' });
+      const lease = await queue.lease({ nodeId: 'n1', signedOut: ['grok'] });
+      assert.equal(lease?.id, later.id);
+      const replacement = await queue.lease({ nodeId: 'n1' });
+      assert.equal(replacement?.provider, 'grok');
+    });
+    it('honours a zero provider requeue budget', async () => {
+      await t.services.settings.update('swarm', { maxProviderRequeues: 0 });
+      const job = await enqueue('quota');
+      const lease = await t.services.queue.lease({ nodeId: 'n1' });
+      const parked = await t.services.queue.fail(
+        job.id,
+        String(lease?.leaseToken),
+        {
+          error: 'quota exceeded',
+          usageLimited: { availableAt: t.clock.now() },
+        }
+      );
+      assert.equal(parked.state, 'parked');
+      assert.match(String(parked.error), /Provider retry limit/);
+    });
+    it('parks and scrubs authentication errors despite a reported reset', async () => {
+      const job = await enqueue('auth');
+      const lease = await t.services.queue.lease({ nodeId: 'n1' });
+      const parked = await t.services.queue.fail(
+        job.id,
+        String(lease?.leaseToken),
+        {
+          error: 'invalid API key xai-synthetic123456789',
+          usageLimited: { availableAt: t.clock.now() },
+        }
+      );
+      assert.equal(parked.state, 'parked');
+      assert.equal(parked.attempts, 1);
+      assert.match(String(parked.error), /Sign in/);
+      assert.doesNotMatch(
+        JSON.stringify([parked, t.eventsOf('job.parked')]),
+        /synthetic/
+      );
+    });
     it('intersects restrictions and carries effort on an authorized replacement', async () => {
       const job = await enqueue('restricted');
       const { queue, settings } = t.services;
@@ -1015,9 +1179,16 @@ for (const driver of DRIVERS) {
       });
       await settings.update('providers', { claude: { enabled: false } });
       await enqueue('satellite');
+      const unknown = await queue.lease({
+        nodeId: 'n1',
+        noFileProjects: true,
+        unavailable: { codex: 'has no enabled accounts' },
+      });
+      assert.equal(unknown, null);
       const lease = await queue.lease({
         nodeId: 'n1',
         noFileProjects: true,
+        verifiedProviders: ['claude'],
         unavailable: { codex: 'has no enabled accounts' },
       });
       assert.equal(lease?.provider, 'claude');

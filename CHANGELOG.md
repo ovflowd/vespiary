@@ -508,6 +508,11 @@ Each release's notes are its section of this file (see
 - Usage shows threshold alerts and account history. Doctor can probe Grok Build with a read-only
   prompt.
 
+- Jobs wait on invalid provider policies and cooling accounts. Authentication failures and
+  exhausted provider retries park the job with recovery instructions.
+- Failover requires recent verification. Orchestrators remember the active provider across
+  restarts and wait for idle before returning to the primary.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

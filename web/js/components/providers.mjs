@@ -191,10 +191,10 @@ export const LoginBadge = ({ provider }) => {
   }
 
   if (authenticated === false) {
-    return html`<${Badge} tone="warn">no<//>`;
+    return html`<${Badge} tone="warn">unverified<//>`;
   }
 
-  return html`<span class="muted">unknown</span>`;
+  return html`<span class="muted">unverified</span>`;
 };
 
 /**

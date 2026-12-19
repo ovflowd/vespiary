@@ -438,7 +438,7 @@ describe('tmux control', () => {
       '-p',
       '-t',
       '=orch:',
-      '#{pane_dead} #{pane_dead_status}',
+      '#{pane_dead} #{pane_dead_status} #{session_id}:#{pane_pid}',
     ];
     assert.deepEqual(calls, [
       status,

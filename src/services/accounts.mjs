@@ -6,7 +6,12 @@ import { conflict, invalid, notFound, unavailable } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
-import { availableNow, exhausted, setCooldown } from './account-limits.mjs';
+import {
+  checkPinned,
+  availableNow,
+  exhausted,
+  setCooldown,
+} from './account-limits.mjs';
 import {
   ACCOUNT_COOLDOWN_MS,
   ACCOUNT_ERROR_MAX,
@@ -30,6 +35,7 @@ import {
   toFlag,
   toJson,
 } from './utils.mjs';
+import { verified, verifyRun } from './verification.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
 /**
@@ -320,6 +326,7 @@ const update = async (deps, id, patch) => {
     const params = changed.map(([, value]) => value);
 
     if (data.secret !== undefined) {
+      await verifyRun(deps, row.provider, id, false);
       const credential = await credentialChange(deps, row, data.secret);
 
       sets.push(...credential.sets);
@@ -451,16 +458,7 @@ const candidates = async (deps, provider, options = {}) => {
 const pinnedAccount = async (deps, id, provider) => {
   const account = await get(deps, id);
 
-  if (account.provider !== provider) {
-    throw invalid(
-      `account ${account.label} belongs to ${account.provider}, not ${provider}`
-    );
-  }
-
-  if (!account.enabled) {
-    throw conflict(`account ${account.label} is disabled`);
-  }
-
+  checkPinned(account, provider, deps.clock.now());
   return account;
 };
 
@@ -571,6 +569,9 @@ const test = async (deps, id, stage) => {
 
   await setError(deps, id, result.ok ? null : (result.detail ?? 'test failed'));
 
+  if (!result.ok) {
+    await verifyRun(deps, account.provider, id, false);
+  }
   return result;
 };
 
@@ -592,6 +593,8 @@ export const createAccountsService = (deps, { secrets }) =>
       update,
       remove,
       credential,
+      verifyRun,
+      verified,
       markUsed,
       setError,
       setCooldown,

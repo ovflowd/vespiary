@@ -61,8 +61,8 @@ vespiary accounts test <id>
   `CODEX_HOME=$VESPIARY_HOME/accounts/<id> codex login`.
 - **Login status:** `vespiary providers`, the Agent CLIs card (Integrations → Agents) and
   `vespiary doctor` count a provider as logged in when the CLI's default home or any enabled account
-  works on that node: an API key or token account counts as is, a login account when its home on
-  that node is signed in. They name the account and the node. A node that runs no jobs of a provider
+  works on that node. A stored key or token needs a recent successful run or job probe.
+  A login account needs a signed-in home on the node. They name the account and the node. A node that runs no jobs of a provider
   (capacity 0, such as a primary whose jobs run on satellites, or a Mac, which runs only local
   models' jobs) doesn't need its login unless it runs the provider as orchestrator (a satellite
   never runs it), and shows it as not needed instead of as a warning. Results are cached for 10
@@ -255,10 +255,11 @@ device authorization, API key access, account usage, MCP calls, sandbox behavior
 interaction and switching between authenticated providers remain unverified.
 
 Use Accounts to add an API key or choose CLI login and Sign in for device authorization.
-With Grok detected, `vespiary doctor` runs a one-turn local probe in an empty home with tools
-disabled. It can use the local `XAI_API_KEY` and consume a small amount of quota. It cannot
-verify stored account credentials. A successful result requires a clean exit and a successful
-stream terminator.
+With Grok Build detected, `vespiary doctor` requests a one-turn probe in an empty home
+with tools disabled. The daemon tests its selected API key and records the result for
+failover. Without a daemon the probe uses the local `XAI_API_KEY` and cannot verify stored
+accounts. The probe can consume a small amount of quota. Success requires a clean exit
+and a successful stream terminator.
 
 ```sh
 vespiary install agents grok

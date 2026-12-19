@@ -40,11 +40,16 @@ export const leaseBody = z.strictObject({
         'is disabled',
         'is unavailable',
         'is signed out',
+        'is unverified',
         'has no enabled accounts',
         'hit its weekly limit',
         'has no account outside cooldown or usage limits',
       ])
     )
+    .optional(),
+  verifiedProviders: z
+    .array(z.enum(PROVIDER_IDS))
+    .max(PROVIDER_IDS.length)
     .optional(),
   signedOut: z.array(z.enum(PROVIDER_IDS)).max(PROVIDER_IDS.length).optional(),
   providerLimits: z

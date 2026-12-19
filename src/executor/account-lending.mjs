@@ -111,6 +111,7 @@ export const selectAccount = async (runtime, item) => {
     // on a retry.
     if (
       isVespiaryError(error) &&
+      !error.message.includes('cooling down') &&
       (error.code === 'E_CONFLICT' || error.code === 'E_INVALID')
     ) {
       throw new PermanentJobError(error.message, { cause: error });
@@ -119,6 +120,17 @@ export const selectAccount = async (runtime, item) => {
     throw error;
   }
 
+  if (job.metadata.fallback) {
+    const swarm = await services.settings.get('swarm');
+    const verified = await services.accounts.verified(
+      job.provider,
+      account ?? undefined,
+      swarm.verificationHours
+    );
+    if (!verified) {
+      throw conflict('Fallback account is unverified');
+    }
+  }
   if (!account) {
     return null;
   }

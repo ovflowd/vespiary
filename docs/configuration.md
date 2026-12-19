@@ -197,26 +197,27 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 
 Set `orchestrator.fallbacks` or an instance's `fallbacks` to an ordered array of provider
 ids. The configured provider comes first. The default then tries Claude, Grok and Codex,
-skipping duplicates and alternatives without configured accounts. An explicit list also
-permits node logins where supported. Use `[]` to disable switching. A failed start gets
-a five-minute hold. A replacement keeps the session for at least five minutes before
-returning to a recovered preferred provider. Every move starts with the board and open
-requests and emits an alert and restart event.
+skipping duplicates and unverified alternatives. Use `[]` to disable switching. A failed
+start gets a five-minute hold. The daemon remembers the active provider across restarts.
+It returns to a recovered primary after at least five minutes on the alternate and
+30 seconds idle, once pending messages have been handled.
 
 ### swarm
 
-| Key                       | Default | Meaning                                                                                              |
-| ------------------------- | ------- | ---------------------------------------------------------------------------------------------------- |
-| `swarm.provider`          | `codex` | Default provider for jobs; a job may name another                                                    |
-| `swarm.fallbacks`         | `[]`    | Ordered targets for unpinned jobs when accounts are unavailable, each a provider or `provider:model` |
-| `swarm.model`             | `null`  | Default model for jobs                                                                               |
-| `swarm.maxConcurrentJobs` | `3`     | Jobs at once per node; `cluster.capacity` overrides it on one node                                   |
-| `swarm.maxAttempts`       | `3`     | Tries before a failing job is parked                                                                 |
-| `swarm.defaultMode`       | `rw`    | `rw` (worktree on a branch) or `ro` (read-only)                                                      |
-| `swarm.jobTimeoutMin`     | `240`   | A job running longer is stopped and fails                                                            |
-| `swarm.review.enabled`    | `true`  | The orchestrator reviews finished work with a review job                                             |
-| `swarm.review.provider`   | `null`  | Provider for review jobs; `null` uses the job's own. A different one catches different mistakes.     |
-| `swarm.review.maxRounds`  | `5`     | Review rounds before the orchestrator stops and asks a human                                         |
+| Key                         | Default | Meaning                                                                                              |
+| --------------------------- | ------- | ---------------------------------------------------------------------------------------------------- |
+| `swarm.provider`            | `codex` | Default provider for jobs; a job may name another                                                    |
+| `swarm.fallbacks`           | `[]`    | Ordered targets for unpinned jobs when accounts are unavailable, each a provider or `provider:model` |
+| `swarm.model`               | `null`  | Default model for jobs                                                                               |
+| `swarm.maxConcurrentJobs`   | `3`     | Jobs at once per node; `cluster.capacity` overrides it on one node                                   |
+| `swarm.verificationHours`   | `24`    | Maximum age of a successful run or probe for failover                                                |
+| `swarm.maxProviderRequeues` | `20`    | Provider retries per job before parking                                                              |
+| `swarm.maxAttempts`         | `3`     | Tries before a failing job is parked                                                                 |
+| `swarm.defaultMode`         | `rw`    | `rw` (worktree on a branch) or `ro` (read-only)                                                      |
+| `swarm.jobTimeoutMin`       | `240`   | A job running longer is stopped and fails                                                            |
+| `swarm.review.enabled`      | `true`  | The orchestrator reviews finished work with a review job                                             |
+| `swarm.review.provider`     | `null`  | Provider for review jobs; `null` uses the job's own. A different one catches different mistakes.     |
+| `swarm.review.maxRounds`    | `5`     | Review rounds before the orchestrator stops and asks a human                                         |
 
 Set `swarm.allowedProviders` to restrict the initial provider and every fallback. An empty
 array blocks all providers. Set `swarm.projectPolicies` and `swarm.jobPolicies` to objects
@@ -232,8 +233,10 @@ vespiary config set swarm.allowedProviders '["codex","grok","ollama"]'
 
 The optional effort suffix is `@low`, `@medium`, `@high` or `@xhigh`. Choose an effort the
 target supports. Vespiary passes effort to Grok Build, Codex and Claude. Queued jobs show
-when capacity is expected back if a reset is known. A short rate limit, overload or failed
-authentication holds the account for five minutes.
+when capacity is expected back if a reset is known. Jobs and orchestrators can switch
+to an account after a successful run or Grok job probe on that node while the login
+remains verified. Authentication failures park the job. Other provider retries wait
+for the reset or use increasing delays up to an hour.
 
 `swarm.usageAlerts` maps account IDs (or provider IDs for node logins) to options.
 For example, `{"acc_example":{"thresholds":[75,90,100],"pause":true}}` sets three alerts

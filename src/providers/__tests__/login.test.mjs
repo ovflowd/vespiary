@@ -98,7 +98,7 @@ describe('resolveLogin', () => {
     });
   });
 
-  it('counts a stored key or token as usable without running the CLI', async () => {
+  it('leaves an untested stored credential unverified', async () => {
     const login = await resolveLogin({
       adapter,
       detected: loggedOut,
@@ -108,7 +108,7 @@ describe('resolveLogin', () => {
       home: '/nonexistent',
       detectWith: () => assert.fail('no probe for a stored key'),
     });
-    assert.equal(login.authenticated, true);
+    assert.equal(login.authenticated, undefined);
     assert.deepEqual(login.account, { id: 'acc_9', label: 'me' });
   });
 

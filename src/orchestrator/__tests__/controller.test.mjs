@@ -118,6 +118,7 @@ describe('orchestrator controller (tmux mode)', () => {
 
   it('moves a limited session and waits five minutes before returning', async () => {
     await h.services.settings.update('orchestrator', { fallbacks: ['codex'] });
+    await h.services.accounts.verifyRun('codex', null, true);
     const { runtime } = h.orchestrator;
     const now = h.clock.now();
     runtime.guard.usageLimit = {
@@ -137,6 +138,12 @@ describe('orchestrator controller (tmux mode)', () => {
     await h.orchestrator.tick();
     assert.equal(runtime.alternate, 'codex');
     h.clock.advance(4 * MIN);
+    h.tmux.state.pane = 'working (esc to interrupt)';
+    await h.orchestrator.tick();
+    assert.equal(runtime.alternate, 'codex');
+    h.tmux.state.pane = '> ';
+    await h.orchestrator.tick();
+    h.clock.advance(MIN);
     await h.orchestrator.tick();
     assert.equal(runtime.alternate, null);
     assert.equal(
@@ -144,6 +151,66 @@ describe('orchestrator controller (tmux mode)', () => {
         .length,
       2
     );
+  });
+
+  it('refuses an untested Grok key in the implicit chain', async () => {
+    await h.services.accounts.create({
+      provider: 'grok',
+      authKind: 'api_key',
+      label: 'new',
+      secret: 'synthetic',
+    });
+    h.orchestrator.runtime.state = 'failed';
+    await h.orchestrator.tick();
+    assert.equal(h.orchestrator.runtime.alternate, null);
+  });
+  it('restores the alternate before adoption and stops a mismatched pane', async () => {
+    const { runtime } = h.orchestrator;
+    await h.services.settings.update('orchestrator', { fallbacks: ['codex'] });
+    await h.services.accounts.verifyRun('codex', null, true);
+    runtime.state = 'failed';
+    await h.orchestrator.tick();
+    await h.orchestrator.stop();
+    runtime.alternate = null;
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    assert.equal(runtime.session?.provider, 'codex');
+    assert.equal(h.tmux.sessions.length, 1);
+    await h.orchestrator.stop();
+    await runtime.kvSet(`pane:${runtime.nodeId}`, {
+      provider: 'claude',
+      session: h.tmux.session,
+    });
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 2);
+  });
+  it('stops a disallowed alternate even while it is busy', async () => {
+    const { runtime } = h.orchestrator;
+    await h.services.settings.update('orchestrator', { fallbacks: ['codex'] });
+    await h.services.accounts.verifyRun('codex', null, true);
+    runtime.state = 'failed';
+    await h.orchestrator.tick();
+    h.tmux.state.pane = 'working (esc to interrupt)';
+    await h.orchestrator.tick();
+    await h.services.settings.update('swarm', { allowedProviders: ['claude'] });
+    await h.orchestrator.tick();
+    assert.equal(runtime.alternate, null);
+    assert.equal(h.tmux.state.alive, false);
+  });
+  it('retires a removed alternate even while the primary is unavailable', async () => {
+    const { runtime } = h.orchestrator;
+    await h.services.settings.update('orchestrator', { fallbacks: ['codex'] });
+    await h.services.accounts.verifyRun('codex', null, true);
+    runtime.state = 'failed';
+    await h.orchestrator.tick();
+    await h.orchestrator.tick();
+    h.clock.advance(MIN);
+    await h.services.settings.update('orchestrator', { fallbacks: [] });
+    await h.orchestrator.tick();
+    assert.equal(runtime.alternate, null);
+    assert.equal(h.tmux.state.alive, false);
+    assert.equal(alertsOf(h, 'orchestrator.removed').length, 1);
   });
 
   it('starts a session through the launcher with a private env file and the resume prompt', async () => {
@@ -1067,6 +1134,29 @@ describe('orchestrator controller (headless mode)', () => {
     await h.close();
   });
 
+  it('resumes the saved headless alternate and keeps pending messages', async () => {
+    const { runtime } = h.orchestrator;
+    await h.services.settings.update('orchestrator', { fallbacks: ['codex'] });
+    await h.services.accounts.verifyRun('codex', null, true);
+    runtime.state = 'failed';
+    await h.orchestrator.tick();
+    await waitUntil(async () => runtime.state === 'idle', {
+      what: 'alternate turn',
+    });
+    h.orchestrator.headless.wake('owner message');
+    await h.orchestrator.stop();
+    runtime.alternate = null;
+    runtime.wakes = [];
+    await h.orchestrator.start();
+    assert.equal(runtime.alternate, 'codex');
+    assert.deepEqual(runtime.wakes, ['owner message']);
+    await h.orchestrator.tick();
+    await waitUntil(async () => runtime.state === 'idle', {
+      what: 'alternate resume',
+    });
+    assert.equal(runtime.session?.provider, 'codex');
+    assert.equal(h.provider.turns.at(-1)?.sessionId, 'sess-new');
+  });
   it('runs the resume prompt as a first turn, keeps the session id and records usage', async () => {
     await h.orchestrator.tick();
     await waitUntil(

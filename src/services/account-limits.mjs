@@ -1,6 +1,8 @@
+import { conflict, invalid } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { cooldownUntil } from '#providers/limits.mjs';
 
-import { ACCOUNT_ERROR_MAX } from './constants.mjs';
+import { ACCOUNT_COOLDOWN_MS, ACCOUNT_ERROR_MAX } from './constants.mjs';
 
 /** @import { Account, ExhaustedProvider, ServiceDeps } from './types.d.ts' */
 
@@ -17,7 +19,12 @@ import { ACCOUNT_ERROR_MAX } from './constants.mjs';
 export const setCooldown = async ({ store, clock }, id, { until, error }) => {
   await store.run(
     'UPDATE accounts SET last_error = ?, last_error_at = ?, cooldown_until = ? WHERE id = ?',
-    [scrubText(error, ACCOUNT_ERROR_MAX), clock.now(), until, id]
+    [
+      scrubText(error, ACCOUNT_ERROR_MAX),
+      clock.now(),
+      cooldownUntil({ resetsAt: until, text: error }, clock.now()),
+      id,
+    ]
   );
 };
 
@@ -67,4 +74,25 @@ export const availableNow = (account, now, delay) => {
   return (
     last === null || last < (account.cooldownUntil ?? 0) || now - last >= delay
   );
+};
+
+/**
+ * @param {Account} account - Pinned credential
+ * @param {string} provider - Requested provider
+ * @param {number} now - Start time
+ */
+export const checkPinned = (account, provider, now) => {
+  if (account.provider !== provider) {
+    throw invalid(
+      `account ${account.label} belongs to ${account.provider}, not ${provider}`
+    );
+  }
+
+  if (!account.enabled) {
+    throw conflict(`account ${account.label} is disabled`);
+  }
+
+  if (!availableNow(account, now, ACCOUNT_COOLDOWN_MS)) {
+    throw conflict('Pinned account is cooling down');
+  }
 };

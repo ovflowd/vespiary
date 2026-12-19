@@ -49,7 +49,7 @@ describe('local model routing', () => {
             settings: {
               get: async (/** @type {keyof Settings} */ key) => settings[key],
             },
-            accounts: { list: async () => [] },
+            accounts: { list: async () => [], verified: async () => false },
           },
         },
         detector: {
@@ -67,7 +67,7 @@ describe('local model routing', () => {
     assert.equal(report?.ollama, 'is unavailable');
     if (process.platform !== 'darwin') {
       assert.equal(report?.codex, 'is unavailable');
-      assert.equal(report?.claude, undefined);
+      assert.equal(report?.claude, 'is unverified');
     }
   });
 

@@ -9,6 +9,48 @@ import { accountHome } from '../accounts.mjs';
 import { createProvidersModule } from '../index.mjs';
 
 describe('providers module', () => {
+  it('verifies the selected Grok credential with a job and invalidates a changed key', async () => {
+    await using daemon = await startTestDaemon({
+      modules: [createProvidersModule()],
+    });
+    const command = join(daemon.home, 'fake-grok');
+    await writeFile(
+      command,
+      `#!/bin/sh
+case "$1" in
+--version) echo 'grok 1.0.116' ;;
+--help) echo '--prompt-file --permission-mode --cwd streaming-json' ;;
+*) test "$XAI_API_KEY" = synthetic || exit 1
+echo '{"type":"end","stopReason":"end_turn"}' ;;
+esac
+`,
+      { mode: 0o700 }
+    );
+    const { settings, accounts } = daemon.services;
+    await settings.update('providers', {
+      grok: { via: 'cli', command, enabled: true },
+    });
+    const account = await accounts.create({
+      provider: 'grok',
+      label: 'probe',
+      authKind: 'api_key',
+      secret: 'synthetic',
+    });
+    const before = await daemon.adminFetch('/api/v1/providers/grok');
+    const initial = await before.json();
+    assert.equal(initial.detected.authenticated, undefined);
+    const response = await daemon.adminFetch('/api/v1/providers/grok/probe', {
+      method: 'POST',
+    });
+    const probe = await response.json();
+    assert.deepEqual(probe, { result: 'success' });
+    const after = await daemon.adminFetch('/api/v1/providers/grok');
+    const status = await after.json();
+    assert.equal(status.detected.authenticated, true);
+    await accounts.update(account.id, { secret: 'another' });
+    const verified = await accounts.verified('grok', account, 24);
+    assert.equal(verified, false);
+  });
   it('finds missing sign-in tools and installs Copilot with the node installer', async () => {
     const env = { PATH: '', HOME: '', TMPDIR: process.env.TMPDIR };
     await using daemon = await startTestDaemon({

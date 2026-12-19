@@ -127,7 +127,11 @@ export function createFakeProvider(options = {}) {
     sessionUsage: options.sessionUsage,
     readUsageWindows: options.readUsageWindows,
     detect: async () =>
-      options.detected ?? { installed: true, version: '1.0.0' },
+      options.detected ?? {
+        installed: true,
+        authenticated: true,
+        version: '1.0.0',
+      },
     buildExec() {
       throw new Error('not used by the orchestrator');
     },
@@ -274,7 +278,7 @@ export async function createHarness(options = {}) {
   const orchestrator = createOrchestrator({
     ctx,
     tmux,
-    getProvider: () => provider,
+    getProvider: id => (id === provider.id ? provider : { ...provider, id }),
     sleep: async () => {},
     tickMs: 0,
     wakeDebounceMs: 0,

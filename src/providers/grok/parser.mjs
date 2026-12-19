@@ -1,3 +1,5 @@
+import { scrubText } from '#core/scrub.mjs';
+
 import { parseOpencodeLine } from '../opencode/parser.mjs';
 import {
   messageUsageFields,
@@ -161,5 +163,11 @@ export const parseGrokLine = line => {
     event.type === 'step_start' ||
     event.type === 'step_finish';
 
-  return fromOpencode ? parseOpencodeLine(line) : parseGrokCliLine(line);
+  const parsed = fromOpencode
+    ? parseOpencodeLine(line)
+    : parseGrokCliLine(line);
+  if (parsed?.message && (parsed.isError || parsed.type === 'error')) {
+    parsed.message = scrubText(parsed.message, Infinity);
+  }
+  return parsed;
 };

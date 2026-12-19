@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { parseGrokLine } from '#providers/grok/parser.mjs';
+
 import { createOutputCollector } from '../output-collector.mjs';
 
 /** @import { ProviderEvent } from '#providers/types.d.ts' */
@@ -19,6 +21,15 @@ const chunk = (...events) =>
   Buffer.from(events.map(event => `${JSON.stringify(event)}\n`).join(''));
 
 describe('createOutputCollector', () => {
+  it('scrubs Grok terminal diagnostics before collection', () => {
+    const collector = createOutputCollector(parseGrokLine);
+    for (const type of ['end', 'error']) {
+      const key = 'xai-synthetic123456789';
+      collector.push(chunk({ type, error: key, message: key }));
+      assert.equal(collector.result().isError, true);
+      assert.doesNotMatch(String(collector.result().lastError), /synthetic/);
+    }
+  });
   it('keeps the streamed text since the last tool call when there is no result', () => {
     const collector = createOutputCollector(parse);
     collector.push(

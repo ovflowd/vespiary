@@ -1,6 +1,7 @@
 import { readTail } from '#core/fs.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { redactUserinfo } from '#core/url.mjs';
+import { SHORT_RATE_LIMIT_PATTERN, usageLimitOf } from '#providers/limits.mjs';
 
 import { FAILURE_TAIL, STDERR_TAIL } from './constants.mjs';
 
@@ -137,4 +138,28 @@ export const failureLog = async (files, status) => {
   }
 
   return tail(files.stderr);
+};
+/**
+ * @param {JobStatus} status - Failed run
+ * @param {string} output - Diagnostic
+ * @param {number} now - Failure time
+ */
+export const providerLimit = (status, output, now) => {
+  const temporary =
+    status.reason !== 'setup-error' &&
+    (SHORT_RATE_LIMIT_PATTERN.test(output) ||
+      /service unavailable/i.test(output) ||
+      (status.reason === 'spawn-error' &&
+        /ENOENT|EACCES|not found/i.test(output)));
+  return (
+    usageLimitOf(output, now) ??
+    (temporary
+      ? {
+          text: SHORT_RATE_LIMIT_PATTERN.test(output)
+            ? 'rate limited'
+            : 'provider unavailable',
+          resetsAt: null,
+        }
+      : null)
+  );
 };

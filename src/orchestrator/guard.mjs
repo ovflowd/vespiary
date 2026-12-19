@@ -386,7 +386,12 @@ const trackUsageLimit = (state, observation, { now, settings }) => {
       : null;
   }
 
-  const newer = limited && !observation.busy ? limited : {};
+  const newer =
+    limited &&
+    !observation.busy &&
+    (limited.resetsAt !== null || episode.text !== limited.text)
+      ? limited
+      : {};
   state.usageLimit = { ...episode, ...newer, busyTicks };
 
   return null;

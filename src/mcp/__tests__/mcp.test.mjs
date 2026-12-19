@@ -313,15 +313,22 @@ describe('MCP server', () => {
     const copy = await d.services.jobs.get(rerun.data.job.id);
     assert.equal(copy.metadata.rerunOf, secondId);
     assert.equal(copy.state, 'queued');
+    const pin = await d.services.accounts.create({
+      label: 'pinned',
+      provider: 'codex',
+      authKind: 'cli_login',
+    });
     const pinned = await d.services.queue.enqueue(
       {
         project: 'demo',
         title: 'pinned',
         prompt: 'pinned',
-        accountId: 'acc_pinned',
+        accountId: pin.id,
+        provider: 'codex',
       },
       { by: 'test' }
     );
+    await d.services.accounts.remove(pin.id);
     await d.services.queue.cancel(pinned.id, { by: 'test' });
     const unpinned = await ok(clients.orchestrator, 'job_rerun', {
       id: pinned.id,

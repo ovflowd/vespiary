@@ -74,6 +74,8 @@ describe('settings schema', () => {
     assert.deepEqual(settings.providers.codex.preferredModels, []);
     assert.deepEqual(settings.swarm, {
       fallbacks: [],
+      verificationHours: 24,
+      maxProviderRequeues: 20,
       provider: 'codex',
       model: null,
       maxConcurrentJobs: 3,

@@ -4,8 +4,14 @@ import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 import { usageLimitOf } from '#providers/limits.mjs';
 
 import { RESUME_REASONS, TURN_TIMEOUT_MS } from './constants.mjs';
+import { queueWakeSave } from './failover.mjs';
 import { evaluateGuard, holdsWakes } from './guard.mjs';
-import { runHeadlessTurn, turnUsage, wakePrompt } from './headless.mjs';
+import {
+  runHeadlessTurn,
+  recordHeadlessTurn,
+  resumeSession,
+  wakePrompt,
+} from './headless.mjs';
 import { buildResumePrompt } from './resume.mjs';
 
 /** @import { Invocation, UsageEntry } from '#providers/types.d.ts' */
@@ -29,9 +35,6 @@ import { buildResumePrompt } from './resume.mjs';
  * the next one.
  */
 export class HeadlessDriver {
-  /** @type {string[]} */
-  #wakeLines = [];
-
   /** @type {NodeJS.Timeout | undefined} */
   #wakeTimer;
 
@@ -143,6 +146,9 @@ export class HeadlessDriver {
    */
   async #settle(result, { providerId, account, resumed }) {
     const { runtime } = this;
+    if (!runtime.active || runtime.switching) {
+      return;
+    }
     if (!result.error) {
       runtime.lastError = null;
       this.#limited = null;
@@ -211,40 +217,6 @@ export class HeadlessDriver {
   }
 
   /**
-   * Saves the session the turn ran in and records what it spent and the usage
-   * windows it reported.
-   *
-   * @param {Prepared} prepared - The prepared turn
-   * @param {TurnResult} result - The turn's result
-   * @param {{ sessionId: string | undefined, saved: SavedSession | undefined }}
-   * resumed - The session it resumed
-   * @returns {Promise<void>}
-   */
-  async #recordTurn(
-    { adapter, account, settings },
-    result,
-    { sessionId, saved }
-  ) {
-    const accountId = account?.id ?? null;
-    const usage = adapter.sessionUsage
-      ? turnUsage(result, sessionId, saved)
-      : { spent: result.usage, baseline: undefined };
-    if (result.sessionId) {
-      await this.runtime.kvSet(this.#sessionKey(adapter.id), {
-        id: result.sessionId,
-        accountId,
-        ...(usage.baseline && { usage: usage.baseline }),
-      });
-    }
-
-    await this.runtime.recordTurn(usage.spent, result.windows, {
-      adapter,
-      accountId,
-      model: settings.model,
-    });
-  }
-
-  /**
    * Runs one turn, unless the orchestrator is disabled or stopped, or this node
    * no longer leads.
    *
@@ -264,9 +236,7 @@ export class HeadlessDriver {
       return null;
     }
 
-    const prior = await runtime.kvGet(this.#sessionKey(current.provider));
-    const saved = runtime.handoff ? null : prior;
-    runtime.handoff = '';
+    const saved = await resumeSession(runtime, current.provider);
     const prepared = await this.setup.prepare('headless', {
       preferAccount: saved?.accountId,
     });
@@ -299,7 +269,7 @@ export class HeadlessDriver {
       gated: build.gateCommand !== null,
     };
     const result = await this.#execute(prepared, invocation, { text, reason });
-    await this.#recordTurn(prepared, result, { sessionId, saved });
+    await recordHeadlessTurn(runtime, prepared, result, { sessionId, saved });
     await this.#settle(result, {
       providerId: adapter.id,
       account,
@@ -340,7 +310,7 @@ export class HeadlessDriver {
     } finally {
       this.#turn = null;
 
-      if (this.#wakeLines.length > 0) {
+      if (this.runtime.wakes.length > 0) {
         this.#scheduleWake();
       }
     }
@@ -355,7 +325,7 @@ export class HeadlessDriver {
    * @returns {boolean} True when the turn started
    */
   startTurn(prompt, reason) {
-    if (this.#turn) {
+    if (this.#turn || this.runtime.switching) {
       return false;
     }
 
@@ -372,22 +342,30 @@ export class HeadlessDriver {
   #flushWake() {
     this.#wakeTimer = undefined;
 
-    if (this.runtime.session?.mode !== 'headless' || this.runtime.manualStop) {
-      this.#wakeLines = [];
-
+    if (
+      this.runtime.switching ||
+      this.runtime.session?.mode !== 'headless' ||
+      this.runtime.manualStop
+    ) {
       return;
     }
 
     // Turns fail until a usage limit resets: the lines wait for the retry.
     const { guard, clock } = this.runtime;
     const held = holdsWakes(guard.usageLimit, clock.now());
-    if (!this.runtime.active || this.#turn || !this.#wakeLines.length || held) {
+    if (
+      !this.runtime.active ||
+      this.#turn ||
+      !this.runtime.wakes.length ||
+      held
+    ) {
       return;
     }
 
-    const lines = this.#wakeLines;
-    this.#wakeLines = [];
+    const lines = this.runtime.wakes;
+    this.runtime.wakes = [];
     this.startTurn(wakePrompt(lines), 'event');
+    void queueWakeSave(this.runtime);
   }
 
   /**
@@ -414,7 +392,11 @@ export class HeadlessDriver {
    * @returns {void}
    */
   wake(line) {
-    this.#wakeLines.push(line);
+    if (this.runtime.session?.mode === 'tmux') {
+      return;
+    }
+    this.runtime.wakes.push(line);
+    void queueWakeSave(this.runtime);
     this.#scheduleWake();
   }
 

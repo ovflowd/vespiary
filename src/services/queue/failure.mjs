@@ -1,6 +1,11 @@
 import { conflict } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
-import { MODEL_REJECTION } from '#providers/limits.mjs';
+import {
+  validReset,
+  cooldownUntil,
+  AUTH_FAILURE,
+  MODEL_REJECTION,
+} from '#providers/limits.mjs';
 
 import { ACTIVE_STATES_SQL, JOB_ERROR_MAX } from '../constants.mjs';
 import { toJson } from '../utils.mjs';
@@ -35,7 +40,7 @@ import { jobSubject } from './rows.mjs';
 /**
  * What a failure does to a job: fail it for good, park it once its attempts
  * are used up, or requeue it. A usage limit says nothing about the job, so it
- * is always requeued.
+ * is requeued within a separate bound.
  *
  * @param {Row} row - The job's row
  * @param {Failure} failure - What went wrong
@@ -60,7 +65,7 @@ const failureOutcome = (row, { retryable, usageLimited }, attempts) => {
  * @param {QueueDeps} deps - The clock and backoff
  * @param {Row} row - The job's row
  * @param
- * {{ outcome: FailureOutcome, common: SqlValue[], modelRejected:boolean, attempts: number, usageLimited?: JobFailure['usageLimited'] }}
+ * {{ park?:string, outcome: FailureOutcome, common: SqlValue[], modelRejected:boolean, attempts: number, usageLimited?: JobFailure['usageLimited'] }}
  * failure - The outcome, the leading parameters every outcome sets
  * (attempts, error, exit code), the attempt count and the usage limit, if any
  * @returns {FailureChange} The change
@@ -80,14 +85,15 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
   }
 
   if (outcome === 'parked') {
-    const metadata = { ...schedulingMetadata(row), parkReason: 'attempts' };
+    const reason = failure.park ? 'provider' : 'attempts';
+    const metadata = { ...schedulingMetadata(row), parkReason: reason };
 
     return {
       set: `state = 'parked', attempts = ?, error = ?, exit_code = ?, finished_at = ?, updated_at = ?,
         lease_token = NULL, lease_expires_at = NULL, metadata = ?`,
       params: [...common, now, now, toJson(metadata)],
       event: 'job.parked',
-      extra: { reason: 'attempts' },
+      extra: { reason },
     };
   }
 
@@ -135,14 +141,21 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
  * @returns {Promise<FailureOutcome>} What happened to the job
  */
 export const applyFailure = async (deps, row, failure) => {
-  const { usageLimited } = failure;
+  const { usageLimited, park } = await retryPolicy(deps, row, failure);
   const attempts = Number(row.attempts) + (usageLimited ? 0 : 1);
-  const error = scrubText(failure.error, JOB_ERROR_MAX, failure.guardToken);
+  const error = scrubText(
+    park ? `${park} ${failure.error}` : failure.error,
+    JOB_ERROR_MAX,
+    failure.guardToken
+  );
   const modelRejected =
     !usageLimited &&
     failure.retryable &&
     (failure.modelRejected ?? MODEL_REJECTION.test(failure.error));
   let outcome = failureOutcome(row, { ...failure, usageLimited }, attempts);
+  if (park) {
+    outcome = 'parked';
+  }
   if (modelRejected && outcome === 'requeued') {
     const next = await rejectModel(deps, row);
     if (!next) {
@@ -151,6 +164,7 @@ export const applyFailure = async (deps, row, failure) => {
   }
   const change = failureChange(deps, row, {
     outcome,
+    park,
     modelRejected,
     common: [attempts, error, failure.exitCode ?? null],
     attempts,
@@ -178,4 +192,36 @@ export const applyFailure = async (deps, row, failure) => {
   });
 
   return outcome;
+};
+
+/**
+ * @param {QueueDeps} deps - Services
+ * @param {Row} row - Current attempt
+ * @param {Failure} failure - Provider diagnostic
+ */
+const retryPolicy = async (deps, row, failure) => {
+  const auth = AUTH_FAILURE.test(failure.error);
+  let usageLimited = auth ? undefined : failure.usageLimited;
+  const count = schedulingMetadata(row).usageLimitRequeues ?? 0;
+  let park = auth
+    ? 'Authentication failed. Sign in again or change accounts before retrying.'
+    : '';
+  if (usageLimited) {
+    const swarm = await deps.settings.get('swarm');
+    if (count >= swarm.maxProviderRequeues) {
+      park =
+        'Provider retry limit reached. Check provider capacity before retrying.';
+    }
+    const now = deps.clock.now();
+    const reset = validReset(usageLimited.availableAt, now);
+    const delay = Math.min(3600000, 1000 * 2 ** Math.min(count, 12));
+    let availableAt = now + delay;
+    if (reset === null) {
+      availableAt = cooldownUntil({ text: '', resetsAt: null }, now);
+    } else if (reset > now) {
+      availableAt = Math.max(now + 1000, reset);
+    }
+    usageLimited = { availableAt };
+  }
+  return { usageLimited, park };
 };

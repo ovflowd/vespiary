@@ -32,6 +32,17 @@ const OWN_SIGN_IN =
 /** @type {Operation[]} */
 export const PROVIDER_OPERATIONS = [
   {
+    method: 'POST',
+    path: `${V1}/providers/grok/probe`,
+    id: 'probeGrok',
+    tag: 'Providers',
+    summary: 'Verify Grok Build with a read-only job',
+    description:
+      'Tests the selected API key on this node and records the result for failover.',
+    roles: ADMIN,
+    body: 'none',
+  },
+  {
     method: 'GET',
     path: `${V1}/login-tools`,
     id: 'listLoginTools',

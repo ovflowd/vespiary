@@ -1,9 +1,10 @@
 import { modelId, providerId } from '#config/fields.mjs';
+import { validReset } from '#providers/limits.mjs';
 import { roleProblem } from '#providers/roles.mjs';
 
 import { toJson } from '../utils.mjs';
 import { schedulingMetadata } from './metadata.mjs';
-import { defaultModel } from './model.mjs';
+import { defaultModel, eligibleAccount } from './model.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
@@ -13,7 +14,7 @@ import { defaultModel } from './model.mjs';
  * Reuse the account picker’s eligibility checks without marking an account used.
  * @param {QueueDeps} deps - Queue services
  * @param {LeaseRequest} request - Node login status
- * @returns {Promise<{reported?:boolean,swarm:Settings['swarm'],reasons:Map<string,string>}>} Order and public explanations
+ * @returns {Promise<{remote?:string[],reported?:boolean,swarm:Settings['swarm'],reasons:Map<string,string>}>} Order and public explanations
  */
 export const fallbackPolicy = async (deps, request) => {
   const swarm = await deps.settings.get('swarm');
@@ -29,7 +30,14 @@ export const fallbackPolicy = async (deps, request) => {
   if (!request.noFileProjects) {
     await accountReasons(deps.accounts, reasons);
   }
-  return { swarm, reasons, reported: Boolean(request.unavailable) };
+  return {
+    swarm,
+    reasons,
+    remote: request.noFileProjects
+      ? (request.verifiedProviders ?? [])
+      : undefined,
+    reported: Boolean(request.unavailable),
+  };
 };
 
 /**
@@ -124,10 +132,11 @@ const policyFor = (swarm, row) => {
  * Resolve a replacement before claiming, preserving node and role restrictions.
  * @param {QueueDeps} deps - Services
  * @param {Row} row - Queued job
- * @param {{reported?:boolean,swarm:Settings['swarm'],reasons:Map<string,string>,skip:string[]}} options - Policy and availability
+ * @param {{remote?:string[],reported?:boolean,swarm:Settings['swarm'],reasons:Map<string,string>,skip:string[]}} options - Policy and availability
  * @returns {Promise<{provider:string,effort?:string,model:string|null}|null>} First eligible target
  */
-const replacement = async (deps, row, { swarm, reasons, skip, reported }) => {
+const replacement = async (deps, row, options) => {
+  const { swarm, reasons, skip, reported } = options;
   const project = await deps.projects.get(row.project_id);
   const providers = await deps.settings.get('providers');
   const metadata = schedulingMetadata(row);
@@ -147,10 +156,13 @@ const replacement = async (deps, row, { swarm, reasons, skip, reported }) => {
     if (
       !allowed(provider) ||
       (!retryModel && provider === row.provider) ||
-      (row.account_id && provider !== row.provider) ||
       reasons.has(provider) ||
       skip.includes(provider)
     ) {
+      continue;
+    }
+    const eligible = await eligibleAccount(deps, row, provider, options);
+    if (!eligible) {
       continue;
     }
     /** @type {string|null} */
@@ -185,16 +197,20 @@ const replacement = async (deps, row, { swarm, reasons, skip, reported }) => {
  * may leave early only on another provider.
  * @param {QueueDeps} deps - Services
  * @param {Row} candidate - Queued job
- * @param {{reported?:boolean,swarm:Settings['swarm'],reasons:Map<string,string>,skip:string[],now:number}} options - Routing constraints
+ * @param {{remote?:string[],reported?:boolean,swarm:Settings['swarm'],reasons:Map<string,string>,skip:string[],now:number}} options - Routing constraints
  * @returns {Promise<{provider:string,effort?:string,model:string|null,reason:string}|false|null>} Replacement, false for original, null to wait
  */
 export const routeJob = async (deps, candidate, options) => {
-  const { now, reasons } = options;
+  const { now } = options;
   const metadata = schedulingMetadata(candidate);
-  const { allowed } = policyFor(options.swarm, candidate);
-  let reason = allowed(candidate.provider)
-    ? reasons.get(candidate.provider)
-    : 'is blocked';
+
+  if ('invalidProviderPolicy' in options.swarm) {
+    return resolveCapacity(deps, candidate, options, 'invalid provider policy');
+  }
+  let reason = await providerReason(deps, candidate, options);
+  if (reason === null) {
+    return null;
+  }
   if (rejected(candidate, metadata)) {
     reason = 'rejected the model';
   } else if (exhausted(metadata, candidate.provider, candidate.model, now)) {
@@ -229,32 +245,17 @@ export const routeJob = async (deps, candidate, options) => {
 const resolveCapacity = async (deps, candidate, options, reason) => {
   const { now } = options;
   const metadata = schedulingMetadata(candidate);
-  const { chain, allowed } = policyFor(options.swarm, candidate);
+
   let target = null;
-  if (!candidate.account_id || rejected(candidate, metadata)) {
+  if (
+    reason !== 'pinned account unavailable' &&
+    (!candidate.account_id || rejected(candidate, metadata))
+  ) {
     target = await replacement(deps, candidate, options);
   }
   const accounts = await deps.accounts.list({ enabled: true });
 
-  const ids = candidate.account_id
-    ? [candidate.provider]
-    : [candidate.provider, ...chain.map(spec => spec.split(/[:@]/)[0])];
-  const resets = ids
-    .filter(allowed)
-    .map(id => {
-      const accountTimes = accounts
-        .filter(
-          a =>
-            a.provider === id &&
-            (!candidate.account_id || candidate.account_id === a.id)
-        )
-        .map(a => a.cooldownUntil ?? 0);
-      return Math.max(
-        metadata.providerCooldowns?.[id] ?? 0,
-        accountTimes.length ? Math.min(...accountTimes) : 0
-      );
-    })
-    .filter(time => time > now);
+  const resets = waitingResets(candidate, accounts, options);
   if (!target) {
     const waiting = {
       reason,
@@ -263,6 +264,13 @@ const resolveCapacity = async (deps, candidate, options, reason) => {
     if (
       JSON.stringify(metadata.waitingForCapacity) !== JSON.stringify(waiting)
     ) {
+      if (reason === 'invalid provider policy') {
+        await deps.tx.append(
+          'alert',
+          { kind: 'job', id: candidate.id },
+          { kind: 'provider.policy', level: 'error', text: reason }
+        );
+      }
       metadata.waitingForCapacity = waiting;
       await deps.store.run(
         "UPDATE jobs SET metadata = ? WHERE id = ? AND state = 'queued'",
@@ -275,7 +283,7 @@ const resolveCapacity = async (deps, candidate, options, reason) => {
       accounts.find(
         a => a.provider === candidate.provider && (a.cooldownUntil ?? 0) > now
       )?.cooldownUntil;
-    if (until > now) {
+    if (validReset(until, now) !== null && until > now) {
       return {
         ...target,
         reason: `${reason} until ${new Date(until).toISOString()}`,
@@ -326,6 +334,12 @@ export const rejectModel = async (deps, row) => {
     [JSON.stringify([row.provider, row.model])]: null,
   };
   row.metadata = toJson(metadata);
+  if (row.account_id) {
+    const free = await deps.accounts.candidates(row.provider);
+    if (!free.some(a => a.id === row.account_id)) {
+      return true;
+    }
+  }
   const swarm = await deps.settings.get('swarm');
   return replacement(deps, row, {
     swarm,
@@ -333,4 +347,80 @@ export const rejectModel = async (deps, row) => {
     skip: [],
     reported: true,
   });
+};
+
+/**
+ * @param {QueueDeps} deps - Services
+ * @param {Row} candidate - Current job
+ * @param {Parameters<typeof routeJob>[2]} options - Node report and policy
+ */
+const providerReason = async (deps, candidate, options) => {
+  const { now, reasons } = options;
+  const metadata = schedulingMetadata(candidate);
+  const { allowed } = policyFor(options.swarm, candidate);
+  if (candidate.account_id) {
+    const accounts = await deps.accounts.list({ provider: candidate.provider });
+    if (!accounts.some(a => a.id === candidate.account_id)) {
+      const text = `account ${candidate.account_id} was deleted: unpin or retry on another account`;
+      const result = await deps.store.run(
+        "UPDATE jobs SET state='parked', error=?,finished_at=?,updated_at=? WHERE id=? AND state='queued'",
+        [text, now, now, candidate.id]
+      );
+      if (result.changes) {
+        await deps.tx.append(
+          'alert',
+          { kind: 'job', id: candidate.id },
+          { kind: 'account.deleted', level: 'error', text }
+        );
+      }
+      return null;
+    }
+  }
+  let reason = allowed(candidate.provider)
+    ? reasons.get(candidate.provider)
+    : 'is blocked';
+  if (reason === 'is unverified' && !metadata.fallback) {
+    reason = undefined;
+  }
+  if (metadata.fallback) {
+    const verified = await eligibleAccount(
+      deps,
+      candidate,
+      candidate.provider,
+      options
+    );
+    if (!verified) {
+      reason = 'is unverified';
+    }
+  }
+  return reason;
+};
+/**
+ * @param {Row} candidate - Job
+ * @param {import('../types.d.ts').Account[]} accounts - Enabled accounts
+ * @param {Parameters<typeof routeJob>[2]} options - Policy
+ */
+const waitingResets = (candidate, accounts, options) => {
+  const { now } = options;
+  const metadata = schedulingMetadata(candidate);
+  const { chain, allowed } = policyFor(options.swarm, candidate);
+  const ids = candidate.account_id
+    ? [candidate.provider]
+    : [candidate.provider, ...chain.map(spec => spec.split(/[:@]/)[0])];
+  return ids
+    .filter(allowed)
+    .map(id => {
+      const accountTimes = accounts
+        .filter(
+          a =>
+            a.provider === id &&
+            (!candidate.account_id || candidate.account_id === a.id)
+        )
+        .map(a => a.cooldownUntil ?? 0);
+      return Math.max(
+        metadata.providerCooldowns?.[id] ?? 0,
+        accountTimes.length ? Math.min(...accountTimes) : 0
+      );
+    })
+    .filter(time => time > now && validReset(time, now) !== null);
 };

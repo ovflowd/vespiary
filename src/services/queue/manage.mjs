@@ -33,7 +33,7 @@ import {
 import { linkWork } from './continuation.mjs';
 import { queueCursor } from './cursor.mjs';
 import { initialMetadata } from './metadata.mjs';
-import { defaultModel } from './model.mjs';
+import { checkPin, defaultModel } from './model.mjs';
 import {
   endRank,
   jobSubject,
@@ -115,6 +115,7 @@ export const enqueue = async (deps, input, actor) => {
     data.model = await defaultModel(deps, project.providerOverrides, provider);
   }
   await tx.run(async () => {
+    await checkPin(deps, data.accountId, provider);
     data.mode ??= data.kind === 'review' ? 'ro' : swarm.defaultMode;
     await linkWork(deps, project.id, data);
 

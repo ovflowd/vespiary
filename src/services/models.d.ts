@@ -93,6 +93,7 @@ export interface LeaseRequest {
   projects?: string[];
   signedOut?: string[];
   unavailable?: Record<string, string>;
+  verifiedProviders?: string[];
   /**
    * Most jobs of a provider the node runs at once, such as one per GPU for a
    * local model; a provider at its limit is skipped, not the whole node.

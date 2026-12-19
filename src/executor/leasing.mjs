@@ -3,6 +3,7 @@ import { mem } from 'systeminformation';
 import { LOCAL_PROVIDER_IDS, PROVIDER_IDS } from '#config/constants.mjs';
 import { runtimeSupported } from '#providers/local/detect.mjs';
 import { LOCAL_RUNTIMES } from '#providers/local/runtimes.mjs';
+import { verifiedLogin } from '#providers/login.mjs';
 import { runsProviderJobs } from '#services/nodes.mjs';
 import { accountReasons } from '#services/queue/fallbacks.mjs';
 
@@ -153,14 +154,30 @@ export const nodeAvailability = async runtime => {
         reasons.set(id, 'is disabled');
         return;
       }
+      const own = accounts.filter(a => a.provider === id);
+      let selected;
+      if (own.length) {
+        const free = await services.accounts.candidates(id);
+        selected = free[0];
+      }
       const { detected, login } = await runtime.detector.status(id, providers, {
-        accounts,
+        accounts: selected ? [selected] : [],
         home: runtime.paths.home,
       });
       if (detected.installed === false || detected.local?.running === false) {
         reasons.set(id, 'is unavailable');
       } else if (login.authenticated === false) {
         reasons.set(id, 'is signed out');
+      } else if (!reasons.has(id)) {
+        const swarm = await services.settings.get('swarm');
+        const verified = await services.accounts.verified(
+          id,
+          selected,
+          swarm.verificationHours
+        );
+        if (!verifiedLogin(login, selected, verified)) {
+          reasons.set(id, 'is unverified');
+        }
       }
     })
   );
@@ -210,6 +227,9 @@ export const fill = async runtime => {
         gpuCapacity: runtime.ctx.config.cluster.gpuCapacity,
         labels: runtime.ctx.config.cluster.labels,
         unavailable,
+        verifiedProviders: PROVIDER_IDS.filter(
+          id => !Object.hasOwn(unavailable, id)
+        ),
         providerLimits: limits,
       });
       if (!job) {

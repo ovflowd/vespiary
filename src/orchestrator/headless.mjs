@@ -16,6 +16,7 @@ import {
   OUTPUT_TAIL_LINES,
   STDERR_TAIL_CHARS,
 } from './constants.mjs';
+import { saveRoute } from './failover.mjs';
 
 /** @import { ChildProcess } from 'node:child_process' */
 /**
@@ -277,3 +278,62 @@ export const wakePrompt = lines =>
     ...lines.map(line => `- ${line}`),
     'Handle it within your loop (requests, finished jobs, approvals, the queue and your board), then end the turn.',
   ].join('\n');
+/**
+ * Saves the session the turn ran in and records what it spent and the usage
+ * windows it reported.
+ *
+ * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
+ * @param {import('./types.d.ts').Prepared} prepared - The prepared turn
+ * @param {TurnResult} result - The turn's result
+ * @param {{ sessionId: string | undefined, saved: SavedSession | undefined }}
+ * resumed - The session it resumed
+ * @returns {Promise<void>}
+ */
+export const recordHeadlessTurn = async (
+  runtime,
+  { adapter, account, settings },
+  result,
+  { sessionId, saved }
+) => {
+  const accountId = account?.id ?? null;
+  if (runtime.active && !runtime.switching) {
+    await runtime.services.accounts.verifyRun(
+      adapter.id,
+      accountId,
+      !result.error
+    );
+  }
+  const usage = adapter.sessionUsage
+    ? turnUsage(result, sessionId, saved)
+    : { spent: result.usage, baseline: undefined };
+  if (result.sessionId) {
+    runtime.conversation = result.sessionId;
+
+    await runtime.kvSet(`session:${runtime.nodeId}:${adapter.id}`, {
+      id: result.sessionId,
+      accountId,
+      ...(usage.baseline && { usage: usage.baseline }),
+    });
+    await saveRoute(runtime);
+  }
+
+  await runtime.recordTurn(usage.spent, result.windows, {
+    adapter,
+    accountId,
+    model: settings.model,
+  });
+};
+
+/**
+ * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
+ * @param {string} provider - Provider name
+ */
+export const resumeSession = async (runtime, provider) => {
+  const prior = await runtime.kvGet(`session:${runtime.nodeId}:${provider}`);
+  const saved =
+    runtime.handoff || (runtime.alternate && runtime.conversation !== prior?.id)
+      ? null
+      : prior;
+  runtime.handoff = '';
+  return saved;
+};

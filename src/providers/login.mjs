@@ -61,8 +61,8 @@ const viaAccount = (account, checked) => ({
 
 /**
  * Whether a provider can sign in on this node: through the CLI's default home
- * or through any enabled account. Stored keys and tokens count without a
- * probe, since they are in the store and every run gets them. Login accounts
+ * or through any enabled account. A stored credential needs a successful
+ * run before routing can rely on it. Login accounts
  * are asked the CLI's own status in their home, like `accounts test`, but only
  * when their home exists on this node: logins are per node.
  *
@@ -85,16 +85,16 @@ export const resolveLogin = async ({
     return { authenticated: undefined, via: null, account: null, checked: 0 };
   }
 
-  if (detected.authenticated === true) {
-    return { authenticated: true, via: 'default', account: null, checked: 0 };
-  }
-
   const stored = own.find(
     account => account.authKind !== 'cli_login' && account.secret.set
   );
 
   if (stored) {
-    return viaAccount(stored, 0);
+    return { ...viaAccount(stored, 0), authenticated: undefined };
+  }
+
+  if (detected.authenticated === true) {
+    return { authenticated: true, via: 'default', account: null, checked: 0 };
   }
 
   // A CLI that does not report its login state cannot tell for an account
@@ -155,3 +155,23 @@ export const loginNeeded = ({
 }) =>
   (capacity !== 0 && runsProviderJobs(platform, provider)) ||
   (mode !== 'satellite' && orchestrates);
+
+/**
+ * A successful key probe authenticates that key only. A CLI login still
+ * needs a positive status for the selected home.
+ * @param {LoginStatus} login - Node detector
+ * @param {Account|undefined} account - Selected credential
+ * @param {boolean} verified - Recent run with this credential
+ */
+export const verifiedLogin = (login, account, verified) => {
+  if (!verified || login.authenticated === false) {
+    return false;
+  }
+  if (account?.secret.set) {
+    return login.account?.id === account.id;
+  }
+  return (
+    login.authenticated === true &&
+    (login.account?.id ?? null) === (account?.id ?? null)
+  );
+};

@@ -3,27 +3,13 @@ import {
   FINISHED_JOB_EVENTS,
   WATCHED_SECTIONS,
 } from './constants.mjs';
+import { routeSession } from './failover.mjs';
 import { orchestratorOfActor } from './instances.mjs';
 import { ownerChatMessage, teamChangedText } from './messages.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
-/** @import { HeadlessDriver } from './headless-driver.mjs' */
-/** @import { OrchestratorRuntime } from './runtime.mjs' */
-/** @import { SessionSetup } from './setup.mjs' */
-/** @import { TmuxDriver } from './tmux-driver.mjs' */
-/** @import { InstructionsRefresh, Tmux } from './types.d.ts' */
-
-/**
- * @typedef {object} Wiring
- * @property {OrchestratorRuntime} runtime - The shared runtime
- * @property {SessionSetup} setup - Prepares sessions
- * @property {Tmux} tmux - The tmux session
- * @property {TmuxDriver} tmuxDriver - The tmux driver
- * @property {HeadlessDriver} headless - The headless driver
- * @property {() => Promise<void>} stopCurrent - Ends the running session or
- * turn; called as a method
- */
-
+/** @import {Orchestrator as Wiring} from './controller.mjs' */
+/** @import {InstructionsRefresh} from './types.d.ts' */
 /**
  * Types an owner's chat message into the tmux session, unless a dialog is open
  * there.
@@ -217,6 +203,9 @@ const applySettings = async (wiring, by) => {
     return;
   }
 
+  if (runtime.alternate) {
+    await routeSession(wiring);
+  }
   const settings = await runtime.orchestratorSettings();
   /** @type {InstructionsRefresh | null} */
   let refreshed = null;

@@ -68,15 +68,19 @@ const readPaneState = async (run, pane) => {
       '-p',
       '-t',
       pane,
-      '#{pane_dead} #{pane_dead_status}',
+      '#{pane_dead} #{pane_dead_status} #{session_id}:#{pane_pid}',
     ]);
   } catch {
     return null;
   }
 
-  const [dead, status] = text.trim().split(' ');
+  const [dead, status, identity] = text.trim().split(' ');
 
-  return { dead: dead === '1', exitStatus: status ? Number(status) : null };
+  return {
+    ...(identity && { identity }),
+    dead: dead === '1',
+    exitStatus: status ? Number(status) : null,
+  };
 };
 
 /**
