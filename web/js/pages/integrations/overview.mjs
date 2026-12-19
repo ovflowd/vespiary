@@ -199,18 +199,20 @@ const PairingDialog = ({ item, onClose, onPaired }) =>
  * dialog right here.
  *
  * @param
- * {{ group?: string, onConnect: (group: string) => void }}
+ * {{ list:any,items:any[],group?: string, onConnect: (group: string) => void }}
  * props - One group, or every group when unset, and what opens Add
  * integration at a group's kinds
  * @returns {Markup} The panel
  */
-export const IntegrationsList = ({ group, onConnect }) => {
-  const list = useIntegrations(group ?? null);
+export const IntegrationsList = ({ group, onConnect, list, items }) => {
   const [signing, setSigning] = useState(/** @type {any} */ (null));
   const [pairing, setPairing] = useState(/** @type {any} */ (null));
-  /** @type {any[]} */
-  const items = list.data?.integrations ?? [];
-  const groups = group ? [group] : Object.keys(GROUP_TITLES);
+
+  const groups = group
+    ? [group]
+    : Object.keys(GROUP_TITLES).filter(name =>
+        items.some(item => item.group === name)
+      );
   /** Reloads the list. */
   const reload = () => void list.reload();
 

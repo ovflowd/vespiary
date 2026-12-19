@@ -4,7 +4,7 @@ import { CopyValue } from '../../components/buttons.mjs';
 import { ChannelForm } from '../../components/channels/channel-form.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { ProviderAccounts } from '../../components/forms/account-cards.mjs';
-import { Marketplace, catalogueHref } from '../../components/marketplace.mjs';
+import { catalogueHref } from '../../components/marketplace.mjs';
 import { Skeleton } from '../../components/skeleton.mjs';
 import {
   Empty,
@@ -21,13 +21,8 @@ import { settingsPath } from '../../lib/settings-search.mjs';
 import { SignIn } from '../accounts/sign-in.mjs';
 import { AccountForm as GitAccountForm } from '../git/account-form.mjs';
 import { RemoteForm } from '../projects/remote-form.mjs';
-import {
-  IntegrationDetail,
-  listing,
-  LOCAL_KINDS,
-} from './catalogue-detail.mjs';
+import { IntegrationDetail, LOCAL_KINDS } from './catalogue-detail.mjs';
 import { useIntegrations } from './overview.mjs';
-import { GROUP_TITLES } from './sections.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -162,7 +157,7 @@ export const countByKind = items => {
   return counts;
 };
 
-const PATH = '/integrations/catalogue';
+const PATH = '/integrations/marketplace';
 
 /**
  * Keep the form mounted only while its own kind is selected.
@@ -212,7 +207,7 @@ export const IntegrationCatalogue = ({ id }) => {
   const items = list.data?.integrations ?? [];
   /** @type {any[]} */
   const entries = kinds.data?.kinds ?? [];
-  const counts = countByKind(items);
+
   const selected = entries.find(kind => kind.kind === id);
   /**
    * @param {any} kind - Selected kind
@@ -220,37 +215,30 @@ export const IntegrationCatalogue = ({ id }) => {
    */
   const connections = kind =>
     items.filter(item => item.kind === kind.kind && item.group === kind.group);
-  return html`<${PageHeader} title=${id ? 'Integration' : 'Add integration'} />
+  return html`<${PageHeader} title="Integration" />
     <div class="stack">
-      ${id ? html`<a href=${catalogueHref(PATH, location.value.query)}>← Back to catalogue</a>` : html`<a href=${href('/integrations')}>← Integrations</a>`}
+      <a href=${catalogueHref(PATH, location.value.query)}
+        >← Back to marketplace</a
+      >
       <${ErrorNotice} error=${kinds.error} retry=${kinds.reload} />
       <${ErrorNotice} error=${list.error} retry=${list.reload} />
-      ${
-        id
-          ? html`<${Loaded}
-              loading=${kinds.loading || list.loading}
-              skeleton=${html`<${Skeleton} />`}
-              empty=${!selected}
-              fallback=${html`<${Empty} title="Integration not found" />`}
-            >
-              ${
-                selected
-                  ? html`<${SelectedKind}
-                      key=${selected.kind}
-                      selected=${selected}
-                      connections=${list.error ? null : connections(selected)}
-                      items=${items}
-                      reload=${list.reload}
-                    />`
-                  : null
-              }<//
-            >`
-          : html`<${Marketplace}
-              path=${PATH}
-              loading=${kinds.loading || list.loading}
-              categories=${{ ...GROUP_TITLES, ci: 'Runners' }}
-              items=${entries.map(kind => listing(kind, connections(kind), list.data && !list.error ? (counts.get(`${kind.group}:${kind.kind}`) ?? 0) : null))}
-            />`
-      }
+      <${Loaded}
+        loading=${kinds.loading || list.loading}
+        skeleton=${html`<${Skeleton} />`}
+        empty=${!selected}
+        fallback=${html`<${Empty} title="Integration not found" />`}
+      >
+        ${
+          selected
+            ? html`<${SelectedKind}
+                key=${selected.kind}
+                selected=${selected}
+                connections=${list.error ? null : connections(selected)}
+                items=${items}
+                reload=${list.reload}
+              />`
+            : null
+        }
+      <//>
     </div>`;
 };

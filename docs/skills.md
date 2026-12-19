@@ -1,6 +1,13 @@
 # Skills and hubs
 
-Use the [catalog CLI](mcp-servers.md) or Integrations → MCP servers & Skills.
+Use the [catalog CLI](mcp-servers.md) or Integrations → Marketplace → Add hub.
+Enter a name and a URL, select Skills, MCP servers or both, and paste the publisher's
+Ed25519 public key. Under **Manage hubs**, refresh and verify before selecting a pin.
+Vespiary ships a signed collection with a review-notes skill. Use **Disable** to hide
+a default source or apply `{"action":"source","name":"vespiary","enabled":false}`.
+The other default source names are `ollama` and `registry`.
+
+For custom hubs, the CLI accepts the same settings.
 Submit `{"action":"hub","hub":{"name":"manuals","url":"https://example.org/index.json"}}`.
 For a GitHub repository, use its HTTPS repository URL and include a ref field
 with a branch, commit or tag. Vespiary reads index.json at that revision.
@@ -71,7 +78,7 @@ Refresh or import again. Revocation blocks new installs and updates signed
 by that key. Remove existing pins separately if needed.
 
 Every install rechecks the reviewed index, signatures and checksums.
-**Installation history** shows the hub, version, checksum, signer and
+**Installed → Activity** shows the hub, version, checksum, signer and
 SHA-256 chain. Each hash covers the sorted JSON receipt without its hash,
 including the previous hash (empty at the start). The daemon checks the
 chain on read and appends atomically with the pin. Removing a hub or pin

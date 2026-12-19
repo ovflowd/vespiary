@@ -5336,7 +5336,42 @@ button.chat-thumb {
   }
 }
 
+.market-hero {
+  padding: var(--gap);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.market-hero .integration-icon {
+  width: 3.75rem;
+  height: 3.75rem;
+}
+.market-hero .integration-icon svg {
+  width: 2rem;
+  height: 2rem;
+}
 .market-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: var(--gap);
+}
+.market-list .market-entry {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  overflow-wrap: anywhere;
+}
+.market-list .market-meta {
+  grid-column: 2;
+  text-align: left;
+}
+.market-list .market-copy > .muted {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.market-entry {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);

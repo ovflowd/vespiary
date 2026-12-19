@@ -9,6 +9,7 @@ import { mountRoutes, validate } from '../helpers.mjs';
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
 export const listQuery = z.object({
+  area: z.literal('integrations').optional(),
   search: z.string().trim().min(1).max(200).optional(),
   since: z.iso.date().optional(),
   until: z.iso.date().optional(),

@@ -2,7 +2,7 @@ import { fn } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { IntegrationDetail } from '../../pages/integrations/catalogue-detail.mjs';
-import { Marketplace, MarketplaceDetail } from '../marketplace.mjs';
+import { Marketplace, MarketplaceDetail, Results } from '../marketplace.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 
@@ -18,7 +18,7 @@ const kind = {
 export default {
   title: 'Data/Marketplace',
   component: Marketplace,
-  subcomponents: { MarketplaceDetail },
+  subcomponents: { MarketplaceDetail, Results },
   args: {
     path: '/integrations/catalogue',
     categories: { agent: 'Agents', git: 'Git hosts' },
@@ -50,7 +50,7 @@ export default {
 };
 
 /** @type {StoryObj<typeof Marketplace>} */
-export const Results = {};
+export const MarketplaceGrid = {};
 /** @type {StoryObj<typeof Marketplace>} */
 export const Filtered = {
   render: args =>

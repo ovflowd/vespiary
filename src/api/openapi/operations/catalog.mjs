@@ -19,6 +19,8 @@ export const CATALOG_OPERATIONS = [
     tag: 'Settings',
     summary: 'Manage MCP policies, verified installs and hub bundles',
     roles: ADMIN,
+    description:
+      'For save and sync include the MCP terms challenge. For install include a skill challenge for the bundled vespiary collection or a marketplace challenge for custom hubs. Supply challengeId, accepted and termsVersion alongside the action.',
     body: catalogBody,
   },
 ];

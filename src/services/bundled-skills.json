@@ -1,0 +1,17 @@
+{
+  "entries": [
+    {
+      "name": "review-notes",
+      "publisher": "Vespiary",
+      "version": "1.0.0",
+      "description": "Summarize review findings by severity with file references and test coverage.",
+      "tags": ["review", "documentation"],
+      "files": {
+        "SKILL.md": "# Review notes\n\nList findings in severity order. Include the file and line, observable impact and a suggested test for each finding. Separate confirmed issues from questions. Finish with the checks run and gaps in coverage."
+      },
+      "checksum": "db129959ac1d1b756b0cbef43a3ff7f7e6d795571a45e47c379ab2b0929ef4db",
+      "signature": "b0E+8HV0bLXRai5b1SodECgiAAqHaXstTWiwM+CFjF6oi3kE2kMgRzoiwGRWU7p+ErJPA4ZEcV+mKR6+lMllBg=="
+    }
+  ],
+  "signature": "e/uViTmDLaDOtqfombCQda2nbHsKkTVs1MykvkT+idN/wdfCvjzcjYORCKKtieqB0M0pYCY7he4WZGPhncpVCg=="
+}

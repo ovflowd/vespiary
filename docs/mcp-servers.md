@@ -1,13 +1,20 @@
 # Job MCP servers
 
-Open Integrations → MCP servers & Skills. Select a template and edit its JSON.
+Open Integrations → Marketplace → MCP servers. Select a template and edit its JSON.
 The executable must already exist in the sandbox. Save, then review the command,
 arguments, scope and tool descriptions before approving the exact revision.
 Every edit resets approval. Existing jobs keep their settings.
 
+Under **Manage hubs**, select **Refresh MCP Registry** to request up to 50 latest
+listings from the [official directory](https://registry.modelcontextprotocol.io/docs).
+The directory publishes metadata. Supply a local name, launch details and reviewed tools
+in the editor before requesting approval. No package is executed on refresh.
+
 The admin CLI uses `vespiary mcp-servers ls` and
 `vespiary mcp-servers apply action.json`. These call GET and POST on
-`/api/v1/mcp-servers`. Example action file for an HTTPS endpoint:
+`/api/v1/mcp-servers`. For save, install and registry sync actions the CLI asks for
+[terms acknowledgement](legal.md). In scripts use `--accept-terms` after reviewing the terms.
+Here is an example action file for an HTTPS endpoint.
 
 ```json
 {

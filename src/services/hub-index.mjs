@@ -6,6 +6,8 @@ import { z } from 'zod';
 import { invalid } from '#core/errors.mjs';
 import { readTextFile } from '#core/fs.mjs';
 
+import { canonical } from './canonical.mjs';
+
 const name = z
   .string()
   .regex(/^[a-z][a-z0-9-]{0,62}$/)
@@ -82,6 +84,7 @@ const signed = z.strictObject({
   signature: z.base64().length(88),
 });
 const hub = z.strictObject({
+  kind: z.enum(['servers', 'skills', 'mixed']).optional(),
   name,
   url: z.union([
     https,
@@ -98,6 +101,12 @@ const hub = z.strictObject({
   trustUnsigned: z.boolean().optional(),
 });
 export const catalogBody = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('source'),
+    name: z.enum(['ollama', 'vespiary', 'registry']),
+    enabled: z.boolean(),
+  }),
+  z.strictObject({ action: z.literal('sync'), name: z.literal('registry') }),
   z.strictObject({ action: z.literal('save'), server: serverSchema }),
   z.strictObject({ action: z.literal('hub'), hub }),
   z.strictObject({ action: z.literal('refresh'), name }),
@@ -109,7 +118,7 @@ export const catalogBody = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('export'), name }),
   z.strictObject({
     action: z.enum(['install', 'scope']),
-    hub: name,
+    hub: z.union([name, z.literal('vespiary')]),
     name,
     checksum: digest,
     global: scope.global.optional(),
@@ -241,20 +250,6 @@ export async function refresh(source) {
   return Buffer.concat(chunks).toString();
 }
 
-/** Sort object keys recursively for publisher-independent signatures.
- * @param {unknown} value - JSON data */
-export function canonical(value) {
-  return JSON.stringify(value, (_, v) =>
-    v && typeof v === 'object' && !Array.isArray(v)
-      ? Object.fromEntries(
-          Object.keys(v)
-            .toSorted()
-            .map(k => [k, v[k]])
-        )
-      : v
-  );
-}
-
 /** @param {Hub} source - Owner trust settings
  * @param {string} index - Complete publication */
 export function inspectIndex(source, index) {
@@ -281,6 +276,12 @@ export function inspectIndex(source, index) {
     throw invalid('Malformed hub entries');
   }
   const previews = result.data.map(row => {
+    if (
+      (source.kind === 'servers' && !('server' in row)) ||
+      (source.kind === 'skills' && 'server' in row)
+    ) {
+      throw invalid('Unexpected publication kind');
+    }
     if (!('server' in row)) {
       return checkSkill(row, key);
     }

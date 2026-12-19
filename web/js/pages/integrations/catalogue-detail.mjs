@@ -29,6 +29,8 @@ export const listing = (kind, connections, count) => {
   const status = count ? `${count} connected` : 'Available';
   return {
     id: kind.kind,
+    kindLabel: GROUP_TITLES[kind.group],
+    license: 'MIT · Vespiary adapter',
     icon: kind.kind,
     name: kind.label,
     category: kind.group,
@@ -185,6 +187,11 @@ export const IntegrationDetail = ({ kind, connections, reload, onAdd }) => {
       }
     </div>`}
   >
+    <h3>Capabilities and permissions</h3>
+    <p>
+      Review sign-in and credential access before connecting. Jobs inherit the
+      configured project and sandbox permissions.
+    </p>
     <${ModeTable} kind=${kind} />
     <h3>About ${kind.label}</h3>
     <p>

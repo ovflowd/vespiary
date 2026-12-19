@@ -97,7 +97,7 @@ export const Mirror = ({ hub, apply }) => {
             </button>`
         : null
     }
-    ${url !== 'offline' ? html`<button onClick=${() => apply({ action: 'refresh', name })}>Refresh index</button>` : null}
+    ${url !== 'offline' ? html`<button onClick=${() => apply({ action: 'refresh', name })}>Refresh and verify index</button>` : null}
     ${hub.index ? html`<button onClick=${() => apply({ action: 'export', name })}>Export bundle</button>` : null}
     <label
       >Import bundle for ${name}<input

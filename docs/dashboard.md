@@ -238,8 +238,25 @@ folds away.
 
 ## Integrations
 
-The Integrations page (`#/integrations`) lists everything Vespiary connects to, each a connection
-with a credential, in these sections:
+**Installed** (`#/integrations`) groups connections, agent CLIs, local models, runner pools,
+MCP servers and skills. Search by name and choose a kind. Switch to **Marketplace** to keep
+that search while browsing new integrations. Filter inventory by status, updates or node.
+Choose **Installation** for shared connections and pins. **Manage** opens each kind's settings.
+
+Owners can open **Activity** to follow installation and removal events, failures, version changes
+and returns to previous pins. Scroll or choose **Load older activity** for earlier audit pages.
+A dash means no version was recorded. A pull request starts a download. Check Models for its
+progress and final status. The verified installation history preserves older hub receipts
+independently of audit retention.
+
+**Marketplace** shows source and publisher information on each detail page. Review licenses,
+permissions and versions before installing. Use **Add hub** for a custom index and **Manage hubs**
+for the default sources and [signature settings](skills.md). The default model list uses the
+bundled [Ollama Library](https://ollama.com/library) snapshot with each node's
+[Ollama API](https://docs.ollama.com/api/tags) inventory. Disabling a default hides its
+offers in Marketplace. Existing installations remain available.
+
+The management pages cover these groups.
 
 - **Agents:** provider accounts and the local model runtimes in use. Add, test, weight, enable and
   remove accounts, see the usage limits left, and **Sign in**, which runs the provider's login on
@@ -256,16 +273,15 @@ with a credential, in these sections:
   (Claude Code, Codex, GitHub Actions) and **Configure** (size, label, MCP access, the kind's
   options, its secret or GitHub credential); start, stop, drain, restart and remove; each pool's
   slots, runners or instances and their live work, a GitHub pool's recent jobs, Codex sign-in and
-  pairing, and the runner checks of this node. On All, the GitHub Actions pools appear under CI.
+  pairing, and the runner checks of this node. On Installed, the GitHub Actions pools appear under CI.
 - **Chat:** channels with guided setup per platform, the WhatsApp QR code, groups and test
   messages.
 
-The **All** section shows each integration as a box: its kind's icon, its name, what it is (the
+The **Installed** section shows each integration as a box: its kind's icon, its name, what it is (the
 kind, then its credential, host or group, with any command in it as code), its status and
 category as tags, what uses it, and an agent account's usage windows. Each group lists its boxes by
 name, so a box never moves when its status changes, and on a wider screen every box of a group is
-as tall as the tallest, its buttons lined up. A group with nothing in it yet is one box too, with
-**Connect**, which opens Add integration at that group's kinds. A local model runtime has no record
+as tall as the tallest, its buttons lined up. Use Marketplace to add a connection. A local model runtime has no record
 to disconnect: its card links to Settings → Providers, where it is turned off.
 
 The status is **Connected**, **Error**, **Needs pairing**, **Needs setup**, **Not tested** or
@@ -279,8 +295,7 @@ Needs pairing and needs setup are steps left to do, not errors. A WhatsApp chann
 linked yet has **Pair**, which shows its QR code in a dialog right there; the others have **Set
 up**, which opens their section.
 
-**Add integration** shows every kind as the same kind of box, with how many of it are connected,
-and picking one opens its form.
+**Add integration** opens Marketplace. Pick a listing to review the detail page and start setup.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/integrations-dark.png">

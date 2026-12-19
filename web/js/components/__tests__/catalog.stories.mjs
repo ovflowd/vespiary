@@ -1,7 +1,15 @@
+import { within, userEvent } from 'storybook/test';
+
 import { html } from '../../lib/html.mjs';
+import { Timeline } from '../../pages/integrations/activity.mjs';
 import { listings } from '../../pages/integrations/catalog.mjs';
 import { History, Mirror } from '../../pages/integrations/hubs.mjs';
 import { Policies } from '../../pages/integrations/policies.mjs';
+import { Sources } from '../../pages/integrations/sources.mjs';
+import {
+  Installed as Inventory,
+  Store,
+} from '../../pages/integrations/store.mjs';
 import { JobCatalog } from '../../pages/job.mjs';
 import { Marketplace, MarketplaceDetail } from '../marketplace.mjs';
 
@@ -54,4 +62,119 @@ export const OfflineHub = {
       /><${History}
         rows=${[{ hub: 'manuals', kind: 'skill', name: 'guide', version: '1', at: 1700000000000, signer: 'unsigned' }]}
       /> `,
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const Installed = {
+  render: () =>
+    html`<${Inventory}
+      nodes=${[{ node: { name: 'Laptop', id: 'local' }, runtimes: [{ runtime: 'ollama', models: [{ name: 'qwen3:8b' }] }] }]}
+      list=${{ loading: false }}
+      items=${[]}
+      pins=${[{ ...items[0], entry: { approved: true } }]}
+    />`,
+};
+/** @type {StoryObj<typeof Marketplace>} */
+export const Skill = {
+  render: () =>
+    html`<${MarketplaceDetail}
+      item=${{ name: 'Review notes', category: 'skills', publisher: 'Vespiary', icon: 'integrations', tags: ['review'], version: '1.0', description: 'Summarize review findings.', status: 'verified', files: { 'SKILL.md': 'List findings by severity.' } }}
+      metadata="Signed collection"
+      action=${html`<button>Install</button>`}
+      >Review agent access.<//
+    >`,
+};
+/** @type {StoryObj<typeof Marketplace>} */
+export const Hubs = {
+  render: () => html`<${Sources} data=${{}} reload=${async () => {}} />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'Add hub' }));
+  },
+};
+/** @type {StoryObj<typeof Marketplace>} */
+export const Activity = {
+  render: () =>
+    html`<${Timeline}
+      rows=${[{ at: 1700000000000, actor: 'Owner', name: 'guide', category: 'skills', event: 'update', before: '1', after: '2', node: 'Installation' }]}
+    />`,
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const AllKinds = {
+  beforeEach: () => {
+    const original = globalThis.fetch;
+    const entries = new Map(
+      /** @type {[string,unknown][]} */ ([
+        ['/integrations', { integrations: [] }],
+        [
+          '/integrations/kinds',
+          {
+            kinds: [
+              {
+                kind: 'codex',
+                group: 'agent',
+                label: 'OpenAI Codex',
+                signIn: true,
+              },
+            ],
+          },
+        ],
+        ['/models', { nodes: [] }],
+        [
+          '/models/catalogue',
+          {
+            models: [
+              {
+                name: 'qwen3',
+                family: 'Qwen3',
+                runtime: 'ollama',
+                description: 'Qwen3 for Ollama.',
+                tags: ['tools'],
+                downloads: 1200,
+                updatedAt: '2026-12-18',
+                variants: [{ id: 'qwen3:8b', sizeBytes: 5200000000, fits: [] }],
+              },
+            ],
+          },
+        ],
+        [
+          '/mcp-servers',
+          {
+            bundled: {
+              items: [
+                {
+                  name: 'review-notes',
+                  publisher: 'Vespiary',
+                  version: '1.0',
+                  checksum: 'example',
+                  description: 'Summarize findings.',
+                  tags: ['review'],
+                  status: 'verified',
+                },
+              ],
+            },
+          },
+        ],
+      ])
+    );
+    globalThis.fetch = async input => {
+      const path = String(input).split('/api/v1')[1] ?? '';
+      if (entries.has(path)) {
+        return Response.json(entries.get(path));
+      }
+      return original(input);
+    };
+    return () => {
+      globalThis.fetch = original;
+    };
+  },
+  render: () => html`<${Store} marketplace=${true} />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole('link', { name: /Qwen3/ });
+    canvas.getByRole('link', { name: /OpenAI Codex/ });
+    canvas.getByRole('link', { name: /review-notes/ });
+    canvas.getByRole('link', { name: /filesystem/ });
+  },
 };

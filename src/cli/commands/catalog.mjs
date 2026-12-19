@@ -1,6 +1,9 @@
 import { readFile, writeFile } from 'node:fs/promises';
 
+import { connectionKind } from '#web/lib/terms.mjs';
+
 import { bind, clientOptions } from '../context.mjs';
+import { askTerms } from '../terms.mjs';
 
 /** @param {import('../types.d.ts').Io} io - Streams
  * @param {import('commander').Command} program - CLI */
@@ -29,13 +32,20 @@ export function registerCatalogCommands(io, program) {
     clientOptions(
       group
         .command('apply')
+        .option('--accept-terms', 'accept publisher and service terms')
         .argument('<file>', 'JSON action file')
         .description('apply a catalog action from a JSON file')
     ),
     async (ctx, file) => {
       const client = await ctx.client();
       const raw = await readFile(file, 'utf8');
-      const result = await client.post(route, JSON.parse(raw));
+      const body = JSON.parse(raw);
+      const kind = connectionKind(route, body);
+      if (kind) {
+        const receipt = await askTerms(ctx, kind);
+        Object.assign(body, receipt);
+      }
+      const result = await client.post(route, body);
       ctx.out.result(result, () => ctx.out.success('Catalog updated'));
     }
   );

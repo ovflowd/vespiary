@@ -84,6 +84,7 @@ export const testedStatus = last => {
 
 /**
  * @typedef {object} IntegrationFields
+ * @property {string} [nodeId] - Assigned node
  * @property {IntegrationGroup} group - The group
  * @property {string} ref - Its id in the service that owns it
  * @property {string} kind - What it connects to
@@ -109,6 +110,7 @@ export const integration = fields => {
   return {
     id: `${fields.group}:${fields.ref}`,
     ref: fields.ref,
+    ...(fields.nodeId ? { nodeId: fields.nodeId } : {}),
     group: fields.group,
     kind: fields.kind,
     name: fields.name,

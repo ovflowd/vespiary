@@ -113,7 +113,11 @@ export interface NodeModels {
 /** A node's models, pulls and removals, run on the node itself. */
 export interface ModelManager {
   list(): Promise<NodeModels>;
-  pull(request: { runtime: LocalRuntimeId; model: string }): Promise<ModelPull>;
+  pull(request: {
+    runtime: LocalRuntimeId;
+    model: string;
+    finished?: (pull: ModelPull) => Promise<void>;
+  }): Promise<ModelPull>;
   remove(request: {
     runtime: LocalRuntimeId;
     model: string;

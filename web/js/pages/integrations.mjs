@@ -3,44 +3,29 @@ import { Icon } from '../components/icons.mjs';
 import { TabPanel, Tabs } from '../components/tabs.mjs';
 import { PageHeader } from '../components/ui.mjs';
 import { html } from '../lib/html.mjs';
-import { navigate } from '../lib/router.mjs';
+import { navigate, location } from '../lib/router.mjs';
 import { AccountsPanel } from './accounts.mjs';
 import { GitPanel } from './git.mjs';
-import { CatalogPanel } from './integrations/catalog.mjs';
 import { ModelsPanel } from './integrations/models.mjs';
-import { IntegrationsList } from './integrations/overview.mjs';
 import { SECTIONS, sectionPath } from './integrations/sections.mjs';
+import { Store } from './integrations/store.mjs';
 import { ChannelsPanel } from './messaging.mjs';
 import { RemotesPanel } from './projects/remotes-panel.mjs';
 import { RunnersPanel } from './runners.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
-/**
- * @typedef {{ onConnect: (group: string) => void }} PanelProps
- * What opens Add integration at a group's kinds, for an empty group's box
- */
-
-/**
- * Every integration, by group.
- *
- * @param {PanelProps} props - What an empty group's Connect opens
- * @returns {Markup} The panel
- */
-const AllPanel = ({ onConnect }) =>
-  html`<${IntegrationsList} onConnect=${onConnect} />`;
-
-/** Each section's panel: the group's own management, as its page had it. */
-const PANELS = /** @type {Record<string, (props: PanelProps) => Markup>} */ ({
-  all: AllPanel,
-  agents: AccountsPanel,
-  models: ModelsPanel,
-  marketplace: CatalogPanel,
-  git: GitPanel,
-  files: RemotesPanel,
-  runners: RunnersPanel,
-  chat: ChannelsPanel,
-});
+const PANELS =
+  /** @type {Record<string,(props:{marketplace?:boolean,name?:string})=>Markup>} */ ({
+    all: Store,
+    marketplace: Store,
+    agents: AccountsPanel,
+    models: ModelsPanel,
+    git: GitPanel,
+    files: RemotesPanel,
+    runners: RunnersPanel,
+    chat: ChannelsPanel,
+  });
 
 /**
  * Every connection to something outside in one place: provider accounts and
@@ -52,11 +37,18 @@ const PANELS = /** @type {Record<string, (props: PanelProps) => Markup>} */ ({
  */
 export const IntegrationsPage = ({ section = 'all' }) => {
   const current = Object.hasOwn(PANELS, section) ? section : 'all';
-  const Panel = PANELS[current] ?? AllPanel;
+  const Panel = PANELS[current] ?? Store;
 
+  const tab = current === 'marketplace' ? current : 'all';
+  const query = new URLSearchParams(location.value.query);
+  for (const key of new Set(query.keys())) {
+    if (!['category', 'q', 'node'].includes(key)) {
+      query.delete(key);
+    }
+  }
   return html`<${PageHeader}
       title="Integrations"
-      description="Agent providers, git hosts, file remotes, runners and chat channels Vespiary connects to, and the credential it uses for each."
+      description="Manage connections and local models or discover tools for your jobs."
     >
       <${CliCommands}
         commands=${['vespiary integrations ls', 'vespiary integrations kinds']}
@@ -64,19 +56,19 @@ export const IntegrationsPage = ({ section = 'all' }) => {
       <button
         type="button"
         class="primary"
-        onClick=${() => navigate('/integrations/catalogue')}
+        onClick=${() => navigate('/integrations/marketplace')}
       >
         <${Icon} name="plus" />Add integration
       </button>
     <//>
     <${Tabs}
       label="Integrations"
-      value=${current}
-      tabs=${SECTIONS}
-      onChange=${(/** @type {string} */ next) => navigate(sectionPath(next))}
+      value=${tab}
+      tabs=${SECTIONS.filter(item => ['all', 'marketplace'].includes(item.id))}
+      onChange=${(/** @type {string} */ next) => navigate(sectionPath(next) + (query.size ? `?${query}` : ''))}
     />
-    <${TabPanel} id=${current}
-      ><${Panel}
-        onConnect=${(/** @type {string} */ group) => navigate(`/integrations/catalogue?category=${group}`)}
-    /><//> `;
+    <${TabPanel} id=${tab}>
+      ${current !== tab ? html`<a href="#/integrations">← Installed</a>` : null}
+      <${Panel} marketplace=${tab === 'marketplace'} />
+    <//> `;
 };

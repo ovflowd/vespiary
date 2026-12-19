@@ -5,11 +5,12 @@ import {
   requireRead,
   requireWholeRead,
 } from '#api/auth/guard.mjs';
-import { audit, validate } from '#api/helpers.mjs';
+import { authOf, audit, validate } from '#api/helpers.mjs';
 import { nodeByRef } from '#cluster/node-ref.mjs';
 import { getTunnelHub } from '#cluster/tunnel-hub.mjs';
 import { conflict, unavailable } from '#core/errors.mjs';
 import { requireTerms, recordTerms } from '#integrations/terms.mjs';
+import { namespace } from '#services/catalog.mjs';
 
 import { searchCatalogue } from './catalogue.mjs';
 import { CATALOGUE_TAGS } from './constants.mjs';
@@ -225,6 +226,28 @@ const nodeModels = async (ctx, node, used) => {
   }
 };
 
+/** Keep only the caller identity while the background download runs.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {FastifyRequest} request - Authenticated caller
+ * @returns {(pull:import('./types.d.ts').ModelPull)=>Promise<void>} Completion recorder */
+function completion(ctx, request) {
+  const { actor, via } = authOf(request);
+  return async pull => {
+    const { model, runtime, state, startedAt } = pull;
+    try {
+      await ctx.services.audit.record({
+        actor,
+        via,
+        action: 'models.finished',
+        target: ctx.nodeId,
+        data: { runtime, model, state, startedAt },
+      });
+    } catch (error) {
+      ctx.log.warn({ error }, 'Failed to audit model download');
+    }
+  };
+}
+
 /**
  * Runs a pull or a removal on a node and audits it, a failed one included:
  * a node that did not answer in time may have acted already.
@@ -255,9 +278,17 @@ const modelAction = async (ctx, request, op) => {
   };
 
   try {
-    const answer = await askNode(ctx, node, { op, params });
+    const local = op === 'models.pull' && node.id === ctx.nodeId;
+    const answer = await askNode(ctx, node, {
+      op,
+      params: local
+        ? { ...params, finished: completion(ctx, request) }
+        : params,
+    });
 
-    await audited();
+    await audited(
+      op === 'models.pull' ? { startedAt: answer.startedAt } : undefined
+    );
 
     return { node: { id: node.id, name: node.name }, answer };
   } catch (error) {
@@ -281,6 +312,12 @@ export const registerModelRoutes = (app, ctx) => {
     const query = validate(catalogueQuery, request.query, 'query');
     const catalogue = await clusterCatalogue(ctx, query);
 
+    const state = await ctx.services.kv.get(namespace, 'catalog');
+    if (state?.sources?.ollama === false) {
+      catalogue.models = catalogue.models.filter(
+        model => model.runtime !== 'ollama'
+      );
+    }
     return catalogue;
   });
 

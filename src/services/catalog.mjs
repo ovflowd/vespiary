@@ -2,13 +2,15 @@ import { hash } from 'node:crypto';
 
 import { invalid, conflict, hasErrorCode } from '#core/errors.mjs';
 
+import { canonical } from './canonical.mjs';
 import { packIndex, unpackIndex } from './hub-bundle.mjs';
-import { canonical, inspectIndex, refresh, validateHub } from './hub-index.mjs';
+import { inspectIndex, refresh, validateHub } from './hub-index.mjs';
+import { bundledSkills, registryPage } from './market-sources.mjs';
 
 /** @import {Services} from './types.d.ts' */
+export { canonical };
 export {
   catalogBody,
-  canonical,
   inspectIndex,
   checkSkill,
   indexUrl,
@@ -19,7 +21,7 @@ export {
 /** @import {Server, Skill, Hub, Preview,Action} from './hub-index.mjs' */
 
 /** @typedef {{at:number,hub:string,name:string,version:string,checksum:string,kind:string,signer:string,previous:string,hash:string}} Receipt */
-/** @typedef {{history?:Receipt[],servers:Record<string,{server:Server,revision:string,approvalId:string,approved:boolean}>,hubs:Record<string,{source:Hub,items:Preview[],index?:string,signer?:string}>,skills:Record<string,{skill:Skill,hub:string,approvalId?:string,approved?:boolean,global:boolean,projects:Record<string,boolean>}>}} Catalog */
+/** @typedef {{sources?:Record<string,boolean>,registry?:Awaited<ReturnType<typeof registryPage>>,history?:Receipt[],servers:Record<string,{hub?:string,checksum?:string,server:Server,revision:string,approvalId:string,approved:boolean}>,hubs:Record<string,{source:Hub,items:Preview[],index?:string,signer?:string}>,skills:Record<string,{skill:Skill,hub:string,approvalId?:string,approved?:boolean,global:boolean,projects:Record<string,boolean>}>}} Catalog */
 
 export const namespace = 'agent-catalog';
 
@@ -96,18 +98,25 @@ async function approvedRequest(services, id) {
 }
 
 /** @param {Services} services - Shared store
- * @param {Action} input - Owner action */
-export async function changeCatalog(services, input) {
+ * @param {Action} input - Owner action
+ * @param {(state:Catalog)=>void} [review] - Capture the version actually compared on write */
+export async function changeCatalog(services, input, review) {
   const previous = await rawCatalog(services);
   /** @type {Catalog} */
   const next = structuredClone(
     previous ?? { servers: {}, skills: {}, hubs: {} }
   );
   verifyHistory(next);
+  review?.(next);
   switch (input.action) {
+    case 'source':
+      next.sources = { ...next.sources, [input.name]: input.enabled };
+      break;
+    case 'sync':
+      next.registry = await registryPage(next.sources);
+      break;
     case 'save': {
-      const { server } = input;
-      next.servers[server.name] = await requestApproval(services, server);
+      await saveServer(services, next, input.server);
       break;
     }
     case 'hub':
@@ -115,26 +124,12 @@ export async function changeCatalog(services, input) {
       next.hubs[input.hub.name] = { source: input.hub, items: [] };
       break;
     case 'import':
-    case 'export':
-    case 'refresh': {
-      const entry = next.hubs[input.name];
-      if (!entry) {
-        throw invalid('Unknown hub');
+    case 'refresh':
+    case 'export': {
+      const answer = await mirror(next, input);
+      if (answer) {
+        return answer;
       }
-      if (input.action === 'export') {
-        if (!entry.index) {
-          throw invalid('Refresh before exporting');
-        }
-        inspectIndex(entry.source, entry.index);
-        return { bundle: packIndex(entry.index) };
-      }
-      let index;
-      if (input.action === 'import') {
-        index = unpackIndex(input.bundle);
-      } else {
-        index = await refresh(entry.source);
-      }
-      next.hubs[input.name] = inspectIndex(entry.source, index);
       break;
     }
     case 'scope': {
@@ -199,7 +194,7 @@ async function requestApproval(services, server) {
  * @param {Catalog} next - Atomic catalog update
  * @param {Extract<Action,{checksum:string}>} input - Reviewed pin */
 async function install(services, next, input) {
-  const entry = next.hubs[input.hub];
+  const entry = publication(next, input.hub);
   if (!entry?.index) {
     throw conflict('Refresh and review this pin first');
   }
@@ -221,7 +216,12 @@ async function install(services, next, input) {
       projects: input.projects,
       jobs: {},
     };
-    next.servers[input.name] = await requestApproval(services, server);
+    const approval = await requestApproval(services, server);
+    next.servers[input.name] = {
+      ...approval,
+      hub: input.hub,
+      checksum: input.checksum,
+    };
   } else {
     const approvalId = await skillApproval(services, entry.source, row);
     next.skills[input.name] = {
@@ -295,4 +295,47 @@ async function skillApproval(services, source, row) {
     { system: true }
   );
   return approval.id;
+}
+
+/** @param {Catalog} next - Atomic catalog
+ * @param {Extract<Action,{action:'import'|'refresh'|'export'}>} input - Mirror action */
+async function mirror(next, input) {
+  const entry = next.hubs[input.name];
+  if (!entry) {
+    throw invalid('Unknown hub');
+  }
+  if (input.action === 'export') {
+    if (!entry.index) {
+      throw invalid('Refresh before exporting');
+    }
+    inspectIndex(entry.source, entry.index);
+    return { bundle: packIndex(entry.index) };
+  }
+  let index;
+  if (input.action === 'import') {
+    index = unpackIndex(input.bundle);
+  } else {
+    index = await refresh(entry.source);
+  }
+  next.hubs[input.name] = inspectIndex(entry.source, index);
+}
+
+/** @param {Catalog} next - Catalog
+ * @param {string} hub - Source */
+function publication(next, hub) {
+  return hub === 'vespiary' && next.sources?.vespiary !== false
+    ? bundledSkills()
+    : next.hubs[hub];
+}
+
+/** @param {Services} services - Approval queue
+ * @param {Catalog} next - Catalog
+ * @param {Server} server - Edited declaration */
+async function saveServer(services, next, server) {
+  const approval = await requestApproval(services, server);
+  const prior = next.servers[server.name];
+  next.servers[server.name] = {
+    ...approval,
+    ...(prior?.hub ? { hub: prior.hub } : {}),
+  };
 }
