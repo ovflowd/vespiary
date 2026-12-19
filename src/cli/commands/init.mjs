@@ -156,7 +156,7 @@ const clusterOptions = command =>
       'standalone|member|satellite',
       choice(['standalone', 'member', 'satellite'], 'cluster')
     )
-    .option('--node-name <name>', "this node's name (default: hostname)")
+    .option('--node-name <name>', "this node's name (default: short hostname)")
     .option('--labels <labels>', 'node labels for job placement', list)
     .option(
       '--capacity <n>',

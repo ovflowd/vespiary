@@ -72,29 +72,28 @@ it('rejects UNC, devices and oversize components but permits long nested paths',
 it('enrolls with a code and previews the service without starting it', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-'));
   await using leader = await startTestDaemon({
+    hostname: () => 'M'.repeat(100),
     modules: [createClusterModule()],
   });
+  const self = await leader.services.nodes.get(leader.daemon.ctx.nodeId);
+  assert.equal(self.name, 'M'.repeat(64));
   const { token } = await leader.services.tokens.create({
     label: 'laptop',
     role: 'node',
   });
   const env = { VESPIARY_HOME: dir.path, CODE: token };
   const result = await cli(
-    [
-      'init',
-      '--join',
-      leader.url,
-      '--code',
-      'env:CODE',
-      '--node-name',
-      'laptop',
-    ],
+    ['init', '--join', leader.url, '--code', 'env:CODE'],
     { env }
   );
   assert.equal(result.code, 0, result.stderr);
   assert.ok(!result.stdout.includes(token));
-  const config = await loadBootstrapConfig({ env });
+  const config = await loadBootstrapConfig({
+    env,
+    hostname: () => `My-Mac-${'x'.repeat(87)}.local`,
+  });
   assert.equal(config.cluster.mode, 'satellite');
+  assert.equal(config.cluster.nodeName, 'My-Mac');
   assert.equal(config.cluster.transport, 'tunnel');
   if (['win32', 'darwin'].includes(process.platform)) {
     assert.deepEqual(config.cluster.capabilities, ['files']);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { hostname, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 
@@ -13,7 +13,10 @@ after(() => rm(dir, { recursive: true, force: true }));
 describe('bootstrap config', () => {
   it('works without a config file', async () => {
     const home = join(dir, 'empty');
-    const config = await loadBootstrapConfig({ env: { VESPIARY_HOME: home } });
+    const config = await loadBootstrapConfig({
+      env: { VESPIARY_HOME: home },
+      hostname: () => 'Studio.local',
+    });
     assert.equal(config.home, home);
     assert.equal(config.configFileFound, false);
     assert.deepEqual(config.listen, {
@@ -27,7 +30,8 @@ describe('bootstrap config', () => {
       url: join(home, 'vespiary.db'),
     });
     assert.equal(config.cluster.mode, 'standalone');
-    assert.equal(config.cluster.nodeName, hostname());
+    assert.equal(config.cluster.nodeName, 'Studio');
+    assert.equal(config.cluster.nameFromHost, true);
     assert.deepEqual(config.masterKey, { file: join(home, 'master.key') });
     assert.deepEqual(config.seed, {
       settings: {},
@@ -60,6 +64,7 @@ describe('bootstrap config', () => {
     assert.equal(config.listen.port, 9900);
     assert.equal(config.logLevel, 'debug');
     assert.equal(config.cluster.nodeName, 'box-1');
+    assert.equal(config.cluster.nameFromHost, false);
     assert.deepEqual(config.cluster.labels, ['a', 'b']);
     assert.equal(config.cluster.gpuCapacity, 2);
     assert.deepEqual(config.seed.settings, { swarm: { maxConcurrentJobs: 2 } });

@@ -571,6 +571,32 @@ describe('satellite cluster API', () => {
     assert.deepEqual(node.capabilities, ['runners', 'files']);
   });
 
+  it('mirrors the primary’s choice when two hostnames give the same default', async () => {
+    await using leader = await startTestDaemon({
+      hostname: () => 'Studio.lan',
+      modules: [createClusterModule()],
+    });
+    const code = await leader.services.tokens.create({
+      role: 'node',
+      label: 'other-studio',
+    });
+    await using satellite = await startTestDaemon({
+      hostname: () => 'Studio.local',
+      env: {
+        VESPIARY_CLUSTER_MODE: 'satellite',
+        VESPIARY_PRIMARY_URL: leader.url,
+        VESPIARY_NODE_TOKEN: code.token,
+      },
+      modules: [createClusterModule()],
+    });
+    const { ctx } = satellite.daemon;
+    await waitUntil(() => ctx.config.cluster.nodeName === 'Studio-2');
+    const remote = await leader.services.nodes.get(ctx.nodeId);
+    const local = await satellite.services.nodes.get(ctx.nodeId);
+    assert.equal(remote.name, 'Studio-2');
+    assert.equal(local.name, remote.name);
+  });
+
   it('runs a satellite daemon that joins, heartbeats, mirrors draining and leases through the primary', async () => {
     const token = await nodeToken('sat-daemon');
     await using satellite = await startTestDaemon({

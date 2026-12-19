@@ -1,5 +1,4 @@
 import { readFile } from 'node:fs/promises';
-import { hostname } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
@@ -7,6 +6,7 @@ import { z } from 'zod';
 
 import { invalid, isVespiaryError, VespiaryError } from '#core/errors.mjs';
 import { isNotFound, writeFileAtomic } from '#core/fs.mjs';
+import { defaultNodeName } from '#core/node-name.mjs';
 import { resolveHome } from '#core/paths.mjs';
 import { adminEndpoint } from '#core/windows-pipe.mjs';
 
@@ -207,7 +207,8 @@ export const loadBootstrapConfig = async (options = {}) => {
     store,
     cluster: {
       ...file.cluster,
-      nodeName: file.cluster.nodeName ?? hostname(),
+      nodeName: file.cluster.nodeName ?? defaultNodeName(options.hostname?.()),
+      nameFromHost: file.cluster.nodeName === undefined,
       nodeToken,
     },
     executor: file.executor,

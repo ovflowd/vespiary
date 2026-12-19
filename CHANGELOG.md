@@ -662,6 +662,9 @@ Each release's notes are its section of this file (see
   severity. Web digests refresh the inbox using current permissions. Losing project access
   hides the project's notifications and any job or queue replies that mention it.
 
+- Long or unusual hostnames no longer prevent startup on Macs and other machines. Leave the
+  name blank when adding a node to use its short hostname. Existing nodes keep their names.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

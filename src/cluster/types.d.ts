@@ -113,6 +113,7 @@ export type RemoteLeasedJob = LeasedJob & {
 export interface JoinInfo {
   nodeId: string;
   name: string;
+  nameFromHost?: boolean;
   labels?: string[];
   capacity?: number | null;
   version: string;

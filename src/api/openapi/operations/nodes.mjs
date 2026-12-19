@@ -127,7 +127,7 @@ const NODES = [
     tag: 'Nodes',
     summary: 'Create a token for a new node, with its join command',
     description:
-      'A `node` token labelled `name`, audited as `token.create`, and the `vespiary init --join` command for the new machine, with the token in it, one option a line. The token is in this answer only. The URL is `url`, else `instance.publicUrl`, else the first dashboard origin, else the address the request came to; `warnings` says when other machines could not use it. A satellite takes no nodes (409).',
+      'A `node` token audited as `token.create` and the `vespiary init --join` command for the new machine, with the token in it, one option a line. Set `name` for both the token label and node name. Omit it for a generated token label and a node name based on the joining machine’s hostname. The token is in this answer only. The URL is `url`, else `instance.publicUrl`, else the first dashboard origin, else the address the request came to; `warnings` says when other machines could not use it. A satellite takes no nodes (409).',
     roles: ADMIN,
     body: joinTokenBody,
     status: 201,

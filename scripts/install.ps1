@@ -2,7 +2,7 @@
 param(
     [string]$Join,
     [string]$Code = $env:VESPIARY_NODE_TOKEN,
-    [string]$Name = $env:COMPUTERNAME,
+    [string]$Name,
     [switch]$Update
 )
 $ErrorActionPreference = 'Stop'
@@ -27,7 +27,9 @@ try {
     if (!$Update) {
         $env:VESPIARY_NODE_TOKEN = $Code
         try {
-            node $cli init --non-interactive --join $Join --code env:VESPIARY_NODE_TOKEN --node-name $Name --capabilities files
+            $nameArgs = @()
+            if ($Name) { $nameArgs = @('--node-name', $Name) }
+            node $cli init --non-interactive --join $Join --code env:VESPIARY_NODE_TOKEN @nameArgs --capabilities files
             if ($LASTEXITCODE) { throw 'Enrolment failed' }
         } finally { Remove-Item Env:VESPIARY_NODE_TOKEN }
     }
