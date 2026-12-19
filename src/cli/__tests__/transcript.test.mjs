@@ -396,7 +396,7 @@ it('hides seeded random secrets across quoting styles and terminal controls', ()
 });
 
 it('scans nested assignments and escaped quotes in linear time', () => {
-  const fragment = ' TOKEN=\\"'.repeat(16_384);
+  const fragment = ' TOKEN=\\"'.repeat(32_768);
   const small = `PASSWORD="${fragment}private`;
   const large = `PASSWORD="${fragment.repeat(4)}private`;
   assert.equal(

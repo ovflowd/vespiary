@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 
 import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
-import { loadBootstrapConfig } from '#config/bootstrap.mjs';
+import {
+  loadBootstrapConfig,
+  writeBootstrapConfig,
+} from '#config/bootstrap.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { socketFetch } from '#core/socket-fetch.mjs';
 import { startDaemon } from '#src/daemon.mjs';
@@ -50,8 +55,17 @@ const adminFetch = (socket, path, init) => {
  * disposable with `await using`
  */
 export const startTestDaemon = async (options = {}) => {
-  // Short prefix: unix socket paths are limited to ~107 bytes.
-  const home = await tempDirectory('vsp-');
+  const home = await tempDirectory('v-');
+  // Keep the canonical home for file sharing, but use the temp alias for
+  // long Unix sockets. CLI clients reading the home need the same endpoint.
+  if (
+    process.platform !== 'win32' &&
+    Buffer.byteLength(join(home.path, 'run', 'vespiary.sock')) > 103
+  ) {
+    await writeBootstrapConfig(join(home.path, 'config.yaml'), {
+      socket: join(tmpdir(), basename(home.path), 's'),
+    });
+  }
   const env = {
     ...options.env,
     VESPIARY_HOME: home.path,
