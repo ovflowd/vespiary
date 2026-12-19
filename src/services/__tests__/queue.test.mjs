@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
+import { waitUntil } from '#test/wait.mjs';
 
 /** @import { Project } from '../types.d.ts' */
 
@@ -86,6 +87,68 @@ for (const driver of DRIVERS) {
     const haiku = { providerOverrides: { claude: 'claude-haiku-4-5' } };
     const high = { fallbacks: ['claude'], fallbackEfforts: { claude: 'high' } };
     const incompatible = /effort high not supported by claude-haiku-4-5/;
+
+    it('checks preferred models against existing project efforts without fallbacks', async () => {
+      const { settings, projects } = t.services;
+      await projects.update(project.id, {
+        providerOverrides: { claude: { effort: 'high' } },
+      });
+      await assert.rejects(
+        settings.update('providers', {
+          claude: { preferredModels: ['claude-haiku-4-5'] },
+        }),
+        incompatible
+      );
+    });
+
+    if (driver === 'postgres') {
+      it('serializes a fallback change with a project model change after routing was read', async context => {
+        const { projects, settings } = t.services;
+        await projects.update(project.id, {
+          providerOverrides: { claude: 'opus' },
+        });
+        const paused = Promise.withResolvers();
+        const resume = Promise.withResolvers();
+        const run = t.store.run;
+        context.mock.method(
+          t.store,
+          'run',
+          async (/** @type {string} */ sql, /** @type {any[]} */ params) => {
+            if (sql.startsWith('UPDATE projects')) {
+              const row = await t.store.get('SELECT pg_backend_pid() AS pid');
+              paused.resolve(row?.pid);
+              await resume.promise;
+            }
+            return run(sql, params);
+          }
+        );
+        const edit = projects.update(project.id, haiku);
+        const pid = await paused.promise;
+        const routing = settings.update('swarm', high);
+        try {
+          await waitUntil(
+            () =>
+              t.store.get(
+                `SELECT 1 FROM settings WHERE key = 'swarm'
+                 UNION ALL
+                 SELECT 1 FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))`,
+                [pid]
+              ),
+            {
+              what: 'the fallback write to finish or wait for the project edit',
+            }
+          );
+        } finally {
+          resume.resolve(undefined);
+        }
+        await edit;
+        await assert.rejects(routing, incompatible);
+        for (const provider of ['codex', 'claude', 'ollama']) {
+          const job = await enqueue(provider, { provider });
+          assert.equal(job.provider, provider);
+        }
+      });
+    }
 
     it('checks project models against inherited node effort on create and update', async () => {
       const { settings, projects } = t.services;

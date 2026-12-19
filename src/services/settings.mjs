@@ -18,7 +18,7 @@ import {
 } from '#core/errors.mjs';
 import { getAt, setAt } from '#core/value-path.mjs';
 
-import { validateFallbacks } from './queue/model.mjs';
+import { lockRouting, validateTargets } from './queue/model.mjs';
 import { isSecretRef, refToId } from './secrets.mjs';
 import { bindOperations, fromJson, toJson } from './utils.mjs';
 
@@ -232,16 +232,13 @@ const runValidators = async (deps, section, value) => {
   const stored = await loadAll(deps, section);
   const all = /** @type {Settings} */ ({ ...stored, [section]: value });
 
-  if (
-    (section === 'swarm' || section === 'providers') &&
-    all.swarm.fallbacks.length
-  ) {
-    validateFallbacks(all, {});
+  if (section === 'swarm' || section === 'providers') {
+    validateTargets(all, {});
     const projects = await deps.store.all(
       'SELECT provider_overrides FROM projects WHERE provider_overrides IS NOT NULL'
     );
     for (const project of projects) {
-      validateFallbacks(all, fromJson(project.provider_overrides, {}) ?? {});
+      validateTargets(all, fromJson(project.provider_overrides, {}) ?? {});
     }
   }
 
@@ -323,6 +320,9 @@ const write = async (deps, section, { patch, options }) => {
     throw invalid(`settings patch for ${section} must be an object`);
   }
 
+  if (section === 'swarm' || section === 'providers') {
+    await lockRouting(deps.store);
+  }
   const current = await read(deps, section, options.replace);
   const { expectedVersion } = options;
 

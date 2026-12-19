@@ -289,7 +289,7 @@ const create = async (deps, input) => {
       throw conflict(`project ${data.name} already exists`);
     }
 
-    await validateProjectTargets(deps.settings, data.providerOverrides);
+    await validateProjectTargets(deps, data.providerOverrides);
     await store.run(
       `INSERT INTO projects (id, name, source_kind, source, default_branch, setup_command, review_install, push_branches, labels,
          provider_overrides, remote_id, sync, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -333,7 +333,7 @@ const update = (deps, idOrName, patch) =>
       throw conflict('Project changed. Reload the page and retry your edit.');
     }
     validateSource(current, data);
-    await validateProjectTargets(deps.settings, data.providerOverrides);
+    await validateProjectTargets(deps, data.providerOverrides);
     const changes = changedColumns(data);
 
     if (changes.length > 0) {

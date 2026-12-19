@@ -622,6 +622,10 @@ Each release's notes are its section of this file (see
   conflicting project edits, and Vespiary rejects project defaults that would make
   a job or fallback use an unsupported effort.
 
+- Vespiary rejects stale merge queue edits to preserve branch protections
+  added by another editor. Swarm and provider settings reject incompatible
+  model and effort choices, even during concurrent project edits.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

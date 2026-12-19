@@ -84,3 +84,37 @@ it('refuses a project default that would break every provider’s fallback', asy
     assert.equal(job.provider, provider);
   }
 });
+
+it('rejects a node effort that would break ordinary jobs without fallbacks', async () => {
+  await using d = await startTestDaemon();
+  const { projects, queue, settings } = d.services;
+  await settings.update('swarm', { provider: 'claude', fallbacks: [] });
+  const project = await projects.create({
+    name: 'demo',
+    sourceKind: 'path',
+    source: d.home,
+    providerOverrides: { claude: 'claude-haiku-4-5' },
+  });
+  const response = await d.adminFetch('/api/v1/settings/swarm', {
+    method: 'PATCH',
+    body: {
+      nodeModels: [
+        { nodeId: 'n1', provider: 'claude', model: 'opus', effort: 'high' },
+      ],
+    },
+  });
+  const rejected = await expectJson(response, 400);
+  assert.match(
+    rejected.error.message,
+    /effort high not supported by claude-haiku-4-5/
+  );
+  const job = await queue.enqueue(
+    { project: project.id, title: 'default', prompt: 'check' },
+    { by: 'tester' }
+  );
+  assert.equal(job.provider, 'claude');
+  assert.equal(job.model, 'claude-haiku-4-5');
+  await projects.update(project.id, {
+    providerOverrides: { ...project.providerOverrides, codex: 'gpt-4.1' },
+  });
+});

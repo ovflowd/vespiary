@@ -98,7 +98,7 @@ export const fallbackTarget = (config, overrides, spec, nodeAffinity) => {
  * @param {Record<string, unknown>} overrides - Project preferences
  * @param {string|null} [nodeAffinity] - Pinned node
  */
-export const validateFallbacks = (config, overrides, nodeAffinity) => {
+const validateFallbacks = (config, overrides, nodeAffinity) => {
   const { swarm } = config;
   for (const spec of swarm.fallbacks) {
     const target = fallbackTarget(config, overrides, spec, nodeAffinity);
@@ -133,19 +133,45 @@ const checkedTarget = (config, overrides, provider, input) => {
 };
 
 /**
- * Check every provider a job can select, including inherited efforts.
- * @param {QueueDeps['settings']} settings - Current routing settings
- * @param {Record<string, unknown>} [overrides] - Proposed project preferences
+ * Serialize validation and persistence even when routing rows do not exist yet.
+ * SQLite already serializes writers with BEGIN IMMEDIATE.
+ * @param {QueueDeps['store']} store - Store inside the write transaction
  */
-export const validateProjectTargets = async (settings, overrides) => {
-  if (!overrides) {
-    return;
+export const lockRouting = async store => {
+  if (store.driver === 'postgres') {
+    await store.get(
+      "SELECT pg_advisory_xact_lock(hashtext('vespiary.routing'))"
+    );
   }
-  const config = await routing(settings);
+};
+
+/**
+ * Check every provider a job can select, including inherited efforts.
+ * @param {Parameters<typeof candidateTarget>[0]} config - Proposed routing defaults
+ * @param {Record<string, unknown>} overrides - Project preferences
+ */
+export const validateTargets = (config, overrides) => {
   for (const provider of PROVIDER_IDS) {
     checkedTarget(config, overrides, provider, {});
   }
   validateFallbacks(config, overrides);
+};
+
+/**
+ * Keep routing stable from the first settings read through the project write.
+ * @param {Pick<QueueDeps, 'store'|'settings'>} deps - Routing services
+ * @param {Record<string, unknown>} [overrides] - Proposed project preferences
+ */
+export const validateProjectTargets = async (
+  { store, settings },
+  overrides
+) => {
+  if (!overrides) {
+    return;
+  }
+  await lockRouting(store);
+  const config = await routing(settings);
+  validateTargets(config, overrides);
 };
 
 /**
