@@ -6,7 +6,12 @@ import { describe, it } from 'node:test';
 
 import { limitsSchema } from '#config/sections/system.mjs';
 
-import { budgetWarning, hostMemory, memorySlots } from '../limits.mjs';
+import {
+  budgetWarning,
+  hostMemory,
+  jobReservation,
+  memorySlots,
+} from '../limits.mjs';
 
 const gib = 2 ** 30;
 
@@ -34,11 +39,45 @@ const hierarchy = async (t, groups = '0::/parent/job') => {
      * @param {number} [available] - Available bytes
      */
     read: (total, available = total) =>
-      hostMemory({ total, available }, root, membership),
+      hostMemory(async () => ({ total, available }), root, membership),
   };
 };
 
 describe('cgroup memory admission', () => {
+  for (const { kind, stat, legacy } of [
+    { kind: 'cache-heavy', stat: `anon 0\nfile ${5 * gib}\n` },
+    { kind: 'anonymous-heavy', stat: `anon ${5 * gib}\nfile 0\n` },
+    { kind: 'v1 RSS', stat: `total_rss ${5 * gib}\n`, legacy: true },
+    { kind: 'unreadable' },
+  ]) {
+    it(`reserves the full budget with ${kind} stats`, async t => {
+      const tree = await hierarchy(
+        t,
+        legacy ? '3:memory:/parent/job' : '0::/parent/job'
+      );
+      const dir = legacy ? 'memory/parent/job' : 'parent/job';
+      await tree.level(
+        dir,
+        legacy
+          ? { limit_in_bytes: 16 * gib, usage_in_bytes: 5 * gib }
+          : { max: 16 * gib, current: 5 * gib }
+      );
+      if (stat) {
+        await tree.level(dir, { stat });
+      }
+      const memory = await tree.read(16 * gib);
+      const budget = 6 * gib;
+      const reserved = jobReservation(
+        budget,
+        [{ limits: { memoryMax: budget } }],
+        0
+      );
+      assert.equal(memory.available, 11 * gib);
+      assert.equal(reserved, budget);
+      assert.equal(memorySlots(memory, budget, reserved), 0);
+    });
+  }
+
   it('admits an oversized job only when idle even with all memory available', () => {
     const memory = { total: 6 * gib, available: 6 * gib };
     const budget = 6 * gib;
