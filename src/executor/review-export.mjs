@@ -5,7 +5,7 @@ import { commandFailure, runCommand } from '#core/process.mjs';
 
 import { SETUP_TIMEOUT_MS } from './constants.mjs';
 import { checkInstallTree } from './review-install.mjs';
-import { restrictWrites } from './sandbox-probe.mjs';
+import { sandboxedCommand } from './sandbox-probe.mjs';
 
 /** @import { Job } from '#services/types.d.ts' */
 /** @import { Workspace, WrapperRun } from './types.d.ts' */
@@ -125,11 +125,12 @@ const exportGit = (scratch, path) => {
   };
   /** @param {string[]} args - Git command */
   return async (...args) => {
-    const result = await runCommand(
-      'bwrap',
-      restrictWrites([scratch], ['git', '--no-replace-objects', ...args]),
-      { env, timeoutMs: SETUP_TIMEOUT_MS }
-    );
+    const git = { command: 'git', args: ['--no-replace-objects', ...args] };
+    const boxed = await sandboxedCommand([scratch], git, env);
+    const result = await runCommand(boxed.command, boxed.args, {
+      env,
+      timeoutMs: SETUP_TIMEOUT_MS,
+    });
     if (result.code !== 0) {
       throw new Error(
         `review export requires working bubblewrap isolation: ${commandFailure(result)}`

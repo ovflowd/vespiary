@@ -31,10 +31,10 @@ import { processStartTime } from './proc.mjs';
 import { wrapperFailure } from './resource-events.mjs';
 import { stageReviewAccount } from './review-account.mjs';
 import { exportReview } from './review-export.mjs';
-import { reviewInvocation } from './review-install.mjs';
 import { attemptScratch, clearReviews } from './review-scratch.mjs';
-import { restrictWrites } from './sandbox-probe.mjs';
+import { sandboxedCommand } from './sandbox-probe.mjs';
 import { launchSpecSchema } from './schemas.mjs';
+import { setupInvocation } from './setup-invocation.mjs';
 import { createSupervisor } from './supervisor.mjs';
 
 /** @import { ChildProcess } from 'node:child_process' */
@@ -114,26 +114,7 @@ const runSetup = async (run, supervisor) => {
   await log.write(`[vespiary] setup: ${setup.command}\n`);
   /** @type {string | null} */
   let timedOut = null;
-  let invocation = {
-    command: '/bin/sh',
-    args: ['-c', setup.command],
-    env: Object.fromEntries(
-      Object.entries(run.env).filter(([name]) => setup.env.includes(name))
-    ),
-  };
-  if (setup.reviewInstall) {
-    invocation = await reviewInvocation(
-      run.spec.cwd,
-      run.files.scratch,
-      run.env.PATH ?? '',
-      Boolean(run.spec.review)
-    );
-  }
-  if (run.spec.review) {
-    const { command, args } = invocation;
-    invocation.args = restrictWrites([run.files.scratch], [command, ...args]);
-    invocation.command = 'bwrap';
-  }
+  const invocation = await setupInvocation(run, setup);
   const timer = setTimeout(() => {
     timedOut = `setup command timed out after ${Math.round(setup.timeoutMs / MINUTE_MS)} min`;
     supervisor.kill();
@@ -211,9 +192,11 @@ const runAgent = async (run, supervisor, io) => {
   );
   const { review, command, args } = run.spec;
   const roots = [run.files.scratch];
+  const agent = { command, args };
+  const boxed = await sandboxedCommand(roots, agent, run.env, Boolean(review));
   const exit = await supervisor.run(
-    review ? 'bwrap' : command,
-    review ? restrictWrites(roots, [command, ...args]) : args,
+    boxed.command,
+    boxed.args,
     {
       cwd: run.spec.cwd,
       env: run.env,

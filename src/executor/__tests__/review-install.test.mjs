@@ -148,7 +148,7 @@ case "$1" in
   auth) echo '{"loggedIn":true}' ; exit 0 ;;
 esac
 test "$PWD" = "$TMPDIR/export"
-test "$HOME" = "${h.paths.home}"
+test "$HOME" = "$TMPDIR"
 test "$npm_config_cache" = "$TMPDIR/.npm"
 test "$(stat -c %a "$TMPDIR")" = 700
 test "$(cat README.md)" = '# demo'
