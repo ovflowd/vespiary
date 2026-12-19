@@ -718,9 +718,9 @@ describe('git routes', () => {
     assert.deepEqual(grant.identity, { name: 'Bot', email: 'bot@example.com' });
     assert.equal(grant.signing.kind, 'ssh');
     assert.equal(grant.transport.password, 'ghs_job');
-    assert.deepEqual(grant.tools, { GH_TOKEN: 'ghs_tools' });
+    assert.equal(grant.tools, null);
     const released = await client.gitRelease(leased.id, leased.leaseToken);
-    assert.equal(released.revoked, 2);
+    assert.equal(released.revoked, 1);
     await assert.rejects(
       client.gitGrant('j_notmine', leased.leaseToken, 'job')
     );
@@ -755,7 +755,7 @@ describe('git routes', () => {
     await d.services.queue.cancel(id, actor);
     await assert.rejects(client.gitGrant(id, leaseToken, 'job'));
     const cancelled = await client.gitRelease(id, leaseToken);
-    assert.equal(cancelled.revoked, 2);
+    assert.equal(cancelled.revoked, 1);
     await d.services.queue.retry(id, actor);
     const next = await client.lease({ capacity: 1 });
     assert.equal(next?.id, id);
@@ -764,7 +764,7 @@ describe('git routes', () => {
     const stale = await client.gitRelease(id, leaseToken);
     assert.equal(stale.revoked, 0);
     const current = await client.gitRelease(id, next.leaseToken);
-    assert.equal(current.revoked, 2);
+    assert.equal(current.revoked, 1);
   });
 
   it("carries a satellite's grant and release over its tunnel without closing it", async () => {
@@ -803,7 +803,7 @@ describe('git routes', () => {
       );
       assert.equal(grant.transport.password, 'ghs_job');
       const released = await client.gitRelease(leased.id, leased.leaseToken);
-      assert.equal(released.revoked, 2);
+      assert.equal(released.revoked, 1);
       assert.ok(host.calls.length > callsBefore);
       assert.equal(tunnel.connected(), true, 'the tunnel stays up');
       assert.equal(hub.connected('n_gittun'), true);

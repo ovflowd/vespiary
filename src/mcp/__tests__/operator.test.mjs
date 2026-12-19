@@ -404,6 +404,22 @@ describe('MCP for people: the operator role and its tools', () => {
     assert.equal(audit.data.entries[0].actor, 'token:operator');
   });
 
+  it('confirms policy changes for the admin and refuses operators', async () => {
+    const input = { project: 'demo', set: { retentionDays: 27 } };
+    const refused = await call(operator, 'git_policy', input);
+    assert.equal(refused.isError, true);
+    const asked = await ok(admin, 'git_policy', input);
+    assert.equal(asked.data.status, 'pending');
+    await approve(d, asked.data.ref);
+    const changed = await ok(admin, 'git_policy', {
+      ...input,
+      approval_ref: asked.data.ref,
+    });
+    assert.equal(changed.data.policy.retentionDays, 27);
+    const defaults = await ok(admin, 'git_policy', {});
+    assert.equal(defaults.data.policy.retentionDays, 14);
+  });
+
   it('gives people the live status and nodes as resources, and two prompts', async () => {
     const prompts = await operator.listPrompts();
     assert.deepEqual(prompts.prompts.map(prompt => prompt.name).toSorted(), [

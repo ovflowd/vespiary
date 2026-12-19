@@ -101,6 +101,7 @@ export function completionOutcome(row, result) {
     'commit',
     'pushed',
     'committed',
+    'pullRequest',
     'baseCommit',
     'mergeSource',
     'mergeBranch',

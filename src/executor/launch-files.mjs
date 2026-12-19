@@ -1,8 +1,10 @@
 import { join } from 'node:path';
 
 import { MINUTE_MS } from '#core/constants.mjs';
+import { invalid } from '#core/errors.mjs';
 import { pathExists, readTextFile, writeJsonAtomic } from '#core/fs.mjs';
 import { minimalEnv } from '#core/process.mjs';
+import { effectivePolicy } from '#git/policy.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 
 import {
@@ -14,6 +16,7 @@ import {
 } from './constants.mjs';
 import { chmodNoFollow } from './files.mjs';
 import { gitConfigEnv } from './git.mjs';
+import { jobEnvironment } from './job-environment.mjs';
 import { withUserRuntimeDir } from './launcher.mjs';
 import { parentReview, reviewCwd } from './review-export.mjs';
 import { checkInstallTree, REVIEW_ARGS } from './review-install.mjs';
@@ -109,6 +112,9 @@ export const setupSpec = async (runtime, { job, project, workspace }) => {
   };
 };
 
+/** @param {GitConfigPair} pair - Protected repository setting */
+const isHooksPath = ([key]) => key.toLowerCase() === 'core.hookspath';
+
 /**
  * Writes `launch.json`, what the wrapper runs.
  *
@@ -160,6 +166,7 @@ export const writeLaunchSpec = async (runtime, item, input) => {
     shared: runtime.isolated,
     setup: input.setup,
   };
+  await configureHooks(runtime, item, input, spec);
   await writeJsonAtomic(
     join(runtime.paths.job(job.id).dir, LAUNCH_FILE),
     spec,
@@ -207,7 +214,7 @@ const providerConfigCount = env => {
 
 /**
  * The environment the wrapper and the agent run with: the minimal one
- * (isolated: with the scratch directory as home), scratch as the temp
+ * (with the scratch directory as home), scratch as the temp
  * directory, the job's identity and API access, the signing config, and the
  * provider's own.
  *
@@ -223,7 +230,7 @@ export const agentEnv = async (runtime, input) => {
   let base;
   if (runtime.isolated) {
     const { XDG_RUNTIME_DIR: _runtimeDir, ...rest } = minimal;
-    base = { ...rest, HOME: scratch };
+    base = rest;
   } else {
     base = await withUserRuntimeDir(minimal);
   }
@@ -233,7 +240,8 @@ export const agentEnv = async (runtime, input) => {
   if (input.workspace.isGit) {
     gitConfig.push(
       ['safe.directory', ''],
-      ['safe.directory', input.workspace.root]
+      ['safe.directory', input.workspace.root],
+      ['core.hooksPath', '/dev/null']
     );
   }
   /** @type {Record<string, string>} */
@@ -241,7 +249,7 @@ export const agentEnv = async (runtime, input) => {
     ? { VESPIARY_URL: input.endpoint.url, VESPIARY_TOKEN: input.endpoint.token }
     : {};
 
-  return {
+  const env = {
     ...base,
     TMPDIR: scratch,
     VESPIARY_COMMIT_MESSAGE: join(scratch, 'commit-message'),
@@ -251,8 +259,8 @@ export const agentEnv = async (runtime, input) => {
     VESPIARY_JOB_ID: input.jobId,
     VESPIARY_PROJECT: input.project.name,
     ...access,
-    ...(!input.reviewExport && input.tools),
     ...input.invocation.env,
+    HOME: scratch,
     ...gitConfigEnv(gitConfig, providerConfigCount(input.invocation.env)),
     ...(input.reviewExport && {
       TMPDIR: scratch,
@@ -262,4 +270,49 @@ export const agentEnv = async (runtime, input) => {
       npm_config_cache: join(scratch, '.npm'),
     }),
   };
+  return jobEnvironment(env);
 };
+
+/** Configure pre-push commands only for writable Git jobs.
+ * @param {ExecutorRuntime} runtime - Executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {LaunchSpecInput} input - Launch options
+ * @param {LaunchSpec} spec - Wrapper configuration
+ */
+async function configureHooks(runtime, item, input, spec) {
+  const { job, guard } = item.state;
+  if (item.state.push && job.mode === 'rw' && input.workspace.isGit) {
+    const defaults = await runtime.ctx.services.settings.get('gitPolicy');
+    const policy = effectivePolicy(
+      defaults,
+      job.project?.providerOverrides ?? {}
+    );
+    const hooks = [...policy.prePush];
+    if (policy.repoPrePush) {
+      hooks.push({
+        command: [
+          'git',
+          'hook',
+          'run',
+          '--ignore-missing',
+          'pre-push',
+          '--',
+          'origin',
+          job.project?.source ?? 'origin',
+        ],
+        cwd: '.',
+        timeoutSeconds: 300,
+        failure: 'block',
+      });
+    }
+    if (hooks.length) {
+      if (!runtime.isolated) {
+        throw invalid('Git hooks require an isolated agent user');
+      }
+      const { root, commonDir } = input.workspace;
+      const hooksPath = guard?.config.findLast(isHooksPath)?.[1];
+      spec.hookWorkspace = { root, commonDir, hooksPath };
+      spec.prePush = hooks;
+    }
+  }
+}

@@ -40,10 +40,7 @@ const profileCell = row =>
   row.profileId ? `${row.profileId} (${row.profileFrom})` : '-';
 
 /**
- * What gh or glab jobs get when the project asks for them: the CLI its
- * account mints a token for, or `gh/glab off` when it mints none, as the
- * dashboard shows it.
- *
+ * Flag legacy mappings that requested credentials for jobs.
  * @param {any} row - The project row
  * @returns {string} The cell
  */
@@ -52,7 +49,7 @@ const toolsCell = row => {
     return '';
   }
 
-  return row.jobTools?.cli ?? 'gh/glab off';
+  return 'gh/glab off';
 };
 
 /** @type {Column[]} */
@@ -94,7 +91,7 @@ const registerMap = (io, git) => {
     .option('--profile <profile>', 'the profile to commit as')
     .option(
       '--tools',
-      'give read-write jobs gh (GitHub App account) or glab (GitLab token that can create project access tokens), with a short-lived token for this repository'
+      'legacy mapping flag, jobs receive no gh or glab credentials'
     )
     .description(
       "set a project's account and profile (unset ones fall back to the defaults)"

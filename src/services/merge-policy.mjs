@@ -1,21 +1,14 @@
 import { z } from 'zod';
 
+import { modelId } from '#config/fields.mjs';
+import { projectPolicy } from '#config/sections/git-policy.mjs';
 import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
 
+import { patterns } from './job-branch.mjs';
 import { toJob } from './job-model.mjs';
 import { setValue } from './kv.mjs';
 import { fromJson } from './utils.mjs';
-export const overrides = z
-  .record(z.string(), z.unknown())
-  .refine(
-    value =>
-      (value.land === undefined || landPolicy.safeParse(value.land).success) &&
-      (value.mergeQueue === undefined ||
-        landPolicy.safeParse(value.mergeQueue).success),
-    'Invalid land policy'
-  )
-  .optional();
-
+/** @import {Row} from '#store/types.d.ts' */
 /** @import {Job,ServiceDeps} from './types.d.ts' */
 /** A fix branch may have a different job ID from the root of its series.
  * @param {ServiceDeps} deps - Job store
@@ -81,11 +74,54 @@ export async function enrollReview(deps, row, result, now) {
 
 /** @param {unknown} raw - Sparse project overrides */
 export function storedOverrides(raw) {
-  const value = fromJson(raw, {});
+  const value = fromJson(raw, null);
   for (const key of ['mergeQueue', 'land']) {
-    if (value[key]) {
+    if (value?.[key]) {
       value[key] = storedPolicy(value[key]);
     }
   }
   return value;
 }
+
+export const overrideSchema = z
+  .record(
+    z.string(),
+    z.union([
+      z.array(z.string()),
+      modelId,
+      z.looseObject({ model: modelId.nullish() }),
+      z.null(),
+    ])
+  )
+  .refine(values =>
+    Object.entries(values).every(
+      ([key, value]) => Array.isArray(value) === (key === 'protectedBranches')
+    )
+  )
+  .refine(
+    values => projectSettings.safeParse(values).success,
+    'Invalid project policy'
+  )
+  .optional();
+const projectSettings = z.looseObject({
+  gitPolicy: projectPolicy.optional(),
+  protectedBranches: patterns.optional(),
+  land: landPolicy.optional(),
+  mergeQueue: landPolicy.optional(),
+});
+
+/** Validate without materializing defaults over inherited settings.
+ * @param {Row} row - Stored project
+ */
+export const validSettings = row => {
+  const values = storedOverrides(row.provider_overrides);
+  return overrideSchema.safeParse(values).success;
+};
+
+/** @param {ServiceDeps} deps - The store */
+export const invalidSettings = async ({ store }) => {
+  const rows = await store.all(
+    'SELECT name, provider_overrides FROM projects ORDER BY name'
+  );
+  return rows.filter(row => !validSettings(row)).map(row => String(row.name));
+};

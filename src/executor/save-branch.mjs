@@ -1,6 +1,9 @@
 import { join } from 'node:path';
 
 import { scrubError } from '#core/scrub.mjs';
+import { deliver } from '#git/delivery.mjs';
+import { hostDeps } from '#git/host-deps.mjs';
+import { watchPush } from '#git/ownership.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 
 import { commitAccess, grantSigningConfig } from './git-access.mjs';
@@ -53,6 +56,10 @@ export const commitAndPush = async (runtime, item, settings) => {
     const result = await runtime.workspaces.finalize({
       workspace: /** @type {Workspace} */ (workspace),
       project: grant.pushProject,
+      observe:
+        runtime.ctx.config.cluster.mode === 'satellite'
+          ? undefined
+          : watchPush(runtime.ctx.services, job.projectId, item.id, grant),
       account: grant.transport,
       job,
       push,
@@ -102,3 +109,36 @@ export const reportBranchError = async (runtime, item, gitError, security) => {
     );
   }
 };
+
+/** Apply delivery policy after a successful push on the primary.
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {Record<string, unknown>} metadata - Branch outcome
+ */
+export async function deliverBranch(runtime, item, metadata) {
+  const branch = item.state.workspace?.branch;
+  if (
+    branch &&
+    metadata.pushed &&
+    typeof metadata.commit === 'string' &&
+    runtime.ctx.config.cluster.mode !== 'satellite'
+  ) {
+    try {
+      const pull = await deliver(
+        { ...runtime.ctx, host: hostDeps(runtime.ctx) },
+        item.state.job,
+        branch,
+        metadata.commit
+      );
+      if (pull) {
+        metadata.pullRequest = pull;
+      }
+    } catch {
+      await alert(
+        runtime,
+        item.id,
+        'Branch pushed. Git delivery failed. Check project policy, base and account permissions.'
+      );
+    }
+  }
+}

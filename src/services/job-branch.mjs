@@ -1,11 +1,12 @@
 import { z } from 'zod';
 
+import { gitPolicySchema } from '#config/sections/git-policy.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { invalid } from '#core/errors.mjs';
 
 /** @import {Project} from './types.d.ts' */
 
-const patterns = z.array(z.string().regex(/^[\w./-]+\*?$/)).max(256);
+export const patterns = z.array(z.string().regex(/^[\w./-]+\*?$/)).max(256);
 
 /**
  * Snapshot the project's branch rules for enqueue and the fresh push grant.
@@ -14,17 +15,20 @@ const patterns = z.array(z.string().regex(/^[\w./-]+\*?$/)).max(256);
  * @returns {string[]} Protected names and trailing-star prefixes
  */
 export const branchRules = (project, globalBases = []) => {
-  const extra = patterns.safeParse(
-    project.providerOverrides.protectedBranches ?? []
-  );
+  const extra = patterns
+    .default([])
+    .safeParse(project.providerOverrides.protectedBranches);
   if (!extra.success) {
     throw invalid('invalid protectedBranches configuration');
   }
   return [
     ...extra.data,
     ...globalBases,
-    ...landPolicy.parse(project.providerOverrides.land ?? {}).baseBranches,
-    ...landPolicy.parse(project.providerOverrides.mergeQueue ?? {})
+    ...gitPolicySchema.parse(project.providerOverrides.gitPolicy).landing
+      .baseBranches,
+    ...landPolicy.prefault({}).parse(project.providerOverrides.land)
+      .baseBranches,
+    ...landPolicy.prefault({}).parse(project.providerOverrides.mergeQueue)
       .baseBranches,
     ...(project.defaultBranch ? [project.defaultBranch] : []),
   ];
@@ -78,14 +82,28 @@ export const assertJobBranch = (branch, rules) => {
 };
 
 /**
+ * Include every global landing base even when a project has overrides.
+ * @param {Project} project - Current project
+ * @param {import('./types.d.ts').SettingsService} settings - Instance policy
+ */
+export const currentBranchRules = async (project, settings) => {
+  const queue = await settings.get('mergeQueue');
+  const defaults = await settings.get('gitPolicy');
+  return branchRules(project, [
+    ...queue.baseBranches,
+    ...defaults.landing.baseBranches,
+  ]);
+};
+
+/**
  * @param {Project} project - Project at enqueue
  * @param {string|null|undefined} branch - Requested name
  * @param {import("./types.d.ts").SettingsService} settings - Global settings
  */
 export const checkRequestedBranch = async (project, branch, settings) => {
   if (branch) {
-    const policy = await settings.get('mergeQueue');
-    assertJobBranch(branch, branchRules(project, policy.baseBranches));
+    const rules = await currentBranchRules(project, settings);
+    assertJobBranch(branch, rules);
     if (
       !project.defaultBranch &&
       (project.sourceKind === 'git' || project.pushBranches)

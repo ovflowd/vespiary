@@ -3,7 +3,7 @@ import type { Project } from '#services/types.d.ts';
 export type PushProject = Pick<
   Project,
   'sourceKind' | 'source' | 'defaultBranch'
->;
+> & { protection?: { type: HostType; api: string | null } };
 
 export type HostType = 'github' | 'gitlab' | 'gitea' | 'generic';
 export type AccountMethod = 'github-app' | 'token' | 'oauth' | 'ssh' | 'cli';
@@ -147,7 +147,7 @@ export interface GitGrant {
   identity: { name: string; email: string } | null;
   signing: GrantSigning | null;
   transport: Transport | null;
-  /** Environment for gh or glab in the job, short-lived tokens only. */
+  /** Legacy wire field, ignored by the executor and always null on new grants. */
   tools: Record<string, string> | null;
   notes: string[];
 }

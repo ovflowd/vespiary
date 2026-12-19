@@ -14,6 +14,7 @@ import { nodeOf, requireNode } from '#cluster/binding.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
 import { publicView } from '#services/git.mjs';
 
+import { cleanup, cleanupBody } from './cleanup.mjs';
 import { MAX_SIGN_BYTES } from './constants.mjs';
 import { doctorChecks } from './doctor.mjs';
 import { buildGrant, releaseGrants } from './grant.mjs';
@@ -181,6 +182,21 @@ export const registerGitRoutes = async (app, ctx) => {
   const node = requireNode(ctx.config);
   /** @type {RouteSpec<GitRouteContext>[]} */
   const routes = [
+    {
+      method: 'POST',
+      url: '/git/cleanup',
+      preHandler: admin,
+      /**
+       * Preview or apply an owner-confirmed plan.
+       * @param context - Primary
+       * @param request - Owner request
+       */ handler: (context, request) =>
+        cleanup(
+          context,
+          validate(cleanupBody, request.body, 'body'),
+          authOf(request).actor
+        ),
+    },
     { method: 'GET', url: '/git', preHandler: whole, handler: overview },
     { method: 'GET', url: '/git/doctor', preHandler: read, handler: doctor },
     {

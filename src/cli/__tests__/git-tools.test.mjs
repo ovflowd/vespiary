@@ -141,9 +141,9 @@ describe('--tools in the CLI', () => {
 
     await run(['git', 'map', 'set', 'web', '--account', 'app', '--tools']);
     const mapped = await run(['git', 'map', 'ls']);
-    assert.match(mapped.stdout, /web\s.*\sgh\n/);
+    assert.match(mapped.stdout, /web\s.*\sgh\/glab off\n/);
     const show = await run(['git', 'show']);
-    assert.match(show.stdout, /web\s.*\sgh\n/);
+    assert.match(show.stdout, /web\s.*\sgh\/glab off\n/);
   });
 
   it('marks a stored tick its account can no longer honour as the dashboard does', async () => {

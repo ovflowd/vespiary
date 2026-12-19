@@ -97,6 +97,17 @@ const JobResources = ({ job }) => html`
 `;
 
 /**
+ * @param {{pull?:{number:number,state:string}}} props - Host snapshot
+ * @returns {Markup} PR number and last reported state
+ */
+const Delivery = ({ pull }) =>
+  pull && Number.isSafeInteger(pull.number)
+    ? html`<${Entry} term="Delivery"
+        >PR #${pull.number} ${String(pull.state)}<//
+      >`
+    : null;
+
+/**
  * Agent, branch, worktree and node of a job.
  *
  * @param {{ job: any, nodeName: string | null }} props - The job and the name
@@ -110,6 +121,7 @@ const WhereItRuns = ({ job, nodeName }) =>
     <${JobResources} job=${job} />
     ${typeof job.metadata?.fallback?.reason === 'string' ? html`<${Entry} term="Fallback">${job.metadata.fallback.reason}<//>` : null}
     <${Entry} term="Mode">${job.mode === 'ro' ? 'read-only' : 'read-write'}<//>
+    <${Delivery} pull=${job.metadata?.pullRequest} />
     <${Entry} term="Branch">
       ${
         job.branch

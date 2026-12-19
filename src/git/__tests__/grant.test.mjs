@@ -3,12 +3,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { describe, it } from 'node:test';
 
 import { MINTED_NAMESPACE } from '#git/constants.mjs';
-import {
-  buildGrant,
-  ghEnv,
-  releaseGrants,
-  resolveProject,
-} from '#git/grant.mjs';
+import { buildGrant, releaseGrants, resolveProject } from '#git/grant.mjs';
 import { mintInstallationToken } from '#git/minting.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
@@ -78,7 +73,7 @@ describe('git grants', () => {
     assert.equal(mapped.accountFrom, 'host-default');
   });
 
-  it('mints a GitHub App token for the one repository, gives gh a separate one that cannot push, and revokes both', async () => {
+  it('mints a GitHub App token for the one repository, keeps it in the daemon and revokes both transport grants', async () => {
     await using t = await withProject();
     const host = createFakeHost({
       'GET https://api.github.com/repos/acme/web/installation': {
@@ -142,7 +137,7 @@ describe('git grants', () => {
       grant.transport?.kind === 'https' && grant.transport.password,
       'ghs_minted'
     );
-    assert.deepEqual(grant.tools, { GH_TOKEN: 'ghs_tools' });
+    assert.equal(grant.tools, null);
     const mints = host.calls.filter(call =>
       call.url.endsWith('/access_tokens')
     );
@@ -150,14 +145,7 @@ describe('git grants', () => {
       repositories: ['web'],
       permissions: { contents: 'write', metadata: 'read' },
     });
-    assert.deepEqual(mints[1]?.body, {
-      repositories: ['web'],
-      permissions: {
-        contents: 'read',
-        metadata: 'read',
-        pull_requests: 'write',
-      },
-    });
+    assert.equal(mints.length, 1);
     const mint = mints[0];
     assert.match(
       mint?.headers.authorization ?? '',
@@ -186,11 +174,11 @@ describe('git grants', () => {
     });
 
     const revoked = await releaseGrants(deps, 'j_1');
-    assert.equal(revoked, 3);
+    assert.equal(revoked, 2);
     const revokes = host.calls.filter(call => call.method === 'DELETE');
-    assert.equal(revokes.length, 3);
+    assert.equal(revokes.length, 2);
     assert.equal(revokes[0]?.headers.authorization, 'Bearer ghs_minted');
-    assert.equal(revokes[1]?.headers.authorization, 'Bearer ghs_tools');
+    assert.equal(revokes[1]?.headers.authorization, 'Bearer ghs_minted');
 
     const revoked2 = await releaseGrants(deps, 'j_1');
     assert.equal(revoked2, 0);
@@ -231,7 +219,7 @@ describe('git grants', () => {
       { jobId: 'j_ro', projectId: t.projectId, purpose: 'job', mode: 'ro' }
     );
     assert.equal(grant.tools, null);
-    assert.match(grant.notes[0] ?? '', /read-write/);
+    assert.deepEqual(grant.notes, []);
     const mints = host.calls.filter(call =>
       call.url.endsWith('/access_tokens')
     );
@@ -242,7 +230,7 @@ describe('git grants', () => {
     });
   });
 
-  it('mints and revokes a GitLab project token for glab, and keeps the PAT in the daemon', async () => {
+  it('never mints a glab token and keeps the PAT in the daemon', async () => {
     await using t = await createTestServices();
     const project = await t.services.projects.create({
       name: 'lab',
@@ -285,18 +273,8 @@ describe('git grants', () => {
       password: 'glpat-owner',
       expiresAt: null,
     });
-    assert.deepEqual(grant.tools, {
-      GITLAB_TOKEN: 'glpat-job',
-      GITLAB_HOST: 'gitlab.com',
-    });
-    const created = host.calls[0];
-    assert.equal(created?.headers.authorization, 'Bearer glpat-owner');
-    assert.equal(created?.body.expires_at, '2026-12-19');
-    assert.deepEqual(created?.body.scopes, ['api']);
-    assert.equal(created?.body.access_level, 30);
-    const revoked3 = await releaseGrants(deps, 'j_2');
-    assert.equal(revoked3, 1);
-    assert.equal(host.calls.at(-1)?.method, 'DELETE');
+    assert.equal(grant.tools, null);
+    assert.deepEqual(host.calls, []);
   });
 
   it('gives SSH accounts their key, notes what it cannot do, and leaves path projects alone', async () => {
@@ -328,7 +306,7 @@ describe('git grants', () => {
       privateKey: 'PRIVATE KEY',
     });
     assert.equal(grant.tools, null);
-    assert.match(grant.notes[0] ?? '', /short-lived|GitHub App/);
+    assert.deepEqual(grant.notes, []);
 
     const folder = await t.services.projects.create({
       name: 'local',
@@ -350,142 +328,6 @@ describe('git grants', () => {
     assert.equal(local.transport, null);
     assert.match(local.notes[0] ?? '', /no remote repository/);
     assert.equal(host.calls.length, 0);
-  });
-  it('gives a GitLab project token at least a day, even when minted just before midnight UTC', async () => {
-    await using t = await createTestServices();
-    const project = await t.services.projects.create({
-      name: 'lab',
-      sourceKind: 'git',
-      source: 'https://gitlab.com/group/lab.git',
-    });
-    const host = createFakeHost({
-      'POST https://gitlab.com/api/v4/projects/group%2Flab/access_tokens': {
-        status: 201,
-        body: { id: 5, token: 'glpat-late' },
-      },
-    });
-    await t.services.git.createAccount({
-      label: 'lab',
-      host: 'gitlab.com',
-      hostType: 'gitlab',
-      method: 'token',
-      secret: 'glpat-owner',
-      isDefault: true,
-    });
-    await t.services.git.setMapping(project.id, { tools: true });
-    const now = Date.parse('2026-12-17T23:50:00Z');
-    const deps = {
-      services: t.services,
-      host: { fetch: host.fetch, now: () => now },
-      log: silent,
-    };
-    const grant = await buildGrant(deps, {
-      jobId: 'j_late',
-      projectId: project.id,
-      purpose: 'job',
-      mode: 'rw',
-    });
-    assert.equal(grant.tools?.GITLAB_TOKEN, 'glpat-late');
-    const expires = host.calls[0]?.body.expires_at;
-    assert.equal(expires, '2026-12-19');
-    // GitLab ends the token at 00:00 UTC on that date.
-    const lifetime = Date.parse(`${expires}T00:00:00Z`) - now;
-    assert.ok(lifetime > 24 * 60 * 60 * 1000, `lifetime ${lifetime} ms`);
-  });
-
-  it('mints nothing for an account the settings would refuse now, and says why', async () => {
-    await using t = await createTestServices();
-    const project = await t.services.projects.create({
-      name: 'lab',
-      sourceKind: 'git',
-      source: 'https://gitlab.com/group/lab.git',
-    });
-    const host = createFakeHost({});
-    await t.services.git.createAccount({
-      label: 'signin',
-      host: 'gitlab.com',
-      hostType: 'gitlab',
-      method: 'oauth',
-      clientId: 'c',
-      secret: JSON.stringify({
-        accessToken: 'gloas-x',
-        refreshToken: null,
-        clientSecret: null,
-      }),
-      isDefault: true,
-    });
-    await t.services.git.setMapping(project.id, { tools: true });
-    const grant = await buildGrant(
-      {
-        services: t.services,
-        host: { fetch: host.fetch, now: Date.now },
-        log: silent,
-      },
-      { jobId: 'j_signin', projectId: project.id, purpose: 'job', mode: 'rw' }
-    );
-    assert.equal(grant.tools, null);
-    assert.equal(grant.transport?.kind, 'https', 'the clone still works');
-    assert.match(
-      grant.notes[0] ?? '',
-      /GitLab token .*: signin is a GitLab sign-in, and no test has shown it has the api scope/
-    );
-    assert.equal(host.calls.length, 0, 'no token was minted');
-  });
-
-  it('runs the job without glab when the host refuses to mint its token', async () => {
-    await using t = await createTestServices();
-    const project = await t.services.projects.create({
-      name: 'lab',
-      sourceKind: 'git',
-      source: 'https://gitlab.com/group/lab.git',
-    });
-    const host = createFakeHost({
-      'POST https://gitlab.com/api/v4/projects/group%2Flab/access_tokens': {
-        status: 403,
-        body: { message: '403 Forbidden' },
-      },
-    });
-    await t.services.git.createAccount({
-      label: 'lab',
-      host: 'gitlab.com',
-      hostType: 'gitlab',
-      method: 'token',
-      secret: 'glpat-developer',
-      isDefault: true,
-    });
-    await t.services.git.setMapping(project.id, { tools: true });
-    /** @type {unknown[]} */
-    const warned = [];
-    const deps = {
-      services: t.services,
-      host: { fetch: host.fetch, now: Date.now },
-      log: { warn: (/** @type {unknown} */ data) => warned.push(data) },
-    };
-    const grant = await buildGrant(deps, {
-      jobId: 'j_free',
-      projectId: project.id,
-      purpose: 'job',
-      mode: 'rw',
-    });
-    assert.equal(grant.tools, null);
-    assert.equal(grant.transport?.kind, 'https', 'the clone still works');
-    assert.match(grant.notes[0] ?? '', /not signed in/);
-    assert.doesNotMatch(grant.notes[0] ?? '', /glpat-developer/);
-    assert.equal(warned.length, 1);
-    const revoked = await releaseGrants(deps, 'j_free');
-    assert.equal(revoked, 0);
-  });
-
-  it('gives gh the token in the variable it reads for each GitHub host', () => {
-    assert.deepEqual(ghEnv('github.com', 't'), { GH_TOKEN: 't' });
-    assert.deepEqual(ghEnv('acme.ghe.com', 't'), {
-      GH_TOKEN: 't',
-      GH_HOST: 'acme.ghe.com',
-    });
-    assert.deepEqual(ghEnv('github.example.com', 't'), {
-      GH_ENTERPRISE_TOKEN: 't',
-      GH_HOST: 'github.example.com',
-    });
   });
 });
 

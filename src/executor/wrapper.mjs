@@ -1,5 +1,5 @@
 import { createWriteStream } from 'node:fs';
-import { open, readdir, rm } from 'node:fs/promises';
+import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { finished } from 'node:stream/promises';
 
@@ -22,6 +22,10 @@ import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 
 import { checkOutput } from './check-output.mjs';
 import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
+import { runGitHooks } from './git-hooks.mjs';
+import { gitConfigEnv } from './git.mjs';
+import { jobEnvironment } from './job-environment.mjs';
+import { clearScratch } from './job-files.mjs';
 import { createOutputCollector } from './output-collector.mjs';
 import { processStartTime } from './proc.mjs';
 import { wrapperFailure } from './resource-events.mjs';
@@ -66,26 +70,6 @@ export const readResultFile = async path => {
     return text ?? '';
   } catch {
     return '';
-  }
-};
-
-/**
- * Preserve bounded, untrusted message input with daemon-readable permissions.
- *
- * @param {string} dir - The directory to empty
- * @returns {Promise<void>}
- */
-export const clearScratch = async dir => {
-  const path = join(dir, 'commit-message');
-  const message = await readTextFile(path, { maxBytes: 65537 }).catch(
-    () => null
-  );
-  const names = await readdir(dir).catch(() => []);
-  for (const name of names) {
-    await rm(join(dir, name), { recursive: true, force: true }).catch(() => {});
-  }
-  if (message) {
-    await writeFileAtomic(path, message, { mode: 0o660 });
   }
 };
 
@@ -157,7 +141,10 @@ const runSetup = async (run, supervisor) => {
   const startedAt = Date.now();
   const result = await supervisor.run(invocation.command, invocation.args, {
     cwd: run.spec.cwd,
-    env: invocation.env,
+    env: {
+      ...invocation.env,
+      ...gitConfigEnv([['core.hooksPath', '/dev/null']]),
+    },
     stdio: ['ignore', log.fd, log.fd],
   });
   clearTimeout(timer);
@@ -365,6 +352,12 @@ const runChildren = async (run, collector) => {
   }
 
   await saveLogin?.().catch(() => {});
+  if (exit.code === 0 && supervisor.reason === 'exit') {
+    const hookFailure = await runGitHooks(spec, supervisor, stderr, run.env);
+    if (hookFailure) {
+      exit = { ...exit, code: 1 };
+    }
+  }
   return { exit, setupError, reason: supervisor.reason };
 };
 
@@ -435,9 +428,7 @@ const startRun = async options => {
   /** @type {PidInfo} */
   const pidInfo = { pid: process.pid, startTime, attempt: spec.attempt };
   await writeJsonAtomic(files.pidfile, pidInfo, { mode });
-  const env = /** @type {Record<string, string>} */ ({
-    ...(options.env ?? process.env),
-  });
+  const env = jobEnvironment(options.env ?? process.env);
 
   return { spec, files, mode, env, pidInfo, parseOutputLine, adapter };
 };

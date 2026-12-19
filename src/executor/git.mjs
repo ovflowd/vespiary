@@ -72,7 +72,7 @@ const pushFailure = diagnostic => {
     return 'non-fast-forward';
   }
   if (
-    /authentication|permission denied|could not read username|403|401/i.test(
+    /authentication|permission denied|could not read username|\b40[13]\b/i.test(
       diagnostic
     )
   ) {

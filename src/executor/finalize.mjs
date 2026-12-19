@@ -229,18 +229,15 @@ export const finalizeWorkspace = async (context, input) => {
     result.commit = head.trim();
     result.subjectBody = await subjectBody(context, options, result.committed);
     if (workspace.baseCommit) {
-      const ahead = await context.run(
-        ['rev-list', '--count', `${workspace.baseCommit}..HEAD`],
-        options
-      );
-      result.commits = Number(ahead.trim()) || 0;
+      result.commits = await countAhead(context, options, workspace.baseCommit);
     }
 
     if (input.push && result.commits > 0) {
       if (!input.project || !input.branchRules) {
         throw conflict('missing project or branch rules for push');
       }
-      await publish({
+      const created = await publish({
+        observe: input.observe,
         project: input.project,
         context,
         branchRules: input.branchRules,
@@ -254,6 +251,7 @@ export const finalizeWorkspace = async (context, input) => {
         env: context.worktreeEnv(workspace, input.pushEnv),
       });
       result.pushed = true;
+      result.createdBranch = created ? workspace.branch : undefined;
     }
   } catch (error) {
     if (error instanceof PushSecurityError) {
@@ -314,4 +312,15 @@ async function subjectBody(context, options, committed) {
     const body = await context.run(['log', '-1', '--format=%B'], options);
     return body.split('\n\nVespiary-Job:')[0].trim();
   }
+}
+
+/** @param {WorkspaceContext} context - Worktree Git access
+ * @param {GitOptions} options - Worktree options
+ * @param {string} base - Starting commit */
+async function countAhead(context, options, base) {
+  const ahead = await context.run(
+    ['rev-list', '--count', `${base}..HEAD`],
+    options
+  );
+  return Number(ahead.trim()) || 0;
 }
