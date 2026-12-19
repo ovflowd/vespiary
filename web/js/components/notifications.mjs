@@ -17,10 +17,13 @@ import { ActionButton } from './buttons.mjs';
 import { dockButton, useNarrow, useDockTransition } from './chat/dock.mjs';
 import { Modal } from './dialog.mjs';
 import { Icon } from './icons.mjs';
+import { inlineMarkdown } from './markdown.mjs';
 import {
   icons,
   Delivery,
   NotificationToolbar,
+  PanelHeader,
+  Occurrences,
   useFilters,
 } from './notification-controls.mjs';
 import { PagingFooter, useOlderPages } from './paging.mjs';
@@ -29,7 +32,8 @@ import { ErrorNotice } from './ui.mjs';
 
 /** @import {ReplyDrafts} from '../pages/requests/request-detail.mjs' */
 /** @import {Markup} from '../types.d.ts' */
-/** @typedef {{key:string,title:string,detail:string,kind:string,severity:string,at:number,path:string,ref?:string,read:boolean,occurrences?:number,update?:any}} Entry */
+/** @typedef {{key:string,title:string,detail:string,at:number,path:string}} Line */
+/** @typedef {Line & {kind:string,severity:string,ref?:string,read:boolean,actionable?:boolean,occurrences?:number,summary?:string,history?:Line[],update?:any}} Entry */
 /** @typedef {(action:string,key?:string)=>void} Change */
 const totals = observable({ count: 0, critical: 0 });
 let opener = /** @type {HTMLElement|null} */ (null);
@@ -71,8 +75,8 @@ export const Bell = () => {
  */
 const Row = ({ row, change, drafts }) => {
   const [review, setReview] = useState(false);
-  const action = ['critical', 'warning'].includes(row.severity);
-  const reply = row.kind === 'request' && isAdmin();
+  const [expanded, expand] = useState(false);
+  const reply = row.path.startsWith('/requests/') && isAdmin();
   /** Follow the target even when saving the read state fails. */
   const visit = () => {
     if (!row.read) {
@@ -86,10 +90,10 @@ const Row = ({ row, change, drafts }) => {
     /></span>
     <div class="inbox-copy">
       <div class="inbox-line">
-        <a href=${href(row.path)} onClick=${visit} title=${row.title}
+        <a href=${href(row.path)} onClick=${visit}
           ><span class="sr-only"
             >${row.read ? 'Read' : 'Unread'}, ${row.severity}, ${row.kind}. </span
-          >${row.title}</a
+          >${inlineMarkdown(row.title)}</a
         >
         <time
           title=${new Date(row.at).toLocaleString()}
@@ -97,17 +101,38 @@ const Row = ({ row, change, drafts }) => {
           >${ago(row.at)}</time
         >
       </div>
-      <p>${row.detail}</p>
-      <div class="inbox-buttons">
-        ${(row.occurrences ?? 1) > 1 && html`<span class="count">×${row.occurrences}, latest ${ago(row.at)}</span>`}
-        ${action && (row.ref || reply ? html`<button class="small" aria-expanded=${review} onClick=${() => setReview(!review)}>${reply ? 'Reply' : 'Review'}</button>` : html`<a class="small" href=${href(row.path)} onClick=${visit}>${row.kind === 'account' ? 'Sign in' : 'Open'}</a>`)}
+      ${expanded ? html`<div class="break-anywhere">${inlineMarkdown(row.detail)}</div>` : html`<p>${inlineMarkdown(row.detail)}</p>`}
+      <div key="controls" class="inbox-buttons">
+        <${Occurrences} row=${row} expanded=${expanded} expand=${expand} />
+        ${row.actionable && (row.ref || reply ? html`<button class="small" aria-expanded=${review} onClick=${() => setReview(!review)}>${reply ? 'Reply' : 'Review'}</button>` : html`<a class="small" href=${href(row.path)} onClick=${visit}>${row.kind === 'account' ? 'Sign in' : 'Open'}</a>`)}
         ${row.update && isAdmin() && html`<${ActionButton} class="small" onClick=${() => requestUpdate(row.update.node, row.update.item)}>Update<//>`}
         <${More} row=${row} change=${change} />
       </div>
     </div>
+    <${History} row=${row} expanded=${expanded} visit=${visit} />
     ${review && html`<div class="inbox-review">${reply ? html`<${ReplyForm} id=${row.path.split('/').at(-1)} drafts=${drafts} onSent=${() => setReview(false)} />` : html`<${SingleView} reference=${row.ref} />`}</div>`}
   </li>`;
 };
+
+/** @param {{row:Entry,expanded:boolean,visit:()=>void}} props - Activity group
+ * @returns {Markup} Earlier posts with their own destinations */
+const History = ({ row, expanded, visit }) =>
+  expanded &&
+  row.history &&
+  html`<ul class="inbox-review break-anywhere" aria-label="Earlier activity">
+    ${row.history.map(
+      line =>
+        html`<li key=${line.key}>
+          <a href=${href(line.path)} onClick=${visit}
+            >${inlineMarkdown(line.title)}</a
+          >
+          <time datetime=${new Date(line.at).toISOString()}
+            >${ago(line.at)}</time
+          >
+          <div>${inlineMarkdown(line.detail)}</div>
+        </li>`
+    )}
+  </ul>`;
 
 /** @param {number} at - Event instant
  * @returns {string} Local calendar day */
@@ -165,6 +190,7 @@ const useFeed = filters => {
         'job.*',
         'request.*',
         'alert',
+        'webchat.message',
         'node.*',
         'orchestrator.state',
         'settings.changed',
@@ -334,7 +360,7 @@ export const Notifications = () => {
           data-open=${String(visible)}
         >
           <aside class="chat-dock inbox-panel" aria-label="Notifications">
-            <${PanelHeader} title=${title} />
+            <${PanelHeader} title=${title} close=${toggle} />
             ${body}
           </aside>
         </div>`
@@ -362,19 +388,4 @@ const More = ({ row, change }) => html`
     <option value="1d">Snooze 1d</option>
     <option value="dismiss">Dismiss</option>
   </select>
-`;
-
-/** @param {{title:string}} props - Heading with unread count
- * @returns {Markup} Desktop header */
-const PanelHeader = ({ title }) => html`
-  <header class="chat-header">
-    <h2>${title}</h2>
-    <button
-      class="small icon ghost"
-      aria-label="Close notifications"
-      onClick=${toggle}
-    >
-      <${Icon} name="close" />
-    </button>
-  </header>
 `;

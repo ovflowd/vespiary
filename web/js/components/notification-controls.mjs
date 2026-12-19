@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { inboxOpen as open } from '../lib/chat.mjs';
+import { ago } from '../lib/format.mjs';
 import { useDebounced } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { toastError } from '../lib/toast.mjs';
@@ -15,7 +16,9 @@ export const icons = {
   request: 'requests',
   node: 'nodes',
   doctor: 'settings',
-  usage: 'usage',
+  activity: 'clock',
+  terms: 'approvals',
+  ci: 'queue',
   account: 'accounts',
   update: 'updates',
   security: 'updates',
@@ -221,3 +224,34 @@ const Filter = ({ controls, data, change }) => {
     </details>
   `;
 };
+
+/** @param {{title:string,close:()=>void}} props - Heading with unread count
+ * @returns {Markup} Desktop header */
+export const PanelHeader = ({ title, close }) => html`
+  <header class="chat-header">
+    <h2>${title}</h2>
+    <button
+      class="small icon ghost"
+      aria-label="Close notifications"
+      onClick=${close}
+    >
+      <${Icon} name="close" />
+    </button>
+  </header>
+`;
+
+/** @param {{row:{history?:unknown[],summary?:string,occurrences?:number,at:number,detail:string,kind:string},expanded:boolean,expand:(value:boolean)=>void}} props - Group controls
+ * @returns {Markup} Activity disclosure or repeated alert count */
+export const Occurrences = ({ row, expanded, expand }) =>
+  row.history?.length || (row.kind === 'activity' && row.detail.length > 100)
+    ? html`<button
+        class="small ghost"
+        aria-expanded=${expanded}
+        onClick=${() => expand(!expanded)}
+      >
+        ${row.summary ?? (expanded ? 'Show less' : 'Show more')}
+      </button>`
+    : (row.occurrences ?? 1) > 1 &&
+      html`<span class="count"
+        >×${row.occurrences}, latest ${ago(row.at)}</span
+      >`;

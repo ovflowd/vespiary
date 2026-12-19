@@ -636,7 +636,7 @@
                         "const": "delivery"
                       },
                       "kinds": {
-                        "maxItems": 11,
+                        "maxItems": 14,
                         "type": "array",
                         "items": {
                           "type": "string",
@@ -649,6 +649,9 @@
                             "account",
                             "node",
                             "usage",
+                            "activity",
+                            "terms",
+                            "ci",
                             "alert",
                             "store",
                             "doctor"
@@ -721,6 +724,9 @@
                           "account",
                           "node",
                           "usage",
+                          "activity",
+                          "terms",
+                          "ci",
                           "alert",
                           "store",
                           "doctor"

@@ -8,8 +8,8 @@ import { storeFilesProblem } from '#store/files-watch.mjs';
 import { getReport } from '#updates/state.mjs';
 
 /** @import {Services} from './types.d.ts' */
-/** @typedef {{projectIds:string[]|null,personId?:string,owner:string,admin:boolean}} Scope */
-/** @typedef {{key:string,kind:string,title:string,detail:string,at:number,path:string,severity:string,ref?:string,update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
+/** @typedef {{projectIds:string[]|null,personId?:string,recipientId?:string,owner:string,admin:boolean}} Scope */
+/** @typedef {{key:string,kind:string,title:string,detail:string,at:number,path:string,severity:string,activity?:string,initiallyRead?:boolean,ref?:string,update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
 const hour = 3600000;
 /**
  * Make a stable identity independent of presentation and polling time.
@@ -26,7 +26,7 @@ export const item = (
   key: createHash('sha256').update(`${kind}:${id}`).digest('hex').slice(0, 32),
   kind,
   title: scrubText(title, 120),
-  detail: scrubText(detail, 200),
+  detail: scrubText(detail, kind === 'activity' ? 12000 : 200),
   at,
   path,
   severity,
@@ -95,6 +95,7 @@ export const fleet = async (s, now, rows) => {
           `${node.name} · ${part.installed} → ${part.latest}`,
           report.checkedAt,
           '/updates',
+          'info',
         ]);
         if (part.applicable && !part.restartPending) {
           notice.update = {
@@ -123,6 +124,7 @@ export const fleet = async (s, now, rows) => {
           `${node.name} · ${pkg.installed} → ${pkg.candidate}`,
           report.checkedAt,
           '/updates',
+          'info',
         ])
       );
     }
@@ -189,57 +191,26 @@ const usageNotices = async (s, now, rows) => {
         stale ||
         ((w.usedPercent ?? 0) >= 90 && (w.resetsAt ?? Infinity) > now)
       ) {
-        rows.push(
-          item(
-            'usage',
-            [u.provider, u.accountId, w.kind, w.resetsAt, stale].join(':'),
+        rows.push({
+          ...item(
+            'activity',
+            ['usage', u.provider, u.accountId, w.kind, w.resetsAt, stale].join(
+              ':'
+            ),
             [
               u.label ?? u.provider,
               w.kind + (stale ? ' · stale usage' : ` · ${w.usedPercent}% used`),
               w.observedAt,
               '/usage',
+              'info',
             ]
-          )
-        );
+          ),
+          activity: 'usage',
+        });
       }
     }
   }
 };
-/**
- * Limit event-only notices to a day.
- * @param {Services} s - Live sources
- * @param {number} now - Clock
- * @param {Item[]} rows - Destination
- * @returns {Promise<void>}
- */
-export const alertNotices = async (s, now, rows) => {
-  const alerts = await s.eventsLog.recent({ types: ['alert'], limit: 50 });
-  for (const e of alerts) {
-    if (
-      ![
-        'node.stale',
-        'updates.security',
-        'orchestrator.needs_login',
-        'orchestrator.needs_setup',
-      ].includes(String(e.data.kind)) &&
-      e.at > now - 24 * hour
-    ) {
-      rows.push(
-        item('alert', String(e.id), [
-          String(e.data.kind ?? 'Alert'),
-          String(e.data.text ?? ''),
-          e.at,
-          '/',
-          new Map([
-            ['error', 'critical'],
-            ['warn', 'warning'],
-          ]).get(String(e.data.level)) ?? 'info',
-        ])
-      );
-    }
-  }
-};
-
 /**
  * Store file diagnostics are for administrators.
  * @param {Services} s - Live sources

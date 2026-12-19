@@ -24,7 +24,10 @@ The feed shows the newest notices first and combines repeated alerts. Choose **N
 or **Unread only** to narrow the feed. Opening a notice marks it read. Use the three dots to
 mark it unread, snooze it for an hour or a day, dismiss it or mute its kind. Open **Filter**
 to unmute a kind.
-Reading and dismissing only change your inbox. The information feed shows at most 50 notices.
+Reading and dismissing only change your inbox. Expand an activity count to see earlier
+updates. Activity leaves the unread list after 24 hours. The feed keeps the newest 50
+activity posts from the last seven days. Older posts leave the feed automatically.
+Orchestrator stale notices clear when the orchestrator resumes work.
 People limited to projects see their projects’ jobs and approvals and their own requests.
 Fleet notices are omitted for these people.
 

@@ -18,8 +18,12 @@ export const jobNotices = async (
     before && ['id < ?', before],
   ]);
   const order = finished ? 'finished_at DESC, id DESC' : 'id DESC';
+  const reason =
+    store.driver === 'postgres'
+      ? "metadata ->> 'parkReason'"
+      : "json_extract(metadata, '$.parkReason')";
   const rows = await store.all(
-    `SELECT id,title,state,attempts,updated_at,finished_at FROM jobs ${where} ORDER BY ${order} LIMIT ?`,
+    `SELECT id,title,state,attempts,updated_at,finished_at, ${reason} AS reason FROM jobs ${where} ORDER BY ${order} LIMIT ?`,
     [...params, finished ? 50 : 1000]
   );
   return rows.map(row => ({
@@ -27,6 +31,7 @@ export const jobNotices = async (
     title: String(row.title),
     state: String(row.state),
     attempts: Number(row.attempts),
+    held: row.state === 'parked' && row.reason === 'held',
     at: Number(row.finished_at ?? row.updated_at),
   }));
 };

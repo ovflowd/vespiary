@@ -627,6 +627,9 @@ Each release's notes are its section of this file (see
 - While notifications are open, your reply and the “Close the request” choice survive
   filter and layout changes. Sending a reply keeps any edits you make while it sends.
 
+- Notifications group progress updates and show formatted text and relative times.
+  The bell counts only items that need your attention.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

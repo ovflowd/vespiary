@@ -2,16 +2,16 @@ import { ID_PREFIX } from '#core/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 
-import { digestLine } from './notifications.mjs';
-import { effectivePermissions, listensTo } from './permissions.mjs';
-import { sqlList, bindOperations, fromJson, toJson } from './utils.mjs';
+import { postKind } from './notification-posts.mjs';
+import { bindOperations, toJson } from './utils.mjs';
+import { messageOf, list, readState, notices } from './web-chat-history.mjs';
+
+/** @import {ChatDeps} from './web-chat-history.mjs' */
 
 /** @import { Row } from '#store/types.d.ts' */
 /**
  * @import {
- *   Person,
  *   ServiceDeps,
- *   Services,
  *   WebChatMessage,
  *   WebChatMessageInput,
  *   WebChatPart,
@@ -19,36 +19,6 @@ import { sqlList, bindOperations, fromJson, toJson } from './utils.mjs';
  *   WebChatUploadInput,
  * } from './types.d.ts'
  */
-
-/** The most messages one read returns. */
-const PAGE_LIMIT = 200;
-
-/**
- * A message row as the API returns it.
- *
- * @param {Row} row - The row
- * @param {Map<string,string>} [lines] - Authorized digest lines by notification key
- * @returns {WebChatMessage} The message
- */
-const messageOf = (row, lines) => {
-  const digest = row.kind === 'digest';
-  const parts = fromJson(row.parts, []);
-  return {
-    id: Number(row.id),
-    direction: row.direction,
-    kind: digest ? 'notice' : row.kind,
-    text: digest
-      ? /** @type {string[]} */ (parts)
-          .map(key => lines?.get(key))
-          .filter(Boolean)
-          .join('\n')
-      : row.text,
-    parts: digest ? [] : parts,
-    requestId: row.request_id ?? null,
-    receivedAt: row.received_at === null ? null : Number(row.received_at),
-    createdAt: Number(row.created_at),
-  };
-};
 
 /**
  * An upload row, with where it is stored.
@@ -79,8 +49,8 @@ const uploadOf = row => ({
 const append = async ({ store, clock }, input) => {
   const row = await store.get(
     `INSERT INTO web_chat_messages
-       (person_id, direction, kind, text, parts, request_id, created_at, owner_only, approval_id, project_id, required_roles)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+       (person_id, direction, kind, text, parts, request_id, created_at, owner_only, approval_id, project_id, required_roles, notification_kind)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
     [
       input.personId,
       input.direction,
@@ -93,155 +63,11 @@ const append = async ({ store, clock }, input) => {
       input.approvalId ?? null,
       input.projectId ?? null,
       input.requiredRoles ? toJson(input.requiredRoles) : null,
+      postKind(input),
     ]
   );
 
   return messageOf(/** @type {Row} */ (row));
-};
-
-/**
- * @typedef {ServiceDeps & {
- * people: Services['people'],
- * inbox: (person: Person) => ReturnType<typeof import('./notifications.mjs').inboxOf>
- * }} ChatDeps
- */
-
-// Old digests have no source keys. Exclude their unlinked outbound copies
-// even on databases still receiving writes from a previous daemon.
-const legacyDigest = `direction = 'out' AND request_id IS NULL AND kind IN ('text','notice')
-  AND (text LIKE 'warning · % · %' OR text LIKE 'critical · % · %'
-    OR text LIKE 'info · % · %' OR text LIKE 'success · % · %')`;
-
-/** Match at least one authorized key before applying a limit or counting. */
-const digestVisible = {
-  sqlite:
-    'EXISTS (SELECT 1 FROM json_each(parts) WHERE value IN (SELECT value FROM json_each(?)))',
-  postgres:
-    'EXISTS (SELECT 1 FROM jsonb_array_elements_text(parts) WHERE value IN (SELECT jsonb_array_elements_text(?::jsonb)))',
-};
-
-/**
- * Apply the same current rights before pagination and before counting.
- * @param {ChatDeps} deps - Services
- * @param {string} personId - Thread owner
- * @returns Visible rows and their current digest lines
- */
-const visibility = async ({ people, store, inbox }, personId) => {
-  const person = await people.get(personId, { idOnly: true });
-  const { projects, actions } = effectivePermissions(person);
-  const conditions = ['person_id = ?'];
-  const params = [personId];
-  if (
-    !listensTo(person, { chatKind: 'dm', channelId: 'web' }) ||
-    !actions.some(action => action === 'ask' || action === 'request')
-  ) {
-    conditions.push('1=0');
-  }
-  if (!person.roles.includes('owner')) {
-    conditions.push('owner_only = 0');
-  }
-  const matches = person.roles.map(role => {
-    params.push(`%"${role}"%`);
-    return 'required_roles LIKE ?';
-  });
-  conditions.push(`(${['required_roles IS NULL', ...matches].join(' OR ')})`);
-  if (!actions.includes('approve')) {
-    conditions.push("kind <> 'approval'");
-  }
-  conditions.push(
-    "(kind <> 'approval' OR EXISTS (SELECT 1 FROM approvals a WHERE a.id = web_chat_messages.approval_id))"
-  );
-  if (projects) {
-    let allowed = '1=0';
-    if (projects.length) {
-      allowed = `project_id IN (SELECT id FROM projects WHERE id IN ${sqlList(projects)} OR name IN ${sqlList(projects)})`;
-      params.push(...projects, ...projects);
-    }
-    conditions.push(
-      `((project_id IS NULL AND kind <> 'approval') OR ${allowed})`
-    );
-  }
-  conditions.push(`NOT (${legacyDigest})`);
-  /** @type {Map<string,string>} */
-  const lines = new Map();
-  const digest = await store.get(
-    "SELECT 1 FROM web_chat_messages WHERE person_id = ? AND kind = 'digest' LIMIT 1",
-    [personId]
-  );
-  if (digest) {
-    const { items } = await inbox(person);
-    for (const row of items) {
-      lines.set(row.key, digestLine(row));
-    }
-  }
-  if (lines.size) {
-    conditions.push(`(kind <> 'digest' OR ${digestVisible[store.driver]})`);
-    params.push(toJson([...lines.keys()]));
-  } else {
-    conditions.push("kind <> 'digest'");
-  }
-  return { sql: conditions.join(' AND '), params, lines };
-};
-
-/**
- * A person's messages after `after`, oldest first; without `after`, the
- * newest page.
- *
- * @param {ChatDeps} deps - The store
- * @param {string} personId - Whose thread
- * @param {{ after?: number, before?:number, limit?: number }} [page] - Where to start, and
- * how many
- * @returns {Promise<WebChatMessage[]>} The messages
- */
-const list = async (deps, personId, page = {}) => {
-  const { store } = deps;
-  const { sql, params, lines } = await visibility(deps, personId);
-  const limit = Math.min(page.limit ?? PAGE_LIMIT, PAGE_LIMIT);
-
-  if (page.after !== undefined) {
-    const rows = await store.all(
-      `SELECT * FROM web_chat_messages WHERE ${sql} AND id > ?
-       ORDER BY id LIMIT ?`,
-      [...params, page.after, limit]
-    );
-
-    return rows.map(row => messageOf(row, lines));
-  }
-
-  const rows = await store.all(
-    `SELECT * FROM web_chat_messages WHERE ${sql}
-     ${page.before === undefined ? '' : 'AND id < ?'} ORDER BY id DESC LIMIT ?`,
-    page.before === undefined
-      ? [...params, limit]
-      : [...params, page.before, limit]
-  );
-
-  return rows.map(row => messageOf(row, lines)).toReversed();
-};
-
-/**
- * How far a person read, and how many answers came after that.
- *
- * @param {ChatDeps} deps - The store
- * @param {string} personId - Whose thread
- * @returns {Promise<{ readId: number, unread: number }>} The last message
- * read, and the answers since
- */
-const readState = async (deps, personId) => {
-  const { store } = deps;
-  const { sql, params } = await visibility(deps, personId);
-  const read = await store.get(
-    'SELECT read_id FROM web_chat_reads WHERE person_id = ?',
-    [personId]
-  );
-  const readId = read ? Number(read.read_id) : 0;
-  const count = await store.get(
-    `SELECT COUNT(*) AS n FROM web_chat_messages
-     WHERE ${sql} AND direction = 'out' AND id > ?`,
-    [...params, readId]
-  );
-
-  return { readId, unread: Number(count?.n ?? 0) };
 };
 
 /**
@@ -505,6 +331,7 @@ export const createWebChatService = deps =>
     append,
     list,
     readState,
+    notices,
     markRead,
     markReceived,
     addUpload,

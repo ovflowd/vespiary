@@ -1,7 +1,7 @@
 import { h } from 'preact';
 
 import { classes } from '../lib/html.mjs';
-import { parseCodeSpans } from '../lib/markdown/inline.mjs';
+import { parseCodeSpans, parseInline } from '../lib/markdown/inline.mjs';
 import { MAX_MARKDOWN_CHARS, parseMarkdown } from '../lib/markdown/parse.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -209,3 +209,13 @@ export const InlineCode = ({ text }) => {
     typeof node === 'string' ? node : h('code', null, node.text)
   );
 };
+
+/**
+ * Format text inside a linked row without creating nested links.
+ * @param {string} text - Message or title
+ * @returns {Markup} Escaped inline content
+ */
+export const inlineMarkdown = text =>
+  text.length > MAX_MARKDOWN_CHARS
+    ? text
+    : renderInline(parseInline(text, 0, true));

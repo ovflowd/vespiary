@@ -4,11 +4,17 @@ import { conflict, notFound } from '#core/errors.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
 
 import {
+  readState,
+  retained,
+  groupNotices,
+  feedOf,
+} from './notification-groups.mjs';
+import { alertNotices, recoveries, webNotices } from './notification-posts.mjs';
+import {
   item,
   fleet,
   accountNotices,
   storeNotices,
-  alertNotices,
 } from './notification-sources.mjs';
 import { readableProjects } from './read-scope.mjs';
 
@@ -38,12 +44,15 @@ export const deliverySchema = z.strictObject({
         'account',
         'node',
         'usage',
+        'activity',
+        'terms',
+        'ci',
         'alert',
         'store',
         'doctor',
       ])
     )
-    .max(11),
+    .max(14),
   channels: z.array(z.enum(['web', 'telegram', 'discord'])).max(3),
   start: z.number().int().min(0).max(23),
   end: z.number().int().min(0).max(23),
@@ -122,26 +131,44 @@ const derive = async (s, scope, now) => {
     );
   }
   for (const j of [...jobs, ...finished]) {
-    rows.push(
-      item('job', j.id + j.state + j.attempts, [
+    const done = j.state === 'succeeded';
+    const severity = done || j.held ? 'info' : 'warning';
+    rows.push({
+      ...item(done ? 'activity' : 'job', j.id + j.state + j.attempts, [
         j.title,
         j.state,
         j.at,
         `/jobs/${j.id}`,
-        new Map([
-          ['succeeded', 'success'],
-          ['failed', 'critical'],
-        ]).get(j.state),
-      ])
-    );
+        j.state === 'failed' ? 'critical' : severity,
+      ]),
+      activity: done ? 'finished' : undefined,
+    });
   }
-  if (projectIds === null) {
+  await otherSources(s, scope, now, rows);
+  return retained(
+    rows.toSorted((a, b) => b.at - a.at),
+    now
+  );
+};
+
+/**
+ * Keep unrestricted fleet data and per-recipient deliveries separate.
+ * @param {Services} s - Live sources
+ * @param {Scope} scope - Caller
+ * @param {number} now - Snapshot time
+ * @param {Item[]} rows - Scoped inbox
+ */
+const otherSources = async (s, scope, now, rows) => {
+  const recovered = recoveries(s);
+  if (scope.projectIds === null) {
     await fleet(s, now, rows);
-    await alertNotices(s, now, rows);
+    await alertNotices(s, now, rows, recovered);
     await accountNotices(s, now, rows);
     await storeNotices(s, scope, now, rows);
   }
-  return rows.toSorted((a, b) => b.at - a.at || a.key.localeCompare(b.key));
+  if (scope.recipientId) {
+    await webNotices(s, scope.recipientId, rows, recovered);
+  }
 };
 
 /**
@@ -184,40 +211,34 @@ export const notifications = async (s, scope, now, page) => {
   const { change } = page;
   const rows = await derive(s, scope, now);
   const previous = await s.kv.get(namespace, scope.owner);
-  const state = new Map(rows.map(row => [row.key, previous?.[row.key]]));
-  const muted = new Set(/** @type {string[]} */ (previous?.muted ?? []));
-  const alerts = groupAlerts(rows, state, now);
-  await saveChanges(s, scope, now, { state, alerts, muted, previous, change });
-  const delivery = await s.kv.get('notification-delivery', scope.owner);
-  const visible = rows.filter(
-    row => !muted.has(row.kind) && !(state.get(row.key) > now)
+  const state = new Map(
+    rows.map(row => [row.key, readState(row, previous?.[row.key], now)])
   );
-  let informational = 0;
-  const feed = visible
-    .filter(
-      row =>
-        (row.kind !== 'alert' || alerts.has(row.key)) &&
-        (actionable(row) || ++informational <= 50)
-    )
-    .map(row => {
-      const keys = alerts.get(row.key) ?? [row.key];
-      return {
-        ...row,
-        read: keys.every(key => state.get(key) === -1),
-        occurrences: keys.length,
-      };
+  const muted = new Set(/** @type {string[]} */ (previous?.muted ?? []));
+  if (change) {
+    const groups = groupNotices(rows, state, now);
+    await saveChanges(s, scope, now, {
+      state,
+      groups,
+      muted,
+      previous,
+      change,
     });
-  const actions = feed.filter(actionable);
+  }
+  const delivery = await s.kv.get('notification-delivery', scope.owner);
+  const feed = feedOf(rows, state, muted, now);
+  const actions = feed.filter(row => row.actionable);
+  const query = page.query?.toLowerCase();
+  /** @param {{title:string,detail:string}} row - Searchable occurrence */
+  const matches = row =>
+    !query || `${row.title} ${row.detail}`.toLowerCase().includes(query);
   const items = feed.filter(
     row =>
       (!page.kind || row.kind === page.kind) &&
       (!page.severity || row.severity === page.severity) &&
-      (!page.actions || actionable(row)) &&
+      (!page.actions || row.actionable) &&
       (!page.unread || !row.read) &&
-      (!page.query ||
-        `${row.title} ${row.detail}`
-          .toLowerCase()
-          .includes(page.query.toLowerCase()))
+      (matches(row) || row.history?.some(matches))
   );
   const end = page.cursor + page.limit;
   return scrubRecord({
@@ -232,35 +253,15 @@ export const notifications = async (s, scope, now, page) => {
   });
 };
 
-/** @param {Item[]} rows - Scoped notices
- * @param {Map<string,number>} state - Read and snooze decisions
- * @param {number} now - Clock
- * @returns Alert keys by newest visible occurrence */
-const groupAlerts = (rows, state, now) => {
-  /** @type {Map<string,string[]>} */
-  const groups = new Map();
-  for (const row of rows) {
-    if (row.kind === 'alert' && (state.get(row.key) ?? 0) <= now) {
-      const id = JSON.stringify([row.title, row.detail, row.severity]);
-      const keys = groups.get(id) ?? [];
-      keys.push(row.key);
-      groups.set(id, keys);
-    }
-  }
-  return new Map([...groups.values()].map(keys => [keys[0], keys]));
-};
-/** @param {Item} row - Current notice */
-const actionable = row => ['critical', 'warning'].includes(row.severity);
-
 /** @param {Services} s - Live sources
  * @param {Scope} scope - Caller
  * @param {number} now - Clock
- * @param {{state:Map<string,number>,alerts:Map<string,string[]>,muted:Set<string>,previous:any,change?:z.infer<typeof notificationChange>}} snapshot - Current personal state */
+ * @param {{state:Map<string,number|undefined>,groups:Map<string,Item[]>,muted:Set<string>,previous:any,change?:z.infer<typeof notificationChange>}} snapshot - Current personal state */
 const saveChanges = async (
   s,
   scope,
   now,
-  { state, alerts, muted, previous, change }
+  { state, groups, muted, previous, change }
 ) => {
   if (change?.action === 'delivery') {
     await s.kv.set('notification-delivery', scope.owner, change);
@@ -281,7 +282,7 @@ const saveChanges = async (
       if (!state.has(change.key)) {
         throw notFound('Notification no longer available');
       }
-      for (const key of alerts.get(change.key) ?? [change.key]) {
+      for (const { key } of groups.get(change.key) ?? [change]) {
         state.set(
           key,
           {

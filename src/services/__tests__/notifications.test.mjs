@@ -111,10 +111,10 @@ it('derives updates, packages, advisories, offline nodes, alerts and requests', 
   await s.eventsLog.append('alert', { data: { level: 'info', text: 'done' } });
   await s.requests.post({ source: 'web', text: 'help', fromLabel: 'bob' });
   const result = await notifications(s, all, now + 180000, page);
-  assert.equal(result.count, 5);
+  assert.equal(result.count, 3);
   assert.equal(result.critical, 2);
   assert.deepEqual(result.items.map(r => r.kind).toSorted(), [
-    'alert',
+    'activity',
     'node',
     'request',
     'security',
@@ -168,8 +168,8 @@ it('resolves tunnel, account and usage conditions without exposing errors', asyn
   const data = await notifications(s, all, now, page);
   assert.deepEqual(data.items.map(r => r.kind).toSorted(), [
     'account',
+    'activity',
     'node',
-    'usage',
   ]);
   assert.doesNotMatch(JSON.stringify(data), /sensitive reason/);
   await s.accounts.setError(account.id, null);
@@ -189,16 +189,18 @@ it('resurfaces a snoozed job and replaces it with a finished notice', async () =
   );
   await s.queue.park(job.id, actor);
   const pending = await notifications(s, all, clock.now(), page);
-  assert.equal(pending.count, 1);
+  assert.equal(pending.count, 0);
+  assert.equal(pending.items.length, 1);
   const key = pending.items[0]?.key ?? '';
   const muted = await notifications(s, all, clock.now(), {
     ...page,
     change: { action: '1h', key },
   });
   assert.equal(muted.count, 0);
+  assert.deepEqual(muted.items, []);
   clock.advance(3600000);
   const again = await notifications(s, all, clock.now(), page);
-  assert.equal(again.count, 1);
+  assert.equal(again.items.length, 1);
   await s.queue.resume(job.id, actor);
   const lease = await s.queue.lease({ nodeId: 'n1' });
   assert.ok(lease);
@@ -345,7 +347,7 @@ it('collapses repeated alerts before paging and applies personal changes to the 
   const { services: s, clock } = t;
   for (const text of ['same', 'different', 'same']) {
     await s.eventsLog.append('alert', {
-      data: { kind: 'orchestrator.stale', level: 'warn', text },
+      data: { kind: 'hooks', level: 'error', text },
     });
     clock.advance(1000);
   }
