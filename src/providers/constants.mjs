@@ -127,10 +127,10 @@ export const CODEX_WINDOW_SCAN = Object.freeze({
 });
 
 /**
- * Two reports of a window whose resets are closer than this describe the same
+ * Two reports of a window whose resets differ by at most this describe the same
  * window (Claude Code rounds its resets to the second, Codex counts them down).
  */
-export const SAME_RESET_MS = 60_000;
+export const SAME_RESET_MS = 5 * 60_000;
 
 /**
  * How long a guided sign-in may wait for its person. Codex's device codes

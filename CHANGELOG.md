@@ -512,6 +512,8 @@ Each release's notes are its section of this file (see
 - New and restored accounts inherit active usage limits even after a lower or failed refresh.
 - Small shifts in reported reset times no longer cause usage refreshes to lose active limits or
   clear account cooldowns early.
+- Job reports keep separate usage periods, and drifting reset times can no longer extend a full
+  account’s cooldown indefinitely.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

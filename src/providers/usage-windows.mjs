@@ -359,64 +359,70 @@ export const observed = (windows, observedAt) =>
   windows.map(window => ({ ...window, observedAt }));
 
 /**
- * A newer observation of a known window. One without a percentage (a Claude
- * event that names the window but not how full it is) keeps the known
- * percentage while it describes the same window, so it does not erase it.
+ * Keep the first reset as the period anchor, even when a later reading
+ * supplies the maximum. Otherwise a drifting countdown can renew a limit.
  *
- * @param {ObservedWindow} known - The known observation
- * @param {ObservedWindow} next - The newer one
- * @returns {ObservedWindow} What to keep
+ * @param {ObservedWindow} known - First reset and peak so far
+ * @param {ObservedWindow} next - Another observation of this period
+ * @returns {ObservedWindow} Merged observation
  */
 const mergeWindow = (known, next) => {
-  if (next.resetsAt !== null && next.resetsAt <= next.observedAt) {
-    return known;
-  }
-  const sameWindow =
-    next.resetsAt === null ||
-    (known.resetsAt !== null &&
-      Math.abs(next.resetsAt - known.resetsAt) < SAME_RESET_MS);
   if (
-    sameWindow &&
-    known.resetsAt !== null &&
-    known.resetsAt > next.observedAt &&
-    next.usedPercent !== null &&
-    known.usedPercent !== null &&
-    next.usedPercent < known.usedPercent
+    next.observedAt < known.observedAt &&
+    (known.resetsAt === null ||
+      (next.usedPercent ?? -1) <= (known.usedPercent ?? -1))
   ) {
     return known;
   }
-  if (next.usedPercent !== null || known.usedPercent === null || !sameWindow) {
-    return next;
+  if (
+    known.resetsAt !== null &&
+    next.usedPercent !== null &&
+    next.usedPercent < (known.usedPercent ?? 0)
+  ) {
+    return known;
   }
-
   return {
     ...next,
-    usedPercent: known.usedPercent,
-    resetsAt: next.resetsAt ?? known.resetsAt,
+    usedPercent: next.usedPercent ?? known.usedPercent,
+    resetsAt: known.resetsAt,
   };
 };
 
 /**
- * Keeps the newest observation of each window kind.
+ * Match observations against the original resets in arrival order.
  *
  * @param {ObservedWindow[]} current - What is known
  * @param {ObservedWindow[]} incoming - New observations
- * @returns {ObservedWindow[]} Merged windows, by kind
+ * @returns {ObservedWindow[]} Merged windows, by kind and reset
  */
 export const newestWindows = (current, incoming) => {
-  /** @type {Map<string, ObservedWindow>} */
-  const byKind = new Map();
-  for (const window of [...current, ...incoming]) {
-    const key = window.kind;
-    const known = byKind.get(key);
-    if (!known) {
-      byKind.set(key, window);
-    } else if (window.observedAt >= known.observedAt) {
-      byKind.set(key, mergeWindow(known, window));
+  /** @type {ObservedWindow[]} */
+  const result = [];
+  for (const group of Map.groupBy(
+    [...current, ...incoming],
+    w => w.kind
+  ).values()) {
+    /** @type {ObservedWindow[]} */
+    const periods = [];
+    for (const window of group) {
+      const { resetsAt } = window;
+      const index = periods.findIndex(prior =>
+        resetsAt === null
+          ? prior.resetsAt === null || window.usedPercent === null
+          : prior.resetsAt !== null &&
+            Math.abs(resetsAt - prior.resetsAt) <= SAME_RESET_MS
+      );
+      if (index < 0) {
+        periods.push(window);
+      } else {
+        periods[index] = mergeWindow(periods[index], window);
+      }
     }
+    result.push(
+      ...periods.toSorted((a, b) => (a.resetsAt ?? 0) - (b.resetsAt ?? 0))
+    );
   }
-
-  return [...byKind.values()].toSorted((a, b) => a.kind.localeCompare(b.kind));
+  return result.toSorted((a, b) => a.kind.localeCompare(b.kind));
 };
 
 /**

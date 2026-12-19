@@ -58,6 +58,7 @@ describe('usage windows service', () => {
   it('keeps a full weekly limit through 1000 distinct session resets', async () => {
     const account = await codexAccount('main');
     const { usageRefresh, usageWindows, accounts } = t.services;
+    const firstSession = t.clock.now() + HOUR + 1000;
     const reset = t.clock.now() + 7 * 24 * HOUR;
     await saveProbeWindows(usageRefresh.deps, account, [
       seen('weekly', 100, { resetsAt: reset }),
@@ -79,7 +80,8 @@ describe('usage windows service', () => {
         assert.deepEqual(
           saved?.windows.map(w => [w.kind, w.usedPercent, w.resetsAt]),
           [
-            ['session', 10, session.resetsAt],
+            ['session', 10, firstSession],
+            ...(count > 301 ? [['session', 10, firstSession + 301000]] : []),
             ['weekly', 100, reset],
           ]
         );
@@ -111,11 +113,36 @@ describe('usage windows service', () => {
     const low = seen('weekly', 10, { resetsAt: now + 3 * HOUR });
     assert.deepEqual(
       mergeUsageWindows([first], [low, later, next], now, true),
-      [{ ...first, resetsAt: later.resetsAt }, next]
+      [first, next]
     );
   });
 
-  it('keeps the newest observation of each window per account, and lists them with labels', async () => {
+  it('anchors alternating job and probe readings even when the peak changes', async () => {
+    const account = await codexAccount('main');
+    const { usageWindows, usageRefresh } = t.services;
+    const source = { provider: account.provider, accountId: account.id };
+    const reset = t.clock.now() + HOUR;
+    await usageWindows.record({ ...source, windows: [seen('weekly', 70)] });
+    t.clock.advance(4 * 60_000);
+    await saveProbeWindows(usageRefresh.deps, account, [seen('weekly', 100)]);
+    t.clock.advance(60_000);
+    await usageWindows.record({ ...source, windows: [seen('weekly', 5)] });
+    t.clock.advance(60_000);
+    const next = seen('weekly', 10);
+    await saveProbeWindows(usageRefresh.deps, account, [next]);
+    const saved = await usageWindows.get(source);
+    assert.deepEqual(
+      saved?.windows.map(w => [w.usedPercent, w.resetsAt]),
+      [
+        [100, reset],
+        [10, next.resetsAt],
+      ]
+    );
+    const limited = await t.services.accounts.get(account.id);
+    assert.equal(limited.cooldownUntil, reset);
+  });
+
+  it('keeps the peak of each period per account, and lists them with labels', async () => {
     const account = await codexAccount('main');
     await t.services.usageWindows.record({
       provider: 'codex',
@@ -144,7 +171,7 @@ describe('usage windows service', () => {
       record?.windows.map(window => [window.kind, window.usedPercent]),
       [
         ['session', 25],
-        ['weekly', 40],
+        ['weekly', 99],
       ]
     );
     const listed = await t.services.usageWindows.list();

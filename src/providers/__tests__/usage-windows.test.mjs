@@ -280,6 +280,6 @@ describe('newestWindows', () => {
       ...window('session', null, 6),
       resetsAt: NOW + 5 * 3_600_000,
     };
-    assert.deepEqual(newestWindows([known], [next]), [next]);
+    assert.deepEqual(newestWindows([known], [next]), [known, next]);
   });
 });

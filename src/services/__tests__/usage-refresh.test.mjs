@@ -594,3 +594,111 @@ for (const order of [0, 1]) {
     assert.equal(calls, 3);
   });
 }
+
+it('keeps both weekly periods across a passive session and cached refresh', async () => {
+  await using t = await createTestServices();
+  const { accounts, usageWindows, usageRefresh } = t.services;
+  const provider = 'claude';
+  const { id } = await accounts.create({
+    provider,
+    label: 'main',
+    authKind: 'oauth_token',
+    secret: 'same',
+  });
+  const source = { provider, accountId: id };
+  const observedAt = t.clock.now();
+  const reset = observedAt + 3600000;
+  const weekly = {
+    kind: 'weekly',
+    usedPercent: 100,
+    observedAt,
+    resetsAt: reset,
+    windowMinutes: null,
+  };
+  await usageWindows.record({ ...source, windows: [weekly] });
+  const next = observedAt + 7200000;
+  const request = async () => Response.json(quota(provider, next, 5));
+  const first = await usageRefresh.refresh(id, 0, request);
+  assert.equal(first.results[0].status, 'refreshed');
+  t.clock.advance(1000);
+  await usageWindows.record({
+    ...source,
+    windows: [
+      {
+        ...weekly,
+        kind: 'session',
+        usedPercent: 10,
+        observedAt: t.clock.now(),
+      },
+    ],
+  });
+  const cached = await usageRefresh.refresh(id, 0, request);
+  assert.equal(cached.results[0].status, 'recent');
+  const saved = await usageWindows.get(source);
+  assert.deepEqual(
+    saved?.windows.map(w => [w.kind, w.usedPercent, w.resetsAt]),
+    [
+      ['session', 10, reset],
+      ['weekly', 100, reset],
+      ['weekly', 5, next],
+    ]
+  );
+  const account = await accounts.get(id);
+  assert.equal(account.cooldownUntil, reset);
+  const blocked = await accounts.candidates(provider);
+  assert.deepEqual(blocked, []);
+  t.clock.set(reset);
+  const free = await accounts.candidates(provider);
+  assert.equal(free[0]?.id, id);
+});
+
+it('expires a full period through 1000 minute-by-minute reset shifts and a restart', async () => {
+  await using t = await createTestServices();
+  const provider = 'claude';
+  const { id } = await t.services.accounts.create({
+    provider,
+    label: 'main',
+    authKind: 'oauth_token',
+    secret: 'same',
+  });
+  const reset = t.clock.now() + 3600000;
+  const request = async () =>
+    Response.json(quota(provider, t.clock.now() + 3600000, 5));
+  let services = t.services;
+  const initial = await services.usageRefresh.refresh(id, 0, async () =>
+    Response.json(quota(provider, reset))
+  );
+  assert.equal(initial.results[0].status, 'refreshed');
+  assert.ok(t.storePath);
+  const store = openStore({ driver: 'sqlite', path: t.storePath });
+  try {
+    for (let minute = 1; minute <= 1000; minute++) {
+      t.clock.advance(60000);
+      if (minute === 4) {
+        services = createServices({
+          ...t.services.usageRefresh.deps,
+          paths: t.paths,
+          store,
+        });
+      }
+      const result = await services.usageRefresh.refresh(id, 0, request);
+      assert.equal(result.results[0].status, 'refreshed');
+      if ([1, 5, 6, 59, 60, 120, 1000].includes(minute)) {
+        const account = await services.accounts.get(id);
+        assert.equal(
+          account.cooldownUntil,
+          minute < 60 ? reset : null,
+          String(minute)
+        );
+        const candidates = await services.accounts.candidates(provider);
+        assert.equal(candidates.length, minute < 60 ? 0 : 1);
+        assert.equal(
+          result.results[0].windows?.[0].usedPercent,
+          minute < 60 ? 100 : 5
+        );
+      }
+    }
+  } finally {
+    await store.close();
+  }
+});
