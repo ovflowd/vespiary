@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { assertJobBranch } from '#services/job-branch.mjs';
 import { createTestServices } from '#test/services.mjs';
 
+import { buildGrant } from '../grant.mjs';
 import { control, lanes } from '../merge.mjs';
 import { passed } from '../required-ci.mjs';
 import { invalidate, speculate } from '../speculation.mjs';
@@ -106,4 +108,65 @@ it('waits for the required app and rejects failed runs', () => {
       ),
     /build/
   );
+});
+
+it('protects all queue bases at enqueue and refreshes them before push', async () => {
+  await using t = await createTestServices();
+  const { settings, projects, queue } = t.services;
+  const project = await projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: 'https://example.org/repo',
+    defaultBranch: 'trunk',
+    pushBranches: true,
+    providerOverrides: {
+      mergeQueue: { baseBranches: ['stable'] },
+      land: { baseBranches: ['legacy'] },
+    },
+  });
+  const input = {
+    project: project.name,
+    title: 'work',
+    prompt: 'work',
+    mode: /** @type {const} */ ('rw'),
+    branch: 'staging',
+  };
+  const actor = { by: 'agent' };
+  const job = await queue.enqueue(input, actor);
+  const deps = {
+    services: t.services,
+    host: { fetch, now: Date.now },
+    log: { warn() {} },
+  };
+  const request = {
+    jobId: job.id,
+    projectId: project.id,
+    purpose: /** @type {const} */ ('push'),
+    mode: job.mode,
+  };
+  const before = await buildGrant(deps, request);
+  assertJobBranch(input.branch, before.branchRules);
+  await settings.update('mergeQueue', { baseBranches: ['staging', 'prod'] });
+  const after = await buildGrant(deps, request);
+  for (const branch of ['trunk', 'stable', 'legacy', 'staging', 'prod']) {
+    await assert.rejects(
+      queue.enqueue({ ...input, branch }, actor),
+      /protected/
+    );
+    assert.throws(
+      () => assertJobBranch(branch, after.branchRules),
+      /protected/
+    );
+  }
+  assertJobBranch('feature', after.branchRules);
+
+  await t.store.run("UPDATE settings SET value = ? WHERE key = 'mergeQueue'", [
+    JSON.stringify({ baseBranches: [42] }),
+  ]);
+  settings.invalidate();
+  await assert.rejects(
+    queue.enqueue(input, actor),
+    /Cannot determine protected/
+  );
+  await assert.rejects(buildGrant(deps, request), /Cannot determine protected/);
 });

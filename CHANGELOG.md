@@ -423,6 +423,7 @@ Each release's notes are its section of this file (see
 
 - Configure merge queue defaults and project overrides in Settings, the CLI or MCP.
 - Track reviewed jobs from Queue → Merge queue and follow job badges to entries and landed commits.
+- Ordinary jobs cannot use the default branch or any global or project merge queue base for pushes.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

@@ -36,7 +36,7 @@ import { parseRemote } from './remote.mjs';
 
 /**
  * @typedef {object} GrantDeps
- * @property {Pick<Services, 'git' | 'secrets' | 'kv' | 'projects' | 'audit'>}
+ * @property {Pick<Services, 'git' | 'secrets' | 'kv' | 'projects' | 'audit' | 'settings'>}
  * services - Accounts, secrets, minted tokens and the audit log
  * @property {HostDeps} host - fetch, the clock and binaries
  * @property {Pick<Logger, 'warn'>} log - Where revocation failures go
@@ -338,11 +338,14 @@ export const buildGrant = async (deps, { jobId, projectId, purpose, mode }) => {
   /** @type {GitGrant} */
   const grant = {
     ...profileGrant(profile),
-    ...(purpose === 'push' ? { branchRules: branchRules(project) } : {}),
     transport: null,
     tools: null,
     notes: [],
   };
+  if (purpose === 'push') {
+    const policy = await deps.services.settings.get('mergeQueue');
+    grant.branchRules = branchRules(project, policy.baseBranches);
+  }
   if (!account) {
     return grant;
   }

@@ -137,7 +137,7 @@ export const enqueue = async (deps, input, actor) => {
   const data = parseInput(enqueueSchema, input, 'job');
   await pinReview(store, data);
   const project = await deps.projects.get(data.project);
-  checkRequestedBranch(project, data.branch);
+  await checkRequestedBranch(project, data.branch, deps.settings);
   const swarm = await deps.settings.get('swarm');
   const id = newId(ID_PREFIX.job);
   const kindProvider =
