@@ -156,6 +156,7 @@ export class WebPlatform extends PlatformBase {
       requiredRoles: message.requiredRoles,
       ownerOnly: message.ownerOnly,
       projectId: message.projectId,
+      requiredProjects: message.requiredProjects ?? [],
       approvalId: message.approvalId,
       parts: partsOf(message),
       requestId: message.requestId ?? null,

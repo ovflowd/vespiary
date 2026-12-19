@@ -106,6 +106,41 @@ for (const driver of DRIVERS) {
       assert.equal(stored?.text, digest.text);
     });
 
+    it('withholds legacy job answers from restricted readers but keeps other replies', async () => {
+      const chat = t.services.webChat;
+      const base = /** @type {const} */ ({
+        personId,
+        direction: 'out',
+        kind: 'text',
+      });
+      const help = await chat.append({
+        ...base,
+        text: '**Commands**\n- `/job <id>`',
+      });
+      const text =
+        '**Private** `j_old`\nState succeeded, priority 0, attempt 1/3, codex\nResult: secret';
+      const linked = await chat.append({ ...base, text, requestId: 'r_demo' });
+      for (const answer of [
+        text,
+        '**Running** (1)\n- `123456` Private',
+        '**Queue** (1)\n1. `123456` Private',
+        'Cancelled `123456` Private.',
+      ]) {
+        await chat.append({ ...base, text: answer });
+      }
+      const before = await chat.readState(personId);
+      assert.equal(before.unread, 6);
+      await t.services.people.create({ name: 'Ola', roles: ['owner'] });
+      await t.services.people.update(personId, {
+        roles: ['member'],
+        permissions: { actions: ['ask'], projects: [] },
+      });
+      const history = await chat.list(personId, { limit: 2 });
+      assert.deepEqual(history, [help, linked]);
+      const state = await chat.readState(personId);
+      assert.equal(state.unread, 2);
+    });
+
     it('attaches an upload to one message only, in one transaction', async () => {
       const upload = await addUpload('/tmp/a.png');
       const posted = await t.services.webChat.post({

@@ -66,8 +66,8 @@ const uploadOf = row => ({
 const append = async ({ store, clock }, input) => {
   const row = await store.get(
     `INSERT INTO web_chat_messages
-       (person_id, direction, kind, text, parts, request_id, created_at, owner_only, approval_id, project_id, required_roles)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+       (person_id, direction, kind, text, parts, request_id, created_at, owner_only, approval_id, project_id, required_roles, required_projects)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
     [
       input.personId,
       input.direction,
@@ -80,6 +80,7 @@ const append = async ({ store, clock }, input) => {
       input.approvalId ?? null,
       input.projectId ?? null,
       input.requiredRoles ? toJson(input.requiredRoles) : null,
+      input.requiredProjects ? toJson(input.requiredProjects) : null,
     ]
   );
 
@@ -92,9 +93,22 @@ const append = async ({ store, clock }, input) => {
 
 // Old digests have no per-item access metadata. Keep the rows but never
 // replay them, whether the adapter stored them as text or as notices.
-const digest = `(direction = 'out' AND (request_id IS NULL OR request_id = '')
+const legacy = `required_projects IS NULL AND direction = 'out'
+  AND (request_id IS NULL OR request_id = '')`;
+const digest = `(${legacy}
   AND kind IN ('text', 'notice')
   AND (text LIKE 'warning · %' OR text LIKE 'critical · %' OR text LIKE 'info · %'))`;
+
+// Old job answers lack a trustworthy project list. Only unrestricted
+// readers can see them, even if a short job ID now resolves elsewhere.
+const legacyJobReply = `(${legacy} AND kind = 'text' AND project_id IS NULL AND (
+  text LIKE '**%** %State %, priority %, attempt %'
+  OR text LIKE '**Queue** (%)%' OR text LIKE '**Running** (%)%'
+  OR text LIKE 'Cancelled \`%\` %' OR text LIKE 'Parked \`%\`.'
+  OR text LIKE 'Resumed \`%\`.' OR text LIKE 'Moved \`%\` %'
+  OR text LIKE '\`%\` now has priority %' OR text LIKE 'This cancels % queued job(s)%'
+  OR text LIKE 'You may not change jobs of %'
+))`;
 
 // The previous adapter used text for both titled info notices and command replies.
 const conversation = `(
@@ -110,7 +124,7 @@ const conversation = `(
  * @param {View} view - Part of the stored history to read
  * @returns {Promise<{sql:string, params:string[]}>} Visible rows
  */
-const visibility = async ({ people }, personId, view) => {
+const visibility = async ({ people, store }, personId, view) => {
   const person = await people.get(personId, { idOnly: true });
   const { projects, actions } = effectivePermissions(person);
   const conditions = ['person_id = ?', `NOT ${digest}`];
@@ -144,14 +158,19 @@ const visibility = async ({ people }, personId, view) => {
     "(kind <> 'approval' OR EXISTS (SELECT 1 FROM approvals a WHERE a.id = web_chat_messages.approval_id))"
   );
   if (projects) {
-    let allowed = '1=0';
-    if (projects.length) {
-      allowed = `project_id IN (SELECT id FROM projects WHERE id IN ${sqlList(projects)} OR name IN ${sqlList(projects)})`;
-      params.push(...projects, ...projects);
-    }
+    const required =
+      store.driver === 'postgres'
+        ? 'jsonb_array_elements_text(required_projects) AS needed(value)'
+        : 'json_each(required_projects)';
+    const allowed = projects.length
+      ? `SELECT id FROM projects WHERE id IN ${sqlList(projects)} OR name IN ${sqlList(projects)}`
+      : 'SELECT id FROM projects WHERE 1=0';
     conditions.push(
-      `((project_id IS NULL AND kind <> 'approval') OR ${allowed})`
+      `NOT ${legacyJobReply}`,
+      `((project_id IS NULL AND kind <> 'approval') OR project_id IN (${allowed}))`,
+      `NOT EXISTS (SELECT 1 FROM ${required} WHERE value NOT IN (${allowed}))`
     );
+    params.push(...projects, ...projects, ...projects, ...projects);
   }
   return { sql: conditions.join(' AND '), params };
 };

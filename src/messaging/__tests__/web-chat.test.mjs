@@ -307,6 +307,114 @@ describe('dashboard chat', () => {
     assert.equal(chat.body.unread, 0);
   });
 
+  it('hides stored /job results and their unread count when access ends', async () => {
+    const member = await signIn('Lookup', { roles: ['member'] });
+    const project = await createProject(d.services, 'lookup');
+    await d.services.queue.enqueue(
+      { project: project.id, title: 'Private build', prompt: 'work' },
+      { by: 'test' }
+    );
+    const job = await d.services.queue.lease({ nodeId: 'node' });
+    assert.ok(job);
+    await d.services.queue.complete(job.id, job.leaseToken, {
+      resultSummary: 'Private result',
+    });
+    const command = { json: { text: `/job ${job.id}` } };
+    const posted = await send(member.headers, 'POST', '/messages', command);
+    assert.equal(posted.status, 201);
+    const [, reply] = await threadUntil(member.id, rows => rows.length === 2);
+    assert.match(reply.text, /Private build/);
+    assert.ok(reply.text.includes(job.id));
+    assert.match(reply.text, /Private result/);
+    const path = '/messages?after=0';
+    const initial = await send(member.headers, 'GET', path);
+    assert.equal(initial.body.unread, 1);
+
+    await d.services.people.update(member.id, {
+      permissions: { actions: ['ask'], projects: [] },
+    });
+    const lookup = await send(member.headers, 'GET', `/api/v1/jobs/${job.id}`);
+    assert.equal(lookup.status, 404);
+    const history = await send(member.headers, 'GET', path);
+    assert.equal(history.status, 200);
+    assert.deepEqual(history.body.messages, [posted.body.message]);
+    assert.equal(history.body.unread, 0);
+    await send(member.headers, 'POST', '/messages', command);
+    const denied = await threadUntil(member.id, rows =>
+      rows.some(row => row.text.includes('No job'))
+    );
+    assert.equal(denied.length, 3);
+    await d.services.people.update(member.id, {
+      permissions: { actions: ['ask'], projects: [project.name] },
+    });
+    const restored = await send(member.headers, 'GET', path);
+    assert.deepEqual(restored.body.messages[1], reply);
+    assert.equal(restored.body.unread, 2);
+  });
+
+  it('requires every project in a list reply and keeps ordinary answers', async () => {
+    const member = await signIn('Lists', { roles: ['approver'] });
+    const first = await createProject(d.services, 'one');
+    const second = await createProject(d.services, 'two');
+    const jobs = [];
+    for (const project of [first, second]) {
+      const job = await d.services.queue.enqueue(
+        { project: project.id, title: `Build ${project.name}`, prompt: 'work' },
+        { by: 'test' }
+      );
+      jobs.push(job);
+    }
+    await d.services.people.update(member.id, {
+      permissions: {
+        actions: ['ask', 'queue'],
+        projects: [first.name, second.id],
+      },
+    });
+    const last = jobs.at(-1);
+    assert.ok(last);
+    let count = 0;
+    for (const text of [
+      '/help',
+      '/queue',
+      `/park ${last.id.slice(-6)}`,
+      '/jobs',
+    ]) {
+      await send(member.headers, 'POST', '/messages', { json: { text } });
+      count += 2;
+      await threadUntil(member.id, messages => messages.length === count);
+    }
+    const rows = await d.services.webChat.list(member.id);
+    assert.match(rows[1]?.text ?? '', /Commands/);
+    assert.match(rows[3]?.text ?? '', /Build one/);
+    assert.match(rows[3]?.text ?? '', /Build two/);
+    assert.match(rows[5]?.text ?? '', /Parked/);
+    assert.match(rows[7]?.text ?? '', /Build two/);
+    await d.services.people.update(member.id, {
+      permissions: { actions: ['ask'], projects: [first.id] },
+    });
+    const page = await send(member.headers, 'GET', '/messages?limit=4');
+    assert.deepEqual(page.body.messages, [rows[1], rows[2], rows[4], rows[6]]);
+    assert.equal(page.body.unread, 1);
+    await send(member.headers, 'POST', '/messages', {
+      json: { text: '/queue' },
+    });
+    const current = await threadUntil(member.id, messages =>
+      messages.some(row => row.text.includes('Build one'))
+    );
+    assert.match(current.at(-1).text, /Build one/);
+    assert.doesNotMatch(current.at(-1).text, /Build two/);
+  });
+
+  it('keeps new addressed notices even when they start like a digest', async () => {
+    const member = await signIn('Maintenance', { roles: ['member'] });
+    const text = 'info · Maintenance tonight';
+    await module.hub()?.notifyNow({ kind: 'info', text, to: ['Maintenance'] });
+    const inbox = await send(member.headers, 'GET', '/api/v1/notifications');
+    assert.ok(
+      inbox.body.items.some((/** @type {any} */ item) => item.title === text)
+    );
+  });
+
   it('removes owner and approval notices from history and unread after revocation', async () => {
     const owner = await signIn('Former', { roles: ['owner'] });
     const hub = module.hub();
