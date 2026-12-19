@@ -13,7 +13,10 @@ import { INSTALL_COMMAND } from './constants.mjs';
  * @returns {z.ZodString} The schema
  */
 const text = (max = 500) => z.string().max(max);
-const version = text(64).nullable();
+// System tools also report package versions such as 1:2.47.2-0.1.
+const version = text(64)
+  .regex(/^(?:v|\d+:)?\d+\.\d+(?:[.+~-][0-9A-Za-z]+)*$/)
+  .nullable();
 
 /** A target: `agent:<name>`, `system:<tool>` or `vespiary`. */
 const targetSchema = z

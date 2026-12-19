@@ -1,7 +1,9 @@
+import { hasErrorCode } from '#core/errors.mjs';
 import { deliverySchema, notifications } from '#services/notifications.mjs';
 import { listensTo } from '#services/permissions.mjs';
 import { readableProjects } from '#services/read-scope.mjs';
 
+import { identityOn } from './model.mjs';
 import { dmOn } from './notifier.mjs';
 import { internalNotifySchema } from './outbox.mjs';
 
@@ -42,43 +44,91 @@ const inboxOf = async (services, person, owner, now) => {
 };
 
 /**
- * Send at most one digest per platform per minute, privately. Recheck
- * visibility on each sweep so queued items cannot survive a role change.
- * @param {HubDeps} deps - Leader messaging
+ * Resolve a permitted bot and verify its private destination.
+ * @param {HubDeps} deps - Messaging
  * @param {Person} person - Current recipient
+ * @param {'telegram'|'discord'|'web'} channel - Preferred platform
+ */
+const privateRuntime = async ({ services, hub }, person, channel) => {
+  const runtime = hub
+    .runtimes()
+    .find(
+      r =>
+        r.config.platform === channel &&
+        r.config.enabled &&
+        r.config.dm &&
+        listensTo(person, { channelId: r.id, chatKind: 'dm' })
+    );
+  if (!runtime) {
+    return null;
+  }
+  if (channel !== 'web') {
+    const verified = await services.people.verifiedDm(person, channel, {
+      channelId: runtime.id,
+      id: identityOn(person, channel),
+    });
+    if (!verified) {
+      return null;
+    }
+  }
+  return runtime;
+};
+
+/**
+ * A recipient may have been removed since the sweep began.
+ * @param {HubDeps['services']} services - Current data
+ * @param {string} personId - Recipient id
+ */
+const recipient = async (services, personId) => {
+  try {
+    return await services.people.get(personId, { idOnly: true });
+  } catch (error) {
+    if (hasErrorCode(error, 'E_NOT_FOUND')) {
+      return;
+    }
+    throw error;
+  }
+};
+
+/**
+ * Send at most one digest per platform per minute, privately. Recheck
+ * visibility before each send so queued items cannot survive a role change.
+ * @param {HubDeps} deps - Leader messaging
+ * @param {string} personId - Recipient id
  * @returns {Promise<void>}
  */
-const deliverPerson = async (deps, person) => {
-  const { services, clock, hub } = deps;
-  const owner = `person:${person.id}`;
+const deliverPerson = async (deps, personId) => {
+  const { services, clock } = deps;
+  const owner = `person:${personId}`;
   const raw = await services.kv.get('notification-delivery', owner);
   if (!raw) {
     return;
   }
-  const { kinds, channels, start, end } = deliverySchema.parse(raw);
-  const now = clock.now();
-  if (
-    !kinds.length ||
-    !channels.length ||
-    quiet(start, end, new Date(now).getUTCHours())
-  ) {
-    return;
-  }
-  const { items } = await inboxOf(services, person, owner, now);
-  for (const channel of new Set(channels)) {
-    const runtime = hub
-      .runtimes()
-      .find(
-        r =>
-          r.config.platform === channel &&
-          r.config.dm &&
-          listensTo(person, { channelId: r.id, chatKind: 'dm' })
-      );
+  for (const channel of new Set(deliverySchema.parse(raw).channels)) {
+    const id = `${owner}:${channel}`;
+    const previous = await services.kv.get('notification-sent', id);
+    const person = await recipient(services, personId);
+    if (!person) {
+      return;
+    }
+    const current = await services.kv.get('notification-delivery', owner);
+    if (!current) {
+      return;
+    }
+    const { kinds, channels, start, end } = deliverySchema.parse(current);
+    const now = clock.now();
+    if (
+      !kinds.length ||
+      !channels.includes(channel) ||
+      quiet(start, end, new Date(now).getUTCHours())
+    ) {
+      continue;
+    }
+    const runtime = await privateRuntime(deps, person, channel);
     if (!runtime) {
       continue;
     }
-    const id = `${owner}:${channel}`;
-    const previous = await services.kv.get('notification-sent', id);
+    const { items } = await inboxOf(services, person, owner, now);
     const seen = new Set(previous);
     const pending = items
       .filter(
@@ -117,6 +167,6 @@ export const deliverInbox = async deps => {
   }
   const people = await deps.services.people.list();
   for (const person of people.slice(0, 100)) {
-    await deliverPerson(deps, person);
+    await deliverPerson(deps, person.id);
   }
 };

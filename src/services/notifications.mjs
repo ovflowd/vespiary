@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { conflict, notFound } from '#core/errors.mjs';
+import { scrubRecord } from '#core/scrub.mjs';
 
 import {
   item,
@@ -185,7 +186,7 @@ export const notifications = async (s, scope, now, page) => {
   const info = visible.filter(row => row.severity === 'info').slice(0, 50);
   const items = [...actions, ...info];
   const end = page.cursor + page.limit;
-  return {
+  return scrubRecord({
     delivery,
     count: actions.length,
     critical: actions.filter(row => row.severity === 'critical').length,
@@ -193,5 +194,5 @@ export const notifications = async (s, scope, now, page) => {
       .slice(page.cursor, end)
       .map(row => ({ ...row, read: state.get(row.key) === -1 })),
     next: end < items.length ? end : null,
-  };
+  });
 };

@@ -3,6 +3,7 @@ import { it } from 'node:test';
 
 import { quiet } from '#messaging/notification-delivery.mjs';
 import { createTestServices, createProject } from '#test/services.mjs';
+import { syncBody } from '#updates/schemas.mjs';
 
 import { notifications } from '../notifications.mjs';
 
@@ -235,4 +236,72 @@ it('limits store and doctor warnings to administrators', async () => {
     page
   );
   assert.equal(observer.count, 0);
+});
+
+it('scrubs every update confirmation field from stored reports', async () => {
+  await using t = await createTestServices();
+  const { services: s, clock } = t;
+  const secret = 'token=samplevalue';
+  await s.nodes.register({
+    id: secret,
+    name: secret,
+    role: 'member',
+    version: '1',
+  });
+  await s.kv.set('updates', `report:${secret}`, {
+    checkedAt: clock.now(),
+    items: [
+      {
+        id: secret,
+        label: secret,
+        installed: secret,
+        latest: secret,
+        state: 'outdated',
+        applicable: true,
+      },
+    ],
+  });
+  const result = await notifications(s, all, clock.now(), page);
+  assert.ok(result.items[0]?.update?.item.latest);
+  assert.doesNotMatch(JSON.stringify(result), /samplevalue/);
+});
+
+it('rejects credentials in every satellite version field', () => {
+  const item = {
+    id: 'agent:a',
+    kind: 'agent',
+    label: 'CLI',
+    installed: '1.2',
+    latest: '2.0.0-rc.1+build',
+    source: null,
+    state: 'outdated',
+    install: 'npm',
+    path: null,
+    applicable: true,
+    command: null,
+    note: null,
+  };
+  const last = {
+    requestId: 'a',
+    target: item.id,
+    ok: true,
+    from: item.installed,
+    to: item.latest,
+    at: 1,
+  };
+  const report = {
+    nodeId: 'n',
+    checkedAt: 1,
+    latestCheckedAt: null,
+    items: [item],
+    last,
+  };
+  syncBody.parse({ report });
+  for (const field of ['installed', 'latest', 'from', 'to']) {
+    const bad = { ...report, items: [{ ...item }], last: { ...last } };
+    Object.assign(field in item ? bad.items[0] : bad.last, {
+      [field]: 'token=samplevalue',
+    });
+    assert.equal(syncBody.safeParse({ report: bad }).success, false, field);
+  }
 });

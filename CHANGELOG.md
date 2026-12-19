@@ -506,6 +506,10 @@ Each release's notes are its section of this file (see
 - Open the notification center with the bell or Alt+N to review approvals, requests, jobs and
   fleet warnings. Snooze individual items or opt into private chat digests with quiet hours.
 
+- Notifications scrub sensitive values in update details and confirmations. Digests recheck
+  access before each send. To receive Telegram or Discord digests, use `/link` in a private
+  chat with the bot, even for an account linked before this change.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,
