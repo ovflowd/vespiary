@@ -2,8 +2,8 @@ import { MINUTE_MS } from '#core/constants.mjs';
 import { parseJsonOrNull } from '#core/text.mjs';
 
 import {
-  lenientWindowsSchema,
   mergeUsageWindows,
+  storedWindowsSchema,
   windowActive,
 } from './usage-windows.mjs';
 
@@ -18,8 +18,10 @@ const MIN_INTERVAL = 30000;
  * @returns {ObservedWindow[] | undefined} Still applicable observations
  */
 const readWindows = (reading, now) => {
-  const windows = lenientWindowsSchema.parse(parseJsonOrNull(String(reading)));
-  return windows?.filter(window => windowActive(window, now));
+  const parsed = storedWindowsSchema.safeParse(
+    parseJsonOrNull(String(reading))
+  );
+  return parsed.data?.filter(window => windowActive(window, now));
 };
 
 /**

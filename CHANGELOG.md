@@ -510,6 +510,8 @@ Each release's notes are its section of this file (see
   readings and replaced CLI logins can no longer clear active limits.
 - Accounts sharing a credential now share usage readings and cooldowns across daemon restarts.
 - New and restored accounts inherit active usage limits even after a lower or failed refresh.
+- Small shifts in reported reset times no longer cause usage refreshes to lose active limits or
+  clear account cooldowns early.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

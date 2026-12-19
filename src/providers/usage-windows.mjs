@@ -401,14 +401,13 @@ const mergeWindow = (known, next) => {
  *
  * @param {ObservedWindow[]} current - What is known
  * @param {ObservedWindow[]} incoming - New observations
- * @param {boolean} [byReset] - Keep overlapping provider quota periods distinct
  * @returns {ObservedWindow[]} Merged windows, by kind
  */
-export const newestWindows = (current, incoming, byReset = false) => {
+export const newestWindows = (current, incoming) => {
   /** @type {Map<string, ObservedWindow>} */
   const byKind = new Map();
   for (const window of [...current, ...incoming]) {
-    const key = byReset ? `${window.kind}:${window.resetsAt}` : window.kind;
+    const key = window.kind;
     const known = byKind.get(key);
     if (!known) {
       byKind.set(key, window);

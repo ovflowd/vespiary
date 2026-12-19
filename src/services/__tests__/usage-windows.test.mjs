@@ -6,6 +6,7 @@ import { createTestServices } from '#test/services.mjs';
 import {
   mergeUsageWindows,
   peakPercent,
+  saveProbeWindows,
   windowActive,
 } from '../usage-windows.mjs';
 
@@ -54,6 +55,66 @@ const codexAccount = (label, weight = 1) => {
 };
 
 describe('usage windows service', () => {
+  it('keeps a full weekly limit through 1000 distinct session resets', async () => {
+    const account = await codexAccount('main');
+    const { usageRefresh, usageWindows, accounts } = t.services;
+    const reset = t.clock.now() + 7 * 24 * HOUR;
+    await saveProbeWindows(usageRefresh.deps, account, [
+      seen('weekly', 100, { resetsAt: reset }),
+    ]);
+    for (let count = 1; count <= 1000; count++) {
+      t.clock.advance(1000);
+      const session = seen('session', 10);
+      await saveProbeWindows(usageRefresh.deps, account, [
+        seen('weekly', 5, { resetsAt: reset }),
+        session,
+      ]);
+      if ([15, 16, 100, 1000].includes(count)) {
+        const saved = await usageWindows.get({
+          provider: account.provider,
+          accountId: account.id,
+        });
+        const current = await accounts.get(account.id);
+        assert.equal(current.cooldownUntil, reset, String(count));
+        assert.deepEqual(
+          saved?.windows.map(w => [w.kind, w.usedPercent, w.resetsAt]),
+          [
+            ['session', 10, session.resetsAt],
+            ['weekly', 100, reset],
+          ]
+        );
+      }
+    }
+  });
+
+  it('retains all active limits even beyond the report and period caps', async () => {
+    const account = await codexAccount('main');
+    const { usageRefresh, usageWindows, accounts } = t.services;
+    const limits = Array.from({ length: 17 }, (_, index) =>
+      seen('weekly', 100, { resetsAt: t.clock.now() + (index + 1) * HOUR })
+    );
+    await saveProbeWindows(usageRefresh.deps, account, limits);
+    const saved = await usageWindows.get({
+      provider: account.provider,
+      accountId: account.id,
+    });
+    const current = await accounts.get(account.id);
+    assert.deepEqual(saved?.windows, limits);
+    assert.equal(current.cooldownUntil, t.clock.now() + 17 * HOUR);
+  });
+
+  it('merges jitter within five minutes and retains distinct periods', () => {
+    const now = t.clock.now();
+    const first = seen('weekly', 100);
+    const later = seen('weekly', 5, { resetsAt: now + HOUR + 300000 });
+    const next = seen('weekly', 30, { resetsAt: now + 2 * HOUR });
+    const low = seen('weekly', 10, { resetsAt: now + 3 * HOUR });
+    assert.deepEqual(
+      mergeUsageWindows([first], [low, later, next], now, true),
+      [{ ...first, resetsAt: later.resetsAt }, next]
+    );
+  });
+
   it('keeps the newest observation of each window per account, and lists them with labels', async () => {
     const account = await codexAccount('main');
     await t.services.usageWindows.record({

@@ -215,7 +215,7 @@ export const ACCOUNT_ERROR_MAX = 2000;
  * per provider for runs with no account (`default:<provider>`).
  */
 export const USAGE_WINDOWS_KV = 'usage-windows';
-/** Most windows kept per account. */
+/** Most windows accepted in a single agent report. */
 export const USAGE_WINDOWS_MAX = 16;
 /**
  * An account with a window at or above this percentage, until that window

@@ -44,7 +44,8 @@ const usageWindowSchema = z.object({
   observedAt: z.number().int().min(0),
 });
 
-const usageWindowsSchema = z.array(usageWindowSchema).max(USAGE_WINDOWS_MAX);
+export const storedWindowsSchema = z.array(usageWindowSchema);
+const usageWindowsSchema = storedWindowsSchema.max(USAGE_WINDOWS_MAX);
 
 /**
  * Windows in a file an agent wrote: malformed ones are dropped rather than
@@ -59,8 +60,10 @@ export const lenientWindowsSchema = z.unknown().transform(value => {
 const recordSchema = z.strictObject({
   provider: z.string().min(1).max(64),
   accountId: z.string().min(1).max(64).nullable(),
-  windows: usageWindowsSchema,
+  windows: storedWindowsSchema,
 });
+
+const agentRecordSchema = recordSchema.extend({ windows: usageWindowsSchema });
 
 /**
  * The kv key of an account's windows, or of a provider's runs without one.
@@ -239,6 +242,67 @@ const boundWindow = (window, now, monthly) => {
   };
 };
 
+const RESET_TOLERANCE_MS = 5 * MINUTE_MS;
+
+/**
+ * @param {ObservedWindow} prior - Earlier reset of the same kind
+ * @param {ObservedWindow} next - Next reset in chronological order
+ * @returns {boolean} Whether both readings describe one quota period
+ */
+const samePeriod = (prior, next) => {
+  if (prior.resetsAt === null || next.resetsAt === null) {
+    return prior.resetsAt === next.resetsAt;
+  }
+  return next.resetsAt - prior.resetsAt <= RESET_TOLERANCE_MS;
+};
+
+/**
+ * Combine active provider readings in reset order so jitter advances the
+ * reset without letting a lower reading clear a limit before it expires.
+ *
+ * @param {ObservedWindow[]} windows - Active observations
+ * @returns {ObservedWindow[]} Current and next periods, plus any other limits
+ */
+const quotaPeriods = windows => {
+  /** @type {ObservedWindow[]} */
+  const result = [];
+  for (const group of Map.groupBy(windows, w => w.kind).values()) {
+    /** @type {ObservedWindow[]} */
+    const periods = [];
+    for (const window of group.toSorted(
+      (a, b) => (a.resetsAt ?? 0) - (b.resetsAt ?? 0)
+    )) {
+      const prior = periods.at(-1);
+      if (!prior || !samePeriod(prior, window)) {
+        periods.push(window);
+        continue;
+      }
+      const difference = (window.usedPercent ?? -1) - (prior.usedPercent ?? -1);
+      const fullest =
+        difference > 0 ||
+        (difference === 0 && window.observedAt >= prior.observedAt)
+          ? window
+          : prior;
+      periods[periods.length - 1] = { ...fullest, resetsAt: window.resetsAt };
+    }
+
+    // Only informational periods can give up a slot.
+    const ranked = periods.toSorted(
+      (a, b) => (b.usedPercent ?? -1) - (a.usedPercent ?? -1)
+    );
+    const keep = new Set(ranked.slice(0, 2));
+    for (const period of periods) {
+      if (
+        keep.has(period) ||
+        (period.usedPercent ?? 0) >= USAGE_WINDOW_FULL_PERCENT
+      ) {
+        result.push(period);
+      }
+    }
+  }
+  return result.toSorted((a, b) => a.kind.localeCompare(b.kind));
+};
+
 /**
  * Apply the same bounds and expiry to account and credential readings.
  * @param {ObservedWindow[]} known - Stored observations
@@ -254,14 +318,17 @@ export const mergeUsageWindows = (known, incoming, now, direct) => {
       direct && ['monthly', 'premium'].includes(window.kind)
     )
   );
+  if (direct) {
+    return quotaPeriods(
+      [...known, ...reported].filter(window => windowActive(window, now))
+    );
+  }
   return newestWindows(
-    direct ? known.filter(window => windowActive(window, now)) : known,
+    known,
     reported.filter(
-      window =>
-        (!direct && window.resetsAt === null) || windowActive(window, now)
-    ),
-    direct
-  ).slice(0, USAGE_WINDOWS_MAX);
+      window => window.resetsAt === null || windowActive(window, now)
+    )
+  );
 };
 
 /**
@@ -273,7 +340,11 @@ export const mergeUsageWindows = (known, incoming, now, direct) => {
  * @returns {Promise<UsageWindowsRecord>} What is known now
  */
 const record = async (deps, input, direct = false) => {
-  const data = parseInput(recordSchema, input, 'usage windows');
+  const data = parseInput(
+    direct ? recordSchema : agentRecordSchema,
+    input,
+    'usage windows'
+  );
   const key = windowsKey(data);
   const known = await readRecord(deps, key);
   const now = deps.clock.now();
@@ -305,7 +376,9 @@ export const saveProbeWindows = async (deps, { provider, id }, measured) => {
   const until = Math.max(
     0,
     ...windows
-      .filter(w => (peakPercent([w], clock.now()) ?? 0) >= 100)
+      .filter(
+        w => (peakPercent([w], clock.now()) ?? 0) >= USAGE_WINDOW_FULL_PERCENT
+      )
       .map(
         w =>
           w.resetsAt ??
