@@ -55,6 +55,35 @@ const codexAccount = (label, weight = 1) => {
 };
 
 describe('usage windows service', () => {
+  for (const [kind, windowMinutes, periods] of /** @type {const} */ ([
+    ['session', 300, 3],
+    ['weekly', 10_080, 1],
+  ])) {
+    it(`ignores an expired full ${kind} report replayed in later periods`, async () => {
+      const account = await codexAccount('main');
+      const { accounts, usageRefresh, usageWindows } = t.services;
+      const stale = seen(kind, 100, { resetsAt: null, windowMinutes });
+      const duration = windowMinutes * 60_000;
+      for (let period = 1; period <= periods; period++) {
+        const start = stale.observedAt + period * duration;
+        t.clock.set(start + 60_000);
+        const fresh = seen(kind, 5, {
+          resetsAt: start + duration,
+          windowMinutes,
+        });
+        await saveProbeWindows(usageRefresh.deps, account, [fresh]);
+        const saved = await usageWindows.record({
+          provider: account.provider,
+          accountId: account.id,
+          windows: [stale],
+        });
+        assert.deepEqual(saved.windows, [fresh]);
+        const free = await accounts.candidates(account.provider);
+        assert.equal(free[0]?.id, account.id);
+      }
+    });
+  }
+
   it('keeps a full weekly limit through 1000 distinct session resets', async () => {
     const account = await codexAccount('main');
     const { usageRefresh, usageWindows, accounts } = t.services;
@@ -308,6 +337,12 @@ describe('usage windows service', () => {
 });
 
 describe('usage window helpers', () => {
+  it('drops a passive report at its fallback deadline', () => {
+    const full = seen('session', 100, { resetsAt: null });
+    const deadline = full.observedAt + 5 * HOUR;
+    assert.deepEqual(mergeUsageWindows([], [full], deadline, false), []);
+  });
+
   it('retains unknown quota kinds until their own reset', () => {
     const now = t.clock.now();
     const custom = seen('custom', 100);

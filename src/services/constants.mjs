@@ -236,8 +236,6 @@ export const MODEL_WINDOW_KINDS = Object.freeze([
  * of the same weight, so least recent use still spreads the load.
  */
 export const USAGE_HEADROOM_STEP = 20;
-/** How long a window that gave no reset counts, when it gave no length. */
-export const USAGE_WINDOW_DEFAULT_MINUTES = 300;
 /**
  * The longest a reported window may last or reset after it was seen: a week
  * and a day, so a forged or skewed reset cannot hold an account for longer.

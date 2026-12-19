@@ -10,6 +10,7 @@
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { MINUTE_MS } from '#core/constants.mjs';
 import { readTail } from '#core/fs.mjs';
 
 import {
@@ -19,6 +20,7 @@ import {
   CODEX_WINDOW_SCAN,
   SAME_RESET_MS,
   SESSION_WINDOW_MAX_MINUTES,
+  USAGE_WINDOW_DEFAULT_MINUTES,
   WEEKLY_WINDOW_MIN_MINUTES,
 } from './constants.mjs';
 
@@ -389,6 +391,25 @@ const mergeWindow = (known, next) => {
 };
 
 /**
+ * @param {ObservedWindow} prior - The period's anchor
+ * @param {ObservedWindow} window - Another reading of the same kind
+ * @returns {boolean} Whether the reading belongs to this period
+ */
+const samePeriod = (prior, window) => {
+  if (prior.resetsAt === null) {
+    return window.resetsAt === null;
+  }
+  if (window.resetsAt !== null) {
+    return Math.abs(window.resetsAt - prior.resetsAt) <= SAME_RESET_MS;
+  }
+
+  const minutes =
+    prior.windowMinutes ?? window.windowMinutes ?? USAGE_WINDOW_DEFAULT_MINUTES;
+  const start = prior.resetsAt - minutes * MINUTE_MS;
+  return start <= window.observedAt && window.observedAt <= prior.resetsAt;
+};
+
+/**
  * Match observations against the original resets in arrival order.
  *
  * @param {ObservedWindow[]} current - What is known
@@ -409,13 +430,7 @@ export const newestWindows = (current, incoming) => {
     for (const window of group.toSorted(
       (a, b) => Number(a.resetsAt === null) - Number(b.resetsAt === null)
     )) {
-      const { resetsAt } = window;
-      const index = periods.findIndex(prior =>
-        resetsAt === null
-          ? prior.resetsAt === null || prior.resetsAt > window.observedAt
-          : prior.resetsAt !== null &&
-            Math.abs(resetsAt - prior.resetsAt) <= SAME_RESET_MS
-      );
+      const index = periods.findIndex(prior => samePeriod(prior, window));
       if (index < 0) {
         periods.push(window);
       } else {

@@ -113,6 +113,9 @@ export const SESSION_WINDOW_MAX_MINUTES = 24 * 60;
 /** A Codex window at least this long is the weekly one. */
 export const WEEKLY_WINDOW_MIN_MINUTES = 6 * 24 * 60;
 
+/** Fallback duration when a usage report omits the window length. */
+export const USAGE_WINDOW_DEFAULT_MINUTES = 300;
+
 /** Codex's session logs, inside CODEX_HOME. */
 export const CODEX_SESSIONS_DIR = 'sessions';
 

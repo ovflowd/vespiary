@@ -806,7 +806,7 @@ describe('API server', () => {
           usedPercent: 12,
           resetsAt: null,
           windowMinutes: 300,
-          observedAt: 1,
+          observedAt: Date.now(),
         },
       ],
     });

@@ -254,6 +254,26 @@ const window = (kind, usedPercent, observedAt) => ({
 });
 
 describe('newestWindows', () => {
+  it('only assigns a known reset to observations inside its period', () => {
+    const resetsAt = NOW + 300 * 60_000;
+    const known = {
+      ...window('session', 5, NOW),
+      resetsAt,
+      windowMinutes: 300,
+    };
+    const full = { ...known, usedPercent: 100, resetsAt: null };
+    for (const observedAt of [NOW - 1, resetsAt + 1]) {
+      const outside = { ...full, observedAt };
+      assert.deepEqual(newestWindows([known], [outside]), [outside, known]);
+    }
+    for (const observedAt of [NOW, resetsAt]) {
+      const inside = { ...full, observedAt };
+      assert.deepEqual(newestWindows([inside], [known]), [
+        { ...inside, resetsAt },
+      ]);
+    }
+  });
+
   it('keeps the newest observation of each kind', () => {
     assert.deepEqual(
       newestWindows(
@@ -265,20 +285,18 @@ describe('newestWindows', () => {
   });
 
   it('keeps the known percentage when a newer report of the same window has none', () => {
-    const known = { ...window('session', 85, 5), resetsAt: NOW };
+    const resetsAt = 10;
+    const known = { ...window('session', 85, 5), resetsAt };
     assert.deepEqual(
-      newestWindows(
-        [known],
-        [{ ...window('session', null, 6), resetsAt: NOW }]
-      ),
-      [{ ...window('session', 85, 6), resetsAt: NOW }]
+      newestWindows([known], [{ ...window('session', null, 6), resetsAt }]),
+      [{ ...window('session', 85, 6), resetsAt }]
     );
     assert.deepEqual(newestWindows([known], [window('session', null, 6)]), [
-      { ...window('session', 85, 6), resetsAt: NOW },
+      { ...window('session', 85, 6), resetsAt },
     ]);
     const next = {
       ...window('session', null, 6),
-      resetsAt: NOW + 5 * 3_600_000,
+      resetsAt: resetsAt + 5 * 3_600_000,
     };
     assert.deepEqual(newestWindows([known], [next]), [known, next]);
   });

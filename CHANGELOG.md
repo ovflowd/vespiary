@@ -514,6 +514,7 @@ Each release's notes are its section of this file (see
   clear account cooldowns early.
 - Job reports keep separate usage periods, and drifting reset times can no longer extend a full
   account’s cooldown indefinitely.
+- Expired usage reports without a reset time no longer block accounts in later quota periods.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

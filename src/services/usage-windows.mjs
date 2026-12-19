@@ -1,13 +1,13 @@
 import { z } from 'zod';
 
 import { MINUTE_MS } from '#core/constants.mjs';
+import { USAGE_WINDOW_DEFAULT_MINUTES } from '#providers/constants.mjs';
 import { newestWindows } from '#providers/usage-windows.mjs';
 
 import { setCooldown } from './account-limits.mjs';
 import {
   MODEL_WINDOW_KINDS,
   USAGE_HEADROOM_STEP,
-  USAGE_WINDOW_DEFAULT_MINUTES,
   USAGE_WINDOW_FULL_PERCENT,
   USAGE_WINDOW_MAX_MINUTES,
   USAGE_WINDOWS_KV,
@@ -308,10 +308,7 @@ export const mergeUsageWindows = (known, incoming, now, direct) => {
         direct && ['monthly', 'premium'].includes(window.kind)
       )
     )
-    .filter(
-      window =>
-        (!direct && window.resetsAt === null) || windowActive(window, now)
-    );
+    .filter(window => windowActive(window, now));
   // A synthetic bound on a future-dated report is not a real reset.
   const active = known.filter(
     window =>
