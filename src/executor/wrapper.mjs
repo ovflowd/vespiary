@@ -23,6 +23,7 @@ import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
 import { runGitHooks } from './git-hooks.mjs';
 import { gitConfigEnv } from './git.mjs';
+import { jobEnvironment } from './job-environment.mjs';
 import { createOutputCollector } from './output-collector.mjs';
 import { processStartTime } from './proc.mjs';
 import { wrapperFailure } from './resource-events.mjs';
@@ -367,9 +368,7 @@ const startRun = async options => {
   /** @type {PidInfo} */
   const pidInfo = { pid: process.pid, startTime, attempt: spec.attempt };
   await writeJsonAtomic(files.pidfile, pidInfo, { mode });
-  const env = /** @type {Record<string, string>} */ ({
-    ...(options.env ?? process.env),
-  });
+  const env = jobEnvironment(options.env ?? process.env);
 
   return { spec, files, mode, env, pidInfo, parseOutputLine, adapter };
 };

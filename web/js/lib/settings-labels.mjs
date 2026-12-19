@@ -7,6 +7,8 @@ import { PROVIDERS } from './constants.mjs';
 export const HINTS = /** @type {Record<string, string>} */ ({
   'gitPolicy.deleteMerged':
     'Delete verified job branches merged into the GitHub default branch.',
+  'gitPolicy.ownershipMaxAgeMinutes':
+    'Maximum gap between branch observations. Cleanup runs every 30 minutes.',
   'gitPolicy.retentionDays':
     'Stored preference. Expiry is inactive and unmerged work stays on the remote.',
   'gitPolicy.delivery':

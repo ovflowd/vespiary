@@ -1,7 +1,6 @@
 import { CheckField } from '../../components/fields.mjs';
 import { Badge } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
-import { href } from '../../lib/router.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -9,26 +8,6 @@ import { href } from '../../lib/router.mjs';
  * @typedef {{ cli: string | null, reason: string | null, fix: string | null }} JobTools
  * What gh or glab jobs can get, as the daemon's `jobTools` says it
  */
-
-/** The option each CLI gets, and the token behind it. */
-const OPTIONS =
-  /** @type {Record<string, { label: string, hint: string }>} */ ({
-    gh: {
-      label: 'Give jobs gh',
-      hint: 'Uses a token minted for this repository and the job only. It can open pull requests but can’t push.',
-    },
-    glab: {
-      label: 'Give jobs glab',
-      hint: 'Uses a project access token created for the job and revoked when it ends. GitLab creates these only for Maintainers.',
-    },
-  });
-
-/** What to do in Integrations → Git, by the daemon's `fix`. */
-const FIXES = /** @type {Record<string, string>} */ ({
-  connect: 'Connect a GitHub App or a GitLab token',
-  grant: 'Grant that, then test the account again',
-  test: 'Test the account',
-});
 
 /**
  * The account a project's jobs clone with: the one picked, else the default
@@ -167,66 +146,26 @@ export const withAccount = (draft, picked, { repo, accounts }) => ({
 });
 
 /**
- * Why jobs get no gh or glab, and what would change that in
- * Integrations → Git.
- *
- * @param {JobTools} tools - What the jobs can get
- * @returns {Markup} The hint
+ * Older mappings may still request a token. The daemon ignores that flag.
+ * @param {{ tools: JobTools, checked: boolean, onChange: (checked: boolean) => void }} props - Legacy mapping
+ * @returns {Markup} Credential policy
  */
-const offHint = ({ reason, fix }) => {
-  const step = FIXES[fix ?? ''];
-
-  return step
-    ? html`${reason}. ${step} in
-        <a href=${href('/integrations/git')}>Integrations → Git</a>.`
-    : html`${reason}.`;
-};
-
-/**
- * The option to give jobs gh or glab, as the account allows: gh for a GitHub
- * App, glab for a GitLab token, else off with the reason and what to do in
- * Integrations → Git.
- *
- * @param {{ tools: JobTools, checked: boolean, onChange: (checked: boolean) => void }}
- * props - What the jobs can get, the state and its change handler
- * @returns {Markup} The field
- */
-export const JobToolsField = ({ tools, checked, onChange }) => {
-  const option = OPTIONS[tools.cli ?? ''];
-
-  if (option) {
-    return html`<${CheckField}
-      label=${option.label}
-      hint=${option.hint}
-      checked=${checked}
-      onChange=${onChange}
-    />`;
-  }
-
-  return html`<${CheckField}
+export const JobToolsField = ({ onChange }) =>
+  html`<${CheckField}
     label="Give jobs gh or glab"
     disabled=${true}
     checked=${false}
     onChange=${onChange}
-    hint=${offHint(tools)}
+    hint="Only the daemon uses Git account credentials. Configure pull requests in Git policy."
   />`;
-};
 
 /**
- * The Tools cell of a project row: the CLI its jobs get, or a warning with
- * the reason in its tooltip when gh/glab are on but its account cannot mint
- * their token.
- *
- * @param {{ tools: boolean, jobTools: JobTools }} props - Whether gh/glab
- * are on, and what the daemon says its jobs can get
- * @returns {Markup} The cell's content
+ * @param {{tools:boolean,jobTools:JobTools}} props - Stored mapping
+ * @returns {Markup} Legacy mapping warning
  */
-export const JobToolsBadge = ({ tools, jobTools }) => {
-  if (!tools) {
-    return null;
-  }
-
-  return jobTools.cli
-    ? html`<${Badge} tone="ok">${jobTools.cli}<//>`
-    : html`<${Badge} tone="warn" detail=${jobTools.reason}>gh/glab off<//>`;
-};
+export const JobToolsBadge = ({ tools }) =>
+  tools
+    ? html`<${Badge} tone="warn" detail="Jobs receive no Git CLI credentials."
+        >gh/glab off<//
+      >`
+    : null;

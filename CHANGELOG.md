@@ -504,6 +504,10 @@ Each release's notes are its section of this file (see
   Doctor names affected projects. Pull request text now redacts credentials.
 - Pre-push hooks run in Bubblewrap without agent credentials or network access by default.
 
+- Automatic cleanup checks continuous ownership of merged GitHub branches. Clean up now flags
+  unverified ownership. New branch pushes check classic protection patterns as well as rulesets.
+- Jobs no longer receive gh or glab credentials. The daemon handles Git transport and pull requests.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

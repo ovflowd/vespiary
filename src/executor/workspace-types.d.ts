@@ -59,6 +59,7 @@ export interface RepairInput {
 }
 
 export interface FinalizeInput {
+  observe?: import('#git/ownership.mjs').Observer;
   project?: PushProject;
   account?: Transport | null;
   branchRules?: string[];

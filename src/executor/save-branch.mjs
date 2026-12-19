@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 
 import { scrubError } from '#core/scrub.mjs';
+import { watchPush } from '#git/ownership.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 
 import { commitAccess, grantSigningConfig } from './git-access.mjs';
@@ -53,6 +54,10 @@ export const commitAndPush = async (runtime, item, settings) => {
     const result = await runtime.workspaces.finalize({
       workspace: /** @type {Workspace} */ (workspace),
       project: grant.pushProject,
+      observe:
+        runtime.ctx.config.cluster.mode === 'satellite'
+          ? undefined
+          : watchPush(runtime.ctx.services, job.projectId, item.id, grant),
       account: grant.transport,
       job,
       push,
@@ -66,28 +71,6 @@ export const commitAndPush = async (runtime, item, settings) => {
       pushEnv: { ...runtime.gitEnvironment, ...transport.env },
     });
 
-    if (
-      result.createdBranch &&
-      grant.pushProject?.sourceKind === 'git' &&
-      runtime.ctx.config.cluster.mode !== 'satellite'
-    ) {
-      const receipt = {
-        source: grant.pushProject.source,
-        branch: result.createdBranch,
-        commit: result.commit,
-        jobId: item.id,
-      };
-      await bestEffort(
-        runtime,
-        { what: 'record job branch creation', jobId: item.id },
-        () =>
-          runtime.ctx.services.kv.set(
-            'git-created',
-            JSON.stringify([job.projectId, receipt.source, receipt.branch]),
-            receipt
-          )
-      );
-    }
     return result;
   } finally {
     // Cleanup must never mask a protected-ref change reported by finalize.

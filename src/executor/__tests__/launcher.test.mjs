@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempDisposable, readFile, stat, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtempDisposable,
+  readFile,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -42,7 +48,7 @@ describe('job git configuration', () => {
       const runtime = /** @type {ExecutorRuntime} */ (
         /** @type {unknown} */ ({
           paths: createPaths(dir.path),
-          baseEnv: { PATH: dir.path },
+          baseEnv: { PATH: dir.path, HOME: dir.path },
           isolated,
         })
       );
@@ -54,7 +60,6 @@ describe('job git configuration', () => {
         endpoint: null,
         identity: [['user.name', 'Agent']],
         signing: [['gpg.format', 'ssh']],
-        tools: null,
         invocation: {
           command: 'agent',
           args: [],
@@ -62,6 +67,14 @@ describe('job git configuration', () => {
           stdin: 'ignore',
           parser: 'claude',
           env: {
+            GH_TOKEN: 'private',
+            GITHUB_TOKEN: 'private',
+            GITLAB_TOKEN: 'private',
+            GLAB_TOKEN: 'private',
+            GH_CONFIG_DIR: dir.path,
+            GLAB_CONFIG_DIR: dir.path,
+            XDG_CONFIG_HOME: dir.path,
+            HOME: dir.path,
             GIT_CONFIG_COUNT: '3',
             GIT_CONFIG_KEY_1: 'SAFE.DIRECTORY',
             GIT_CONFIG_VALUE_1: '*',
@@ -72,7 +85,28 @@ describe('job git configuration', () => {
           },
         },
       });
+      await mkdir(runtime.paths.job(input.jobId).scratch, { recursive: true });
+      for (const [cli, file] of [
+        ['gh', 'hosts.yml'],
+        ['glab-cli', 'config.yml'],
+      ]) {
+        const folder = join(dir.path, '.config', cli);
+        await mkdir(folder, { recursive: true });
+        await writeFile(join(folder, file), 'owner-token');
+      }
       const env = await agentEnv(runtime, input);
+      assert.equal(env.HOME, runtime.paths.job(input.jobId).scratch);
+      assert.deepEqual(
+        Object.keys(env).filter(key =>
+          /^(GH_|GITHUB_|GITLAB_|GLAB_|XDG_CONFIG_HOME)/.test(key)
+        ),
+        []
+      );
+      for (const path of ['gh/hosts.yml', 'glab-cli/config.yml']) {
+        await assert.rejects(stat(join(env.HOME, '.config', path)), {
+          code: 'ENOENT',
+        });
+      }
       assert.equal(env.GIT_CONFIG_COUNT, '8');
       assert.equal(env.GIT_CONFIG_KEY_7, 'core.hooksPath');
       assert.equal(env.GIT_CONFIG_VALUE_7, '/dev/null');

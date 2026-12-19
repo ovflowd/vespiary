@@ -1082,32 +1082,9 @@ Who sees what:
   a clone or worktree that a job can edit. Define any required helper directly in that configuration.
 - **Agents** never get a long-lived token or a private key. A GitHub App account mints the
   daemon's token for the job's one repository, with Contents and Metadata only, valid for an hour
-  and revoked when the job ends; the agent never sees it. With a project's `tools` on, a
-  read-write job (never a read-only one) also gets a token for its gh or glab:
-  - GitHub App: a second installation token for the one repository with Contents read, Metadata
-    read and Pull requests write. gh can open and comment on pull requests but cannot push, so the
-    agent cannot go around Vespiary's branch, push and signing. It is valid for an hour and not
-    refreshed: in a longer job gh stops working after that hour, while the daemon's own push mints
-    a fresh token. On GitHub Enterprise Server gh gets it as `GH_ENTERPRISE_TOKEN` with `GH_HOST`.
-  - GitLab: a project access token created for the job with the `api` scope only, Developer role,
-    expiring at the end of the next UTC day (one to two days), revoked when the job ends. Minting
-    one needs a Maintainer's token, and on gitlab.com Premium or Ultimate; when the host refuses,
-    the job runs without glab and its log says why. **What it still reaches:** GitLab has no scope
-    that opens merge requests without `api`, and `api` at Developer can also write to unprotected
-    branches through the API. Protect the default branch, and turn `tools` on only for projects
-    whose jobs should open merge requests.
-
-  `tools` is refused at `git map set` and at a Git import unless the project has a remote
-  repository and the account it resolves to (its own, or its host's default) is a GitHub App or a
-  GitLab token or OAuth account on that repository's host, and unless that account's last test
-  found the App's Pull requests permission or the token's `api` scope, when it recorded them. A
-  GitLab OAuth account also needs a test that read its scopes: a device sign-in asks for
-  `read_user write_repository` unless `--scope` says otherwise, so it has no `api` by default. The
-  dashboard offers gh or glab by the account picked and clears the option whenever a change of
-  account changes the CLI, so going from gh to glab, whose token can write to unprotected branches,
-  is never carried over. Each job checks the same rule again: if the host default changes later,
-  or a test finds the scope or permission gone, jobs run without gh/glab, their log says why, and
-  the dashboard's Repositories tab and `git map ls` mark the project `gh/glab off`.
+  and revoked when the job ends; the agent never sees it. Jobs use scratch as their home and receive no gh or
+  glab login, even with a legacy `tools` mapping. The daemon opens pull requests through the
+  configured account. Use the agent user for filesystem isolation from the daemon.
 
 - **Device sign-ins** (`git accounts login`, `git accounts add --cli-login`, the dashboard's device
   sign-in) answer only the person or token that started them. The host's link is shown as it gives it, and its QR code
@@ -1242,7 +1219,8 @@ Only admins may change [Git policy](git.md) or confirm manual cleanup. Keep host
 branch protection enabled and deny bypass to the project account. Cleanup checks live
 protection and uses a lease on the exact tip. A lease cannot lock host settings or
 detect a branch recreated at the identical commit. Avoid reusing job branch names.
-Automated cleanup requires a primary executor creation record. Review policy before
+Automated cleanup also rechecks the GitHub creation activity recorded during the
+push. A same-tip replacement after that final check can still race deletion. Review policy before
 enabling PR delivery because job titles and configured public URLs can leave the
 instance. Pre-push commands run in Bubblewrap with the worktree, read-only Git data,
 a fresh home and scratch space. Repository hooks have no network access. Only enable

@@ -1,7 +1,7 @@
 import { conflict, notFound } from '#core/errors.mjs';
 import { currentBranchRules } from '#services/job-branch.mjs';
 
-import { APP_TOOLS_PERMISSIONS, MINTED_NAMESPACE } from './constants.mjs';
+import { MINTED_NAMESPACE } from './constants.mjs';
 import {
   accountSecret,
   httpsToken,
@@ -9,12 +9,7 @@ import {
   apiCredential,
 } from './credentials.mjs';
 import { apiBase } from './hosts.mjs';
-import { jobToolsRefusal, projectJobTools } from './job-tools.mjs';
-import {
-  mintProjectToken,
-  revokeInstallationToken,
-  revokeProjectToken,
-} from './minting.mjs';
+import { revokeInstallationToken, revokeProjectToken } from './minting.mjs';
 import { parseRemote } from './remote.mjs';
 import { checkTransportExpiry } from './transport.mjs';
 
@@ -126,109 +121,6 @@ const remember = async (deps, jobId, record) => {
 };
 
 /**
- * gh's environment for a token. gh reads `GH_TOKEN` only for github.com and
- * GHE.com tenants; GitHub Enterprise Server takes `GH_ENTERPRISE_TOKEN`.
- *
- * @param {string} host - The GitHub host
- * @param {string} token - The token
- * @returns {Record<string, string>} The environment
- */
-export const ghEnv = (host, token) => {
-  if (host === 'github.com') {
-    return { GH_TOKEN: token };
-  }
-
-  if (host.endsWith('.ghe.com')) {
-    return { GH_TOKEN: token, GH_HOST: host };
-  }
-
-  return { GH_ENTERPRISE_TOKEN: token, GH_HOST: host };
-};
-
-/**
- * Mints the token gh or glab get in a job: a GitHub App installation token
- * that opens pull requests but cannot push, or a GitLab project access token.
- *
- * @param {GrantDeps} deps - Services and host access
- * @param {{ jobId: string, account: GitAccountRecord, repo: RepoRef }} input
- * - The job, its account (a GitHub App, or a GitLab token or OAuth account)
- * and repository
- * @returns {Promise<Record<string, string>>} The environment
- */
-const mintToolsEnv = async (deps, { jobId, account, repo }) => {
-  if (account.method === 'github-app') {
-    const minted = await httpsToken(deps, account, {
-      repo: repo.path,
-      permissions: APP_TOOLS_PERMISSIONS,
-    });
-    await remember(deps, jobId, {
-      kind: 'github',
-      apiUrl: /** @type {string} */ (apiBase(account)),
-      token: minted.token,
-    });
-
-    return ghEnv(repo.host, minted.token);
-  }
-
-  const apiUrl = /** @type {string} */ (apiBase(account));
-  const { token, apiHost } = await apiCredential(deps, account);
-  const minted = await mintProjectToken(apiHost, {
-    apiUrl,
-    token,
-    path: repo.path,
-    name: `vespiary job ${jobId}`,
-  });
-  await remember(deps, jobId, {
-    kind: 'gitlab',
-    apiUrl,
-    accountId: account.id,
-    project: repo.path,
-    tokenId: minted.id,
-  });
-
-  return { GITLAB_TOKEN: minted.token, GITLAB_HOST: repo.host };
-};
-
-/**
- * The environment gh or glab get in a job: only a token minted for the job,
- * by the same rule the project's settings were checked with, which the
- * account may no longer meet. gh and glab are optional, so an account that
- * cannot mint the token, or a host that refuses to (a GitLab account below
- * Maintainer, gitlab.com Free), leaves the job without them and says why,
- * instead of failing it.
- *
- * @param {GrantDeps} deps - Services and host access
- * @param {{ jobId: string, account: GitAccountRecord, repo: RepoRef }} input
- * - The job, its account and repository
- * @returns {Promise<{ env: Record<string, string> | null, note: string | null }>}
- * The environment, or why there is none
- */
-const toolsEnv = async (deps, input) => {
-  const allowed = projectJobTools(input);
-  if (allowed.reason) {
-    return { env: null, note: jobToolsRefusal(allowed.reason) };
-  }
-
-  let env;
-  try {
-    env = await mintToolsEnv(deps, input);
-  } catch (error) {
-    deps.log.warn(
-      { err: error, jobId: input.jobId },
-      'could not mint a token for gh/glab'
-    );
-    const reason = error instanceof Error ? error.message : String(error);
-
-    return {
-      env: null,
-      note: `gh/glab are not signed in for this job: ${reason}`,
-    };
-  }
-
-  return { env, note: null };
-};
-
-/**
  * The credential the daemon's git uses for a job: the SSH key, or an HTTPS
  * token (a GitHub App's minted for the one repository and remembered for
  * revocation).
@@ -304,17 +196,15 @@ const protectionApi = account => ({
 });
 
 /**
- * What a job clones, commits and pushes with: identity, signing descriptor,
- * transport credential, and a short-lived gh/glab token when the project
- * allows it. Built from the store, so a satellite gets the primary's.
+ * Build the executor's transport, identity and signing grant on the primary.
+ * The legacy tools field stays null for satellites running older releases.
  *
  * @param {GrantDeps} deps - Services and host access
  * @param {{ jobId: string, projectId: string, purpose: GrantPurpose, mode: Job['mode'] }}
  * request - The job, its project, what the grant is for and the job's mode
- * (only read-write jobs get gh/glab: their token can write to the host)
  * @returns {Promise<GitGrant>} The grant
  */
-export const buildGrant = async (deps, { jobId, projectId, purpose, mode }) => {
+export const buildGrant = async (deps, { jobId, projectId, purpose }) => {
   const project = await deps.services.projects.find(projectId);
   if (!project) {
     throw notFound(`project ${projectId} not found`);
@@ -357,24 +247,12 @@ export const buildGrant = async (deps, { jobId, projectId, purpose, mode }) => {
   });
   grant.transport = transport;
 
-  if (resolution.tools && purpose === 'job') {
-    if (mode === 'rw') {
-      const tools = await toolsEnv(deps, { jobId, account, repo });
-      grant.tools = tools.env;
-      if (tools.note) {
-        grant.notes.push(tools.note);
-      }
-    } else {
-      grant.notes.push('gh/glab are signed in only for read-write jobs');
-    }
-  }
-
   await deps.services.audit.record({
     actor: `job:${jobId}`,
     via: 'executor',
     action: 'git.grant',
     target: account.id,
-    data: { projectId, purpose, minted, tools: grant.tools !== null },
+    data: { projectId, purpose, minted, tools: false },
   });
 
   await checkCurrent?.();

@@ -14,6 +14,7 @@ import { deliver, refreshPulls } from '#git/delivery.mjs';
 import { doctorChecks } from '#git/doctor.mjs';
 import { buildGrant } from '#git/grant.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
+import { watchPush } from '#git/ownership.mjs';
 import { deliveryFor, effectivePolicy, renderBody } from '#git/policy.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
@@ -22,7 +23,21 @@ const source = 'https://github.com/acme/demo.git';
 const name = 'vespiary/j_01ma5y04jy5szvrcrdfh45';
 const sha = 'a'.repeat(40);
 const branch = { name, commit: { sha }, protected: false };
-const receipt = { source, branch: name, commit: sha };
+const receipt = {
+  source,
+  branch: name,
+  commit: sha,
+  observedAt: Date.now(),
+  observedSha: sha,
+  creationId: 1,
+};
+const creation = {
+  id: 1,
+  ref: `refs/heads/${name}`,
+  before: '0'.repeat(40),
+  after: sha,
+  pushed_at: new Date().toISOString(),
+};
 
 it('keeps protected, default, queue, foreign and moved refs', () => {
   assert.equal(keepReason(branch, [], receipt, source), null);
@@ -59,11 +74,14 @@ it('previews only witnessed merged tips and defers host-managed deletions', asyn
     await t.services.kv.set(
       'git-created',
       JSON.stringify(['demo', source, ref.name]),
-      { source, branch: ref.name, commit: ref.commit.sha }
+      { ...receipt, branch: ref.name, commit: ref.commit.sha }
     );
   }
   /** @param {string} url - Simulated GitHub request */
   const get = async url => {
+    if (url.startsWith('/activity')) {
+      return [creation];
+    }
     if (url.startsWith('/branches')) {
       return [branch, fix];
     }
@@ -80,11 +98,112 @@ it('previews only witnessed merged tips and defers host-managed deletions', asyn
   const plan = await preview(t.services, source, get, options);
   assert.deepEqual(plan.remove, [branch]);
   assert.deepEqual(plan.keep, [{ name: fix.name, reason: 'unmerged' }]);
+  const unavailable = await preview(
+    t.services,
+    source,
+    async url => {
+      if (url.startsWith('/activity')) {
+        return [];
+      }
+      return get(url);
+    },
+    options
+  );
+  assert.deepEqual(unavailable.remove, []);
   const hosted = await preview(t.services, source, get, {
     ...options,
     skip: 'host managed',
   });
   assert.deepEqual(hosted.remove, []);
+});
+
+it('pins the push activity and invalidates on a later not-found response', async test => {
+  await using t = await createTestServices();
+  const project = await t.services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source,
+  });
+  const api = 'https://api.github.com';
+  const account = {
+    kind: /** @type {const} */ ('https'),
+    host: 'github.com',
+    password: 'fake',
+    username: 'x',
+    expiresAt: null,
+  };
+  const protection = { type: /** @type {const} */ ('github'), api };
+  const observer = watchPush(t.services, project.id, 'j_test', {
+    pushProject: { ...project, protection },
+    transport: account,
+    identity: null,
+    signing: null,
+    notes: [],
+    tools: null,
+  });
+  assert.ok(observer);
+  const started = Date.now();
+  const fake = createFakeHost({
+    [`GET ${api}/repos/acme/demo/activity`]: {
+      body: [{ ...creation, pushed_at: new Date(started).toISOString() }],
+    },
+  });
+  test.mock.method(globalThis, 'fetch', fake.fetch);
+  await observer(name, sha, started);
+  const key = JSON.stringify([project.id, source, name]);
+  const saved = await t.services.kv.get('git-created', key);
+  assert.equal(saved.creationId, creation.id);
+  assert.equal(saved.observedSha, sha);
+  assert.ok(saved.observedAt >= started);
+  await assert.rejects(
+    checkProtection(
+      {
+        url: source,
+        branch: name,
+        exists: true,
+        account,
+        protection,
+        observe: observer,
+      },
+      fake.fetch
+    ),
+    /cannot verify/
+  );
+  await observer(name, sha);
+  const later = await t.services.kv.get('git-created', key);
+  assert.equal(later.invalidated, true);
+});
+
+it('never refreshes away absence or a gap longer than the ownership window', async () => {
+  await using t = await createTestServices();
+  const options = { projectId: 'demo', base: 'main', rules: [], skip: null };
+  const key = JSON.stringify(['demo', source, name]);
+  let visible = false;
+  /** @param {string} url - Repository endpoint */
+  const get = async url => {
+    if (url.startsWith('/branches')) {
+      return visible ? [branch] : [];
+    }
+    if (url.startsWith('/activity')) {
+      return [creation];
+    }
+    return { status: 'behind', ahead_by: 0 };
+  };
+  assert.equal(gitPolicySchema.parse({}).ownershipMaxAgeMinutes, 60);
+  await t.services.kv.set('git-created', key, receipt);
+  await preview(t.services, source, get, options);
+  visible = true;
+  const again = await preview(t.services, source, get, options);
+  assert.deepEqual(again.remove, []);
+  assert.equal(again.keep[0].reason, 'ownership unverified');
+  await t.services.kv.set('git-created', key, {
+    ...receipt,
+    observedAt: Date.now() - 61 * 60000,
+  });
+  for (let i = 0; i < 2; i++) {
+    const stale = await preview(t.services, source, get, options);
+    assert.deepEqual(stale.remove, []);
+  }
 });
 
 it('preserves defaults, uses ordered matches and never expands job text twice', () => {
@@ -265,6 +384,7 @@ it('rebuilds the dry run and audits exactly the confirmed deletion', async () =>
   await t.services.kv.set('git-created', key, receipt);
   const root = 'https://api.github.com/repos/acme/demo';
   const live = { ...branch };
+  const activity = { ...creation };
   const fake = createFakeHost({
     [`GET ${root}`]: {
       body: {
@@ -273,6 +393,7 @@ it('rebuilds the dry run and audits exactly the confirmed deletion', async () =>
         delete_branch_on_merge: false,
       },
     },
+    [`GET ${root}/activity`]: { body: [activity] },
     [`GET ${root}/branches`]: {
       body: [live, { ...branch, name: 'vespiary/foreign' }],
     },
@@ -291,24 +412,49 @@ it('rebuilds the dry run and audits exactly the confirmed deletion', async () =>
     deleted.push(ref);
   };
   const input = { project: project.id };
-  const plan = await cleanup(ctx, input, 'owner', remove);
+  const plan = await cleanup(ctx, input, 'system', remove);
   assert.deepEqual(deleted, []);
   assert.deepEqual(plan.remove, [branch]);
   const confirmed = { ...input, confirm: plan.confirm };
   live.protected = true;
   await assert.rejects(
-    cleanup(ctx, confirmed, 'owner', remove),
+    cleanup(ctx, confirmed, 'system', remove),
     /plan changed/
   );
   assert.deepEqual(deleted, []);
   live.protected = false;
-  await cleanup(ctx, confirmed, 'owner', remove);
+  await cleanup(ctx, confirmed, 'system', remove);
   assert.deepEqual(deleted, plan.remove);
   const entries = await t.services.audit.list({ action: 'git.branch.deleted' });
   assert.equal(entries.length, 1);
   assert.equal(entries[0].target, project.id);
   const record = await t.services.kv.get('git-created', key);
   assert.equal(record, undefined);
+  await t.services.kv.set('git-created', key, receipt);
+  activity.id = 2;
+  const recreated = await cleanup(ctx, input, 'system', remove);
+  assert.deepEqual(recreated.remove, []);
+  const invalid = await t.services.kv.get('git-created', key);
+  assert.equal(invalid.invalidated, true);
+  await assert.rejects(
+    cleanup(ctx, confirmed, 'system', remove),
+    /plan changed/
+  );
+  assert.equal(deleted.length, 1);
+  const manual = await cleanup(ctx, input, 'owner', remove);
+  assert.deepEqual(manual.remove, [
+    { ...branch, reason: 'ownership unverified' },
+  ]);
+  await cleanup(ctx, { ...input, confirm: manual.confirm }, 'owner', remove);
+  assert.equal(deleted.length, 2);
+  const audit = await t.services.audit.list({ action: 'git.branch.deleted' });
+  assert.ok(
+    audit.some(
+      entry =>
+        entry.actor === 'owner' &&
+        entry.data.ownership === 'ownership unverified'
+    )
+  );
 });
 
 it('opens one mention-free PR and follows the host merge', async () => {
@@ -342,6 +488,7 @@ it('opens one mention-free PR and follows the host merge', async () => {
   const key = JSON.stringify([project.id, source, name]);
   await t.services.kv.set('git-created', key, { ...receipt, jobId: job.id });
   const root = 'https://api.github.com/repos/acme/demo';
+  let gone = false;
   const opened = {
     number: 12,
     state: 'open',
@@ -352,17 +499,20 @@ it('opens one mention-free PR and follows the host merge', async () => {
     [`GET ${root}/compare/main...${sha}`]: {
       body: { files: [{ filename: 'a', changes: 2 }] },
     },
-    [`GET ${root}/branches/${encodeURIComponent(name)}`]: {
-      body: {
-        commit: {
-          sha,
-          commit: {
-            message:
-              'Change @owner https://u:private@example.org ghp_private\nAssisted-by: token=private',
+    [`GET ${root}/branches/${encodeURIComponent(name)}`]: () =>
+      gone
+        ? { status: 404 }
+        : {
+            body: {
+              commit: {
+                sha,
+                commit: {
+                  message:
+                    'Change @owner https://u:private@example.org ghp_private\nAssisted-by: token=private',
+                },
+              },
+            },
           },
-        },
-      },
-    },
     [`GET ${root}/pulls`]: { body: [] },
     [`POST ${root}/pulls`]: { body: opened },
     [`GET ${root}/pulls/12`]: {
@@ -390,7 +540,10 @@ it('opens one mention-free PR and follows the host merge', async () => {
     exitCode: 0,
     metadata: { pullRequest },
   });
+  gone = true;
   await refreshPulls(ctx);
+  const missing = await t.services.kv.get('git-created', key);
+  assert.equal(missing.invalidated, true);
   const saved = await t.services.jobs.get(job.id);
   assert.equal(saved.metadata.pullRequest.state, 'merged');
 });
@@ -454,6 +607,28 @@ it('refuses damaged settings before granting, enqueueing, delivering or deleting
   assert.ok(alerts.some(alert => alert.subjectId === project.id));
 });
 
+it('refuses new branches on hosts with unknown protection semantics', async () => {
+  await assert.rejects(
+    checkProtection(
+      {
+        url: source,
+        branch: name,
+        exists: false,
+        protection: { api: 'https://api.github.com', type: 'generic' },
+        account: {
+          kind: 'https',
+          host: 'github.com',
+          password: 'fake',
+          username: 'x',
+          expiresAt: null,
+        },
+      },
+      createFakeHost({}).fetch
+    ),
+    { message: `push refused: cannot verify branch protection for ${name}` }
+  );
+});
+
 it('requires a live unprotected destination on GitHub and GitLab', async () => {
   for (const type of /** @type {const} */ (['github', 'gitlab'])) {
     const host = `${type}.com`;
@@ -475,15 +650,32 @@ it('requires a live unprotected destination on GitHub and GitLab', async () => {
     };
     /** @param {unknown} body - Host response
      * @param {number} status - HTTP status
+     * @param {string[]|null} patterns - Classic rules or denied access
      * @param {boolean} exists - Remote branch exists
      */
-    const verify = (body, status = 200, exists = true) => {
+    const verify = (body, status = 200, exists = true, patterns = null) => {
       const rules =
         type === 'github'
           ? `${base}/rules/branches/${encodeURIComponent(name)}`
           : `${base}/protected_branches`;
       const route = exists ? endpoint : rules;
-      const fake = createFakeHost({ [`GET ${route}`]: { body, status } });
+      const fake = createFakeHost({
+        [`GET ${route}`]: { body, status },
+        [`POST ${api}/graphql`]: {
+          body: patterns
+            ? {
+                data: {
+                  repository: {
+                    branchProtectionRules: {
+                      nodes: patterns.map(pattern => ({ pattern })),
+                      pageInfo: { hasNextPage: false },
+                    },
+                  },
+                },
+              }
+            : { errors: [{ message: 'Forbidden' }] },
+        },
+      });
       return checkProtection(
         {
           url: `https://${host}/acme/demo.git`,
@@ -502,7 +694,27 @@ it('requires a live unprotected destination on GitHub and GitLab', async () => {
     );
     await assert.rejects(verify({ name }), /cannot verify/);
     await assert.rejects(verify({}, 503), /cannot verify/);
-    await verify([], 200, false);
+    if (type === 'github') {
+      await assert.rejects(
+        verify([], 200, false),
+        /cannot verify branch protection for vespiary/
+      );
+      for (const rule of ['vespiary/**', 'vespiary/j_*', '*']) {
+        await assert.rejects(verify([], 200, false, [rule]), /host protects/);
+      }
+      await verify([], 200, false, ['main', 'release/**']);
+    } else {
+      await verify([{ name: 'main' }, { name: 'release/*' }], 200, false);
+      await assert.rejects(
+        verify([{ name: '*' }], 200, false),
+        /host protects/
+      );
+    }
+    await assert.rejects(
+      verify([], 503, false),
+      /cannot verify branch protection for/
+    );
+    await verify([], 200, false, []);
     await assert.rejects(
       verify([{ name: 'vespiary/*' }], 200, false),
       /host protects/

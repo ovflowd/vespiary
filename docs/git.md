@@ -19,8 +19,9 @@ delivery. Policy never turns on branch pushing.
 
 Before an automatic push or retry to a network remote, Vespiary needs a GitHub or GitLab
 account for the project and a successful protection lookup. Existing branches must be
-unprotected. For new branches it checks GitHub branch rules or GitLab protected branch
-patterns. Keep server-side protection enabled and disable bypass for the account.
+unprotected. For new branches it checks both GitHub rulesets and classic protection
+patterns, or GitLab protected branch patterns. Incomplete lookups block the push.
+Keep server-side protection enabled and disable bypass for the account.
 Local repositories have no host API.
 
 If stored project overrides are unreadable or invalid, Vespiary refuses new jobs, push
@@ -49,10 +50,13 @@ Use **Clean up now** to preview saved settings. The CLI equivalent is
 The daemon rebuilds the plan and rejects changes. Each successful removal records
 `git.branch.deleted`. A failure can leave part of the list deleted. Preview again.
 
-Every 30 minutes the leader checks projects with recorded creations. Only unchanged
-GitHub job heads witnessed at creation by the primary executor and reachable from the
-remote default branch qualify. Host-managed deletion takes precedence. Protected
-branches and queue bases stay. Older branches without creation evidence appear under
+Every 30 minutes the leader checks projects with recorded creations. Automatic deletion
+requires a recent observation, an unchanged tip merged into the remote default branch,
+and the same GitHub activity ID recorded at creation. A missing branch, a different
+tip or a gap longer than `ownershipMaxAgeMinutes` (default 60) invalidates the receipt.
+If continuity cannot be verified, **Clean up now** marks otherwise eligible branches
+**ownership unverified**. Check these names before confirming the whole list.
+Host-managed deletion takes precedence. Protected branches and queue bases stay. Older branches without creation evidence appear under
 `keep`. Review these manually. Squashed, abandoned and other unmerged tips stay
 even past the retention preference. Worktrees follow the existing janitor schedule.
 

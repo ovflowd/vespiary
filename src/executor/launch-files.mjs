@@ -16,6 +16,7 @@ import {
 } from './constants.mjs';
 import { chmodNoFollow } from './files.mjs';
 import { gitConfigEnv } from './git.mjs';
+import { jobEnvironment } from './job-environment.mjs';
 import { withUserRuntimeDir } from './launcher.mjs';
 import { checkInstallTree, REVIEW_ARGS } from './review-install.mjs';
 import { saveState } from './state.mjs';
@@ -224,7 +225,7 @@ const providerConfigCount = env => {
 
 /**
  * The environment the wrapper and the agent run with: the minimal one
- * (isolated: with the scratch directory as home), scratch as the temp
+ * (with the scratch directory as home), scratch as the temp
  * directory, the job's identity and API access, the signing config, and the
  * provider's own.
  *
@@ -240,7 +241,7 @@ export const agentEnv = async (runtime, input) => {
   let base;
   if (runtime.isolated) {
     const { XDG_RUNTIME_DIR: _runtimeDir, ...rest } = minimal;
-    base = { ...rest, HOME: scratch };
+    base = rest;
   } else {
     base = await withUserRuntimeDir(minimal);
   }
@@ -259,7 +260,7 @@ export const agentEnv = async (runtime, input) => {
     ? { VESPIARY_URL: input.endpoint.url, VESPIARY_TOKEN: input.endpoint.token }
     : {};
 
-  return {
+  const env = {
     ...base,
     TMPDIR: scratch,
     VESPIARY_COMMIT_MESSAGE: join(scratch, 'commit-message'),
@@ -269,8 +270,9 @@ export const agentEnv = async (runtime, input) => {
     VESPIARY_JOB_ID: input.jobId,
     VESPIARY_PROJECT: input.project.name,
     ...access,
-    ...input.tools,
     ...input.invocation.env,
+    HOME: scratch,
     ...gitConfigEnv(gitConfig, providerConfigCount(input.invocation.env)),
   };
+  return jobEnvironment(env);
 };

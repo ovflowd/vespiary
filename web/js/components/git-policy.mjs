@@ -43,7 +43,7 @@ export const GitPolicy = ({ project, value, onInput }) => {
           ${(plan.deleted ?? plan.remove).length} branches
         </p>
         <ul>
-          ${(plan.deleted ?? plan.remove).map((/** @type {any} */ b) => html`<li>${b.name} · ${b.commit.sha}</li>`)}
+          ${(plan.deleted ?? plan.remove).map((/** @type {any} */ b) => html`<li>${b.name} · ${b.commit.sha}${b.reason && ` · ${b.reason}`}</li>`)}
         </ul>
         <details>
           <summary>Kept (${plan.keep.length})</summary>

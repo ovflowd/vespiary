@@ -725,9 +725,9 @@ describe('git routes', () => {
     assert.deepEqual(grant.identity, { name: 'Bot', email: 'bot@example.com' });
     assert.equal(grant.signing.kind, 'ssh');
     assert.equal(grant.transport.password, 'ghs_job');
-    assert.deepEqual(grant.tools, { GH_TOKEN: 'ghs_tools' });
+    assert.equal(grant.tools, null);
     const released = await client.gitRelease(leased.id, leased.leaseToken);
-    assert.equal(released.revoked, 2);
+    assert.equal(released.revoked, 1);
     await assert.rejects(
       client.gitGrant('j_notmine', leased.leaseToken, 'job')
     );
@@ -769,7 +769,7 @@ describe('git routes', () => {
       );
       assert.equal(grant.transport.password, 'ghs_job');
       const released = await client.gitRelease(leased.id, leased.leaseToken);
-      assert.equal(released.revoked, 2);
+      assert.equal(released.revoked, 1);
       assert.ok(host.calls.length > callsBefore);
       assert.equal(tunnel.connected(), true, 'the tunnel stays up');
       assert.equal(hub.connected('n_gittun'), true);

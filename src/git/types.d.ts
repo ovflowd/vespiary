@@ -147,7 +147,7 @@ export interface GitGrant {
   identity: { name: string; email: string } | null;
   signing: GrantSigning | null;
   transport: Transport | null;
-  /** Environment for gh or glab in the job, short-lived tokens only. */
+  /** Legacy wire field, ignored by the executor and always null on new grants. */
   tools: Record<string, string> | null;
   notes: string[];
 }

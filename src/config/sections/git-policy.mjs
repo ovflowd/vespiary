@@ -35,6 +35,7 @@ const hook = z.strictObject({
 const hooks = z.array(hook).max(32).default([]);
 export const policyFields = z.strictObject({
   deleteMerged: z.boolean().default(true),
+  ownershipMaxAgeMinutes: z.int().min(31).max(1440).default(60),
   retentionDays: z.int().min(0).max(3650).default(14),
   delivery: z.enum([...action.options, 'rules']).default('branch'),
   rules: z.array(rule).max(128).default([]),

@@ -202,6 +202,18 @@ for (const { automatic, account } of [
       globalThis,
       'fetch',
       async (/** @type {string} */ url, /** @type {RequestInit} */ init) => {
+        if (url === `https://${host}/api/graphql`) {
+          return Response.json({
+            data: {
+              repository: {
+                branchProtectionRules: {
+                  nodes: [],
+                  pageInfo: { hasNextPage: false },
+                },
+              },
+            },
+          });
+        }
         if (url === rules) {
           return Response.json([]);
         }
@@ -218,14 +230,11 @@ for (const { automatic, account } of [
     if (!account) {
       assert.equal(done.metadata.pushed, false);
       if (automatic) {
-        assert.match(
-          done.metadata.gitError,
-          /cannot verify live branch protection/
-        );
+        assert.match(done.metadata.gitError, /cannot verify branch protection/);
       } else {
         await assert.rejects(
           pushJob({ ...h.ctx, env }, job.id),
-          /cannot verify live branch protection/
+          /cannot verify branch protection/
         );
       }
       assert.equal(existsSync(marker), false);

@@ -1,3 +1,5 @@
+import { matchesGlob } from 'node:path';
+
 import { conflict } from '#core/errors.mjs';
 import { hostRequest } from '#git/http.mjs';
 import { parseRemote } from '#git/remote.mjs';
@@ -47,7 +49,7 @@ const inspectTips = (refs, destination, isProtected) => {
 };
 
 /**
- * @param {{url:string,ref:string,branchRules:string[],context:Pick<WorkspaceContext,'probe'>}} target - Verified destination
+ * @param {{observe?:import('#git/ownership.mjs').Observer,url:string,ref:string,branchRules:string[],context:Pick<WorkspaceContext,'probe'>}} target - Verified destination
  * @param {GitOptions} pushOptions - Private transport
  * @param {string[]} args - Hardened Git options
  */
@@ -83,6 +85,7 @@ export const inspectBranch = async (target, pushOptions, args) => {
   assertJobBranch(branch, rules);
   const isProtected = protectedRefMatcher(rules);
   const tips = inspectTips(refs, destination, isProtected);
+  await target.observe?.(branch, tips.expected || null);
   if (tips.error) {
     return tips.error;
   }
@@ -127,9 +130,12 @@ export const verifyCreation = async (before, commit, accepted) => {
   );
 };
 
-/** @returns {Error} Refuse ambiguous answers without including host data. */
-const unknownProtection = () =>
-  conflict('push refused: cannot verify live branch protection');
+/**
+ * @param {string} branch - Unqualified ref
+ * @returns {Error} Refuse ambiguous answers without including host data.
+ */
+const unknownProtection = branch =>
+  conflict(`push refused: cannot verify branch protection for ${branch}`);
 
 /**
  * A branch GET cannot distinguish an absent branch from hidden access.
@@ -144,14 +150,14 @@ const creationProtected = ({ body, headers }, github, branch) => {
     headers.get('x-next-page') ||
     headers.get('link')?.includes('rel="next"')
   ) {
-    throw unknownProtection();
+    throw unknownProtection(branch);
   }
   if (github) {
     return body.length > 0;
   }
   return body.some(rule => {
     if (typeof rule?.name !== 'string' || !rule.name) {
-      throw unknownProtection();
+      throw unknownProtection(branch);
     }
     const pattern = String(rule.name)
       .split('*')
@@ -161,7 +167,7 @@ const creationProtected = ({ body, headers }, github, branch) => {
   });
 };
 
-/** @typedef {{url:string,branch:string,exists:boolean,protection?:import('#git/types.d.ts').PushProject['protection'],account?:import('#git/types.d.ts').Transport|null}} ProtectionTarget */
+/** @typedef {{url:string,branch:string,exists:boolean,observe?:import('#git/ownership.mjs').Observer,protection?:import('#git/types.d.ts').PushProject['protection'],account?:import('#git/types.d.ts').Transport|null}} ProtectionTarget */
 
 /** @param {ProtectionTarget} target - Verified push destination */
 const protectionEndpoint = ({ url, branch, exists, protection, account }) => {
@@ -178,7 +184,7 @@ const protectionEndpoint = ({ url, branch, exists, protection, account }) => {
       .split('/')
       .every(part => /^[-.\w]+$/.test(part) && !['.', '..'].includes(part))
   ) {
-    throw unknownProtection();
+    throw unknownProtection(branch);
   }
   const github = protection.type === 'github';
   const base = github
@@ -199,6 +205,88 @@ const protectionEndpoint = ({ url, branch, exists, protection, account }) => {
 };
 
 /**
+ * GitHub's rules endpoint excludes classic protections. Fail closed on
+ * partial GraphQL data and syntax outside the supported fnmatch subset.
+ * @param {ProtectionTarget} target - Proposed branch
+ * @param {import('#git/types.d.ts').FetchLike} fetchFn - Host client
+ * @param {string|null} token - Daemon credential
+ */
+const classicProtection = async (
+  { url, branch, protection },
+  fetchFn,
+  token
+) => {
+  const parts = parseRemote(url)?.path.split('/');
+  if (!protection?.api || parts?.length !== 2 || !token) {
+    throw unknownProtection(branch);
+  }
+  const [owner, name] = parts;
+  const api = `${protection.api.replace(/\/v3$/, '')}/graphql`;
+  const response = await hostRequest(fetchFn, api, {
+    token,
+    verifyEndpoint: true,
+    method: 'POST',
+    body: {
+      query: `query($owner:String!, $name:String!) {
+      repository(owner:$owner,name:$name) {
+        branchProtectionRules(first:100) { nodes { pattern } pageInfo { hasNextPage } }
+      }
+    }`,
+      variables: { owner, name },
+    },
+  }).catch(() => null);
+  return matchesClassic(response, branch);
+};
+
+/**
+ * @param {import('#git/http.mjs').HostResponse|null} response - Classic protections
+ * @param {string} branch - Proposed name
+ */
+const matchesClassic = (response, branch) => {
+  const rules = response?.body?.data?.repository?.branchProtectionRules;
+  if (
+    response?.status !== 200 ||
+    response.body.errors ||
+    rules?.pageInfo?.hasNextPage !== false ||
+    !Array.isArray(rules.nodes)
+  ) {
+    throw unknownProtection(branch);
+  }
+  return rules.nodes.some((/** @type {any} */ node) => {
+    const pattern = node?.pattern;
+    if (
+      typeof pattern !== 'string' ||
+      !pattern ||
+      /[{}\\!()]/.test(pattern) ||
+      pattern.includes('[[:')
+    ) {
+      throw unknownProtection(branch);
+    }
+    return pattern === '*' || matchesGlob(branch, pattern);
+  });
+};
+
+/**
+ * A not-found response while inspecting an existing ref also ends ownership.
+ * @param {ProtectionTarget} target - Advertised destination
+ * @param {import('#git/http.mjs').HostResponse|null} response - Branch lookup
+ */
+const existingProtection = async (target, response) => {
+  const { branch } = target;
+  if (response?.status === 404) {
+    await target.observe?.(branch, null);
+  }
+  if (response?.status !== 200 || response.body?.name !== branch) {
+    throw unknownProtection(branch);
+  }
+  const { commit, protected: protectedBranch } = response.body;
+  if (commit) {
+    await target.observe?.(branch, commit.sha ?? commit.id ?? null);
+  }
+  return protectedBranch;
+};
+
+/**
  * Verify the exact remote ref even for accounts allowed to bypass protection.
  * @param {ProtectionTarget} target - Verified push destination
  * @param {import('#git/types.d.ts').FetchLike} fetchFn - Host client
@@ -214,18 +302,20 @@ export const checkProtection = async (target, fetchFn = fetch) => {
     token,
     verifyEndpoint: true,
   }).catch(() => null);
-  if (response?.status !== 200) {
-    throw unknownProtection();
+  let protectedBranch;
+  if (exists) {
+    protectedBranch = await existingProtection(target, response);
+  } else {
+    if (response?.status !== 200) {
+      throw unknownProtection(branch);
+    }
+    protectedBranch = creationProtected(response, github, branch);
+    if (github && !protectedBranch) {
+      protectedBranch = await classicProtection(target, fetchFn, token);
+    }
   }
-  const { body } = response;
-  if (exists && body?.name !== branch) {
-    throw unknownProtection();
-  }
-  const protectedBranch = exists
-    ? body.protected
-    : creationProtected(response, github, branch);
   if (typeof protectedBranch !== 'boolean') {
-    throw unknownProtection();
+    throw unknownProtection(branch);
   }
   if (protectedBranch) {
     throw conflict('push refused: host protects the destination branch');

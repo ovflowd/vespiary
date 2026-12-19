@@ -30,7 +30,7 @@ was one signing key per node, no way to use different identities for different r
   signer socket, which holds a key no Vespiary process can read), `ssh` or `gpg` (a key generated
   or imported, kept encrypted in the store). A profile can be the global default and the default
   for a list of hosts. It names an account, or a GitHub user, to check its key against.
-- **Mapping**: per project, an account, a profile and whether the job gets `gh`/`glab`. Without a
+- **Mapping**: per project, an account and a profile. Without a
   mapping, the host's default account and profile apply, then the global default profile, then the
   node's `executor.gitUser`/`executor.signing` (old behaviour). A project without any account keeps
   using the daemon's own git credentials.
@@ -42,7 +42,7 @@ expiry and the last check.
 ## Grants
 
 The executor asks for a **grant** before it clones (purpose `job`) and before it pushes (`push`):
-identity, signing descriptor, transport credential, and optional CLI token. A standalone or
+identity, signing descriptor and transport credential. A standalone or
 member node builds it from the store (`src/git/grant.mjs`). A satellite asks the primary with
 `POST /cluster/git/grant`, fenced by the job's lease, so it uses the primary's accounts and
 profiles; that fixes the GH013 case.
@@ -52,12 +52,8 @@ profiles; that fixes the GH013 case.
   satellites).
 - `token`, `oauth` and `ssh` accounts have no short-lived form. The daemon (and a satellite's
   daemon) gets the stored credential for its own git commands, never the agent.
-- `gh`/`glab` in a read-write job get only a short-lived token of their own: a second installation
-  token (GitHub App) with Contents read, Metadata read and Pull requests write, so gh opens pull
-  requests but cannot push, or a GitLab project access token (`api`, Developer) minted for the job,
-  expiring at the end of the next UTC day and revoked at its end. Read-only jobs get none. A token
-  the host refuses to mint leaves the job without gh/glab and adds a note, instead of failing it.
-  `git map set --tools` is refused unless the account the project resolves to can mint one.
+- Owner sign-ins with `gh` and `glab` stay on the node. Both job modes use scratch as
+  their home and receive no Git CLI credentials. The daemon handles pull request delivery.
 - A satellite asks for grants only when its primary lists the `git-grants` feature in its join and
   heartbeat answers; an older primary keeps the satellite on its own executor settings. Any other
   grant failure fails the job rather than commit with the wrong identity.
@@ -115,4 +111,3 @@ never configures git accounts.
 - Signing keys in the signer per profile: the signer still holds one key per socket; a second
   signer instance (another socket) serves another key.
 - Device-flow sessions live in the memory of the node that started them, like provider sign-ins.
-- Refreshing gh's one-hour installation token in long jobs: gh stops working after the hour.

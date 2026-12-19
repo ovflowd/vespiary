@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { z } from 'zod';
 
-import { conflict, invalid } from '#core/errors.mjs';
+import { conflict } from '#core/errors.mjs';
 import { HARDENED_GIT } from '#executor/constants.mjs';
 import { git } from '#executor/git.mjs';
 import { isolatedEnv } from '#executor/publish.mjs';
@@ -14,11 +14,9 @@ import {
   protectedRefMatcher,
 } from '#services/job-branch.mjs';
 
-import { APP_TOOLS_PERMISSIONS } from './constants.mjs';
-import { httpsToken, httpsUsername } from './credentials.mjs';
-import { resolveProject } from './grant.mjs';
-import { apiBase } from './hosts.mjs';
-import { hostRequest, expectOk } from './http.mjs';
+import { httpsUsername } from './credentials.mjs';
+import { githubRepository } from './github-repository.mjs';
+import { observe } from './ownership.mjs';
 import { effectivePolicy } from './policy.mjs';
 import { prepareTransport } from './transport.mjs';
 
@@ -102,61 +100,22 @@ const removeRef = async (url, branch, env) => {
   }
 };
 
-/**
- * Open only the configured GitHub repository.
- * @param {Context} ctx - Primary
- * @param {import('#services/types.d.ts').Project} project - Saved source
- * @param {boolean} pulls - Request PR permissions for an app
- */
-export const githubRepository = async (ctx, project, pulls = false) => {
-  const { services } = ctx;
-  const { repo, account } = await resolveProject(services, project);
-  if (
-    !repo ||
-    repo.host !== 'github.com' ||
-    !account ||
-    apiBase(account) !== 'https://api.github.com' ||
-    account.host !== 'github.com' ||
-    account.hostType !== 'github' ||
-    !/^[-\w]+\/[\w.-]+$/.test(repo.path) ||
-    /\/\.{1,2}$/.test(repo.path)
-  ) {
-    throw invalid('Cleanup requires a github.com project and HTTPS account');
-  }
-  const { token, apiHost, expiresAt } = await httpsToken(ctx, account, {
-    repo: repo.path,
-    ...(pulls ? { permissions: APP_TOOLS_PERMISSIONS } : {}),
-  });
-  /** @param {string} suffix - Repository endpoint
-   * @param {string} method - HTTP verb
-   * @param {unknown} [body] - Request payload */
-  const get = async (suffix, method = 'GET', body = undefined) => {
-    const response = await hostRequest(
-      apiHost.fetch,
-      `https://api.github.com/repos/${repo.path}${suffix}`,
-      { token, verifyEndpoint: true, method, body }
-    );
-    return expectOk(response, 'GitHub cleanup').body;
-  };
-  return { get, repo, account, token, expiresAt };
-};
 /** @typedef {(suffix:string)=>Promise<any>} Reader */
 
 /**
- * Classify all pages before mutating any ref.
- * @param {Context['services']} services - Store
- * @param {string} source - Saved source
- * @param {Reader} get - Repository reader
- * @param {{rules:string[],base:string,skip:string|null,projectId:string}} options - Protected names, default and deferral
+ * Finish the inventory before comparing commits so a failed comparison
+ * cannot suppress an absence observation.
+ * @param {Context['services']} services - Primary
+ * @param {{id:string,source:string}} project - Repository
+ * @param {Reader} get - Host API
+ * @param {number} maxMinutes - Maximum gap
  */
-export const preview = async (
-  services,
-  source,
-  get,
-  { rules, base, skip, projectId }
-) => {
-  const keep = [];
-  const remove = [];
+const inventory = async (services, project, get, maxMinutes) => {
+  const { id: projectId, source } = project;
+  const prefix = `${JSON.stringify([projectId, source]).slice(0, -1)},`;
+  const keys = await services.kv.keys('git-created');
+  const unseen = new Set(keys.filter(key => key.startsWith(prefix)));
+  const observations = [];
   for (let page = 1; ; page++) {
     const raw = await get(`/branches?per_page=100&page=${page}`);
     const branches = z.array(branchSchema).parse(raw);
@@ -164,31 +123,72 @@ export const preview = async (
       if (!branch.name.startsWith('vespiary/')) {
         continue;
       }
-      const saved = await services.kv.get(
-        'git-created',
-        JSON.stringify([projectId, source, branch.name])
-      );
-      let reason = keepReason(branch, rules, saved, source);
-      reason ??= skip;
-      if (!reason) {
-        const compare = await get(
-          `/compare/${encodeURIComponent(base)}...${branch.commit.sha}?per_page=1`
-        );
-        if (
-          !['behind', 'identical'].includes(compare?.status) ||
-          compare?.ahead_by !== 0
-        ) {
-          reason = 'unmerged';
-        }
+      const key = JSON.stringify([projectId, source, branch.name]);
+      if (!unseen.delete(key)) {
+        observations.push({ branch, saved: undefined });
+        continue;
       }
-      if (reason) {
-        keep.push({ name: branch.name, reason });
-      } else {
-        remove.push(branch);
-      }
+      const saved = await observe(services, project, branch.name, {
+        sha: branch.commit.sha,
+        maxMinutes,
+        get,
+      });
+      observations.push({ branch, saved });
     }
     if (branches.length < 100) {
       break;
+    }
+  }
+  for (const key of unseen) {
+    const [, , name] = JSON.parse(key);
+    await observe(services, project, name, { sha: null, maxMinutes });
+  }
+  return observations;
+};
+
+/**
+ * Classify all pages before mutating any ref.
+ * @param {Context['services']} services - Store
+ * @param {string} source - Saved source
+ * @param {Reader} get - Repository reader
+ * @param {{rules:string[],base:string,skip:string|null,projectId:string,maxMinutes?:number,automatic?:boolean}} options - Protected names, default and deferral
+ */
+export const preview = async (
+  services,
+  source,
+  get,
+  { rules, base, skip, projectId, maxMinutes = 60, automatic = true }
+) => {
+  const keep = [];
+  const remove = [];
+  const observations = await inventory(
+    services,
+    { id: projectId, source },
+    get,
+    maxMinutes
+  );
+  for (const { branch, saved } of observations) {
+    let reason = keepReason(branch, rules, saved, source);
+    reason ??= skip;
+    if (!reason) {
+      const compare = await get(
+        `/compare/${encodeURIComponent(base)}...${branch.commit.sha}?per_page=1`
+      );
+      if (
+        !['behind', 'identical'].includes(compare?.status) ||
+        compare?.ahead_by !== 0
+      ) {
+        reason = 'unmerged';
+      }
+    }
+    if (reason) {
+      keep.push({ name: branch.name, reason });
+    } else if (saved?.verified) {
+      remove.push(branch);
+    } else if (automatic) {
+      keep.push({ name: branch.name, reason: 'ownership unverified' });
+    } else {
+      remove.push({ ...branch, reason: 'ownership unverified' });
     }
   }
   return { remove, keep };
@@ -224,9 +224,10 @@ const recheck = async (get, branch, base) => {
  * Bind confirmation to the repository, base, names and tips.
  * @param {Context['services']} services - Primary services
  * @param {import('#services/types.d.ts').Project} project - Repository
+ * @param {boolean} automatic - Scheduled sweep
  * @param {Awaited<ReturnType<typeof githubRepository>>} connection - Verified transport
  */
-const planFor = async (services, project, { get, repo }) => {
+const planFor = async (services, project, automatic, { get, repo }) => {
   const defaults = await services.settings.get('gitPolicy');
   const policy = effectivePolicy(defaults, project.providerOverrides);
   const protectedNames = await currentBranchRules(project, services.settings);
@@ -251,6 +252,8 @@ const planFor = async (services, project, { get, repo }) => {
     base: metadata.default_branch,
     skip,
     projectId: project.id,
+    automatic,
+    maxMinutes: policy.ownershipMaxAgeMinutes,
   });
   const confirm = createHash('sha256')
     .update(
@@ -258,6 +261,7 @@ const planFor = async (services, project, { get, repo }) => {
         project.id,
         project.source,
         metadata.default_branch,
+        automatic,
         remove,
       ])
     )
@@ -280,6 +284,7 @@ export const cleanup = async (ctx, input, actor, removeBranch = removeRef) => {
   const { remove, keep, confirm, metadata } = await planFor(
     services,
     project,
+    actor === 'system',
     connection
   );
   if (!input.confirm) {
@@ -298,7 +303,8 @@ export const cleanup = async (ctx, input, actor, removeBranch = removeRef) => {
   try {
     for (const branch of remove) {
       await recheck(get, branch, metadata.default_branch);
-      await verifyPolicy(services, project, branch);
+      const manual = 'reason' in branch;
+      await verifyPolicy(services, project, branch, { manual, get });
       await removeBranch(
         `https://github.com/${repo.path}.git`,
         branch,
@@ -309,7 +315,11 @@ export const cleanup = async (ctx, input, actor, removeBranch = removeRef) => {
         via: 'git',
         action: 'git.branch.deleted',
         target: project.id,
-        data: { branch: branch.name, commit: branch.commit.sha },
+        data: {
+          branch: branch.name,
+          commit: branch.commit.sha,
+          ownership: manual ? 'ownership unverified' : 'verified',
+        },
       });
       const key = JSON.stringify([project.id, project.source, branch.name]);
       const record = await services.kv.get('git-created', key);
@@ -328,19 +338,22 @@ export const cleanup = async (ctx, input, actor, removeBranch = removeRef) => {
  * @param {Context['services']} services - Primary services
  * @param {import('#services/types.d.ts').Project} project - Previewed repository
  * @param {Branch} branch - Ref to remove
+ * @param {{manual:boolean,get:Reader}} options - Confirmation and host activity
  */
-const verifyPolicy = async (services, project, branch) => {
+const verifyPolicy = async (services, project, branch, { manual, get }) => {
   const latest = await services.projects.get(project.id);
   const defaults = await services.settings.get('gitPolicy');
   const policy = effectivePolicy(defaults, latest.providerOverrides);
   const rules = await currentBranchRules(latest, services.settings);
-  const saved = await services.kv.get(
-    'git-created',
-    JSON.stringify([project.id, project.source, branch.name])
-  );
+  const saved = await observe(services, project, branch.name, {
+    sha: branch.commit.sha,
+    maxMinutes: policy.ownershipMaxAgeMinutes,
+    get,
+  });
   if (
     latest.source !== project.source ||
     !policy.deleteMerged ||
+    (!manual && !saved?.verified) ||
     keepReason(branch, rules, saved, project.source)
   ) {
     throw conflict('Git policy changed. Preview again.');

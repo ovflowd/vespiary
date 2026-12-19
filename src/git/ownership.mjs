@@ -1,0 +1,159 @@
+import { MINUTE_MS } from '#core/constants.mjs';
+
+import { hostRequest } from './http.mjs';
+import { effectivePolicy } from './policy.mjs';
+import { parseRemote } from './remote.mjs';
+
+/** @import {Services,Project} from '#services/types.d.ts' */
+/** @typedef {Pick<Project,'id'|'source'>} Repository */
+/** @typedef {(suffix:string)=>Promise<any>} Reader */
+/** @typedef {(branch:string,sha:string|null,createdSince?:number)=>Promise<void>} Observer */
+
+/**
+ * Pin the newest activity, including deletions, to the actual receive-pack
+ * window. Never adopt a creation first seen by a later sweep.
+ * @param {Reader} get - GitHub API
+ * @param {string} branch - Job branch
+ * @param {string} sha - Pushed commit
+ * @param {number} [since] - Local start of the creating push
+ */
+const creationId = async (get, branch, sha, since) => {
+  const ref = `refs/heads/${branch}`;
+  const events = await get(
+    `/activity?ref=${encodeURIComponent(ref)}&direction=desc&per_page=2`
+  ).catch(() => null);
+  if (!Array.isArray(events) || !events.length) {
+    return null;
+  }
+  const [event, previous] = events;
+  if (event?.ref !== ref) {
+    return null;
+  }
+  if (event.after !== sha || event.before !== '0'.repeat(40)) {
+    return false;
+  }
+  const time = Date.parse(event.pushed_at);
+  if (
+    since !== undefined &&
+    (!(time >= Math.floor(since / 1000) * 1000 && time <= Date.now()) ||
+      previous)
+  ) {
+    return null;
+  }
+  if (!Number.isSafeInteger(event.id) || event.id <= 0) {
+    return null;
+  }
+  return event.id;
+};
+
+/**
+ * Missing, moved or stale observations cannot be healed by a later poll.
+ * @param {Services} services - Primary
+ * @param {Repository} project - Repository
+ * @param {string} branch - Short name
+ * @param {{sha:string|null,maxMinutes:number,get?:Reader}} observation - Live tip or absence, maximum gap and optional activity check
+ */
+export const observe = async (
+  { kv },
+  project,
+  branch,
+  { sha, maxMinutes, get }
+) => {
+  const key = JSON.stringify([project.id, project.source, branch]);
+  let event = null;
+  if (get && sha) {
+    event = await creationId(get, branch, sha);
+  }
+  for (;;) {
+    const saved = await kv.get('git-created', key);
+    if (!saved) {
+      return;
+    }
+    const observedAt = Date.now();
+    const age = observedAt - saved.observedAt;
+    const invalidated = Boolean(
+      saved.invalidated ||
+      !sha ||
+      sha !== saved.commit ||
+      !Number.isSafeInteger(saved.observedAt) ||
+      age < 0 ||
+      age > maxMinutes * MINUTE_MS ||
+      (event !== null && saved.creationId !== event)
+    );
+    const next = { ...saved, observedAt, observedSha: sha, invalidated };
+    const updated = await kv.compareAndSet('git-created', key, saved, next);
+    if (updated) {
+      return {
+        ...next,
+        verified: !invalidated && typeof event === 'number',
+      };
+    }
+  }
+};
+
+/**
+ * Track both executor publication and an owner's deferred push.
+ * @param {Services} services - Primary
+ * @param {string} projectId - Job project
+ * @param {string} jobId - Publishing job
+ * @param {import('./types.d.ts').GitGrant} grant - Daemon transport
+ * @returns {Observer|undefined} Branch observer
+ */
+export const watchPush = (
+  services,
+  projectId,
+  jobId,
+  { pushProject, transport }
+) => {
+  if (pushProject?.sourceKind !== 'git') {
+    return;
+  }
+  const { source } = pushProject;
+  const repo = parseRemote(source);
+  return async (branch, sha, since) => {
+    if (since === undefined || !sha) {
+      const project = await services.projects.get(projectId);
+      const defaults = await services.settings.get('gitPolicy');
+      const policy = effectivePolicy(defaults, project.providerOverrides);
+      await observe(services, { id: projectId, source }, branch, {
+        sha,
+        maxMinutes: policy.ownershipMaxAgeMinutes,
+      });
+      return;
+    }
+    const key = JSON.stringify([projectId, source, branch]);
+    const pending = {
+      source,
+      branch,
+      commit: sha,
+      jobId,
+      observedAt: Date.now(),
+      observedSha: sha,
+      creationId: null,
+    };
+    await services.kv.set('git-created', key, pending);
+    if (
+      repo?.host === 'github.com' &&
+      transport?.kind === 'https' &&
+      transport.host === repo.host &&
+      pushProject.protection?.api === 'https://api.github.com'
+    ) {
+      /** @param {string} suffix - Repository endpoint */
+      const get = async suffix => {
+        const response = await hostRequest(
+          fetch,
+          `https://api.github.com/repos/${repo.path}${suffix}`,
+          { token: transport.password, verifyEndpoint: true }
+        );
+        return response.status === 200 ? response.body : null;
+      };
+      const id = await creationId(get, branch, sha, since);
+      if (id) {
+        await services.kv.compareAndSet('git-created', key, pending, {
+          ...pending,
+          creationId: id,
+        });
+      }
+    }
+  };
+};

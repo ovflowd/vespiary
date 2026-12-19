@@ -202,7 +202,7 @@ export const ProjectsPanel = ({ data, loading, reload }) => {
       description="Which account and profile each project's repository uses."
     >
       <${CliCommands}
-        commands=${['vespiary git map ls', 'vespiary git map set web --account work --profile bot --tools']}
+        commands=${['vespiary git map ls', 'vespiary git map set web --account work --profile bot']}
       />
       <${ImportLink} />
     <//>

@@ -231,6 +231,7 @@ export const finalizeWorkspace = async (context, input) => {
         throw conflict('missing project or branch rules for push');
       }
       const created = await publish({
+        observe: input.observe,
         project: input.project,
         context,
         branchRules: input.branchRules,

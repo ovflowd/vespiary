@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { conflict } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
-import { githubRepository } from './cleanup.mjs';
+import { githubRepository } from './github-repository.mjs';
 import { effectivePolicy, deliveryFor, renderBody } from './policy.mjs';
 
 /** @typedef {Awaited<ReturnType<typeof githubRepository>>['get']} Request */
@@ -130,6 +130,10 @@ const openPull = async (ctx, job, branch, commit) => {
   if (!base) {
     throw conflict('Configure the pull request base');
   }
+  const head = await get(`/branches/${encodeURIComponent(branch)}`);
+  if (head.commit.sha !== commit) {
+    throw conflict('Delivery tip changed');
+  }
   const paths = await selectDelivery(get, policy, job, { base, commit });
   if (!paths) {
     return null;
@@ -137,10 +141,6 @@ const openPull = async (ctx, job, branch, commit) => {
   const previous = await previousPull(get, repo.path, branch);
   if (previous) {
     return previous;
-  }
-  const head = await get(`/branches/${encodeURIComponent(branch)}`);
-  if (head.commit.sha !== commit) {
-    throw conflict('Delivery tip changed');
   }
   const message = z.string().parse(head.commit.commit.message);
   const { publicUrl } = await ctx.services.settings.get('instance');
@@ -209,6 +209,10 @@ export const refreshPulls = async ctx => {
         continue;
       }
       const { get } = await githubRepository(ctx, project, true);
+      // A closed PR retains its head SHA even after the ref disappears.
+      await get(`/branches/${encodeURIComponent(record.branch)}`).catch(
+        () => null
+      );
       const response = await get(`/pulls/${record.number}`);
       const current = pull.parse(response);
       if (

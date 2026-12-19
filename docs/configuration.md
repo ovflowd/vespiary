@@ -336,6 +336,8 @@ See [Git policy](git.md) for project overrides and current limitations.
   `gitPolicy.pullRequest.template`, `gitPolicy.pullRequest.labels`, `gitPolicy.pullRequest.reviewers`,
   `gitPolicy.pullRequest.assignees` and `gitPolicy.pullRequest.requiredReviewers`.
 - `gitPolicy.deleteMerged` defaults on. `gitPolicy.retentionDays` defaults to 14 (0 disables expiry).
+- `gitPolicy.ownershipMaxAgeMinutes` defaults to 60 (31–1440, above the 30-minute sweep interval).
+  A longer gap, missing branch or changed creation event requires manual confirmation.
 - `gitPolicy.landing.baseBranches` adds protected names. Stored landing preferences include
   `gitPolicy.landing.mergeMethod`, `gitPolicy.landing.message`, `gitPolicy.landing.approvalMode`,
   `gitPolicy.landing.approvalHours`, `gitPolicy.landing.requireSignature`, `gitPolicy.landing.checks`,
