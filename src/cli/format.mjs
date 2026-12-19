@@ -67,7 +67,7 @@ export const humanTimes = (value, key = '', now = Date.now()) => {
   if (value && typeof value === 'object') {
     return Object.fromEntries(
       Object.entries(value).map(([name, item]) => [
-        name,
+        escapeControls(name),
         humanTimes(item, name, now),
       ])
     );
@@ -77,7 +77,7 @@ export const humanTimes = (value, key = '', now = Date.now()) => {
     return `${new Date(value).toISOString()} (${formatTime(value, now)})`;
   }
 
-  return value;
+  return typeof value === 'string' ? escapeControls(value) : value;
 };
 
 /**
@@ -149,6 +149,18 @@ export const COLUMN_FORMATS = Object.freeze(
 );
 
 /**
+ * Render terminal controls visibly before adding CLI styling.
+ *
+ * @param {string} text - Untrusted text
+ * @returns {string} Printable text
+ */
+export const escapeControls = text =>
+  text.replaceAll(
+    /\p{Cc}/gu,
+    char => `\\x${char.charCodeAt(0).toString(16).padStart(2, '0')}`
+  );
+
+/**
  * One value as a single-line table cell.
  *
  * @param {unknown} value - The value
@@ -160,12 +172,21 @@ export const formatCell = value => {
   }
 
   if (Array.isArray(value)) {
-    return value.length ? value.join(',') : '-';
+    return value.length ? escapeControls(value.join(',')) : '-';
   }
 
   if (typeof value === 'object') {
-    return JSON.stringify(value);
+    return escapeControls(JSON.stringify(value));
   }
 
-  return String(value).replaceAll(/\s+/g, ' ');
+  return escapeControls(String(value)).replaceAll(/\s+/g, ' ');
 };
+
+/**
+ * Escape each line of a multiline document while preserving line breaks.
+ *
+ * @param {string} text - Document
+ * @returns {string} Terminal-safe document
+ */
+export const escapeLines = text =>
+  text.split('\n').map(escapeControls).join('\n');

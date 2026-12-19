@@ -4,6 +4,7 @@ import { ActionButton } from '../../components/buttons.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
+import { SetupSteps } from '../../components/setup-steps.mjs';
 import { Snippet } from '../../components/snippet.mjs';
 import {
   ACTIONS_COLUMN,
@@ -388,13 +389,21 @@ const NodeShare = ({ node }) => {
 const FilesOff = ({ node, reload }) => {
   const supported = (node.supported ?? []).includes('files');
 
-  /** Switches the capability on and reloads the page. */
+  const [error, setError] = useState('');
+
+  /** Keeps failures beside the switch so the owner can retry in the dialog. */
   const enable = async () => {
-    await api.patch(`/nodes/${encodeURIComponent(node.id)}/capabilities`, {
-      enable: ['files'],
-    });
-    toast(`${node.name}: files on.`, 'ok');
-    await reload();
+    setError('');
+    try {
+      await api.patch(`/nodes/${encodeURIComponent(node.id)}/capabilities`, {
+        enable: ['files'],
+      });
+      await reload();
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Could not switch Files on.'
+      );
+    }
   };
 
   if (!supported) {
@@ -404,23 +413,30 @@ const FilesOff = ({ node, reload }) => {
   }
 
   return html`<div class="card-flow">
-    <p>${node.name} shares no folders. To share some:</p>
-    <ol class="guide">
-      <li>
-        On ${node.name}, name the folders in its own
-        <code>config.yaml</code>, each with a mode (<code>outbox</code>,
-        <code>inbox</code> or <code>read</code>), and restart it:
-        <${Snippet} text=${ROOTS_SNIPPET} label="Copy config" />
-      </li>
-      <li>
-        Switch on its Files capability:
-        <div class="row">
-          <${ActionButton} class="small primary" onClick=${enable}
-            >Switch Files on<//
-          >
-        </div>
-      </li>
-    </ol>
+    <p class="small">${node.name} shares no folders.</p>
+    <${SetupSteps}
+      steps=${[
+        {
+          title: 'Name the folders',
+          description: html`On ${node.name}, add each folder to
+            <code>config.yaml</code> with a mode (<code>outbox</code>,
+            <code>inbox</code> or <code>read</code>). Then restart the node.`,
+          content: html`<${Snippet}
+            filename="config.yaml"
+            text=${ROOTS_SNIPPET}
+            label="Copy config"
+          />`,
+        },
+        {
+          title: 'Switch on Files',
+          description: `Allow Vespiary to access the folders you named on ${node.name}.`,
+          content: html`<${ActionButton} class="primary" onClick=${enable}>
+              <${Icon} name="folder-open" />Switch Files on
+            <//>
+            ${error ? html`<${Notice} tone="danger" role="alert">${error}<//>` : null}`,
+        },
+      ]}
+    />
   </div>`;
 };
 
@@ -444,6 +460,9 @@ export const NodeFiles = ({ node, selfId, reload }) => {
   const away = unreachable(node, selfId);
 
   return html`<div class="card-flow">
+    <p class="small files-enabled" role="status">
+      <${Icon} name="check" /> Files is on
+    </p>
     ${
       away
         ? html`<${Notice} tone="info">${away}<//>

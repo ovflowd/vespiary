@@ -269,14 +269,14 @@ describe('matchSummary', () => {
   });
 });
 
-it('finds Cluster and its tunnel group without a tab', () => {
+it('finds Cluster and its Tunnel tab', () => {
   const cluster = object({ tunnel: object({ pingSec: { type: 'integer' } }) });
   const found = searchSettings(
     settingsIndex({ cluster }),
     ['cluster'],
     'tunnel'
   );
-  assert.equal(entryKeys(cluster), null);
+  assert.deepEqual(entryKeys(cluster), ['tunnel']);
   assert.ok(found?.sections.get('cluster')?.named);
-  assert.ok(found.paths.has('cluster.tunnel'));
+  assert.ok(found.sections.get('cluster')?.entries.has('tunnel'));
 });

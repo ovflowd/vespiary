@@ -258,7 +258,7 @@ export class Listings {
     const repos = body.restarted
       ? body.repos
       : [...(prior ?? []), ...body.repos];
-    const restarted = body.restarted || listing.restarted;
+    const restarted = Boolean(body.restarted);
     this.#update(
       id,
       query

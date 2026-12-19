@@ -17,11 +17,11 @@ import { plural } from '../lib/format.mjs';
 import { useDebounced, useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { subscribe } from '../lib/live.mjs';
+import { readMore, REPLAY } from '../lib/paging.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { location, setQuery } from '../lib/router.mjs';
 import {
   CATEGORY_LABELS,
-  cursorOf,
   fromLive,
   LEVELS,
   logsQuery,
@@ -207,8 +207,7 @@ const useLiveEntries = (filters, shown, add) => {
  */
 
 /**
- * A reader of a page of the log, which adds it after what is shown, or in
- * its place for the first page.
+ * Append unseen log entries, preserving live arrivals during a replay.
  *
  * @param {LogFilters} filters - The filters
  * @param {{ current: Set<string> }} shown - The ids shown or waiting
@@ -216,26 +215,26 @@ const useLiveEntries = (filters, shown, add) => {
  * @returns {(before:string|null,signal:AbortSignal)=>Promise<number>} Reads one page
  */
 const pageReader = (filters, shown, set) => async (before, signal) => {
-  const page = await api.get(`/logs?${logsQuery(filters, before)}`, {
+  const page = await readMore(
+    before ?? '',
     signal,
-  });
-
-  if (signal.aborted) {
-    return 0;
-  }
-
-  /** @type {LogEntry[]} */
-  const fresh = before
-    ? page.entries.filter(
-        (/** @type {LogEntry} */ entry) => !shown.current.has(entry.id)
-      )
-    : page.entries;
-
+    async cursor => {
+      const result = await api.get(`/logs?${logsQuery(filters, cursor)}`, {
+        signal,
+      });
+      return {
+        items: /** @type {LogEntry[]} */ (result.entries),
+        next: result.next,
+      };
+    },
+    shown.current
+  );
+  const fresh = page.items.filter(entry => !shown.current.has(entry.id));
   for (const entry of fresh) {
     shown.current.add(entry.id);
   }
 
-  set.setEntries(current => (before ? [...current, ...fresh] : fresh));
+  set.setEntries(current => [...current, ...fresh]);
   set.setNext(page.next);
   return fresh.length;
 };
@@ -268,7 +267,7 @@ const liveAdder = set => entry => {
     for (const dropped of current.slice(MAX_LIVE - 1)) {
       set.shown.current.delete(dropped.id);
     }
-    set.setNext(cursorOf(/** @type {LogEntry} */ (kept.at(-1))));
+    set.setNext(REPLAY);
 
     return kept;
   });

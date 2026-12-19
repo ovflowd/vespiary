@@ -543,7 +543,7 @@ describe('CLI parity with the dashboard', () => {
       await run(['status'], { check: true });
       await run(['events', '--since', '0', '--limit', '1'], { check: true });
       await run(
-        ['events', '--recent', '--limit', '5', '--type', 'job.queued'],
+        ['events', '--recent', '--limit', '10', '--type', 'job.queued'],
         { check: true }
       );
       await run(['janitor', 'report']);
@@ -736,6 +736,7 @@ describe('CLI parity with the dashboard', () => {
       await run(['nodes', 'undrain', 'n_paritytwo'], { check: true });
       await run(['nodes', 'capabilities', 'n_paritytwo'], { check: true });
       await run(['nodes', 'tunnel', 'n_paritytwo']);
+      await run(['nodes', 'tunnel']);
       await run(['nodes', 'capabilities', 'n_paritytwo', '--enable', 'files'], {
         check: true,
       });

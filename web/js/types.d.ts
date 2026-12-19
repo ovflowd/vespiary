@@ -99,6 +99,9 @@ export interface CheckItem {
   /** What the check found. */
   message: string;
   action?: CheckAction;
+  href?: string;
+  hint?: string;
+  recheck?: () => Promise<void>;
 }
 
 /** GET /auth/state. */

@@ -275,7 +275,10 @@ export const registerLogCommands = (io, program) => {
 
     if (page.next) {
       ctx.out.line(
-        ctx.out.style('dim', `older: vespiary logs --before ${page.next}`)
+        ctx.out.style(
+          'dim',
+          `For older entries, keep the same filters and use --before ${page.next}`
+        )
       );
     }
   });

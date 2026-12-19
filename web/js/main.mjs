@@ -86,6 +86,11 @@ const ROUTES = [
     () => html`<${Redirect} to="/integrations/runners" />`,
   ],
   [
+    '/integrations/git/checks',
+    'Integrations',
+    () => html`<${IntegrationsPage} section="git" />`,
+  ],
+  [
     '/integrations/:section',
     'Integrations',
     params => html`<${IntegrationsPage} section=${params.section} />`,

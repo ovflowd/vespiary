@@ -494,11 +494,27 @@ Each release's notes are its section of this file (see
 - Diagnostics now redact credentials beside Unicode punctuation, across folded Authorization
   headers and through layered encodings. Scanning long header prefixes takes linear time.
 
-- Overview lists now scroll within their cards. Live activity groups job bursts and keeps your
-  place while you read older events. Select the new-event count to jump back to the latest.
+- Dashboard activity and log pages now use opaque cursors so scrolling through older entries
+  keeps hidden event IDs private. Queue pages also reject altered cursors.
 
-- Live activity keeps the latest 25 events in a fixed-height card. Choose 10–100 events per browser
-  in Settings → Dashboard, or use View all to open Logs.
+- Nodes now shows the Tunnel endpoint, connections, traffic and a link to Tunnel settings
+  before the first satellite joins. Run `vespiary nodes tunnel` for the same overview.
+
+- Web chat slides in between navigation and the page and remembers whether you left it
+  open. Below 760 pixels it fills the screen.
+
+- The Files dialog now guides you through sharing folders and shows when Files is on.
+
+- Git checks now appear above the tabs with links and individual retries. Git and runner checks
+  expand automatically when they need attention.
+
+- Security shows people, devices and short browser names, with IDs in tooltips. You can copy
+  credential IDs from Sessions and People.
+
+- Live activity keeps the latest 25 events by default. Choose 10–100 in Settings → Dashboard
+  or select View all to open Logs.
+- Scrolling through history now recovers from expired cursors and daemon restarts without
+  clearing loaded rows.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

@@ -16,28 +16,12 @@ export default {
   },
 };
 
-const note = 'No satellites yet: their tunnel status shows on their cards';
-
-/** @type {StoryObj<typeof NodesHeader>} */
-export const WithSatellite = {
-  args: { nodes: [{ role: 'primary' }, { role: 'satellite' }] },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole('link', { name: 'Tunnel settings' })
-    ).toHaveAttribute('href', '#/settings/cluster');
-    await expect(canvas.queryByText(note)).toBeNull();
-  },
-};
-
 /** @type {StoryObj<typeof NodesHeader>} */
 export const Standalone = {
-  args: { nodes: [{ role: 'primary' }] },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
       canvas.getByRole('button', { name: 'Add node' })
     ).toBeVisible();
-    await expect(canvas.getByText(note)).toBeVisible();
   },
 };

@@ -350,6 +350,12 @@ for (const driver of DRIVERS) {
       const queue = t.services.queue;
       const head = await queue.page({ limit: 1 });
       assert.ok(head.next);
+      const forged = Buffer.from(head.next, 'base64url');
+      forged.writeUInt8(forged.readUInt8() ^ 1);
+      await assert.rejects(
+        queue.page({ after: forged.toString('base64url') }),
+        { code: 'E_INVALID_CONTINUATION' }
+      );
       const query = { after: head.next, limit: 1 };
       await queue.setPriority(first.id, -1, by);
       const moved = await queue.page(query);
@@ -359,7 +365,7 @@ for (const driver of DRIVERS) {
       assert.equal(removed.jobs[0]?.id, second.id);
       assert.equal(removed.next, null);
       await assert.rejects(queue.page({ after: 'bad!' }), {
-        code: 'E_INVALID',
+        code: 'E_INVALID_CONTINUATION',
       });
     });
 

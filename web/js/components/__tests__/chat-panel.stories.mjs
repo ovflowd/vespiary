@@ -1,14 +1,23 @@
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
-import { ApiError } from '../../lib/api.mjs';
+import { api, ApiError } from '../../lib/api.mjs';
 import {
   chatCommands,
   chatDraft,
+  chatDraftFiles,
+  chatSending,
+  loadChat,
+  saveChatPreference,
+  toggleChat,
+  WIDTH_KEY,
   chatMessages,
   chatOpen,
   chatReadId,
+  OPEN_KEY,
+  chatPreference,
 } from '../../lib/chat.mjs';
 import { html } from '../../lib/html.mjs';
+import { authState } from '../../lib/session.mjs';
 import { status } from '../../lib/status.mjs';
 import { Composer } from '../chat/composer.mjs';
 import { FileChip } from '../chat/file-chip.mjs';
@@ -17,6 +26,7 @@ import { ChatButton, ChatDock, ChatPanel } from '../chat/panel.mjs';
 import { Announcer, ThreadItems } from '../chat/thread.mjs';
 import { WebChatCard } from '../chat/web-card.mjs';
 import { Modal } from '../dialog.mjs';
+import { Shell } from '../layout.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 /** @import { ChatFile, ChatMessage } from '../../types.d.ts' */
@@ -626,6 +636,204 @@ export const ReopenDuringSend = {
       await expect(box).toHaveValue('second');
     } finally {
       globalThis.fetch = real;
+    }
+  },
+};
+
+/**
+ * A signed-in dashboard with a saved chat preference and a local thread.
+ *
+ * @param {boolean} open - Whether to restore the chat on load
+ * @returns {() => () => void} Story setup and cleanup
+ */
+const dashboard = open => () => {
+  const previous = status.value;
+  const saved = chatPreference(OPEN_KEY);
+  const real = globalThis.fetch;
+  localStorage.setItem(`${OPEN_KEY}.person_story`, String(open));
+  status.value = /** @type {any} */ ({
+    node: { leader: true, name: 'Hive', version: '0.3.0' },
+    jobs: {},
+    requests: {},
+    approvals: {},
+    chat: { enabled: true },
+  });
+  chatCommands.value = COMMANDS;
+  globalThis.fetch = async () =>
+    Response.json({ messages: CONVERSATION, readId: 99 });
+
+  return () => {
+    globalThis.fetch = real;
+    status.value = previous;
+    chatOpen.value = false;
+    chatCommands.value = null;
+    chatMessages.value = [];
+    chatReadId.value = 0;
+    if (saved === null) {
+      localStorage.removeItem(`${OPEN_KEY}.person_story`);
+    } else {
+      localStorage.setItem(`${OPEN_KEY}.person_story`, saved);
+    }
+  };
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const Closed = {
+  parameters: { layout: 'fullscreen' },
+  beforeEach: dashboard(false),
+  render: () =>
+    html`<${Shell}>
+      <h1>Queue</h1>
+      <div class="card">No queued jobs.</div>
+    <//>`,
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const Open = {
+  ...Closed,
+  beforeEach: dashboard(true),
+  play: async ({ canvasElement }) => {
+    const box = await within(canvasElement).findByRole('textbox');
+    await waitFor(() => expect(box).toHaveFocus());
+  },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const NarrowSheet = {
+  ...Open,
+  globals: { viewport: { value: 'small' } },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const OpeningReducedMotion = {
+  ...Closed,
+  decorators: [story => html`<div data-motion="reduce">${story()}</div>`],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    /** Finds the current toggle after the pinned tooltip is dismissed. */
+    const button = () =>
+      /** @type {HTMLButtonElement} */ (
+        canvasElement.querySelector(
+          matchMedia('(max-width: 900px)').matches
+            ? '.topbar-chat'
+            : '.sidebar .chat-button'
+        )
+      );
+    const page = canvas.getByRole('main');
+    const left = page.getBoundingClientRect().left;
+    await userEvent.click(button());
+    const box = await canvas.findByRole('textbox');
+    await waitFor(() => expect(box).toHaveFocus());
+    await expect(button()).toHaveAttribute('aria-expanded', 'true');
+    await expect(chatPreference(OPEN_KEY)).toBe('true');
+    const sheet = canvas.queryByRole('dialog');
+    const panel = sheet ?? canvas.getByRole('complementary', { name: 'Chat' });
+    const bounds = panel.getBoundingClientRect();
+    await expect(bounds.left).toBe(sheet ? 0 : left);
+    await expect(page.getBoundingClientRect().left).toBe(
+      sheet ? left : bounds.right
+    );
+    await expect(canvasElement.scrollWidth).toBe(canvasElement.clientWidth);
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(button()).toHaveFocus());
+    await expect(button()).toHaveAttribute('aria-expanded', 'false');
+    await expect(chatPreference(OPEN_KEY)).toBe('false');
+    await expect(page.getBoundingClientRect().left).toBe(left);
+  },
+};
+
+/**
+ * @param {string} id - Signed-in person
+ * @returns {NonNullable<typeof authState.value>} The dashboard session for that person
+ */
+const sessionFor = id => {
+  const session = structuredClone(authState.peek());
+  if (!session?.user?.person) {
+    throw new Error('Expected a signed-in dashboard');
+  }
+  session.user.person.id = id;
+  return session;
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const SwitchAccounts = {
+  render: () => html`<${ChatButton} />`,
+  play: async () => {
+    const previous = authState.peek();
+    const get = api.get;
+    const alice = sessionFor('alice');
+    const bob = sessionFor('bob');
+    try {
+      for (const logout of [true, false]) {
+        authState.value = alice;
+        const controller = new AbortController();
+        chatMessages.value = [message(1, { text: 'Alice' })];
+        chatReadId.value = 1;
+        chatDraft.value = 'Alice draft';
+        chatDraftFiles.value = [
+          { key: 1, name: 'private', state: 'uploading', controller },
+        ];
+        chatSending.value = true;
+        chatCommands.value = COMMANDS;
+        chatOpen.value = true;
+        const late = Promise.withResolvers();
+        api.get = /** @type {any} */ (async () => late.promise);
+        const pending = loadChat();
+        if (logout) {
+          authState.value = null;
+          await expect(chatMessages.value).toEqual([]);
+        }
+        authState.value = bob;
+        api.get = /** @type {any} */ (
+          async () => ({ messages: [], readId: 0 })
+        );
+        await loadChat();
+        late.resolve({
+          messages: [message(2, { text: 'Alice late' })],
+          readId: 2,
+        });
+        await pending;
+        await expect(chatMessages.value).toEqual([]);
+        await expect(chatReadId.value).toBe(0);
+        await expect(chatDraft.value).toBe('');
+        await expect(chatDraftFiles.value).toEqual([]);
+        await expect(controller.signal.aborted).toBe(true);
+        await expect(chatSending.value).toBe(false);
+        await expect(chatCommands.value).toBeNull();
+        await expect(chatOpen.value).toBe(false);
+      }
+    } finally {
+      api.get = get;
+      authState.value = previous;
+    }
+  },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const AccountPreferences = {
+  render: () => html`<${ChatButton} />`,
+  play: async () => {
+    const previous = authState.peek();
+    const alice = sessionFor('alice');
+    try {
+      for (const next of [null, sessionFor('bob')]) {
+        authState.value = alice;
+        toggleChat(true);
+        saveChatPreference(WIDTH_KEY, '450');
+        authState.value = { ...alice };
+        await expect(chatPreference(OPEN_KEY)).toBe('true');
+        await expect(chatPreference(WIDTH_KEY)).toBe('450');
+        localStorage.setItem(OPEN_KEY, 'true');
+        localStorage.setItem(WIDTH_KEY, '450');
+        authState.value = next;
+        for (const key of [OPEN_KEY, WIDTH_KEY]) {
+          await expect(localStorage.getItem(key)).toBeNull();
+          await expect(localStorage.getItem(`${key}.alice`)).toBeNull();
+          await expect(chatPreference(key)).toBeNull();
+        }
+      }
+    } finally {
+      authState.value = previous;
     }
   },
 };

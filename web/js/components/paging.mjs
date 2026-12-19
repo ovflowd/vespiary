@@ -2,6 +2,12 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import {
+  readMore,
+  recoverPage,
+  RecoveryError,
+  REPLAY,
+} from '../lib/paging.mjs';
 import { Skeleton } from './skeleton.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -16,10 +22,12 @@ import { Skeleton } from './skeleton.mjs';
 export const usePaging = (key, next, append) => {
   const request = useRef(/** @type {AbortController|null} */ (null));
   const [busy, setBusy] = useState(false);
+  const [reload, setReload] = useState(false);
   const [failed, setFailed] = useState(false);
   const [message, setMessage] = useState('');
   useLayoutEffect(() => {
     setBusy(false);
+    setReload(false);
     setFailed(false);
     setMessage('');
     return () => {
@@ -39,12 +47,18 @@ export const usePaging = (key, next, append) => {
     setFailed(false);
     setMessage('');
     try {
-      const count = await append(next, controller.signal);
+      const count = await recoverPage(
+        reload ? REPLAY : next,
+        controller.signal,
+        append
+      );
       if (!controller.signal.aborted) {
+        setReload(false);
         setMessage(`Loaded ${count} more`);
       }
-    } catch {
+    } catch (error) {
       if (!controller.signal.aborted) {
+        setReload(error instanceof RecoveryError);
         setFailed(true);
       }
     } finally {
@@ -54,7 +68,7 @@ export const usePaging = (key, next, append) => {
       }
     }
   };
-  return { busy, failed, message, next, load };
+  return { busy, failed, reload, message, next, load };
 };
 
 /**
@@ -79,7 +93,12 @@ export const useOlderPages = (key, first, read) => {
     key,
     extra ? extra.next : (first?.next ?? null),
     async (cursor, signal) => {
-      const page = await read(cursor, signal);
+      const page = await readMore(
+        cursor,
+        signal,
+        read,
+        new Set(items.map(item => item.id))
+      );
       if (!signal.aborted) {
         setExtra({
           items: [...(extra?.items ?? []), ...page.items],
@@ -101,7 +120,7 @@ export const PagingFooter = ({
   up = false,
   automatic = true,
   endLabel = 'No older entries',
-  paging: { busy, failed, message, next, load },
+  paging: { busy, failed, reload, message, next, load },
 }) => {
   const marker = useRef(/** @type {HTMLDivElement|null} */ (null));
   useLayoutEffect(() => {
@@ -150,7 +169,7 @@ export const PagingFooter = ({
   return html`<div ref=${marker} class="paging-footer">
     ${up && busy ? html`<${Skeleton} count=${1} />` : null}
     <span class="sr-only" aria-live="polite">${message}</span>
-    ${failed ? html`<span role="alert">Could not load older entries.</span> <button type="button" class="small" onClick=${load}>Retry</button>` : fallback}
+    ${failed ? html`<span role="alert">Could not load older entries.</span> <button type="button" class="small" onClick=${load}>${reload ? 'Reload list' : 'Retry'}</button>` : fallback}
   </div>`;
 };
 
@@ -223,7 +242,12 @@ export const useCursorList = (key, read, events) => {
     key,
     current?.next ?? null,
     async (before, signal) => {
-      const page = await read(before, signal);
+      const page = await readMore(
+        before,
+        signal,
+        read,
+        new Set(items.map(item => item.id))
+      );
       if (!signal.aborted && latest.current === base) {
         depth.current++;
         setExtra({ base, items: [...items, ...page.items], next: page.next });

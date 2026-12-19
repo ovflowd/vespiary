@@ -1,0 +1,156 @@
+import { expect, fn, spyOn, userEvent } from 'storybook/test';
+
+import { html } from '../../lib/html.mjs';
+import { PersonPasskeys } from '../people/passkeys.mjs';
+import { PasskeyDetails, SessionsTable } from '../sessions-table.mjs';
+
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+
+/** @type {Meta<typeof SessionsTable>} */
+export default {
+  title: 'Data/SessionsTable',
+  component: SessionsTable,
+  subcomponents: { PasskeyDetails, PersonPasskeys },
+  args: { onRevoke: fn() },
+};
+
+const now = Date.now();
+const person = { id: 'pe_01ma4psmfprhdfstpmh2yd', name: 'Alex Kim' };
+const laptop = {
+  id: 'credential-with-a-long-identifier',
+  label: 'Linux PC',
+  transports: ['internal'],
+  createdAt: now - 86400000,
+  lastUsedAt: now - 600000,
+};
+const phone = { ...laptop, id: 'mobile', label: 'iPhone' };
+const key = {
+  ...laptop,
+  id: 'hardware',
+  label: 'Office backup',
+  transports: ['usb'],
+};
+const session = {
+  id: 'session-hash',
+  person,
+  label: laptop.label,
+  credentialId: laptop.id,
+  ip: '192.0.2.1',
+  userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Gecko/20100101 Firefox/130.0',
+  lastSeenAt: now - 60000,
+  expiresAt: now + 86400000,
+};
+const current = { ...session, current: true };
+const hardware = {
+  ...session,
+  id: 'other',
+  label: key.label,
+  credentialId: key.id,
+};
+
+/** @type {StoryObj<typeof SessionsTable>} */
+export const OnePasskey = {
+  args: { sessions: [session], passkeys: [laptop] },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByText('Firefox on Linux')).toBeVisible();
+    await expect(canvas.getByText(laptop.label).title).toContain(laptop.id);
+    const copy = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(
+      undefined
+    );
+    try {
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Copy credential ID for Linux PC' })
+      );
+      await expect(copy).toHaveBeenCalledWith(laptop.id);
+    } finally {
+      copy.mockRestore();
+    }
+    for (const hidden of [
+      session.id,
+      person.id,
+      laptop.id,
+      session.userAgent,
+    ]) {
+      await expect(canvasElement.textContent).not.toContain(hidden);
+    }
+    await expect(canvasElement.querySelectorAll('time[title]')).toHaveLength(4);
+  },
+};
+
+/** @type {StoryObj<typeof SessionsTable>} */
+export const Several = {
+  args: {
+    sessions: [
+      current,
+      hardware,
+      {
+        ...session,
+        id: 'third',
+        credentialId: phone.id,
+        label: phone.label,
+        person: { id: 'another', name: 'Avery Singh' },
+        userAgent:
+          'Mozilla/5.0 (iPhone; CPU iPhone OS like Mac OS X) Version/17 Mobile Safari/605.1',
+      },
+    ],
+    passkeys: [laptop, key, phone],
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getAllByText('this browser')).toHaveLength(1);
+    await expect(canvas.getByText('Safari on iOS')).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof SessionsTable>} */
+export const CurrentBrowser = {
+  args: { sessions: [current], passkeys: [laptop] },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('button', { name: 'Sign out' })
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof SessionsTable>} */
+export const SecurityKey = {
+  args: { sessions: [hardware], passkeys: [key] },
+};
+
+/** @type {StoryObj<typeof SessionsTable>} */
+export const SmallScreen = {
+  globals: { viewport: { value: 'small', isRotated: false } },
+  args: {
+    sessions: [{ ...current, ip: '2001:db8:1234:abcd:1234:abcd:1234:abcd' }],
+    passkeys: [
+      {
+        ...laptop,
+        label: 'ExtraordinarilyLongUnbrokenDeviceNicknameForTheOffice',
+      },
+    ],
+  },
+  play: async ({ canvas }) => {
+    const table = canvas.getByRole('table');
+    await expect(table.scrollWidth).toBeLessThanOrEqual(table.clientWidth);
+  },
+};
+
+/** @type {StoryObj<typeof SessionsTable>} */
+export const ManagePasskeys = {
+  render: () =>
+    html`<${PersonPasskeys}
+      person=${person}
+      me=${false}
+      access=${{ passkeys: [{ ...laptop, current: true }, key], invites: [] }}
+      onEdit=${fn()}
+      onInvite=${fn()}
+      reload=${fn()}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('button', { name: 'Rename or move passkey Linux PC' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Remove passkey Office backup' })
+    ).toBeVisible();
+  },
+};

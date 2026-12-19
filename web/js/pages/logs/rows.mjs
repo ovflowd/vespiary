@@ -212,15 +212,6 @@ export const fromLive = event => ({
 });
 
 /**
- * The cursor of `GET /logs` that continues after an entry.
- *
- * @param {LogEntry} entry - The entry
- * @returns {string} The cursor
- */
-export const cursorOf = entry =>
-  `${entry.at}:${entry.source}:${entry.id.slice(1)}`;
-
-/**
  * The filters of the page, as its query string names them.
  *
  * @typedef {object} LogFilters

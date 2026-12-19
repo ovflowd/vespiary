@@ -2,7 +2,12 @@ import { invalid } from '#core/errors.mjs';
 import { namesById } from '#core/text.mjs';
 
 import { enc } from './arguments.mjs';
-import { formatBytes, formatProvider, formatTime } from './format.mjs';
+import {
+  escapeLines,
+  formatBytes,
+  formatProvider,
+  formatTime,
+} from './format.mjs';
 import { onInterrupt } from './interrupt.mjs';
 
 /**
@@ -269,7 +274,7 @@ export const showJob = async (ctx, route) => {
 export const followFile = async (
   ctx,
   { client, path, tail },
-  write = text => ctx.io.stdout.write(text)
+  write = text => ctx.io.stdout.write(escapeLines(text))
 ) => {
   using interrupt = onInterrupt();
   const events = client.stream(path, {
