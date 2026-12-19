@@ -261,6 +261,7 @@ export class Hub {
     try {
       if (message.chatKind === 'dm') {
         await platform.sendDm({
+          ...options.visibility,
           to: message.sender.platformId,
           chatId: message.chatId,
           text: body,

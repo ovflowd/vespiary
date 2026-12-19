@@ -86,6 +86,7 @@ const onAlert = async (deps, event) => {
     deps.services,
     {
       kind: 'alert',
+      alertEventId: event.id,
       text: truncate(String(data.text ?? data.kind ?? 'alert'), ALERT_CHARS),
       title: data.kind ? `Alert: ${String(data.kind)}` : null,
       to: alertLevel === 0 ? ['role:owner'] : [],
@@ -173,7 +174,7 @@ const waitingRequests = async ({ services, clock }, announced) => {
     )
     .map(request => ({
       id: request.id,
-      line: `- ${short(request.id)} ${truncate(request.title, REQUEST_TITLE_CHARS)} _(${request.fromLabel})_`,
+      line: `- ${short(request.id)} ${truncate(request.title, REQUEST_TITLE_CHARS)} _(${request.fromLabel.replace(/^token:/, 'via ')})_`,
     }));
 };
 

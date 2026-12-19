@@ -13287,7 +13287,7 @@
           "Chat"
         ],
         "summary": "Read your dashboard chat",
-        "description": "A dashboard session only, whose person may `ask` or `request`; tokens and the socket are refused.\n\nThe newest messages, those before `before`, or those after `after`, oldest first, with the last one read and how many answers came since. Runs on the cluster leader, which holds the chat and its files; another node answers 503, and so does the leader while the chat is off (`details.reason` is `off`).",
+        "description": "A dashboard session only, whose person may `ask` or `request`; tokens and the socket are refused.\n\nOnly conversation messages and request-linked progress appear here. Alerts and reminders are in the notification center. Returns the newest messages, those before `before`, or those after `after`, oldest first, with the last one read and how many answers came since. Runs on the cluster leader, which holds the chat and its files; another node answers 503, and so does the leader while the chat is off (`details.reason` is `off`).",
         "parameters": [
           {
             "name": "before",

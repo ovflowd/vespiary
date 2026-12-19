@@ -1,6 +1,7 @@
 import { computed, effect, signal } from '@preact/signals';
 
 import { api, ApiError } from './api.mjs';
+import { unreadOf } from './conversation.mjs';
 import { connection, subscribe } from './live.mjs';
 import { rights } from './rights.mjs';
 import { authState } from './session.mjs';
@@ -90,17 +91,6 @@ export const mergeMessages = (current, incoming) => {
 
   return [...byId.values()].toSorted((a, b) => a.id - b.id);
 };
-
-/**
- * How many answers came after the last message read.
- *
- * @param {ChatMessage[]} messages - The thread
- * @param {number} readId - The last message read
- * @returns {number} The unread answers
- */
-export const unreadOf = (messages, readId) =>
-  messages.filter(message => message.direction === 'out' && message.id > readId)
-    .length;
 
 /** Unread answers in the loaded thread. */
 const serverUnread = signal(/** @type {number|null} */ (null));

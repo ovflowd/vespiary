@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 
+import { notifications } from '#services/notifications.mjs';
 import { createProject } from '#test/services.mjs';
 
 import { briefDue, buildBrief, localTime } from '../brief.mjs';
@@ -210,6 +211,43 @@ describe('progress reporter', () => {
     );
   });
 
+  it('keeps one original severity and action per alert event', async () => {
+    h = await createHarness();
+    const owner = await h.services.people.get('Alice');
+    const scope = {
+      owner: `person:${owner.id}`,
+      recipientId: owner.id,
+      projectIds: null,
+      admin: true,
+      // Exclude the harness's pending WhatsApp terms review from alert counts.
+      mayReview: false,
+    };
+    const page = { cursor: 0, limit: 100 };
+    for (const level of ['error', 'info']) {
+      await emit(h, 'alert', {
+        kind: 'disk',
+        level,
+        text: 'Disk usage',
+        broadcast: true,
+      });
+    }
+    await h.settle();
+    const inbox = await notifications(h.services, scope, h.clock.now(), page);
+    assert.equal(inbox.count, 1);
+    assert.equal(inbox.critical, 1);
+    assert.deepEqual(
+      inbox.items.map(row => row.severity),
+      ['critical', 'info']
+    );
+    const remaining = await notifications(h.services, scope, h.clock.now(), {
+      ...page,
+      change: { action: 'dismiss', key: inbox.items[0]?.key ?? '' },
+    });
+    assert.equal(remaining.count, 0);
+    assert.equal(remaining.items.length, 1);
+    assert.equal(remaining.items[0]?.severity, 'info');
+  });
+
   it('sends a broadcast alert at any progress level, without mentions', async () => {
     h = await createHarness();
     await h.services.settings.update('messaging', {
@@ -237,9 +275,9 @@ describe('progress reporter', () => {
       fromLabel: 'Carol via WhatsApp',
     });
     await h.services.requests.post({
-      text: 'from the web',
+      text: 'Native CI assertion diffs _(token=...)_',
       source: 'web',
-      fromLabel: 'Alice',
+      fromLabel: 'token:orchestrator',
     });
     h.clock.advance(31 * 60_000);
     await h.hub.progress.checkUnanswered();
@@ -251,7 +289,10 @@ describe('progress reporter', () => {
     h.clock.advance(31 * 60_000);
     await h.hub.progress.checkUnanswered();
     await h.hub.drainOutbox();
-    assert.match(groups(h)[1]?.text ?? '', /from the web/);
+    assert.match(
+      groups(h)[1]?.text ?? '',
+      /Native CI assertion diffs _\(token=\.\.\.\)_ _\(via orchestrator\)_/
+    );
     assert.doesNotMatch(groups(h)[1]?.text ?? '', /help me/);
   });
 });

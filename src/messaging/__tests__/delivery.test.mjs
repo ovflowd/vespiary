@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 
 import { createLogger } from '#core/logger.mjs';
+import { notifications } from '#services/notifications.mjs';
 import { createProject } from '#test/services.mjs';
 
 import {
@@ -70,16 +71,33 @@ describe('notifications', () => {
       start: 0,
       end: 0,
     });
+    /** @type {unknown[]} */
+    const heard = [];
+    h.events.on('webchat.message', event => heard.push(event.data));
     h.setLeader(false);
     await deliverInbox(deps);
-    const before = await services.webChat.list(owner.id);
-    assert.equal(before.length, 0);
+    assert.deepEqual(heard, []);
     h.setLeader(true);
     await deliverInbox(deps);
     await deliverInbox(deps);
-    const after = await services.webChat.list(owner.id);
-    assert.equal(after.length, 1);
-    assert.match(after[0].text, /Review GitHub Copilot terms/);
+    assert.deepEqual(heard, [{ personId: owner.id }]);
+    const chat = await services.webChat.list(owner.id);
+    assert.deepEqual(chat, []);
+    const { items } = await notifications(
+      services,
+      { owner: `person:${owner.id}`, projectIds: null, admin: true },
+      clock.now(),
+      { cursor: 0, limit: 500 }
+    );
+    const terms = items.find(
+      row => row.title === 'Review GitHub Copilot terms'
+    );
+    assert.ok(terms);
+    const sent = await services.kv.get(
+      'notification-sent',
+      `person:${owner.id}:web`
+    );
+    assert.ok(sent.includes(terms.key));
   });
   it('mentions only the named people, never everyone', async () => {
     h = await createHarness();

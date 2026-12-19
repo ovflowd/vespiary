@@ -4,7 +4,12 @@ import type { z } from 'zod';
 import type { Settings } from '#config/types.d.ts';
 import type { EventBus } from '#core/events.mjs';
 import type { Paths } from '#core/types.d.ts';
-import type { Person, PersonAction, Services } from '#services/types.d.ts';
+import type {
+  NotificationVisibility,
+  Person,
+  PersonAction,
+  Services,
+} from '#services/types.d.ts';
 
 import type { DEFAULT_INTERVALS, STATUS_REASONS } from './constants.mjs';
 import type { DirectMessage } from './direct-message.d.ts';
@@ -359,6 +364,7 @@ export interface FormatRequest {
 }
 
 export interface ReplyOptions {
+  visibility?: NotificationVisibility;
   kind?: string;
   header?: boolean;
 }
@@ -406,6 +412,7 @@ export interface RateLimiter {
 }
 
 export interface CommandContext {
+  visibility: NotificationVisibility;
   services: Services;
   person: Person;
   platform: string;

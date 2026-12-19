@@ -140,6 +140,9 @@ name projects, every read of their session is cut to them, with the same helper 
   cost; the Overview's counters and activity; Projects, their file remotes' users and write-backs;
   the executor's running jobs; and the event stream, which sends only events about their projects'
   jobs, approvals and write-backs, their own requests, the nodes and the settings.
+- Dashboard chat shows and counts a saved job or queue reply only while the person can read
+  every project it covers. Older job replies without project information require access to all
+  projects.
 - A job whose parent is of another project names no parent (`parentId: null`). Queue items keep
   their `rank`, which only orders them.
 - A job, project or approval outside them answers 404, as a missing one does, so its title and even

@@ -97,6 +97,7 @@ export const resolveJob = async (services, arg) => {
  */
 export const resolveQueueJob = async (ctx, arg) => {
   const job = await resolveJob(ctx.services, arg);
+  ctx.visibility.projectId = job.projectId;
   const project = await ctx.services.projects.get(job.projectId);
 
   if (!may(ctx.person, 'queue', { project })) {

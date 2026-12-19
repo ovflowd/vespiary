@@ -657,6 +657,11 @@ Each release's notes are its section of this file (see
   and Escape closes the dialog before the menu. Project names in dashboard lists now link
   to the project and show its repository on hover.
 
+- Orchestrator chat and its unread count now include only conversation messages. The
+  notification center shows reminders and counts each job or alert once at its original
+  severity. Web digests refresh the inbox using current permissions. Losing project access
+  hides the project's notifications and any job or queue replies that mention it.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

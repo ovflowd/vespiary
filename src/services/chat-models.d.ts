@@ -19,6 +19,8 @@ export interface NotificationVisibility {
   ownerOnly?: boolean;
   approvalId?: string;
   projectId?: string;
+  /** A combined answer needs continued access to every project it covers. */
+  requiredProjects?: string[];
 }
 export interface WebChatMessageInput extends NotificationVisibility {
   personId: string;

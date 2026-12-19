@@ -154,37 +154,22 @@ const WORKING = [
 ];
 
 const PROGRESS = [
-  message(1, {
+  message(2, {
     kind: 'progress',
+    requestId: 'r_demo',
     text: '- Job `a1b2c3` started on node-2\n- Job `a1b2c3` pushed `docs/rebuild`\n- Job `a1b2c3` succeeded in 4 min',
   }),
-  message(2, { kind: 'notice', text: 'The daily brief moved to 09:00.' }),
+  message(3, { kind: 'progress', text: 'Nightly job started' }),
+  message(4, { kind: 'notice', text: 'The daily brief moved to 09:00.' }),
 ];
 
 const APPROVAL = [
-  message(1, {
+  message(5, {
     kind: 'approval',
     text: 'Approval needed: deploy acme-web',
     parts: [{ type: 'approval', ref: 'R2DN' }],
   }),
 ];
-
-const PENDING_DEPLOY = {
-  id: 'ap_demo',
-  ref: 'R2DN',
-  kind: 'deploy',
-  summary: 'Deploy **acme-web** `v4.18.0` to production.',
-  detail: { project: 'acme-web', version: 'v4.18.0' },
-  requestedBy: 'token:orchestrator:east',
-  sessionId: null,
-  jobId: null,
-  state: 'pending',
-  decidedBy: null,
-  decidedVia: null,
-  createdAt: NOW - 2 * MINUTE,
-  expiresAt: NOW + 8 * MINUTE,
-  decidedAt: null,
-};
 
 const COMMANDS = [
   { name: 'status', usage: '/status', help: 'orchestrator, queue and usage' },
@@ -216,35 +201,6 @@ const REFUSED_FILES = [
   },
   { key: 3, name: 'notes.md', state: 'uploading' },
 ];
-
-/**
- * Serves a pending approval.
- *
- * @returns {() => void} Puts the real fetch back
- */
-const fakeApprovals = () => {
-  const real = globalThis.fetch;
-
-  globalThis.fetch = async input => {
-    const url = String(input);
-    /** @type {unknown} */
-    let body = { jobs: [] };
-
-    if (url.includes('/approvals/')) {
-      body = PENDING_DEPLOY;
-    } else if (url.includes('/projects')) {
-      body = { projects: [{ id: 'p_demo', name: 'acme-web' }] };
-    }
-
-    return new Response(JSON.stringify(body), {
-      headers: { 'content-type': 'application/json' },
-    });
-  };
-
-  return () => {
-    globalThis.fetch = real;
-  };
-};
 
 /** @type {Meta<typeof ChatPanel>} */
 export default {
@@ -297,41 +253,15 @@ export const Working = { args: { messages: WORKING } };
 export const Member = { args: { canAttach: false } };
 
 /** @type {StoryObj<typeof ChatPanel>} */
-export const ProgressAndNotice = { args: { messages: PROGRESS } };
-
-/** @type {StoryObj<typeof ChatPanel>} */
-export const Notification = {
-  args: {
-    messages: [
-      message(1, {
-        kind: 'notice',
-        text: '**Alert** — The nightly backup failed on node-2.',
-      }),
-    ],
-  },
-};
-
-/** @type {StoryObj<typeof ChatPanel>} */
-export const PendingApproval = {
-  args: { messages: APPROVAL },
-  beforeEach: fakeApprovals,
-};
-
-/** @type {StoryObj<typeof ChatPanel>} */
-export const ReviewNotification = {
-  ...PendingApproval,
+export const ConversationOnly = {
+  args: { messages: [...WORKING, ...PROGRESS, ...APPROVAL] },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const link = await canvas.findByRole('link', {
-      name: 'Review approval R2DN',
-    });
-    await expect(link).toHaveAttribute(
-      'href',
-      expect.stringContaining('/approvals?ref=R2DN')
+    await expect(canvas.getByText('3 updates')).toBeInTheDocument();
+    await expect(canvas.queryByText(/daily brief/)).toBeNull();
+    await expect(canvasElement.querySelectorAll('.chat-message')).toHaveLength(
+      2
     );
-    await expect(
-      canvas.queryByRole('button', { name: /^(Approve|Deny|Withdraw) R2DN/ })
-    ).toBeNull();
   },
 };
 
@@ -401,7 +331,7 @@ export const Phone = {
 /** @type {StoryObj<typeof ChatPanel>} */
 export const ButtonWithUnread = {
   beforeEach: () => {
-    chatMessages.value = APPROVAL;
+    chatMessages.value = [message(1, { text: 'Done' })];
     chatReadId.value = 0;
     chatOpen.value = false;
 
