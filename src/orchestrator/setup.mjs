@@ -204,6 +204,7 @@ export class SessionSetup {
       role: 'orchestrator',
       scope,
     });
+    await this.services.memories.grant(created.id);
     this.#token = created.token;
 
     return created.token;

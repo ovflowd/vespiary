@@ -51,12 +51,13 @@ export const authOf = request => {
  * The `{ by }` actor passed to service mutations.
  *
  * @param {FastifyRequest} request - The request
- * @returns {{ by: string, principal:string }} The caller's actor label
+ * @returns {{ by: string, principal:string, personId?:string|null }} The caller's actor label
  */
 export const actorOf = request => {
   const auth = authOf(request);
   return {
     by: auth.actor,
+    personId: auth.personId,
     principal: auth.personId ?? auth.principal ?? auth.actor,
   };
 };

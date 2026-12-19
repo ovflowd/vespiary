@@ -4,7 +4,6 @@ import {
   fail,
   heartbeat,
   lease,
-  leasedBy,
   markRunning,
   reclaimExpired,
 } from './queue/lease.mjs';
@@ -21,6 +20,7 @@ import {
 import { setModel } from './queue/model.mjs';
 import { move, setPriority } from './queue/order.mjs';
 import { rerun, rerunInput } from './queue/rerun.mjs';
+import { leasedBy } from './queue/rows.mjs';
 import { bindOperations } from './utils.mjs';
 
 /**

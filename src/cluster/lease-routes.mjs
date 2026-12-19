@@ -58,6 +58,7 @@ const agentAccess = async (ctx, request, jobId) => {
     ttl: swarm.jobTimeoutMin * MINUTE_MS + AGENT_TOKEN_SLACK_MS,
     scope: `job:${jobId}`,
   });
+  await ctx.services.memories.grant(agent.id);
   const url = await mcpUrl(ctx, request);
 
   return {
@@ -167,7 +168,8 @@ const leaseJob = async (ctx, request) => {
     });
   }
 
-  return { job, project, agent: agent.access };
+  const context = await ctx.services.memories.context(job);
+  return { job, project, agent: { ...agent.access, context } };
 };
 
 /**

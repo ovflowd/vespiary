@@ -89,7 +89,7 @@ const recordReview = (data, source) => {
  * @param {string} projectId - The resolved project
  * @param {z.output<typeof enqueueSchema>} data - Validated job options
  */
-export const linkWork = async (deps, projectId, data) => {
+const resolveWork = async (deps, projectId, data) => {
   const { store } = deps;
   let source = await parentWork(deps, projectId, data.parentId);
   if (data.kind === 'review') {
@@ -120,4 +120,31 @@ export const linkWork = async (deps, projectId, data) => {
   }
 
   recordFix(data, toJob(source));
+};
+
+/** A fix can name a review which resolves to a different parent.
+ * @param {QueueDeps} deps - Services
+ * @param {string} projectId - Destination project
+ * @param {z.output<typeof enqueueSchema>} data - Validated job
+ */
+export const linkWork = async (deps, projectId, data) => {
+  const requested = data.parentId;
+  await resolveWork(deps, projectId, data);
+  return new Set([requested, data.parentId, data.metadata.rerunOf]);
+};
+
+/** Preserve the restriction even if retention removes the parent first.
+ * @param {QueueDeps} deps - Services
+ * @param {string} id - New job
+ * @param {Set<unknown>} sources - Work used by the new job
+ */
+export const inheritContext = async ({ store, clock }, id, sources) => {
+  for (const source of sources) {
+    if (typeof source === 'string') {
+      await store.run(
+        `INSERT INTO job_personal_context SELECT ?,person_id,? FROM job_personal_context WHERE job_id=? ON CONFLICT DO NOTHING`,
+        [id, clock.now(), source]
+      );
+    }
+  }
 };

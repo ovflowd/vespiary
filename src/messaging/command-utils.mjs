@@ -143,9 +143,12 @@ export const auditCommand = async (ctx, action, target, data = {}) => {
  * The actor a queue change is attributed to.
  *
  * @param {CommandContext} ctx - Who ran the command
- * @returns {{ by: string }} The actor field
+ * @returns {{ by: string, personId?:string|null }} The actor field
  */
-export const actorOf = ctx => ({ by: `chat:${ctx.person.name}` });
+export const actorOf = ctx => ({
+  by: `chat:${ctx.person.name}`,
+  personId: ctx.person.id,
+});
 
 /**
  * Tells whether a person may run a command: by its permission when it names

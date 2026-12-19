@@ -8,6 +8,7 @@ import { orchestratorOfScope } from '#orchestrator/instances.mjs';
 import { postSchema, requestTextSchema } from '#services/requests.mjs';
 import { idCursor } from '#services/utils.mjs';
 
+import { chatContexts } from './memories.mjs';
 import {
   audit,
   clip,
@@ -354,6 +355,7 @@ export const requestTools = [
       const start = args.open_only ? args.offset : 0;
       const shown = visible.slice(start, start + args.limit);
       const senders = await sendersOf(call.services, shown);
+      const contexts = await chatContexts(call, shown);
       const now = call.ctx.clock.now();
       const lines = shown.map(request => {
         const sender = request.personId ? senders.get(request.personId) : null;
@@ -369,7 +371,7 @@ export const requestTools = [
         return (
           `## ${request.id} [${request.status}, p${request.priority}] ${request.title}\nfrom ${request.fromLabel} via ` +
           `${request.source}, ${ago(request.createdAt, now)}, ${request.replies?.length ?? 0} replies${handled}${parent}${who}\n` +
-          `${clip(request.text, 4000)}`
+          `${contexts.get(request.id) ?? ''}${clip(request.text, 4000)}`
         );
       });
 

@@ -49,6 +49,9 @@ const ORCHESTRATOR_ONLY = [
 const AGENT_PLUS = [
   'merge_queue_add',
   'merge_queue_list',
+  'memory_add',
+  'memory_update',
+  'memory_forget',
   'post_request',
   'request_approval',
   'report_progress',
@@ -62,6 +65,7 @@ const RUNNER_ONLY = new Set([
 ]);
 /** Read tools a job's agent shares, limited to its own job and requests. */
 const WORKER = [
+  'memory_search',
   'get_status',
   'my_requests',
   'get_replies',
@@ -172,6 +176,26 @@ describe('MCP server', () => {
       await client.close();
     }
     await d.stop();
+  });
+
+  it('limits proposal edits and withdrawal to the creating principal', async () => {
+    const created = await ok(clients.orchestrator, 'memory_add', {
+      scope: 'shared',
+      title: 'Proposal',
+      body: 'Check formatting',
+    });
+    const [id] = JSON.parse(created.text).ids;
+    const refused = await call(clients.admin, 'memory_update', {
+      id,
+      body: 'Unauthorized',
+    });
+    assert.equal(refused.isError, true);
+    await ok(clients.orchestrator, 'memory_update', { id, body: 'Run tests' });
+    const result = await ok(clients.orchestrator, 'memory_search', {
+      search: 'Run tests',
+    });
+    assert.equal(JSON.parse(result.text).items[0].status, 'pending');
+    await ok(clients.orchestrator, 'memory_forget', { id });
   });
 
   it('lists exactly the tools each role may use', async () => {

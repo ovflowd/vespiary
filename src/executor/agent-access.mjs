@@ -72,6 +72,7 @@ export const agentAccess = async (runtime, item, jobTimeoutMin) => {
       ttl: jobTimeoutMin * MINUTE_MS + TOKEN_TTL_SLACK_MS,
       scope: `job:${job.id}`,
     });
+    await runtime.ctx.services.memories.grant(created.id);
     token = created.token;
     item.state.tokenId = created.id;
     await saveState(runtime.paths, item);

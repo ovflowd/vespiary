@@ -13,6 +13,7 @@ import { createJobsService } from './jobs.mjs';
 import { createKvService } from './kv.mjs';
 import { createLeasesService } from './leases.mjs';
 import { createLogsService } from './logs.mjs';
+import { createMemoriesService } from './memories.mjs';
 import { createNodesService } from './nodes.mjs';
 import { withAccessFeed } from './people-access.mjs';
 import { createPeopleService } from './people.mjs';
@@ -48,8 +49,13 @@ export const createServices = options => {
   const secretsService = createSecretsService(deps);
   const settings = createSettingsService(deps, { secrets: secretsService });
   const git = createGitService(deps, { secrets: secretsService });
-  const projectDeps = { ...deps, paths, git, secretsService };
-  const projects = createProjectsService(projectDeps);
+
+  const projects = createProjectsService({
+    ...deps,
+    paths,
+    git,
+    secretsService,
+  });
   const accounts = createAccountsService(deps, { secrets: secretsService });
   const services = { settings, projects, accounts };
   const queue = createQueueService(deps, services, options.queue);
@@ -68,6 +74,7 @@ export const createServices = options => {
     jobs: createJobsService({ ...deps, paths }, { projects }),
     requests: createRequestsService(deps),
     board: createBoardService(deps),
+    memories: createMemoriesService(deps, settings),
     people,
     approvals,
     runners: createRunnersService(deps, {
@@ -93,25 +100,30 @@ export const createServices = options => {
     webSessions: createWebSessionsService(deps, { people }),
     kv: createKvService(deps),
     leases: createLeasesService(deps),
-    health: {
-      /**
-       * Checks that the store answers.
-       *
-       * @returns {Promise<void>}
-       */
-      ping: async () => {
-        await pingStore(store);
-      },
-
-      /**
-       * Which of a SQLite store's files this process holds without SQLite's
-       * lock, or has open though they were deleted.
-       *
-       * @returns {ReturnType<Store['inspectFiles']>} Null where it cannot
-       * tell
-       */
-      files: () => store.inspectFiles(),
-    },
+    health: storeHealth(store),
     backup: createBackupService({ store, paths, clock }),
   };
 };
+
+/** Expose store diagnostics without giving callers the store.
+ * @param {Store} store - Database
+ */
+const storeHealth = store => ({
+  /**
+   * Checks that the store answers.
+   *
+   * @returns {Promise<void>}
+   */
+  ping: async () => {
+    await pingStore(store);
+  },
+
+  /**
+   * Which of a SQLite store's files this process holds without SQLite's
+   * lock, or has open though they were deleted.
+   *
+   * @returns {ReturnType<Store['inspectFiles']>} Null where it cannot
+   * tell
+   */
+  files: () => store.inspectFiles(),
+});

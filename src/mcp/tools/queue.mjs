@@ -168,8 +168,20 @@ export const queueTools = [
      * @returns The text and structured result
      */
     async run(args, call) {
+      let personId;
       if (args.request_id) {
         await assertMayRequest(call, args.request_id, args.project);
+        if (call.auth.role === 'orchestrator') {
+          const trusted = await call.services.memories.assigned(
+            call.auth.tokenId
+          );
+          if (trusted) {
+            const request = await call.services.requests.get(args.request_id);
+            if (request.status === 'open') {
+              personId = request.personId;
+            }
+          }
+        }
       } else if (call.auth.role !== 'admin') {
         await assertNoUnauthorizedAsk(call, args.project);
       }
@@ -193,7 +205,7 @@ export const queueTools = [
           priority: args.priority,
           maxAttempts: args.max_attempts,
         },
-        call.actor
+        { ...call.actor, personId }
       );
       await audit(call, 'queue.enqueue', job.id, {
         title: job.title,

@@ -707,6 +707,7 @@ describe('CLI parity with the dashboard', () => {
 
       await run(['board', 'set', 'all quiet'], { check: true });
       await run(['board'], { check: true });
+      await run(['memory', 'list'], { check: true });
 
       const token = await json([
         'tokens',
