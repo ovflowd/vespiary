@@ -12,7 +12,7 @@ import { escapeLines, formatProvider, formatTime } from '../format.mjs';
 import { readValueArg } from '../input.mjs';
 import { isInteractive } from '../io.mjs';
 import { CliExit } from '../prompts.mjs';
-import { patchSection } from '../settings.mjs';
+import { updateSection } from '../settings.mjs';
 import { parseProviderSpec } from '../values.mjs';
 import { registerOrchestratorSettings } from './orchestrator-settings.mjs';
 
@@ -283,13 +283,15 @@ const registerSession = (io, orchestrator) => {
 const useProvider = async (ctx, spec) => {
   const { mode, account } = ctx.opts;
   const client = await ctx.client();
-  const entry = await patchSection(client, 'orchestrator', {
+  const entry = await updateSection(client, 'orchestrator', current => ({
+    ...current,
+    account: current.provider === spec.provider ? current.account : null,
     provider: spec.provider,
     model: spec.model,
     effort: ctx.opts.effort ?? null,
     ...(mode ? { mode } : {}),
     ...(account ? { account: account === 'auto' ? null : account } : {}),
-  });
+  }));
 
   ctx.out.result(entry, data => {
     const next = data.value.enabled

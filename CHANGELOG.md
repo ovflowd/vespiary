@@ -623,6 +623,11 @@ Each release's notes are its section of this file (see
 
 - Saving a new orchestrator account now applies it together with the provider on restart.
 
+- Orchestrators retry after daemon restarts and repeated usage limits. Switching providers
+  clears the old pause and releases any account pin unless you supply a new one.
+
+- Config imports accept older account weights from 101 to 1000 and cap them at 100.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

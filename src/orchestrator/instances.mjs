@@ -159,6 +159,13 @@ export const updateInstancePatch = (section, id, patch) => {
       patch[key],
     ])
   );
+  if (
+    patch.provider !== undefined &&
+    patch.provider !== settingsFor(section, id).provider &&
+    patch.account === undefined
+  ) {
+    own.account = null;
+  }
   if (id === MAIN_ORCHESTRATOR) {
     return own;
   }

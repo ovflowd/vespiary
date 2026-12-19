@@ -1,7 +1,6 @@
 import { invalid } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
-import { usageLimitOf } from '#providers/limits.mjs';
 import { maskPane } from '#web/lib/pane-lines.mjs';
 
 import { RESUME_REASONS, TURN_TIMEOUT_MS } from './constants.mjs';
@@ -14,6 +13,7 @@ import {
 } from './headless.mjs';
 import { launchTarget } from './instances.mjs';
 import { buildResumePrompt } from './resume.mjs';
+import { restoreLimit, turnLimit } from './usage-pause.mjs';
 import { flushEvents } from './wake-events.mjs';
 
 /** @import { Invocation, UsageEntry } from '#providers/types.d.ts' */
@@ -23,6 +23,7 @@ import { flushEvents } from './wake-events.mjs';
  * @import {
  *   GuardAction,
  *   LastTurn,
+ *   LimitNotice,
  *   Prepared,
  *   SavedSession,
  *   Session,
@@ -53,7 +54,7 @@ export class HeadlessDriver {
   /** @type {LastTurn | null} */
   lastTurn = null;
 
-  /** @type {ReturnType<typeof usageLimitOf>} The limit its last turn hit. */
+  /** @type {LimitNotice | null} The limit its last turn hit. */
   #limited = null;
 
   /** A turn got through since the last guard pass. */
@@ -147,8 +148,8 @@ export class HeadlessDriver {
    */
   async #settle(result, { providerId, account, resumed }) {
     const { runtime } = this;
+    runtime.lastError = result.error;
     if (!result.error) {
-      runtime.lastError = null;
       this.#limited = null;
       this.#activity = true;
       await runtime.setState('idle');
@@ -156,13 +157,12 @@ export class HeadlessDriver {
       return;
     }
 
-    runtime.lastError = result.error;
     runtime.log.warn(
       { error: result.error, exitCode: result.exitCode },
       'headless orchestrator turn failed'
     );
 
-    this.#limited = usageLimitOf(result.error, runtime.clock.now());
+    this.#limited = turnLimit(runtime, result.error, providerId, account?.id);
     if (resumed && !result.sessionId && !this.#limited) {
       // The CLI could not open the saved session, which says nothing about the
       // account: the next turn starts afresh.
@@ -320,7 +320,7 @@ export class HeadlessDriver {
    */
   async #runGuarded(prompt, reason, refs) {
     const { runtime } = this;
-    const retry = reason === 'nudge' ? runtime.guard.usageLimit : null;
+    const retry = runtime.guard.usageLimit;
     const before = this.lastTurn;
     try {
       const result = await this.#runTurn(prompt, reason);
@@ -424,6 +424,10 @@ export class HeadlessDriver {
   async launch(current, reason) {
     const { runtime } = this;
     const security = await runtime.services.settings.get('security');
+    // If selection fails during cooldown there is no turn to report the
+    // notice again. Keep the saved reset available to the guard.
+    const { provider, account } = current;
+    this.#limited = restoreLimit(runtime.guard, provider, account ?? undefined);
     runtime.session = {
       ...launchTarget(current),
       accountId: null,
@@ -497,8 +501,6 @@ export class HeadlessDriver {
     const settings = await runtime.orchestratorSettings();
     const messaging = await runtime.services.settings.get('messaging');
     const pending = await runtime.gatherPending();
-    const activity = this.#activity;
-    this.#activity = false;
     const result = evaluateGuard({
       now: runtime.clock.now(),
       state: runtime.guard,
@@ -507,14 +509,15 @@ export class HeadlessDriver {
         ready: true,
         busy: false,
         dialog: false,
-        signature: `turn:${++this.#turns}`,
+        signature: `turn:${this.#turns}`,
         limited: this.#limited,
-        activity,
+        activity: this.#activity,
       },
       pending,
       settings: settings.guard,
       dialogAlertMs: messaging.approvals.timeoutSec * 1000,
     });
+    this.#activity = false;
     runtime.guard = result.state;
     await runtime.publishUsageLimit();
     runtime.observe(result.idleMs, result.pending, {

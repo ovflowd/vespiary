@@ -1,5 +1,6 @@
 import { invalid } from '#core/errors.mjs';
 import { getAt, setAt } from '#core/value-path.mjs';
+import { MAX_ACCOUNT_WEIGHT } from '#services/constants.mjs';
 
 import { isSettingsSection, secretPaths } from './settings.mjs';
 import { isPlainObject } from './utils.mjs';
@@ -187,6 +188,17 @@ const seedAccounts = async (accounts, { env, ...options }) => {
       const provider = String(raw.provider ?? '');
       const label = String(raw.label ?? '');
       const input = { ...raw };
+
+      // Exports made before the 100-point scale allowed integer weights up to 1000.
+      const { weight } = raw;
+      if (
+        typeof weight === 'number' &&
+        Number.isInteger(weight) &&
+        weight > MAX_ACCOUNT_WEIGHT &&
+        weight <= 1000
+      ) {
+        input.weight = MAX_ACCOUNT_WEIGHT;
+      }
 
       if (typeof raw.secret === 'string') {
         input.secret = await resolveValueRef(raw.secret, env);

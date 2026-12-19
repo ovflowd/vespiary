@@ -407,7 +407,9 @@ const trackUsageLimit = (state, observation, { now, settings }) => {
  * @returns {number} The time
  */
 const retryAt = episode =>
-  episode.resetsAt ?? episode.since + USAGE_LIMIT_FALLBACK_MS;
+  episode.resetsAt ??
+  episode.fallbackAt ??
+  episode.since + USAGE_LIMIT_FALLBACK_MS;
 
 /**
  * Whether a headless orchestrator's wakes wait: paused on a usage limit whose

@@ -74,3 +74,41 @@ it('records each version shown by vespiary terms on a mixed config import', asyn
     assert.equal(data.version, catalogue.json()[String(data.kind)].version);
   }
 });
+
+it('imports legacy account weights on create and forced update', async t => {
+  const d = await startTestDaemon();
+  t.after(() => d.stop());
+  const env = { VESPIARY_SOCKET: d.socket };
+  for (const weight of [1000, 101]) {
+    const result = await cli(
+      [
+        'config',
+        'import',
+        '-',
+        '--accept-terms',
+        ...(weight === 101 ? ['--force'] : []),
+      ],
+      {
+        env,
+        stdin: JSON.stringify({
+          accounts: [
+            {
+              provider: 'codex',
+              label: 'legacy',
+              authKind: 'cli_login',
+              weight,
+            },
+          ],
+        }),
+      }
+    );
+    assert.equal(result.code, 0, result.stderr);
+    const [account] = await d.services.accounts.list();
+    assert.ok(account);
+    assert.equal(account.weight, 100);
+    await assert.rejects(d.services.accounts.update(account.id, { weight }), {
+      code: 'E_INVALID',
+    });
+    await d.services.accounts.update(account.id, { weight: 1 });
+  }
+});

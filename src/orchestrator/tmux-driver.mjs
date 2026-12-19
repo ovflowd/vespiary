@@ -21,6 +21,7 @@ import {
   startTmuxSession,
 } from './tmux-launch.mjs';
 import { TranscriptUsage } from './transcript-usage.mjs';
+import { paneLimit, restoreLimit } from './usage-pause.mjs';
 import { sendWake } from './wake.mjs';
 
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
@@ -161,9 +162,7 @@ export class TmuxDriver {
       continued,
     });
     const cursor = await startTmuxSession(this, prepared, invocation);
-    if (started && started.accountId !== accountId) {
-      runtime.guard.usageLimit = null;
-    }
+    restoreLimit(runtime.guard, prepared.adapter.id, accountId);
     const session = await this.#recordStart(prepared, reason);
     const env = prepared.envFor(invocation);
     await this.usage.start(prepared.adapter, accountId, { cursor, env });
@@ -185,7 +184,9 @@ export class TmuxDriver {
     const { runtime } = this;
     const settings = await runtime.orchestratorSettings();
     const started = await runtime.kvGet(this.#startedKey(settings.provider));
-    const accountId = await this.usage.adopt(settings.provider);
+    const cursorAccount = await this.usage.adopt(settings.provider);
+    const accountId = cursorAccount ?? started?.accountId ?? null;
+    restoreLimit(runtime.guard, settings.provider, accountId);
     const stale = await this.setup.staleHooks(settings, started?.hookCommands);
     runtime.log.info('adopted the running orchestrator session');
 
@@ -376,13 +377,8 @@ export class TmuxDriver {
     const now = runtime.clock.now();
     const provider = runtime.getProvider(session.provider);
     const view = panes.classifyPane(text, provider.paneHints, now);
-    // Re-reading the same clock time or relative delay after a tick must
-    // not move the reset into the future.
     const previous = runtime.guard.usageLimit;
-    const limited =
-      previous && view.limited?.text === previous.text
-        ? previous
-        : view.limited;
+    const limited = paneLimit(previous, view, session, now);
     const pending = await runtime.gatherPending();
     const accountReady = await runtime.accountReady(session, view.screen);
     const result = evaluateGuard({
@@ -409,7 +405,12 @@ export class TmuxDriver {
       dialogAlertMs: messaging.approvals.timeoutSec * 1000,
     });
     const limit = result.state.usageLimit;
-    if (session.accountId && limit && limit.resetsAt !== previous?.resetsAt) {
+    if (
+      session.accountId &&
+      limit &&
+      (limit.resetsAt !== previous?.resetsAt ||
+        limit.fallbackAt !== previous?.fallbackAt)
+    ) {
       await runtime.blameAccount(session.accountId, limit.text, limit);
     }
     runtime.guard = result.state;

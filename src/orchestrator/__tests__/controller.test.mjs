@@ -23,6 +23,7 @@ import { createCodexAdapter } from '#providers/codex/index.mjs';
 import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import { createOrchestrator } from '../controller.mjs';
 import { LAUNCHER_PATH } from '../launch.mjs';
 import { ADVERSARIAL_PANES } from './fixtures/adversarial-panes.mjs';
 import {
@@ -1933,6 +1934,193 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
       assert.equal(adapter.turns.at(-1)?.account?.id, target.id);
     });
   }
+
+  it('resumes a pending headless retry after a daemon restart during cooldown', async t => {
+    await open({
+      headlessScript:
+        'process.stderr.write("Usage limit reached. Try again in 5 minutes."); process.exit(1);',
+    });
+    await addAccount(h, 'only');
+    await h.orchestrator.tick();
+    await turnEnded();
+    await h.orchestrator.tick();
+    await h.orchestrator.stop();
+
+    const provider = createFakeProvider({ interactive: false });
+    const replacement = createOrchestrator({
+      ctx: h.ctx,
+      tmux: h.tmux,
+      getProvider: () => provider,
+      tickMs: 0,
+      wakeDebounceMs: MIN,
+    });
+    t.after(() => replacement.stop());
+    await replacement.start();
+    await replacement.tick();
+    await waitUntil(() => !replacement.headless.running);
+    await postRequest(h);
+    h.clock.advance(4 * MIN);
+    await replacement.tick();
+    assert.equal(provider.turns.length, 0);
+    h.clock.advance(MIN);
+    await replacement.tick();
+    await waitUntil(() => !replacement.headless.running);
+    assert.equal(provider.turns.length, 1);
+    assert.match(
+      String(provider.turns[0]?.initialPrompt),
+      /usage limit should have reset/
+    );
+    await replacement.tick();
+    const status = await replacement.status();
+    assert.equal(status.usageLimited, null);
+  });
+
+  for (const untimed of [true, false]) {
+    it(`retries queued work after a second headless failure (${untimed ? 'untimed limit' : 'connection error'})`, async () => {
+      await open();
+      // Drive every guard pass with the manual clock. A real-time debounce
+      // could otherwise nudge again before the successful turn's reply.
+      h.orchestrator.headless.wakeDebounceMs = MIN;
+      const errors = untimed
+        ? ['Usage limit reached.', 'Usage limit reached.']
+        : [
+            'Usage limit reached. Try again in 5 minutes.',
+            'Connection refused',
+          ];
+      const build = h.provider.buildHeadlessTurn;
+      assert.ok(build);
+      h.provider.buildHeadlessTurn = opts => {
+        const invocation = build(opts);
+        const error = errors.shift();
+        if (error) {
+          invocation.args = [
+            '-e',
+            `process.stderr.write(${JSON.stringify(error)}); process.exit(1);`,
+          ];
+        }
+        return invocation;
+      };
+      await addAccount(h, 'only');
+      await h.orchestrator.tick();
+      await turnEnded();
+      await h.orchestrator.tick();
+      const request = await postRequest(h);
+      h.clock.advance((untimed ? 60 : 5) * MIN);
+      await h.orchestrator.tick();
+      await turnEnded();
+      await h.orchestrator.tick();
+      // A fresh request can trigger selection while the connection error
+      // still has the account cooling down.
+      await turnEnded();
+      assert.equal(h.provider.turns.length, 2);
+      if (untimed) {
+        h.clock.advance(59 * MIN);
+        await h.orchestrator.tick();
+        assert.equal(h.provider.turns.length, 2);
+        h.clock.advance(MIN);
+      } else {
+        h.clock.advance(24 * 60 * MIN);
+      }
+      await h.orchestrator.tick();
+      await turnEnded();
+      assert.equal(h.provider.turns.length, 3);
+      assert.match(String(h.provider.turns[2]?.initialPrompt), /request/i);
+      await h.services.requests.reply(request.id, 'done', { by: 'test' });
+      await h.orchestrator.tick();
+      assert.equal(h.provider.turns.length, 3);
+      const status = await h.orchestrator.status();
+      assert.equal(status.error, null);
+      assert.equal(status.usageLimited, null);
+    });
+  }
+
+  it('renews an identical Codex notice only after a new prompt is answered', async () => {
+    await open({}, 'tmux');
+    const account = await addAccount(h, 'only');
+    h.provider.paneHints = createCodexAdapter().paneHints;
+    await h.orchestrator.tick();
+    const notice = "■ You've hit your usage limit. Try again in 5 minutes.";
+    h.tmux.state.pane = `› check the queue\n\n${notice}\n\n› \n  100% context left`;
+    await h.orchestrator.tick();
+    h.clock.advance(5 * MIN);
+    await h.orchestrator.tick();
+    const [retry] = typedLines(h);
+    assert.ok(retry);
+    h.tmux.state.pane = h.tmux.state.pane
+      .replace('check the queue', 'check the\n  queue')
+      .replace('100%', '99%');
+    await h.orchestrator.tick();
+    const unchanged = await h.services.accounts.get(account.id);
+    assert.equal(unchanged.cooldownUntil, h.clock.now());
+    h.tmux.state.pane = `› check the queue\n\n${notice}\n\n› ${retry}\n\n${notice}\n\n› \n  99% context left`;
+    await h.orchestrator.tick();
+    const renewed = await h.services.accounts.get(account.id);
+    assert.equal(renewed.cooldownUntil, h.clock.now() + 5 * MIN);
+    h.clock.advance(5 * MIN);
+    await h.orchestrator.tick();
+    assert.equal(typedLines(h).length, 2);
+  });
+
+  it('cools the adopted Codex account without a transcript cursor', async () => {
+    await open({}, 'tmux');
+    h.provider.id = 'codex';
+    h.provider.paneHints = createCodexAdapter().paneHints;
+    const target = await h.services.accounts.create({
+      provider: 'codex',
+      label: 'target',
+      authKind: 'api_key',
+      secret: 'sk-test-target',
+    });
+    await h.services.settings.update('orchestrator', {
+      provider: 'codex',
+      account: target.id,
+    });
+    await h.orchestrator.tick();
+    await h.orchestrator.stop();
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    const adopted = await h.orchestrator.status();
+    assert.equal(adopted.session?.reason, 'adopted a running session');
+    assert.equal(adopted.session?.accountId, target.id);
+    h.tmux.state.pane =
+      "› check the queue\n\n■ You've hit your usage limit. Try again in 5 minutes.\n\n› ";
+    await h.orchestrator.tick();
+    const cooled = await h.services.accounts.get(target.id);
+    assert.equal(cooled.cooldownUntil, h.clock.now() + 5 * MIN);
+  });
+
+  it('drops a Claude pause when restarting tmux on a pinned Codex account', async () => {
+    await open({}, 'tmux');
+    const codex = { ...createFakeProvider(), id: 'codex' };
+    h.orchestrator.setup.getProvider = id =>
+      id === 'codex' ? codex : h.provider;
+    await addAccount(h, 'original');
+    await h.orchestrator.tick();
+    h.tmux.state.pane =
+      "  ⎿  You've hit your weekly limit · resets Jan 3, 12am (UTC)\n\n> ";
+    await h.orchestrator.tick();
+    const paused = await h.orchestrator.status();
+    assert.ok(paused.usageLimited);
+    const target = await h.services.accounts.create({
+      provider: 'codex',
+      label: 'target',
+      authKind: 'api_key',
+      secret: 'sk-test-target',
+    });
+    await h.services.settings.update('orchestrator', {
+      provider: 'codex',
+      account: target.id,
+    });
+    await h.orchestrator.restart({ by: 'user:admin' });
+    await postRequest(h);
+    await h.orchestrator.tick();
+    h.clock.advance(3 * 24 * 60 * MIN);
+    await h.orchestrator.tick();
+    const status = await h.orchestrator.status();
+    assert.equal(status.provider, 'codex');
+    assert.equal(status.usageLimited, null);
+    assert.ok(typedLines(h).length);
+  });
 
   for (const blocked of [false, true]) {
     it(`retries a five-minute usage limit ${blocked ? 'after temporary selection failure' : 'at reset'}`, async () => {

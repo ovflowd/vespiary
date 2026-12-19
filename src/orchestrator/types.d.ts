@@ -167,8 +167,15 @@ export interface GuardState {
   prompt: { key: string; since: number; alerted: boolean } | null;
 }
 
+export interface LimitNotice extends UsageLimit {
+  owner?: Pick<Session, 'provider' | 'accountId'>;
+  replyKey?: string;
+  /** A fresh untimed refusal can extend a pause without changing its start. */
+  fallbackAt?: number;
+}
+
 /** A pause of the orchestrator on its provider's usage limit. */
-export interface UsageLimitEpisode extends UsageLimit {
+export interface UsageLimitEpisode extends LimitNotice {
   since: number;
   /** The reset the guard already retried after, so it nudges once per reset. */
   retriedFor: number | null;
@@ -189,7 +196,7 @@ export interface PaneObservation {
   dialog: boolean;
   signature: string | null;
   /** A usage-limit notice as its newest reply (tmux) or last turn (headless). */
-  limited?: UsageLimit | null;
+  limited?: LimitNotice | null;
   /** It used tokens since the last tick: a reply got through. */
   activity?: boolean;
   /** A sign-in or first-run screen it waits on (tmux only). */
@@ -251,6 +258,7 @@ export interface PaneView {
   dialog: boolean;
   screen: SetupScreen | null;
   limited: UsageLimit | null;
+  replyKey?: string;
   /** A select prompt that is not a permission dialog or a sign-in screen. */
   prompt: PanePrompt | null;
 }

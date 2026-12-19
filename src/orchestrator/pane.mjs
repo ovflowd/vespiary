@@ -16,7 +16,6 @@ import {
  *   PaneHints,
  *   PromptHint,
  *   SetupScreen,
- *   UsageLimit,
  * } from '#providers/types.d.ts'
  */
 /** @import { PanePrompt, PaneView } from './types.d.ts' */
@@ -45,13 +44,12 @@ const matchesAny = (patterns, text) =>
   });
 
 /**
- * The lines of the reply to the newest prompt the CLI answered, to the end of
- * the pane. A prompt with no reply after it is text in the input box, not one
- * it took. Without any answered prompt in sight, from the first reply.
+ * Find the newest prompt the CLI answered. A prompt without a reply after
+ * it is text in the input box. If the prompt scrolled off, use the first reply.
  *
  * @param {string[]} lines - The pane's lines
  * @param {PaneHints} hints - The provider's patterns
- * @returns {string[]} The reply's lines, or none
+ * @returns {{ prompt: number, reply: number }} Line indices, or -1 if absent
  */
 const newestReply = (lines, hints) => {
   /**
@@ -73,13 +71,11 @@ const newestReply = (lines, hints) => {
 
     const reply = replyAfter(index);
     if (reply !== -1) {
-      return lines.slice(reply);
+      return { prompt: index, reply };
     }
   }
 
-  const first = replyAfter(-1);
-
-  return first === -1 ? [] : lines.slice(first);
+  return { prompt: -1, reply: replyAfter(-1) };
 };
 
 /**
@@ -90,22 +86,24 @@ const newestReply = (lines, hints) => {
  * @param {string} text - A `capture-pane` snapshot
  * @param {PaneHints} hints - The provider's patterns
  * @param {number} now - The current time, to read a reset without a date
- * @returns {UsageLimit | null} The notice and its reset, or null
+ * @returns {Pick<PaneView, 'limited' | 'replyKey'>} The notice and answered prompt fingerprint
  */
 const limitNotice = (text, hints, now) => {
   if (hints.limited.length === 0) {
-    return null;
+    return { limited: null };
   }
 
-  const reply = newestReply(text.trimEnd().split('\n'), hints);
+  const lines = text.trimEnd().split('\n');
+  const { prompt, reply: start } = newestReply(lines, hints);
+  const reply = start === -1 ? [] : lines.slice(start);
   const at = reply.findLastIndex(line => matchesAny(hints.limited, line));
   if (at === -1) {
-    return null;
+    return { limited: null };
   }
 
   const after = reply.slice(at + 1);
   if (after.some(line => matchesAny(hints.reply, line))) {
-    return null;
+    return { limited: null };
   }
 
   const blank = after.findIndex(line => line.trim() === '');
@@ -116,7 +114,17 @@ const limitNotice = (text, hints, now) => {
       .replace(/^\s*\W+\s*/u, '')
   );
 
-  return { text: notice, resetsAt: parseResetsAt(notice, now) };
+  // A retry can repeat the last prompt verbatim. Include its position among
+  // prompts, ignoring wrapping, draft input and the redrawing status footer.
+  const limited = { text: notice, resetsAt: parseResetsAt(notice, now) };
+  if (prompt === -1) {
+    return { limited };
+  }
+  const earlier = lines
+    .slice(0, prompt)
+    .filter(line => matchesAny(hints.prompt, line));
+  const key = paneSignature(lines.slice(prompt, start).join('\n'));
+  return { limited, replyKey: `${earlier.length}:${key}` };
 };
 
 /**
@@ -385,7 +393,7 @@ export const classifyPane = (text, hints, now = Date.now()) => {
     ready,
     dialog: dialog && !offer,
     screen,
-    limited: limitNotice(text, hints, now),
+    ...limitNotice(text, hints, now),
     prompt,
   };
 };
