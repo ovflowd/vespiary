@@ -1,0 +1,195 @@
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+
+import { html } from '../lib/html.mjs';
+import { modelGroups } from '../lib/model-choices.mjs';
+import { Icon } from './icons.mjs';
+import { usePrefixedId } from './ui.mjs';
+
+/** @import {Markup} from '../types.d.ts' */
+/** @import {Catalogue, Choice} from '../lib/model-choices.mjs' */
+/** @typedef {{list?:Catalogue,value:string,choose:(id:string)=>void,refresh:()=>void,initial:string}} MenuProps */
+
+/**
+ * @param {number} tokens - Context window
+ * @returns {string} Compact token count
+ */
+const contextSize = tokens =>
+  tokens >= 1000000
+    ? `${Math.round(tokens / 1000000)}M`
+    : `${Math.round(tokens / 1000)}k`;
+
+/**
+ * @param {{model:Choice,id:string,selected:boolean,active:boolean,preferred:boolean,choose:(id:string)=>void}} props - Model and keyboard state
+ * @returns {Markup} Listbox option
+ */
+const Option = ({ model, id, selected, active, preferred, choose }) =>
+  html`<button
+    type="button"
+    class="model-option"
+    id=${id}
+    role="option"
+    tabIndex="-1"
+    disabled=${Boolean(model.disabledReason)}
+    aria-disabled=${Boolean(model.disabledReason)}
+    aria-selected=${selected}
+    data-active=${active}
+    onClick=${() => choose(model.name)}
+  >
+    <span>
+      ${preferred && '★ '}${model.label || model.name || 'Provider default'}
+      ${model.context ? html`<small class="model-context">${contextSize(model.context)}</small>` : null}
+      ${model.description && html`<small class="model-description" title=${model.description}>${model.description}</small>`}
+      ${model.disabledReason && html`<small>${model.disabledReason}</small>`}
+    </span>
+    ${selected && html`<${Icon} name="check" />`}
+  </button>`;
+
+/**
+ * @param {{list?:Catalogue,choose:(id:string)=>void}} props - Custom ID handler
+ * @returns {Markup} Manual entry for models outside the catalogue
+ */
+const CustomModel = ({ list, choose }) => {
+  const [query, search] = useState('');
+  const input = useRef(/** @type {HTMLInputElement|null} */ (null));
+  useLayoutEffect(() => input.current?.focus(), []);
+  const id = query.trim();
+  const valid =
+    id &&
+    id.length <= 200 &&
+    !/\p{Cc}/u.test(query) &&
+    !list?.models.find(m => m.name === id)?.disabledReason;
+  return html`<input
+      ref=${input}
+      aria-label="Custom model ID"
+      placeholder="Enter model ID"
+      value=${query}
+      onInput=${(/** @type {any} */ e) => search(e.currentTarget.value)}
+      onKeyDown=${(/** @type {KeyboardEvent} */ e) => {
+        if (e.key === 'Enter' && !e.isComposing) {
+          e.preventDefault();
+          if (valid) {
+            choose(id);
+          }
+        }
+      }}
+    />
+    <button type="button" disabled=${!valid} onClick=${() => choose(id)}>
+      Use model ID
+    </button>`;
+};
+
+/**
+ * Keep focus in search while arrow keys move through available rows.
+ * @param {MenuProps} props - Catalogue and selection
+ */
+const useSearch = ({ list, value, choose, initial }) => {
+  const [query, search] = useState(initial);
+  const [cursor, move] = useState(/** @type {string|null} */ (null));
+  const groups = modelGroups(list, value, query);
+  const rows = [{ name: '' }, ...groups.flatMap(group => group.models)];
+  const names = rows.filter(row => !row.disabledReason).map(row => row.name);
+  const active = cursor !== null && names.includes(cursor) ? cursor : null;
+  const input = useRef(/** @type {HTMLInputElement|null} */ (null));
+  const id = usePrefixedId('models');
+  const ids = new Map(rows.map((row, i) => [row.name, `${id}-${i}`]));
+  const current = active === null ? undefined : ids.get(active);
+  useLayoutEffect(() => input.current?.focus(), []);
+  useLayoutEffect(() => {
+    if (current) {
+      document.getElementById(current)?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [current]);
+  /** @param {KeyboardEvent} event - Search key */
+  const key = event => {
+    if (event.isComposing) {
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      const match = active ?? names[1];
+      if (match !== undefined) {
+        choose(match);
+      }
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      const index = names.indexOf(active ?? '');
+      move(names[(index + step + names.length) % names.length]);
+    }
+  };
+  return {
+    query,
+    search,
+    move,
+    groups,
+    active,
+    current,
+    id,
+    ids,
+    input,
+    key,
+  };
+};
+
+/**
+ * @param {MenuProps} props - Model choices
+ * @returns {Markup} Pinned default, search results and custom entry
+ */
+export const ModelMenu = props => {
+  const { list, value, choose, refresh } = props;
+  const [custom, edit] = useState(false);
+  const state = useSearch(props);
+  /** @param {Choice} model - Catalogue row */
+  const option = model =>
+    html`<${Option}
+      key=${model.name}
+      model=${model}
+      id=${state.ids.get(model.name)}
+      selected=${model.name === value}
+      active=${model.name === state.active}
+      preferred=${list?.preferredModels?.includes(model.name)}
+      choose=${choose}
+    />`;
+  if (custom) {
+    return html`<${CustomModel} list=${list} choose=${choose} />`;
+  }
+  return html`<div class="model-menu">
+    <input
+      ref=${state.input}
+      role="combobox"
+      aria-label="Search models"
+      aria-expanded="true"
+      aria-autocomplete="list"
+      aria-controls=${state.id}
+      aria-activedescendant=${state.current}
+      placeholder="Search models"
+      value=${state.query}
+      onInput=${(/** @type {any} */ e) => {
+        state.search(e.currentTarget.value);
+        state.move(null);
+      }}
+      onKeyDown=${state.key}
+    />
+    <div role="listbox" aria-label="Models" id=${state.id}>
+      ${option({ name: '' })}
+      <div class="model-results">
+        ${state.groups.map(
+          group =>
+            html`<div role="group" aria-label=${group.label}>
+              <div class="model-group" aria-hidden="true">${group.label}</div>
+              ${group.models.map(option)}
+            </div>`
+        )}
+      </div>
+    </div>
+    ${!state.groups.length && list && html`<small role="status">No matching models</small>`}
+    <div class="model-scope">
+      <button class="small" type="button" onClick=${() => edit(true)}>
+        Other model id…
+      </button>
+      <button class="small" type="button" onClick=${refresh}>
+        Refresh models
+      </button>
+    </div>
+  </div>`;
+};

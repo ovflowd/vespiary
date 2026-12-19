@@ -5,7 +5,7 @@ import { api } from '../../lib/api.mjs';
 import { numberInput } from '../../lib/format.mjs';
 import { useDraft, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { providerOptions, useNodes } from '../../lib/provider-hosts.mjs';
+import { useNodes } from '../../lib/provider-hosts.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { CheckField, ChipsField, SelectField, TextField } from '../fields.mjs';
@@ -36,40 +36,32 @@ const titleFromPrompt = prompt =>
  * The optional fields of a job: agent, mode, priority and base ref.
  *
  * @param
- * {{ draft: Record<string, string>, set: (key: string) => (value: string) => void, errors: Record<string, string> }}
+ * {{ labels: string[], draft: Record<string, string>, set: (key: string) => (value: string) => void, errors: Record<string, string> }}
  * props - Field values, a setter factory and the inline errors
  * @returns {Markup} The field grid
  */
-const JobOptions = ({ draft, set, errors }) => {
+const JobOptions = ({ draft, set, errors, labels }) => {
   const nodes = useNodes();
 
   return html`<div class="form-grid">
-    <${SelectField}
-      label="Provider"
-      value=${draft.provider}
-      onChange=${(/** @type {string} */ id) => {
+    ${nodes?.length ? html`<${SelectField} label="Node" value=${draft.nodeAffinity} onChange=${set('nodeAffinity')} options=${[{ value: '', label: 'Any eligible node' }, ...nodes.map((/** @type {any} */ n) => ({ value: n.id, label: n.name }))]} />` : null}
+    <${ModelPicker}
+      summary
+      inherit
+      label="Job provider and model"
+      role=${draft.mode === 'ro' ? 'research' : 'swarm'}
+      provider=${draft.provider}
+      value=${draft.model}
+      onProvider=${(/** @type {string} */ id) => {
         set('provider')(id);
         set('model')('');
         set('effort')('');
       }}
-      options=${[
-        { value: '', label: 'Swarm default' },
-        ...providerOptions(nodes, draft.provider),
-      ]}
-    />
-    ${nodes?.length ? html`<${SelectField} label="Node" value=${draft.nodeAffinity} onChange=${set('nodeAffinity')} options=${[{ value: '', label: 'Any eligible node' }, ...nodes.map((/** @type {any} */ n) => ({ value: n.id, label: n.name }))]} />` : null}
-    <${ModelPicker}
-      provider=${draft.provider}
-      label="Model"
-      value=${draft.model}
-      key=${draft.provider + draft.nodeAffinity}
+      labels=${labels}
       node=${draft.nodeAffinity}
       effort=${draft.effort}
       onEffort=${set('effort')}
-      onInput=${(/** @type {string} */ id) => {
-        set('model')(id);
-        set('effort')('');
-      }}
+      onInput=${set('model')}
       error=${errors.model}
     />
     <${SelectField}
@@ -203,7 +195,16 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
       set=${set}
       errors=${form.errors}
     />
-    <${JobOptions} draft=${draft} set=${set} errors=${form.errors} />
+    <${JobOptions}
+      draft=${draft}
+      set=${set}
+      labels=${[
+        ...(projects.find(p => p.name === draft.project)?.labels ?? []),
+        ...labels,
+        ...(gpu ? ['gpu'] : []),
+      ]}
+      errors=${form.errors}
+    />
     ${
       isAdmin() &&
       html`<${ChipsField}

@@ -3,6 +3,7 @@ import { expect, within, userEvent } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { EditProject } from '../../pages/projects/edit-project.mjs';
+import { ModelMenu } from '../model-menu.mjs';
 import {
   ModelPicker,
   JobModelButton,
@@ -11,6 +12,7 @@ import {
   ModelPreferences,
   NodeModels,
 } from '../model-picker.mjs';
+import { ProviderChips } from '../provider-chips.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 
@@ -19,6 +21,8 @@ export default {
   title: 'Forms/ModelPicker',
   component: ModelPicker,
   subcomponents: {
+    ModelMenu,
+    ProviderChips,
     JobModelButton,
     PreferredModels,
     TargetFields,
@@ -115,11 +119,11 @@ export const SearchAndHiddenEffort = {
       canvas.getByRole('button', { name: 'Provider default' })
     );
     await expect(
-      canvas.getByRole('button', { name: /Restricted/ })
+      canvas.getByRole('option', { name: /Restricted/ })
     ).toBeDisabled();
     await userEvent.type(canvas.getByLabelText('Search models'), '4.1');
-    await expect(canvas.queryByRole('button', { name: /GPT 5/ })).toBeNull();
-    await userEvent.click(canvas.getByRole('button', { name: /GPT 4/ }));
+    await expect(canvas.queryByRole('option', { name: /GPT 5/ })).toBeNull();
+    await userEvent.click(canvas.getByRole('option', { name: /GPT 4/ }));
     await expect(canvas.queryByRole('slider')).toBeNull();
   },
 };
@@ -262,6 +266,13 @@ export const Scopes = {
       const inherited = await canvas.findByRole('button', { name: 'GPT 4.1' });
       await expect(inherited).toBeVisible();
       await expect(canvas.queryByRole('slider')).toBeNull();
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Claude Code' })
+      );
+      await expect(writes[3]).toEqual([
+        '/api/v1/jobs/one/model',
+        { provider: 'claude', model: null, effort: null },
+      ]);
     } finally {
       globalThis.fetch = real;
     }
@@ -363,16 +374,16 @@ export const ProjectDraft = {
           : { nodes: [] }
       );
     };
-    /** @param {string} name - Button label */
+    /** @param {string|RegExp} name - Button label */
     const click = async name => {
       const button = await canvas.findByRole('button', { name });
       await userEvent.click(button);
     };
     try {
       await click('Edit Project');
-      await click('Model and effort');
+      await click(/^Model and effort/);
       await click('opus');
-      await click('sonnet');
+      await userEvent.click(canvas.getByRole('option', { name: 'sonnet' }));
       await userEvent.keyboard('{Escape}');
       await click('Cancel');
       await click('Edit Project');
@@ -384,9 +395,9 @@ export const ProjectDraft = {
       await expect(project.providerOverrides.claude).toBe('opus');
 
       await click('Edit Project');
-      await click('Model and effort');
+      await click(/^Model and effort/);
       await click('opus');
-      await click('sonnet');
+      await userEvent.click(canvas.getByRole('option', { name: 'sonnet' }));
       await userEvent.keyboard('{Escape}');
       await expect(writes).toHaveLength(1);
       await click('Save');
@@ -394,6 +405,166 @@ export const ProjectDraft = {
         expectedVersion: demo.version,
         providerOverrides: { claude: { model: 'sonnet', effort: null } },
       });
+    } finally {
+      globalThis.fetch = real;
+    }
+  },
+};
+
+const longCatalogue = {
+  ...catalogue,
+  models: [
+    { ...catalogue.models[0], description: 'For complex coding tasks' },
+    catalogue.models[2],
+    { name: 'compact', label: 'Compact', efforts: ['low', 'medium'] },
+    ...Array.from({ length: 20 }, (_, i) => ({
+      name: `release-${20 - i}`,
+      label: `Release ${20 - i}`,
+      context: 128000,
+    })),
+    catalogue.models[1],
+  ],
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const ManyModels = {
+  render: () => {
+    const [model, select] = useState('gpt-5.5');
+    const [effort, setEffort] = useState('high');
+    const [provider, setProvider] = useState('codex');
+    return html`<${ModelPicker}
+      provider=${provider}
+      onProvider=${setProvider}
+      value=${model}
+      onInput=${select}
+      effort=${effort}
+      onEffort=${setEffort}
+      catalogue=${longCatalogue}
+    />`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button'));
+    await userEvent.keyboard('{Enter}');
+    await expect(canvas.getByRole('combobox')).toHaveFocus();
+    const latest = within(canvas.getByRole('group', { name: 'Latest' }));
+    const current = latest.getByRole('option', { selected: true });
+    await expect(current).toHaveTextContent('1M');
+    await expect(current).toHaveTextContent('For complex coding tasks');
+    await expect(current).not.toHaveTextContent('low/medium/high');
+    await expect(canvas.getByRole('group', { name: 'Older' })).toBeVisible();
+    const dialog = canvas.getByRole('dialog');
+    await expect(dialog.scrollWidth).toBe(dialog.clientWidth);
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const Filter = {
+  render: ManyModels.render,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button'));
+    await userEvent.keyboard('Release 12');
+    await expect(canvas.getByRole('combobox')).toHaveValue('Release 12');
+    await expect(canvas.getAllByRole('option')).toHaveLength(2);
+    await expect(canvas.queryByRole('group', { name: 'Latest' })).toBeNull();
+    await expect(canvas.getByRole('group', { name: 'Older' })).toBeVisible();
+    await userEvent.keyboard('{ArrowDown}');
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const NoMatch = {
+  render: ManyModels.render,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button'));
+    await userEvent.keyboard('nothing here{Enter}');
+    await expect(canvas.getByText('No matching models')).toBeVisible();
+    await expect(canvas.getByRole('option')).toHaveTextContent(
+      'Provider default'
+    );
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const UnsupportedEffort = {
+  render: ManyModels.render,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button'));
+    await userEvent.keyboard(
+      '{Enter}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowUp}'
+    );
+    const row = canvas.getByRole('option', { name: 'Compact' });
+    await expect(canvas.getByRole('combobox')).toHaveAttribute(
+      'aria-activedescendant',
+      row.id
+    );
+    await userEvent.keyboard('{Enter}');
+    await expect(canvas.getByRole('button', { name: 'Compact' })).toHaveFocus();
+    await expect(canvas.getByRole('slider')).toHaveAttribute(
+      'aria-valuetext',
+      'Medium'
+    );
+    await expect(canvas.getByText(/High effort is unavailable/)).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const UnavailableProvider = {
+  render: () => {
+    const [target, set] = useState({
+      provider: 'codex',
+      model: 'gpt-5.5',
+      effort: 'high',
+    });
+    return html`<${TargetFields} target=${target} onChange=${set} />`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const real = globalThis.fetch;
+    const reason = 'Unavailable for swarm jobs';
+    globalThis.fetch = async input => {
+      const path = new URL(String(input), location.href).pathname;
+      if (path.endsWith('/providers')) {
+        return Response.json({
+          providers: [
+            { id: 'codex' },
+            { id: 'claude' },
+            { id: 'grok', roles: { swarm: reason } },
+            { id: 'copilot', enabled: false },
+          ],
+        });
+      }
+      return Response.json(
+        path.endsWith('/models') ? catalogue : { nodes: [] }
+      );
+    };
+    try {
+      await userEvent.click(canvas.getByRole('button'));
+      const blocked = await canvas.findByText(reason);
+      const grok = canvas.getByRole('button', { name: /Grok/ });
+      await expect(grok).toHaveAttribute('aria-disabled', 'true');
+      await expect(
+        canvas.queryByRole('button', { name: /Copilot/ })
+      ).toBeNull();
+      await userEvent.click(grok);
+      await expect(blocked).toBeVisible();
+      await expect(
+        canvas.getByRole('button', { name: 'OpenAI Codex' })
+      ).toHaveAttribute('aria-pressed', 'true');
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Claude Code' })
+      );
+      await expect(
+        canvas.getByRole('button', { name: 'Provider default' })
+      ).toBeVisible();
+      await expect(canvas.getByRole('slider')).toHaveAttribute(
+        'aria-valuetext',
+        'Default'
+      );
+      await userEvent.hover(grok);
     } finally {
       globalThis.fetch = real;
     }

@@ -72,7 +72,7 @@ export const AddDialog = ({ open, onClose, onAdded }) => {
       hint="Lowercase letters, digits and dashes, such as work or night."
       required=${true}
     />
-    <${TargetFields} target=${draft} onChange=${setDraft} />
+    <${TargetFields} role="orchestrator" target=${draft} onChange=${setDraft} />
     <${SelectField}
       label="Mode"
       value=${draft.mode}

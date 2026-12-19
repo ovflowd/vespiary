@@ -1,11 +1,12 @@
 import { api } from './api.mjs';
 import { PROVIDERS } from './constants.mjs';
+import { providerLabel } from './format.mjs';
 import { useResource } from './hooks.mjs';
 
 /** @import { ProviderInfo } from '../types.d.ts' */
 
 /**
- * @typedef {{ name: string, platform?: string | null, capabilities?: string[] }} ClusterNode
+ * @typedef {{ id?: string, name: string, labels?: string[], platform?: string | null, capabilities?: string[] }} ClusterNode
  * A node as GET /nodes lists it
  */
 
@@ -118,3 +119,72 @@ export const providerOptions = (nodes, keep = null) =>
     value: provider.id,
     label: provider.label,
   }));
+
+/** @typedef {'swarm'|'research'|'orchestrator'} ProviderRole */
+/** @typedef {{provider:string,node?:string,labels?:string[],role?:ProviderRole}} ProviderTarget */
+/** @typedef {{id:string,enabled?:boolean,roles?:Partial<Record<ProviderRole,string|null>>,detected?:{installed:boolean,detail?:string}}} ProviderStatus */
+
+/**
+ * Match the executor's job platforms as well as local runtime requirements.
+ * @param {ClusterNode} node - Possible executor
+ * @param {string} id - Provider
+ * @returns {boolean} Whether this host can run the provider
+ */
+const canRun = (node, id) => {
+  if (node.capabilities && !node.capabilities.includes('agents')) {
+    return false;
+  }
+  if (!node.platform) {
+    return true;
+  }
+  if (node.platform === 'darwin') {
+    return ['mlx', 'ollama'].includes(id);
+  }
+  return node.platform === 'linux' && providerShown(id, [node]);
+};
+
+/**
+ * Detection describes the responding node only. Never rule out another
+ * executor based on a missing local installation.
+ * @param {{providers:ProviderStatus[],node?:{id:string}}|undefined} status - GET /providers
+ * @param {ClusterNode[]|null} nodes - Cluster hosts
+ * @param {ProviderTarget} target - Picker scope
+ * @returns {{id:string,label:string,reason?:string|null}[]} Enabled providers and any saved selection
+ */
+export const providerChips = (status, nodes, target) => {
+  const role = target.role ?? 'swarm';
+  const hosts = (nodes ?? []).filter(
+    host =>
+      (!target.node || host.id === target.node) &&
+      (!target.labels ||
+        target.labels.every(label => host.labels?.includes(label) ?? true))
+  );
+  const checkHosts = role !== 'orchestrator' && nodes?.length;
+  const hostReason =
+    target.node && hosts.length
+      ? 'This node cannot run this provider'
+      : 'No eligible node can run this provider';
+  const here =
+    role === 'orchestrator' ||
+    (hosts.length === 1 && hosts[0].id && hosts[0].id === status?.node?.id);
+  /** @type {ProviderStatus[]} */
+  const items = status?.providers ?? PROVIDERS;
+  return items
+    .filter(item => item.enabled !== false || item.id === target.provider)
+    .map(item => {
+      const { id } = item;
+      let reason = item.roles?.[role];
+      if (item.enabled === false) {
+        reason = 'Disabled in provider settings';
+      } else if (checkHosts && !hosts.some(host => canRun(host, id))) {
+        reason = hostReason;
+      } else if (!reason && here && item.detected?.installed === false) {
+        reason = item.detected.detail || 'Not installed on this node';
+      }
+      return {
+        id,
+        label: providerLabel(id),
+        reason,
+      };
+    });
+};

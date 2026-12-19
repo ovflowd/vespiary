@@ -2,8 +2,62 @@ import { api } from './api.mjs';
 import { useResource } from './hooks.mjs';
 import { loadSection } from './settings.mjs';
 
-/** @typedef {{name:string,label?:string,disabledReason?:string,efforts?:string[],context?:number}} Choice */
+/** @typedef {{name:string,label?:string,description?:string,disabledReason?:string,efforts?:string[],context?:number|null}} Choice */
 /** @typedef {{provider?:string,models:Choice[],efforts:string[],preferredModels?:string[]}} Catalogue */
+
+const LATEST_COUNT = 5;
+
+/**
+ * Split before searching so a match never changes groups. Saved custom IDs
+ * stay selectable even when discovery omits them.
+ * @param {Catalogue|undefined} list - Catalogue in provider order
+ * @param {string} value - Current ID
+ * @param {string} query - Filter
+ * @returns {{label:string,models:Choice[]}[]} Nonempty groups
+ */
+export const modelGroups = (list, value, query) => {
+  const rows = new Map(list?.models.map(model => [model.name, model]));
+  for (const name of [...(list?.preferredModels ?? []), value]) {
+    if (name && !rows.has(name)) {
+      rows.set(name, { name });
+    }
+  }
+  const models = [...rows.values()];
+  const search = query.trim().toLowerCase();
+  return [
+    { label: 'Latest', models: models.slice(0, LATEST_COUNT) },
+    { label: 'Older', models: models.slice(LATEST_COUNT) },
+  ]
+    .map(group => ({
+      ...group,
+      models: group.models.filter(model =>
+        [model.name, model.label, model.description].some(text =>
+          text?.toLowerCase().includes(search)
+        )
+      ),
+    }))
+    .filter(group => group.models.length);
+};
+
+/**
+ * Keep the requested effort when possible and avoid increasing it on a switch.
+ * @param {Catalogue|undefined} list - Provider capabilities
+ * @param {string} model - Destination ID
+ * @param {string} level - Current effort
+ * @returns {string} A supported effort or the default
+ */
+export const modelEffort = (list, model, level) => {
+  const { levels } = display(list, model, level);
+  if (levels.includes(level)) {
+    return level;
+  }
+  const order = ['low', 'medium', 'high', 'xhigh', 'max'];
+  return (
+    order
+      .slice(0, Math.max(0, order.indexOf(level)))
+      .findLast(item => levels.includes(item)) ?? ''
+  );
+};
 
 /**
  * Restrict installed models to the selected node when one is pinned.
@@ -124,11 +178,19 @@ export const useListing = ({
   value,
   level,
 }) => {
-  const { data, loading } = useResource(
-    async () =>
-      open ? (catalogue ?? choices(provider, node, refresh > 0)) : undefined,
-    [open, provider, node, refresh, catalogue]
-  );
-  const list = catalogue ? { provider, ...catalogue } : data;
-  return { list, loading, ...display(list, value, level) };
+  const { data, loading } = useResource(async () => {
+    if (!open || catalogue) {
+      return undefined;
+    }
+    const result = await choices(provider, node, refresh > 0);
+    return { provider, node, result };
+  }, [open, provider, node, refresh, Boolean(catalogue)]);
+  const current = data && data.provider === provider && data.node === node;
+  const discovered = current ? data.result : undefined;
+  const list = catalogue ? { provider, ...catalogue } : discovered;
+  return {
+    list,
+    loading: !catalogue && loading,
+    ...display(list, value, level),
+  };
 };

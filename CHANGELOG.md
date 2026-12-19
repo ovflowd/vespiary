@@ -622,6 +622,9 @@ Each release's notes are its section of this file (see
   conflicting project edits, and Vespiary rejects project defaults that would make
   a job or fallback use an unsupported effort.
 
+- Choose a provider and search recent and older models in one panel for jobs, defaults and
+  orchestrators. Switching models keeps compatible effort settings and explains any adjustment.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

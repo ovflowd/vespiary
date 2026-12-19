@@ -55,7 +55,12 @@ export const offerRestart = async id => {
  */
 const SwitchFields = ({ draft, set, setDraft, apply }) => {
   return html`<div class="form-grid">
-      <${TargetFields} target=${draft} apply=${apply} onChange=${setDraft} />
+      <${TargetFields}
+        role="orchestrator"
+        target=${draft}
+        apply=${apply}
+        onChange=${setDraft}
+      />
       <${SelectField}
         label="Mode"
         value=${draft.mode}

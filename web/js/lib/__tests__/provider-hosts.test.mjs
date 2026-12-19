@@ -9,6 +9,7 @@ import {
   hostsSuffix,
   PROVIDER_PLATFORMS,
   providerHosts,
+  providerChips,
   providerOptions,
   providerShown,
 } from '../provider-hosts.mjs';
@@ -88,5 +89,66 @@ describe('providerHosts', () => {
 
   it('keeps the provider already picked, even where no node runs it', () => {
     assert.ok(availableProviders(LINUX, 'mlx').some(item => item.id === 'mlx'));
+  });
+});
+
+describe('provider chips', () => {
+  const nodes = [
+    { ...LINUX[0], id: 'linux', labels: [] },
+    { name: 'Mac', id: 'mac', platform: 'darwin', labels: ['gpu'] },
+  ];
+  const status = {
+    node: { id: 'linux' },
+    providers: [
+      { id: 'claude', enabled: false },
+      { id: 'codex', roles: { orchestrator: 'Requires headless mode' } },
+      { id: 'mlx' },
+      {
+        id: 'ollama',
+        detected: { installed: false, detail: 'Install Ollama' },
+      },
+    ],
+  };
+
+  it('limits choices to enabled providers and explains affinity restrictions', () => {
+    const chips = providerChips(status, nodes, {
+      provider: 'codex',
+      node: 'linux',
+    });
+    assert.deepEqual(
+      chips.map(chip => chip.id),
+      ['codex', 'mlx', 'ollama']
+    );
+    assert.ok(!chips[0].reason);
+    assert.match(chips[1].reason ?? '', /cannot run/);
+    assert.equal(chips[2].reason, 'Install Ollama');
+  });
+
+  it('preserves a disabled selection and respects the selected role', () => {
+    const chips = providerChips(status, nodes, {
+      provider: 'claude',
+      role: 'orchestrator',
+    });
+    assert.ok(chips[0].reason);
+    assert.equal(chips[1].reason, 'Requires headless mode');
+  });
+
+  it('restricts jobs to hosts with the project labels', () => {
+    const chips = providerChips(status, nodes, {
+      provider: 'mlx',
+      labels: ['gpu'],
+    });
+    assert.ok(chips[0].reason);
+    assert.ok(!chips[1].reason);
+  });
+
+  it('does not apply local installation status to another node', () => {
+    const chips = providerChips(status, nodes, {
+      provider: 'mlx',
+      node: 'mac',
+    });
+    assert.ok(chips[0].reason);
+    assert.ok(!chips[1].reason);
+    assert.ok(!chips[2].reason);
   });
 });

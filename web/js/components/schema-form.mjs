@@ -179,7 +179,11 @@ const PropertyFields = ({ path, schema, value, onChange }) =>
       schema.properties.model
     ) {
       if (key === 'provider') {
-        return html`<${TargetFields} target=${value} onChange=${onChange} />`;
+        return html`<${TargetFields}
+          role=${path}
+          target=${value}
+          onChange=${onChange}
+        />`;
       }
       if (['model', 'effort', 'nodeModels', 'fallbackEfforts'].includes(key)) {
         return null;
@@ -192,6 +196,7 @@ const PropertyFields = ({ path, schema, value, onChange }) =>
           (/** @type {any} */ item, /** @type {number} */ index) =>
             html` <${Fieldset} legend=${item.id}
               ><${TargetFields}
+                role="orchestrator"
                 target=${item}
                 onChange=${(/** @type {any} */ next) => onChange({ ...value, instances: value.instances.with(index, next) })}
             /><//>`
