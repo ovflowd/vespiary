@@ -72,7 +72,7 @@ export const startTestDaemon = async (options = {}) => {
     VESPIARY_LISTEN_HOST: '127.0.0.1',
     VESPIARY_LISTEN_PORT: '0',
   };
-  const loaded = await loadBootstrapConfig({ env });
+  const loaded = await loadBootstrapConfig({ env, hostname: options.hostname });
   const config = {
     ...loaded,
     ...(options.seed && { seed: options.seed }),

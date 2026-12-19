@@ -238,7 +238,7 @@ const registerCapabilities = (io, nodes) => {
  * once: the command on stdout, notes on stderr.
  *
  * @param {CommandContext} ctx - The command context
- * @param {string} name - The new node's name
+ * @param {string} [name] - The new node's name
  * @returns {Promise<void>}
  */
 const addNode = async (ctx, name) => {
@@ -278,7 +278,7 @@ const addNode = async (ctx, name) => {
 const registerAdd = (io, nodes) => {
   const add = nodes
     .command('add')
-    .argument('<name>', "the new node's name")
+    .argument('[name]', "the new node's name (default: its short hostname)")
     .option(
       '--capabilities <list>',
       `what it does: ${NODE_CAPABILITIES.join(', ')} or none (default: agents)`,

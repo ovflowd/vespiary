@@ -92,13 +92,13 @@ const AddNodeForm = ({ onCreated, onCancel }) => {
 
     try {
       const created = await api.post('/nodes/join-tokens', {
-        name: name.trim(),
+        name: name.trim() || undefined,
         ttlSec: ttl ? Number(ttl) : null,
         capabilities,
       });
 
-      toast(`Token for ${created.token.label} created.`, 'ok');
-      onCreated(created);
+      toast(`Token ${created.token.label} created.`, 'ok');
+      onCreated({ ...created, name: name.trim() });
     } catch (caught) {
       setError(/** @type {Error} */ (caught).message);
     } finally {
@@ -123,8 +123,7 @@ const AddNodeForm = ({ onCreated, onCancel }) => {
       value=${name}
       onInput=${setName}
       placeholder="gpu-box"
-      hint="Used as the node's name and the token's label."
-      required=${true}
+      hint="Leave blank to use the new machine’s short hostname. A name you enter also labels the token."
     />
     <${CapabilityChoice} value=${capabilities} onChange=${setCapabilities} />
     <${SelectField}
@@ -137,7 +136,7 @@ const AddNodeForm = ({ onCreated, onCancel }) => {
     <${FormError} message=${error} />
     <${FormActions}>
       <button type="button" onClick=${onCancel}>Cancel</button>
-      <${SubmitButton} busy=${busy} disabled=${!name.trim()}>Create token<//>
+      <${SubmitButton} busy=${busy}>Create token<//>
     <//>
   </form>`;
 };
@@ -158,13 +157,13 @@ const ps = value =>
  * /nodes/join-tokens, and how to close
  * @returns {Markup} The command and what to do with it
  */
-const JoinCommand = ({ created, onDone }) =>
+export const JoinCommand = ({ created, onDone }) =>
   html`<div class="stack">
     <${Notice} tone="warn" title="Shown once">
       Copy the command now. Its token won’t be shown again. If you lose it,
       revoke the token under Security and add the node again.
     <//>
-    <p>Choose one command for ${created.token.label}.</p>
+    <p>Choose one command for ${created.name || 'the new machine'}.</p>
     <${Snippet}
       text=${created.command}
       label="Copy command"
@@ -174,12 +173,12 @@ const JoinCommand = ({ created, onDone }) =>
     <${Snippet}
       caption="macOS · Terminal"
       label="Copy macOS installer"
-      text=${`installer=$(mktemp) && curl -fsSL ${INSTALL}/install.sh -o "$installer" && VESPIARY_NODE_TOKEN=${shell(created.token.token)} sh "$installer" --prefix "$HOME/.local" -- --non-interactive --join ${shell(created.url)} --code env:VESPIARY_NODE_TOKEN --node-name ${shell(created.token.label)} --capabilities files && "$HOME/.local/bin/vespiary" install service --launchd && rm "$installer"`}
+      text=${`installer=$(mktemp) && curl -fsSL ${INSTALL}/install.sh -o "$installer" && VESPIARY_NODE_TOKEN=${shell(created.token.token)} sh "$installer" --prefix "$HOME/.local" -- --non-interactive --join ${shell(created.url)} --code env:VESPIARY_NODE_TOKEN${created.name ? ` --node-name ${shell(created.name)}` : ''} --capabilities files && "$HOME/.local/bin/vespiary" install service --launchd && rm "$installer"`}
     />
     <${Snippet}
       caption="Windows · PowerShell"
       label="Copy Windows installer"
-      text=${`& ([scriptblock]::Create((Invoke-RestMethod '${INSTALL}/install.ps1'))) -Join ${ps(created.url)} -Name ${ps(created.token.label)} -Code ${ps(created.token.token)}`}
+      text=${`& ([scriptblock]::Create((Invoke-RestMethod '${INSTALL}/install.ps1'))) -Join ${ps(created.url)}${created.name ? ` -Name ${ps(created.name)}` : ''} -Code ${ps(created.token.token)}`}
     />
     <p class="muted small">
       The token stays out of <code>ps</code>, but your shell saves the command
@@ -238,7 +237,7 @@ export const AddNodeDialog = ({ open, onClose }) =>
     onClose=${onClose}
     wide=${true}
     actions=${html`<${CliCommands}
-      commands=${['vespiary nodes add <name> --capabilities agents']}
+      commands=${['vespiary nodes add [name] --capabilities agents']}
     />`}
   >
     <${AddNodeFlow} onClose=${onClose} />
