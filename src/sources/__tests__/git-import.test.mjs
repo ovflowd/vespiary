@@ -374,6 +374,17 @@ describe('importing from Git accounts', () => {
       repoBranches(depsWith(host), 'forge', 'https://elsewhere.example/r.git'),
       /not on git\.example/
     );
+    for (const login of [
+      'user:one two three',
+      'user:one\u00a0two\tthree',
+      'user@example.org:dummy @secret',
+      'user:one\ntwo',
+    ]) {
+      await assert.rejects(
+        repoBranches(depsWith(host), 'forge', `https://${login}@host:bad/x`),
+        { message: 'unsafe repository URL' }
+      );
+    }
     const project = await importGitProject(depsWith(host), {
       account: 'forge',
       repo: 'https://git.example/team/r.git',
