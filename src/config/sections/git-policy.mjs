@@ -27,6 +27,7 @@ const rule = z.strictObject({
 const command = landPolicy.shape.checks.unwrap().element;
 const hook = z.strictObject({
   command,
+  network: z.boolean().optional(),
   timeoutSeconds: z.int().min(1).max(3600).default(300),
   cwd: path.default('.'),
   failure: z.enum(['block', 'warn']).default('block'),

@@ -500,6 +500,10 @@ Each release's notes are its section of this file (see
 - Git policy adds project overrides, GitHub pull request delivery, isolated pre-push commands
   and a cleanup preview for merged branches with recorded creation evidence.
 
+- Git operations refuse damaged project policy and check live branch protection before pushes.
+  Doctor names affected projects. Pull request text now redacts credentials.
+- Pre-push hooks run in Bubblewrap without agent credentials or network access by default.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

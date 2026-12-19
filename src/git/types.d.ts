@@ -3,7 +3,7 @@ import type { Project } from '#services/types.d.ts';
 export type PushProject = Pick<
   Project,
   'sourceKind' | 'source' | 'defaultBranch'
->;
+> & { protection?: { type: HostType; api: string | null } };
 
 export type HostType = 'github' | 'gitlab' | 'gitea' | 'generic';
 export type AccountMethod = 'github-app' | 'token' | 'oauth' | 'ssh' | 'cli';

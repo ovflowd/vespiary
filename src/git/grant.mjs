@@ -297,6 +297,12 @@ const profileGrant = profile => {
   };
 };
 
+/** @param {GitAccountRecord} account - Push host */
+const protectionApi = account => ({
+  type: account.hostType,
+  api: apiBase(account),
+});
+
 /**
  * What a job clones, commits and pushes with: identity, signing descriptor,
  * transport credential, and a short-lived gh/glab token when the project
@@ -324,11 +330,11 @@ export const buildGrant = async (deps, { jobId, projectId, purpose, mode }) => {
     notes: [],
   };
   if (purpose === 'push') {
-    grant.pushProject = {
-      sourceKind: project.sourceKind,
-      source: project.source,
-      defaultBranch: project.defaultBranch,
-    };
+    const { sourceKind, source, defaultBranch } = project;
+    grant.pushProject = { sourceKind, source, defaultBranch };
+    if (account && repo) {
+      grant.pushProject.protection = protectionApi(account);
+    }
     const { settings } = deps.services;
     grant.branchRules = await currentBranchRules(project, settings);
   }

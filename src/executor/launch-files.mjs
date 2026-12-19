@@ -109,6 +109,9 @@ export const setupSpec = async (runtime, { job, project, workspace }) => {
   };
 };
 
+/** @param {GitConfigPair} pair - Protected repository setting */
+const isHooksPath = ([key]) => key.toLowerCase() === 'core.hookspath';
+
 /**
  * Writes `launch.json`, what the wrapper runs.
  *
@@ -119,7 +122,7 @@ export const setupSpec = async (runtime, { job, project, workspace }) => {
  * @returns {Promise<void>}
  */
 export const writeLaunchSpec = async (runtime, item, input) => {
-  const { job, attempt, model } = item.state;
+  const { job, attempt, model, guard } = item.state;
   const { invocation } = input;
   /** @type {LaunchSpec} */
   const spec = {
@@ -168,6 +171,9 @@ export const writeLaunchSpec = async (runtime, item, input) => {
       if (!runtime.isolated) {
         throw invalid('Git hooks require an isolated agent user');
       }
+      const { root, commonDir } = input.workspace;
+      const hooksPath = guard?.config.findLast(isHooksPath)?.[1];
+      spec.hookWorkspace = { root, commonDir, hooksPath };
       spec.prePush = hooks;
     }
   }
@@ -244,7 +250,8 @@ export const agentEnv = async (runtime, input) => {
   if (input.workspace.isGit) {
     gitConfig.push(
       ['safe.directory', ''],
-      ['safe.directory', input.workspace.root]
+      ['safe.directory', input.workspace.root],
+      ['core.hooksPath', '/dev/null']
     );
   }
   /** @type {Record<string, string>} */

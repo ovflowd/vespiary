@@ -60,7 +60,7 @@ export interface RepairInput {
 
 export interface FinalizeInput {
   project?: PushProject;
-  account?: Pick<Transport, 'host' | 'kind'> | null;
+  account?: Transport | null;
   branchRules?: string[];
   messagePath?: string;
   trailers?: unknown;

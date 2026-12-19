@@ -10,7 +10,7 @@ import {
 } from '#providers/limits.mjs';
 
 import { returnLogin } from './account-lending.mjs';
-import { cleanup } from './cleanup.mjs';
+import { cleanup, removeCredentials } from './cleanup.mjs';
 import { RATE_LIMIT_NOTE_CHARS, SUMMARY_CHARS } from './constants.mjs';
 import { describeFailure, failureLog } from './failure.mjs';
 import { readStatus } from './job-files.mjs';
@@ -117,6 +117,7 @@ const afterExit = async (runtime, item, status) => {
     { what: "return the job's login", jobId: item.id },
     () => returnLogin(runtime, item)
   );
+  await removeCredentials(runtime, item);
   await recordUsage(runtime, item, status);
   await recordWindows(runtime, item, status);
   const findings = await runtime.workspaces.repair({

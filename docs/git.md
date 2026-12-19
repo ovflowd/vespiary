@@ -17,11 +17,20 @@ delivery. Policy never turns on branch pushing.
 
 ## Delivery
 
+Before an automatic push or retry to a network remote, Vespiary needs a GitHub or GitLab
+account for the project and a successful protection lookup. Existing branches must be
+unprotected. For new branches it checks GitHub branch rules or GitLab protected branch
+patterns. Keep server-side protection enabled and disable bypass for the account.
+Local repositories have no host API.
+
+If stored project overrides are unreadable or invalid, Vespiary refuses new jobs, push
+grants, delivery and cleanup for that project. Run `vespiary doctor` to identify it.
+
 The default is `branch`. On the primary, `pull-request` opens a GitHub PR after an
 executor push using the project's HTTPS account. Set `pullRequest.base` or the project
 default branch. GitHub updates the PR when the same head is pushed. The job shows the
 state recorded at delivery, refreshed every 30 minutes until closed. The template accepts `{why}` (job title), `{job}` (link
-when a public URL exists), `{reviews}` and `{trailers}`. Mentions are neutralized.
+when a public URL exists), `{reviews}` and `{trailers}`. Vespiary scrubs credentials and neutralizes mentions in PR titles and bodies.
 Labels, assignees and reviewer requests are opt-in. The account needs corresponding
 permissions. GitHub applies its own CODEOWNERS and notification rules.
 

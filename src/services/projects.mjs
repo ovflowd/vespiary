@@ -2,7 +2,6 @@ import { isAbsolute } from 'node:path';
 
 import { z } from 'zod';
 
-import { modelId } from '#config/fields.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
@@ -12,7 +11,12 @@ import { FILE_REMOTE_KINDS } from '#sources/constants.mjs';
 import { rootProblem } from '#sources/names.mjs';
 
 import { SOURCE_WRITE_KIND } from './constants.mjs';
-import { assertFrozenPolicy } from './merge-policy.mjs';
+import {
+  assertFrozenPolicy,
+  overrideSchema,
+  validSettings,
+  invalidSettings,
+} from './merge-policy.mjs';
 import { credentialProjects, gitSource } from './project-source.mjs';
 import { pushDefault } from './push-default.mjs';
 import {
@@ -72,22 +76,7 @@ const fields = {
   reviewInstall: z.boolean().optional(),
   pushBranches: z.boolean().optional(),
   labels: z.array(z.string().min(1).max(64)).max(32).optional(),
-  providerOverrides: z
-    .record(
-      z.string(),
-      z.union([
-        z.array(z.string()),
-        modelId,
-        z.looseObject({ model: modelId.nullish() }),
-        z.null(),
-      ])
-    )
-    .refine(values =>
-      Object.entries(values).every(
-        ([key, value]) => Array.isArray(value) === (key === 'protectedBranches')
-      )
-    )
-    .optional(),
+  providerOverrides: overrideSchema,
 };
 
 export const createSchema = z.discriminatedUnion('sourceKind', [
@@ -145,7 +134,7 @@ const toProject = row => ({
   reviewInstall: fromFlag(row.review_install),
   pushBranches: fromFlag(row.push_branches),
   labels: fromJson(row.labels, []),
-  providerOverrides: fromJson(row.provider_overrides, {}),
+  providerOverrides: fromJson(row.provider_overrides, null),
   remoteId: row.remote_id ?? null,
   sync: fromJson(row.sync, {}),
   createdAt: Number(row.created_at),
@@ -242,7 +231,7 @@ const changedColumns = data => {
 const list = async ({ store }) => {
   const rows = await store.all('SELECT * FROM projects ORDER BY name');
 
-  return rows.map(toProject);
+  return rows.filter(validSettings).map(toProject);
 };
 
 /**
@@ -253,7 +242,7 @@ const list = async ({ store }) => {
  * @param {{ idOnly?: boolean }} [options] - Require a resolved project id
  * @returns {Promise<Project | null>} The project, or null
  */
-const find = async ({ store }, idOrName, options = {}) => {
+const find = async ({ store, tx }, idOrName, options = {}) => {
   const row = await store.get(
     options.idOnly
       ? 'SELECT * FROM projects WHERE id = ?'
@@ -261,6 +250,15 @@ const find = async ({ store }, idOrName, options = {}) => {
     options.idOnly ? [idOrName] : [idOrName, idOrName, idOrName]
   );
 
+  if (row && !validSettings(row)) {
+    const text = `Invalid stored project settings for ${row.name}. Repair provider_overrides before continuing.`;
+    await tx.append(
+      'alert',
+      { kind: 'project', id: row.id },
+      { level: 'error', kind: 'security', text }
+    );
+    throw invalid(text);
+  }
   return row ? toProject(row) : null;
 };
 
@@ -490,6 +488,7 @@ const remove = (deps, id) =>
 export const createProjectsService = deps =>
   bindOperations(deps, {
     credentialProjects,
+    invalidSettings,
     list,
     get,
     find,

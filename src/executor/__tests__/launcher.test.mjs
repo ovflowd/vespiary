@@ -73,7 +73,9 @@ describe('job git configuration', () => {
         },
       });
       const env = await agentEnv(runtime, input);
-      assert.equal(env.GIT_CONFIG_COUNT, '7');
+      assert.equal(env.GIT_CONFIG_COUNT, '8');
+      assert.equal(env.GIT_CONFIG_KEY_7, 'core.hooksPath');
+      assert.equal(env.GIT_CONFIG_VALUE_7, '/dev/null');
       assert.equal(env.GIT_CONFIG_VALUE_0, 'false');
       assert.equal(env.GIT_CONFIG_VALUE_3, 'Agent');
       assert.equal(env.GIT_CONFIG_VALUE_4, 'ssh');

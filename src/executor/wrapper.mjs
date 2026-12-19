@@ -22,6 +22,7 @@ import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 
 import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
 import { runGitHooks } from './git-hooks.mjs';
+import { gitConfigEnv } from './git.mjs';
 import { createOutputCollector } from './output-collector.mjs';
 import { processStartTime } from './proc.mjs';
 import { wrapperFailure } from './resource-events.mjs';
@@ -147,7 +148,10 @@ const runSetup = async (run, supervisor) => {
   const startedAt = Date.now();
   const result = await supervisor.run(invocation.command, invocation.args, {
     cwd: run.spec.cwd,
-    env: invocation.env,
+    env: {
+      ...invocation.env,
+      ...gitConfigEnv([['core.hooksPath', '/dev/null']]),
+    },
     stdio: ['ignore', log.fd, log.fd],
   });
   clearTimeout(timer);

@@ -1,4 +1,6 @@
 import { conflict } from '#core/errors.mjs';
+import { hostRequest } from '#git/http.mjs';
+import { parseRemote } from '#git/remote.mjs';
 import { assertJobBranch, protectedRefMatcher } from '#services/job-branch.mjs';
 
 /** @import {GitOptions, WorkspaceContext} from './types.d.ts' */
@@ -123,4 +125,109 @@ export const verifyCreation = async (before, commit, accepted) => {
   throw new PushSecurityError(
     `SECURITY ALERT: ${reason} after creating ${destination} at ${commit}. Inspect the remote immediately. No rollback attempted.`
   );
+};
+
+/** @returns {Error} Refuse ambiguous answers without including host data. */
+const unknownProtection = () =>
+  conflict('push refused: cannot verify live branch protection');
+
+/**
+ * A branch GET cannot distinguish an absent branch from hidden access.
+ * @param {import('#git/http.mjs').HostResponse} response - Rules applying to new branches
+ * @param {boolean} github - GitHub already filtered by branch
+ * @param {string} branch - Unqualified ref
+ */
+const creationProtected = ({ body, headers }, github, branch) => {
+  if (
+    !Array.isArray(body) ||
+    body.length >= 100 ||
+    headers.get('x-next-page') ||
+    headers.get('link')?.includes('rel="next"')
+  ) {
+    throw unknownProtection();
+  }
+  if (github) {
+    return body.length > 0;
+  }
+  return body.some(rule => {
+    if (typeof rule?.name !== 'string' || !rule.name) {
+      throw unknownProtection();
+    }
+    const pattern = String(rule.name)
+      .split('*')
+      .map(part => RegExp.escape(part))
+      .join('.*');
+    return new RegExp(`^${pattern}$`).test(branch);
+  });
+};
+
+/** @typedef {{url:string,branch:string,exists:boolean,protection?:import('#git/types.d.ts').PushProject['protection'],account?:import('#git/types.d.ts').Transport|null}} ProtectionTarget */
+
+/** @param {ProtectionTarget} target - Verified push destination */
+const protectionEndpoint = ({ url, branch, exists, protection, account }) => {
+  const repo = parseRemote(url);
+  if (!repo) {
+    return null;
+  }
+  if (
+    !protection?.api ||
+    !account ||
+    account.host !== repo.host ||
+    !['github', 'gitlab'].includes(protection.type) ||
+    !repo.path
+      .split('/')
+      .every(part => /^[-.\w]+$/.test(part) && !['.', '..'].includes(part))
+  ) {
+    throw unknownProtection();
+  }
+  const github = protection.type === 'github';
+  const base = github
+    ? `${protection.api}/repos/${repo.path}`
+    : `${protection.api}/projects/${encodeURIComponent(repo.path)}`;
+  const name = encodeURIComponent(branch);
+  let suffix = github
+    ? `/rules/branches/${name}`
+    : '/protected_branches?per_page=100';
+  if (exists) {
+    suffix = `${github ? '' : '/repository'}/branches/${name}`;
+  }
+  return {
+    github,
+    api: base + suffix,
+    token: account.kind === 'https' ? account.password : null,
+  };
+};
+
+/**
+ * Verify the exact remote ref even for accounts allowed to bypass protection.
+ * @param {ProtectionTarget} target - Verified push destination
+ * @param {import('#git/types.d.ts').FetchLike} fetchFn - Host client
+ */
+export const checkProtection = async (target, fetchFn = fetch) => {
+  const { exists, branch } = target;
+  const endpoint = protectionEndpoint(target);
+  if (!endpoint) {
+    return;
+  }
+  const { github, token, api } = endpoint;
+  const response = await hostRequest(fetchFn, api, {
+    token,
+    verifyEndpoint: true,
+  }).catch(() => null);
+  if (response?.status !== 200) {
+    throw unknownProtection();
+  }
+  const { body } = response;
+  if (exists && body?.name !== branch) {
+    throw unknownProtection();
+  }
+  const protectedBranch = exists
+    ? body.protected
+    : creationProtected(response, github, branch);
+  if (typeof protectedBranch !== 'boolean') {
+    throw unknownProtection();
+  }
+  if (protectedBranch) {
+    throw conflict('push refused: host protects the destination branch');
+  }
 };

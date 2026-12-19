@@ -1,7 +1,92 @@
 import { realpath } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
+import { gitConfigEnv } from './git.mjs';
+
 /** @import {LaunchSpec, Supervisor} from './types.d.ts' */
+
+const network = [
+  '--share-net',
+  '--ro-bind-try',
+  '/etc/resolv.conf',
+  '/etc/resolv.conf',
+  '--ro-bind-try',
+  '/etc/ssl/certs',
+  '/etc/ssl/certs',
+];
+
+const baseSandbox = [
+  '--die-with-parent',
+  '--new-session',
+  '--unshare-all',
+  '--ro-bind',
+  '/usr',
+  '/usr',
+  ...['/lib', '/lib64', '/bin', '/sbin'].flatMap(dir => [
+    '--ro-bind-try',
+    dir,
+    dir,
+  ]),
+  '--proc',
+  '/proc',
+  '--dev',
+  '/dev',
+  '--tmpfs',
+  '/tmp',
+  '--dir',
+  '/run/home',
+  '--dir',
+  '/run/scratch',
+];
+
+/** Mount only the toolchain, worktree and read-only Git data.
+ * @param {LaunchSpec} spec - Daemon-selected paths
+ * @param {string|undefined} path - Executable search path
+ */
+const hookSandbox = async (spec, path) => {
+  const { root, commonDir } = spec.hookWorkspace ?? {
+    root: spec.cwd,
+    commonDir: null,
+  };
+  const actualRoot = await realpath(root).catch(() => null);
+  let actualCommon = null;
+  if (commonDir) {
+    actualCommon = await realpath(commonDir).catch(() => null);
+  }
+  if (actualRoot !== root || actualCommon !== commonDir) {
+    return null;
+  }
+  const sandbox = [...baseSandbox, '--bind', root, root];
+  if (commonDir) {
+    sandbox.push(
+      '--ro-bind',
+      commonDir,
+      commonDir,
+      '--ro-bind',
+      '/dev/null',
+      join(commonDir, 'config')
+    );
+  }
+
+  const env = {
+    PATH: path ?? '/usr/bin:/bin',
+    HOME: '/run/home',
+    TMPDIR: '/run/scratch',
+    CI: 'true',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_TERMINAL_PROMPT: '0',
+    ...gitConfigEnv([
+      ['safe.directory', root],
+      ['credential.helper', ''],
+      [
+        'core.hooksPath',
+        spec.hookWorkspace?.hooksPath ??
+          join(commonDir ?? join(root, '.git'), 'hooks'),
+      ],
+    ]),
+  };
+  return { sandbox, root, env };
+};
 
 /**
  * Run in the isolated wrapper before the daemon acquires push credentials.
@@ -18,12 +103,15 @@ export const runGitHooks = async (spec, supervisor, log, environment) => {
   if (!spec.shared) {
     return 'Git hooks require an isolated agent user';
   }
-  const root = await realpath(spec.cwd);
-  const env = { PATH: environment.PATH, HOME: environment.HOME, CI: 'true' };
+  const profile = await hookSandbox(spec, environment.PATH);
+  if (!profile) {
+    return 'Untrusted hook workspace';
+  }
+  const { sandbox, root, env } = profile;
   for (const hook of spec.prePush) {
     const [command, ...args] = hook.command;
     await log.write(`[pre-push] ${JSON.stringify(hook.command)}\n`);
-    const cwd = await realpath(join(root, hook.cwd)).catch(() => null);
+    const cwd = await realpath(join(spec.cwd, hook.cwd)).catch(() => null);
     let failed = true;
     if (cwd && !relative(root, cwd).split('/').includes('..')) {
       let expired = false;
@@ -32,11 +120,23 @@ export const runGitHooks = async (spec, supervisor, log, environment) => {
         supervisor.kill();
       }, hook.timeoutSeconds * 1000);
       try {
-        const result = await supervisor.run(command, args, {
-          cwd,
-          env,
-          stdio: ['ignore', log.fd, log.fd],
-        });
+        const result = await supervisor.run(
+          '/usr/bin/bwrap',
+          [
+            ...sandbox,
+            ...(hook.network ? network : []),
+            '--chdir',
+            cwd,
+            '--',
+            command,
+            ...args,
+          ],
+          {
+            cwd,
+            env,
+            stdio: ['ignore', log.fd, log.fd],
+          }
+        );
         failed = expired || result.code !== 0;
       } finally {
         clearTimeout(timer);

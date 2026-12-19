@@ -59,7 +59,7 @@ const backend = root => (req, res) => {
       GIT_PROJECT_ROOT: root,
       REMOTE_USER: 'demo',
       REQUEST_METHOD: req.method,
-      PATH_INFO: url.pathname,
+      PATH_INFO: url.pathname.replace('/acme/demo.git', '/.git'),
       QUERY_STRING: url.search.slice(1),
       CONTENT_TYPE: req.headers['content-type'],
       CONTENT_LENGTH: req.headers['content-length'],
@@ -137,7 +137,7 @@ for (const { automatic, account } of [
   const path = automatic ? 'automatic' : 'manual';
 
   const auth = account ? 'HTTPS account' : 'global helper without includes';
-  it(`authenticates ${path} push with ${auth}`, async t => {
+  it(`${account ? 'authenticates' : 'refuses unverified'} ${path} push with ${auth}`, async t => {
     const h = await createExecutorHarness();
     const root = await createSourceRepo();
     h.track(root);
@@ -188,13 +188,25 @@ for (const { automatic, account } of [
     await h.services.projects.create({
       name: 'demo',
       sourceKind: 'git',
-      source: `${account ? 'https' : 'http'}://${host}/.git`,
+      source: `${account ? 'https' : 'http'}://${host}/acme/demo.git`,
       pushBranches: automatic,
       setupCommand: `echo edit > edit.txt && ${shellJoin(['printf', '%s', helper])} > ${shellJoin([included])}`,
     });
     const job = await h.services.queue.enqueue(
       { project: 'demo', title: 'Edit', prompt: 'Go.', provider: 'claude' },
       { by: 'test' }
+    );
+    const rules = `https://${host}/api/v3/repos/acme/demo/rules/branches/${encodeURIComponent(`vespiary/${job.id}`)}`;
+    const originalFetch = globalThis.fetch;
+    t.mock.method(
+      globalThis,
+      'fetch',
+      async (/** @type {string} */ url, /** @type {RequestInit} */ init) => {
+        if (url === rules) {
+          return Response.json([]);
+        }
+        return originalFetch(url, init);
+      }
     );
     await executor.start();
     const done = await waitForState(h.services, job.id, [
@@ -203,6 +215,22 @@ for (const { automatic, account } of [
       'parked',
     ]);
     assert.equal(done.state, 'succeeded', done.error ?? '');
+    if (!account) {
+      assert.equal(done.metadata.pushed, false);
+      if (automatic) {
+        assert.match(
+          done.metadata.gitError,
+          /cannot verify live branch protection/
+        );
+      } else {
+        await assert.rejects(
+          pushJob({ ...h.ctx, env }, job.id),
+          /cannot verify live branch protection/
+        );
+      }
+      assert.equal(existsSync(marker), false);
+      return;
+    }
     let result = done;
     if (!automatic) {
       assert.equal(done.metadata.pushed, false);

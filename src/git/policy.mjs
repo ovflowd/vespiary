@@ -1,4 +1,8 @@
+import { randomUUID } from 'node:crypto';
+
 import { gitPolicySchema } from '#config/sections/git-policy.mjs';
+import { scrubText } from '#core/scrub.mjs';
+import { redactUrl } from '#core/url.mjs';
 
 /** @typedef {import('#config/types.d.ts').Settings['gitPolicy']} Policy */
 
@@ -9,6 +13,7 @@ import { gitPolicySchema } from '#config/sections/git-policy.mjs';
  * @returns {Policy} Effective policy
  */
 export const effectivePolicy = (defaults, overrides) => {
+  gitPolicySchema.parse(overrides.gitPolicy);
   const local = overrides.gitPolicy ?? {};
   return gitPolicySchema.parse({
     ...defaults,
@@ -50,13 +55,28 @@ export const deliveryFor = (policy, facts) => {
  * Expand once so job text cannot introduce substitutions or mentions.
  * @param {string} template - Body format
  * @param {Record<string,string>} values - Job fields
+ * @param {string|null} [publicUrl] - Dashboard URL
  * @returns {string} Body
  */
-export const renderBody = (template, values) =>
-  template
+export const renderBody = (template, values, publicUrl) => {
+  // The scrubber drops URL fragments. Add the dashboard route only after
+  // cleaning the template and all substitutions.
+  const marker = randomUUID();
+  const body = scrubText(
+    template.replaceAll(/\{(why|job|reviews|trailers)\}/g, (_, key) =>
+      key === 'job' && publicUrl
+        ? marker
+        : scrubText(values[key] ?? '', Infinity)
+    ),
+    Infinity
+  );
+  const url =
+    publicUrl && scrubText(redactUrl(publicUrl), Infinity).replace(/\/$/, '');
+  return body
     .replaceAll(
-      /\{(why|job|reviews|trailers)\}/g,
-      (_, key) => values[key] ?? ''
+      marker,
+      () => `${url}/#/jobs/${scrubText(values.job, Infinity)}`
     )
     .replaceAll('@', '＠')
     .trim();
+};

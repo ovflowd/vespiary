@@ -5,7 +5,13 @@ import { httpUrl, origin, positiveInt, timezone } from '../fields.mjs';
 export const instanceSchema = z
   .strictObject({
     name: z.string().min(1).max(64).default('vespiary'),
-    publicUrl: httpUrl.nullable().default(null),
+    publicUrl: httpUrl
+      .refine(value => {
+        const url = URL.parse(value);
+        return url !== null && !url.username && !url.password;
+      }, 'Public URL must not contain credentials')
+      .nullable()
+      .default(null),
     timezone: timezone.default('UTC'),
     // Base URL that `#123` in chat messages links to, e.g.
     // https://github.com/org/repo/issues/

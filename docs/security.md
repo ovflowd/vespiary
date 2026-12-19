@@ -1244,5 +1244,6 @@ protection and uses a lease on the exact tip. A lease cannot lock host settings 
 detect a branch recreated at the identical commit. Avoid reusing job branch names.
 Automated cleanup requires a primary executor creation record. Review policy before
 enabling PR delivery because job titles and configured public URLs can leave the
-instance. Repository hooks run project code as the isolated agent user, with PATH,
-HOME and CI. A hook result is advisory for human review and cannot authorize landing.
+instance. Pre-push commands run in Bubblewrap with the worktree, read-only Git data,
+a fresh home and scratch space. Repository hooks have no network access. Only enable
+network access for configured commands you trust. A hook result is advisory for human review and cannot authorize landing.

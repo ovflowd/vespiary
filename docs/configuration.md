@@ -341,6 +341,8 @@ See [Git policy](git.md) for project overrides and current limitations.
   `gitPolicy.landing.approvalHours`, `gitPolicy.landing.requireSignature`, `gitPolicy.landing.checks`,
   `gitPolicy.landing.requeueOnMovedBase`, `gitPolicy.landing.maxRetries` and `gitPolicy.pullRequest.autoMerge`.
 - `gitPolicy.prePush`, `gitPolicy.preMerge` and `gitPolicy.postMerge` default to empty lists.
+  Pre-push hooks require Bubblewrap with user namespaces. Each gets an empty home and scratch
+  directory. Only configured commands can opt into network access with `network: true`.
   `gitPolicy.repoPrePush` defaults off. Landing hooks and retention expiry are inactive.
 
 ### mergeQueue

@@ -31,6 +31,13 @@ export const launchSpecSchema = z.strictObject({
   // The wrapper runs as the agent user: what it writes must stay readable by
   // the daemon's group.
   shared: z.boolean().default(false),
+  hookWorkspace: z
+    .strictObject({
+      root: z.string(),
+      commonDir: z.string().nullable(),
+      hooksPath: z.string().optional(),
+    })
+    .optional(),
   prePush: policyFields.shape.prePush.optional(),
   setup: z
     .strictObject({

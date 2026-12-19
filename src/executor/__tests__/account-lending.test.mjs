@@ -8,6 +8,7 @@ import { describe, it } from 'node:test';
 import { accountHome } from '#providers/accounts.mjs';
 
 import { returnLogin } from '../account-lending.mjs';
+import { removeCredentials } from '../cleanup.mjs';
 import { ACCOUNT_DIR } from '../constants.mjs';
 
 /** @import { ExecutorRuntime, TrackedJob } from '../types.d.ts' */
@@ -34,6 +35,8 @@ const lendAndReturn = async ({ provider, file, before, after }) => {
     await writeFile(join(own, file), before);
     await mkdir(join(jobDir, ACCOUNT_DIR), { recursive: true });
     await writeFile(join(jobDir, ACCOUNT_DIR, file), after);
+    const mcp = join(jobDir, 'mcp.json');
+    await writeFile(mcp, 'private');
     const runtime = /** @type {ExecutorRuntime} */ (
       /** @type {unknown} */ ({
         paths: { home, job: () => ({ dir: jobDir }) },
@@ -45,6 +48,7 @@ const lendAndReturn = async ({ provider, file, before, after }) => {
         id: 'job-1',
         state: {
           job: { provider },
+          secretFiles: [mcp],
           lentLogin: {
             accountId: ACCOUNT_ID,
             files: { [file]: hash('sha256', before) },
@@ -53,6 +57,11 @@ const lendAndReturn = async ({ provider, file, before, after }) => {
       })
     );
     await returnLogin(runtime, item);
+    await removeCredentials(runtime, item);
+    await assert.rejects(readFile(mcp), { code: 'ENOENT' });
+    await assert.rejects(readFile(join(jobDir, ACCOUNT_DIR, file)), {
+      code: 'ENOENT',
+    });
 
     return await readFile(join(own, file), 'utf8');
   } finally {

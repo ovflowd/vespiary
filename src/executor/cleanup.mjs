@@ -9,17 +9,13 @@ import { stateFile } from './state.mjs';
 /** @import { ExecutorRuntime, TrackedJob } from './types.d.ts' */
 
 /**
- * Removes what a job leaves behind on this node (credential files, its account
- * home, scratch, its state), revokes its token and releases its slot. Each step
- * is best effort.
- *
- * @param {ExecutorRuntime} runtime - The executor runtime
- * @param {TrackedJob} item - The job
- * @returns {Promise<void>}
+ * Remove credentials after login refresh, retrying during final cleanup.
+ * @param {ExecutorRuntime} runtime - The executor
+ * @param {TrackedJob} item - Finished agent
  */
-export const cleanup = async (runtime, item) => {
-  const files = runtime.paths.job(item.id);
+export const removeCredentials = async (runtime, item) => {
   const jobId = item.id;
+  const files = runtime.paths.job(jobId);
   for (const file of item.state.secretFiles) {
     await bestEffort(
       runtime,
@@ -35,7 +31,21 @@ export const cleanup = async (runtime, item) => {
       () => rm(join(files.dir, ACCOUNT_DIR), { recursive: true, force: true })
     );
   }
+};
 
+/**
+ * Removes what a job leaves behind on this node (credential files, its account
+ * home, scratch, its state), revokes its token and releases its slot. Each step
+ * is best effort.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @returns {Promise<void>}
+ */
+export const cleanup = async (runtime, item) => {
+  const files = runtime.paths.job(item.id);
+  const jobId = item.id;
+  await removeCredentials(runtime, item);
   await bestEffort(
     runtime,
     { what: 'remove the scratch directory', jobId },

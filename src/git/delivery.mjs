@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { conflict } from '#core/errors.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
 import { githubRepository } from './cleanup.mjs';
 import { effectivePolicy, deliveryFor, renderBody } from './policy.mjs';
@@ -142,21 +143,22 @@ const openPull = async (ctx, job, branch, commit) => {
     throw conflict('Delivery tip changed');
   }
   const message = z.string().parse(head.commit.commit.message);
-  const title = message.split('\n')[0].replaceAll('@', '＠').slice(0, 100);
   const { publicUrl } = await ctx.services.settings.get('instance');
-  const body = renderBody(options.template, {
-    why: job.title,
-    job: publicUrl
-      ? `${publicUrl.replace(/\/$/, '')}/#/jobs/${job.id}`
-      : job.id,
-    reviews: 'No verified review rounds at publication.',
-    trailers: message
-      .split('\n')
-      .filter(line => line.startsWith('Assisted-by:'))
-      .join('\n'),
-  });
+  const body = renderBody(
+    options.template,
+    {
+      why: job.title,
+      job: job.id,
+      reviews: 'No verified review rounds at publication.',
+      trailers: message
+        .split('\n')
+        .filter(line => line.startsWith('Assisted-by:'))
+        .join('\n'),
+    },
+    publicUrl
+  );
   const response = await get('/pulls', 'POST', {
-    title,
+    title: scrubText(message.split('\n')[0], 100).replaceAll('@', '＠'),
     body,
     head: branch,
     base,

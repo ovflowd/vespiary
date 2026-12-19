@@ -6,7 +6,7 @@ import { invalid } from '#core/errors.mjs';
 
 /** @import {Project} from './types.d.ts' */
 
-const patterns = z.array(z.string().regex(/^[\w./-]+\*?$/)).max(256);
+export const patterns = z.array(z.string().regex(/^[\w./-]+\*?$/)).max(256);
 
 /**
  * Snapshot the project's branch rules for enqueue and the fresh push grant.
@@ -15,9 +15,9 @@ const patterns = z.array(z.string().regex(/^[\w./-]+\*?$/)).max(256);
  * @returns {string[]} Protected names and trailing-star prefixes
  */
 export const branchRules = (project, globalBases = []) => {
-  const extra = patterns.safeParse(
-    project.providerOverrides.protectedBranches ?? []
-  );
+  const extra = patterns
+    .default([])
+    .safeParse(project.providerOverrides.protectedBranches);
   if (!extra.success) {
     throw invalid('invalid protectedBranches configuration');
   }
@@ -26,8 +26,9 @@ export const branchRules = (project, globalBases = []) => {
     ...globalBases,
     ...gitPolicySchema.parse(project.providerOverrides.gitPolicy).landing
       .baseBranches,
-    ...landPolicy.parse(project.providerOverrides.land ?? {}).baseBranches,
-    ...landPolicy.parse(project.providerOverrides.mergeQueue ?? {})
+    ...landPolicy.prefault({}).parse(project.providerOverrides.land)
+      .baseBranches,
+    ...landPolicy.prefault({}).parse(project.providerOverrides.mergeQueue)
       .baseBranches,
     ...(project.defaultBranch ? [project.defaultBranch] : []),
   ];

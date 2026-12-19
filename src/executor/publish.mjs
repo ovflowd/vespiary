@@ -12,7 +12,7 @@ import {
 
 import { GIT_TIMEOUTS, HARDENED_GIT } from './constants.mjs';
 import { git, gitConfigEnv, gitEnv, gitTry } from './git.mjs';
-import { inspectBranch, verifyCreation } from './push.mjs';
+import { checkProtection, inspectBranch, verifyCreation } from './push.mjs';
 
 /** @import { PushProject, Transport } from '#git/types.d.ts' */
 /** @import { GitConfigPair, GitOptions, WorkspaceContext } from './types.d.ts' */
@@ -108,7 +108,7 @@ const objectPath = options =>
  * Publish only owned job refs. The private hook checks the actual receive-pack
  * advertisement too, closing the race between ls-remote and a fast-forward.
  *
- * @param {{branchRules?:string[],context?:Pick<WorkspaceContext,'run'|'probe'>,project:PushProject, account?:Pick<Transport,'host'|'kind'>|null, identity:unknown, id:string, recordedBranch?:string|null, branch:string|null, commit:string, options:GitOptions, env:GitOptions['env']}} input - Saved object and authenticated transport
+ * @param {{branchRules?:string[],context?:Pick<WorkspaceContext,'run'|'probe'>,project:PushProject, account?:Transport|null, identity:unknown, id:string, recordedBranch?:string|null, branch:string|null, commit:string, options:GitOptions, env:GitOptions['env']}} input - Saved object and authenticated transport
  * @returns {Promise<boolean>} Whether this push created the ref
  */
 export const publish = async input => {
@@ -159,6 +159,7 @@ export const publish = async input => {
       url,
       commit,
       ref,
+      destination: { url, branch, protection: project.protection, account },
       branchRules: input.branchRules ?? [],
       context: input.context ?? { run: git, probe: gitTry },
     });
@@ -260,7 +261,7 @@ export const isolatedEnv = env => {
  * Verify the live default and ancestor immediately before a normal push.
  *
  * @param {GitOptions & {cwd:string}} transport - Private bare repository
- * @param {{url:string,commit:string,ref:string,branchRules:string[],context:Pick<WorkspaceContext,'run'|'probe'>}} target - Verified destination
+ * @param {{destination:Omit<Parameters<typeof checkProtection>[0],'exists'>,url:string,commit:string,ref:string,branchRules:string[],context:Pick<WorkspaceContext,'run'|'probe'>}} target - Verified destination
  * @returns {Promise<boolean>} Whether this push created the ref
  */
 const updateRemote = async (transport, target) => {
@@ -296,6 +297,7 @@ if read -r extra; then exit 1; fi
 `,
     { mode: 0o700 }
   );
+  await checkProtection({ ...target.destination, exists: Boolean(old) });
   const push = context.run(
     [
       ...args,

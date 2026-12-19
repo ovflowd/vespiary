@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict';
-import { open, readFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { gitPolicySchema } from '#config/sections/git-policy.mjs';
+import { instanceSchema } from '#config/sections/system.mjs';
 import { runGitHooks } from '#executor/git-hooks.mjs';
+import { checkProtection } from '#executor/push.mjs';
 import { createSupervisor } from '#executor/supervisor.mjs';
 import { cleanup, keepReason, preview } from '#git/cleanup.mjs';
 import { deliver, refreshPulls } from '#git/delivery.mjs';
+import { doctorChecks } from '#git/doctor.mjs';
+import { buildGrant } from '#git/grant.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { deliveryFor, effectivePolicy, renderBody } from '#git/policy.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
@@ -142,9 +147,31 @@ it('accepts only supported merge preferences and never enables landing', () => {
   );
 });
 
-it('runs argv hooks in order, strips secrets, warns and blocks', async () => {
+it('scrubs dashboard credentials while preserving the job route', () => {
+  const text = renderBody(
+    '{why} {job} {trailers}',
+    {
+      job: 'j_1',
+      why: 'https://demo:private@example.net',
+      trailers: 'Assisted-by: glpat-private',
+    },
+    'https://admin:private@example.com/?token=private'
+  );
+  assert.doesNotMatch(text, /private/);
+  assert.match(text, /example.com\/#\/jobs\/j_1/);
+});
+
+it('runs argv hooks in order, strips secrets, warns and blocks', async test => {
   await using t = await createTestServices();
-  const cwd = t.paths.home;
+  const cwd = join(t.paths.home, 'tree');
+  await mkdir(cwd);
+  await writeFile(join(cwd, 'marker'), 'visible');
+  const secrets = ['login', 'provider', 'mcp'].map(file =>
+    join(t.paths.home, file)
+  );
+  for (const path of secrets) {
+    await writeFile(path, 'private');
+  }
   const file = join(cwd, 'hook.log');
   await using log = await open(file, 'a');
   using supervisor = createSupervisor({
@@ -155,13 +182,15 @@ it('runs argv hooks in order, strips secrets, warns and blocks', async () => {
     prePush: [
       {
         command: [
-          process.execPath,
-          '-e',
-          'console.log(process.env.SECRET??"clean");process.exit(1)',
+          '/bin/sh',
+          '-c',
+          'cat marker; env; for file do cat "$file" 2>/dev/null; done; exit 1',
+          'hook',
+          ...secrets,
         ],
         failure: 'warn',
       },
-      { command: [process.execPath, '-e', 'process.exit(2)'] },
+      { command: [process.execPath, '-e', 'process.exit(2)'], network: true },
     ],
   });
   const spec = /** @type {import('#executor/types.d.ts').LaunchSpec} */ ({
@@ -169,12 +198,43 @@ it('runs argv hooks in order, strips secrets, warns and blocks', async () => {
     cwd,
     prePush,
   });
+  const run = test.mock.method(supervisor, 'run');
   const result = await runGitHooks(spec, supervisor, log, {
     SECRET: 'private',
   });
   assert.match(result ?? '', /block/);
+  const [binary, argv, options] = run.mock.calls[0].arguments;
+  assert.equal(binary, '/usr/bin/bwrap');
+  assert.ok(argv.includes('--unshare-all'));
+  assert.ok(!argv.includes('--share-net'));
+  assert.ok(run.mock.calls[1].arguments[1].includes('--share-net'));
+  assert.equal(options.env?.SECRET, undefined);
+  assert.equal(options.env?.HOME, '/run/home');
   const text = await readFile(file, 'utf8');
-  assert.match(text, /\nclean\n/);
+  const probe = spawnSync(
+    '/usr/bin/bwrap',
+    [
+      '--unshare-all',
+      '--ro-bind',
+      '/usr',
+      '/usr',
+      '--ro-bind-try',
+      '/lib',
+      '/lib',
+      '--ro-bind-try',
+      '/lib64',
+      '/lib64',
+      '/usr/bin/true',
+    ],
+    { timeout: 5000, env: {} }
+  );
+  if (probe.status !== 0) {
+    assert.doesNotMatch(text, /visible/);
+  } else {
+    assert.match(text, /visible/);
+    assert.match(text, /HOME=\/run\/home/);
+    assert.match(text, /TMPDIR=\/run\/scratch/);
+  }
   assert.match(text, /warn/);
   assert.doesNotMatch(text, /private/);
   const refused = await runGitHooks(
@@ -271,7 +331,7 @@ it('opens one mention-free PR and follows the host merge', async () => {
   const job = await t.services.queue.enqueue(
     {
       project: 'demo',
-      title: 'why @owner',
+      title: 'why @owner password=private ghp_private',
       prompt: 'private',
       provider: 'claude',
     },
@@ -293,7 +353,15 @@ it('opens one mention-free PR and follows the host merge', async () => {
       body: { files: [{ filename: 'a', changes: 2 }] },
     },
     [`GET ${root}/branches/${encodeURIComponent(name)}`]: {
-      body: { commit: { sha, commit: { message: 'Change @owner' } } },
+      body: {
+        commit: {
+          sha,
+          commit: {
+            message:
+              'Change @owner https://u:private@example.org ghp_private\nAssisted-by: token=private',
+          },
+        },
+      },
     },
     [`GET ${root}/pulls`]: { body: [] },
     [`POST ${root}/pulls`]: { body: opened },
@@ -308,6 +376,11 @@ it('opens one mention-free PR and follows the host merge', async () => {
       isLeader: () => true,
     })
   );
+  assert.equal(
+    instanceSchema.safeParse({ publicUrl: 'https://u:private@example.org' })
+      .success,
+    false
+  );
   const pullRequest = await deliver(ctx, job, name, sha);
   assert.deepEqual(pullRequest, { number: 12, state: 'open' });
   const posts = fake.calls.filter(call => call.method === 'POST');
@@ -320,4 +393,119 @@ it('opens one mention-free PR and follows the host merge', async () => {
   await refreshPulls(ctx);
   const saved = await t.services.jobs.get(job.id);
   assert.equal(saved.metadata.pullRequest.state, 'merged');
+});
+
+it('refuses damaged settings before granting, enqueueing, delivering or deleting', async () => {
+  await using t = await createTestServices();
+  const project = await t.services.projects.create({
+    name: 'damaged',
+    sourceKind: 'git',
+    source,
+  });
+  const input = { project: project.id, title: 'work', prompt: 'work' };
+  const job = await t.services.queue.enqueue(input, { by: 'cli' });
+  const fake = createFakeHost({});
+  const ctx = /** @type {Parameters<typeof cleanup>[0]} */ (
+    /** @type {unknown} */ ({ ...t, host: hostDeps(t, fake) })
+  );
+  let removed = false;
+  for (const raw of [
+    '{',
+    'null',
+    '[]',
+    '{"gitPolicy":"off"}',
+    '{"protectedBranches":null}',
+    '{"mergeQueue":null}',
+    '{"land":{"baseBranches":[1]}}',
+    '{"gitPolicy":{"deleteMerged":"false"}}',
+  ]) {
+    await t.store.run('UPDATE projects SET provider_overrides=? WHERE id=?', [
+      raw,
+      project.id,
+    ]);
+    const error = /Invalid stored project settings for damaged/;
+    await assert.rejects(t.services.queue.enqueue(input, { by: 'cli' }), error);
+    await assert.rejects(
+      buildGrant(ctx, {
+        jobId: job.id,
+        projectId: project.id,
+        purpose: 'push',
+        mode: 'rw',
+      }),
+      error
+    );
+    await assert.rejects(deliver(ctx, job, name, sha), error);
+    await assert.rejects(
+      cleanup(ctx, { project: project.id, confirm: sha }, 'owner', async () => {
+        removed = true;
+      }),
+      error
+    );
+  }
+  assert.equal(removed, false);
+  assert.equal(fake.calls.length, 0);
+  const checks = await doctorChecks(t.services, Date.now());
+  assert.ok(
+    checks.some(
+      check => check.status === 'warn' && check.label.includes('damaged')
+    )
+  );
+  const alerts = await t.services.eventsLog.list({ types: ['alert'] });
+  assert.ok(alerts.some(alert => alert.subjectId === project.id));
+});
+
+it('requires a live unprotected destination on GitHub and GitLab', async () => {
+  for (const type of /** @type {const} */ (['github', 'gitlab'])) {
+    const host = `${type}.com`;
+    const api =
+      type === 'github'
+        ? 'https://api.github.com'
+        : 'https://gitlab.com/api/v4';
+    const base =
+      type === 'github'
+        ? `${api}/repos/acme/demo`
+        : `${api}/projects/acme%2Fdemo`;
+    const endpoint = `${base}${type === 'github' ? '' : '/repository'}/branches/${encodeURIComponent(name)}`;
+    const account = {
+      kind: /** @type {const} */ ('https'),
+      host,
+      password: 'fake',
+      username: 'x',
+      expiresAt: null,
+    };
+    /** @param {unknown} body - Host response
+     * @param {number} status - HTTP status
+     * @param {boolean} exists - Remote branch exists
+     */
+    const verify = (body, status = 200, exists = true) => {
+      const rules =
+        type === 'github'
+          ? `${base}/rules/branches/${encodeURIComponent(name)}`
+          : `${base}/protected_branches`;
+      const route = exists ? endpoint : rules;
+      const fake = createFakeHost({ [`GET ${route}`]: { body, status } });
+      return checkProtection(
+        {
+          url: `https://${host}/acme/demo.git`,
+          branch: name,
+          exists,
+          protection: { api, type },
+          account,
+        },
+        fake.fetch
+      );
+    };
+    await verify(branch);
+    await assert.rejects(
+      verify({ ...branch, protected: true }),
+      /host protects/
+    );
+    await assert.rejects(verify({ name }), /cannot verify/);
+    await assert.rejects(verify({}, 503), /cannot verify/);
+    await verify([], 200, false);
+    await assert.rejects(
+      verify([{ name: 'vespiary/*' }], 200, false),
+      /host protects/
+    );
+  }
 });
