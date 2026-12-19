@@ -455,6 +455,16 @@ async function fileRemoteRoutes() {
  * @returns {Promise<void>}
  */
 async function integrationRoutes() {
+  const action = join(dir, 'catalog.json');
+  await writeFile(
+    action,
+    JSON.stringify({
+      action: 'hub',
+      hub: { name: 'example', url: 'https://example.org/index.json' },
+    })
+  );
+  await run(['mcp-servers', 'apply', action], { check: true });
+  await run(['mcp-servers', 'ls'], { check: true });
   await run(['integrations', 'kinds'], { check: true });
   await run(
     [

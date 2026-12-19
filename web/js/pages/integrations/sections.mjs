@@ -8,6 +8,7 @@ export const SECTIONS = [
   { id: 'all', label: 'All', group: null },
   { id: 'agents', label: 'Agents', group: 'agent' },
   { id: 'models', label: 'Models', group: null },
+  { id: 'marketplace', label: 'MCP servers & Skills', group: null },
   { id: 'git', label: 'Git', group: 'git' },
   { id: 'files', label: 'File remotes', group: 'file' },
   { id: 'runners', label: 'Runners', group: 'ci' },

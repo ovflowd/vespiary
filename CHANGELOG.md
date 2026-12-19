@@ -526,6 +526,12 @@ Each release's notes are its section of this file (see
   landings survive audit outages. Owners can reconcile uncertain landings in Queue
   to unblock dependent jobs.
 
+- Owners can review MCP servers and pin skills from signed hubs in the Integrations
+  marketplace, inspect installation history and mirror hubs offline. MCP tools ask
+  before each call by default. Owners can set server and tool policies or use a
+  passkey to allow unsigned skills per hub, with approval for each pin.
+  Updates preserve project settings. Jobs warn and continue if a skill cannot be written.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

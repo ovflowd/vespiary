@@ -10,6 +10,7 @@ import { isFileProject } from '#services/projects.mjs';
 
 import { selectAccount } from './account-lending.mjs';
 import { agentAccess, gateCommand } from './agent-access.mjs';
+import { deliver } from './catalog.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
 import { agentGit, grantSigningConfig } from './git-access.mjs';
@@ -335,6 +336,7 @@ export const prepare = async (runtime, item) => {
     detected,
   });
   item.state.hookCommands = commandsOf({ gateCommand: gate });
+  await deliver(runtime, item, invocation, detected?.version);
   await writeAgentFiles(runtime, item, invocation);
   const setup = await setupSpec(runtime, { job, project, workspace });
   item.state.guard = await runtime.workspaces.snapshot(workspace.commonDir);

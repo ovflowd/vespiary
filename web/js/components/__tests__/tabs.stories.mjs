@@ -102,7 +102,9 @@ export const IntegrationsSections = {
     await expect(
       list.querySelector('[role="tab"][aria-selected="true"]')
     ).toHaveTextContent('Runners');
-    await expect(list.querySelectorAll('[role="tab"]')).toHaveLength(7);
+    await expect(list.querySelectorAll('[role="tab"]')).toHaveLength(
+      SECTIONS.length
+    );
     await expect(getComputedStyle(list).overflowX).toBe('auto');
     await expect(list.getBoundingClientRect().height).toBeLessThan(60);
   },

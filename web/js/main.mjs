@@ -16,6 +16,7 @@ import { TunnelContext, useTunnel } from './lib/tunnel.mjs';
 import { ApprovalsPage } from './pages/approvals.mjs';
 import { InvitePage, LoginPage, UnreachablePage } from './pages/auth.mjs';
 import { IntegrationsPage } from './pages/integrations.mjs';
+import { CatalogPanel } from './pages/integrations/catalog.mjs';
 import { ModelsPanel } from './pages/integrations/models.mjs';
 import { IntegrationCatalogue } from './pages/integrations/picker.mjs';
 import { JobPage } from './pages/job.mjs';
@@ -83,6 +84,11 @@ const ROUTES = [
   ['/tunnel', 'Tunnel', () => html`<${TunnelPage} />`],
   ['/updates', 'Updates', () => html`<${UpdatesPage} />`],
   ['/projects', 'Projects', () => html`<${ProjectsPage} />`],
+  [
+    '/integrations/marketplace/:id',
+    'Marketplace',
+    params => html`<${CatalogPanel} id=${params.id} />`,
+  ],
   ['/integrations', 'Integrations', () => html`<${IntegrationsPage} />`],
   [
     '/integrations/catalogue',

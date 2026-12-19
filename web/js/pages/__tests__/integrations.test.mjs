@@ -21,6 +21,30 @@ const { describeIntegration, IntegrationItem, pairsHere } =
   await import('../integrations/card.mjs');
 const { countByKind } = await import('../integrations/picker.mjs');
 
+const { listings, actionFor } = await import('../integrations/catalog.mjs');
+
+it('shows existing scope on another version without resubmitting it', () => {
+  const skill = { name: 'guide', checksum: 'old' };
+  const pin = {
+    skill,
+    hub: 'docs',
+    global: true,
+    projects: { A: false, B: true },
+  };
+  const items = listings({
+    skills: { guide: pin },
+    hubs: { docs: { items: [{ ...skill, checksum: 'new' }] } },
+  });
+  const replacement = items.find(row => row.checksum === 'new');
+  assert.equal(replacement.scope, pin);
+  assert.deepEqual(actionFor(replacement), {
+    action: 'install',
+    hub: 'docs',
+    name: 'guide',
+    checksum: 'new',
+  });
+});
+
 describe('Integrations page sections', () => {
   it('has a section and a title for every group the server lists', () => {
     assert.deepEqual(

@@ -1,0 +1,146 @@
+import { hash } from 'node:crypto';
+import { once } from 'node:events';
+import { chmod, open } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
+
+import { z } from 'zod';
+
+/** @import {Services} from '#services/types.d.ts' */
+/** @import {Server} from '#services/hub-index.mjs' */
+
+const call = z.strictObject({
+  server: z.string(),
+  name: z.string(),
+  arguments: z.record(z.string(), z.unknown()).optional(),
+});
+/** @typedef {z.infer<typeof call>} Call */
+/** @typedef {{server:Server,revision:string}} Declaration */
+
+/** Bind remembered decisions to this job and the approved declaration.
+ * @param {Services} services - Daemon services
+ * @param {string} jobId - Fixed by the executor
+ * @param {Declaration[]} servers - Approved snapshot */
+export function toolGate(services, jobId, servers) {
+  /** @type {Map<string,Promise<boolean>>} */
+  const pending = new Map();
+  /** @param {Call} request - Untrusted bridge input */
+  return async request => {
+    const entry = servers.find(s => s.server.name === request.server);
+    const tool = entry?.server.tools.find(t => t.name === request.name);
+    const policy =
+      entry && tool ? (tool.policy ?? entry.server.policy ?? 'ask') : 'deny';
+    let allowed = policy === 'allow';
+    if (entry && tool && (policy === 'ask' || policy === 'once')) {
+      const key = hash(
+        'sha256',
+        JSON.stringify([jobId, entry.revision, tool.name])
+      );
+      /** Ask only on a cache miss. */
+      const decide = async () => {
+        if (policy === 'once') {
+          const saved = await services.kv.get('catalog-decisions', key);
+          if (typeof saved === 'boolean') {
+            return saved;
+          }
+        }
+        const approval = await services.approvals.create(
+          {
+            kind: 'mcp-server',
+            jobId,
+            requestedBy: jobId,
+            summary: `Allow ${request.server}.${tool.name} ${policy === 'once' ? 'for this job' : 'this time'}? Review untrusted arguments.`,
+            detail: {
+              server: request.server,
+              tool: tool.name,
+              description: tool.description,
+              arguments: request.arguments ?? {},
+              policy,
+              revision: entry.revision,
+            },
+            timeoutSec: 50,
+          },
+          { system: true }
+        );
+        const result = await services.approvals.waitFor(approval.id, 50000);
+        const approved = result.state === 'approved';
+        if (policy === 'once' && (approved || result.state === 'denied')) {
+          await services.kv.set('catalog-decisions', key, approved);
+        }
+        return approved;
+      };
+      allowed = await resolveDecision(pending, key, policy, decide);
+    }
+    await services.audit.record({
+      actor: jobId,
+      via: 'job',
+      action: 'mcp-server.decision',
+      target: request.server,
+      data: { tool: request.name, policy, allowed, revision: entry?.revision },
+    });
+    return allowed;
+  };
+}
+
+/** A read-only job directory protects the socket name. Use a short Linux
+ * descriptor path because job paths can exceed sockaddr_un.sun_path.
+ * @param {string} root - Job catalog
+ * @param {ReturnType<typeof toolGate>} gate - Daemon decision */
+export async function listenForTools(root, gate) {
+  const listener = createServer(socket => {
+    socket.on('error', () => socket.destroy());
+    socket.setTimeout(55000, () => socket.destroy());
+    let text = '';
+    socket.setEncoding('utf8');
+    socket.on('data', async chunk => {
+      text += chunk;
+      if (text.length > 65536) {
+        socket.destroy();
+      } else if (text.includes('\n')) {
+        socket.pause();
+        try {
+          const ok = await gate(call.parse(JSON.parse(text)));
+          socket.end(ok ? 'yes' : 'no');
+        } catch {
+          socket.destroy();
+        }
+      }
+    });
+  });
+  const dir = await open(root);
+  try {
+    listener.listen(join(`/proc/self/fd/${dir.fd}`, 'gate'));
+    listener.unref();
+    await once(listener, 'listening');
+    await chmod(join(root, 'gate'), 0o660);
+  } catch (error) {
+    listener.close();
+    await dir.close();
+    throw error;
+  }
+  return async () => {
+    listener.close();
+    await dir.close();
+  };
+}
+
+/** @param {Map<string,Promise<boolean>>} pending - In-flight requests
+ * @param {string} key - Job, revision and tool
+ * @param {string} policy - Effective rule
+ * @param {()=>Promise<boolean>} decide - Human approval */
+async function resolveDecision(pending, key, policy, decide) {
+  if (policy !== 'once') {
+    return decide();
+  }
+  let decision = pending.get(key);
+  if (!decision) {
+    decision = decide();
+    pending.set(key, decision);
+  }
+  try {
+    const result = await decision;
+    return result;
+  } finally {
+    pending.delete(key);
+  }
+}

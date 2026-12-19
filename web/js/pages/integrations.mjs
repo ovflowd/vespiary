@@ -6,6 +6,7 @@ import { html } from '../lib/html.mjs';
 import { navigate } from '../lib/router.mjs';
 import { AccountsPanel } from './accounts.mjs';
 import { GitPanel } from './git.mjs';
+import { CatalogPanel } from './integrations/catalog.mjs';
 import { ModelsPanel } from './integrations/models.mjs';
 import { IntegrationsList } from './integrations/overview.mjs';
 import { SECTIONS, sectionPath } from './integrations/sections.mjs';
@@ -34,6 +35,7 @@ const PANELS = /** @type {Record<string, (props: PanelProps) => Markup>} */ ({
   all: AllPanel,
   agents: AccountsPanel,
   models: ModelsPanel,
+  marketplace: CatalogPanel,
   git: GitPanel,
   files: RemotesPanel,
   runners: RunnersPanel,

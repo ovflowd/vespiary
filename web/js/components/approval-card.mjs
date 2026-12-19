@@ -257,6 +257,16 @@ export const ApprovalCard = ({
   >
     <div class="approval-body">
       <${Asked} approval=${approval} write=${facts.write} />
+      ${
+        approval.kind === 'mcp-server' && approval.detail.tool
+          ? html`<div>
+              <strong>Untrusted tool description</strong>
+              <p>${approval.detail.description}</p>
+              <strong>Arguments</strong>
+              <pre>${JSON.stringify(approval.detail.arguments, null, 2)}</pre>
+            </div>`
+          : null
+      }
       <div class="stack">
         ${disabled ? html`<p>Land is disabled</p>` : null}
         ${
