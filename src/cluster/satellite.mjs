@@ -7,6 +7,7 @@ import { ownJobCapacity } from '#executor/capacity.mjs';
 import {
   HEARTBEAT_MS,
   MAX_BACKOFF_STEPS,
+  NODE_NAME_FEATURE,
   RETRY_MAX_MS,
   RETRY_MIN_MS,
   TUNNEL_OPS_FEATURE,
@@ -38,15 +39,37 @@ const FORGOTTEN = new Set(['E_NOT_FOUND', 'E_FORBIDDEN']);
  * @returns {Promise<string>} The primary's instance name
  */
 const joinPrimary = async (ctx, client) => {
-  const result = await client.join({
-    nodeId: ctx.nodeId,
-    name: ctx.config.cluster.nodeName,
-    labels: ctx.config.cluster.labels,
-    capacity: ctx.config.cluster.capacity,
+  const { cluster } = ctx.config;
+  // Older primaries reject unknown fields in the join body.
+  if (cluster.nameFromHost && client.supports(NODE_NAME_FEATURE) === null) {
+    await client.info();
+  }
+
+  const details = {
+    labels: cluster.labels,
+    capacity: cluster.capacity,
     version: VERSION,
     platform: process.platform,
-    capabilities: ctx.config.cluster.capabilities,
+    capabilities: cluster.capabilities,
+  };
+  const result = await client.join({
+    nodeId: ctx.nodeId,
+    name: cluster.nodeName,
+    ...(cluster.nameFromHost && client.supports(NODE_NAME_FEATURE)
+      ? { nameFromHost: true }
+      : {}),
+    ...details,
   });
+
+  if (cluster.nameFromHost && result.node.name !== cluster.nodeName) {
+    const local = await ctx.services.nodes.register({
+      id: ctx.nodeId,
+      name: result.node.name,
+      role: 'satellite',
+      ...details,
+    });
+    cluster.nodeName = local.name;
+  }
 
   return result.primary.instance;
 };

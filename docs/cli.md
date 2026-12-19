@@ -149,7 +149,7 @@ The rest are groups of subcommands:
   `members`, `connect`, `disconnect`, `logout`, `brief`, `progress`, `approvals`, `voice`
 - `nodes`, cluster nodes: `ls`, `show`, `live` (ask a node over its tunnel), `samples`, `add`
   (a `node` token and the command that joins a machine, printed once:
-  `nodes add <name> [--capabilities agents,files] [--ttl 30d] [--join-url <url>]`),
+  `nodes add [name] [--capabilities agents,files] [--ttl 30d] [--join-url <url>]`),
   `capabilities` (what a node does: `agents`, `runners`, `files`), `tunnel` (a satellite's tunnel:
   `nodes tunnel` for the local listener or a satellite's own end,
   `nodes tunnel <id>` for one satellite on the primary;

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { NODE_CAPABILITIES } from '#config/constants.mjs';
 import { conflict } from '#core/errors.mjs';
 import { isLoopbackAddress } from '#core/net.mjs';
+import { NODE_NAME_MAX, randomNodeName } from '#core/node-name.mjs';
 import { shellJoin, shellQuote } from '#core/shell.mjs';
 
 import { requireAdmin } from '../auth/guard.mjs';
@@ -20,8 +21,9 @@ export const joinTokenBody = z.strictObject({
     .string()
     .trim()
     .min(1)
-    .max(64)
-    .regex(/^[\w.-]+$/, 'letters, digits, dots, dashes and underscores'),
+    .max(NODE_NAME_MAX)
+    .regex(/^[\w.-]+$/, 'letters, digits, dots, dashes and underscores')
+    .optional(),
   ttlSec: z.number().int().min(60).nullable().optional(),
   capabilities: z
     .array(z.enum(NODE_CAPABILITIES))
@@ -38,7 +40,7 @@ export const joinTokenBody = z.strictObject({
  * none breaks where a narrow screen wraps it. The token goes in an
  * environment variable, as `init` asks, so `ps` never shows it.
  *
- * @param {{ url: string, token: string, name: string, capabilities: string[] }}
+ * @param {{ url: string, token: string, name?: string, capabilities: string[] }}
  * join - The primary's URL, the node token, the node's name and what it does
  * @returns {string} The command
  */
@@ -48,7 +50,7 @@ export const joinCommand = ({ url, token, name, capabilities }) =>
     'vespiary init',
     shellJoin(['--join', url]),
     shellJoin(['--token', `env:${JOIN_TOKEN_VAR}`]),
-    shellJoin(['--node-name', name]),
+    ...(name ? [shellJoin(['--node-name', name])] : []),
     shellJoin([
       '--capabilities',
       capabilities.length ? capabilities.join(',') : 'none',
@@ -105,7 +107,7 @@ const createJoinToken = async (ctx, request, reply) => {
       port: ctx.config.listen.port,
     });
   const token = await ctx.services.tokens.create({
-    label: body.name,
+    label: body.name ?? randomNodeName(),
     role: 'node',
     ttl: body.ttlSec ? body.ttlSec * 1000 : null,
   });
@@ -114,7 +116,7 @@ const createJoinToken = async (ctx, request, reply) => {
     action: 'token.create',
     target: token.id,
     data: {
-      label: body.name,
+      label: token.label,
       role: 'node',
       ttlSec: body.ttlSec,
       capabilities: body.capabilities,

@@ -28,6 +28,37 @@ const run = promisify(execFile);
 const BIN = join(import.meta.dirname, '..', '..', 'bin', 'vespiary.mjs');
 
 describe('daemon', () => {
+  it('keeps the registered name when upgrading a node with a domain', async () => {
+    await using home = await mkdtempDisposable(join(tmpdir(), 'vsp-'));
+    const env = { VESPIARY_HOME: home.path, VESPIARY_LISTEN_PORT: '0' };
+    const options = {
+      env,
+      log: createLogger({ level: 'silent' }),
+      modules: [],
+      handleSignals: false,
+    };
+    const old = await startDaemon({
+      ...options,
+      env: { ...env, VESPIARY_NODE_NAME: 'Studio.local' },
+    });
+    await old.stop();
+
+    const config = await loadBootstrapConfig({
+      env,
+      hostname: () => 'Studio.local',
+    });
+    assert.equal(config.cluster.nodeName, 'Studio');
+    const upgraded = await startDaemon({ ...options, config });
+    try {
+      const { ctx } = upgraded;
+      const stored = await ctx.services.nodes.get(ctx.nodeId);
+      assert.equal(stored.name, 'Studio.local');
+      assert.equal(ctx.config.cluster.nodeName, stored.name);
+    } finally {
+      await upgraded.stop();
+    }
+  });
+
   it('alerts on a broken deployed status line before starting modules', async () => {
     await using home = await mkdtempDisposable(join(tmpdir(), 'vsp-'));
     const dir = join(home.path, 'orchestrator', '.vespiary');

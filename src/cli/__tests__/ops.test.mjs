@@ -327,6 +327,12 @@ describe('security, signer, janitor and MCP', () => {
     assert.match(gone.stderr, /n_nosuchnode/);
   });
 
+  it('leaves the name to the satellite when nodes add has no name', async () => {
+    const added = await json(['nodes', 'add']);
+    assert.doesNotMatch(added.command, /--node-name/);
+    assert.match(added.token.label, /^node-[0-9a-f]{8}$/);
+  });
+
   it('adds a node: a node token and the command that joins it, once', async () => {
     const added = await cli(
       [

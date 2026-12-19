@@ -49,6 +49,8 @@ export interface BootstrapConfig {
   cluster: {
     mode: (typeof CLUSTER_MODES)[number];
     nodeName: string;
+    /** A default yields to the name already registered for this node id. */
+    nameFromHost: boolean;
     primaryUrl: string | null;
     nodeToken: string | null;
     /** How a satellite reaches its primary (default `tunnel`). */
@@ -68,6 +70,7 @@ export interface BootstrapConfig {
 }
 
 export interface LoadBootstrapOptions {
+  hostname?: () => string;
   env?: NodeJS.ProcessEnv;
   configFile?: string;
   home?: string;

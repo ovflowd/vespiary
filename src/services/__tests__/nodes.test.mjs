@@ -82,6 +82,33 @@ for (const driver of DRIVERS) {
       assert.equal(leased, null);
     });
 
+    it('reserves room for unique suffixes and keeps the chosen default on restart', async () => {
+      const node = {
+        name: 'A'.repeat(64),
+        nameFromHost: true,
+        role: /** @type {const} */ ('member'),
+        version: '1',
+      };
+      const { register } = t.services.nodes;
+      const first = await register({ ...node, id: 'n1' });
+      const second = await register({ ...node, id: 'n2' });
+      const third = await register({ ...node, id: 'n3' });
+
+      assert.equal(first.name, node.name);
+      assert.equal(second.name, `${'A'.repeat(62)}-2`);
+      assert.equal(third.name, `${'A'.repeat(62)}-3`);
+
+      const restarted = await register({ ...node, id: 'n2', name: 'new-host' });
+      assert.equal(restarted.name, second.name);
+      const renamed = await register({
+        ...node,
+        id: 'n2',
+        name: 'My.Mac',
+        nameFromHost: false,
+      });
+      assert.equal(renamed.name, 'My.Mac');
+    });
+
     it('keeps capabilities across restarts and limits them to the platform', async () => {
       const linux = await t.services.nodes.register({
         id: 'n1',

@@ -8,6 +8,7 @@ import {
   PROVIDER_IDS,
 } from '#config/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
+import { availableNodeName, NODE_NAME_MAX } from '#core/node-name.mjs';
 
 import { ACTIVE_STATES_SQL } from './constants.mjs';
 import {
@@ -33,7 +34,8 @@ import {
 
 const registerNodeSchema = z.strictObject({
   id: z.string().min(1).max(100),
-  name: z.string().min(1).max(64),
+  name: z.string().min(1).max(NODE_NAME_MAX),
+  nameFromHost: z.boolean().optional(),
   address: z.string().min(1).max(500).nullable().optional(),
   role: z.enum(CLUSTER_MODES),
   labels: z.array(z.string().min(1).max(64)).max(32).default([]),
@@ -223,7 +225,6 @@ const register = async (deps, input) => {
   const data = parseInput(registerNodeSchema, input, 'node');
   const platform = data.platform ?? null;
   const fields = [
-    data.name,
     data.address ?? null,
     data.role,
     toJson(data.labels),
@@ -232,8 +233,16 @@ const register = async (deps, input) => {
   ];
 
   await tx.run(async () => {
+    // SQLite already serializes writes. Two PostgreSQL members can otherwise
+    // both pick the same free name before either one inserts it.
+    if (store.driver === 'postgres') {
+      await store.get(
+        "SELECT pg_advisory_xact_lock(hashtext('vespiary.nodes'))"
+      );
+    }
+
     const now = clock.now();
-    const existing = await store.get('SELECT id FROM nodes WHERE id = ?', [
+    const existing = await store.get('SELECT name FROM nodes WHERE id = ?', [
       data.id,
     ]);
 
@@ -242,10 +251,25 @@ const register = async (deps, input) => {
       await store.run(
         `UPDATE nodes SET name = ?, address = ?, role = ?, labels = ?, capacity = ?, version = ?, started_at = ?,
            last_seen_at = ?, platform = COALESCE(?, platform) WHERE id = ?`,
-        [...fields, now, now, platform, data.id]
+        [
+          data.nameFromHost ? existing.name : data.name,
+          ...fields,
+          now,
+          now,
+          platform,
+          data.id,
+        ]
       );
 
       return;
+    }
+
+    let name = data.name;
+    if (data.nameFromHost) {
+      const rows = await store.all('SELECT name FROM nodes');
+      const taken = new Set(rows.map(row => String(row.name).toLowerCase()));
+
+      name = availableNodeName(name, taken);
     }
 
     const capabilities = initialCapabilities(data.capabilities, platform);
@@ -253,12 +277,12 @@ const register = async (deps, input) => {
     await store.run(
       `INSERT INTO nodes (name, address, role, labels, capacity, version, started_at, last_seen_at, id, draining,
          stats, capabilities, platform) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '{}', ?, ?)`,
-      [...fields, now, now, data.id, toJson(capabilities), platform]
+      [name, ...fields, now, now, data.id, toJson(capabilities), platform]
     );
     await tx.append(
       'node.joined',
       { kind: 'node', id: data.id },
-      { nodeId: data.id, name: data.name, role: data.role, capabilities }
+      { nodeId: data.id, name, role: data.role, capabilities }
     );
   });
 

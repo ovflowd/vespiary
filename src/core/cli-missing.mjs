@@ -1,8 +1,8 @@
 import { statSync } from 'node:fs';
-import { hostname } from 'node:os';
 import { delimiter, resolve } from 'node:path';
 
 import { EXIT_CANNOT_START } from './constants.mjs';
+import { defaultNodeName } from './node-name.mjs';
 
 /**
  * Whether a direct spawn or a shell reported a missing command.
@@ -40,4 +40,4 @@ export const cliMissing = (result, command, env = process.env, cwd = '.') => {
  * @returns {string} The diagnostic
  */
 export const missingCliMessage = (label, node) =>
-  `${label} isn't installed on ${node || hostname()}`;
+  `${label} isn't installed on ${node || defaultNodeName()}`;

@@ -194,6 +194,7 @@ const joinCluster = async (ctx, request) => {
   const node = await services.nodes.register({
     id: body.nodeId,
     name: body.name,
+    nameFromHost: body.nameFromHost,
     address: body.address ?? request.ip ?? null,
     role: 'satellite',
     labels: body.labels,

@@ -18,7 +18,7 @@ globalThis.window = /** @type {any} */ ({
 });
 const { blockedActions, reachBadge, unreachable } =
   await import('../nodes/reach.mjs');
-const { AddNodeDialog } = await import('../nodes/add-node.mjs');
+const { AddNodeDialog, JoinCommand } = await import('../nodes/add-node.mjs');
 const { AvailableUpdates, ComponentsTable, UncheckedLine } =
   await import('../updates/node-updates.mjs');
 const { SystemSection } = await import('../updates/system-updates.mjs');
@@ -245,6 +245,26 @@ describe('system packages on the Updates page', () => {
 });
 
 describe('adding a node', () => {
+  it('lets both desktop installers use the joining host unless given a name', () => {
+    for (const name of ['', 'Work.Mac']) {
+      const created = {
+        token: { token: 'code', label: name || 'generated-label' },
+        url: 'https://primary.example.com',
+        warnings: [],
+        name,
+      };
+      const view = JoinCommand({ created, onDone: onClose });
+      const [, mac, windows] = propsOf(view, 'Snippet');
+
+      assert.equal(mac.text.includes('--node-name'), Boolean(name));
+      assert.equal(windows.text.includes('-Name'), Boolean(name));
+      for (const installer of [mac, windows]) {
+        assert.equal(installer.text.includes('Work.Mac'), Boolean(name));
+        assert.ok(!installer.text.includes('generated-label'));
+      }
+    }
+  });
+
   it('keeps the join token only while the dialog is open', () => {
     // A component with state could not be called outside a render: the
     // dialog itself holds nothing.

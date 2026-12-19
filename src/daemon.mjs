@@ -147,9 +147,10 @@ const seedAndRegister = async (services, { config, env, nodeId, log }) => {
     log.info({ seeded }, 'applied seed');
   }
 
-  await services.nodes.register({
+  const node = await services.nodes.register({
     id: nodeId,
     name: config.cluster.nodeName,
+    nameFromHost: config.cluster.nameFromHost,
     role: config.cluster.mode,
     labels: config.cluster.labels,
     capacity: config.cluster.capacity,
@@ -157,6 +158,7 @@ const seedAndRegister = async (services, { config, env, nodeId, log }) => {
     platform: process.platform,
     capabilities: config.cluster.capabilities,
   });
+  config.cluster.nodeName = node.name;
 };
 
 /**

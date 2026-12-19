@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { NODE_CAPABILITIES, PROVIDER_IDS } from '#config/constants.mjs';
+import { NODE_NAME_MAX } from '#core/node-name.mjs';
 import { launchLimits } from '#executor/controls.mjs';
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { sampleSchema } from '#services/samples.mjs';
@@ -12,7 +13,8 @@ const nodeIdSchema = z.string().regex(/^n_[0-9a-z]{4,60}$/, 'not a node id');
 
 export const joinBody = z.strictObject({
   nodeId: nodeIdSchema,
-  name: z.string().trim().min(1).max(64),
+  name: z.string().trim().min(1).max(NODE_NAME_MAX),
+  nameFromHost: z.boolean().optional(),
   labels: z.array(z.string().min(1).max(64)).max(32).default([]),
   capacity: z.number().int().min(0).max(1000).nullable().default(null),
   version: z.string().min(1).max(64),

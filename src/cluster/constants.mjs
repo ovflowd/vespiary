@@ -112,6 +112,9 @@ export const GIT_GRANTS_FEATURE = 'git-grants';
  */
 export const TUNNEL_OPS_FEATURE = 'tunnel-ops';
 
+/** The primary accepts nameFromHost and resolves duplicate defaults. */
+export const NODE_NAME_FEATURE = 'node-name-from-host';
+
 /**
  * What this primary serves beyond the base satellite API, so a newer
  * satellite skips what an older primary lacks instead of calling a route it
@@ -120,4 +123,5 @@ export const TUNNEL_OPS_FEATURE = 'tunnel-ops';
 export const PRIMARY_FEATURES = Object.freeze([
   GIT_GRANTS_FEATURE,
   TUNNEL_OPS_FEATURE,
+  NODE_NAME_FEATURE,
 ]);

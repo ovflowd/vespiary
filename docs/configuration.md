@@ -53,6 +53,12 @@ seed: {} # see Seed below
 
 - `store.url` and `cluster.nodeToken` take `env:NAME` or `file:/path`, so the file holds no
   password.
+- Without `cluster.nodeName`, a new node uses the hostname before the first dot. The default
+  allows ASCII letters, digits, dashes, underscores, dots and spaces. Other characters become
+  dashes. Vespiary trims separators and keeps whole segments up to 64 characters, cutting a
+  longer first segment at 64. An empty result becomes `node-` plus a short random ID. If the
+  name is taken, Vespiary adds `-2`, `-3` and so on within the same limit. A registered node
+  keeps its name across restarts and upgrades unless you set a name explicitly.
 - `cluster.gpuCapacity` counts only jobs with the `gpu` label, which also count against
   `capacity`. Docker gives every such container all of the node's GPUs, so the default runs one at
   a time ([deployment/bare-metal.md](deployment/bare-metal.md#gpu-containers)).

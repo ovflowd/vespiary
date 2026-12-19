@@ -6,6 +6,7 @@ import {
   FILE_MODES,
   MAX_FILE_BYTES,
 } from '#cluster/files/constants.mjs';
+import { NODE_NAME_MAX } from '#core/node-name.mjs';
 import { DEFAULT_AGENT_SOCKET } from '#executor/constants.mjs';
 import { STORE_DRIVERS } from '#store/constants.mjs';
 
@@ -41,7 +42,7 @@ const listenSchema = z
 const clusterSchema = z
   .strictObject({
     mode: z.enum(CLUSTER_MODES).default('standalone'),
-    nodeName: z.string().min(1).max(64).optional(),
+    nodeName: z.string().min(1).max(NODE_NAME_MAX).optional(),
     primaryUrl: httpUrl.nullable().default(null),
     nodeToken: z.string().min(1).nullable().default(null),
     transport: z.enum(CLUSTER_TRANSPORTS).default('tunnel'),

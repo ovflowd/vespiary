@@ -224,6 +224,10 @@ history) still work, and `--non-interactive`, `--labels`, `--capacity` and
 `--service systemd-user` add to the command as before. A satellite takes no nodes of its own: add
 them on its primary.
 
+Leave **Name** blank in **Add node** or omit the name from `vespiary nodes add` to let the
+joining machine [choose a name from its hostname](configuration.md#bootstrap-config).
+The token gets a generated label. The Linux, macOS and Windows commands all use the same default.
+
 Running agents is optional. `--capabilities` picks what the node does when it joins, any of
 `agents`, `runners` and `files`, or `none`: `--capabilities runners,files` joins a node that runs
 no jobs, needs no agent CLI or account, hosts GitHub Actions runners
