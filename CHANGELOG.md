@@ -615,6 +615,9 @@ Each release's notes are its section of this file (see
   `--accept-terms` with the reviewed version. Acknowledgements expire after ten minutes
   and work once. Releases include third-party notices, and CI checks licenses and assets.
 
+- Owners can edit account weights in Integrations or with `vespiary accounts weight <id> <n>`.
+  Automatic picks favor higher weights and more usage left. Set 0 for pinned runs only.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

@@ -23,12 +23,20 @@ export const dismiss = id => {
  *
  * @param {string} text - The message
  * @param {Toast['kind']} [kind] - `info`, `ok` or `danger`
- * @returns {void}
+ * @param {() => void} [undo] - Restores the previous value
+ * @returns {number} The id for dismissing a superseded notification
  */
-export const toast = (text, kind = 'info') => {
+export const toast = (text, kind = 'info', undo) => {
   const id = nextId++;
-  toasts.value = [...toasts.value.slice(1 - TOASTS_KEPT), { id, kind, text }];
-  setTimeout(() => dismiss(id), kind === 'danger' ? TOAST_ERROR_MS : TOAST_MS);
+  toasts.value = [
+    ...toasts.value.slice(1 - TOASTS_KEPT),
+    { id, kind, text, undo },
+  ];
+  setTimeout(
+    () => dismiss(id),
+    kind === 'danger' || undo ? TOAST_ERROR_MS : TOAST_MS
+  );
+  return id;
 };
 
 /**

@@ -258,7 +258,10 @@ export class SessionSetup {
    * provider runs without one
    */
   async #account(adapter, choice) {
-    const picked = await this.services.accounts.pick(adapter.id, choice);
+    const picked = await this.services.accounts.pick(adapter.id, {
+      ...choice,
+      forLaunch: true,
+    });
     if (!picked) {
       return null;
     }

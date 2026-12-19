@@ -5,7 +5,6 @@ import { newestWindows } from '#providers/usage-windows.mjs';
 
 import {
   MODEL_WINDOW_KINDS,
-  USAGE_HEADROOM_STEP,
   USAGE_WINDOW_DEFAULT_MINUTES,
   USAGE_WINDOW_FULL_PERCENT,
   USAGE_WINDOW_MAX_MINUTES,
@@ -18,7 +17,6 @@ import { bindOperations, parseInput } from './utils.mjs';
 /** @import { ObservedWindow } from '#providers/types.d.ts' */
 /**
  * @import {
- *   Account,
  *   ServiceDeps,
  *   UsageWindowsRecord,
  * } from './types.d.ts'
@@ -156,41 +154,19 @@ const accountWindows = async (deps, accountId) => {
 };
 
 /**
- * Coarse headroom, so small differences leave the order to least recent use.
- *
- * @param {number | null} peak - The fullest window, null when unknown
- * @returns {number} Higher means more room; unknown counts as empty
- */
-const headroomStep = peak =>
-  Math.floor((USAGE_WINDOW_FULL_PERCENT - (peak ?? 0)) / USAGE_HEADROOM_STEP);
-
-/**
- * Orders the accounts a run may use: an account whose usage windows were last
- * reported full is left out until they reset, then higher weight first, then
- * more headroom, then least recently used.
+ * Remaining percentage in the tightest active account-wide window.
  *
  * @param {ServiceDeps} deps - The store and master key
- * @param {Account[]} accounts - The accounts free to use
- * @param {number} now - The current time
- * @returns {Promise<Account[]>} The candidates, best first
+ * @param {string} id - The account
+ * @param {number} now - Selection time
+ * @returns {Promise<number>} Zero when full, 100 when unknown
  */
-export const rankByHeadroom = async (deps, accounts, now) => {
-  /** @type {{ account: Account, peak: number | null }[]} */
-  const rated = [];
-  for (const account of accounts) {
-    const windows = await accountWindows(deps, account.id);
-    rated.push({ account, peak: peakPercent(windows, now) });
-  }
-
-  return rated
-    .filter(({ peak }) => peak === null || peak < USAGE_WINDOW_FULL_PERCENT)
-    .toSorted(
-      (a, b) =>
-        b.account.weight - a.account.weight ||
-        headroomStep(b.peak) - headroomStep(a.peak) ||
-        (a.account.lastUsedAt ?? 0) - (b.account.lastUsedAt ?? 0)
-    )
-    .map(({ account }) => account);
+export const accountHeadroom = async (deps, id, now) => {
+  const windows = await accountWindows(deps, id);
+  return Math.max(
+    0,
+    USAGE_WINDOW_FULL_PERCENT - (peakPercent(windows, now) ?? 0)
+  );
 };
 
 /**

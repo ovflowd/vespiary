@@ -2,16 +2,17 @@ import { useState } from 'preact/hooks';
 
 import { DialogActions, Modal } from '../../components/dialog.mjs';
 import { SelectField, TextField } from '../../components/fields.mjs';
-import { TargetFields } from '../../components/model-picker.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { OrchestratorTarget } from './target.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
 const INITIAL = {
   id: '',
   provider: 'claude',
+  account: '',
   model: '',
   effort: '',
   mode: 'tmux',
@@ -47,6 +48,7 @@ export const AddDialog = ({ open, onClose, onAdded }) => {
       await api.post('/orchestrators', {
         id,
         provider: draft.provider,
+        account: draft.account || null,
         effort: draft.effort || null,
         model: draft.model?.trim() || null,
         mode: draft.mode,
@@ -72,7 +74,7 @@ export const AddDialog = ({ open, onClose, onAdded }) => {
       hint="Lowercase letters, digits and dashes, such as work or night."
       required=${true}
     />
-    <${TargetFields} target=${draft} onChange=${setDraft} />
+    <${OrchestratorTarget} target=${draft} onChange=${setDraft} />
     <${SelectField}
       label="Mode"
       value=${draft.mode}

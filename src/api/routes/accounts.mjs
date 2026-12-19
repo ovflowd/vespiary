@@ -19,7 +19,7 @@ export const listQuery = z.object({ provider: z.string().min(1).optional() });
  */
 const listAccounts = async (ctx, request) => {
   const query = validate(listQuery, request.query, 'query');
-  const accounts = await ctx.services.accounts.list({
+  const accounts = await ctx.services.accounts.pool({
     provider: query.provider,
   });
 
@@ -79,18 +79,20 @@ const createAccount = async (ctx, request, reply) => {
 const updateAccount = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const body = /** @type {Record<string, unknown>} */ (request.body ?? {});
-  const account = await ctx.services.accounts.update(
-    id,
-    /** @type {any} */ (body)
+  return ctx.services.accounts.update(id, /** @type {any} */ (body), previous =>
+    audit(ctx.services, request, {
+      action: 'account.update',
+      target: id,
+      data:
+        body.weight === undefined
+          ? body
+          : {
+              ...body,
+              before: { weight: previous },
+              after: { weight: body.weight },
+            },
+    })
   );
-
-  await audit(ctx.services, request, {
-    action: 'account.update',
-    target: id,
-    data: body,
-  });
-
-  return account;
 };
 
 /**

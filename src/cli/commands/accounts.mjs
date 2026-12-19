@@ -86,7 +86,7 @@ const addAccount = async (ctx, provider) => {
     label: ctx.opts.label,
     ...credential,
     enabled: !ctx.opts.disabled,
-    ...(ctx.opts.weight ? { weight: ctx.opts.weight } : {}),
+    ...(ctx.opts.weight !== undefined ? { weight: ctx.opts.weight } : {}),
   });
   const added = `added ${account.provider}/${account.label} (${account.id})`;
 
@@ -135,7 +135,7 @@ const accountPatch = async ctx => {
     patch.label = opts.label;
   }
 
-  if (opts.weight) {
+  if (opts.weight !== undefined) {
     patch.weight = opts.weight;
   }
 
@@ -212,8 +212,8 @@ const registerListAndAdd = (io, accounts) => {
     .option('--method <method>', 'the sign-in method for --login')
     .option(
       '--weight <n>',
-      'share of jobs relative to other accounts',
-      intArg({ min: 1, max: MAX_ACCOUNT_WEIGHT })
+      'relative weight (0–100, 0 for pinned runs only)',
+      intArg({ min: 0, max: MAX_ACCOUNT_WEIGHT })
     )
     .option('--disabled', 'add it disabled')
     .description('add a provider account');
@@ -301,8 +301,8 @@ const registerUpdate = (io, accounts) => {
     )
     .option(
       '--weight <n>',
-      'share of jobs',
-      intArg({ min: 1, max: MAX_ACCOUNT_WEIGHT })
+      'relative weight (0–100, 0 for pinned runs only)',
+      intArg({ min: 0, max: MAX_ACCOUNT_WEIGHT })
     )
     .option('--limits <json>', 'provider limits as JSON')
     .description('change an account (label, credential, weight, limits)');
@@ -339,5 +339,28 @@ export const registerAccountCommands = (io, program) => {
   registerListAndAdd(io, accounts);
   registerLogin(io, accounts);
   registerUpdate(io, accounts);
+  const weight = accounts
+    .command('weight')
+    .argument('<account>', ACCOUNT_REF)
+    .argument(
+      '<n>',
+      'relative weight',
+      intArg({ min: 0, max: MAX_ACCOUNT_WEIGHT })
+    )
+    .description(
+      'set automatic selection weight (0–100, 0 for pinned runs only)'
+    );
+  bind(io, clientOptions(weight), async (ctx, ref, value) => {
+    const client = await ctx.client();
+    const id = await accountId(client, ref);
+    const account = await client.patch(`/accounts/${enc(id)}`, {
+      weight: value,
+    });
+    ctx.out.result(account, () =>
+      ctx.out.success(
+        `${account.provider}/${account.label} weight ${account.weight}`
+      )
+    );
+  });
   registerAccountChecks(io, accounts);
 };

@@ -3,6 +3,7 @@ import {
   AccountStatus,
   TestButton,
 } from '../../components/account-status.mjs';
+import { AccountWeight } from '../../components/account-weight.mjs';
 import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
@@ -23,6 +24,7 @@ import { toast } from '../../lib/toast.mjs';
 /**
  * @typedef {object} AccountRowProps
  * @property {any} account - An entry of GET /accounts
+ * @property {any[]} [accounts] - Provider accounts across all pages
  * @property {any[]} [windows] - Its usage windows from GET /usage/limits
  * @property {() => void} reload - Reloads the accounts
  * @property {(account: any) => void} onReplace - Opens the replace-credential
@@ -141,7 +143,14 @@ const AccountControls = ({ account, reload, onReplace, onLogin }) => {
  * openers
  * @returns {Markup} The table row
  */
-export const AccountRow = ({ account, windows, reload, onReplace, onLogin }) =>
+export const AccountRow = ({
+  account,
+  accounts = [account],
+  windows,
+  reload,
+  onReplace,
+  onLogin,
+}) =>
   html`<tr>
     <th scope="row">
       ${account.label}
@@ -162,7 +171,13 @@ export const AccountRow = ({ account, windows, reload, onReplace, onLogin }) =>
         badgeOnly
       />
     </td>
-    <td class="num">${account.weight}</td>
+    <td>
+      <${AccountWeight}
+        account=${account}
+        accounts=${accounts}
+        reload=${reload}
+      />
+    </td>
     <td><${UsageWindows} windows=${windows} compact=${true} /></td>
     <td class="small">
       <${Time} at=${account.lastUsedAt} />

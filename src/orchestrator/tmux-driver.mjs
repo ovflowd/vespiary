@@ -161,6 +161,9 @@ export class TmuxDriver {
       continued,
     });
     const cursor = await startTmuxSession(this, prepared, invocation);
+    if (started && started.accountId !== accountId) {
+      runtime.guard.usageLimit = null;
+    }
     const session = await this.#recordStart(prepared, reason);
     const env = prepared.envFor(invocation);
     await this.usage.start(prepared.adapter, accountId, { cursor, env });
@@ -396,6 +399,14 @@ export class TmuxDriver {
       settings: settings.guard,
       dialogAlertMs: messaging.approvals.timeoutSec * 1000,
     });
+    const limit = result.state.usageLimit;
+    if (
+      session.accountId &&
+      limit &&
+      limit.resetsAt !== runtime.guard.usageLimit?.resetsAt
+    ) {
+      await runtime.blameAccount(session.accountId, limit.text, limit);
+    }
     runtime.guard = result.state;
     await runtime.publishUsageLimit();
     runtime.observe(result.idleMs, pending, {

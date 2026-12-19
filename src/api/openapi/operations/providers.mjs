@@ -140,7 +140,8 @@ export const PROVIDER_OPERATIONS = [
     id: 'listAccounts',
     tag: 'Providers',
     summary: 'List provider accounts',
-    description: 'Without their secrets.',
+    description:
+      'Without secrets. autoHeadroom is the remaining usage percentage for automatic selection, zero while ineligible. Multiply by weight for relative odds.',
     roles: READ,
     query: accountsQuery,
   },
@@ -170,6 +171,8 @@ export const PROVIDER_OPERATIONS = [
     id: 'updateAccount',
     tag: 'Providers',
     summary: 'Change a provider account',
+    description:
+      'Weight is an integer from 0 to 100. Zero reserves the account for pinned runs. The account.update audit records the previous and new weights.',
     roles: ADMIN,
     params: idParams,
     body: accountUpdate,

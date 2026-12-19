@@ -4,7 +4,7 @@ import { scrubText } from '#core/scrub.mjs';
 import { redactUrl } from '#core/url.mjs';
 
 import { classifyFailure } from './account-failure.mjs';
-import { ACCOUNT_ERROR_MAX } from './constants.mjs';
+import { ACCOUNT_ERROR_MAX, MAX_ACCOUNT_WEIGHT } from './constants.mjs';
 import { forUpdate, fromFlag, fromJson, num } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -61,7 +61,8 @@ export const toAccount = async ({ secretsService, secrets }, row) => {
     authKind: row.auth_kind,
     secret: secretState,
     enabled: fromFlag(row.enabled),
-    weight: Number(row.weight),
+    // Older releases allowed values up to 1000.
+    weight: Math.min(MAX_ACCOUNT_WEIGHT, Number(row.weight)),
     limits: fromJson(row.limits, {}),
     createdAt: Number(row.created_at),
     lastUsedAt: num(row.last_used_at),

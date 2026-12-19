@@ -1957,9 +1957,9 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
   it('keeps a headless session on the account it was made with, and starts afresh when that account goes', async () => {
     await open();
     const first = await addAccount(h, 'a');
-    const second = await addAccount(h, 'b');
     await h.orchestrator.tick();
     await idle(h);
+    const second = await addAccount(h, 'b');
     await postRequest(h, 'one');
     await waitUntil(() => h.provider.turns.length === 2, {
       what: 'the second turn',
@@ -2049,7 +2049,7 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     assert.equal(usage[0]?.inputTokens, 25);
   });
 
-  it('refuses a disabled pinned account and falls back to the oldest error when every account cools down', async () => {
+  it('refuses a disabled pin and waits when every automatic account cools down', async () => {
     await open({}, 'tmux');
     const pinned = await addAccount(h, 'pinned');
     await h.services.accounts.update(pinned.id, { enabled: false });
@@ -2066,8 +2066,29 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     await h.services.accounts.setError(older.id, 'rate limited');
     h.clock.advance(60_000);
     await h.services.accounts.setError(newer.id, 'rate limited');
+    await assert.rejects(h.orchestrator.startSession({ by: 'user:admin' }), {
+      code: 'E_UNAVAILABLE',
+    });
+    assert.equal(h.provider.builds.length, 0);
+    await h.services.accounts.update(newer.id, { weight: 0 });
+    h.clock.advance(15 * MIN);
     await h.orchestrator.startSession({ by: 'user:admin' });
     assert.equal(h.provider.builds[0]?.account?.id, older.id);
+  });
+
+  it('excludes a tmux account that reported a limit on the next launch', async () => {
+    await open({}, 'tmux');
+    const first = await addAccount(h, 'a');
+    await h.orchestrator.tick();
+    h.tmux.state.pane =
+      "  ⎿  You've hit your weekly limit · resets Jan 3, 12am (UTC)\n\n> ";
+    await h.orchestrator.tick();
+    const cooled = await h.services.accounts.get(first.id);
+    assert.equal(cooled.cooldownUntil, Date.UTC(2026, 0, 3));
+    const second = await addAccount(h, 'b');
+    const restarted = await h.orchestrator.restart({ by: 'user:admin' });
+    assert.equal(h.provider.builds.at(-1)?.account?.id, second.id);
+    assert.equal(restarted.usageLimited, null);
   });
 
   it('continues a tmux conversation only under the account that holds it', async () => {

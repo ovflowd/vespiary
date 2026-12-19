@@ -21,6 +21,7 @@ import { PROVIDERS } from '../lib/constants.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { canSignIn } from '../lib/login.mjs';
+import { href, location } from '../lib/router.mjs';
 import { ReplaceSecret } from './accounts/account-dialogs.mjs';
 import { AccountRow } from './accounts/account-row.mjs';
 import { SignIn } from './accounts/sign-in.mjs';
@@ -32,7 +33,7 @@ export const ACCOUNT_COLUMNS = [
   'Provider',
   'Credential',
   'State',
-  { label: 'Weight', class: 'num' },
+  'Weight',
   'Usage limits',
   'Last used',
   ACTIONS_COLUMN,
@@ -100,6 +101,21 @@ const AccountDialogs = ({ adding, replacing, loggingIn, open, reload }) => {
 };
 
 /**
+ * Give a single account's Manage view a way back to its peers.
+ * @param {{selected:boolean, onAdd:()=>void}} props - Current view and add action
+ * @returns {Markup} Actions and explanation of automatic selection
+ */
+const AccountsHeader = ({ selected, onAdd }) =>
+  html`<${SectionHeader}
+    description="Credentials the agents run with. Automatic selection favors higher weights and more usage left. Shares exclude limited accounts. Set weight to 0 for pinned runs only."
+  >
+    ${selected ? html`<a class="button" href=${href('/integrations/agents')}>All accounts</a>` : null}
+    <button type="button" class="primary" onClick=${onAdd}>
+      <${Icon} name="plus" />Add account
+    </button>
+  <//>`;
+
+/**
  * Credentials the agents run with, grouped by provider, and the CLIs installed
  * on this node: the Agents section of the Integrations page.
  *
@@ -116,20 +132,20 @@ export const AccountsPanel = () => {
   const sorted = PROVIDERS.flatMap(provider =>
     list.filter(account => account.provider === provider.id)
   );
-  const { items, anchor, footer } = useRecords(sorted, '', accounts.loading);
+  const selected = list.find(
+    account => account.id === location.value.query.get('account')
+  );
+  const { items, anchor, footer } = useRecords(
+    selected ? [selected] : sorted,
+    '',
+    accounts.loading
+  );
 
   return html`<div class="stack">
-    <${SectionHeader}
-      description="Credentials the agents run with. When a provider has several, they rotate by weight and the one with the most usage left goes first. Accounts that are rate-limited or out of usage are skipped."
-    >
-      <button
-        type="button"
-        class="primary"
-        onClick=${() => setDialog({ adding: true })}
-      >
-        <${Icon} name="plus" />Add account
-      </button>
-    <//>
+    <${AccountsHeader}
+      selected=${Boolean(selected)}
+      onAdd=${() => setDialog({ adding: true })}
+    />
     <${ErrorNotice} error=${accounts.error} retry=${accounts.reload} />
     <${Loaded}
       loading=${accounts.loading}
@@ -145,7 +161,9 @@ export const AccountsPanel = () => {
         ${items.map(
           account =>
             html`<${AccountRow}
+              key=${account.id}
               account=${account}
+              accounts=${list}
               windows=${windows.get(account.id)}
               reload=${accounts.reload}
               onReplace=${(/** @type {any} */ replacing) => setDialog({ replacing })}

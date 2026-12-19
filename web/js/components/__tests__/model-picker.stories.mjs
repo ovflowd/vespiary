@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { expect, within, userEvent } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
+import { OrchestratorTarget } from '../../pages/orchestrator/target.mjs';
 import {
   ModelPicker,
   JobModelButton,
@@ -127,5 +128,55 @@ export const Other = {
     const input = canvas.getByLabelText(/Custom model ID/);
     await userEvent.type(input, 'custom:latest');
     await expect(input).toHaveValue('custom:latest');
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const OrchestratorAccount = {
+  beforeEach: () => {
+    const real = globalThis.fetch;
+    const accounts = [
+      {
+        id: 'work',
+        provider: 'claude',
+        label: 'Work',
+        enabled: true,
+        weight: 0,
+      },
+      {
+        id: 'home',
+        provider: 'codex',
+        label: 'Home',
+        enabled: true,
+        weight: 1,
+      },
+    ];
+    globalThis.fetch = async (input, init) =>
+      String(input).endsWith('/accounts')
+        ? Response.json({ accounts })
+        : real(input, init);
+    return () => {
+      globalThis.fetch = real;
+    };
+  },
+  render: () => {
+    const [target, setTarget] = useState({
+      provider: 'claude',
+      account: 'work',
+    });
+    return html`<${OrchestratorTarget}
+      target=${target}
+      onChange=${setTarget}
+    />`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const account = canvas.getByLabelText('Account');
+    await canvas.findByRole('option', { name: 'Pinned · Work' });
+    await expect(account).toHaveValue('work');
+    await userEvent.selectOptions(canvas.getByLabelText('Provider'), 'codex');
+    await expect(account).toHaveDisplayValue('Auto (by weight)');
+    await userEvent.selectOptions(account, 'home');
+    await expect(account).toHaveDisplayValue('Pinned · Home');
   },
 };

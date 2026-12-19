@@ -116,9 +116,10 @@ const availableSlots = async (runtime, budget) => {
 export const nodeAvailability = async runtime => {
   const { services } = runtime.ctx;
   const providers = await services.settings.get('providers');
-  const accounts = await services.accounts.list({ enabled: true });
+  const pool = await services.accounts.pool();
+  const accounts = pool.filter(account => account.enabled);
   const reasons = new Map();
-  await accountReasons(services.accounts, reasons);
+  accountReasons(pool, reasons);
   await Promise.all(
     PROVIDER_IDS.map(async id => {
       if (!providers[id].enabled || !runsProviderJobs(process.platform, id)) {

@@ -10661,7 +10661,7 @@
           "Providers"
         ],
         "summary": "List provider accounts",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nWithout their secrets.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nWithout secrets. autoHeadroom is the remaining usage percentage for automatic selection, zero while ineligible. Multiply by weight for relative odds.",
         "parameters": [
           {
             "name": "provider",
@@ -10752,8 +10752,8 @@
                   "weight": {
                     "default": 1,
                     "type": "integer",
-                    "minimum": 1,
-                    "maximum": 1000
+                    "minimum": 0,
+                    "maximum": 100
                   },
                   "limits": {
                     "default": {},
@@ -10858,7 +10858,7 @@
           "Providers"
         ],
         "summary": "Change a provider account",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nWeight is an integer from 0 to 100. Zero reserves the account for pinned runs. The account.update audit records the previous and new weights.",
         "parameters": [
           {
             "name": "id",
@@ -10900,8 +10900,8 @@
                   },
                   "weight": {
                     "type": "integer",
-                    "minimum": 1,
-                    "maximum": 1000
+                    "minimum": 0,
+                    "maximum": 100
                   },
                   "limits": {
                     "type": "object",
@@ -16959,6 +16959,7 @@
                         "is unavailable",
                         "is signed out",
                         "has no enabled accounts",
+                        "has only pinned accounts available",
                         "hit its weekly limit",
                         "has no account outside cooldown or usage limits"
                       ]

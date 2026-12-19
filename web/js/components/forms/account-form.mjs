@@ -93,11 +93,11 @@ const LabelAndWeight = ({ draft, set, errors, suggested }) =>
     <${TextField}
       label="Weight"
       type="number"
-      min=${1}
-      max=${1000}
+      min=${0}
+      max=${100}
       value=${draft.weight}
       onInput=${set('weight')}
-      hint="Accounts with a higher weight are picked more often."
+      hint="Higher weights are picked more often. Use 0 for pinned runs only."
       error=${errors.weight}
     />
   </div>`;

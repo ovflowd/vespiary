@@ -118,6 +118,7 @@ const idleStatus = async (ctx, fleet, id) => {
     node: ctx.nodeId,
     enabled: spec.enabled,
     provider: spec.provider,
+    account: spec.account,
     model: spec.model,
     effort: spec.effort,
     mode: spec.mode,

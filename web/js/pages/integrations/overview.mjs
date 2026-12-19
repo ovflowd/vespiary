@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { AccountWeight } from '../../components/account-weight.mjs';
 import { PairingPanel } from '../../components/channels/pairing-panel.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { EmptyIntegrationCard } from '../../components/integration-card.mjs';
@@ -69,6 +70,7 @@ export const useIntegrations = group =>
  * @typedef {object} GroupCardsProps
  * @property {string} group - The group
  * @property {any[]} items - Its integrations
+ * @property {(id:string)=>Markup} [weight] - Agent weight control
  * @property {Map<string, UsageWindow[]>} [windows] - Agent accounts' usage
  * windows, by account id
  * @property {() => void} reload - Reloads the list
@@ -86,7 +88,7 @@ export const useIntegrations = group =>
  * a reload, the sign-in, the pairing and Connect
  * @returns {Markup} The cards
  */
-const GroupCards = ({ group, items, windows, onConnect, ...actions }) =>
+const GroupCards = ({ group, items, windows, weight, onConnect, ...actions }) =>
   html`<div class="integration-grid">
     ${
       items.length === 0
@@ -99,7 +101,9 @@ const GroupCards = ({ group, items, windows, onConnect, ...actions }) =>
         : byName(items).map(
             item =>
               html`<${IntegrationItem}
+                key=${item.id}
                 item=${item}
+                weight=${weight?.(item.ref)}
                 windows=${windows?.get(item.ref)}
                 ...${actions}
               />`
@@ -117,7 +121,31 @@ const GroupCards = ({ group, items, windows, onConnect, ...actions }) =>
 const AgentCards = props => {
   const windows = useWindowsByAccount();
 
-  return html`<${GroupCards} ...${props} windows=${windows} />`;
+  const accounts = useResource(
+    signal => api.get('/accounts', { signal }),
+    [props.items]
+  );
+  /** @type {any[]} */
+  const list = accounts.data?.accounts ?? [];
+  /** @param {string} id - An account or a local runtime */
+  const weight = id => {
+    const account = list.find(entry => entry.id === id);
+    return account
+      ? html`<div class="row">
+          <strong class="small">Weight</strong>
+          <${AccountWeight}
+            account=${account}
+            accounts=${list}
+            reload=${accounts.reload}
+          />
+        </div>`
+      : null;
+  };
+  return html`<${GroupCards}
+    ...${props}
+    windows=${windows}
+    weight=${weight}
+  />`;
 };
 
 /**

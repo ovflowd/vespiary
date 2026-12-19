@@ -1237,6 +1237,25 @@ for (const driver of DRIVERS) {
       const wait = await queue.lease({ nodeId: 'n1' });
       assert.equal(wait, null);
     });
+    it('leases a zero-weight pin while automatic jobs wait for a positive weight', async () => {
+      const { accounts, queue } = t.services;
+      const manual = await accounts.create({
+        provider: 'codex',
+        label: 'manual',
+        authKind: 'cli_login',
+        weight: 0,
+      });
+      const auto = await enqueue('auto');
+      const pinned = await enqueue('pinned', { accountId: manual.id });
+      const first = await queue.lease({ nodeId: 'n1' });
+      assert.equal(first?.id, pinned.id);
+      const held = await queue.lease({ nodeId: 'n1' });
+      assert.equal(held, null);
+      await accounts.update(manual.id, { weight: 1 });
+      const next = await queue.lease({ nodeId: 'n1' });
+      assert.equal(next?.id, auto.id);
+    });
+
     it('holds the jobs of a provider whose every account waits for a reset', async () => {
       const accounts = t.services.accounts;
       const a = await accounts.create({

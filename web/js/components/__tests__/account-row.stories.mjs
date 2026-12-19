@@ -14,6 +14,7 @@ const account = {
   provider: 'codex',
   enabled: true,
   weight: 1,
+  autoHeadroom: 97,
   authKind: 'cli_login',
   lastVerifiedAt: Date.now() - HOUR,
   lastUsedAt: null,

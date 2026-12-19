@@ -105,6 +105,7 @@ export const selectAccount = async (runtime, item) => {
   try {
     account = await services.accounts.pick(job.provider, {
       pinned: job.accountId,
+      forLaunch: true,
       cooldownMs: runtime.timings.accountCooldownMs,
     });
   } catch (error) {

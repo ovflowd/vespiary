@@ -243,7 +243,9 @@ with a credential, in these sections:
 
 - **Agents:** provider accounts and the local model runtimes in use. Add, test, weight, enable and
   remove accounts, see the usage limits left, and **Sign in**, which runs the provider's login on
-  the node and shows its link and code.
+  the node and shows its link and code. Change **Weight** on the account card or in the table
+  that **Manage** opens. The percentage estimates the [next automatic pick](providers.md#accounts).
+  Changes save automatically. **Undo** restores the previous weight.
 - **Models:** the local models each node has, with their pulls' progress, and a catalogue of
   popular Ollama and MLX models showing which nodes each size fits, with **Install**, **Remove**
   and **Use for swarm** for owners ([providers.md](providers.md#local-models-ollama-and-mlx)).

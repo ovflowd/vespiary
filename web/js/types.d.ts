@@ -266,6 +266,7 @@ export interface Toast {
   id: number;
   kind: 'info' | 'ok' | 'danger';
   text: string;
+  undo?: () => void;
 }
 
 /** What `useResource` returns. */

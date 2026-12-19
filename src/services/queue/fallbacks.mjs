@@ -1,5 +1,7 @@
 import { roleProblem } from '#providers/roles.mjs';
 
+import { PINNED_ONLY } from '../constants.mjs';
+import { accountHeadroom } from '../usage-windows.mjs';
 import { toJson } from '../utils.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { fallbackTarget, selectNodeTarget } from './model.mjs';
@@ -16,8 +18,12 @@ import { fallbackTarget, selectNodeTarget } from './model.mjs';
 export const fallbackPolicy = async (deps, request) => {
   const { fallbacks } = await deps.settings.get('swarm');
   if (!fallbacks.length && !request.unavailable) {
+    const configured = await deps.store.get(
+      'SELECT 1 FROM accounts WHERE enabled = 1 LIMIT 1'
+    );
     const providers = await deps.settings.get('providers');
     if (
+      !configured &&
       !Object.values(providers).some(config => config.preferredModels.length)
     ) {
       return null;
@@ -31,7 +37,8 @@ export const fallbackPolicy = async (deps, request) => {
       reasons.set(id, reason);
     }
   } else if (!request.noFileProjects) {
-    await accountReasons(deps.accounts, reasons);
+    const accounts = await deps.accounts.pool();
+    accountReasons(accounts, reasons);
   }
   return {
     nodeId: request.nodeId,
@@ -43,11 +50,10 @@ export const fallbackPolicy = async (deps, request) => {
 
 /**
  * Check the executing node's accounts without reserving one.
- * @param {QueueDeps['accounts']} service - Node account picker
+ * @param {Awaited<ReturnType<QueueDeps['accounts']['pool']>>} accounts - Node account pool
  * @param {Map<string,string>} reasons - Excluded providers
  */
-export const accountReasons = async (service, reasons) => {
-  const accounts = await service.list();
+export const accountReasons = (accounts, reasons) => {
   for (const provider of new Set(accounts.map(a => a.provider))) {
     if (
       !accounts.some(
@@ -57,8 +63,16 @@ export const accountReasons = async (service, reasons) => {
       reasons.set(provider, 'has no enabled accounts');
       continue;
     }
-    const free = await service.candidates(provider);
+    const free = accounts.filter(
+      account => account.provider === provider && account.autoHeadroom > 0
+    );
+    if (free.some(account => account.weight > 0)) {
+      continue;
+    }
     if (free.length) {
+      if (!reasons.has(provider)) {
+        reasons.set(provider, PINNED_ONLY);
+      }
       continue;
     }
     const weekly = accounts.some(
@@ -74,6 +88,17 @@ export const accountReasons = async (service, reasons) => {
         : 'has no account outside cooldown or usage limits'
     );
   }
+};
+
+/**
+ * A manual pin can still run when every automatic account is unavailable.
+ * @param {string} provider - Provider name
+ * @param {string|null} pinned - Pinned account id
+ * @param {Map<string,string>} reasons - Report from the executing node
+ */
+const providerReason = (provider, pinned, reasons) => {
+  const reason = reasons.get(provider);
+  return pinned && reason === PINNED_ONLY ? undefined : reason;
 };
 
 /**
@@ -168,7 +193,7 @@ const replacement = async (
       continue;
     }
     if (
-      reasons.has(provider) ||
+      providerReason(provider, row.account_id, reasons) ||
       skip.includes(provider) ||
       exhausted(metadata, provider, model, deps.clock.now())
     ) {
@@ -188,6 +213,21 @@ const replacement = async (
 };
 
 /**
+ * A pin bypasses weight, but cannot bypass a usage limit.
+ * @param {QueueDeps} deps - Queue services
+ * @param {string} id - Pinned account
+ * @param {number} now - Lease time
+ */
+const pinLimited = async (deps, id, now) => {
+  const pinned = await deps.store.get(
+    'SELECT cooldown_until FROM accounts WHERE id = ?',
+    [id]
+  );
+  const room = await accountHeadroom(deps, id, now);
+  return !room || Number(pinned?.cooldown_until) > now;
+};
+
+/**
  * A null result keeps the job queued. A job that hit its own CLI limit
  * may leave early only on another provider.
  * @param {QueueDeps} deps - Services
@@ -198,7 +238,12 @@ const replacement = async (
 const routeUnavailable = async (deps, candidate, options) => {
   const { now, reasons } = options;
   const metadata = schedulingMetadata(candidate);
-  let reason = reasons.get(candidate.provider);
+  let reason = providerReason(
+    candidate.provider,
+    candidate.account_id,
+    reasons
+  );
+  const blocked = Boolean(reason) || options.skip.includes(candidate.provider);
   if (rejected(candidate, metadata)) {
     reason = 'rejected the model';
   } else if (exhausted(metadata, candidate.provider, candidate.model, now)) {
@@ -213,14 +258,8 @@ const routeUnavailable = async (deps, candidate, options) => {
       : 'hit its usage limit';
   }
   if (candidate.account_id) {
-    const pinned = await deps.store.get(
-      'SELECT cooldown_until FROM accounts WHERE id = ?',
-      [candidate.account_id]
-    );
-    if (
-      Number(pinned?.cooldown_until) > now ||
-      reasons.has(candidate.provider)
-    ) {
+    const held = await pinLimited(deps, candidate.account_id, now);
+    if (held || blocked) {
       return null;
     }
     if (!rejected(candidate, metadata)) {

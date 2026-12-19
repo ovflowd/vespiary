@@ -553,11 +553,12 @@ export class OrchestratorRuntime {
     }
 
     const adapter = this.getProvider(session.provider);
-    const accounts = await this.services.accounts.list({
+    const accounts = await this.services.accounts.pool({
       provider: session.provider,
-      enabled: true,
     });
-    const own = accounts.find(account => account.id === session.accountId);
+    const own = accounts.find(
+      account => account.enabled && account.id === session.accountId
+    );
     if (own) {
       if (own.authKind !== 'cli_login') {
         return false;
@@ -577,11 +578,11 @@ export class OrchestratorRuntime {
     }
 
     const settings = await this.orchestratorSettings();
-    const now = this.clock.now();
     const usable = accounts.filter(
       account =>
-        (!settings.account || account.id === settings.account) &&
-        (account.cooldownUntil === null || account.cooldownUntil <= now)
+        (settings.account
+          ? account.id === settings.account
+          : account.weight > 0) && account.autoHeadroom > 0
     );
     for (const account of usable) {
       const stamp = await loginStamp(this.ctx.paths.home, adapter, account);

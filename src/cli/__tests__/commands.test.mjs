@@ -531,6 +531,10 @@ describe('projects, people and accounts', () => {
     const account = created.json();
     assert.equal(account.provider, 'codex');
     assert.equal(account.weight, 2);
+    const manual = await json(['accounts', 'weight', account.id, '0']);
+    assert.equal(manual.weight, 0);
+    await fails(['accounts', 'weight', account.id, '101']);
+    await fails(['accounts', 'weight', account.id, '1.5']);
     const login = await json([
       'accounts',
       'add',
@@ -539,8 +543,11 @@ describe('projects, people and accounts', () => {
       '--label',
       'laptop',
       '--cli-login',
+      '--weight',
+      '0',
     ]);
     assert.equal(login.authKind, 'cli_login');
+    assert.equal(login.weight, 0);
     const noCredential = await fails([
       'accounts',
       'add',
@@ -574,15 +581,16 @@ describe('projects, people and accounts', () => {
     assert.match(table.stdout, /64% \(in 3h\)/);
     const limits = await ok(['usage', 'limits']);
     assert.match(limits.stdout, /codex\s+work\s+week\s+64\.4%/);
-    await ok([
+    const updated = await json([
       'accounts',
       'update',
       'codex/work',
       '--label',
       'office',
       '--weight',
-      '3',
+      '0',
     ]);
+    assert.equal(updated.weight, 0);
     await ok(['accounts', 'enable', 'codex/office']);
     await ok(['accounts', 'rm', 'codex/office', '--yes']);
     await ok(['accounts', 'rm', login.id, '--yes']);

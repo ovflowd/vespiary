@@ -398,7 +398,7 @@ describe('accounts service', () => {
     assert.equal(secrets.length, 0);
   });
 
-  it('orders candidates by weight and least recent use, skipping recent errors', async () => {
+  it('skips recent errors and restores accounts after cooldown', async () => {
     const a = await t.services.accounts.create({
       provider: 'codex',
       label: 'a',
@@ -429,18 +429,80 @@ describe('accounts service', () => {
     const first = await t.services.accounts.candidates('codex', {
       cooldownMs: 5000,
     });
-    assert.deepEqual(
-      first.map(account => account.label),
-      ['b', 'a']
-    );
+    assert.deepEqual(first.map(account => account.label).toSorted(), [
+      'a',
+      'b',
+    ]);
     t.clock.advance(5000);
     const later = await t.services.accounts.candidates('codex', {
       cooldownMs: 5000,
     });
-    assert.deepEqual(
-      later.map(account => account.label),
-      ['c', 'b', 'a']
-    );
+    assert.deepEqual(later.map(account => account.label).toSorted(), [
+      'a',
+      'b',
+      'c',
+    ]);
+  });
+
+  it('caps weights saved before the maximum changed', async () => {
+    const { accounts } = t.services;
+    const account = await accounts.create({
+      provider: 'claude',
+      label: 'old',
+      authKind: 'cli_login',
+    });
+    await t.store.run('UPDATE accounts SET weight = 1000 WHERE id = ?', [
+      account.id,
+    ]);
+    const [legacy] = await accounts.pool();
+    assert.equal(legacy.weight, 100);
+    const updated = await accounts.update(account.id, { weight: 0 });
+    assert.equal(updated.weight, 0);
+  });
+
+  it('draws proportionally over 1000 seeded picks and keeps zero for pins', async () => {
+    const { accounts } = t.services;
+    const make = (/** @type {string} */ label, /** @type {number} */ weight) =>
+      accounts.create({
+        provider: 'claude',
+        authKind: 'cli_login',
+        label,
+        weight,
+      });
+    const light = await make('light', 1);
+    const heavy = await make('heavy', 3);
+    const manual = await make('manual', 0);
+    const limited = await make('limited', 100);
+    await accounts.setCooldown(limited.id, {
+      until: t.clock.now() + 3_600_000,
+      error: 'weekly limit',
+    });
+    let seed = 42;
+    const random = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    let count = 0;
+    for (let i = 0; i < 1000; i++) {
+      const picked = await accounts.pick('claude', {
+        random,
+        prefer: manual.id,
+      });
+      assert.ok(picked?.id === light.id || picked?.id === heavy.id);
+      if (picked.id === heavy.id) {
+        count++;
+      }
+    }
+    assert.ok(Math.abs(count - 750) < 40, String(count));
+    await accounts.update(light.id, { weight: 0 });
+    await accounts.update(heavy.id, { weight: 0 });
+    const empty = await accounts.pick('claude');
+    assert.equal(empty, null);
+    const pinned = await accounts.pick('claude', { pinned: manual.id });
+    assert.equal(pinned?.id, manual.id);
+    await assert.rejects(accounts.pick('claude', { pinned: limited.id }), {
+      code: 'E_UNAVAILABLE',
+    });
   });
 
   it('scrubs provider cooldown errors in storage and legacy listings', async () => {
@@ -507,9 +569,8 @@ describe('accounts service', () => {
     });
     const all = await accounts.exhausted();
     assert.deepEqual(all, [{ provider: 'claude', until: now + 2 * 3_600_000 }]);
-    // Nothing is free: the orchestrator still gets the one back first.
     const fallback = await accounts.pick('claude');
-    assert.equal(fallback?.label, 'b');
+    assert.equal(fallback, null);
 
     t.clock.advance(60 * 60_000);
     const reset = await accounts.exhausted();

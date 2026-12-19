@@ -15,10 +15,24 @@ export const Toasts = () =>
   html`<ul class="toasts" aria-live="polite" aria-relevant="additions">
     ${toasts.value.map(
       item =>
-        html`<li class=${`toast ${item.kind}`}>
+        html`<li key=${item.id} class=${`toast ${item.kind}`}>
           <p role=${item.kind === 'danger' ? 'alert' : undefined}>
             ${item.text}
           </p>
+          ${
+            item.undo
+              ? html`<button
+                  type="button"
+                  class="small"
+                  onClick=${() => {
+                    dismiss(item.id);
+                    item.undo?.();
+                  }}
+                >
+                  Undo
+                </button>`
+              : null
+          }
           <button
             type="button"
             class="ghost icon small"

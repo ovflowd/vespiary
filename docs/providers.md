@@ -59,11 +59,23 @@ no preference applies. Other providers have no effort control.
 
 ## Accounts
 
-An account is one credential for one provider, and a provider can have several. Each job takes the
-enabled account with the highest `weight`, among equals the one with the most
-[usage left](#usage-windows), then the least recently used. An account sits out for 15 minutes after
-a job hits its rate limit (the job fails as retryable), or after a failed `accounts test`, and until
-the reset after a usage limit. `vespiary usage --by account` shows tokens and costs per account.
+An account is one credential for one provider. Owners can set a weight from 0 to 100 (default 1)
+under **Integrations → Agents**, with `vespiary accounts weight <id> <n>` or with
+`PATCH /api/v1/accounts/<id>`. Zero reserves the account for jobs or orchestrators pinned to it.
+Weights above 100 saved by earlier versions count as 100.
+
+For each new automatic choice, jobs and orchestrators draw from the same provider's enabled accounts.
+A recent error (including a failed account test) excludes an account for 15 minutes by default.
+A usage limit or a full [usage window](#usage-windows) excludes it until reset, even for a pin.
+Each eligible account's chance is its **weight × remaining percentage** divided by the sum of those
+products. Remaining percentage is 100 minus the highest active account-wide usage percentage,
+or 100 if unknown. With equal headroom, weights of 3 and 2 give chances of 60% and 40%.
+With half the headroom on the first account, its chance falls to about 43%.
+
+Failover draws from the remaining accounts by the same rule, without replacement. An orchestrator
+resuming a conversation keeps its previous account while eligible. If no enabled account qualifies,
+automatic selection waits or uses a configured provider fallback. A provider with no accounts can
+still use its node login. `vespiary usage --by account` shows tokens and costs per account.
 
 ```sh
 vespiary accounts add claude --label team --api-key -
@@ -71,6 +83,7 @@ vespiary accounts add claude --label me --oauth-token -     # from `claude setup
 vespiary accounts add codex --label me --cli-login --login   # signs it in right away
 vespiary accounts login codex/me                            # sign it in again later
 vespiary accounts test <id>
+vespiary accounts weight claude/team 3
 ```
 
 - **API key:** stored encrypted and passed in the CLI's environment variable, never written to disk.
@@ -113,10 +126,8 @@ such windows, show none.
 | Codex       | The `rate_limits` of the last `token_count` event in its session logs (`$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl`), read after each job and headless turn and once a minute for the orchestrator's TUI. `codex exec --json` does not print them.          |
 
 Runs without an account (the CLI's own login on the node) are recorded per provider, as "node
-login". Scheduling uses the windows: among accounts of the same weight, the fullest window of each
-is compared in steps of 20 points, so one with clearly more room goes first, and an account whose
-5-hour or weekly window was last seen at 100% is skipped until that window resets (or used anyway
-when no other account is free). Claude's per-model weekly windows (Opus, Sonnet) are shown but never
+login". A 5-hour or weekly window at 100% rules the account out until that window resets.
+Claude's per-model weekly windows (Opus, Sonnet) are shown but never
 take the whole account out. `vespiary usage limits`, `vespiary accounts ls`,
 `GET /api/v1/usage/limits` and the dashboard's Integrations (Agents), Usage and Overview pages show
 them.

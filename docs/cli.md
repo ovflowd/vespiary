@@ -121,7 +121,9 @@ The rest are groups of subcommands:
   `show`, `test`, `rm`, and `add`, `login`, `repos` and `pin`, which hand off to the group
   commands below
 - `accounts`, provider credentials: `ls` (with each account's 5-hour and weekly usage), `add`,
-  `login`, `update`, `enable`, `disable`, `rm`, `test`. `accounts login <id>` signs an account in
+  `login`, `update`, `weight`, `enable`, `disable`, `rm`, `test`. `accounts weight <id> <n>` or
+  `accounts update <id> --weight <n>` sets the [automatic selection weight](providers.md#accounts)
+  from 0 to 100. Use 0 for pinned runs only. `accounts login <id>` signs an account in
   through the daemon's node: it prints a link and a code to open on any device, reads a pasted code
   (a hidden prompt, or stdin), and works against a remote daemon with `--url`
   ([providers.md](providers.md#signing-in-on-a-headless-server)); `--qr` also draws the link as a

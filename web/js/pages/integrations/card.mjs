@@ -189,6 +189,7 @@ const NextStep = ({ item, manage, onPair }) => {
 /**
  * @typedef {object} ItemProps
  * @property {any} item - The integration
+ * @property {Markup} [weight] - Agent weight control
  * @property {UsageWindow[]} [windows] - An agent account's usage windows
  * @property {() => void} reload - Reloads the list
  * @property {(item: any) => void} onSignIn - Opens the integration's sign-in
@@ -207,11 +208,16 @@ const NextStep = ({ item, manage, onPair }) => {
 export const IntegrationItem = ({
   item,
   windows,
+  weight,
   reload,
   onSignIn,
   onPair,
 }) => {
-  const manage = sectionPath(sectionOf(item.group));
+  const section = sectionPath(sectionOf(item.group));
+  const manage =
+    item.group === 'agent' && item.removable
+      ? `${section}?account=${encodeURIComponent(item.ref)}`
+      : section;
   const setUp = item.status === 'needs_setup';
 
   return html`<${IntegrationCard}
@@ -222,6 +228,7 @@ export const IntegrationItem = ({
     tags=${[kindInfo(item.kind, item.group).tag]}
     status=${integrationStatus(item.status)}
   >
+    ${weight}
     ${windows?.length ? html`<${UsageWindows} windows=${windows} />` : null}
     <p class="muted small">
       ${item.usedBy > 0 ? `Used by ${usersText(item.users)}` : 'Not in use yet'}

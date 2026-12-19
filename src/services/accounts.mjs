@@ -15,8 +15,14 @@ import {
   SECRET_MAX_BYTES,
 } from './constants.mjs';
 import { refToId } from './secrets.mjs';
-import { forgetAccountWindows, rankByHeadroom } from './usage-windows.mjs';
-import { bindOperations, parseInput, toFlag, toJson } from './utils.mjs';
+import { accountHeadroom, forgetAccountWindows } from './usage-windows.mjs';
+import {
+  bindOperations,
+  forUpdate,
+  parseInput,
+  toFlag,
+  toJson,
+} from './utils.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
 /**
@@ -34,7 +40,7 @@ import { bindOperations, parseInput, toFlag, toJson } from './utils.mjs';
 const label = z.string().trim().min(1).max(ACCOUNT_LABEL_MAX);
 const limits = z.record(z.string(), z.unknown());
 const secret = z.string().min(1).max(SECRET_MAX_BYTES).nullable().optional();
-const weight = z.number().int().min(1).max(MAX_ACCOUNT_WEIGHT);
+const weight = z.number().int().min(0).max(MAX_ACCOUNT_WEIGHT);
 
 export const createSchema = z
   .strictObject({
@@ -64,10 +70,14 @@ export const updateSchema = z.strictObject({
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} id - The account id
+ * @param {boolean} [lock] - Serialize edits with their audit entries
  * @returns {Promise<Row>} The row
  */
-const getRow = async ({ store }, id) => {
-  const row = await store.get('SELECT * FROM accounts WHERE id = ?', [id]);
+const getRow = async ({ store }, id, lock = false) => {
+  const row = await store.get(
+    `SELECT * FROM accounts WHERE id = ?${lock ? forUpdate(store) : ''}`,
+    [id]
+  );
 
   if (!row) {
     throw notFound(`account ${id} not found`);
@@ -252,13 +262,14 @@ const credentialChange = async ({ secretsService }, row, value) => {
  * @param {AccountsDeps} deps - The store, transactor and secrets service
  * @param {string} id - The account id
  * @param {z.input<typeof updateSchema>} patch - The fields to change
+ * @param {(previousWeight: number) => Promise<void>} [audit] - Record the change in this transaction
  * @returns {Promise<Account>} The updated account
  */
-const update = async (deps, id, patch) => {
+const update = async (deps, id, patch, audit) => {
   const data = parseInput(updateSchema, patch, 'account update');
 
-  await deps.tx.run(async () => {
-    const row = await getRow(deps, id);
+  return deps.tx.run(async () => {
+    const row = await getRow(deps, id, true);
     /** @type {[string, SqlValue | undefined][]} */
     const fields = [
       ['label = ?', data.label],
@@ -299,9 +310,10 @@ const update = async (deps, id, patch) => {
     if (data.secret === null && row.secret_id) {
       await deps.secretsService.remove(row.secret_id);
     }
-  });
 
-  return get(deps, id);
+    await audit?.(Number(row.weight));
+    return get(deps, id);
+  });
 };
 
 /**
@@ -358,29 +370,65 @@ const markUsed = async ({ store, clock }, id) => {
 };
 
 /**
- * Enabled accounts for a provider, best candidate first: no recent error
- * inside `cooldownMs`, no usage limit before its reset and no usage window
- * reported full, then higher weight, then more headroom in its usage windows,
- * then least recently used.
+ * Share the same eligibility and window snapshot with the dashboard. Keep
+ * headroom separate from weight so a zero-weight account can be previewed.
  *
- * @param {AccountsDeps} deps - The store, clock and secrets service
- * @param {string} provider - The provider
- * @param {{ cooldownMs?: number }} [options] - How long an error rules an
- * account out
- * @returns {Promise<Account[]>} The candidates
+ * @param {AccountsDeps} deps - Account services
+ * @param {{provider?: string, cooldownMs?: number}} [query] - Selection scope
+ */
+const pool = async (
+  deps,
+  { provider, cooldownMs = ACCOUNT_COOLDOWN_MS } = {}
+) => {
+  const now = deps.clock.now();
+  const accounts = await list(deps, { provider });
+  const result = [];
+  for (const account of accounts) {
+    const healthy =
+      account.enabled &&
+      !limitedNow(account, now) &&
+      (account.lastErrorAt === null || now - account.lastErrorAt >= cooldownMs);
+    let autoHeadroom = 0;
+    if (healthy) {
+      autoHeadroom = await accountHeadroom(deps, account.id, now);
+    }
+    result.push({ ...account, autoHeadroom });
+  }
+  return result;
+};
+
+/**
+ * Independent exponential waiting times give a weighted draw without
+ * replacement. Each next choice has the same odds among remaining accounts.
+ *
+ * @param {AccountsDeps} deps - Account services
+ * @param {string} provider - Provider to draw from
+ * @param {PickOptions} [options] - Cooldown and source of randomness
+ * @returns {Promise<Account[]>} Automatic choices in failover order
  */
 const candidates = async (deps, provider, options = {}) => {
-  const cooldownMs = options.cooldownMs ?? ACCOUNT_COOLDOWN_MS;
-  const now = deps.clock.now();
-  const accounts = await list(deps, { provider, enabled: true });
-  const free = accounts.filter(
-    account =>
-      (account.lastErrorAt === null ||
-        now - account.lastErrorAt >= cooldownMs) &&
-      !limitedNow(account, now)
-  );
-
-  return rankByHeadroom(deps, free, now);
+  const accounts = await pool(deps, {
+    provider,
+    cooldownMs: options.cooldownMs,
+  });
+  const random = options.random ?? Math.random;
+  const ranked = accounts
+    .filter(account => account.weight > 0 && account.autoHeadroom > 0)
+    .map(({ autoHeadroom, ...account }) => ({
+      account,
+      time: -Math.log1p(-random()) / (account.weight * autoHeadroom),
+    }))
+    .toSorted((a, b) => a.time - b.time);
+  if (
+    !ranked.length &&
+    options.forLaunch &&
+    accounts.some(account => account.enabled)
+  ) {
+    throw unavailable(
+      `no ${provider} account available for automatic selection`
+    );
+  }
+  return ranked.map(entry => entry.account);
 };
 
 /**
@@ -404,49 +452,13 @@ const pinnedAccount = async (deps, id, provider) => {
     throw conflict(`account ${account.label} is disabled`);
   }
 
-  return account;
-};
-
-/**
- * The best account to use: `prefer` while it is a candidate, else the best
- * candidate, else, when every account is cooling down after an error, the
- * one past or nearest its usage-limit reset, then with the oldest error,
- * rather than none. The executor holds a provider's jobs while every account
- * waits for a reset, so only the orchestrator gets here then.
- *
- * @param {AccountsDeps} deps - The store, clock and secrets service
- * @param {string} provider - The provider
- * @param {PickOptions} options - The preferred account and cooldown
- * @returns {Promise<Account | undefined>} The account, if any is enabled
- */
-const bestAccount = async (deps, provider, options) => {
-  const ranked = await candidates(deps, provider, {
-    cooldownMs: options.cooldownMs,
-  });
-  const best =
-    ranked.find(candidate => candidate.id === options.prefer) ?? ranked[0];
-
-  if (best) {
-    return best;
+  const now = deps.clock.now();
+  const room = await accountHeadroom(deps, id, now);
+  if (limitedNow(account, now) || !room) {
+    throw unavailable(`account ${account.label} is usage limited`);
   }
 
-  const enabled = await list(deps, { provider, enabled: true });
-  const now = deps.clock.now();
-  /**
-   * When an account's usage limit resets, or 0 when it has none now.
-   *
-   * @param {Account} account - The account
-   * @returns {number} The reset
-   */
-  const resetOf = account =>
-    limitedNow(account, now)
-      ? /** @type {number} */ (account.cooldownUntil)
-      : 0;
-
-  return enabled.toSorted(
-    (a, b) =>
-      resetOf(a) - resetOf(b) || (a.lastErrorAt ?? 0) - (b.lastErrorAt ?? 0)
-  )[0];
+  return account;
 };
 
 /**
@@ -458,8 +470,7 @@ const bestAccount = async (deps, provider, options) => {
  * @param {string} provider - The provider
  * @param {PickOptions} [options] - A pinned or preferred account, and the
  * cooldown
- * @returns {Promise<Account | null>} The account, or null when the provider
- * has no enabled account
+ * @returns {Promise<Account | null>} The account, or null when none is eligible
  */
 const pick = async (deps, provider, options = {}) => {
   let account;
@@ -467,7 +478,9 @@ const pick = async (deps, provider, options = {}) => {
   if (options.pinned) {
     account = await pinnedAccount(deps, options.pinned, provider);
   } else {
-    account = await bestAccount(deps, provider, options);
+    const ranked = await candidates(deps, provider, options);
+    account =
+      ranked.find(candidate => candidate.id === options.prefer) ?? ranked[0];
   }
 
   if (!account) {
@@ -547,6 +560,7 @@ export const createAccountsService = (deps, { secrets }) =>
       setError,
       setCooldown,
       exhausted,
+      pool,
       candidates,
       pick,
       registerTester,

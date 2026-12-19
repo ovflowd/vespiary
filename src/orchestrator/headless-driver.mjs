@@ -164,7 +164,7 @@ export class HeadlessDriver {
     );
 
     this.#limited = usageLimitOf(result.error, runtime.clock.now());
-    if (resumed && !result.sessionId) {
+    if (resumed && !result.sessionId && !this.#limited) {
       // The CLI could not open the saved session, which says nothing about the
       // account: the next turn starts afresh.
       await runtime.kvDelete(this.#sessionKey(providerId));

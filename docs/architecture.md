@@ -106,10 +106,9 @@ after a restart](#jobs), no job is lost and no job runs on two nodes at once.
 
 For each job, the executor:
 
-1. Picks an enabled account for the job's provider, by weight, then the most room left in its
-   [usage windows](providers.md#usage-windows), then least recent use, skipping accounts that hit a
-   rate limit within the cooldown, accounts waiting for a [usage limit](#usage-limits) to reset and
-   accounts whose window was last seen full.
+1. Uses the pinned account or makes a [weighted draw](providers.md#accounts) among the provider's
+   healthy accounts, in proportion to weight times remaining usage. A zero weight is for pins only.
+   Accounts at their usage limit or with a full account-wide window wait for reset.
 2. Asks for the job's [git grant](design/git-profiles.md#grants) (its project's account and
    profile, from the primary on a satellite) and, with its credential, fetches the project into a
    blobless clone in `repos/<project>`, shared by its jobs, and creates
@@ -304,7 +303,7 @@ the limit resets; the message is saved as a request as usual.
 A job that fails on a usage limit puts its account on a cooldown until the reset, or for an hour
 when the notice gives no reset. The job goes back to the queue without using up an attempt; after
 20 such requeues they count like any other failure, so a job whose own output mentions a usage
-limit cannot loop. While every enabled account of a provider is cooling down, the queue holds that
+limit cannot loop. While every automatic account of a provider is cooling down, the queue holds that
 provider's jobs (and jobs pinned to a cooling account) instead of running them to fail. Changing an
 account's credential ends its cooldown.
 

@@ -49,7 +49,7 @@ describe('local model routing', () => {
             settings: {
               get: async (/** @type {keyof Settings} */ key) => settings[key],
             },
-            accounts: { list: async () => [] },
+            accounts: { pool: async () => [] },
           },
         },
         detector: {

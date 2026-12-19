@@ -106,7 +106,8 @@ export const MIN_PRIORITY = -1000;
 export const MAX_PRIORITY = 1000;
 
 /** The heaviest share an account may get when accounts are picked. */
-export const MAX_ACCOUNT_WEIGHT = 1000;
+export const MAX_ACCOUNT_WEIGHT = 100;
+export const PINNED_ONLY = 'has only pinned accounts available';
 export const ACCOUNT_LABEL_MAX = 100;
 
 /**
@@ -236,11 +237,6 @@ export const MODEL_WINDOW_KINDS = Object.freeze([
   'weekly_sonnet',
 ]);
 
-/**
- * Headroom differences smaller than this many points do not reorder accounts
- * of the same weight, so least recent use still spreads the load.
- */
-export const USAGE_HEADROOM_STEP = 20;
 /** How long a window that gave no reset counts, when it gave no length. */
 export const USAGE_WINDOW_DEFAULT_MINUTES = 300;
 /**

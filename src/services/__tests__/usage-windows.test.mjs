@@ -146,16 +146,23 @@ describe('usage windows service', () => {
       accountId: heavy.id,
       windows: [seen('session', 90)],
     });
-    const ranked = await t.services.accounts.candidates('codex');
+    const ranked = await t.services.accounts.candidates('codex', {
+      random: () => 0.5,
+    });
     assert.deepEqual(
       ranked.map(account => account.label),
-      ['heavy', 'fresh', 'busy']
+      ['fresh', 'heavy', 'busy']
     );
+    await t.services.accounts.update(fresh.id, { weight: 0 });
+    await t.services.accounts.update(busy.id, { weight: 0 });
+    await t.services.accounts.update(heavy.id, { weight: 0 });
+    const empty = await t.services.accounts.pick('codex', { prefer: full.id });
+    assert.equal(empty, null);
     t.clock.advance(HOUR + 1);
     const afterReset = await t.services.accounts.candidates('codex');
     assert.deepEqual(
       afterReset.map(account => account.label),
-      ['heavy', 'full', 'busy', 'fresh']
+      ['full']
     );
   });
   it('bounds a forged far-future observation so it pins no account and later real ones replace it', async () => {

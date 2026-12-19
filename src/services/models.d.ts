@@ -250,7 +250,7 @@ export interface UsageWindowsRecord {
   windows: ObservedWindow[];
 }
 
-/** A provider whose every enabled account is on a usage-limit cooldown. */
+/** A provider whose automatic accounts are all on a usage-limit cooldown. */
 export interface ExhaustedProvider {
   provider: string;
   /** When the first of its accounts comes back. */
@@ -270,6 +270,10 @@ export interface AccountTestResult {
 export type { AccountTester } from '#providers/types.d.ts';
 
 export interface PickOptions {
+  /** Draw uniform values in [0, 1) for reproducible selection. */
+  random?: () => number;
+  /** Prevent falling through to the node login when a configured pool is unavailable. */
+  forLaunch?: boolean;
   /** An account the run must use. */
   pinned?: string | null;
   /** An account to keep while it is a candidate (a session to resume lives in its home). */

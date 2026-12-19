@@ -7,13 +7,13 @@ import {
   SelectField,
 } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
-import { TargetFields } from '../../components/model-picker.mjs';
 import { FormError, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { OrchestratorTarget } from './target.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -55,7 +55,7 @@ export const offerRestart = async id => {
  */
 const SwitchFields = ({ draft, set, setDraft }) => {
   return html`<div class="form-grid">
-      <${TargetFields} target=${draft} onChange=${setDraft} />
+      <${OrchestratorTarget} target=${draft} onChange=${setDraft} />
       <${SelectField}
         label="Mode"
         value=${draft.mode}
@@ -87,6 +87,7 @@ export const SwitchForm = ({ id, status, onSaved }) => {
     if (status) {
       setDraft({
         provider: current.provider,
+        account: current.account ?? '',
         effort: current.effort ?? '',
         model: current.model ?? '',
         mode: current.mode,
@@ -96,6 +97,7 @@ export const SwitchForm = ({ id, status, onSaved }) => {
   }, [
     id,
     current?.provider,
+    current?.account,
     current?.model,
     current?.mode,
     current?.effort,
@@ -105,6 +107,7 @@ export const SwitchForm = ({ id, status, onSaved }) => {
   const form = useSubmit(async () => {
     await api.patch(`/orchestrators/${encodeURIComponent(id)}`, {
       provider: draft.provider,
+      account: draft.account || null,
       effort: draft.effort || null,
       model: draft.model || null,
       mode: draft.mode,

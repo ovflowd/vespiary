@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { NODE_CAPABILITIES, PROVIDER_IDS } from '#config/constants.mjs';
 import { launchLimits } from '#executor/controls.mjs';
-import { RESULT_TEXT_MAX } from '#services/constants.mjs';
+import { PINNED_ONLY, RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { sampleSchema } from '#services/samples.mjs';
 import { usageSchema } from '#services/usage.mjs';
 
@@ -41,6 +41,7 @@ export const leaseBody = z.strictObject({
         'is unavailable',
         'is signed out',
         'has no enabled accounts',
+        PINNED_ONLY,
         'hit its weekly limit',
         'has no account outside cooldown or usage limits',
       ])

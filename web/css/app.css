@@ -5639,3 +5639,31 @@ body:has(.console-full) {
 .inbox details + .stack {
   margin-top: 1rem;
 }
+
+.account-weight {
+  width: 11rem;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.account-weight > div {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.account-weight input {
+  min-height: var(--control-sm);
+  padding: 0.15rem 0.3rem;
+}
+
+.account-weight input[type='number'] {
+  flex: 0 0 4.25rem;
+}
+
+.account-weight input[type='range'] {
+  padding: 0;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}

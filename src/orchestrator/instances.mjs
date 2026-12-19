@@ -223,7 +223,7 @@ export const statusTarget = (settings, session) => ({
   provider: session?.provider ?? settings.provider,
   model: session ? session.model : settings.model,
   effort: session ? session.effort : settings.effort,
-  configured: launchTarget(settings),
+  configured: { ...launchTarget(settings), account: settings.account },
   ...(session &&
     session.mode !== settings.mode && {
       modeChange: `mode change pending: ${settings.mode} (applies on restart)`,

@@ -603,6 +603,51 @@ describe('API server', () => {
     assert.equal(replacedBody.value.maxAttempts, 3);
   });
 
+  it('restricts account weights to admins and audits both values', async () => {
+    const account = await d.services.accounts.create({
+      provider: 'claude',
+      label: 'weighted',
+      authKind: 'cli_login',
+    });
+    const url = `/api/v1/accounts/${account.id}`;
+    const { token } = await d.services.tokens.create({
+      label: 'weights',
+      role: 'operator',
+    });
+    const denied = await d.httpFetch(url, {
+      method: 'PATCH',
+      token,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ weight: 0 }),
+    });
+    await expectJson(denied, 403);
+    for (const weight of [-1, 101, 1.5, '2', null]) {
+      const invalid = await d.adminFetch(url, {
+        method: 'PATCH',
+        body: { weight },
+      });
+      await expectJson(invalid, 400);
+    }
+    for (const weight of [0, 100]) {
+      const changed = await d.adminFetch(url, {
+        method: 'PATCH',
+        body: { weight },
+      });
+      const updated = await expectJson(changed, 200);
+      assert.equal(updated.weight, weight);
+    }
+    const audit = await d.services.audit.list({ action: 'account.update' });
+    const entries = audit.filter(entry => entry.target === account.id);
+    assert.deepEqual(
+      entries.map(entry => [entry.data.before, entry.data.after]),
+      [
+        [{ weight: 0 }, { weight: 100 }],
+        [{ weight: 1 }, { weight: 0 }],
+      ]
+    );
+    await d.services.accounts.remove(account.id);
+  });
+
   it('never returns account credentials and returns the API token only once', async () => {
     const review = await acknowledge(d, 'codex');
     const created = await d.adminFetch('/api/v1/accounts', {

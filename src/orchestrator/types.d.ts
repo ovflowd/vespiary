@@ -402,7 +402,10 @@ export interface OrchestratorStatus {
   enabled: boolean;
   stoppedManually: boolean;
   modeChange?: string;
-  configured?: Pick<OrchestratorSpec, 'provider' | 'model' | 'effort' | 'mode'>;
+  configured?: Pick<
+    OrchestratorSpec,
+    'account' | 'provider' | 'model' | 'effort' | 'mode'
+  >;
   provider: string;
   model: string | null;
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
