@@ -2253,6 +2253,24 @@ button.identity-name {
   min-width: 0;
   padding-top: 0.15rem;
 }
+.check-body:has(> button) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 0.5rem;
+}
+.check-body > button {
+  grid-column: 2;
+  grid-row: 1 / span 4;
+}
+.check-body > :not(button) {
+  grid-column: 1;
+}
+button.checks-toggle {
+  white-space: normal;
+  padding-inline: 0.25rem;
+}
+.checks-toggle[aria-expanded='true'] > svg:last-child {
+  transform: rotate(180deg);
+}
 .check-name {
   font-weight: 600;
   overflow-wrap: anywhere;

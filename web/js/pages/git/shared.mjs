@@ -1,5 +1,6 @@
 import { CopyValue } from '../../components/buttons.mjs';
 import { Badge } from '../../components/ui.mjs';
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 
 /** @import { Markup, Tone } from '../../types.d.ts' */
@@ -59,3 +60,19 @@ export const choices = (items, label) => [
   { value: '', label: 'Default for the host' },
   ...items.map(item => ({ value: item.id, label: label(item) })),
 ];
+
+/**
+ * Runs the host test for a git account.
+ * @param {string} id - Record id
+ * @returns {Promise<any>} The stored result
+ */
+export const runAccountTest = id =>
+  api.post(`/git/accounts/${encodeURIComponent(id)}/test`);
+
+/**
+ * Runs the host check for a git profile.
+ * @param {string} id - Record id
+ * @returns {Promise<any>} The stored result
+ */
+export const runProfileCheck = id =>
+  api.post(`/git/profiles/${encodeURIComponent(id)}/check`);

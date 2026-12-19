@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 
-import { ChecksList } from '../components/checks-list.mjs';
+import { ChecksCard } from '../components/checks-card.mjs';
 import { CliCommands } from '../components/cli-commands.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
@@ -46,24 +46,22 @@ const runnerCheck = check => ({
  * @returns {Markup} The card
  */
 const DoctorCard = () => {
-  const doctor = useResource(
-    signal => api.get('/runners/doctor', { signal }),
-    []
-  );
+  const doctor = useResource(async signal => {
+    const result = await api.get('/runners/doctor', { signal });
+    return { ...result, checkedAt: Date.now() };
+  }, []);
   /** @type {any[]} */
   const checks = doctor.data?.checks ?? [];
 
-  return html`<${Card}
-    title="Checks on this node"
-    actions=${html`<${CliCommands} commands=${['vespiary runners doctor']} />`}
-  >
-    <${ErrorNotice} error=${doctor.error} retry=${doctor.reload} />
-    <${ChecksList}
-      checks=${checks.map(runnerCheck)}
-      label="Runner checks on this node"
-      loading=${doctor.loading}
-    />
-  <//>`;
+  return html`<${ChecksCard}
+    label="Runner checks on this node"
+    commands=${['vespiary runners doctor']}
+    checks=${checks.map(runnerCheck)}
+    checkedAt=${doctor.data?.checkedAt}
+    reload=${doctor.reload}
+    error=${doctor.error}
+    loading=${doctor.loading}
+  />`;
 };
 
 /**
