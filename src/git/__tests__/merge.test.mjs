@@ -357,6 +357,9 @@ echo ${next} >refs/heads/main
       await tick(ctx);
       const paused = await readLane(ctx, p);
       assert.deepEqual(paused, final);
+      if (scenario === 'refused') {
+        await verifyOutcome();
+      }
       if (scenario === 'unreadable') {
         assert.equal(tip, head);
         await verifyBlocked();
@@ -450,9 +453,60 @@ echo ${next} >refs/heads/main
         assert.equal(events[0].data.new, head);
         assert.equal(events[0].data.reconciledBy, 'owner');
       } else {
+        const descendant = controls.parse({
+          ...decision,
+          outcome: 'landed-descendant',
+        });
+        const inspect = controls.parse({
+          action: 'inspect',
+          id,
+          candidate: head,
+        });
+        if (scenario === 'refused') {
+          const before = await control(ctx, inspect, 'operator', true);
+          assert.equal(before?.tip, base);
+          assert.equal(before.outcome, 'not-landed');
+          await assert.rejects(
+            control(ctx, descendant, 'operator', true),
+            /contradicts/
+          );
+          // The interrupted push reaches the server after the worker paused.
+          await run('push', source, `${head}:refs/heads/main`);
+        }
+        const exact = await control(ctx, inspect, 'operator', true);
+        assert.equal(exact?.outcome, 'landed');
+        await assert.rejects(
+          control(ctx, descendant, 'operator', true),
+          /contradicts/
+        );
         const tree = await run('rev-parse', `${head}^{tree}`);
         const later = await run('commit-tree', tree, '-p', head, '-m', 'later');
-        await run('branch', '-f', 'main', later);
+        await run('push', source, `${later}:refs/heads/main`);
+        await assert.rejects(control(ctx, inspect, 'agent', false), /Owner/);
+        await assert.rejects(control(ctx, descendant, 'agent', false), /Owner/);
+        const preview = await control(ctx, inspect, 'operator', true);
+        assert.equal(preview?.tip, later);
+        assert.equal(preview.outcome, 'landed-descendant');
+        assert.match(preview.explanation, /recorded base/);
+        const inspected = await readLane(ctx, p);
+        assert.deepEqual(inspected, final);
+        if (scenario === 'refused') {
+          const invalid = structuredClone(final);
+          invalid.entries[0].state = 'needs verification';
+          await saveLane(ctx, final, invalid);
+          await assert.rejects(
+            control(ctx, descendant, 'operator', true),
+            /Cannot confirm/
+          );
+          const wrongBase = structuredClone(final);
+          wrongBase.entries[0].base = moved;
+          await saveLane(ctx, invalid, wrongBase);
+          await assert.rejects(
+            control(ctx, descendant, 'operator', true),
+            /recorded base/
+          );
+          await saveLane(ctx, wrongBase, final);
+        }
         await assert.rejects(
           control(ctx, decision, 'operator', true),
           /contradicts/
@@ -466,12 +520,27 @@ echo ${next} >refs/heads/main
           ),
           /contradicts/
         );
-        await run('branch', '-f', 'main', head);
-        await control(ctx, decision, 'operator', true);
+        await control(ctx, descendant, 'operator', true);
+        const resolved = await readLane(ctx, p);
+        assert.equal(resolved.entries[0].state, 'landed');
+        assert.equal(resolved.entries[0].candidate, head);
+        assert.equal(resolved.entries[0].observedBase, later);
+        await assert.rejects(
+          control(ctx, descendant, 'operator', true),
+          /ambiguous landing/
+        );
+        await assert.rejects(
+          control(ctx, { action: 'retry', id }, 'operator', true)
+        );
+        await assert.rejects(
+          control(ctx, { action: 'add', id }, 'operator', true)
+        );
         const events = await audit.list({ action: 'merge.landed' });
         assert.equal(events.length, 1);
         assert.equal(events[0].actor, 'operator');
-        assert.equal(events[0].data.observedBase, head);
+        assert.equal(events[0].data.outcome, 'landed-descendant');
+        assert.equal(events[0].data.observedBase, later);
+        assert.equal(events[0].data.old, base);
         assert.equal(events[0].data.new, head);
         assert.equal(events[0].data.approver, 'owner');
       }
@@ -481,13 +550,14 @@ echo ${next} >refs/heads/main
         nextEntry(recovered)?.id,
         scenario === 'unknown' ? id : dependent.id
       );
-      if (scenario === 'uncertain') {
+      if (scenario !== 'unknown') {
         await tick(ctx);
         const advanced = await readLane(ctx, p);
-        assert.equal(
-          advanced.entries.find(e => e.id === dependent.id)?.state,
-          'rebasing'
-        );
+        const next = advanced.entries.find(e => e.id === dependent.id);
+        const tip = await run('rev-parse', 'main');
+        assert.equal(tip, recovered.entries[0].observedBase);
+        assert.equal(next?.state, 'rebasing');
+        assert.equal(next.base, tip);
       }
     }
     assert.equal(

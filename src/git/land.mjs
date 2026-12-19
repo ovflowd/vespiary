@@ -301,10 +301,42 @@ export async function inspectCandidate(ctx, project, lane, entry) {
   }
   const tip = await readBase(source, lane.base, options);
   if (tip === candidate) {
-    return { tip, included: true };
+    return {
+      tip,
+      outcome: 'landed',
+      explanation: 'The remote tip matches the candidate exactly.',
+    };
   }
   await git(['init', '--bare', '--quiet'], options);
   await fetchHistory(options, source, lane.base, tip);
+  const included = await includesCommit(options, tip, candidate);
+  if (!included) {
+    return {
+      tip,
+      outcome: 'not-landed',
+      explanation:
+        'The remote history excludes the candidate. Confirm no push is still in flight before requeuing.',
+    };
+  }
+  if (entry.state !== 'unknown: verify' || !entry.base || tip === entry.base) {
+    throw conflict('Cannot confirm a descendant for this entry');
+  }
+  const advanced = await includesCommit(options, tip, entry.base);
+  if (!advanced) {
+    throw conflict('Remote history does not contain the recorded base');
+  }
+  return {
+    tip,
+    outcome: 'landed-descendant',
+    explanation:
+      'The branch advanced beyond the candidate. The tip descends from both the candidate and the recorded base. Marking it landed keeps later commits and prevents replay.',
+  };
+}
+
+/** @param {import('#executor/types.d.ts').GitOptions} options - Private repository
+ * @param {string} tip - Verified remote base
+ * @param {string} candidate - Commit to locate */
+async function includesCommit(options, tip, candidate) {
   const probe = await runCommand(
     'git',
     ['cat-file', '--batch-check=%(objecttype)'],
@@ -314,13 +346,20 @@ export async function inspectCandidate(ctx, project, lane, entry) {
     throw conflict('Cannot inspect candidate');
   }
   if (probe.stdout.trim() === `${candidate} missing`) {
-    return { tip, included: false };
+    return false;
   }
   if (probe.stdout.trim() !== 'commit') {
     throw conflict('Invalid candidate');
   }
-  const included = await includesCommit(options, tip, candidate);
-  return { tip, included };
+  const ancestry = await runCommand(
+    'git',
+    ['merge-base', '--is-ancestor', candidate, tip],
+    options
+  );
+  if (ancestry.code !== 0 && ancestry.code !== 1) {
+    throw conflict('Cannot verify remote ancestry');
+  }
+  return ancestry.code === 0;
 }
 
 /** @param {import('#executor/types.d.ts').GitOptions} options - Private repository
@@ -340,18 +379,4 @@ async function fetchHistory(options, source, base, tip) {
   if (fetched.trim() !== tip) {
     throw conflict('Base moved during reconciliation');
   }
-}
-
-/** @param {import('#executor/types.d.ts').GitOptions} options - Private repository
- * @param {string} tip - Verified remote base
- * @param {string} candidate - Commit to locate */
-async function includesCommit(options, tip, candidate) {
-  const outsideBase = await git(
-    ['rev-list', '--count', candidate, '--not', tip],
-    options
-  );
-  if (!/^\d+$/.test(outsideBase.trim())) {
-    throw conflict('Incomplete revision count');
-  }
-  return outsideBase.trim() === '0';
 }

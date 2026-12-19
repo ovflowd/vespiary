@@ -532,12 +532,14 @@ Each release's notes are its section of this file (see
   passkey to allow unsigned skills per hub, with approval for each pin.
   Updates preserve project settings. Jobs warn and continue if a skill cannot be written.
 
-- The merge queue confirms a landing only when the remote base matches the candidate.
+- The merge queue confirms a landing automatically only when the remote base matches the candidate.
   Ambiguous updates pause that base for verification, even if cleanup fails. Only an
   explicit GitHub non-fast-forward refusal with a verified base move can trigger an
   automatic retry after an update attempt.
 - Ambiguous landings now block removal and resume until an owner reconciles
   the remote result. Removed entries can no longer be retried.
+- Owners can now confirm a delayed landing after the branch advances. The queue
+  verifies and audits the candidate and later tip without rewriting the branch.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

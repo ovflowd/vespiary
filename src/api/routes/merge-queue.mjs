@@ -32,8 +32,8 @@ export const MERGE_ROUTES = [
         await consumePasskey(ctx, auth);
       }
       const actor = auth.personId ? `person:${auth.personId}` : auth.actor;
-      await control(ctx, input, actor, auth.via !== 'token');
-      return { ok: true };
+      const inspection = await control(ctx, input, actor, auth.via !== 'token');
+      return inspection ?? { ok: true };
     },
   },
 ];

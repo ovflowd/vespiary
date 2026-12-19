@@ -11,7 +11,7 @@ import { readLane, saveLane, reviewed } from './queue-state.mjs';
 /** @import {Project, Job} from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /**
- * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,retries?:number,fix?:string}} Entry
+ * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,observedBase?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,retries?:number,fix?:string}} Entry
  * @typedef {{project:string,name:string,base:string,key:string,paused:boolean,automatic?:boolean,entries:Entry[],grant?:{actor:string,until:number,since:number}}} Lane
  */
 export { readLane, saveLane, reviewed };
@@ -26,6 +26,7 @@ export const controls = z.strictObject({
     'approve',
     'remove',
     'retry',
+    'inspect',
     'reconcile',
     'pause',
     'resume',
@@ -35,7 +36,7 @@ export const controls = z.strictObject({
     'manual',
     'fix',
   ]),
-  outcome: z.enum(['landed', 'not-landed']).optional(),
+  outcome: z.enum(['landed', 'landed-descendant', 'not-landed']).optional(),
   id: z.string().min(1).max(100),
   base: baseBranch.optional(),
   priority: z.number().int().min(-1000).max(1000).optional(),
@@ -177,7 +178,7 @@ export async function control(ctx, input, actor, owner) {
     throw conflict('Landing in progress');
   }
 
-  if (action === 'reconcile') {
+  if (action === 'reconcile' || action === 'inspect') {
     return resolveOutcome(ctx, p, old, { input, actor });
   }
   const lane = structuredClone(old);
@@ -326,19 +327,23 @@ async function resolveOutcome(ctx, p, old, { input, actor }) {
   if (
     !entry ||
     !needsReconciliation(entry) ||
-    !input.outcome ||
+    (input.action === 'reconcile' && !input.outcome) ||
     !input.candidate ||
     entry.candidate !== input.candidate
   ) {
     throw conflict('Expected an ambiguous landing and its exact candidate');
   }
-  const { tip, included } = await inspectCandidate(ctx, p, lane, entry);
-  const landed = input.outcome === 'landed';
-  if (landed ? tip !== entry.candidate : included) {
+  const inspection = await inspectCandidate(ctx, p, lane, entry);
+  if (input.action === 'inspect') {
+    return inspection;
+  }
+  const { tip, outcome } = inspection;
+  if (input.outcome !== outcome) {
     throw conflict('Remote history contradicts the selected outcome');
   }
-  if (landed) {
+  if (outcome !== 'not-landed') {
     entry.state = 'landed';
+    entry.observedBase = tip;
     delete entry.reason;
   } else {
     lane.entries[lane.entries.indexOf(entry)] = waitingEntry(entry);
@@ -348,6 +353,7 @@ async function resolveOutcome(ctx, p, old, { input, actor }) {
     entry,
     operator: actor,
     observedBase: tip,
+    outcome,
   });
   await deliver(ctx, key);
 }
@@ -360,6 +366,7 @@ function authorize(old, input, id, owner) {
   const { action } = input;
   if (
     action !== 'reconcile' &&
+    action !== 'inspect' &&
     old.entries.some(
       e =>
         needsReconciliation(e) &&

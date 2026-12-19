@@ -1,4 +1,5 @@
 import { ActionButton } from '../components/buttons.mjs';
+import { confirmAction } from '../components/dialog.mjs';
 import { Card, ErrorNotice, Loaded } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
@@ -31,10 +32,10 @@ export function MergeList({ resource, approvals = false }) {
   const command = (action, id, label, extra = {}) =>
     html`<${ActionButton}
       onClick=${async () => {
-        if (['approve', 'grant', 'reconcile'].includes(action)) {
-          await signIn();
+        const changed = await applyCommand(action, id, extra);
+        if (!changed) {
+          return;
         }
-        await api.post('/merge-queue', { action, id, ...extra });
         await resource.reload();
       }}
       >${label}<//
@@ -120,6 +121,7 @@ function entryRow(e, button) {
     </p>
     ${e.base && html`<p>Base <code>${e.base}</code></p>`}
     ${e.candidate && html`<p>${e.state === 'landed' ? 'Landed' : 'Candidate'} <code>${e.candidate}</code></p>`}
+    ${e.observedBase && html`<p>Verified tip <code>${e.observedBase}</code></p>`}
     ${e.baseline && html`<p>Baseline · ${e.baseline.map((/** @type {string} */ v) => (v === 'ok' ? 'Passed' : `Failed ${v.slice(0, 10)}`)).join(', ') || 'No checks configured'}</p>`}
     ${e.reason && html`<p>${e.reason}</p>`}
     <p class="merge-links">
@@ -162,8 +164,47 @@ function resolutionActions(e, button) {
       button('remove', e.id, 'Remove')
     );
   }
-  return html`${button('reconcile', e.id, 'Mark as landed', { candidate: e.candidate, outcome: 'landed' })}
-  ${button('reconcile', e.id, 'Requeue', { candidate: e.candidate, outcome: 'not-landed' })}`;
+  return button('reconcile', e.id, 'Check remote history', {
+    candidate: e.candidate,
+  });
+}
+
+/**
+ * @param {string} action - Queue command
+ * @param {string} id - Project or job
+ * @param {object} extra - Target and command arguments
+ */
+async function applyCommand(action, id, extra) {
+  let outcome;
+  if (action === 'reconcile') {
+    outcome = await confirmOutcome(id, extra);
+    if (!outcome) {
+      return false;
+    }
+  }
+  if (['approve', 'grant', 'reconcile'].includes(action)) {
+    await signIn();
+  }
+  await api.post('/merge-queue', { action, id, ...extra, outcome });
+  return true;
+}
+
+/** @param {string} id - Reviewed job
+ * @param {object} extra - Target branch and candidate */
+async function confirmOutcome(id, extra) {
+  const { tip, outcome, explanation } = await api.post('/merge-queue', {
+    action: 'inspect',
+    id,
+    ...extra,
+  });
+  const confirmed = await confirmAction({
+    title: `Reconcile ${id}?`,
+    body: html`<p>Remote tip <code>${tip}</code></p>
+      <p>Verified outcome <code>${outcome}</code></p>
+      <p>${explanation}</p>`,
+    confirmLabel: outcome === 'not-landed' ? 'Requeue' : 'Mark as landed',
+  });
+  return confirmed ? outcome : undefined;
 }
 
 /** @param {{state:string}} entry - Queue entry */
