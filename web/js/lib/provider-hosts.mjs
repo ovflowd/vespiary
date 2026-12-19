@@ -21,6 +21,14 @@ export const PROVIDER_PLATFORMS = /** @type {Record<string, string[]>} */ ({
 });
 
 /**
+ * Older nodes ran agents before they reported capabilities.
+ * @param {ClusterNode} node - Possible executor
+ * @returns {boolean} Whether the node accepts agent jobs
+ */
+export const runsAgents = node =>
+  !node.capabilities || node.capabilities.includes('agents');
+
+/**
  * The nodes that can run a provider, by their platform, out of those that
  * run agent jobs. A node that reports no platform or no capabilities is not
  * held back, as on the server.
@@ -37,9 +45,7 @@ export const providerHosts = (id, nodes) => {
     return null;
   }
 
-  const runners = nodes.filter(
-    node => !node.capabilities || node.capabilities.includes('agents')
-  );
+  const runners = nodes.filter(runsAgents);
   const able = runners.filter(
     node => !node.platform || platforms.includes(node.platform)
   );
@@ -131,7 +137,7 @@ export const providerOptions = (nodes, keep = null) =>
  * @returns {boolean} Whether this host can run the provider
  */
 const canRun = (node, id) => {
-  if (node.capabilities && !node.capabilities.includes('agents')) {
+  if (!runsAgents(node)) {
     return false;
   }
   if (!node.platform) {

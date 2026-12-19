@@ -32,6 +32,10 @@ import {
 
 export const PROJECT_NAME = /^[a-z0-9][a-z0-9._-]{0,62}$/;
 
+// Project overrides and routing settings validate each other across tables.
+// Both writers must retry against a fresh snapshot on a serialization failure.
+const SERIALIZABLE = { serializable: true };
+
 const projectName = z
   .string()
   .regex(PROJECT_NAME, 'lower-case letters, digits, ., - and _ (max 63)');
@@ -312,7 +316,7 @@ const create = async (deps, input) => {
     if (push.accountId) {
       await deps.git.setMapping(id, { accountId: push.accountId });
     }
-  });
+  }, SERIALIZABLE);
 
   return get(deps, id);
 };
@@ -344,7 +348,7 @@ const update = (deps, idOrName, patch) =>
     }
 
     return get(deps, current.id, { idOnly: true });
-  });
+  }, SERIALIZABLE);
 
 /**
  * Check source-specific fields against the existing project kind.

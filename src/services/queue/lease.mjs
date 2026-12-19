@@ -15,8 +15,8 @@ import { completionOutcome, toLeasedJob } from '../job-model.mjs';
 import { getValue, setValue } from '../kv.mjs';
 import { suggestMemories } from '../memories.mjs';
 import { enrollReview } from '../merge-policy.mjs';
-import { runsProviderJobs } from '../nodes.mjs';
-import { fromJson, sqlList, toJson } from '../utils.mjs';
+import { runsAgents, runsProviderJobs } from '../nodes.mjs';
+import { sqlList, toJson } from '../utils.mjs';
 import { applyFailure, parkTarget } from './failure.mjs';
 import { routeJob, recordFallback, fallbackPolicy } from './fallbacks.mjs';
 import { claim, assertHolder, jobSubject, lockJob, reload } from './rows.mjs';
@@ -120,7 +120,7 @@ const hasRoom = async ({ store }, { nodeId, capacity }, node) => {
     return false;
   }
 
-  if (node && !fromJson(node.capabilities, ['agents']).includes('agents')) {
+  if (node && !runsAgents(node)) {
     return false;
   }
 

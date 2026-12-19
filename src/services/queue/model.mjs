@@ -6,7 +6,7 @@ import { modelId } from '#config/fields.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
 import { MLX_PLATFORMS } from '#providers/local/constants.mjs';
 
-import { runsProviderJobs } from '../nodes.mjs';
+import { runsAgents, runsProviderJobs } from '../nodes.mjs';
 import { fromJson, parseInput, toJson } from '../utils.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { jobSubject, lockJob, reload } from './rows.mjs';
@@ -159,15 +159,19 @@ export const validateProjectTargets = async (settings, overrides) => {
 };
 
 /**
- * A pinned job cannot move to another platform when its provider changes.
+ * A pinned job must be leaseable on its node even after a provider change.
  * @param {QueueDeps} deps - Queue services
  * @param {string} nodeId - Pinned node
  * @param {string} provider - Requested provider
  */
 const validatePin = async ({ store }, nodeId, provider) => {
-  const node = await store.get('SELECT platform FROM nodes WHERE id = ?', [
-    nodeId,
-  ]);
+  const node = await store.get(
+    'SELECT platform, capabilities FROM nodes WHERE id = ?',
+    [nodeId]
+  );
+  if (node && !runsAgents(node)) {
+    throw invalid(`Node ${nodeId} cannot run agent jobs`);
+  }
   const platform = node?.platform;
   if (!platform) {
     return;

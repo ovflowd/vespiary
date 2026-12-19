@@ -148,6 +148,51 @@ for (const driver of DRIVERS) {
       assert.deepEqual(current.providerOverrides, {});
     });
 
+    for (const create of [false, true]) {
+      it(
+        `rechecks fallback effort after a concurrent project ${create ? 'creation' : 'update'}`,
+        { skip: driver === 'sqlite' && 'sqlite serializes writes' },
+        async () => {
+          const { settings, projects } = t.services;
+          const validated = Promise.withResolvers();
+          const resume = Promise.withResolvers();
+          settings.registerValidator(async section => {
+            if (section === 'swarm') {
+              validated.resolve(undefined);
+              await resume.promise;
+            }
+          });
+          const saving = create
+            ? settings.updateMany({ swarm: high })
+            : settings.update('swarm', high);
+          await validated.promise;
+          let target;
+          try {
+            if (create) {
+              target = await projects.create({
+                name: 'concurrent',
+                sourceKind: 'path',
+                source: '/srv/concurrent',
+                ...haiku,
+              });
+            } else {
+              target = await projects.update(project.id, haiku);
+            }
+          } finally {
+            resume.resolve(undefined);
+          }
+          await assert.rejects(saving, incompatible);
+          for (const provider of ['claude', 'codex', 'ollama']) {
+            const job = await enqueue(provider, {
+              project: target.id,
+              provider,
+            });
+            assert.equal(job.provider, provider);
+          }
+        }
+      );
+    }
+
     it('validates provider-only fallback effort against project and node models on save', async () => {
       const { settings, projects } = t.services;
       await assert.rejects(
@@ -692,6 +737,29 @@ for (const driver of DRIVERS) {
       const local = await queue.lease({ nodeId: 'mac' });
       assert.equal(local?.id, job.id);
       assert.equal(local?.provider, 'ollama');
+    });
+
+    it('rejects a default job pinned to a file-only node', async () => {
+      const { nodes, queue } = t.services;
+      for (const capability of /** @type {const} */ (['files', 'agents'])) {
+        await nodes.register({
+          id: capability,
+          name: capability,
+          role: 'member',
+          version: '0',
+          platform: 'linux',
+          capabilities: [capability],
+        });
+      }
+      await assert.rejects(enqueue('stuck', { nodeAffinity: 'files' }), {
+        code: 'E_INVALID',
+      });
+      await expectOrder([]);
+      const job = await enqueue('runnable', { nodeAffinity: 'agents' });
+      const files = await queue.lease({ nodeId: 'files' });
+      assert.equal(files, null);
+      const leased = await queue.lease({ nodeId: 'agents' });
+      assert.equal(leased?.id, job.id);
     });
 
     it('rejects an MLX job pinned to Linux at enqueue', async () => {

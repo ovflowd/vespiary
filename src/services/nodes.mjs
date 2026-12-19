@@ -136,10 +136,11 @@ export const initialCapabilities = (declared, platform) => {
 /**
  * Whether a node runs agent jobs.
  *
- * @param {Pick<NodeInfo, 'capabilities'>} node - The node
+ * @param {Pick<NodeInfo, 'capabilities'> | Row} node - The node or its stored row
  * @returns {boolean} True when it has the `agents` capability
  */
-export const runsAgents = node => node.capabilities.includes('agents');
+export const runsAgents = node =>
+  fromJson(node.capabilities, ['agents']).includes('agents');
 
 /**
  * Maps a `nodes` row.

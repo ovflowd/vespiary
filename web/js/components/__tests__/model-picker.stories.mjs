@@ -1,8 +1,10 @@
 import { useState } from 'preact/hooks';
-import { expect, within, userEvent } from 'storybook/test';
+import { expect, waitFor, within, userEvent } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { EditProject } from '../../pages/projects/edit-project.mjs';
+import { JobsTable } from '../../pages/queue.mjs';
+import { EnqueueForm } from '../forms/enqueue-form.mjs';
 import { ModelMenu } from '../model-menu.mjs';
 import {
   ModelPicker,
@@ -632,5 +634,98 @@ export const DelayedPinnedNode = {
     } finally {
       globalThis.fetch = real;
     }
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const ReorderedQueue = {
+  render: () => {
+    const job = { state: 'queued', projectId: 'demo', createdAt: Date.now() };
+    const [list, setList] = useState([
+      { ...job, id: 'a', title: 'A', provider: 'codex' },
+      { ...job, id: 'b', title: 'B', provider: 'claude' },
+    ]);
+    return html`<div onrefresh=${() => setList(list.toReversed())}>
+      <${JobsTable} active list=${list} projects=${[]} reload=${() => {}} />
+    </div>`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const real = globalThis.fetch;
+    const writes = /** @type {unknown[]} */ ([]);
+    globalThis.fetch = async (input, init) => {
+      const path = new URL(String(input), location.href).pathname;
+      if (init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        writes.push([path, body]);
+        return Response.json(body);
+      }
+      return Response.json(
+        path.endsWith('/models')
+          ? { models: [{ name: 'gpt-5.4' }] }
+          : { nodes: [] }
+      );
+    };
+    try {
+      const trigger = canvas.getByRole('button', { name: 'Model of A' });
+      await userEvent.click(trigger);
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Provider default' })
+      );
+      await canvas.findByRole('option', { name: 'gpt-5.4' });
+      trigger.dispatchEvent(new Event('refresh', { bubbles: true }));
+      await waitFor(() =>
+        expect(canvas.getAllByRole('link')[0]).toHaveTextContent('B')
+      );
+      await userEvent.click(canvas.getByRole('option', { name: 'gpt-5.4' }));
+      await expect(writes).toEqual([
+        [
+          '/api/v1/jobs/a/model',
+          { provider: 'codex', model: 'gpt-5.4', effort: null },
+        ],
+      ]);
+    } finally {
+      globalThis.fetch = real;
+    }
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const EnqueueNodes = {
+  beforeEach: () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async () =>
+      Response.json({
+        nodes: [
+          {
+            id: 'files',
+            name: 'Files',
+            platform: 'linux',
+            capabilities: ['files'],
+          },
+          {
+            id: 'worker',
+            name: 'Worker',
+            platform: 'linux',
+            capabilities: ['agents'],
+          },
+          { id: 'legacy', name: 'Legacy' },
+        ],
+      });
+    return () => {
+      globalThis.fetch = real;
+    };
+  },
+  render: () =>
+    html`<${EnqueueForm} projects=${[{ name: 'demo' }]} onDone=${() => {}} />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const select = await canvas.findByRole('combobox', { name: 'Node' });
+    const options = within(select).getAllByRole('option');
+    await expect(options.map(option => option.textContent)).toEqual([
+      'Any eligible node',
+      'Worker',
+      'Legacy',
+    ]);
   },
 };

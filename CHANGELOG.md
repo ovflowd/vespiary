@@ -630,6 +630,11 @@ Each release's notes are its section of this file (see
 - Saving project merge queue overrides now warns when another editor has changed the
   project, preserving the earlier edit.
 
+- An open model picker stays with its job when the queue reorders. Jobs can no longer be
+  pinned to nodes that have agent jobs disabled.
+- Concurrent project and routing changes on PostgreSQL can no longer save incompatible
+  model and effort defaults that block new jobs.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

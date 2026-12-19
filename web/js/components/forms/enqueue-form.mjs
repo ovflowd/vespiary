@@ -5,7 +5,7 @@ import { api } from '../../lib/api.mjs';
 import { numberInput } from '../../lib/format.mjs';
 import { useDraft, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { useNodes } from '../../lib/provider-hosts.mjs';
+import { runsAgents, useNodes } from '../../lib/provider-hosts.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { CheckField, ChipsField, SelectField, TextField } from '../fields.mjs';
@@ -41,7 +41,7 @@ const titleFromPrompt = prompt =>
  * @returns {Markup} The field grid
  */
 const JobOptions = ({ draft, set, errors, labels }) => {
-  const nodes = useNodes();
+  const nodes = useNodes()?.filter(runsAgents);
 
   return html`<div class="form-grid">
     ${nodes?.length ? html`<${SelectField} label="Node" value=${draft.nodeAffinity} onChange=${set('nodeAffinity')} options=${[{ value: '', label: 'Any eligible node' }, ...nodes.map((/** @type {any} */ n) => ({ value: n.id, label: n.name }))]} />` : null}

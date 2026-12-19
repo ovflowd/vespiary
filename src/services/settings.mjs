@@ -219,6 +219,14 @@ const parseSection = (section, value) => {
 };
 
 /**
+ * Sections whose writes must serialize with project model changes.
+ * @param {SettingsSection} section - The section being written
+ * @returns {boolean} Whether the section affects job targets
+ */
+const affectsTargets = section =>
+  section === 'swarm' || section === 'providers';
+
+/**
  * Runs the cross-section validators on a section's new value. A validator
  * rejects by returning a message or throwing; Vespiary errors pass through
  * as they are.
@@ -232,7 +240,7 @@ const runValidators = async (deps, section, value) => {
   const stored = await loadAll(deps, section);
   const all = /** @type {Settings} */ ({ ...stored, [section]: value });
 
-  if (section === 'swarm' || section === 'providers') {
+  if (affectsTargets(section)) {
     validateTargets(all, {});
     const projects = await deps.store.all(
       'SELECT provider_overrides FROM projects WHERE provider_overrides IS NOT NULL'
@@ -422,8 +430,9 @@ const entries = async deps => {
  */
 const update = async (deps, section, patch, options = {}) => {
   const name = assertSection(section);
-  const written = await deps.tx.run(() =>
-    write(deps, name, { patch, options })
+  const written = await deps.tx.run(
+    () => write(deps, name, { patch, options }),
+    { serializable: affectsTargets(name) }
   );
 
   return structuredClone(written);
@@ -440,18 +449,21 @@ const update = async (deps, section, patch, options = {}) => {
  */
 const updateMany = async (deps, patches, options = {}) => {
   const names = Object.keys(patches).map(assertSection);
-  const written = await deps.tx.run(async () => {
-    /** @type {SettingsEntry[]} */
-    const done = [];
+  const written = await deps.tx.run(
+    async () => {
+      /** @type {SettingsEntry[]} */
+      const done = [];
 
-    for (const name of names) {
-      const next = await write(deps, name, { patch: patches[name], options });
+      for (const name of names) {
+        const next = await write(deps, name, { patch: patches[name], options });
 
-      done.push(next);
-    }
+        done.push(next);
+      }
 
-    return done;
-  });
+      return done;
+    },
+    { serializable: names.some(affectsTargets) }
+  );
 
   return structuredClone(written);
 };
