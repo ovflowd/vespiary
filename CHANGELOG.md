@@ -504,6 +504,8 @@ Each release's notes are its section of this file (see
 
 - Rank memories with local Ollama embeddings and opt projects into suggestions from successful jobs.
 - Preview Markdown files or folders, import unique notes for review and export memories as Markdown.
+- Fix paging through memories and keep tags containing commas intact when editing or filtering.
+- Preserve tabs, indentation and line endings in memory text when saving or importing.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

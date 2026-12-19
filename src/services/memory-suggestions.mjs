@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { scrubText } from '#core/scrub.mjs';
 import { memoryModel } from '#providers/local/memory.mjs';
 
-import { clean, fields } from './memory-content.mjs';
+import { clean, cleanBody, fields } from './memory-content.mjs';
 
 /** @import {Job,QueueDeps} from './types.d.ts' */
 
@@ -19,7 +19,9 @@ const sanitize = value => {
     return [];
   }
   try {
-    return [{ title: clean(parsed.data.title), body: clean(parsed.data.body) }];
+    return [
+      { title: clean(parsed.data.title), body: cleanBody(parsed.data.body) },
+    ];
   } catch {
     return [];
   }

@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { Modal, DialogActions } from '../components/dialog.mjs';
-import { SelectField, TextField } from '../components/fields.mjs';
+import { ChipsField, SelectField, TextField } from '../components/fields.mjs';
 import { MemoryFiles } from '../components/memory-files.mjs';
 import { MemoryList } from '../components/memory-list.mjs';
 import { Skeleton } from '../components/skeleton.mjs';
@@ -25,27 +25,18 @@ const states = [
 ];
 const limit = 18;
 
-/** Split comma-separated tags.
- * @param {string} text - Field value
- */
-const tagsOf = text =>
-  text
-    .split(',')
-    .map(tag => tag.trim())
-    .filter(Boolean);
-
 /** Edit a single record.
  * @param {{item:any,save:(fields:any)=>Promise<void>,close:()=>void}} props - Editor state
  */
 const Editor = ({ item, save, close }) => {
   const [title, setTitle] = useState(item.title ?? '');
   const [body, setBody] = useState(item.body ?? '');
-  const [tags, setTags] = useState(item.tags?.join(', ') ?? '');
+  const [tags, setTags] = useState(item.tags ?? []);
   return html`<${Modal}
     open=${true}
     title=${item.id ? 'Edit memory' : 'New memory'}
     onClose=${close}
-    onSubmit=${() => save({ title, body, tags: tagsOf(tags) })}
+    onSubmit=${() => save({ title, body, tags })}
   >
     <${TextField}
       label="Title"
@@ -59,10 +50,7 @@ const Editor = ({ item, save, close }) => {
       value=${body}
       onInput=${setBody}
       required=${true} />
-    <${TextField}
-      label="Tags (comma separated)"
-      value=${tags}
-      onInput=${setTags} />
+    <${ChipsField} label="Tags" values=${tags} onChange=${setTags} />
     <${DialogActions}
       label="Save"
       onCancel=${close}
@@ -123,7 +111,7 @@ export const MemoryPage = () => {
         <${Files} page=${page} />
         <${ErrorNotice} error=${list.error} retry=${list.reload} />
         ${list.loading ? html`<${Skeleton} />` : html`<${MemoryList} items=${list.data?.items ?? []} editable=${editable} edit=${setEditing} change=${change} />`}
-        ${offset || list.data?.total > limit ? html`<div class="actions"><button type="button" disabled=${!offset} onClick=${() => setOffset(offset - limit)}>Previous</button>Page ${1 + offset / limit}<button type="button" disabled=${offset + limit >= list.data.total} onClick=${() => setOffset(offset + limit)}>Next</button></div>` : null}
+        ${list.data && (offset || list.data.total > limit) ? html`<div class="actions"><button type="button" disabled=${!offset} onClick=${() => setOffset(offset - limit)}>Previous</button>Page ${1 + offset / limit}<button type="button" disabled=${offset + limit >= list.data.total} onClick=${() => setOffset(offset + limit)}>Next</button></div>` : null}
       </div><//
     >
     ${editing ? html`<${Editor} item=${editing} close=${() => setEditing(null)} save=${(/** @type {any} */ fields) => change(editing.id ? 'update' : 'create', editing, fields)} />` : null}`;
@@ -157,7 +145,7 @@ const useMemoryPage = () => {
   const [status, setStatus] = useState(query.get('status') ?? 'active');
   const [project, setProject] = useState(query.get('project') ?? '');
   const [search, setSearch] = useState('');
-  const [tags, setTags] = useState('');
+  const [tags, setTags] = useState(/** @type {string[]} */ ([]));
   const [offset, setOffset] = useState(0);
   const [editing, setEditing] = useState(/** @type {any} */ (null));
   const [id, setId] = useState(query.get('id'));
@@ -171,7 +159,7 @@ const useMemoryPage = () => {
           scope,
           status,
           search,
-          tags: tagsOf(tags),
+          tags,
           id: id ?? undefined,
           projectId,
           offset,
@@ -183,9 +171,10 @@ const useMemoryPage = () => {
   );
   const editable = scope === 'person' ? list.data?.personal : list.data?.admin;
   /** Start a new filtered result set.
-   * @param {(value:string)=>void} set - Filter setter
+   * @template T
+   * @param {(value:T)=>void} set - Filter setter
    */
-  const filter = set => (/** @type {string} */ value) => {
+  const filter = set => (/** @type {T} */ value) => {
     set(value);
     setOffset(0);
     setId(null);
@@ -242,11 +231,7 @@ const Filters = ({ page }) => {
       onChange=${filter(setStatus)}
     />
     <${TextField} label="Search" value=${search} onInput=${filter(setSearch)} />
-    <${TextField}
-      label="Tags (comma separated)"
-      value=${tags}
-      onInput=${filter(setTags)}
-    />
+    <${ChipsField} label="Tags" values=${tags} onChange=${filter(setTags)} />
     ${id ? html`<button type="button" onClick=${() => setId(null)}>Show all</button>` : null}
   </div> `;
 };

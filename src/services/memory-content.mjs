@@ -58,21 +58,33 @@ export const memoryInput = z.strictObject({
 });
 /** @typedef {z.infer<typeof memoryInput>} Input */
 
+/** Check both literal text and credentials split across tabs or carriage returns.
+ * @param {string} text - One representation of the field
+ */
+const sensitive = text =>
+  scrubText(text, Infinity) !== text ||
+  /-----BEGIN .*PRIVATE KEY-----/i.test(text);
+
 /**
  * Reject credentials even when split by control characters.
  * @param {string} value - A field
  */
-export const clean = value => {
-  const text = value.replaceAll(/[^\P{Cc}\n]|\p{Cf}/gu, '').trim();
+export const cleanBody = value => {
+  const text = value.replaceAll(/[^\P{Cc}\t\n\r]|\p{Cf}/gu, '');
   if (
-    !text ||
-    scrubText(text, Infinity) !== text ||
-    /-----BEGIN .*PRIVATE KEY-----/i.test(text)
+    !text.trim() ||
+    sensitive(text) ||
+    (/[\t\r]/.test(text) && sensitive(text.replaceAll(/[\t\r]/g, '')))
   ) {
     throw invalid('Empty memory field or possible credential');
   }
   return text;
 };
+
+/** Trim surrounding whitespace only for titles and tags.
+ * @param {string} value - Metadata field
+ */
+export const clean = value => cleanBody(value).trim();
 
 /**
  * Open only rows already authorized in SQL.

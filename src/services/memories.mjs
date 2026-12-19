@@ -3,7 +3,13 @@ import { newId } from '#core/ids.mjs';
 
 import { createAuditService } from './audit.mjs';
 import { grant, assigned, resolve, read } from './memory-access.mjs';
-import { fields, clean, rankContext, memoryInput } from './memory-content.mjs';
+import {
+  fields,
+  clean,
+  cleanBody,
+  rankContext,
+  memoryInput,
+} from './memory-content.mjs';
 import { similarities, unchangedEmbedding } from './memory-embeddings.mjs';
 import { preview, markdown } from './memory-markdown.mjs';
 import { proposals } from './memory-suggestions.mjs';
@@ -117,7 +123,7 @@ const save = async (deps, p, q, { old, id }) => {
   }
   const value = {
     title: clean(data.data.title),
-    body: clean(data.data.body),
+    body: cleanBody(data.data.body),
     tags: (data.data.tags ?? []).map(clean),
   };
   const embedding = unchangedEmbedding(old, value);

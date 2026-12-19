@@ -240,3 +240,60 @@ it('filters private rows before backfill and skips proposals after personal cont
   await setImmediate();
   assert.equal(calls.length, 0);
 });
+
+it('round trips comma tags and literal reference text through edits and imports', async () => {
+  await using test = await createTestServices();
+  const s = test.services;
+  const tags = ['sales, EU', 'beta'];
+  const body = '  build:\r\n\techo done\n';
+  const created = await memoryCommand(s, admin, {
+    action: 'create',
+    scope: 'shared',
+    title: 'Recipe',
+    tags,
+    body: `\0\u0007${body}\u202e\u200b`,
+  });
+  assert.ok('ids' in created);
+  const list = await memoryCommand(s, admin, { action: 'list', tags });
+  assert.ok('items' in list && list.items);
+  assert.equal(list.items[0].body, body);
+  await assert.rejects(
+    memoryCommand(s, admin, {
+      action: 'update',
+      id: created.ids[0],
+      body: 'Authori\tzation: abc123456789',
+    }),
+    /possible credential/
+  );
+  const edited = `${body}\t  echo more  \r\n`;
+  await memoryCommand(s, admin, {
+    action: 'update',
+    id: created.ids[0],
+    body: edited,
+  });
+  const exported = await memoryCommand(s, admin, { action: 'export' });
+  assert.ok('items' in exported && exported.items);
+  assert.deepEqual(exported.items[0].tags, tags);
+  assert.equal(exported.items[0].body, edited);
+  const imported = await memoryCommand(s, admin, {
+    action: 'import',
+    items: exported.items,
+  });
+  assert.ok('ids' in imported);
+  const copy = await memoryCommand(s, admin, {
+    action: 'list',
+    id: imported.ids[0],
+  });
+  assert.ok('items' in copy && copy.items);
+  assert.deepEqual(copy.items[0].tags, tags);
+  assert.equal(copy.items[0].body, edited);
+  const recipe = '\tfirst\r\n  second\r\n\tthird';
+  const files = [{ name: 'notes.md', text: `# Recipe\r\n\r\n${recipe}` }];
+  await memoryCommand(s, admin, { action: 'import', scope: 'shared', files });
+  const pending = await memoryCommand(s, admin, {
+    action: 'list',
+    status: 'pending',
+  });
+  assert.ok('items' in pending && pending.items);
+  assert.equal(pending.items[0].body, recipe);
+});

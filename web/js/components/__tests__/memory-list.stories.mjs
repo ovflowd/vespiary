@@ -8,7 +8,7 @@ const note = {
   id: 'one',
   title: 'Running tests',
   body: 'The integration suite uses a disposable database.',
-  tags: ['testing', 'database'],
+  tags: ['sales, EU', 'beta'],
   status: 'active',
   source: 'person',
   pinned: true,
@@ -48,12 +48,19 @@ export const EditPersonal = {
   render: () => html`<${MemoryPage} />`,
   beforeEach: () => {
     const real = globalThis.fetch;
-    globalThis.fetch = async input =>
-      Response.json(
+    let saved = note;
+    globalThis.fetch = async (input, init) => {
+      const command = JSON.parse(String(init?.body ?? '{}'));
+      if (command.action === 'update') {
+        saved = { ...note, ...command };
+        return Response.json({ ids: [note.id] });
+      }
+      return Response.json(
         String(input).endsWith('/projects')
           ? { projects: [] }
-          : { items: [note], total: 1, admin: false, personal: true }
+          : { items: [saved], total: 1, admin: false, personal: true }
       );
+    };
     return () => {
       globalThis.fetch = real;
     };
@@ -62,6 +69,47 @@ export const EditPersonal = {
     await userEvent.click(canvas.getByRole('tab', { name: 'Mine' }));
     const edit = await canvas.findByRole('button', { name: 'Edit' });
     await userEvent.click(edit);
-    await expect(canvas.getByDisplayValue(note.body)).toBeVisible();
+    const body = canvas.getByDisplayValue(note.body);
+    await userEvent.type(body, ' Edited');
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+    const edited = await canvas.findByText(`${note.body} Edited`);
+    await expect(edited).toBeVisible();
+    await expect(canvas.getByText('sales, EU · beta')).toBeVisible();
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof MemoryPage>} */
+export const Pagination = {
+  render: () => html`<${MemoryPage} />`,
+  beforeEach: () => {
+    const real = globalThis.fetch;
+    const items = Array.from({ length: 40 }, (_, i) => ({
+      ...note,
+      id: String(i),
+      title: `Note ${i + 1}`,
+    }));
+    globalThis.fetch = async (input, init) => {
+      if (String(input).endsWith('/projects')) {
+        return Response.json({ projects: [] });
+      }
+      const { offset, limit } = JSON.parse(String(init?.body));
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      return Response.json({
+        items: items.slice(offset, offset + limit),
+        total: items.length,
+      });
+    };
+    return () => {
+      globalThis.fetch = real;
+    };
+  },
+  play: async ({ canvas }) => {
+    const next = await canvas.findByRole('button', { name: 'Next' });
+    await userEvent.click(next);
+    const second = await canvas.findByText('Note 19');
+    await expect(second).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Previous' }));
+    const first = await canvas.findByText('Note 1');
+    await expect(first).toBeVisible();
   },
 };

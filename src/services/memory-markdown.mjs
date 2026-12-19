@@ -1,6 +1,6 @@
 import { invalid } from '#core/errors.mjs';
 
-import { clean, fields } from './memory-content.mjs';
+import { clean, cleanBody, fields } from './memory-content.mjs';
 
 /** @import {Input,Memory} from './memory-content.mjs' */
 
@@ -12,7 +12,8 @@ const split = ({ name, text }) => {
   let title = name.replace(/\.md$/i, '');
   let lines = [];
   let fence = '';
-  for (const line of [...text.replaceAll('\r\n', '\n').split('\n'), '# End']) {
+  for (const raw of [...text.split('\n'), '# End']) {
+    const line = raw.replace(/\r$/, '');
     const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
     if (marker) {
       if (!fence) {
@@ -23,14 +24,14 @@ const split = ({ name, text }) => {
     }
     const heading = !fence && /^ {0,3}#{1,6}\s+(.+)$/.exec(line);
     if (!heading) {
-      lines.push(line);
+      lines.push(raw);
       continue;
     }
-    const body = lines.join('\n').trim();
-    if (body) {
+    const body = lines.join('\n').replaceAll(/^\r?\n|\r$/g, '');
+    if (body.trim()) {
       const parsed = fields.safeParse({
         title: clean(title),
-        body: clean(body),
+        body: cleanBody(body),
       });
       if (!parsed.success) {
         throw invalid('Markdown section exceeds memory limits');
