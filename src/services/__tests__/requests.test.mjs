@@ -93,7 +93,7 @@ describe('requests service', () => {
     assert.equal(count, 1);
   });
 
-  it('keeps who closed a request, and reopens it without reopening on a reply', async () => {
+  it('rejects replies until the request is reopened', async () => {
     const posted = await t.services.requests.post({
       text: 'deploy',
       source: 'web',
@@ -107,13 +107,22 @@ describe('requests service', () => {
     assert.equal(closed.closedAt, t.clock.now());
 
     t.clock.advance(1000);
-    await t.services.requests.reply(posted.id, 'one more thing', {
-      by: 'other',
-      close: true,
-    });
-    const replied = await t.services.requests.get(posted.id);
-    assert.equal(replied.status, 'closed');
-    assert.equal(replied.closedBy, 'owner', 'a reply keeps the first close');
+    for (const close of [false, true]) {
+      await assert.rejects(
+        t.services.requests.reply(posted.id, 'one more thing', {
+          by: 'other',
+          close,
+        }),
+        {
+          code: 'E_CONFLICT',
+          message:
+            'the request is closed. An admin or orchestrator can reopen it before you reply',
+        }
+      );
+    }
+    const unchanged = await t.services.requests.get(posted.id);
+    assert.deepEqual(unchanged, closed);
+    assert.equal(t.eventsOf('request.replied').length, 0);
     assert.equal(t.eventsOf('request.closed').length, 1);
 
     const reopened = await t.services.requests.reopen(posted.id, {

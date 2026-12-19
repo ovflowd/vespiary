@@ -374,6 +374,16 @@ describe('MCP server', () => {
       close: true,
     });
 
+    const blocked = await call(clients.orchestrator, 'reply', {
+      id,
+      text: 'again',
+    });
+    assert.equal(blocked.isError, true);
+    assert.match(
+      blocked.text,
+      /the request is closed. An admin or orchestrator can reopen it before you reply/
+    );
+
     const mine = await ok(clients.agent, 'my_requests');
     assert.equal(mine.data.requests.length, 1);
     assert.equal(mine.data.requests[0].newReplies, 1);

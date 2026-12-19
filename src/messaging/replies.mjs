@@ -63,7 +63,7 @@ const personOf = async (services, personId) => {
  * @param {RelayDeps} deps - Relay dependencies
  * @param {ReplyTarget} target - Where it goes
  * @param {PendingReply} reply - The reply
- * @returns {Promise<'sent' | 'drop'>} Drop when the person cannot be reached on
+ * @returns {Promise<{ messageId: string } | 'drop'>} Drop when the person cannot be reached on
  * this platform
  */
 const sendDirect = async ({ services, hub, clock }, target, reply) => {
@@ -79,7 +79,7 @@ const sendDirect = async ({ services, hub, clock }, target, reply) => {
     header: false,
   });
 
-  await platform.sendDm({
+  const sent = await platform.sendDm({
     to: platformId,
     chatId: reply.chatId,
     text,
@@ -94,7 +94,7 @@ const sendDirect = async ({ services, hub, clock }, target, reply) => {
     });
   }
 
-  return 'sent';
+  return sent;
 };
 
 /**
@@ -104,7 +104,7 @@ const sendDirect = async ({ services, hub, clock }, target, reply) => {
  * @param {RelayDeps} deps - Relay dependencies
  * @param {ReplyTarget} target - Where it goes
  * @param {PendingReply} reply - The reply
- * @returns {Promise<'sent'>} Always sent once the platform accepted it
+ * @returns {Promise<{ messageId: string }>} Always sent once the platform accepted it
  */
 const sendToGroup = async ({ services, hub }, target, reply) => {
   const { runtime, platform, person, platformId } = target;
@@ -118,14 +118,14 @@ const sendToGroup = async ({ services, hub }, target, reply) => {
     text: reply.text,
   });
 
-  await platform.sendGroup({
+  const sent = await platform.sendGroup({
     text,
     mentions: person && platformId ? [{ platformId, name: person.name }] : [],
     replyTo:
       origin?.channelId === runtime.id ? (origin.messageId ?? null) : null,
   });
 
-  return 'sent';
+  return sent;
 };
 
 /**
@@ -133,7 +133,7 @@ const sendToGroup = async ({ services, hub }, target, reply) => {
  *
  * @param {RelayDeps} deps - Relay dependencies
  * @param {PendingReply} reply - The reply
- * @returns {Promise<'sent' | 'drop' | 'later'>} Later when the channel is down
+ * @returns {Promise<{ messageId: string } | 'drop' | 'later'>} Later when the channel is down
  */
 const deliver = async (deps, reply) => {
   const { services, hub, log } = deps;
@@ -164,7 +164,7 @@ const deliver = async (deps, reply) => {
   const send = reply.chatKind === 'dm' ? sendDirect : sendToGroup;
   const outcome = await send(deps, target, reply);
 
-  if (outcome === 'sent') {
+  if (outcome !== 'drop') {
     runtime.stats.sent += 1;
   }
 
@@ -176,7 +176,7 @@ const deliver = async (deps, reply) => {
  *
  * @param {RelayDeps} deps - Relay dependencies
  * @param {PendingReply} reply - The reply
- * @returns {Promise<'sent' | 'drop' | 'later' | 'retry'>} Retry when the send
+ * @returns {Promise<{ messageId: string } | 'drop' | 'later' | 'retry'>} Retry when the send
  * failed and may work later
  */
 const attempt = async (deps, reply) => {
@@ -266,7 +266,10 @@ const sweepOnce = async deps => {
     } else if (outcome === 'later') {
       blocked.add(reply.channelId);
     } else {
-      await services.requests.markDelivered(reply.id);
+      await services.requests.markDelivered(
+        reply.id,
+        outcome === 'drop' ? undefined : outcome.messageId
+      );
     }
   }
 };

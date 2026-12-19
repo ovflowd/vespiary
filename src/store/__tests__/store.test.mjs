@@ -54,14 +54,18 @@ for (const driver of DRIVERS) {
         first,
         MIGRATIONS.map(migration => migration.id)
       );
+      for (const [index, id] of first.entries()) {
+        assert.equal(id.split('_')[0], String(index + 1).padStart(3, '0'));
+      }
       const review = first.indexOf('016_review_install');
       assert.ok(review >= 0);
-      assert.deepEqual(first.slice(review + 1, review + 6), [
+      assert.deepEqual(first.slice(review + 1, review + 7), [
         '017_paging',
         '018_serial_queue',
         '019_account_verification',
         '020_account_failure',
         '021_credential_revision',
+        '022_request_followups',
       ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
@@ -86,6 +90,21 @@ for (const driver of DRIVERS) {
       ]);
       const repeated = await migrate(fresh.store);
       assert.deepEqual(repeated, []);
+    });
+
+    it('upgrades from credential revision to request follow-ups', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const previous = await migrate(fresh.store, {
+        migrations: MIGRATIONS.slice(0, 21),
+      });
+      assert.deepEqual(previous.slice(-2), [
+        '020_account_failure',
+        '021_credential_revision',
+      ]);
+      const applied = await migrate(fresh.store);
+      assert.equal(applied[0], '022_request_followups');
+      await fresh.store.all('SELECT parent_request_id FROM requests');
+      await fresh.store.all('SELECT platform_message_id FROM replies');
     });
 
     it('commits a transaction and rolls back on error', async () => {

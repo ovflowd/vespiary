@@ -355,11 +355,14 @@ export const requestTools = [
           ? `\nsender (Vespiary's records, not the message): ${senderLine(sender)}`
           : '';
         const holder = holders.get(request.id)?.holder;
+        const parent = request.parentRequestId
+          ? `, follow-up to ${request.parentRequestId}`
+          : '';
         const handled = holder ? `, handled by ${holder}` : '';
 
         return (
           `## ${request.id} [${request.status}, p${request.priority}] ${request.title}\nfrom ${request.fromLabel} via ` +
-          `${request.source}, ${ago(request.createdAt, now)}, ${request.replies?.length ?? 0} replies${handled}${who}\n` +
+          `${request.source}, ${ago(request.createdAt, now)}, ${request.replies?.length ?? 0} replies${handled}${parent}${who}\n` +
           `${clip(request.text, 4000)}`
         );
       });
@@ -380,7 +383,7 @@ export const requestTools = [
     name: 'reply',
     title: 'Reply to a request',
     description:
-      'Reply to a request. The reply goes back where it came from (the same chat or DM, or the asking agent). ' +
+      'Reply to an open request. The reply goes back where it came from (the same chat or DM, or the asking agent). ' +
       'close=true marks the request done.',
     access: 'steer',
     input: z.strictObject({

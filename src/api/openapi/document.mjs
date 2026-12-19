@@ -168,6 +168,10 @@ const responsesOf = op => {
     $ref: `#/components/responses/${op.oauthErrors ? 'OAuthError' : 'Error'}`,
   };
 
+  for (const status of op.errors ?? []) {
+    responses[String(status)] = responses.default;
+  }
+
   return responses;
 };
 
