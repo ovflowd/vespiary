@@ -1,6 +1,6 @@
 import { signal as observable } from '@preact/signals';
 import { Fragment } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { chatOpen, inboxOpen as open, toggleChat } from '../lib/chat.mjs';
@@ -66,7 +66,7 @@ export const Bell = () => {
 };
 
 /**
- * @param {{row:Entry,change:Change,drafts:ReplyDrafts}} props - Notice, state writer and inbox drafts
+ * @param {{row:Entry,change:Change,drafts?:ReplyDrafts}} props - Notice, state writer and inbox drafts
  * @returns {Markup} A single destination with independent controls
  */
 const Row = ({ row, change, drafts }) => {
@@ -123,11 +123,9 @@ const day = at => {
     : date.toLocaleDateString(undefined, { dateStyle: 'medium' });
 };
 
-/** @param {{items:Entry[],change:Change}} props - Visible rows
+/** @param {{items:Entry[],change:Change,drafts?:ReplyDrafts}} props - Visible rows and inbox drafts
  * @returns {Markup} Newest first */
-export const Inbox = ({ items, change }) => {
-  // A refresh discards older pages even when their requests are still open.
-  const [drafts] = useState(() => /** @type {ReplyDrafts} */ (new Map()));
+export const Inbox = ({ items, change, drafts }) => {
   return items.length
     ? html`<ul class="inbox-list" role="list" aria-label="Notification feed">
         ${items.map((row, i) => html`<${Fragment} key=${row.key}>${(!i || day(items[i - 1].at) !== day(row.at)) && html`<li role="presentation" class="inbox-day">${day(row.at)}</li>`}<${Row} row=${row} change=${change} drafts=${drafts} /><//>`)}
@@ -287,6 +285,11 @@ export const Notifications = () => {
   const slot = useRef(/** @type {HTMLElement|null} */ (null));
   const list = useRef(/** @type {HTMLDivElement|null} */ (null));
   const mounted = useDockTransition(visible, narrow, slot);
+  // A late reply from a closed inbox must never update the next session.
+  const drafts = useMemo(
+    () => (visible ? /** @type {ReplyDrafts} */ (new Map()) : undefined),
+    [visible]
+  );
 
   const controls = useFilters();
   const { data, error, reload, items, paging, change } = useFeed(
@@ -310,7 +313,7 @@ export const Notifications = () => {
     />
     <div class="inbox-scroll" ref=${list}>
       <${ErrorNotice} error=${error} retry=${reload} />
-      ${data ? html`<${Inbox} items=${items} change=${change} />${paging.next && html`<${PagingFooter} paging=${paging} />`}` : !error && html`<${Skeleton} />`}
+      ${data ? html`<${Inbox} items=${items} change=${change} drafts=${drafts} />${paging.next && html`<${PagingFooter} paging=${paging} />`}` : !error && html`<${Skeleton} />`}
     </div>
     ${settings && data && html`<${Modal} open title="Delivery settings" onClose=${() => setSettings(false)}><${Delivery} ...${data} reload=${reload} close=${() => setSettings(false)} /><//>`}
   </div>`;

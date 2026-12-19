@@ -55,6 +55,19 @@ const Replies = ({ replies }) => {
 /** @typedef {Map<string, Signal<ReplyDraft>>} ReplyDrafts */
 
 /**
+ * Sends the reply as it was when the user clicked Send.
+ * @param {string} id - Request id
+ * @param {ReplyDraft} draft - Submitted snapshot
+ */
+const sendReply = async (id, { text, close }) => {
+  await api.post(`/requests/${encodeURIComponent(id)}/reply`, {
+    text: text.trim(),
+    close,
+  });
+  toast(close ? 'Replied and closed.' : 'Reply sent.', 'ok');
+};
+
+/**
  * Replies to an open request and optionally closes it.
  *
  * @param {{ id: string, drafts?: ReplyDrafts, onSent: (closed: boolean) => Promise<void> | void }}
@@ -67,7 +80,8 @@ export const ReplyForm = ({ id, drafts, onSent }) => {
   );
   const { text, close, busy } = draft.value;
 
-  /** @param {Partial<ReplyDraft>} changes - Edits or submission state */
+  /** @param {Partial<ReplyDraft>} changes - Edits or submission state
+   * @returns {ReplyDraft} New snapshot */
   const update = changes => {
     const next = { ...draft.peek(), ...changes };
     draft.value = next;
@@ -76,6 +90,7 @@ export const ReplyForm = ({ id, drafts, onSent }) => {
     } else {
       drafts?.delete(id);
     }
+    return next;
   };
 
   /** @param {SubmitEvent} event - The form's submit */
@@ -86,16 +101,15 @@ export const ReplyForm = ({ id, drafts, onSent }) => {
       return;
     }
 
-    update({ busy: true });
+    const submitted = update({ busy: true });
 
     try {
-      await api.post(`/requests/${encodeURIComponent(id)}/reply`, {
-        text: text.trim(),
-        close,
-      });
-      toast(close ? 'Replied and closed.' : 'Reply sent.', 'ok');
-      update({ text: '', close: false });
-      await onSent(close);
+      await sendReply(id, submitted);
+      // Each edit replaces the snapshot, even in a reopened copy of the form.
+      if (draft.peek() === submitted) {
+        update({ text: '', close: false });
+      }
+      await onSent(submitted.close);
     } catch (error) {
       toast(/** @type {Error} */ (error).message, 'danger');
     } finally {

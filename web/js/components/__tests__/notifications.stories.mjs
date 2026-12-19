@@ -342,6 +342,125 @@ export const LiveReplyMovedToPageTwo = {
   },
 };
 
+/** @param {ReturnType<typeof within>} canvas - Open inbox with one request */
+const openReply = async canvas => {
+  const button = await canvas.findByRole('button', { name: 'Reply' });
+  await userEvent.click(button);
+  return canvas.findByRole('textbox', { name: 'Reply' });
+};
+
+const closeInbox = { name: /^Close( notifications)?$/ };
+const closeRequest = { name: 'Close the request' };
+
+/** @param {ReturnType<typeof within>} canvas - Notifications story */
+const startDraft = async canvas => {
+  await userEvent.click(canvas.getByRole('button', { name: /Notifications,/ }));
+  await waitFor(() =>
+    expect(canvas.getByRole('button', closeInbox)).toHaveFocus()
+  );
+  const editor = await openReply(canvas);
+  await userEvent.type(editor, 'Use main');
+  await expect(editor).toHaveValue('Use main');
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const PendingReplyMovedToPageTwo = {
+  ...LiveReplyMovedToPageTwo,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const pending = Promise.withResolvers();
+    api.post = fn(() => pending.promise);
+    await startDraft(canvas);
+    const send = { name: 'Send reply' };
+    await userEvent.click(canvas.getByRole('button', send));
+    await expect(api.post).toHaveBeenCalledWith('/requests/one/reply', {
+      text: 'Use main',
+      close: false,
+    });
+
+    feed.refresh([...parked.slice(0, 30), request]);
+    await canvas.findByText('Private job 1', {}, { timeout: 3000 });
+    const last = await canvas.findByText('Private job 30');
+    last.scrollIntoView();
+    const reopened = await openReply(canvas);
+    await expect(reopened).toHaveValue('Use main');
+    await expect(canvas.getByRole('button', send)).toBeDisabled();
+    await userEvent.clear(reopened);
+    await userEvent.type(reopened, 'Unsent next reply');
+    const close = canvas.getByRole('checkbox', closeRequest);
+    await userEvent.click(close);
+    pending.resolve({});
+    await waitFor(() =>
+      expect(canvas.getByRole('button', send)).not.toHaveAttribute('aria-busy')
+    );
+    await expect(reopened).toHaveValue('Unsent next reply');
+    await expect(close).toBeChecked();
+    await expect(api.post).toHaveBeenCalledTimes(1);
+  },
+};
+
+/** @param {ReturnType<typeof within>} canvas - Inbox after a remount */
+const checkDraft = async canvas => {
+  const editor = await openReply(canvas);
+  await expect(editor).toHaveValue('Use main');
+  await expect(canvas.getByRole('checkbox', closeRequest)).toBeChecked();
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const FilteredReply = {
+  ...LiveReply,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await startDraft(canvas);
+    await userEvent.click(canvas.getByRole('checkbox', closeRequest));
+    const get = api.get;
+    const pending = Promise.withResolvers();
+    api.get = (url, options) =>
+      url.includes('actions=1') ? pending.promise : get(url, options);
+    await userEvent.click(canvas.getByRole('button', { name: 'Needs action' }));
+    await waitFor(() =>
+      expect(canvas.queryByText('Choose a branch')).toBeNull()
+    );
+    pending.resolve({ items: [request] });
+    await checkDraft(canvas);
+
+    await userEvent.click(canvas.getByRole('button', closeInbox));
+    await userEvent.click(
+      canvas.getByRole('button', { name: /Notifications,/ })
+    );
+    const empty = await openReply(canvas);
+    await expect(empty).toHaveValue('');
+    await expect(canvas.getByRole('checkbox', closeRequest)).not.toBeChecked();
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const ResizedReply = {
+  ...LiveReply,
+  beforeEach: () => {
+    feed = liveFeed([request]);
+    const original = window.matchMedia;
+    const breakpoint = original('(width < 760px)');
+    window.matchMedia = query =>
+      query === breakpoint.media ? breakpoint : original(query);
+    return () => {
+      window.matchMedia = original;
+      feed.cleanup();
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await startDraft(canvas);
+    await userEvent.click(canvas.getByRole('checkbox', closeRequest));
+    const breakpoint = matchMedia('(width < 760px)');
+    const narrow = !breakpoint.matches;
+    Object.defineProperty(breakpoint, 'matches', { value: narrow });
+    breakpoint.dispatchEvent(new Event('change'));
+    await canvas.findByRole(narrow ? 'dialog' : 'complementary');
+    await checkDraft(canvas);
+  },
+};
+
 /** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
 export const RevokedDuringLoad = {
   ...RevokedProject,
