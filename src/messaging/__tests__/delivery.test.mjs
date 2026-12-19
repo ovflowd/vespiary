@@ -40,7 +40,7 @@ describe('notifications', () => {
   it('mentions only the named people, never everyone', async () => {
     h = await createHarness();
     await notify(h, { kind: 'info', text: 'deploy finished', to: ['bob'] });
-    await notify(h, { kind: 'alert', text: 'disk almost full', to: ['all'] });
+    await notify(h, { kind: 'alert', text: 'disk almost full' });
     const [first, second] = groups(h);
     assert.deepEqual(first?.mentions, [
       { platformId: PHONES.bob, name: 'Bob' },
@@ -52,7 +52,11 @@ describe('notifications', () => {
 
   it('resolves roles and comma lists', async () => {
     h = await createHarness();
-    await notify(h, { kind: 'info', text: 'x', to: ['owner,approver'] });
+    await notify(h, {
+      kind: 'info',
+      text: 'x',
+      to: ['role:owner,role:approver'],
+    });
     assert.deepEqual(
       groups(h)[0]
         ?.mentions.map(mention => mention.name)
@@ -68,6 +72,7 @@ describe('notifications', () => {
     assert.equal(dm?.to, PHONES.carol);
     assert.match(dm?.text ?? '', /Which branch\?/);
     const [group] = groups(h);
+    assert.doesNotMatch(group?.text ?? '', /Which branch/);
     assert.match(group?.text ?? '', /Question sent by private message/);
     assert.match(group?.text ?? '', /Sent to Carol as a private message/);
     assert.deepEqual(group?.mentions, []);
@@ -80,8 +85,17 @@ describe('notifications', () => {
       text: 'Which branch?',
       to: ['carol', 'bob'],
     });
-    assert.equal(dms(h).length, 1);
+    assert.deepEqual(
+      dms(h)
+        .map(dm => dm.to)
+        .toSorted(),
+      [PHONES.carol, PHONES.bob].toSorted()
+    );
+    for (const dm of dms(h)) {
+      assert.match(dm.text, /Which branch/);
+    }
     const [group] = groups(h);
+    assert.doesNotMatch(group?.text ?? '', /Which branch/);
     assert.match(group?.text ?? '', /Also sent to Carol as a private message/);
     assert.deepEqual(group?.mentions, [
       { platformId: PHONES.bob, name: 'Bob' },
@@ -93,6 +107,7 @@ describe('notifications', () => {
     h.platform().memory.refuseDm(PHONES.carol);
     await notify(h, { kind: 'question', text: 'Which branch?', to: ['carol'] });
     assert.equal(dms(h).length, 0);
+    assert.doesNotMatch(groups(h)[0]?.text ?? '', /Which branch/);
     assert.deepEqual(groups(h)[0]?.mentions, [
       { platformId: PHONES.carol, name: 'Carol' },
     ]);
@@ -136,6 +151,13 @@ describe('notifications', () => {
     await h.hub.drainOutbox();
     assert.equal(groups(h, 'wa').length, 1);
     assert.equal(groups(h, 'wa2').length, 1);
+    const owner = await h.services.people.get('Alice');
+    const thread = await h.services.webChat.list(owner.id);
+    assert.equal(
+      thread.length,
+      1,
+      'a group retry does not repeat the web notice'
+    );
     const remaining = await h.services.kv.keys(OUTBOX_NAMESPACE);
     assert.deepEqual(remaining, []);
   });
@@ -655,52 +677,80 @@ describe('channel supervision', () => {
   });
 });
 
-describe('notify_humans intake', () => {
-  it('delivers messaging.notify events once, also after a restart', async () => {
+describe('private delivery', () => {
+  it('pins a person named owner across a rename and alias reuse', async () => {
     h = await createHarness();
-    await h.services.eventsLog.append('messaging.notify', {
-      data: {
-        kind: 'question',
-        text: 'Ship it today?',
-        to: ['bob'],
-        dm: false,
-        channel: null,
-        by: 'orchestrator',
-      },
-    });
-    await h.hub.intake.pass();
-    await h.hub.drainOutbox();
-    const [question] = groups(h);
-    assert.match(question?.text ?? '', /Ship it today\?/);
-    assert.deepEqual(question?.mentions, [
-      { platformId: PHONES.bob, name: 'Bob' },
-    ]);
-    await h.hub.stop();
-    await h.hub.start();
-    await h.hub.intake.pass();
-    await h.hub.drainOutbox();
-    assert.equal(
-      groups(h).length,
-      0,
-      'the restarted channel sends nothing again'
+    const original = await h.services.people.create({ name: 'owner' });
+    await enqueueNotification(
+      h.services,
+      { text: 'private', dm: true, to: ['owner'] },
+      { now: h.clock.now() }
     );
-    const cursor = await h.services.kv.get('messaging-intake', 'notifyCursor');
-    assert.equal(typeof cursor, 'number');
+    await h.services.people.update(original.id, { name: 'Else' });
+    const other = await h.services.people.create({ name: 'owner' });
+    await h.hub.drainOutbox();
+    const threadBefore = await h.services.webChat.list(original.id);
+    assert.equal(threadBefore[0]?.text, 'private');
+    const otherThread = await h.services.webChat.list(other.id);
+    assert.deepEqual(otherThread, []);
+    assert.deepEqual(dms(h), []);
   });
-
-  it('skips malformed events', async () => {
+  it('scrubs synthetic credentials before storage and limits announcement fields', async () => {
     h = await createHarness();
-    await h.services.eventsLog.append('messaging.notify', {
-      data: { kind: 'shout', text: 'x' },
-    });
-    await h.services.eventsLog.append('messaging.notify', {
-      data: { kind: 'info', text: 'valid one' },
-    });
-    await h.hub.intake.pass();
-    await h.hub.drainOutbox();
-    assert.deepEqual(
-      groups(h).map(item => /valid one/.test(item.text)),
-      [true]
+    const marker = 'ghp_SYNTHETIC123456789';
+    const { id } = await enqueueNotification(
+      h.services,
+      { text: marker, to: ['Alice'], dm: true },
+      { now: h.clock.now() }
     );
+    const stored = await h.services.kv.get(OUTBOX_NAMESPACE, id);
+    assert.ok(!JSON.stringify(stored).includes(marker));
+    const approval = await h.services.approvals.create({
+      requestedBy: 'bot',
+      kind: 'command',
+      summary: marker,
+      detail: { command: marker, extra: 'privateField' },
+    });
+    assert.ok(!JSON.stringify(approval).includes(marker));
+    await h.settle();
+    assert.doesNotMatch(JSON.stringify(h.sent('wa')), /SYNTHETIC|privateField/);
+  });
+  it('budgets explicit web DMs, exempts alerts and retries once', async () => {
+    h = await createHarness({ messaging: { rateLimit: { perHour: 1 } } });
+    const person = await h.services.people.create({ name: 'WebOnly' });
+    for (const text of ['one', 'two', 'alert']) {
+      await notify(h, {
+        text,
+        kind: text === 'alert' ? 'alert' : 'info',
+        dm: true,
+        to: ['WebOnly'],
+      });
+    }
+    const thread = () => h?.services.webChat.list(person.id);
+    const initial = await thread();
+    assert.equal(initial?.length, 2);
+    h.clock.advance(3600001);
+    await h.hub.drainOutbox();
+    const later = await thread();
+    assert.equal(later?.at(-1)?.text, 'two');
+  });
+  it('refuses chat decisions by the requester even after renaming', async () => {
+    h = await createHarness();
+    const person = await h.services.people.get('Alice');
+    const approval = await h.services.approvals.create({
+      kind: 'test',
+      requestedBy: 'old label',
+      requesterId: person.id,
+      summary: 'self',
+    });
+    await h.settle();
+    for (const answer of ['yes', 'no']) {
+      await h.receive({
+        from: PHONES.alice,
+        text: `${answer} ${approval.ref}`,
+      });
+      const pending = await h.services.approvals.get(approval.id);
+      assert.equal(pending.state, 'pending');
+    }
   });
 });

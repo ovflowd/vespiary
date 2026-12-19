@@ -20,6 +20,7 @@ export interface Auth {
   actor: string;
   via: 'socket' | 'token' | 'web';
   tokenId?: string;
+  principal?: string;
   /** The token scope, e.g. `job:<id>`. */
   scope?: string | null;
   sessionHash?: string;

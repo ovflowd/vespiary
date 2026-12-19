@@ -2,7 +2,8 @@ import { ID_PREFIX } from '#core/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 
-import { bindOperations, fromJson, toJson } from './utils.mjs';
+import { effectivePermissions, listensTo } from './permissions.mjs';
+import { sqlList, bindOperations, fromJson, toJson } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /**
@@ -65,51 +66,103 @@ const uploadOf = row => ({
 const append = async ({ store, clock }, input) => {
   const row = await store.get(
     `INSERT INTO web_chat_messages
-       (person_id, direction, kind, text, parts, request_id, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+       (person_id, direction, kind, text, parts, request_id, created_at, owner_only, approval_id, project_id, required_roles)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
     [
       input.personId,
       input.direction,
       input.kind,
-      input.text,
+      input.kind === 'approval' ? '' : input.text,
       toJson(input.parts ?? []),
       input.requestId ?? null,
       clock.now(),
+      input.ownerOnly ? 1 : 0,
+      input.approvalId ?? null,
+      input.projectId ?? null,
+      input.requiredRoles ? toJson(input.requiredRoles) : null,
     ]
   );
 
   return messageOf(/** @type {Row} */ (row));
 };
 
+/** @typedef {ServiceDeps & {people: import('./types.d.ts').Services['people']}} ChatDeps */
+
+/**
+ * Apply the same current rights before pagination and before counting.
+ * @param {ChatDeps} deps - Services
+ * @param {string} personId - Thread owner
+ * @returns {Promise<{sql:string, params:string[]}>} Visible rows
+ */
+const visibility = async ({ people }, personId) => {
+  const person = await people.get(personId, { idOnly: true });
+  const { projects, actions } = effectivePermissions(person);
+  const conditions = ['person_id = ?'];
+  const params = [personId];
+  if (
+    !listensTo(person, { chatKind: 'dm', channelId: 'web' }) ||
+    !actions.some(action => action === 'ask' || action === 'request')
+  ) {
+    conditions.push('1=0');
+  }
+  if (!person.roles.includes('owner')) {
+    conditions.push('owner_only = 0');
+  }
+  const matches = person.roles.map(role => {
+    params.push(`%"${role}"%`);
+    return 'required_roles LIKE ?';
+  });
+  conditions.push(`(${['required_roles IS NULL', ...matches].join(' OR ')})`);
+  if (!actions.includes('approve')) {
+    conditions.push("kind <> 'approval'");
+  }
+  conditions.push(
+    "(kind <> 'approval' OR EXISTS (SELECT 1 FROM approvals a WHERE a.id = web_chat_messages.approval_id))"
+  );
+  if (projects) {
+    let allowed = '1=0';
+    if (projects.length) {
+      allowed = `project_id IN (SELECT id FROM projects WHERE id IN ${sqlList(projects)} OR name IN ${sqlList(projects)})`;
+      params.push(...projects, ...projects);
+    }
+    conditions.push(
+      `((project_id IS NULL AND kind <> 'approval') OR ${allowed})`
+    );
+  }
+  return { sql: conditions.join(' AND '), params };
+};
+
 /**
  * A person's messages after `after`, oldest first; without `after`, the
  * newest page.
  *
- * @param {ServiceDeps} deps - The store
+ * @param {ChatDeps} deps - The store
  * @param {string} personId - Whose thread
  * @param {{ after?: number, before?:number, limit?: number }} [page] - Where to start, and
  * how many
  * @returns {Promise<WebChatMessage[]>} The messages
  */
-const list = async ({ store }, personId, page = {}) => {
+const list = async (deps, personId, page = {}) => {
+  const { store } = deps;
+  const { sql, params } = await visibility(deps, personId);
   const limit = Math.min(page.limit ?? PAGE_LIMIT, PAGE_LIMIT);
 
   if (page.after !== undefined) {
     const rows = await store.all(
-      `SELECT * FROM web_chat_messages WHERE person_id = ? AND id > ?
+      `SELECT * FROM web_chat_messages WHERE ${sql} AND id > ?
        ORDER BY id LIMIT ?`,
-      [personId, page.after, limit]
+      [...params, page.after, limit]
     );
 
     return rows.map(messageOf);
   }
 
   const rows = await store.all(
-    `SELECT * FROM web_chat_messages WHERE person_id = ?
+    `SELECT * FROM web_chat_messages WHERE ${sql}
      ${page.before === undefined ? '' : 'AND id < ?'} ORDER BY id DESC LIMIT ?`,
     page.before === undefined
-      ? [personId, limit]
-      : [personId, page.before, limit]
+      ? [...params, limit]
+      : [...params, page.before, limit]
   );
 
   return rows.map(messageOf).toReversed();
@@ -118,12 +171,14 @@ const list = async ({ store }, personId, page = {}) => {
 /**
  * How far a person read, and how many answers came after that.
  *
- * @param {ServiceDeps} deps - The store
+ * @param {ChatDeps} deps - The store
  * @param {string} personId - Whose thread
  * @returns {Promise<{ readId: number, unread: number }>} The last message
  * read, and the answers since
  */
-const readState = async ({ store }, personId) => {
+const readState = async (deps, personId) => {
+  const { store } = deps;
+  const { sql, params } = await visibility(deps, personId);
   const read = await store.get(
     'SELECT read_id FROM web_chat_reads WHERE person_id = ?',
     [personId]
@@ -131,8 +186,8 @@ const readState = async ({ store }, personId) => {
   const readId = read ? Number(read.read_id) : 0;
   const count = await store.get(
     `SELECT COUNT(*) AS n FROM web_chat_messages
-     WHERE person_id = ? AND direction = 'out' AND id > ?`,
-    [personId, readId]
+     WHERE ${sql} AND direction = 'out' AND id > ?`,
+    [...params, readId]
   );
 
   return { readId, unread: Number(count?.n ?? 0) };
@@ -391,7 +446,7 @@ const uploadPaths = async ({ store }) => {
  * upload, and how far they read. Requests and replies stay where they are;
  * this only keeps what the panel shows.
  *
- * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {ChatDeps} deps - The store, transactor and clock
  * @returns The web chat service
  */
 export const createWebChatService = deps =>

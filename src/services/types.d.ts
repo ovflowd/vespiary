@@ -82,6 +82,7 @@ export interface Subject {
 
 /** Who did something, as events and audit entries record it. */
 export interface Actor {
+  principal?: string;
   by: string;
 }
 

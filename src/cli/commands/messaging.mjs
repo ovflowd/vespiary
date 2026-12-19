@@ -222,7 +222,7 @@ const registerNotify = (io, messaging) => {
     )
     .option(
       '--to <names>',
-      'people or roles to mention (comma-separated)',
+      'people or role:owner etc. to mention (comma-separated)',
       list
     )
     .option('--dm', 'send privately to --to instead of the groups')

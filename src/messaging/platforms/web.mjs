@@ -1,4 +1,5 @@
 import { invalid } from '#core/errors.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
 import { PlatformBase } from './base.mjs';
 
@@ -151,7 +152,12 @@ export class WebPlatform extends PlatformBase {
       personId: message.to,
       direction: 'out',
       kind: webKind(message.kind),
-      text: message.text,
+      text:
+        message.kind === 'approval' ? '' : scrubText(message.text, Infinity),
+      requiredRoles: message.requiredRoles,
+      ownerOnly: message.ownerOnly,
+      projectId: message.projectId,
+      approvalId: message.approvalId,
       parts: partsOf(message),
       requestId: message.requestId ?? null,
     });

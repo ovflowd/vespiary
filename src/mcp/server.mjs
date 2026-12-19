@@ -224,7 +224,10 @@ export const buildMcpServer = (ctx, auth, client = null) => {
             ctx,
             services: ctx.services,
             auth,
-            actor: { by: auth.actor },
+            actor: {
+              by: auth.actor,
+              principal: auth.personId ?? auth.principal ?? auth.actor,
+            },
             log,
             client: clientOf(server.server.getClientVersion()) ?? client,
             elicit: elicitFor(server, extra),

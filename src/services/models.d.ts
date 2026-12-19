@@ -218,6 +218,7 @@ export interface Approval {
 }
 
 export interface ApprovalDecision {
+  principal?: string;
   approve: boolean;
   by: string;
   via: string;

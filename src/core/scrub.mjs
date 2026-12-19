@@ -35,7 +35,7 @@ const TELEGRAM_BOT = /\/bot\d+:[\w-]+/g;
 
 /** Token formats known by their prefix: GitHub, Anthropic, OpenAI, Slack, JWTs. */
 const KNOWN_TOKENS =
-  /\b(?:(?:vsp_[a-z]+_[a-z0-9]+_|hf_|gloas-|gh[pousr]_|github_pat_|glpat-|glptt-)[\w-]+|sk-[\w-]{16,}|xox[abposr]-[\w-]+|xapp-[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+)/g;
+  /(?:(?:vsp_[a-z]+_[a-z0-9]+_|hf_|gloas-|gh[pousr]_|github_pat_|glpat-|glptt-)[\w-]+|sk-[\w-]{16,}|xox[abposr]-[\w-]+|xapp-[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+)/g;
 
 /** @typedef {string | null | undefined} Credential */
 

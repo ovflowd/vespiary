@@ -59,7 +59,7 @@ export const ChannelsPanel = () => {
       fallback=${html`<${Card}><${Empty} title="No channels yet">Add one to reach Vespiary from your phone.<//><//>`}
     >
       <div class="grid wide">
-        ${channels.map(channel => html`<${ChannelCard} channel=${channel} allIds=${ids} onChanged=${messaging.reload} />`)}
+        ${channels.filter(channel => channel.platform !== 'web').map(channel => html`<${ChannelCard} channel=${channel} allIds=${ids} onChanged=${messaging.reload} />`)}
       </div>
     <//>
     <${Modal}

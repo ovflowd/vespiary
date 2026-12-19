@@ -21,9 +21,9 @@ export const WebChatCard = () => {
     actions=${html`<${Badge} tone="neutral">${on ? 'Built in' : 'Off'}<//>`}
   >
     <p class="muted">
-      Chat with the orchestrator from this dashboard. Anyone in People who may
-      ask can use it; owners and approvers can attach files. Turn it
-      ${on ? 'off' : 'on'} in
+      Receive notifications and chat with the orchestrator from this dashboard.
+      Anyone in People who may ask can use it; owners and approvers can attach
+      files. Turn it ${on ? 'off' : 'on'} in
       <a href=${href('/settings/messaging')}>Settings → messaging</a>.
     </p>
     ${

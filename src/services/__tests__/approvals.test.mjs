@@ -1,11 +1,29 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
+import { scrubText } from '#core/scrub.mjs';
+import { createApprovalSchema } from '#services/approval-input.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 /** @import { PersonPermissions } from '../types.d.ts' */
+
+it('rejects credentials embedded in approval session ids', () => {
+  const schema = createApprovalSchema.shape.sessionId;
+  const embedded = `session_ghp_${'a'.repeat(36)}`;
+  assert.equal(scrubText(embedded), 'session_[redacted]');
+  for (const id of [embedded, 'chatglpat-short', 's_A1b2C3d4E5f6G7h8I9j0']) {
+    assert.equal(schema.safeParse(id).success, false);
+  }
+  for (const id of [
+    's1',
+    'chat_session-42',
+    '550e8400-e29b-41d4-a716-446655440000',
+  ]) {
+    assert.equal(schema.parse(id), id);
+  }
+});
 
 for (const driver of DRIVERS) {
   describe(`approvals service (${driver})`, () => {

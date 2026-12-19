@@ -77,6 +77,16 @@ describe('messaging routes', () => {
     assert.deepEqual(slack.secrets, ['botToken', 'appToken']);
   });
 
+  it('counts the built-in channel before any app is configured', async () => {
+    const listed = await call('/channels');
+    assert.deepEqual(
+      listed.body.channels.map(
+        (/** @type {any} */ channel) => channel.platform
+      ),
+      ['web']
+    );
+  });
+
   it('refuses a channel without its required secrets', async () => {
     const { status, body } = await call('/channels', {
       method: 'POST',

@@ -118,7 +118,10 @@ const append = async (state, type, subject, data = {}) => {
     nodeId: state.nodeId,
     subjectKind: subject?.kind ?? null,
     subjectId: subject?.id ?? null,
-    data: deliveryData(type, data),
+    data:
+      type === 'messaging.notify'
+        ? { id: data.id, kind: data.kind, count: data.count }
+        : deliveryData(type, data),
     level: levelOf(type, data),
   };
   const pending = state.pending.getStore();

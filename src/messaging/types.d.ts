@@ -7,6 +7,7 @@ import type { Paths } from '#core/types.d.ts';
 import type { Person, PersonAction, Services } from '#services/types.d.ts';
 
 import type { DEFAULT_INTERVALS, STATUS_REASONS } from './constants.mjs';
+import type { DirectMessage } from './direct-message.d.ts';
 import type { Hub } from './hub.mjs';
 import type { notifySchema } from './model.mjs';
 import type { internalNotifySchema } from './outbox.mjs';
@@ -180,18 +181,7 @@ export interface GroupMessage {
   replyTo?: string | null;
 }
 
-export interface DirectMessage {
-  to: string;
-  text: string;
-  chatId?: string | null;
-  /** What it is, for a platform that shows more than text (the dashboard). */
-  kind?: string;
-  /** The approval it announces. */
-  ref?: string | null;
-  /** The request it answers. */
-  requestId?: string | null;
-}
-
+export type { DirectMessage };
 export interface ReactionRequest {
   chatId: string;
   messageId: string;

@@ -1,6 +1,6 @@
 import { jobInProjects, textSearch } from './utils.mjs';
 
-/** @import { Approval, SqlCondition } from './types.d.ts' */
+/** @import { Approval, ServiceDeps, SqlCondition } from './types.d.ts' */
 
 /** The columns a search of approvals looks in. */
 const SEARCH_COLUMNS = [
@@ -74,3 +74,24 @@ export const approvalConditions = query => [
       ],
   jobInProjects('job_id', query.projectIds),
 ];
+
+/**
+ * The project an approval is about: its job's, or null for one tied to no
+ * job.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {Approval} approval - The approval
+ * @returns {Promise<{ id: string, name: string } | null>} The project
+ */
+export const projectOf = async ({ store }, approval) => {
+  if (!approval.jobId) {
+    return null;
+  }
+
+  const row = await store.get(
+    'SELECT p.id, p.name FROM jobs j JOIN projects p ON p.id = j.project_id WHERE j.id = ?',
+    [approval.jobId]
+  );
+
+  return row ? { id: row.id, name: row.name } : null;
+};

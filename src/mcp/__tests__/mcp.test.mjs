@@ -741,7 +741,7 @@ describe('MCP server', () => {
     assert.equal(saved.data.value.maxRetries, 5);
   });
 
-  it('queues chat notifications for the messaging module', async () => {
+  it('keeps private notifications out of live events, replay and logs', async () => {
     await d.services.people.create({
       name: 'Alice',
       roles: ['owner'],
@@ -752,22 +752,32 @@ describe('MCP server', () => {
       to: ['Nobody'],
     });
     assert.match(unknown.text, /E_NOT_FOUND/);
+    const live = d.daemon.ctx.events.waitFor(
+      'messaging.notify',
+      () => true,
+      5000
+    );
     const sent = await ok(clients.orchestrator, 'notify_humans', {
+      dm: true,
       text: 'Blocked on a decision',
       kind: 'blocked',
-      to: ['Alice', 'approver'],
+      to: ['Alice'],
     });
-    assert.match(sent.text, /No messaging channel is enabled/);
+    assert.match(sent.text, /Queued for delivery \(web\)/);
     const event = await d.services.eventsLog.latest('messaging.notify');
     assert.deepEqual(event?.data, {
+      id: event?.data.id,
       kind: 'blocked',
-      text: 'Blocked on a decision',
-      to: ['Alice', 'approver'],
-      dm: false,
-      channel: null,
-      by: 'token:orchestrator',
+      count: 1,
     });
-
+    assert.match(String(event?.data.id), /^mo_/);
+    const emitted = await live;
+    assert.deepEqual(emitted?.data, event?.data);
+    const logs = await d.services.logs.list({
+      includeAudit: true,
+      q: 'Blocked on a decision',
+    });
+    assert.deepEqual(logs.entries, []);
     const people = await ok(clients.observer, 'list_people');
     assert.deepEqual(people.data.people[0].platforms, ['telegram']);
     assert.equal(

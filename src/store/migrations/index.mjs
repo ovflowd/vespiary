@@ -20,6 +20,8 @@ import * as accountVerification from './019_account_verification.mjs';
 import * as accountFailure from './020_account_failure.mjs';
 import * as credentialRevision from './021_credential_revision.mjs';
 import * as requestFollowups from './022_request_followups.mjs';
+import * as access from './023_notification_access.mjs';
+import * as notificationRoles from './024_notification_roles.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -47,4 +49,6 @@ export const MIGRATIONS = [
   accountFailure,
   credentialRevision,
   requestFollowups,
+  access,
+  notificationRoles,
 ];

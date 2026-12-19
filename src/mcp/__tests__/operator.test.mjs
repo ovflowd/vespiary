@@ -114,8 +114,9 @@ describe('MCP for people: the operator role and its tools', () => {
     assert.equal(approval.kind, 'mcp.confirm');
     assert.match(
       approval.summary,
-      /Delete 1 finished job\(s\) from the history: .*asked over MCP by token:operator \(operator/
+      /Delete 1 finished job\(s\) from the history: .*asked over MCP by token=\[redacted\]$/
     );
+    assert.equal(approval.requestedBy, 'token:operator');
     const kept = await d.services.jobs.get(job.id);
     assert.equal(kept.state, 'cancelled');
 

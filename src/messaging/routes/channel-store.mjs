@@ -5,6 +5,7 @@ import {
   CHANNEL_UPDATE_RETRIES,
   STATUS_REASONS,
 } from '../constants.mjs';
+import { channelsWithWeb } from '../web-chat.mjs';
 
 /**
  * @import {
@@ -47,7 +48,7 @@ const configView = config => ({
  */
 export const findChannel = async ({ services }, id) => {
   const messaging = await services.settings.get('messaging');
-  const config = messaging.channels.find(channel => channel.id === id);
+  const config = channelsWithWeb(messaging).find(channel => channel.id === id);
 
   if (!config) {
     throw notFound(`messaging channel ${id} not found`);

@@ -15,6 +15,7 @@ import {
   chatReadId,
   OPEN_KEY,
   chatPreference,
+  chatUnread,
 } from '../../lib/chat.mjs';
 import { html } from '../../lib/html.mjs';
 import { authState } from '../../lib/session.mjs';
@@ -217,8 +218,7 @@ const REFUSED_FILES = [
 ];
 
 /**
- * Answers the dashboard's reads for the approval card: the approval itself,
- * and nothing for its projects and jobs.
+ * Serves a pending approval.
  *
  * @returns {() => void} Puts the real fetch back
  */
@@ -300,9 +300,39 @@ export const Member = { args: { canAttach: false } };
 export const ProgressAndNotice = { args: { messages: PROGRESS } };
 
 /** @type {StoryObj<typeof ChatPanel>} */
+export const Notification = {
+  args: {
+    messages: [
+      message(1, {
+        kind: 'notice',
+        text: '**Alert** — The nightly backup failed on node-2.',
+      }),
+    ],
+  },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
 export const PendingApproval = {
   args: { messages: APPROVAL },
   beforeEach: fakeApprovals,
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const ReviewNotification = {
+  ...PendingApproval,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const link = await canvas.findByRole('link', {
+      name: 'Review approval R2DN',
+    });
+    await expect(link).toHaveAttribute(
+      'href',
+      expect.stringContaining('/approvals?ref=R2DN')
+    );
+    await expect(
+      canvas.queryByRole('button', { name: /^(Approve|Deny|Withdraw) R2DN/ })
+    ).toBeNull();
+  },
 };
 
 /** @type {StoryObj<typeof ChatPanel>} */
@@ -371,14 +401,21 @@ export const Phone = {
 /** @type {StoryObj<typeof ChatPanel>} */
 export const ButtonWithUnread = {
   beforeEach: () => {
-    chatMessages.value = CONVERSATION;
-    chatReadId.value = 2;
+    chatMessages.value = APPROVAL;
+    chatReadId.value = 0;
     chatOpen.value = false;
 
     return () => {
       chatMessages.value = [];
       chatReadId.value = 0;
     };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole('button', { name: 'Chat, 1 unread' });
+    chatReadId.value = 1;
+    await canvas.findByRole('button', { name: 'Chat' });
+    chatReadId.value = 0;
   },
   render: () => html`<${ChatButton} />`,
 };
@@ -802,6 +839,51 @@ export const SwitchAccounts = {
         await expect(chatCommands.value).toBeNull();
         await expect(chatOpen.value).toBe(false);
       }
+    } finally {
+      api.get = get;
+      authState.value = previous;
+    }
+  },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const AccountUnread = {
+  beforeEach: dashboard(false),
+  render: () => html`<${ChatButton} />`,
+  play: async ({ canvasElement }) => {
+    const previous = authState.peek();
+    const get = api.get;
+    const first = Promise.withResolvers();
+    try {
+      authState.value = sessionFor('alice');
+      chatMessages.value = [message(1, { text: 'Alice private' })];
+      chatDraft.value = 'Alice draft';
+      api.get = /** @type {any} */ (async () => first.promise);
+      const pending = loadChat();
+      authState.value = sessionFor('bob');
+      api.get = /** @type {any} */ (
+        async () => ({
+          messages: [message(2, { text: 'Bob' })],
+          readId: 0,
+          unread: 21,
+        })
+      );
+      await loadChat();
+      first.resolve({
+        messages: [message(3, { text: 'Alice late' })],
+        readId: 3,
+        unread: 0,
+      });
+      await pending;
+      await expect(chatUnread.value).toBe(21);
+      await within(canvasElement).findByRole('button', {
+        name: 'Chat, 9+ unread',
+      });
+      await expect(chatMessages.value.map(item => item.text)).toEqual(['Bob']);
+      await expect(chatDraft.value).toBe('');
+      authState.value = null;
+      await expect(chatMessages.value).toEqual([]);
+      await expect(chatUnread.value).toBe(0);
     } finally {
       api.get = get;
       authState.value = previous;
