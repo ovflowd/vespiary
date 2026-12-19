@@ -5,6 +5,7 @@ import { advisoriesCheck } from './advisories.mjs';
 import { agentChecks, reportedAgentChecks } from './agents.mjs';
 import { resolveEnvironment } from './daemon-environment.mjs';
 import { daemonChecks } from './daemon.mjs';
+import { desktopChecks } from './desktop.mjs';
 import {
   configCheck,
   diskCheck,
@@ -145,6 +146,10 @@ export const runDoctor = async ({ env, home, configFile, client }) => {
     daemon,
   });
   const { config } = environment;
+  const desktop = await checkLoginService(environment, daemon, loaded.check);
+  if (desktop) {
+    return desktop;
+  }
   const tools = await toolChecks(environment.env);
   const gate = await checkDeployed(config, home, env, daemon.environment);
   const updates = await systemUpdatesCheck({
@@ -200,4 +205,35 @@ export const runDoctor = async ({ env, home, configFile, client }) => {
   }
 
   return checks;
+};
+
+/**
+ * @param {DoctorEnvironment} environment - Local configuration
+ * @param {DaemonState} daemon - Daemon results
+ * @param {Check} check - Configuration result
+ */
+const checkLoginService = async (environment, daemon, check) => {
+  const { config } = environment;
+  if (config && ['win32', 'darwin'].includes(process.platform)) {
+    const desktop = await desktopChecks(
+      config.files,
+      daemon.environment?.folders
+    );
+    if (
+      config.cluster.mode === 'satellite' &&
+      !config.cluster.capabilities?.includes('agents')
+    ) {
+      const disk = await diskCheck(config.home);
+      return [
+        nodeCheck(),
+        check,
+        environment.check,
+        disk,
+        ...daemon.checks,
+        ...desktop,
+      ];
+    }
+    daemon.checks.push(...desktop);
+  }
+  return null;
 };

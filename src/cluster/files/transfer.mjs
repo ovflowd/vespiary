@@ -16,7 +16,7 @@ import { conflict, forbidden, invalid } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
 
 import { FILE_CHUNK_BYTES, MAX_FILE_BYTES } from './constants.mjs';
-import { pinDirectory } from './directory.mjs';
+import { checkDirectory, pinDirectory } from './directory.mjs';
 import { copyHashed, removeCreated } from './drops.mjs';
 import { openRegular, sha256Of } from './roots.mjs';
 
@@ -127,6 +127,7 @@ export const fetchFile = async (ctx, node, params) => {
   await using stack = new AsyncDisposableStack();
   const pinned = await pinDirectory(stack, dir, true);
   const path = join(pinned, name);
+  await checkDirectory(pinned);
   await using handle = await open(path, 'wx+', 0o600);
   try {
     const got = await pull(node.ask, { ...params, size: info.size }, handle);
@@ -152,6 +153,7 @@ export const fetchFile = async (ctx, node, params) => {
  */
 const verifiedAt = async (path, digest) => {
   await using stack = new AsyncDisposableStack();
+  await checkDirectory(dirname(path));
   const opened = await openRegular(path).catch(() => null);
   const handle = stack.use(opened);
   if (handle) {
@@ -253,6 +255,7 @@ export const stageSource = async (ctx, source) => {
  */
 const stageOnce = async (path, digest, create) => {
   try {
+    await checkDirectory(dirname(path));
     await create(path);
   } catch (error) {
     if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'EEXIST') {

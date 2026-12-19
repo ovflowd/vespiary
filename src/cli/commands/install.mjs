@@ -7,6 +7,7 @@ import { choice, examples, list } from '../arguments.mjs';
 import { completionScript } from '../completion.mjs';
 import { SHELLS } from '../constants.mjs';
 import { bind, optionPath } from '../context.mjs';
+import { installDesktop } from '../desktop.mjs';
 import { applyGpuPlan, stepCommand as gpuStepCommand } from '../gpu/apply.mjs';
 import { detectGpuHost } from '../gpu/detect.mjs';
 import { planGpuInstall } from '../gpu/plan.mjs';
@@ -412,6 +413,10 @@ const installUnit = async ctx => {
     home: optionPath(ctx, 'home'),
     configFile: optionPath(ctx, 'config'),
   });
+  if (opts.launchd || opts.windows) {
+    await installDesktop(ctx, config.home);
+    return;
+  }
   const result = await installService({
     seedExecutor: config.seed.settings.executor,
     scope: system ? 'system' : 'user',
@@ -443,15 +448,11 @@ const installUnit = async ctx => {
 const registerInstallService = (io, install) => {
   const command = install
     .command('service')
-    .option(
-      '--systemd-user',
-      'a user unit (default unless root; no root needed)'
-    )
+    .option('--launchd', 'macOS login LaunchAgent')
+    .option('--windows', 'Windows logon task')
+    .option('--systemd-user', 'user unit (default unless root)')
     .option('--systemd-system', 'a system unit (needs root)')
-    .option(
-      '--user <name>',
-      'system unit: account to run as (default: the current user)'
-    )
+    .option('--user <name>', 'system unit account (default: current user)')
     .option(
       '--print [unit]',
       'print a unit instead of installing: service (default) or socket'
@@ -466,7 +467,7 @@ const registerInstallService = (io, install) => {
       'bootstrap config file, when not $VESPIARY_HOME/config.yaml'
     )
     .option('--json', 'print JSON')
-    .description('install the systemd units for the daemon');
+    .description('install a systemd unit, LaunchAgent or Windows logon task');
 
   bind(io, command, installUnit);
 };

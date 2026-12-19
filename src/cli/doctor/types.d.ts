@@ -5,6 +5,7 @@ export interface DaemonEnvironment {
   nodeId: string;
   user: string | null;
   platform: string;
+  folders?: import('../types.d.ts').Check[];
   path: string | null;
   home: string;
   configFile: string;

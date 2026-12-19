@@ -1,3 +1,4 @@
+import { folderCheck } from '#cluster/files/doctor.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { currentUserName } from '#core/process.mjs';
 
@@ -18,10 +19,10 @@ import { mountRoutes } from '../helpers.mjs';
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Record<string, unknown>} The daemon's environment
+ * @returns {Promise<Record<string, unknown>>} The daemon's environment
  * @throws {VespiaryError} `E_FORBIDDEN` over TCP
  */
-const getEnvironment = (ctx, request) => {
+const getEnvironment = async (ctx, request) => {
   if (!request.isSocket) {
     throw forbidden('only over the unix socket, from this machine');
   }
@@ -29,7 +30,14 @@ const getEnvironment = (ctx, request) => {
   const { config } = ctx;
   const env = ctx.env ?? process.env;
 
+  let folders;
+  if (['win32', 'darwin'].includes(process.platform)) {
+    folders = await Promise.all(
+      config.files.roots.map(root => folderCheck(root, process.platform, true))
+    );
+  }
   return {
+    ...(folders ? { folders } : {}),
     nodeId: ctx.nodeId,
     user: currentUserName(),
     platform: process.platform,

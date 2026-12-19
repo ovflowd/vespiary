@@ -52,6 +52,9 @@ const segmentProblem = (segment, platform) => {
     return null;
   }
 
+  if (segment.length > 255) {
+    return 'Windows path component too long';
+  }
   if (segment.includes(':')) {
     return 'colons (alternate data streams) are not allowed';
   }
@@ -221,6 +224,18 @@ export const rootProblem = (real, where) => {
   const { home, protectedPaths, deny, platform } = where;
   const paths = pathsOf(platform);
 
+  if (platform === 'win32') {
+    if (!/^[a-z]:[\\/]/i.test(real)) {
+      return 'use a local drive path, not UNC or device paths';
+    }
+    if (
+      absoluteSegments(real, platform).some(part =>
+        segmentProblem(part, platform)
+      )
+    ) {
+      return 'invalid Windows folder name';
+    }
+  }
   if (paths.parse(real).root === real) {
     return 'a filesystem root cannot be shared';
   }

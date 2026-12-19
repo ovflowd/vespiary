@@ -1,0 +1,68 @@
+# Windows file satellite
+
+Use a normal login on Windows 10 or later, Node.js 24.12 or newer and Windows PowerShell.
+Copy the Windows command from **Nodes → Add node** on the primary. Alternatively download and
+inspect the installer, then run it with the primary URL and node token. Treat the copied command
+and shell history as secrets.
+
+```powershell
+Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts/install.ps1 -OutFile install.ps1
+.\install.ps1 -Join https://primary.example.org -Code '<node token>'
+$env:Path = "$env:LOCALAPPDATA\Vespiary-bin;$env:Path"
+vespiary.cmd doctor
+```
+
+The installer verifies the release tarball against SHA256SUMS, installs with npm and starts a
+hidden per-user Task Scheduler task called `Vespiary-<username>`. It runs at logon and retries
+after failure. Add `%LOCALAPPDATA%\Vespiary-bin` to your user PATH permanently. With the CLI
+already installed you can run `vespiary.cmd init --join https://primary.example.org --code -`
+and `vespiary.cmd install service --windows` instead. Add `--print` to preview the task XML.
+
+The default home is `%LOCALAPPDATA%\Vespiary`. Keep it private. Set `VESPIARY_HOME` before init
+and service installation for a different home. Local admin requests use a named pipe restricted
+to your Windows account. The satellite connects outbound to the primary over HTTPS. No Windows
+service, admin rights, Defender exclusions or inbound rules are needed.
+
+## Folders and permissions
+
+Only Files is available. Create private folders and edit `config.yaml` in the home. Use single
+quotes for backslashes in YAML.
+
+```yaml
+files:
+  roots:
+    - { name: send, path: 'C:\Users\me\Send', mode: outbox }
+    - { name: receive, path: 'C:\Users\me\Receive', mode: inbox }
+    - { name: papers, path: 'D:\Papers', mode: read }
+```
+
+See [file sharing](../cluster.md#file-sharing) for approvals. Use local absolute drive paths,
+avoiding UNC, device paths, reserved names, alternate streams and short names. Use forward slashes
+inside relative requests. Long nested paths work within the protocol and filesystem limits.
+Use only folders and ancestors you trust. Desktop checks cannot exclude a local writer temporarily
+swapping directories. Grant your account read and list access and write access for inboxes in
+**Properties → Security**. Run `vespiary.cmd doctor` to check each folder and task registration.
+
+## Restart, update and uninstall
+
+```powershell
+$task = "Vespiary-$env:USERNAME"
+Stop-ScheduledTask -TaskName $task
+Start-ScheduledTask -TaskName $task
+```
+
+Restart after config changes. Update manually with `.\install.ps1 -Update` to keep enrollment
+and replace the task. To uninstall, revoke the token on the primary and run the following.
+The home and shared folders remain for you to review.
+
+```powershell
+Stop-ScheduledTask -TaskName $task
+Unregister-ScheduledTask -TaskName $task
+npm.cmd uninstall --global --prefix "$env:LOCALAPPDATA\Vespiary-bin" vespiary
+```
+
+## Verification
+
+The native CI job covers generated definitions, folder checks, shares and a two-daemon tunnel
+transfer. This change was developed on Linux. Native CI results, Windows logon, task recovery
+and cross-account pipe permissions on real devices have not been verified here.

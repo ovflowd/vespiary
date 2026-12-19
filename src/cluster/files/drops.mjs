@@ -13,7 +13,7 @@ import {
   XATTR_COMMAND,
   XATTR_TIMEOUT_MS,
 } from './constants.mjs';
-import { pinDirectory } from './directory.mjs';
+import { checkDirectory, pinDirectory } from './directory.mjs';
 import { checkDropName, clashName } from './guard.mjs';
 import { sha256Of, rootFor, spend, usedBytes } from './roots.mjs';
 
@@ -165,6 +165,7 @@ const createOnly = async (state, { source, dir, name, sha256 }) => {
     let target;
 
     try {
+      await checkDirectory(dir);
       target = await open(path, NEW_FLAGS, 0o600);
     } catch (error) {
       if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'EEXIST') {
@@ -222,6 +223,12 @@ const partOf = (state, dir, upload) => {
  */
 const openPart = async (part, offset) => {
   try {
+    if (process.platform === 'win32') {
+      const info = await lstat(part);
+      if (!info.isFile() || info.nlink !== 1) {
+        throw conflict('the staged drop is not a private regular file');
+      }
+    }
     const handle = await open(part, PART_FLAGS);
 
     return handle;

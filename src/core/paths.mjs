@@ -2,13 +2,15 @@ import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+import { adminEndpoint } from './windows-pipe.mjs';
+
 /** @import { JobPaths, Paths } from './types.d.ts' */
 
 const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 /**
- * The Vespiary home directory: `$VESPIARY_HOME`, else
- * `$XDG_DATA_HOME/vespiary`, else `~/.local/share/vespiary`.
+ * VESPIARY_HOME overrides the per-user Application Support, LocalAppData
+ * or XDG data directory.
  *
  * @param {NodeJS.ProcessEnv} [env] - The environment to read
  * @returns {string} The absolute home path
@@ -18,6 +20,20 @@ export const resolveHome = (env = process.env) => {
     return resolve(env.VESPIARY_HOME);
   }
 
+  if (process.platform === 'darwin') {
+    return resolve(
+      env.HOME || homedir(),
+      'Library',
+      'Application Support',
+      'Vespiary'
+    );
+  }
+  if (process.platform === 'win32') {
+    return resolve(
+      env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'),
+      'Vespiary'
+    );
+  }
   const dataHome =
     env.XDG_DATA_HOME || join(env.HOME || homedir(), '.local', 'share');
 
@@ -83,7 +99,7 @@ export const createPaths = home => {
     nodeId: join(root, 'node-id'),
     db: join(root, 'vespiary.db'),
     run,
-    socket: join(run, 'vespiary.sock'),
+    socket: adminEndpoint(join(run, 'vespiary.sock')),
     pidfile: join(run, 'vespiary.pid'),
     reposDir: join(root, 'repos'),
     worktreesDir: join(root, 'worktrees'),

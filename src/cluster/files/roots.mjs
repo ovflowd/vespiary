@@ -15,6 +15,7 @@ import {
   MAX_LS_ENTRIES,
 } from './constants.mjs';
 import {
+  checkDirectory,
   pinChild,
   pinDirectory,
   requireAnchoredWalk,
@@ -102,6 +103,7 @@ export const openRegular = async (path, expected) => {
   if (!before.isFile()) {
     throw forbidden('not a regular file');
   }
+  await checkDirectory(dirname(path));
   const opened = await openNoFollow(path, 'file');
   if (!opened) {
     throw forbidden('not a regular file');
@@ -258,14 +260,31 @@ export const describeRoot = async (state, root) => {
     return {
       ...base,
       real: null,
-      problem: 'shared roots require Linux with /proc/self/fd',
+      problem:
+        'shared roots require macOS, Windows or Linux with /proc/self/fd',
     };
   }
 
+  const expanded = expandHome(root.path, state.options.home);
+  if (state.platform === 'win32') {
+    const invalid = rootProblem(expanded, {
+      home: state.options.home,
+      protectedPaths: [],
+      deny: state.deny,
+      platform: state.platform,
+    });
+    if (invalid || /^[a-z]:(?![\\/])/i.test(root.path)) {
+      return {
+        ...base,
+        real: null,
+        problem: invalid ?? 'use an absolute drive path',
+      };
+    }
+  }
   let real;
 
   try {
-    real = await realpath(expandHome(root.path, state.options.home));
+    real = await realpath(expanded);
   } catch {
     return { ...base, real: null, problem: 'the folder does not exist' };
   }
@@ -373,6 +392,7 @@ export const resolveIn = async (state, root, path, stack) => {
   const target = leaf ? paths.join(parent, leaf) : parent;
   // Only the pinned root itself can be a procfs descriptor link.
   const inspect = !leaf && process.platform === 'linux' ? stat : lstat;
+  await checkDirectory(parent);
   const info = await inspect(target);
   return { real: target, atRoot: !leaf, info, rel: segments.join('/') };
 };

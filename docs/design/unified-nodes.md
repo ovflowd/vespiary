@@ -2,7 +2,9 @@
 
 Status: implemented capabilities, `nodes add`, the tunnel and reverse proxy, and file sharing
 with local confirmation, queued drops and expiry. See [tunnel status](../cluster.md#tunnel-status)
-and [timing settings](../cluster.md#tunnel-settings). Packaging for macOS and Windows is pending.
+and [timing settings](../cluster.md#tunnel-settings).
+Per-user packages run at login on [macOS](../deployment/macos.md) and
+[Windows](../deployment/windows.md).
 
 A node is any machine that runs Vespiary and is part of one instance. What it does is a set of
 **capabilities**, each optional and each switched on or off later without joining again:
