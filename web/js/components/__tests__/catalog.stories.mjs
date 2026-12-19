@@ -51,7 +51,7 @@ export const JobAvailability = {
 export const ToolPolicies = {
   render: () =>
     html`<${Policies}
-      server=${{ ...items[0], tools: [...items[0].tools, { name: 'write', policy: 'deny' }] }}
+      initial=${{ action: 'save', server: { ...items[0], tools: [...items[0].tools, { name: 'write', policy: 'deny' }] } }}
       apply=${() => {}}
     />`,
 };
@@ -209,6 +209,13 @@ export const EditDisabledServer = {
     });
     await userEvent.click(disable);
     await canvas.findByRole('button', { name: /Enable and request/ });
+    const enabled = { ...starters[0], name: 'manuals', global: true };
+    const disabled = { ...enabled, global: false };
+    await expect(api.post).toHaveBeenLastCalledWith('/mcp-servers', {
+      action: 'save',
+      reviewedRevision: JSON.stringify(enabled),
+      server: disabled,
+    });
     await userEvent.click(canvas.getByText('Edit declaration'));
     const editor = /** @type {HTMLTextAreaElement} */ (
       canvas.getByLabelText('Catalog action (JSON)')
@@ -221,12 +228,26 @@ export const EditDisabledServer = {
     await userEvent.click(canvas.getByRole('button', { name: 'Apply action' }));
     await expect(api.post).toHaveBeenLastCalledWith('/mcp-servers', {
       action: 'save',
+      reviewedRevision: JSON.stringify(disabled),
       server: {
         ...starters[0],
         name: 'manuals',
         global: false,
         args: ['docs'],
       },
+    });
+    const edited = { ...disabled, args: ['docs'] };
+    await userEvent.selectOptions(
+      canvas.getByLabelText('Server default'),
+      'deny'
+    );
+    await userEvent.click(
+      canvas.getByRole('button', { name: /Save policies/ })
+    );
+    await expect(api.post).toHaveBeenLastCalledWith('/mcp-servers', {
+      action: 'save',
+      reviewedRevision: JSON.stringify(edited),
+      server: { ...edited, policy: 'deny' },
     });
   },
 };

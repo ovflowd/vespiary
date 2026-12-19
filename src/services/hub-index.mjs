@@ -63,6 +63,7 @@ export const serverSchema = z.discriminatedUnion('transport', [
   z.strictObject({ ...common, transport: z.literal('http'), url: https }),
 ]);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const reviewedRevision = digest.optional();
 const path = z
   .string()
   .max(200)
@@ -117,16 +118,16 @@ export const catalogBody = z.discriminatedUnion('action', [
     enabled: z.boolean(),
   }),
   z.strictObject({ action: z.literal('sync'), name: z.literal('registry') }),
-  z.strictObject({ action: z.literal('save'), server: serverSchema }),
+  z.strictObject({
+    action: z.literal('save'),
+    server: serverSchema,
+    reviewedRevision,
+  }),
   z.strictObject({ action: z.literal('hub'), hub }),
   z.strictObject({ action: z.literal('refresh'), name }),
   z.strictObject({ action: z.literal('import'), name, bundle }),
   z.strictObject({ action: z.literal('export'), name }),
-  z.strictObject({
-    action: z.literal('install'),
-    ...pin,
-    reviewedRevision: digest.optional(),
-  }),
+  z.strictObject({ action: z.literal('install'), ...pin, reviewedRevision }),
   z.strictObject({ action: z.literal('scope'), ...pin }),
   z.strictObject({ action: z.literal('remove'), kind, name }),
 ]);

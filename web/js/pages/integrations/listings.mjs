@@ -103,6 +103,7 @@ export function actionFor(item) {
   if (server && (entry || !hub)) {
     return {
       action: 'save',
+      ...(entry && { reviewedRevision: entry.revision }),
       server: entry?.server ?? starters.find(s => s.name === name),
     };
   }

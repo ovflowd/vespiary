@@ -67,12 +67,59 @@ async function install(d) {
   await apply(d, { ...pin, global: true, projects });
 }
 
+/** @param {TestDaemon} d - Owner opening the installed server in a tab */
+async function openServer(d) {
+  const catalog = await readCatalog(d.services);
+  const item = listings(catalog).find(row => row.name === name && row.entry);
+  const action = actionFor(item);
+  assert.ok('server' in action);
+  return action;
+}
+
+it('rejects a project toggle from an older tab before requesting approval', async t => {
+  await using d = await startTestDaemon();
+  await install(d);
+  const stale = await openServer(d);
+  const update = await publish(d, '2');
+  await apply(d, update);
+  const current = await openServer(d);
+  current.server.global = false;
+  current.server.jobs = { job1: true };
+  current.server.tools[0].policy = 'deny';
+  await apply(d, current);
+  const saved = await readCatalog(d.services);
+  assert.ok(saved);
+  await d.services.approvals.decide(saved.servers[name].approvalId, {
+    approve: true,
+    by: 'owner',
+    via: 'cli',
+    roles: ['owner'],
+  });
+  const approved = await readCatalog(d.services);
+  assert.ok(approved?.servers[name].approved);
+  assert.equal(approved.servers[name].server.version, '2');
+  assert.equal(approved.servers[name].checksum, update.checksum);
+
+  const create = t.mock.method(d.services.approvals, 'create');
+  stale.server.projects.A = true;
+  const terms = await acknowledge(d, 'mcp');
+  const response = await d.adminFetch('/api/v1/mcp-servers', {
+    method: 'POST',
+    body: { ...stale, ...terms },
+  });
+  assert.equal(response.status, 409);
+  assert.equal(create.mock.callCount(), 0);
+  const after = await readCatalog(d.services);
+  assert.deepEqual(after, approved);
+});
+
 it('keeps local removal, configuration, updates and receipts after 366 days of audit cleanup', async () => {
   await using d = await startTestDaemon();
   await apply(d, { action: 'save', server });
   await apply(d, { action: 'remove', kind: 'servers', name });
   await install(d);
-  await apply(d, { action: 'save', server: { ...server, policy: 'once' } });
+  const draft = await openServer(d);
+  await apply(d, { ...draft, server: { ...server, policy: 'once' } });
   const update = await publish(d, '2');
   await apply(d, update);
   /** Read the same joined timeline as the dashboard. */
@@ -136,8 +183,9 @@ it('keeps job overrides and edited policies in the approval for the new version'
   await using d = await startTestDaemon();
   await install(d);
   const jobs = { job1: false, job2: true };
+  const draft = await openServer(d);
   await apply(d, {
-    action: 'save',
+    ...draft,
     server: {
       ...server,
       projects,
@@ -173,7 +221,8 @@ it('requires review of lost tools and launch settings against the installed revi
       { name: 'write', description: 'Edit', policy: 'deny' },
     ],
   };
-  await apply(d, { action: 'save', server: edited });
+  const draft = await openServer(d);
+  await apply(d, { ...draft, server: edited });
   const update = await publish(d, '2');
   const unreviewed = catalogBody.parse({
     ...update,
@@ -183,7 +232,11 @@ it('requires review of lost tools and launch settings against the installed revi
   const catalog = await readCatalog(d.services);
   const item = listings(catalog).find(row => row.checksum === update.checksum);
   assert.match(item.update.changes.join(' '), /command.*write/);
-  await apply(d, { action: 'save', server: { ...edited, policy: 'once' } });
+  await apply(d, {
+    action: 'save',
+    reviewedRevision: catalog?.servers[name].revision,
+    server: { ...edited, policy: 'once' },
+  });
   await assert.rejects(
     changeCatalog(d.services, catalogBody.parse(update)),
     /changed during review/

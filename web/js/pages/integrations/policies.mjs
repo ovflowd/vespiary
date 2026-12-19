@@ -8,9 +8,9 @@ const choices = [
   { value: 'allow', label: 'Allow' },
   { value: 'deny', label: 'Deny' },
 ];
-/** @param {{server:any,apply:(input:any)=>void}} props - Reviewed declaration */
-export const Policies = ({ server, apply }) => {
-  const [draft, set] = useState(server);
+/** @param {{initial:any,apply:(input:any)=>void}} props - Reviewed declaration */
+export const Policies = ({ initial, apply }) => {
+  const [draft, set] = useState(initial.server);
   return html`<fieldset class="stack">
     <legend>Tool approval policies</legend>
     <${SelectField}
@@ -32,7 +32,7 @@ export const Policies = ({ server, apply }) => {
           }}
         />`
     )}
-    <button onClick=${() => apply({ action: 'save', server: draft })}>
+    <button onClick=${() => apply({ ...initial, server: draft })}>
       Save policies and request approval
     </button>
   </fieldset>`;

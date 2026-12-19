@@ -83,8 +83,13 @@ it('binds server approval to the exact declaration', async t => {
   await services.approvals.decide(approval, decision);
   const approved = await readCatalog(services);
   assert.ok(approved?.servers.manual.approved);
+  await assert.rejects(
+    changeCatalog(services, { action: 'save', server }),
+    /changed during review/
+  );
   await changeCatalog(services, {
     action: 'save',
+    reviewedRevision: approved.servers.manual.revision,
     server: {
       ...server,
       tools: [...server.tools, { name: 'write', description: 'Edit' }],

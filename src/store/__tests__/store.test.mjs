@@ -7,6 +7,7 @@ import { createTestStore, DRIVERS } from '#test/stores.mjs';
 import { readStoreTime } from '../index.mjs';
 import { migrate } from '../migrate.mjs';
 import { MIGRATIONS } from '../migrations/index.mjs';
+import * as legacyHistory from './legacy-installation-history.mjs';
 
 const TABLES = [
   'settings',
@@ -86,7 +87,7 @@ for (const driver of DRIVERS) {
       }
     });
 
-    it('backfills installation events once and excludes unrelated audit rows', async () => {
+    it('backfills installation events once across the audit publication upgrade', async () => {
       await using fresh = await createTestStore(driver, { migrate: false });
       const { store } = fresh;
       await migrate(store, { migrations: MIGRATIONS.slice(0, 29) });
@@ -100,6 +101,10 @@ for (const driver of DRIVERS) {
           [action, action]
         );
       }
+      await migrate(store, { migrations: MIGRATIONS.slice(0, 30) });
+      await store.run(
+        "INSERT INTO audit (id,at,actor,via,action) VALUES ('new',2,'owner','cli','mcp-server.save')"
+      );
       await migrate(store);
       await migrate(store);
       await store.run('DELETE FROM audit');
@@ -108,7 +113,44 @@ for (const driver of DRIVERS) {
       );
       assert.deepEqual(
         history.map(row => row.id),
-        ['git.account.signin', 'models.finished']
+        ['git.account.signin', 'models.finished', 'new']
+      );
+    });
+
+    it('upgrades 030_installation_history without losing or duplicating events', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const { store } = fresh;
+      await migrate(store, {
+        migrations: [...MIGRATIONS.slice(0, 29), legacyHistory],
+      });
+      const insert =
+        "INSERT INTO audit (id,at,actor,via,action) VALUES (?,1,'owner','cli',?)";
+      await store.run(insert, ['pruned', 'models.finished']);
+      await store.run("DELETE FROM audit WHERE id = 'pruned'");
+      await store.run(insert, ['existing', 'mcp-server.install']);
+      await store.run(insert, ['missing', 'git.account.signin']);
+      const before = await store.all(
+        'SELECT id FROM installation_history ORDER BY id'
+      );
+      assert.deepEqual(
+        before.map(row => row.id),
+        ['existing', 'pruned']
+      );
+
+      const applied = await migrate(store);
+      assert.deepEqual(applied.slice(0, 2), [
+        '030_audit_publication',
+        '031_installation_history',
+      ]);
+      await store.run(insert, ['new', 'git.account.signin']);
+      const repeated = await migrate(store);
+      assert.deepEqual(repeated, []);
+      const history = await store.all(
+        'SELECT id FROM installation_history ORDER BY id'
+      );
+      assert.deepEqual(
+        history.map(row => row.id),
+        ['existing', 'missing', 'new', 'pruned']
       );
     });
 

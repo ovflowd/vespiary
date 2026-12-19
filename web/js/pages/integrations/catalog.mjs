@@ -225,7 +225,7 @@ function InstallControls({ item, initial, apply }) {
       />`;
   }
   return html`
-    ${initial.server ? html`<${Policies} key=${entry?.revision} server=${initial.server} apply=${apply} />` : null}
+    ${initial.server ? html`<${Policies} key=${entry?.revision} initial=${initial} apply=${apply} />` : null}
     ${
       server || hub
         ? html`<p>

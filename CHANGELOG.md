@@ -626,6 +626,11 @@ Each release's notes are its section of this file (see
 - Activity keeps Git account changes from device and CLI sign-ins. Disconnect leaves
   accounts and their assignments intact if it cannot record the removal.
 
+- Saving an MCP server from an older tab now leaves newer settings intact. CLI and
+  API edits to existing servers require the current revision as `reviewedRevision`.
+- Upgrades from the earlier marketplace preview now preserve installation history
+  and add missing Git sign-ins from the audit log.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

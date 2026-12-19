@@ -142,7 +142,7 @@ export async function changeCatalog(services, input, review) {
       next.registry = await registryPage(next.sources);
       break;
     case 'save': {
-      await saveServer(services, next, input.server);
+      await saveServer(services, next, input);
       break;
     }
     case 'hub':
@@ -375,10 +375,15 @@ function publication(next, hub) {
 
 /** @param {Services} services - Approval queue
  * @param {Catalog} next - Catalog
- * @param {Server} server - Edited declaration */
-async function saveServer(services, next, server) {
-  const approval = await requestApproval(services, server);
+ * @param {Extract<Action,{action:'save'}>} input - Edited declaration */
+async function saveServer(services, next, { server, reviewedRevision }) {
   const prior = next.servers[server.name];
+  if (reviewedRevision !== prior?.revision) {
+    throw conflict(
+      'Server changed during review. Reload and review the current declaration.'
+    );
+  }
+  const approval = await requestApproval(services, server);
   next.servers[server.name] = {
     ...approval,
     hub: prior?.hub ?? '',
