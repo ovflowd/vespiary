@@ -130,7 +130,13 @@ export const CODEX_WINDOW_SCAN = Object.freeze({
  * Two reports of a window whose resets are closer than this describe the same
  * window (Claude Code rounds its resets to the second, Codex counts them down).
  */
-export const SAME_RESET_MS = 60_000;
+export const SAME_RESET_MS = 5 * 60_000;
+
+/**
+ * An account with a window at or above this percentage, until that window
+ * resets, is skipped while another account of its provider is free.
+ */
+export const USAGE_WINDOW_FULL_PERCENT = 100;
 
 /**
  * How long a guided sign-in may wait for its person. Codex's device codes

@@ -63,6 +63,8 @@ export interface UsageWindow {
 
 /** A usage window with when it was seen. */
 export interface ObservedWindow extends UsageWindow {
+  originalResetAt?: number;
+  resetClamped?: boolean;
   observedAt: number;
 }
 

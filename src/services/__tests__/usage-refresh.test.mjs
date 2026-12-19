@@ -594,3 +594,76 @@ for (const order of [0, 1]) {
     assert.equal(calls, 3);
   });
 }
+
+it('keeps a full weekly period through a passive session report and cached refresh', async () => {
+  await using t = await createTestServices();
+  const { accounts, usageRefresh, usageWindows } = t.services;
+  const provider = 'claude';
+  const { id } = await accounts.create({
+    provider,
+    label: 'one',
+    authKind: 'oauth_token',
+    secret: 'private',
+  });
+  const source = { provider, accountId: id };
+  const observedAt = t.clock.now();
+  const resetsAt = observedAt + 3600000;
+  const full = {
+    kind: 'weekly',
+    usedPercent: 100,
+    resetsAt,
+    observedAt,
+    windowMinutes: null,
+  };
+  await usageWindows.record({ ...source, windows: [full] });
+  t.clock.advance(1000);
+  const request = async () =>
+    Response.json(quota(provider, resetsAt + 3600000, 5));
+  await usageRefresh.refresh(id, 0, request);
+  await usageWindows.record({
+    ...source,
+    windows: [{ ...full, kind: 'session', usedPercent: 10 }],
+  });
+  const cached = await usageRefresh.refresh(id, 0, request);
+  assert.equal(cached.results[0].status, 'recent');
+  const saved = await usageWindows.get(source);
+  assert.deepEqual(
+    saved?.windows.map(w => w.usedPercent),
+    [10, 100, 5]
+  );
+  const account = await accounts.get(id);
+  const candidates = await accounts.candidates(provider);
+  assert.equal(account.cooldownUntil, resetsAt);
+  assert.deepEqual(candidates, []);
+});
+
+it('bounds successive minute shifts to five minutes from the original reset', async () => {
+  await using t = await createTestServices();
+  const { accounts, usageRefresh } = t.services;
+  const provider = 'claude';
+  const { id } = await accounts.create({
+    provider,
+    label: 'one',
+    authKind: 'oauth_token',
+    secret: 'private',
+  });
+  const reset = t.clock.now() + 3600000;
+  await usageRefresh.refresh(id, 0, async () =>
+    Response.json(quota(provider, reset))
+  );
+  for (let minute = 1; minute <= 120; minute++) {
+    t.clock.advance(60000);
+    const result = await usageRefresh.refresh(id, 0, async () =>
+      Response.json(quota(provider, t.clock.now() + 3600000, 5))
+    );
+    assert.equal(result.results[0].status, 'refreshed');
+    const account = await accounts.get(id);
+    assert.equal(
+      account.cooldownUntil,
+      minute < 65 ? reset + Math.min(minute, 5) * 60000 : null,
+      String(minute)
+    );
+  }
+  const candidates = await accounts.candidates(provider);
+  assert.equal(candidates.length, 1);
+});

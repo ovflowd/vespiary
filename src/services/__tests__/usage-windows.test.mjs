@@ -111,7 +111,10 @@ describe('usage windows service', () => {
     const low = seen('weekly', 10, { resetsAt: now + 3 * HOUR });
     assert.deepEqual(
       mergeUsageWindows([first], [low, later, next], now, true),
-      [{ ...first, resetsAt: later.resetsAt }, next]
+      [
+        { ...first, resetsAt: later.resetsAt, originalResetAt: first.resetsAt },
+        next,
+      ]
     );
   });
 

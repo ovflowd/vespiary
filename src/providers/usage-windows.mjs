@@ -19,6 +19,7 @@ import {
   CODEX_WINDOW_SCAN,
   SAME_RESET_MS,
   SESSION_WINDOW_MAX_MINUTES,
+  USAGE_WINDOW_FULL_PERCENT,
   WEEKLY_WINDOW_MIN_MINUTES,
 } from './constants.mjs';
 
@@ -359,64 +360,146 @@ export const observed = (windows, observedAt) =>
   windows.map(window => ({ ...window, observedAt }));
 
 /**
- * A newer observation of a known window. One without a percentage (a Claude
- * event that names the window but not how full it is) keeps the known
- * percentage while it describes the same window, so it does not erase it.
- *
- * @param {ObservedWindow} known - The known observation
- * @param {ObservedWindow} next - The newer one
- * @returns {ObservedWindow} What to keep
+ * @param {ObservedWindow} window - Possibly merged reading
+ * @returns {number} Start of the reset tolerance interval
  */
-const mergeWindow = (known, next) => {
-  if (next.resetsAt !== null && next.resetsAt <= next.observedAt) {
-    return known;
-  }
-  const sameWindow =
-    next.resetsAt === null ||
-    (known.resetsAt !== null &&
-      Math.abs(next.resetsAt - known.resetsAt) < SAME_RESET_MS);
-  if (
-    sameWindow &&
-    known.resetsAt !== null &&
-    known.resetsAt > next.observedAt &&
-    next.usedPercent !== null &&
-    known.usedPercent !== null &&
-    next.usedPercent < known.usedPercent
-  ) {
-    return known;
-  }
-  if (next.usedPercent !== null || known.usedPercent === null || !sameWindow) {
-    return next;
-  }
+const anchor = ({ originalResetAt, resetsAt }) =>
+  originalResetAt !== undefined &&
+  resetsAt !== null &&
+  originalResetAt <= resetsAt &&
+  resetsAt - originalResetAt <= SAME_RESET_MS
+    ? originalResetAt
+    : (resetsAt ?? 0);
 
+/**
+ * Combine readings without moving the tolerance interval on each refresh.
+ * @param {ObservedWindow} prior - First period in reset order
+ * @param {ObservedWindow} next - Reading within that period
+ * @returns {ObservedWindow} Fullest reading with the latest reset
+ */
+const mergePeriod = (prior, next) => {
+  const difference = (next.usedPercent ?? -1) - (prior.usedPercent ?? -1);
+  const fullest =
+    difference > 0 || (difference === 0 && next.observedAt >= prior.observedAt)
+      ? next
+      : prior;
+  if (prior.resetsAt === null) {
+    return fullest;
+  }
+  const resetsAt = Math.max(prior.resetsAt, next.resetsAt ?? 0);
+  const originalResetAt = anchor(prior);
   return {
-    ...next,
-    usedPercent: known.usedPercent,
-    resetsAt: next.resetsAt ?? known.resetsAt,
+    ...fullest,
+    resetsAt,
+    ...(resetsAt > originalResetAt ? { originalResetAt } : {}),
   };
 };
 
 /**
- * Keeps the newest observation of each window kind.
- *
+ * Passive events may omit the percentage or reset. Fill in missing details
+ * only for the matching period and ignore stale updates to that period.
+ * @param {ObservedWindow[]} current - Known periods
+ * @param {ObservedWindow[]} incoming - Run observations
+ * @returns {ObservedWindow[]} Observations ready for period merging
+ */
+const passiveWindows = (current, incoming) => {
+  let windows = current;
+  for (const window of incoming) {
+    if (
+      window.resetsAt !== null &&
+      window.resetsAt <= window.observedAt &&
+      windows.some(w => w.kind === window.kind)
+    ) {
+      continue;
+    }
+    windows = windows.filter(
+      prior =>
+        prior.kind !== window.kind ||
+        prior.resetsAt === null ||
+        prior.resetsAt > window.observedAt
+    );
+    const known = windows.findLast(
+      w =>
+        w.kind === window.kind &&
+        (window.resetsAt === null ||
+          (w.resetsAt !== null &&
+            Math.abs(anchor(w) - window.resetsAt) <= SAME_RESET_MS))
+    );
+    if (known && known.observedAt > window.observedAt) {
+      continue;
+    }
+    windows = windows.filter(prior => {
+      if (prior.kind !== window.kind || prior.observedAt > window.observedAt) {
+        return true;
+      }
+      // Real observations supersede clipped reports and undated estimates.
+      if (
+        prior.resetClamped ||
+        (prior.resetsAt === null && window.resetsAt === null)
+      ) {
+        return false;
+      }
+      return (
+        known !== undefined ||
+        window.usedPercent !== null ||
+        (prior.usedPercent ?? 0) >= USAGE_WINDOW_FULL_PERCENT
+      );
+    });
+    windows.push({
+      ...window,
+      resetsAt: window.resetsAt ?? known?.resetsAt ?? null,
+      usedPercent: window.usedPercent ?? known?.usedPercent ?? null,
+    });
+  }
+  return windows;
+};
+
+/**
+ * Keep active limits and up to two informational periods per kind.
  * @param {ObservedWindow[]} current - What is known
  * @param {ObservedWindow[]} incoming - New observations
+ * @param {boolean} [direct] - Measurements from a provider endpoint
  * @returns {ObservedWindow[]} Merged windows, by kind
  */
-export const newestWindows = (current, incoming) => {
-  /** @type {Map<string, ObservedWindow>} */
-  const byKind = new Map();
-  for (const window of [...current, ...incoming]) {
-    const key = window.kind;
-    const known = byKind.get(key);
-    if (!known) {
-      byKind.set(key, window);
-    } else if (window.observedAt >= known.observedAt) {
-      byKind.set(key, mergeWindow(known, window));
+export const newestWindows = (current, incoming, direct = false) => {
+  const windows = direct
+    ? [...current, ...incoming]
+    : passiveWindows(current, incoming);
+  /** @type {ObservedWindow[]} */
+  const result = [];
+  for (const group of Map.groupBy(windows, w => w.kind).values()) {
+    /** @type {ObservedWindow[]} */
+    const periods = [];
+    for (const window of group.toSorted((a, b) => anchor(a) - anchor(b))) {
+      const prior = periods.at(-1);
+      if (
+        !prior ||
+        (prior.resetsAt === null) !== (window.resetsAt === null) ||
+        (window.resetsAt ?? 0) - anchor(prior) > SAME_RESET_MS
+      ) {
+        periods.push(window);
+      } else {
+        periods[periods.length - 1] = mergePeriod(prior, window);
+      }
+    }
+
+    // For equally full informational periods the later reset covers both.
+    const ranked = periods.toSorted(
+      (a, b) =>
+        (b.usedPercent ?? -1) - (a.usedPercent ?? -1) || anchor(b) - anchor(a)
+    );
+    const [first, second] = ranked;
+    for (const period of periods) {
+      if (
+        period === first ||
+        (period === second && second.usedPercent !== first.usedPercent) ||
+        (period.usedPercent ?? 0) >= USAGE_WINDOW_FULL_PERCENT
+      ) {
+        result.push(period);
+      }
     }
   }
-
-  return [...byKind.values()].toSorted((a, b) => a.kind.localeCompare(b.kind));
+  return result.toSorted((a, b) => a.kind.localeCompare(b.kind));
 };
 
 /**

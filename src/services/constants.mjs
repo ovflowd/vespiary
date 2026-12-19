@@ -218,11 +218,6 @@ export const USAGE_WINDOWS_KV = 'usage-windows';
 /** Most windows accepted in a single agent report. */
 export const USAGE_WINDOWS_MAX = 16;
 /**
- * An account with a window at or above this percentage, until that window
- * resets, is skipped while another account of its provider is free.
- */
-export const USAGE_WINDOW_FULL_PERCENT = 100;
-/**
  * Claude Code's per-model weekly windows: they bind only runs on that model,
  * so they are shown but do not take the whole account out of scheduling.
  */
