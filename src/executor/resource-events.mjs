@@ -180,7 +180,8 @@ export const wrapperOom = async item => {
     [
       '--kernel',
       '--quiet',
-      '--output=cat',
+      '--output=json',
+      '--output-fields=MESSAGE',
       `--since=@${Math.floor(item.state.launchedAt / 1000)}`,
       `--grep=^oom-kill:.*pid=${item.pid.pid},`,
     ],
@@ -190,14 +191,26 @@ export const wrapperOom = async item => {
 };
 
 /**
- * @param {string} records - Kernel messages
+ * @param {string} records - Newline-delimited journal JSON
  * @param {string} group - Watched cgroup
  * @param {number} pid - Wrapper pid
  */
 export const namesVictim = (records, group, pid) =>
   records.split('\n').some(line => {
-    // comm can contain commas and field names. Only trust the kernel suffix.
+    // A task name can contain a newline. Keep journal record boundaries
+    // intact and trust only the suffix appended by the kernel.
+    let message;
+    try {
+      message = JSON.parse(line)?.MESSAGE;
+    } catch {
+      return false;
+    }
+    if (typeof message !== 'string') {
+      return false;
+    }
     const victim =
-      /^oom-kill:.*?,task_memcg=([^,]+),task=.*,pid=(\d+),uid=\d+$/.exec(line);
+      /^oom-kill:.*?,task_memcg=([^,]+),task=.*,pid=(\d+),uid=\d+$/s.exec(
+        message
+      );
     return victim?.[1] === group && victim[2] === String(pid);
   });

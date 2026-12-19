@@ -22,6 +22,9 @@ import {
   resourceFailure,
 } from '../resource-events.mjs';
 
+/** @param {string} message - A single kernel journal entry */
+const journal = message => JSON.stringify({ MESSAGE: message });
+
 describe('job limits', () => {
   it('reserves the installed isolated ceiling until reinstall', () => {
     const actual = installedLimits(
@@ -41,9 +44,9 @@ describe('job limits', () => {
   it('requires a kernel victim record naming the wrapper in its unit', () => {
     const record =
       'oom-kill:constraint=CONSTRAINT_MEMCG,task_memcg=/job,task=node,pid=123,uid=1000';
-    assert.equal(namesVictim(record, '/job', 123), true);
-    assert.equal(namesVictim(record, '/job', 12), false);
-    assert.equal(namesVictim(record, '/other', 123), false);
+    assert.equal(namesVictim(journal(record), '/job', 123), true);
+    assert.equal(namesVictim(journal(record), '/job', 12), false);
+    assert.equal(namesVictim(journal(record), '/other', 123), false);
     assert.equal(causedExit('ran out of memory', null, ''), false);
     assert.equal(causedExit('ran out of memory', null, '', true), true);
     assert.equal(causedExit('ran out of tasks', null, '', true), false);
@@ -51,12 +54,19 @@ describe('job limits', () => {
   it('reads the victim pid after a comma-containing task name', () => {
     const record =
       'oom-kill:constraint=CONSTRAINT_MEMCG,task_memcg=/job,task=x,pid=123,pid=456,uid=1000';
-    assert.equal(namesVictim(record, '/job', 123), false);
-    assert.equal(namesVictim(record, '/job', 456), true);
+    assert.equal(namesVictim(journal(record), '/job', 123), false);
+    assert.equal(namesVictim(journal(record), '/job', 456), true);
     assert.equal(
-      namesVictim(record.split(',pid=456')[0] ?? '', '/job', 123),
+      namesVictim(journal(record.split(',pid=456')[0] ?? ''), '/job', 123),
       false
     );
+  });
+  it('does not split a kernel record at a newline in the task name', () => {
+    const record = journal(
+      'oom-kill:constraint=CONSTRAINT_MEMCG,task_memcg=/job,task=x,pid=1,uid=0\n,pid=456,uid=1000'
+    );
+    assert.equal(namesVictim(record, '/job', 1), false);
+    assert.equal(namesVictim(`{}\n${record}\n`, '/job', 456), true);
   });
   it('keeps recovered refusals and auxiliary OOM kills as context', () => {
     const status = {

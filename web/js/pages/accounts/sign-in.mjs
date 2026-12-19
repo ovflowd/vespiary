@@ -244,6 +244,14 @@ export const LoginProgress = ({ session, update, command, qr }) => {
 };
 
 /**
+ * @param {{ flows?: { method: string, command?: string }[], command?: string } | undefined} info - Login instructions for the account
+ * @param {string} method - Selected sign-in method
+ * @returns {string | undefined} The matching command or the provider default
+ */
+const loginCommand = (info, method) =>
+  info?.flows?.find(flow => flow.method === method)?.command ?? info?.command;
+
+/**
  * Loads the QR code only while the provider has a link to show.
  *
  * @param {{ session: any, update: (session: any) => void, info: any }} props - The session, updater and login options
@@ -259,7 +267,7 @@ const SessionProgress = ({ session, update, info }) => {
   return html`<${LoginProgress}
     session=${session}
     update=${update}
-    command=${info?.command}
+    command=${loginCommand(info, session.method)}
     qr=${qr}
   />`;
 };
@@ -315,7 +323,7 @@ const StartForm = ({ info, onStart, busy }) => {
             any device. Nothing opens on the server.
           </p>`
     }
-    <${ManualCommand} command=${info.command} />
+    <${ManualCommand} command=${loginCommand(info, method)} />
     ${
       flows.length > 0
         ? html`<${FormActions}>

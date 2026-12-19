@@ -27,7 +27,6 @@ import { adapterRoleProblem } from './roles.mjs';
  * @import {
  *   DetectResult,
  *   Detector,
- *   LoginFlow,
  *   LoginOwner,
  *   ProviderAdapter,
  *   ProviderStatus,
@@ -239,19 +238,6 @@ const modelsRoute = async (ctx, detector, request) => {
 };
 
 /**
- * A guided sign-in as clients list it.
- *
- * @param {LoginFlow} flow - The flow
- * @returns {{ method: string, label: string, kind: string }} Its method,
- * label and kind
- */
-const flowSummary = flow => ({
-  method: flow.method,
-  label: flow.label,
-  kind: flow.kind,
-});
-
-/**
  * The per-account home a `cli_login` account runs with, the command that
  * signs the CLI in there by hand, and the guided sign-ins it can use. A
  * Claude OAuth token account gets only the guided `setup-token`.
@@ -263,7 +249,7 @@ const flowSummary = flow => ({
  */
 const loginInstructions = async (ctx, account) => {
   const adapter = getProvider(account.provider);
-  const flows = loginFlowsFor(account).map(flowSummary);
+  const flows = loginFlowsFor(account);
   if (account.authKind !== 'cli_login' && flows.length === 0) {
     const credential =
       account.authKind === 'api_key' ? 'an API key' : 'a token';
@@ -284,22 +270,28 @@ const loginInstructions = async (ctx, account) => {
   const env = adapter.credentialEnvFor('cli_login', null, home);
   const args =
     account.authKind === 'cli_login' ? adapter.login.args : ['setup-token'];
-  const argv = [settings.command ?? adapter.id, ...args];
-  const command = [
-    ...Object.entries(env).map(
-      ([name, value]) => `${name}=${shellQuote(value)}`
-    ),
-    shellJoin(argv),
-  ];
+  /** @param {string[]} flags - Arguments for the selected login method */
+  const command = flags =>
+    [
+      ...Object.entries(env).map(
+        ([name, value]) => `${name}=${shellQuote(value)}`
+      ),
+      shellJoin([settings.command ?? adapter.id, ...flags]),
+    ].join(' ');
 
   return {
     accountId: account.id,
     provider: adapter.id,
     home,
     env,
-    command: command.join(' '),
+    command: command(args),
     note: account.authKind === 'cli_login' ? adapter.login.note : null,
-    flows,
+    flows: flows.map(flow => ({
+      method: flow.method,
+      label: flow.label,
+      kind: flow.kind,
+      command: command(flow.args),
+    })),
     unguided: flows.length === 0 ? (adapter.login.unguided ?? null) : null,
   };
 };
