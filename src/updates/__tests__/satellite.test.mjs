@@ -15,7 +15,7 @@ import { UpdatesRunner } from '../runner.mjs';
 import { deleteRequest, getReport, getRequest, saveReport } from '../state.mjs';
 import { HELPER_PROTOCOL } from '../system-helper.mjs';
 import { requestPath } from '../system-updates.mjs';
-import { debianHost, fakeSystem } from './fake-system.mjs';
+import { debianHost, fakeSystem, tmuxPolicy } from './fake-system.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -78,6 +78,22 @@ describe('updates on a satellite', () => {
   after(async () => {
     await local.cleanup();
     await primary.stop();
+  });
+
+  it('syncs a full report with Debian tmux versions to the primary', async () => {
+    const tmux = new UpdatesRunner(
+      fakeSystem({
+        ...host,
+        bins: { ...host.bins, tmux: '/usr/bin/tmux' },
+        commands: { ...host.commands, ...tmuxPolicy },
+      })
+    );
+    await tmux.scan(ctx, false);
+    await tmux.sync(ctx);
+    const report = await getReport(primary.services, NODE_ID);
+    const item = report?.items.find(entry => entry.id === 'system:tmux');
+    assert.equal(item?.installed, '3.3a-3');
+    assert.equal(item.latest, '3.3a-3+deb12u1');
   });
 
   it('reports to the primary, takes its request, installs and has the primary close it', async () => {

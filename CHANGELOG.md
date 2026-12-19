@@ -563,6 +563,11 @@ Each release's notes are its section of this file (see
   Admin tokens and the local CLI cannot decide their own requests. Owners can approve their
   own dashboard upgrade requests after signing in again with a passkey. These self-approvals
   are audited. Use Withdraw to cancel your own request.
+- Open the notification center with the bell or Alt+N to review approvals, requests, jobs and
+  fleet warnings. Snooze items or set quiet hours for private chat digests. Notifications
+  hide sensitive values and digests recheck access before delivery. To confirm a Telegram
+  or Discord account, even one already linked, send `/link` in a private chat with the bot.
+  Satellites also support package versions such as Debian’s `3.3a-3+deb12u1`.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

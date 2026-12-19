@@ -314,6 +314,7 @@ describe('discord platform', () => {
       message({
         id: 'M2',
         guildId: null,
+        channel: { type: ChannelType.DM },
         channelId: 'dm-1',
         flags: {
           has: (/** @type {number} */ flag) =>
@@ -344,6 +345,14 @@ describe('discord platform', () => {
         Events.MessageCreate,
         message({ id: 'M4', author: { id: BOT_ID, bot: true } })
       );
+    fake.client().emit(
+      Events.MessageCreate,
+      message({
+        id: 'M5',
+        guildId: null,
+        channel: { type: ChannelType.GroupDM },
+      })
+    );
     await tick();
     await tick();
     assert.equal(seen.messages.length, 2);

@@ -3,11 +3,9 @@ import { z } from 'zod';
 import { PLATFORMS } from '#config/constants.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
-import { newId, newShortCode } from '#core/ids.mjs';
+import { newId } from '#core/ids.mjs';
 
 import {
-  LINK_CODE_LENGTH,
-  LINK_CODE_TTL_MS,
   MAX_PERSON_ALIASES,
   PERSON_DESCRIPTION_MAX,
   PERSON_ROLES,
@@ -28,6 +26,7 @@ import {
   may,
   permissionsSchema,
 } from './permissions.mjs';
+import { linkCodes, forgetRemoved, verifiedDm } from './private-chats.mjs';
 import {
   bindOperations,
   forUpdate,
@@ -328,6 +327,7 @@ const writeUpdate = async (deps, person, data) => {
 
   if (data.identities !== undefined) {
     await assertIdentitiesFree(deps, dedupe(data.identities), person.id);
+    await forgetRemoved(deps, person, data.identities);
   }
 
   const name = data.name ?? person.name;
@@ -422,6 +422,7 @@ const remove = (deps, personId, options = {}) =>
       removeAccessOf(deps, person, { keepLast: options.keepLastPasskey })
     );
 
+    await forgetRemoved(deps, person, {});
     await deps.store.run('DELETE FROM people WHERE id = ?', [person.id]);
 
     return { person, passkeys };
@@ -476,12 +477,14 @@ const unlink = (deps, personId, platform, platformUserId) =>
 
     // A number stored before numbers were normalized is compared normalized
     // too, or unlinking it would report success and keep it trusted.
-    await writeIdentities(deps, person.id, {
+    const next = {
       ...person.identities,
       [platform]: (person.identities[platform] ?? []).filter(
         id => normalizeId(platform, id) !== unwanted
       ),
-    });
+    };
+    await forgetRemoved(deps, person, next);
+    await writeIdentities(deps, person.id, next);
 
     return get(deps, person.id, { idOnly: true });
   });
@@ -551,55 +554,6 @@ const authorize = async (deps, idOrName, action, scope = {}) => {
 };
 
 /**
- * Issues a one-time code a person sends as `/link <code>` from a chat
- * platform to prove that identity is theirs.
- *
- * @param {ServiceDeps} deps - The store and clock
- * @param {string} idOrName - The person's id or name
- * @param {{ ttlMs?: number }} [options] - How long the code stays valid
- * @returns {Promise<{ code: string, expiresAt: number, personId: string }>}
- * The code
- */
-const createLinkCode = async (deps, idOrName, options = {}) => {
-  const { store, clock } = deps;
-  const person = await get(deps, idOrName);
-  const code = newShortCode(LINK_CODE_LENGTH);
-  const expiresAt = clock.now() + (options.ttlMs ?? LINK_CODE_TTL_MS);
-
-  await store.run('DELETE FROM link_codes WHERE expires_at < ?', [clock.now()]);
-  await store.run(
-    'INSERT INTO link_codes (code, person_id, expires_at) VALUES (?, ?, ?)',
-    [code, person.id, expiresAt]
-  );
-
-  return { code, expiresAt, personId: person.id };
-};
-
-/**
- * Consumes a link code and links the identity it was sent from.
- *
- * @param {ServiceDeps} deps - The store, transactor and clock
- * @param {string} code - The code, in any case
- * @param {Platform} platform - The chat platform it was sent from
- * @param {string} platformUserId - The sender's id on that platform
- * @returns {Promise<Person | null>} The person, or null for an unknown or
- * expired code
- */
-const redeemLinkCode = (deps, code, platform, platformUserId) =>
-  deps.tx.run(async () => {
-    const row = await deps.store.get(
-      'DELETE FROM link_codes WHERE code = ? RETURNING person_id, expires_at',
-      [code.trim().toUpperCase()]
-    );
-
-    if (!row || Number(row.expires_at) < deps.clock.now()) {
-      return null;
-    }
-
-    return link(deps, row.person_id, platform, platformUserId);
-  });
-
-/**
  * People are the humans Vespiary talks to, with roles and the chat
  * identities that prove who they are.
  *
@@ -619,6 +573,6 @@ export const createPeopleService = deps =>
     learnIdentityName,
     withRoles,
     authorize,
-    createLinkCode,
-    redeemLinkCode,
+    ...linkCodes(get, link),
+    verifiedDm,
   });

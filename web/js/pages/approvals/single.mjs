@@ -47,10 +47,10 @@ const OneCard = ({ approval, reload }) => {
  * One approval on its own, pending or decided, as a link from a job, the
  * history or a chat message opens it.
  *
- * @param {{ ref: string }} props - The approval's ref or id
+ * @param {{ reference: string }} props - The approval's ref or id
  * @returns {Markup} The view
  */
-export const SingleView = ({ ref }) => {
+export const SingleView = ({ reference: ref }) => {
   const approval = useResource(
     signal => api.get(`/approvals/${encodeURIComponent(ref)}`, { signal }),
     [ref],

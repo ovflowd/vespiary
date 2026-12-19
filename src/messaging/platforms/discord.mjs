@@ -386,7 +386,12 @@ export class DiscordPlatform extends PlatformBase {
       return;
     }
 
-    if (message.guildId && message.channelId !== this.#channel.group) {
+    if (
+      message.guildId
+        ? message.channelId !== this.#channel.group
+        : !this.#library ||
+          message.channel?.type !== this.#library.ChannelType.DM
+    ) {
       return;
     }
 

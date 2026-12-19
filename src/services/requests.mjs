@@ -10,6 +10,7 @@ import {
   MINE_LIMIT,
   REQUEST_TITLE_MAX,
 } from './constants.mjs';
+import { requestNotices as notices } from './notification-query.mjs';
 import { markDelivered, parentOf } from './request-delivery.mjs';
 import {
   bindOperations,
@@ -562,6 +563,7 @@ export const createRequestsService = deps =>
     markRepliesSeen,
     mine,
     unanswered,
+    notices,
     undeliveredReplies,
     markDelivered,
     countOpen,

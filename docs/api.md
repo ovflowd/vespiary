@@ -4,6 +4,20 @@ Anything the dashboard or the CLI does, a script can do through the same API. Th
 to reach it, sign in and follow its conventions, and lists every route; the
 [API reference](#the-reference) has each route's parameters, body, statuses and content types.
 
+## Notifications
+
+`GET /api/v1/notifications?limit=100&cursor=0` returns `items`, the actionable `count`,
+the number `critical` and the next offset in `next` (null at the end). Pages reflect current
+state and may shift when a condition changes. Restart at zero on source events.
+Use `vespiary notifications` or MCP `list_notifications` for the same read.
+
+POST to the same path with `{"action":"1h","key":"…"}` to snooze one item. Other
+operations are `1d`, `read`, `dismiss` and `readAll` (omit the key). To opt into private
+chat delivery, send for example
+`{"action":"delivery","channels":["web"],"kinds":["approval"],"start":22,"end":7}`.
+Delivery uses the signed-in person. Token and socket inboxes have separate state.
+Decisions still go through the ordinary approval routes.
+
 ## The reference
 
 The reference is generated from the code: every route the daemon registers, with the zod schemas
@@ -149,16 +163,18 @@ outside the reference.
 
 The instance at a glance, the orchestrator board, usage, the audit log and backups.
 
-| Route               | Who          | What                                                  |
-| ------------------- | ------------ | ----------------------------------------------------- |
-| `GET /status`       | read         | Show the instance at a glance                         |
-| `GET /board`        | read         | Read the status board and each orchestrator's section |
-| `PUT /board`        | orchestrator | Replace the board's text                              |
-| `GET /usage`        | read         | Report tokens and cost                                |
-| `GET /usage/limits` | read         | List the usage windows last seen                      |
-| `GET /audit`        | admin        | Read the audit log                                    |
-| `GET /logs`         | read         | Read the log                                          |
-| `GET /backup`       | admin        | Download a backup of this node's SQLite store         |
+| Route                 | Who          | What                                                  |
+| --------------------- | ------------ | ----------------------------------------------------- |
+| `GET /notifications`  | read         | List personal notifications and action counts         |
+| `POST /notifications` | read         | Read, dismiss or snooze personal notifications        |
+| `GET /status`         | read         | Show the instance at a glance                         |
+| `GET /board`          | read         | Read the status board and each orchestrator's section |
+| `PUT /board`          | orchestrator | Replace the board's text                              |
+| `GET /usage`          | read         | Report tokens and cost                                |
+| `GET /usage/limits`   | read         | List the usage windows last seen                      |
+| `GET /audit`          | admin        | Read the audit log                                    |
+| `GET /logs`           | read         | Read the log                                          |
+| `GET /backup`         | admin        | Download a backup of this node's SQLite store         |
 
 ### Events
 

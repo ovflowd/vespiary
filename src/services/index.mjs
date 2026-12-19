@@ -112,6 +112,6 @@ export const createServices = options => {
        */
       files: () => store.inspectFiles(),
     },
-    backup: createBackupService({ store, paths }),
+    backup: createBackupService({ store, paths, clock }),
   };
 };

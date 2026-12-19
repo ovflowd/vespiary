@@ -26,7 +26,13 @@ const redeem = async ({ services }, { runtime, message }, code) => {
     return await services.people.redeemLinkCode(
       code,
       /** @type {PersonPlatform} */ (runtime.config.platform),
-      message.sender.platformId
+      message.chatKind === 'dm'
+        ? {
+            id: message.sender.platformId,
+            channelId: runtime.id,
+            chatId: message.chatId,
+          }
+        : message.sender.platformId
     );
   } catch (error) {
     if (!hasErrorCode(error, 'E_CONFLICT')) {

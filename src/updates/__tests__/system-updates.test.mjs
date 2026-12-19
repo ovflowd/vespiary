@@ -12,7 +12,7 @@ import { systemPackageSchema, systemSchema } from '../schemas.mjs';
 import { settleApproval } from '../system-approval.mjs';
 import { HELPER_PROTOCOL } from '../system-helper.mjs';
 import { requestPath } from '../system-updates.mjs';
-import { debianHost, fakeSystem } from './fake-system.mjs';
+import { debianHost, fakeSystem, tmuxPolicy } from './fake-system.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { FakeSystem } from './fake-system.mjs' */
@@ -89,9 +89,7 @@ describe('system package updates', () => {
   before(async () => {
     host.commands = {
       ...host.commands,
-      'apt-cache policy tmux': {
-        stdout: 'tmux:\n  Installed: 3.3a-3\n  Candidate: 3.3a-3+deb12u1\n',
-      },
+      ...tmuxPolicy,
       'apt-cache policy ca-certificates': {
         stdout:
           'ca-certificates:\n  Installed: 20230311\n  Candidate: 20230311\n',

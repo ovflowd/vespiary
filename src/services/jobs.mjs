@@ -20,6 +20,7 @@ import { toJob } from './job-model.mjs';
 import { recordPullState, recordPush } from './job-push.mjs';
 import { checkJobs, jobDigest } from './job-set.mjs';
 import { latestReview, latestRound } from './merge-policy.mjs';
+import { jobNotices as notices } from './notification-query.mjs';
 import {
   bindOperations,
   clampLimit,
@@ -588,6 +589,7 @@ export const createJobsService = (deps, { projects }) =>
       latestReview,
       latestRound,
       list,
+      notices,
       count,
       page,
       counts,

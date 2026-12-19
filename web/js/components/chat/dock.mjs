@@ -1,6 +1,11 @@
 import { useEffect } from 'preact/hooks';
 
 import {
+  chatPreference,
+  followChat,
+  OPEN_KEY,
+  resetChat,
+  chatIdentity,
   chatOpen,
   coarsePointer,
   loadCommands,
@@ -107,4 +112,31 @@ export const toggleFromOpener = event => {
     chatOpener = opener instanceof HTMLElement ? opener : null;
   }
   toggleChat();
+};
+
+/**
+ * Follows the signed-in person's chat while they have one, and opens or
+ * closes it with Ctrl+Shift+. (⌘⇧. on a Mac). Without one, the draft goes.
+ *
+ * @param {boolean} available - Whether they have a chat
+ * @returns {void}
+ */
+export const useChat = available => {
+  const identity = chatIdentity.value;
+  useEffect(() => {
+    if (!available) {
+      resetChat();
+
+      return undefined;
+    }
+
+    chatOpen.value = chatPreference(OPEN_KEY) === 'true';
+    const stop = followChat();
+    window.addEventListener('keydown', chatShortcut);
+
+    return () => {
+      stop();
+      window.removeEventListener('keydown', chatShortcut);
+    };
+  }, [available, identity]);
 };

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { scrubText } from '#core/scrub.mjs';
+
 import {
   advisoriesSchema,
   advisoryStatusSchema,
@@ -13,7 +15,10 @@ import { INSTALL_COMMAND } from './constants.mjs';
  * @returns {z.ZodString} The schema
  */
 const text = (max = 500) => z.string().max(max);
-const version = text(64).nullable();
+const version = text(128)
+  .regex(/^[0-9A-Za-z.+~:_^-]+$/)
+  .refine(value => scrubText(value) === value)
+  .nullable();
 
 /** A target: `agent:<name>`, `system:<tool>` or `vespiary`. */
 const targetSchema = z

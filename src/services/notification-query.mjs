@@ -1,0 +1,56 @@
+import { inProjects, whereClause } from './utils.mjs';
+/** @import {ServiceDeps} from './types.d.ts' */
+
+/**
+ * Small rows for the bell, without prompts, results or provider metadata.
+ * Completed work is ordered by finish time even for a long-running job.
+ * @param {ServiceDeps} deps - Job store
+ * @param {{projectIds:string[]|null,finished?:boolean,before?:string}} options - Scope and page
+ * @returns Job notices
+ */
+export const jobNotices = async (
+  { store },
+  { projectIds, finished, before }
+) => {
+  const { where, params } = whereClause([
+    inProjects('project_id', projectIds),
+    finished ? ["state = 'succeeded'"] : ["state IN ('parked','failed')"],
+    before && ['id < ?', before],
+  ]);
+  const order = finished ? 'finished_at DESC, id DESC' : 'id DESC';
+  const rows = await store.all(
+    `SELECT id,title,state,attempts,updated_at,finished_at FROM jobs ${where} ORDER BY ${order} LIMIT ?`,
+    [...params, finished ? 50 : 1000]
+  );
+  return rows.map(row => ({
+    id: String(row.id),
+    title: String(row.title),
+    state: String(row.state),
+    attempts: Number(row.attempts),
+    at: Number(row.finished_at ?? row.updated_at),
+  }));
+};
+
+/**
+ * Unanswered titles for a personal inbox, without fetching message bodies.
+ * @param {ServiceDeps} deps - Store
+ * @param {{personId?:string,before?:string}} options - Poster and cursor
+ * @returns The pending requests
+ */
+export const requestNotices = async ({ store }, { personId, before }) => {
+  const { where, params } = whereClause([
+    ["status = 'open'"],
+    ['NOT EXISTS (SELECT 1 FROM replies p WHERE p.request_id = requests.id)'],
+    personId && ['person_id = ?', personId],
+    before && ['id < ?', before],
+  ]);
+  const rows = await store.all(
+    `SELECT id,title,created_at FROM requests ${where} ORDER BY id DESC LIMIT 1000`,
+    params
+  );
+  return rows.map(row => ({
+    id: String(row.id),
+    title: String(row.title),
+    createdAt: Number(row.created_at),
+  }));
+};

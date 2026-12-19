@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 
+import { createLogger } from '#core/logger.mjs';
+import { createProject } from '#test/services.mjs';
+
 import {
   APPROVAL_MESSAGES_NAMESPACE,
   OUTBOX_NAMESPACE,
 } from '../constants.mjs';
+import { deliverInbox, unconfirmedChats } from '../notification-delivery.mjs';
 import { enqueueInternal, enqueueNotification } from '../outbox.mjs';
 import { createHarness, GROUP, PHONES } from './fixtures/harness.mjs';
 
@@ -37,6 +41,40 @@ async function notify(harness, input) {
 }
 
 describe('notifications', () => {
+  it('sends an opted-in personal digest once, only while leading', async () => {
+    h = await createHarness({ messaging: { web: { enabled: true } } });
+    const { services, clock, hub } = h;
+    const people = await services.people.list();
+    const owner = people.find(p => p.name === 'Alice');
+    assert.ok(owner);
+    const deps = {
+      services,
+      clock,
+      hub,
+      log: createLogger({ level: 'silent' }),
+    };
+    await services.requests.post({
+      fromLabel: 'test',
+      source: 'cli',
+      text: 'choose a branch',
+    });
+    await services.kv.set('notification-delivery', `person:${owner.id}`, {
+      action: 'delivery',
+      kinds: ['request'],
+      channels: ['web'],
+      start: 0,
+      end: 0,
+    });
+    h.setLeader(false);
+    await deliverInbox(deps);
+    const before = await services.webChat.list(owner.id);
+    assert.equal(before.length, 0);
+    h.setLeader(true);
+    await deliverInbox(deps);
+    await deliverInbox(deps);
+    const after = await services.webChat.list(owner.id);
+    assert.equal(after.length, 1);
+  });
   it('mentions only the named people, never everyone', async () => {
     h = await createHarness();
     await notify(h, { kind: 'info', text: 'deploy finished', to: ['bob'] });
@@ -754,3 +792,111 @@ describe('private delivery', () => {
     }
   });
 });
+
+for (const change of [
+  'none',
+  'opt out',
+  'unlink',
+  'restrict projects',
+  'unverified',
+  'group',
+]) {
+  it(`rechecks private digest destinations and scope: ${change}`, async () => {
+    h = await createHarness({
+      channels: [
+        {
+          id: 'tg',
+          platform: 'telegram',
+          secrets: { botToken: '123:abc' },
+          group: '-100123',
+        },
+        {
+          id: 'dc',
+          platform: 'discord',
+          secrets: { botToken: 'mock' },
+          group: '123456789012345678',
+        },
+      ],
+    });
+    const { services, clock, hub } = h;
+    const person = await services.people.get('Bob');
+    const owner = `person:${person.id}`;
+    const telegram = change === 'group' ? '-100123' : '456';
+    for (const [channel, from, chatId] of /** @type {const} */ ([
+      ['tg', telegram, telegram],
+      ['dc', '789', '123'],
+    ])) {
+      if (change === 'unverified' && channel === 'tg') {
+        await services.people.link(person.id, 'telegram', from);
+        continue;
+      }
+      const { code } = await services.people.createLinkCode(person.id);
+      await h.receive(
+        { from, chatKind: 'dm', chatId, text: `/link ${code}` },
+        channel
+      );
+      h.sent(channel).length = 0;
+    }
+    const pending = await unconfirmedChats(services, person.id);
+    assert.deepEqual(
+      pending,
+      ['unverified', 'group'].includes(change) ? ['telegram'] : []
+    );
+    await createProject(services, 'restricted');
+    const job = await services.queue.enqueue(
+      { project: 'restricted', title: 'private', prompt: 'work' },
+      { by: 'test' }
+    );
+    await services.approvals.create({
+      jobId: job.id,
+      kind: 'shell',
+      summary: 'private',
+      requestedBy: 'test',
+      timeoutSec: 60,
+    });
+    const prefs = {
+      action: 'delivery',
+      kinds: ['approval'],
+      channels: ['telegram', 'discord'],
+      start: 0,
+      end: 0,
+    };
+    await services.kv.set('notification-delivery', owner, prefs);
+    const platform = h.platform('tg');
+    const send = platform.sendDm.bind(platform);
+    platform.sendDm = async message => {
+      const result = await send(message);
+      if (change === 'opt out') {
+        await services.kv.set('notification-delivery', owner, {
+          ...prefs,
+          channels: [],
+        });
+      }
+      if (change === 'unlink') {
+        await services.people.unlink(person.id, 'discord', '789');
+        await services.people.link(person.id, 'discord', '789');
+      }
+      if (change === 'restrict projects') {
+        await services.people.update(person.id, {
+          permissions: { actions: ['approve'], projects: [] },
+        });
+      }
+      return result;
+    };
+    await deliverInbox({
+      services,
+      clock,
+      hub,
+      log: createLogger({ level: 'silent' }),
+    });
+    const refused = change === 'group' || change === 'unverified';
+    assert.deepEqual(
+      dms(h, 'tg').map(m => m.to),
+      refused ? [] : ['456']
+    );
+    assert.deepEqual(
+      dms(h, 'dc').map(m => m.to),
+      refused || change === 'none' ? ['789'] : []
+    );
+  });
+}
