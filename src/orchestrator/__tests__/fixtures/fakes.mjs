@@ -95,8 +95,8 @@ export function createFakeTmux() {
     async pasteText(text) {
       typed.push({ paste: text });
     },
-    async sendKeys(...keys) {
-      typed.push(keys);
+    async sendKeys(key) {
+      typed.push([key]);
     },
   };
   return tmux;

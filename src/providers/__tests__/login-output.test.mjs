@@ -148,7 +148,11 @@ describe('tmux sign-in terminal', () => {
           calls.push(['paste', text]),
         sendKeys: async (/** @type {string[]} */ ...keys) =>
           calls.push(['keys', ...keys]),
-        paneState: async () => ({ dead: true, exitStatus: 0 }),
+        paneState: async () => ({
+          target: 'login:$1:%1:42',
+          dead: true,
+          exitStatus: 0,
+        }),
       })
     );
     const { mkdtemp, readdir, rm } = await import('node:fs/promises');
@@ -179,7 +183,7 @@ describe('tmux sign-in terminal', () => {
     await terminal.writeLine('code#state');
     assert.deepEqual(calls.slice(-2), [
       ['paste', 'code#state'],
-      ['keys', 'Enter'],
+      ['keys', 'Enter', 'login:$1:%1:42'],
     ]);
     const exit = await terminal.exit();
     assert.deepEqual(exit, { code: 0 });

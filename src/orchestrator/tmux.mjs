@@ -85,6 +85,7 @@ const readPaneState = async (run, pane) => {
   }
 
   return {
+    ...(session && dead === '0' && { target: session }),
     ...(identity && { identity }),
     ...(command && { command }),
     dead: dead === '1',
@@ -92,23 +93,73 @@ const readPaneState = async (run, pane) => {
   };
 };
 
+/** A guarded input command lost its destination. */
+export class PaneMismatch extends Error {}
+
 /**
- * Pastes text through a tmux buffer, bracketed when the program asked for it,
- * so newlines stay in the text instead of pressing Enter. The buffer is loaded
- * from stdin, since a command argument is limited in size, and deleted after.
- * Buffers belong to the whole tmux server, so each session pastes through a
- * buffer of its own: two sessions pasting at once would otherwise send each
- * other's text.
+ * Check the selected pane inside tmux, including when a pane was respawned
+ * under the same id. The nested command must also target that exact pane.
  *
  * @param {TmuxRunner} run - The runner
- * @param {{ pane: string, buffer: string }} target - The pane, and the
- * session's buffer
- * @param {string} text - The text
- * @returns {Promise<void>}
+ * @param {string} identity - Validated session, pane and process
+ * @param {(pane: string) => string} command - A tmux command
+ * @param {string} [input] - Buffer contents on stdin
  */
-const pasteThrough = async (run, { pane, buffer }, text) => {
-  await run(['load-buffer', '-b', buffer, '-'], text);
-  await run(['paste-buffer', '-p', '-d', '-b', buffer, '-t', pane]);
+const guardedInput = async (run, identity, command, input) => {
+  const [, session, pane, pid, start] = identity.split(':');
+  if (!/^\$\d+$/.test(session) || !/^%\d+$/.test(pane) || !/^\d+$/.test(pid)) {
+    throw new PaneMismatch();
+  }
+  if (start) {
+    const actual = await processStartTime(Number(pid));
+    if (String(actual) !== start) {
+      throw new PaneMismatch();
+    }
+  }
+  const expected = `${session}:${pane}:${pid}:0:1:1`;
+  const live =
+    '#{session_id}:#{pane_id}:#{pane_pid}:#{pane_dead}:#{window_active}:#{pane_active}';
+  const result = await run(
+    [
+      'if-shell',
+      '-F',
+      '-t',
+      pane,
+      `#{==:${live},${expected}}`,
+      command(pane),
+      'display-message -p mismatch',
+    ],
+    input
+  );
+  if (result.trim()) {
+    throw new PaneMismatch();
+  }
+};
+
+/**
+ * A buffer belongs to the whole server. Keep one per session and discard
+ * it if the pane changes while tmux is reading stdin.
+ * @param {TmuxRunner} run - The runner
+ * @param {{pane: string, buffer: string}} target - Session and buffer
+ * @param {string} text - Message
+ * @param {string} identity - Validated pane
+ */
+const pasteThrough = async (run, { pane, buffer }, text, identity) => {
+  try {
+    await guardedInput(run, identity, () => `load-buffer -b ${buffer} -`, text);
+    const live = await readPaneState(run, pane);
+    if ((live?.identity ?? live?.target) !== identity) {
+      throw new PaneMismatch();
+    }
+    await guardedInput(
+      run,
+      identity,
+      id => `paste-buffer -p -d -b ${buffer} -t ${id}`
+    );
+  } catch (error) {
+    await run(['delete-buffer', '-b', buffer]).catch(() => '');
+    throw error;
+  }
 };
 
 /**
@@ -125,7 +176,7 @@ export const createTmux = (options = {}) => {
   // `=` makes tmux match the session name exactly instead of as a prefix.
   const target = `=${session}`;
   const pane = `${target}:`;
-  const buffer = `${TMUX_PASTE_BUFFER}-${session}`;
+  const buffer = `${TMUX_PASTE_BUFFER}-${encodeURIComponent(session)}`;
 
   return {
     socket,
@@ -204,28 +255,34 @@ export const createTmux = (options = {}) => {
      * Types text as is, without pressing Enter.
      *
      * @param {string} text - The text
-     * @returns {Promise<void>}
+     * @param {string} identity - Validated pane
      */
-    async sendLiteral(text) {
-      await run(['send-keys', '-t', pane, '-l', text]);
+    async sendLiteral(text, identity) {
+      // if-shell parses a command string. Hex keeps arbitrary text out of
+      // the tmux command language while sending its exact UTF-8 bytes.
+      const bytes = Buffer.from(text).toString('hex').match(/../g);
+      if (bytes) {
+        await guardedInput(
+          run,
+          identity,
+          id => `send-keys -t ${id} -H ${bytes.join(' ')}`
+        );
+      }
     },
 
     /**
-     * Pastes text of any length as one paste (see `pasteThrough`).
-     *
+     * Load from stdin, then recheck the full identity before pasting.
      * @param {string} text - The text
-     * @returns {Promise<void>}
+     * @param {string} identity - Validated pane
      */
-    pasteText: text => pasteThrough(run, { pane, buffer }, text),
+    pasteText: (text, identity) =>
+      pasteThrough(run, { pane, buffer }, text, identity),
 
     /**
-     * Presses keys by name (`Enter`, `C-u`).
-     *
-     * @param {...string} keys - The keys
-     * @returns {Promise<void>}
+     * @param {'C-u'|'Enter'} key - Named key
+     * @param {string} identity - Validated pane
      */
-    async sendKeys(...keys) {
-      await run(['send-keys', '-t', pane, ...keys]);
-    },
+    sendKeys: (key, identity) =>
+      guardedInput(run, identity, id => `send-keys -t ${id} ${key}`),
   };
 };

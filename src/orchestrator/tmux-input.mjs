@@ -2,8 +2,9 @@ import { conflict } from '#core/errors.mjs';
 
 import { MAX_TYPED_LINE, PANE_LINES } from './constants.mjs';
 import { markTyped } from './guard.mjs';
-import { validatePane } from './pane-identity.mjs';
+import { suspendInput, validatePane } from './pane-identity.mjs';
 import { blocksTyping, paneSignature } from './pane.mjs';
+import { PaneMismatch } from './tmux.mjs';
 
 /** @import { TmuxDriver } from './tmux-driver.mjs' */
 /** @import { classifyPane } from './pane.mjs' */
@@ -20,10 +21,39 @@ import { blocksTyping, paneSignature } from './pane.mjs';
  * @returns {Promise<boolean>} True when it was sent
  */
 export const typeLine = async (driver, text, classify) => {
-  const alive = await validatePane(driver);
-  if (!alive) {
+  const identity = await validatePane(driver);
+  if (!identity) {
     return false;
   }
+  try {
+    return await typeIntoPane(driver, text, classify, identity);
+  } catch (error) {
+    // A vanished target can also fail capture-pane or if-shell itself.
+    if (!(error instanceof PaneMismatch)) {
+      const current = await validatePane(driver);
+      if (current === identity) {
+        throw error;
+      }
+    }
+    await suspendInput(driver.runtime);
+    return false;
+  }
+};
+
+/**
+ * @param {TmuxDriver} driver - Session receiving input
+ * @param {string} text - Message
+ * @param {(text:string) => ReturnType<typeof classifyPane>} classify - Provider screen checks
+ * @param {string} identity - Fixed for the whole submission
+ */
+const typeIntoPane = async (driver, text, classify, identity) => {
+  /** A vanished pane during input also requires an owner restart. */
+  const verify = async () => {
+    const current = await validatePane(driver);
+    if (current !== identity) {
+      throw new PaneMismatch();
+    }
+  };
   const before = await driver.tmux.capture({ lines: PANE_LINES });
   if (blocksTyping(classify(before))) {
     return false;
@@ -36,37 +66,31 @@ export const typeLine = async (driver, text, classify) => {
     return false;
   }
 
-  const clearable = await validatePane(driver);
-  if (!clearable) {
-    return false;
-  }
-  await driver.tmux.sendKeys('C-u');
-  const writable = await validatePane(driver);
-  if (!writable) {
-    return false;
-  }
+  await verify();
+  await driver.tmux.sendKeys('C-u', identity);
+  await verify();
   if (text.includes('\n') || text.length > MAX_TYPED_LINE) {
-    await driver.tmux.pasteText(text);
+    await driver.tmux.pasteText(text, identity);
   } else {
-    await driver.tmux.sendLiteral(text);
+    await driver.tmux.sendLiteral(text, identity);
   }
+  await verify();
 
   await driver.sleep(driver.typeDelayMs);
   const typed = await driver.tmux.capture({ lines: PANE_LINES });
-  const submittable = await validatePane(driver);
-  if (!submittable) {
-    return false;
-  }
+  await verify();
   if (blocksTyping(classify(typed))) {
     // The typed text itself can read as a screen (a pasted sign-in menu
     // hides the prompt), and left in the input box it would block every
     // later try, so clear it; C-u only edits a line, it answers nothing.
-    await driver.tmux.sendKeys('C-u');
+    await driver.tmux.sendKeys('C-u', identity);
+    await verify();
 
     return false;
   }
 
-  await driver.tmux.sendKeys('Enter');
+  await driver.tmux.sendKeys('Enter', identity);
+  await verify();
   await driver.sleep(driver.typeDelayMs);
   const after = await driver.tmux
     .capture({ lines: PANE_LINES })

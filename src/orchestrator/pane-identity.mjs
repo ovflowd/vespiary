@@ -49,19 +49,24 @@ const matchesRecorded = (runtime, recorded, expected) =>
 
 /**
  * tmux can report the Node launcher instead of its provider child.
- * @param {string|undefined} command - Live executable
+ * @param {string|undefined} executable - Live executable
  * @param {string|undefined} recorded - Executable at launch
  * @param {string} provider - Selected provider
  */
-const matchesCommand = (command, recorded, provider) =>
-  Boolean(command) &&
-  (PROVIDER_IDS.some(id => id === command)
-    ? command === provider
-    : command === recorded);
+const matchesCommand = (executable, recorded, provider) => {
+  const command = executable?.split('/').at(-1);
+  return (
+    Boolean(command) &&
+    (PROVIDER_IDS.some(id => id === command)
+      ? command === provider
+      : command === recorded)
+  );
+};
 
 /**
  * @param {TmuxDriver} driver - Recovering session
  * @param {import('./types.d.ts').PaneState} [pane] - Guard snapshot, omitted for input
+ * @returns {Promise<string | false | null>} Identity, false on conflict, null if unavailable
  */
 const matchesPane = async ({ runtime, tmux }, pane) => {
   const identity = await runtime.kvGet(`pane:${runtime.nodeId}`);
@@ -81,20 +86,23 @@ const matchesPane = async ({ runtime, tmux }, pane) => {
   if (!live || live.dead) {
     return null;
   }
-  const command = live.command?.split('/').at(-1);
+  // The primary route also records a process, even without a pane record.
+  if (runtime.conversation && runtime.conversation !== live.identity) {
+    return false;
+  }
 
   if (runtime.session && !identity) {
     return false;
   }
   if (identity !== undefined) {
-    return (
-      matchesCommand(command, identity.command, settings.provider) &&
+    const matches =
+      matchesCommand(live.command, identity.command, settings.provider) &&
       matchesRecorded(runtime, identity, {
         session: live.identity,
         provider: settings.provider,
         accountId,
-      })
-    );
+      });
+    return matches ? identity.session : false;
   }
   return adoptLegacy({ runtime, tmux }, live, settings.provider, accountId);
 };
@@ -125,7 +133,7 @@ const adoptLegacy = async ({ runtime, tmux }, live, provider, accountId) => {
     session: runtime.conversation,
   });
   await saveRoute(runtime);
-  return true;
+  return live.identity;
 };
 
 /**
@@ -140,17 +148,25 @@ export const validatePane = async (driver, pane) => {
   }
   const match = await matchesPane(driver, pane);
   if (match === false) {
-    runtime.identityMismatch = true;
-    runtime.session = null;
-    await runtime.kvSet('identityMismatch', true);
-    await runtime.setState('identity mismatch');
-    await runtime.alert(
-      'orchestrator.identity',
-      'error',
-      'Orchestrator pane identity mismatch. Restart the orchestrator to resume delivery.'
-    );
+    await suspendInput(runtime);
   }
-  return Boolean(match);
+  return match;
+};
+
+/** @param {OrchestratorRuntime} runtime - The validated pane changed during input */
+export const suspendInput = async runtime => {
+  if (runtime.identityMismatch) {
+    return;
+  }
+  runtime.identityMismatch = true;
+  runtime.session = null;
+  await runtime.kvSet('identityMismatch', true);
+  await runtime.setState('identity mismatch');
+  await runtime.alert(
+    'orchestrator.identity',
+    'error',
+    'Orchestrator pane identity mismatch. Restart the orchestrator to resume delivery.'
+  );
 };
 
 /** @param {Orchestrator} controller - Check the live pane before considering a move */

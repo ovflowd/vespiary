@@ -261,6 +261,8 @@ export interface PanePrompt {
 export type TmuxRunner = (args: string[], input?: string) => Promise<string>;
 
 export interface PaneState {
+  /** tmux identifiers and pid for sign-ins on systems without /proc. */
+  target?: string;
   command?: string;
   identity?: string;
   /** The program exited; the pane stays (remain-on-exit) so its output can be read. */
@@ -283,10 +285,10 @@ export interface Tmux {
   }) => Promise<void>;
   killSession: () => Promise<void>;
   capture: (options?: { lines?: number }) => Promise<string>;
-  sendLiteral: (text: string) => Promise<void>;
+  sendLiteral: (text: string, identity: string) => Promise<void>;
   /** Pastes text of any length, newlines included, as one bracketed paste. */
-  pasteText: (text: string) => Promise<void>;
-  sendKeys: (...keys: string[]) => Promise<void>;
+  pasteText: (text: string, identity: string) => Promise<void>;
+  sendKeys: (key: 'C-u' | 'Enter', identity: string) => Promise<void>;
 }
 
 export interface TurnResult {

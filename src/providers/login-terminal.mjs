@@ -222,6 +222,8 @@ export const startTmuxTerminal = async (options, deps) => {
     throw error;
   }
 
+  const pane = await tmux.paneState();
+  const identity = pane?.identity ?? pane?.target;
   return {
     /**
      * The pane's text and history.
@@ -237,8 +239,11 @@ export const startTmuxTerminal = async (options, deps) => {
      * @returns {Promise<void>}
      */
     async writeLine(text) {
-      await tmux.pasteText(text);
-      await tmux.sendKeys('Enter');
+      if (!identity) {
+        throw new Error('Missing login pane identity');
+      }
+      await tmux.pasteText(text, identity);
+      await tmux.sendKeys('Enter', identity);
     },
 
     /**

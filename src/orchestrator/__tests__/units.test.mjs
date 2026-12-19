@@ -406,6 +406,7 @@ describe('tmux control', () => {
     const inputs = [];
     /** @type {'running' | 'dead' | 'gone'} */
     let pane = 'running';
+    const identity = 'orch:$4:%7:99999999';
     const tmux = createTmux({
       session: 'orch',
       run: async (args, input) => {
@@ -417,7 +418,7 @@ describe('tmux control', () => {
           throw new Error('no session');
         }
         if (args[0] === 'display-message') {
-          return pane === 'dead' ? '1 3\n' : '0 \n';
+          return pane === 'dead' ? '1 3\n' : `0  ${identity} claude\n`;
         }
         return args[0] === 'capture-pane' ? 'pane text' : '';
       },
@@ -430,9 +431,9 @@ describe('tmux control', () => {
     });
     const text = await tmux.capture({ lines: 30 });
     assert.equal(text, 'pane text');
-    await tmux.sendKeys('C-u');
-    await tmux.sendLiteral('hello; Enter');
-    await tmux.pasteText('line one\nline two');
+    await tmux.sendKeys('C-u', identity);
+    await tmux.sendLiteral('hello; Enter', identity);
+    await tmux.pasteText('line one\nline two', identity);
     pane = 'dead';
     const exited = await tmux.paneState();
     assert.deepEqual(exited, { dead: true, exitStatus: 3 });
@@ -452,6 +453,16 @@ describe('tmux control', () => {
       '-t',
       '=orch:',
       '#{pane_dead} #{pane_dead_status} #{session_name}:#{session_id}:#{pane_id}:#{pane_pid} #{pane_current_command}',
+    ];
+    /** @param {string} command - Input sent only to the original pane */
+    const guarded = command => [
+      'if-shell',
+      '-F',
+      '-t',
+      '%7',
+      `#{==:#{session_id}:#{pane_id}:#{pane_pid}:#{pane_dead}:#{window_active}:#{pane_active},${identity.slice(5)}:0:1:1}`,
+      command,
+      'display-message -p mismatch',
     ];
     assert.deepEqual(calls, [
       status,
@@ -479,18 +490,11 @@ describe('tmux control', () => {
         'on',
       ],
       ['capture-pane', '-p', '-J', '-t', '=orch:', '-S', '-30'],
-      ['send-keys', '-t', '=orch:', 'C-u'],
-      ['send-keys', '-t', '=orch:', '-l', 'hello; Enter'],
-      ['load-buffer', '-b', 'vespiary-message-orch', '-'],
-      [
-        'paste-buffer',
-        '-p',
-        '-d',
-        '-b',
-        'vespiary-message-orch',
-        '-t',
-        '=orch:',
-      ],
+      guarded('send-keys -t %7 C-u'),
+      guarded('send-keys -t %7 -H 68 65 6c 6c 6f 3b 20 45 6e 74 65 72'),
+      guarded('load-buffer -b vespiary-message-orch -'),
+      status,
+      guarded('paste-buffer -p -d -b vespiary-message-orch -t %7'),
       status,
       status,
       status,
@@ -508,15 +512,20 @@ describe('tmux control', () => {
     const buffers = [];
     /** @param {string[]} args - The tmux arguments */
     const run = async args => {
-      if (args[0] === 'load-buffer') {
-        buffers.push(args[2]);
+      if (args[0] === 'display-message') {
+        return `0  ${args[3].slice(1)}$1:%2:99999999 claude`;
       }
-
+      if (args[5].startsWith('load-buffer')) {
+        buffers.push(args[5].split(' ')[2]);
+      }
       return '';
     };
     const first = createTmux({ session: 'vespiary-login-acc_1', run });
     const second = createTmux({ session: 'vespiary-login-acc_2', run });
-    await Promise.all([first.pasteText('one'), second.pasteText('two')]);
+    await Promise.all([
+      first.pasteText('one', `${first.session}:$1:%2:99999999`),
+      second.pasteText('two', `${second.session}:$1:%2:99999999`),
+    ]);
     assert.deepEqual(buffers.toSorted(), [
       'vespiary-message-vespiary-login-acc_1',
       'vespiary-message-vespiary-login-acc_2',

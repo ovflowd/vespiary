@@ -561,6 +561,33 @@ describe('orchestrator controller (tmux mode)', () => {
     assert.equal(alertsOf(h, 'orchestrator.legacy').length, 1);
   });
 
+  it('rejects a matching executable when the saved route identifies another pane', async () => {
+    await h.orchestrator.tick();
+    await h.orchestrator.stop();
+    const { runtime } = h.orchestrator;
+    const key = `pane:${runtime.nodeId}`;
+    const route = `route:${runtime.nodeId}`;
+    const original = h.tmux.state.identity;
+    await runtime.kvDelete(key);
+    h.tmux.state.command = 'claude';
+    h.tmux.state.identity = 'orch-test:$1:%2:44:200';
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    await assert.rejects(
+      h.orchestrator.nudge({ by: 'owner', text: 'held message' }),
+      /identity mismatch/
+    );
+    await h.orchestrator.tick();
+    assert.equal(runtime.state, 'identity mismatch');
+    assert.equal(alertsOf(h, 'orchestrator.identity').length, 1);
+    assert.deepEqual(h.tmux.typed, []);
+    assert.equal(h.tmux.state.kills, 0);
+    const pane = await runtime.kvGet(key);
+    const saved = await runtime.kvGet(route);
+    assert.equal(pane, undefined);
+    assert.equal(saved.sessionId, original);
+  });
+
   it('adopts a legacy session and writes its missing identity', async () => {
     await h.orchestrator.tick();
     await h.orchestrator.stop();
@@ -569,6 +596,7 @@ describe('orchestrator controller (tmux mode)', () => {
     h.tmux.state.command = '/bin/claude';
     await runtime.kvDelete(key);
     await runtime.kvDelete(`route:${runtime.nodeId}`);
+    runtime.conversation = null;
     await h.orchestrator.start();
     await h.orchestrator.tick();
     assert.equal(h.tmux.sessions.length, 1);
