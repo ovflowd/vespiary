@@ -81,7 +81,7 @@ export const JOB_OPERATIONS = [
     id: 'listJobs',
     tag: 'Jobs',
     summary: 'List jobs in every state',
-    description: `Newest first, a page at a time. \`before=<id>\` gives the jobs older than that one, \`after=<id>\` the newer ones. \`total\` is how many jobs match the filters and \`offset\` how many of those are newer than the page, so a page shows jobs \`offset + 1\` to \`offset + jobs.length\`. \`q\` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case, and combines with the other filters and the cursors.
+    description: `Newest first. Pass \`offset\` to skip matching jobs. \`before=<id>\` gives the jobs older than that one, \`after=<id>\` the newer ones. \`total\` is how many jobs match the filters and \`offset\` how many of those are newer than the page, so a page shows jobs \`offset + 1\` to \`offset + jobs.length\`. \`q\` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case, and combines with the other filters and the cursors.
 
 Counting costs one extra query per call, and a second one for a page asked for with \`before\` or \`after\`. With \`q\` each of these reads every job the other filters leave, prompts included, so a search is slower on a long history.`,
     roles: READ,

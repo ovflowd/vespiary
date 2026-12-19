@@ -68,11 +68,37 @@ describe('queue filters in the URL', () => {
       q: 'deploy',
       before: null,
       after: null,
+      page: null,
     });
     assert.deepEqual(filterChange('project', ''), {
       project: '',
       before: null,
       after: null,
+      page: null,
     });
+  });
+});
+
+const { readPage, pageQuery } =
+  await import('../../../components/pagination.mjs');
+const { toggled } = await import('../selection.mjs');
+
+describe('record pages', () => {
+  it('preserves filters and the previous URL across page and size changes', () => {
+    const first = new URLSearchParams('q=fix&view=history');
+    const next = pageQuery(first, 3, 25);
+    assert.equal(String(next), 'q=fix&view=history&page=3&size=25');
+    assert.deepEqual(readPage(next), { page: 3, size: 25, offset: 50 });
+    assert.deepEqual(readPage(first), { page: 1, size: 50, offset: 0 });
+    assert.deepEqual(
+      readPage(new URLSearchParams('page=-2&size=500')),
+      readPage(first)
+    );
+  });
+  it('keeps other pages selected when toggling a whole page', () => {
+    const first = toggled(new Set(), ['a', 'b'], true);
+    const both = toggled(first, ['c', 'd'], true);
+    assert.deepEqual([...both], ['a', 'b', 'c', 'd']);
+    assert.deepEqual(toggled(both, ['c', 'd'], false), first);
   });
 });

@@ -128,8 +128,8 @@ const list = async (deps, query = {}) => {
   const { where, params } = whereClause(conditions);
   const order = query.after ? 'ASC' : 'DESC';
   const rows = await deps.store.all(
-    `SELECT * FROM jobs ${where} ORDER BY id ${order} LIMIT ?`,
-    [...params, clampLimit(query.limit)]
+    `SELECT * FROM jobs ${where} ORDER BY id ${order} LIMIT ? OFFSET ?`,
+    [...params, clampLimit(query.limit), query.offset ?? 0]
   );
   const jobs = rows.map(toJob);
 
@@ -171,16 +171,13 @@ const page = async (deps, query = {}) => {
   const jobs = await list(deps, query);
   const { before: _before, after: _after, limit: _limit, ...filters } = query;
   const total = await count(deps, filters);
+  if (!query.before && !query.after) {
+    return { jobs, total, offset: Math.min(total, query.offset ?? 0) };
+  }
   const newest = jobs[0];
 
   if (!newest) {
     return { jobs, total, offset: query.before ? total : 0 };
-  }
-
-  // The first page starts at the newest job, so only a cursor needs the
-  // second count.
-  if (!query.before && !query.after) {
-    return { jobs, total, offset: 0 };
   }
 
   const offset = await count(deps, { ...filters, after: newest.id });

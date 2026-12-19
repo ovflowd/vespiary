@@ -5,7 +5,7 @@ import {
 import { SearchField, SelectField } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { FilterBar } from '../../components/list-controls.mjs';
-import { PagingFooter, useCursorList } from '../../components/paging.mjs';
+import { useCursorList } from '../../components/paging.mjs';
 import {
   Card,
   DataTable,
@@ -207,13 +207,13 @@ export const HistoryView = ({ state }) => {
       />`}
     >
       <${DataTable}
-        busy=${history.loading || paging.busy}
+        busy=${history.loading}
+        paging=${history.loading ? null : paging}
         card=${true}
         caption="Decided approvals, newest first"
         columns=${COLUMNS}
       >
         ${items.map(approval => html`<${HistoryRow} key=${approval.id} approval=${approval} />`)}
       <//>
-      ${history.loading ? null : html`<${PagingFooter} paging=${paging} />`}
     <//>`;
 };

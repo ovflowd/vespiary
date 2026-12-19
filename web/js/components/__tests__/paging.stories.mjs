@@ -1,3 +1,4 @@
+import { useState } from 'preact/hooks';
 import { expect, within, waitFor } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
@@ -14,7 +15,8 @@ import { ApprovalCard } from '../approval-card.mjs';
 import { ThreadItems } from '../chat/thread.mjs';
 import { PatchTable } from '../diff-view.mjs';
 import { NodeCard } from '../node-card.mjs';
-import { PagingFooter } from '../paging.mjs';
+import { Pagination } from '../pagination.mjs';
+import { PagingFooter, useOlderPages } from '../paging.mjs';
 import { PersonCard } from '../people.mjs';
 import { SearchPicker } from '../search-picker.mjs';
 import { Skeleton } from '../skeleton.mjs';
@@ -23,7 +25,7 @@ import { TreeView } from '../tree-view.mjs';
 import { DataTable } from '../ui.mjs';
 
 export default {
-  title: 'Lists/InfiniteScroll',
+  title: 'Lists/Loading',
   component: PagingFooter,
   subcomponents: {
     PersonCard,
@@ -95,43 +97,54 @@ const states = (rows, up = false) => ({
     html`<div class="stack">
       <h2>First load</h2>
       <${Skeleton} />
-      ${['Loading more', 'End', 'Error'].map((title, i) => {
+      ${['Loading next page', 'End of list', 'Error'].map((title, i) => {
         const footer = html`<${PagingFooter}
           up=${up}
           paging=${{ busy: i === 0, failed: i === 2, next: i === 1 ? null : 'cursor', message: '', load: () => {} }}
         />`;
         return html`<section class="stack">
           <h2>${title}</h2>
-          ${up ? footer : null}${rows(i)}${i === 0 && !up ? html`<${Skeleton} count=${2} />` : null}${up ? null : footer}
+          ${up ? footer : null}${rows(i)}${up ? null : footer}
         </section>`;
       })}
     </div>`,
 });
-export const ActiveQueue = states(
-  () =>
+/** @param {(index:number)=>any} rows - Example records */
+const records = rows => ({
+  render: () =>
+    html`${rows(0)}<${Pagination}
+        page=${2}
+        size=${50}
+        total=${340}
+        change=${() => {}}
+      />`,
+});
+export const ActiveQueue = {
+  render: () =>
     html`<${JobsTable}
       active
       list=${[{ ...job, state: 'queued' }]}
       projects=${[]}
-    />`
-);
-export const HistoryQueue = states(
+    />`,
+};
+export const HistoryQueue = records(
   () =>
     html`<${JobsTable}
+      active=${false}
       list=${[{ ...job, state: 'succeeded' }]}
       projects=${[]}
     />`
 );
-export const OpenRequests = states(
+export const OpenRequests = records(
   () => html`<${RequestList} items=${[request]} status="open" />`
 );
-export const ClosedRequests = states(
+export const ClosedRequests = records(
   () => html`<${RequestList} items=${[request]} status="closed" />`
 );
 export const PendingApprovals = states(
   () => html`<${ApprovalCard} approval=${approval} />`
 );
-export const People = states(
+export const People = records(
   i =>
     html`<${PersonCard}
       person=${{ ...person, name: ['Robin', 'Alex', 'Kim'][i] }}
@@ -139,13 +152,13 @@ export const People = states(
       actions=${{}}
     />`
 );
-export const Nodes = states(
-  () =>
+export const Nodes = {
+  render: () =>
     html`<${NodeCard}
       node=${{ id: crypto.randomUUID(), name: 'Builder', health: 'ok', role: 'primary', version: '0.3.0', jobCapacity: 2 }}
-    />`
-);
-export const Tokens = states(
+    />`,
+};
+export const Tokens = records(
   () =>
     html`<${DataTable}
       caption="Tokens"
@@ -330,5 +343,80 @@ export const SparseLogs = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByText(/Visible history/);
+  },
+};
+
+/** Hold the response until both observer and keyboard have requested it. */
+const PrefetchExample = () => {
+  const [requests, setRequests] = useState(0);
+  const [gate] = useState(() => Promise.withResolvers());
+  const { items, paging } = useOlderPages(
+    'queue',
+    {
+      items: Array.from({ length: 50 }, (_, id) => ({
+        ...job,
+        id: String(id),
+        state: 'queued',
+      })),
+      next: 'older',
+    },
+    async () => {
+      setRequests(n => n + 1);
+      await gate.promise;
+      return { items: [{ ...job, state: 'queued' }], next: null };
+    }
+  );
+  return html`<button type="button" onClick=${() => gate.resolve(undefined)}>
+      Finish page
+    </button>
+    <p>${requests} requests</p>
+    <div class="change-scroll" role="region" aria-label="Queue" tabIndex="0">
+      <${DataTable}
+        caption="Job events"
+        columns=${['Event', 'Job']}
+        paging=${paging}
+      >
+        ${items.map(
+          item =>
+            html`<tr>
+              <td>${item.state}</td>
+              <td>${item.title}</td>
+            </tr>`
+        )}
+      <//>
+    </div>`;
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof PrefetchExample>} */
+export const Prefetch = {
+  render: () => html`<${PrefetchExample} />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const box = canvas.getByRole('region', { name: 'Queue' });
+    const table = canvas.getByRole('table');
+    const load = canvas.getByRole('button', { name: 'Load older' });
+    const rows = table.querySelectorAll('.sk-row');
+    await expect(rows).toHaveLength(4);
+    await expect(rows[0].children.length).toBe(
+      table.querySelectorAll('th').length
+    );
+    await expect(canvas.getByText('0 requests')).toBeVisible();
+    box.scrollTop =
+      table.getBoundingClientRect().bottom -
+      box.getBoundingClientRect().bottom -
+      550;
+    await canvas.findByText('1 requests');
+    await expect(
+      table.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom
+    ).toBeGreaterThan(500);
+    const top = box.scrollTop;
+    load.click();
+    load.click();
+    await expect(table.querySelectorAll('.sk-row')).toHaveLength(4);
+    canvas.getByText('Finish page').click();
+    await canvas.findByText('No older entries');
+    await expect(canvas.getByText('1 requests')).toBeVisible();
+    await expect(table.querySelectorAll('.sk-row')).toHaveLength(0);
+    await expect(box.scrollTop).toBe(top);
   },
 };

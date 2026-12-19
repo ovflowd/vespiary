@@ -1,6 +1,7 @@
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { LongValue } from '../../components/long-value.mjs';
 import { Markdown } from '../../components/markdown.mjs';
+import { PagingFooter, useWindowedList } from '../../components/paging.mjs';
 import { Timeline } from '../../components/timeline.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { Card } from '../../components/ui.mjs';
@@ -282,9 +283,13 @@ export const jobTimeline = (job, now = Date.now()) => {
  * @param {{ job: any }} props - The job
  * @returns {Markup} The card
  */
-export const JobTimeline = ({ job }) =>
-  html`<${Card} title="Timeline">
-    <${Timeline} label="What happened to the job" entries=${jobTimeline(job)} />
+export const JobTimeline = ({ job }) => {
+  const { items, paging } = useWindowedList(jobTimeline(job), job.id);
+  return html`<${Card} title="Timeline">
+    <${Timeline}
+      label="What happened to the job"
+      entries=${items}
+    />${paging ? html`<${PagingFooter} paging=${paging} />` : null}
     ${
       job.resultSummary
         ? html`<hr />
@@ -292,3 +297,4 @@ export const JobTimeline = ({ job }) =>
         : null
     }
   <//>`;
+};

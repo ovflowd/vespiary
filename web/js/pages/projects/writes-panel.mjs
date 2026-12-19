@@ -148,12 +148,12 @@ export const WritesPanel = () => {
     >
       <${DataTable}
         class="card flush table-wrap"
-        busy=${writes.paging.busy}
+        paging=${writes.paging}
         caption="Writes back to file remotes"
         columns=${COLUMNS}
       >
-        ${list.map(write => html`<${WriteRow} write=${write} projects=${byId} />`)} <//
-      ><${PagingFooter} paging=${writes.paging} />
+        ${list.map(write => html`<${WriteRow} write=${write} projects=${byId} />`)}
+      <//>
     <//>
   </div>`;
 };

@@ -92,4 +92,5 @@ export const filterChange = (key, value) => ({
   [key]: value,
   before: null,
   after: null,
+  page: null,
 });

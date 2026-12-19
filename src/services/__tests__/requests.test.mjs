@@ -32,6 +32,19 @@ describe('requests service', () => {
       sessionId: 's1',
     });
 
+    const second = await t.services.requests.list({ offset: 1, limit: 1 });
+    assert.deepEqual(
+      second.map(row => row.id),
+      [posted.id]
+    );
+    const total = await t.services.requests.count({
+      status: 'open',
+      offset: 1,
+      limit: 1,
+    });
+    assert.equal(total, 2);
+    const ownCount = await t.services.requests.count({ personId: 'pe_1' });
+    assert.equal(ownCount, 1);
     const earlier = await t.services.requests.list({
       status: 'open',
       before: agent.id,

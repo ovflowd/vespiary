@@ -4,6 +4,7 @@ import { ActionButton } from '../../components/buttons.mjs';
 import { CheckField, TextField } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Markdown } from '../../components/markdown.mjs';
+import { PagingFooter, useWindowedList } from '../../components/paging.mjs';
 import {
   Badge,
   Card,
@@ -28,22 +29,24 @@ import { toast } from '../../lib/toast.mjs';
  * @returns {Markup} The list, or a note when there is none
  */
 const Replies = ({ replies }) => {
+  const { items, paging } = useWindowedList(replies ?? []);
   if (!replies?.length) {
     return html`<p class="muted small">No replies yet.</p>`;
   }
 
   return html`<ol class="bar-list">
-    ${replies.map(
-      item =>
-        html`<li class="card">
-          <div class="muted small">
-            ${item.by} ·
-            <${Time} at=${item.at} />${item.deliveredAt ? ' · delivered' : ''}
-          </div>
-          <${Markdown} text=${item.text} />
-        </li>`
-    )}
-  </ol>`;
+      ${items.map(
+        item =>
+          html`<li class="card">
+            <div class="muted small">
+              ${item.by} ·
+              <${Time} at=${item.at} />${item.deliveredAt ? ' · delivered' : ''}
+            </div>
+            <${Markdown} text=${item.text} />
+          </li>`
+      )}
+    </ol>
+    ${paging ? html`<${PagingFooter} paging=${paging} />` : null}`;
 };
 
 /**
@@ -137,7 +140,7 @@ export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
     <${Markdown} text=${data.text} />
     <hr />
     <h3>Replies</h3>
-    <${Replies} replies=${data.replies} />
+    <${Replies} key=${data.id} replies=${data.replies} />
     ${
       closed
         ? html`<div class="row between">
@@ -184,13 +187,13 @@ export const RequestDetail = ({ id, onChanged }) => {
   const closeRequest = async () => {
     await api.post(`/requests/${encodeURIComponent(id)}/close`, {});
     toast('Request closed.', 'ok');
-    setQuery({ status: 'closed' });
+    setQuery({ page: null, status: 'closed' });
     await changed();
   };
   /** @param {boolean} closed - Whether the reply closed the request */
   const replied = async closed => {
     if (closed) {
-      setQuery({ status: 'closed' });
+      setQuery({ page: null, status: 'closed' });
     }
     await changed();
   };
@@ -198,7 +201,7 @@ export const RequestDetail = ({ id, onChanged }) => {
   const reopenRequest = async () => {
     await api.post(`/requests/${encodeURIComponent(id)}/reopen`, {});
     toast('Request reopened.', 'ok');
-    setQuery({ status: null });
+    setQuery({ page: null, status: null });
     await changed();
   };
 

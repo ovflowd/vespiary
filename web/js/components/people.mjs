@@ -14,7 +14,7 @@ import { Icon } from './icons.mjs';
 import { Identity } from './identity.mjs';
 import { ItemCard } from './item-card.mjs';
 import { Notice } from './notice.mjs';
-import { PagingFooter, useWindowedList } from './paging.mjs';
+import { useRecords } from './pagination.mjs';
 import { AccessDialogs } from './people/dialogs.mjs';
 import { identitiesOf } from './people/identities.mjs';
 import { LookUpNamesButton, useNameLookup } from './people/names.mjs';
@@ -417,8 +417,7 @@ const PanelIntro = ({ onInvite, onAdd }) =>
 const PeopleList = ({ people, access, actions, compact }) => {
   /** @type {any[]} */
   const list = people.data?.people ?? [];
-  const { items, paging } = useWindowedList(list);
-  const me = authState.value?.user?.person?.id;
+  const { items, anchor, footer } = useRecords(list, '', people.loading);
 
   return html`<${Loaded}
     loading=${people.loading}
@@ -426,18 +425,19 @@ const PeopleList = ({ people, access, actions, compact }) => {
     empty=${list.length === 0}
     fallback=${html`<${Card}><${Empty} title="Nobody yet">Invite someone, or add yourself as owner.<//><//>`}
   >
+    ${anchor}
     <div class=${compact ? 'stack' : 'grid wide'}>
       ${items.map(
         person =>
           html`<${PersonCard}
             person=${person}
             access=${accessOf(access, person)}
-            me=${person.id === me}
+            me=${person.id === authState.value?.user?.person?.id}
             actions=${actions}
           />`
       )}
     </div>
-    ${paging ? html`<${PagingFooter} paging=${paging} />` : null}
+    ${footer}
   <//>`;
 };
 

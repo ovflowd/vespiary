@@ -248,11 +248,7 @@ const useRepoFooter = (sources, chip, query) => {
     after ?? null,
     (cursor, signal) => sources.more(target?.[0] ?? '', search, cursor, signal)
   );
-  return target
-    ? html`${paging.busy ? html`<${Skeleton} />` : null}<${PagingFooter}
-          paging=${paging}
-        />`
-    : null;
+  return target ? html`<${PagingFooter} paging=${paging} />` : null;
 };
 
 /**

@@ -16,6 +16,7 @@ import { confirmAction } from '../dialog.mjs';
 import { SelectField, TextField } from '../fields.mjs';
 import { FormFooter } from '../forms/form-footer.mjs';
 import { Icon } from '../icons.mjs';
+import { useRecords } from '../pagination.mjs';
 import { PasskeyDetails } from '../sessions-table.mjs';
 import { Badge, Time, usePrefixedId } from '../ui.mjs';
 
@@ -201,6 +202,7 @@ export const PersonPasskeys = ({
 }) => {
   const titleId = usePrefixedId('access');
   const { passkeys, invites } = access;
+  const { items, anchor, footer } = useRecords(passkeys, `keys-${person.id}-`);
   const empty = passkeys.length === 0 && invites.length === 0;
 
   return html`<section class="access" aria-labelledby=${titleId}>
@@ -212,10 +214,12 @@ export const PersonPasskeys = ({
         ? html`<p class="muted small">
             No passkeys yet. ${person.name} can’t sign in to the dashboard.
           </p>`
-        : html`<ul class="access-list">
-            ${passkeys.map(passkey => html`<${PasskeyItem} passkey=${passkey} onEdit=${onEdit} reload=${reload} />`)}
-            ${invites.map(invite => html`<${InviteItem} invite=${invite} reload=${reload} />`)}
-          </ul>`
+        : html`${anchor}
+            <ul class="access-list">
+              ${items.map(passkey => html`<${PasskeyItem} passkey=${passkey} onEdit=${onEdit} reload=${reload} />`)}
+              ${invites.map(invite => html`<${InviteItem} invite=${invite} reload=${reload} />`)}
+            </ul>
+            ${footer}`
     }
     <div class="row end">
       ${me ? html`<${AddPasskeyHere} onAdded=${reload} />` : null}

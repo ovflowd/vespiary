@@ -2,7 +2,9 @@ import { ActionButton } from '../../components/buttons.mjs';
 import { CliCommands } from '../../components/cli-commands.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { useRecords } from '../../components/pagination.mjs';
 import { SessionsTable } from '../../components/sessions-table.mjs';
+import { Skeleton } from '../../components/skeleton.mjs';
 import { Card, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -48,6 +50,7 @@ export const SessionsPanel = () => {
   );
   /** @type {any[]} */
   const list = sessions.data?.sessions ?? [];
+  const { items, anchor, footer } = useRecords(list, '', sessions.loading);
 
   /** @param {any} session - The session to end */
   const revoke = async session => {
@@ -73,14 +76,15 @@ export const SessionsPanel = () => {
     <${ErrorNotice} error=${sessions.error} retry=${sessions.reload} />
     <${Loaded}
       loading=${sessions.loading}
+      skeleton=${html`<${Skeleton} />`}
       empty=${!sessions.error && list.length === 0}
       fallback=${html`<${Card}><${Empty} title="No open sessions">Signing in with a passkey opens one.<//><//>`}
     >
-      <${SessionsTable}
-        sessions=${list}
+      ${anchor}<${SessionsTable}
+        sessions=${items}
         passkeys=${credentials.data?.passkeys ?? []}
         onRevoke=${revoke}
-      />
+      />${footer}
     <//>
   </div>`;
 };

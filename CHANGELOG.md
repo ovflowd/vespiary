@@ -578,6 +578,11 @@ Each release's notes are its section of this file (see
   input, and sign-in reports when it cannot deliver a login code.
 - Setup shows connected accounts and project sources. Choose a Git account when adding a repository.
 
+- Queue history, requests and long management lists now have linkable numbered pages.
+  Selected jobs stay selected across pages. Active jobs and nodes appear together without paging.
+  Scrolling lists fetch older entries before you reach the edge and show placeholder rows
+  while more are available.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

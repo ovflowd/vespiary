@@ -14,7 +14,7 @@ import {
   TextField,
 } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
-import { PagingFooter, useWindowedList } from '../../components/paging.mjs';
+import { useRecords } from '../../components/pagination.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import { Skeleton } from '../../components/skeleton.mjs';
 import { TokenLabel } from '../../components/token-label.mjs';
@@ -237,7 +237,7 @@ export const TokensPanel = () => {
   const [open, setOpen] = useState(false);
   /** @type {any[]} */
   const list = tokens.data?.tokens ?? [];
-  const { items, paging } = useWindowedList(list);
+  const { items, anchor, footer } = useRecords(list, '', tokens.loading);
   const names = useNames(
     list.map(token => (token.job ? null : scopeId(token.scope)))
   );
@@ -273,14 +273,13 @@ export const TokensPanel = () => {
       empty=${list.length === 0}
       fallback=${html`<${Card}><${Empty} title="No API tokens yet">Tokens let scripts, MCP clients and other nodes reach this API.<//><//>`}
     >
-      <${DataTable}
+      ${anchor}<${DataTable}
         class="card flush table-wrap security-table tokens-table"
         caption="API tokens"
         columns=${['Label', 'Role', 'Created', 'Last used', 'Expires', ACTIONS_COLUMN]}
       >
-        ${items.map(token => html`<${TokenRow} token=${token} names=${names} onRevoke=${revoke} />`)}
-      <//>
-      ${paging ? html`<${PagingFooter} paging=${paging} />` : null}
+        ${items.map(token => html`<${TokenRow} token=${token} names=${names} onRevoke=${revoke} />`)} <//
+      >${footer}
     <//>
     <${CreateTokenDialog}
       open=${open}

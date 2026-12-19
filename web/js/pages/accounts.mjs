@@ -3,7 +3,9 @@ import { useState } from 'preact/hooks';
 import { Modal } from '../components/dialog.mjs';
 import { AccountForm } from '../components/forms/account-form.mjs';
 import { Icon } from '../components/icons.mjs';
+import { useRecords } from '../components/pagination.mjs';
 import { ProviderStatus } from '../components/providers.mjs';
+import { Skeleton } from '../components/skeleton.mjs';
 import {
   ACTIONS_COLUMN,
   Card,
@@ -114,6 +116,7 @@ export const AccountsPanel = () => {
   const sorted = PROVIDERS.flatMap(provider =>
     list.filter(account => account.provider === provider.id)
   );
+  const { items, anchor, footer } = useRecords(sorted, '', accounts.loading);
 
   return html`<div class="stack">
     <${SectionHeader}
@@ -130,15 +133,16 @@ export const AccountsPanel = () => {
     <${ErrorNotice} error=${accounts.error} retry=${accounts.reload} />
     <${Loaded}
       loading=${accounts.loading}
+      skeleton=${html`<${Skeleton} />`}
       empty=${sorted.length === 0}
       fallback=${html`<${Card}><${Empty} title="No accounts yet">Add an API key or an OAuth token, or sign in on the node.<//><//>`}
     >
-      <${DataTable}
+      ${anchor}<${DataTable}
         class="card flush table-wrap"
         caption="Accounts"
         columns=${ACCOUNT_COLUMNS}
       >
-        ${sorted.map(
+        ${items.map(
           account =>
             html`<${AccountRow}
               account=${account}
@@ -147,8 +151,8 @@ export const AccountsPanel = () => {
               onReplace=${(/** @type {any} */ replacing) => setDialog({ replacing })}
               onLogin=${(/** @type {any} */ loggingIn) => setDialog({ loggingIn })}
             />`
-        )}
-      <//>
+        )} <//
+      >${footer}
     <//>
     <${ProviderStatus} />
     <${AccountDialogs}

@@ -5,7 +5,6 @@ import { CliCommands } from '../components/cli-commands.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
 import { NodeCard } from '../components/node-card.mjs';
-import { PagingFooter, useWindowedList } from '../components/paging.mjs';
 import { Skeleton } from '../components/skeleton.mjs';
 import { TunnelSettings } from '../components/tunnel-summary.mjs';
 import {
@@ -304,7 +303,6 @@ export const NodesPage = () => {
   );
   /** @type {any[]} */
   const list = nodes.data?.nodes ?? [];
-  const { items, paging } = useWindowedList(list);
   const current = status.value;
   // Which node answers comes with the nodes, so nothing is judged before it
   // is known; a satellite takes no nodes of its own.
@@ -330,7 +328,7 @@ export const NodesPage = () => {
       fallback=${html`<${Card}><${Empty} title="No nodes yet" /><//>`}
     >
       <${NodeGrid}
-        nodes=${items}
+        nodes=${list}
         selfId=${selfId}
         open=${(
           /** @type {NodeDialogKind} */ kind,
@@ -338,7 +336,6 @@ export const NodesPage = () => {
         ) => setDialog({ kind, nodeId })}
         reload=${nodes.reload}
       />
-      ${paging ? html`<${PagingFooter} paging=${paging} />` : null}
     <//>
     <${NodeDialog}
       dialog=${open && dialog ? { kind: dialog.kind, node: open } : null}
