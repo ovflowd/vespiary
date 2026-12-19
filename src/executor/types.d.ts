@@ -226,6 +226,8 @@ export interface LaunchSpecInput {
 
 export interface AgentEnvInput {
   workspace: Pick<Workspace, 'root' | 'isGit'>;
+  reviewExport?: boolean;
+  scratch?: string;
   jobId: string;
   project: Project;
   endpoint: AgentEndpoint | null;

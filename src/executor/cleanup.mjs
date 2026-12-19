@@ -1,12 +1,54 @@
-import { rm } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { ACCOUNT_DIR } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
+import { requestAgent } from './isolation.mjs';
+import { parentReview } from './review-export.mjs';
+import { clearReviews } from './review-scratch.mjs';
 import { bestEffort } from './runtime.mjs';
-import { stateFile } from './state.mjs';
+import { stateDir, stateFile } from './state.mjs';
 
 /** @import { ExecutorRuntime, TrackedJob } from './types.d.ts' */
+
+/**
+ * Keep a daemon-owned retry marker independent of the next lease's state.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {string} jobId - Review job
+ * @param {string} attempt - Daemon-generated attempt UUID
+ * @returns {Promise<void>}
+ */
+export const removeReview = async (runtime, jobId, attempt) => {
+  const marker = join(stateDir(runtime.paths), `${jobId}.${attempt}.review`);
+  try {
+    if (runtime.isolation) {
+      await requestAgent(runtime.isolation.socket, {
+        op: 'clearReviews',
+        jobId,
+        attempt,
+      });
+    } else {
+      await clearReviews(runtime.paths.job(jobId).dir, attempt);
+    }
+  } catch (error) {
+    const text = `Job ${jobId}: review scratch cleanup failed. Staged credentials may remain.`;
+    runtime.log.warn({ jobId, attempt, err: error }, text);
+    await bestEffort(
+      runtime,
+      { what: 'raise review cleanup alert', jobId },
+      () =>
+        runtime.ctx.services.eventsLog.append('alert', {
+          subject: { kind: 'job', id: jobId },
+          data: { level: 'warn', kind: 'job', jobId, text },
+        })
+    );
+    await writeFile(marker, '');
+
+    return;
+  }
+  await rm(marker, { force: true });
+};
 
 /**
  * Removes what a job leaves behind on this node (credential files, its account
@@ -41,8 +83,15 @@ export const cleanup = async (runtime, item) => {
     { what: 'remove the scratch directory', jobId },
     () => rm(files.scratch, { recursive: true, force: true })
   );
-  await bestEffort(runtime, { what: 'remove the job state', jobId }, () =>
-    rm(stateFile(runtime.paths, jobId), { force: true })
+  await bestEffort(
+    runtime,
+    { what: 'remove the job state', jobId },
+    async () => {
+      if (parentReview(item.state.job)) {
+        await removeReview(runtime, jobId, item.state.attempt);
+      }
+      await rm(stateFile(runtime.paths, jobId), { force: true });
+    }
   );
   const { tokenId } = item.state;
   if (tokenId) {

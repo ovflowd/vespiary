@@ -8,20 +8,30 @@ import {
 /** @import { SandboxProbe } from './types.d.ts' */
 
 /**
- * What the probe asks bubblewrap to do: create a user namespace, the step
- * AppArmor refuses on Ubuntu 24.04 without a profile ("setting up uid map:
- * Permission denied"), and run `true` in it. Nothing more (no `--proc`), so a
- * failure points at user namespaces and not at mounts Codex sets up its own
- * way.
+ * Keep host processes out of /proc and drop mount capabilities. Only the
+ * attempt directory is writable on the host.
+ *
+ * @param {string[]} roots - Private writable directories
+ * @param {string[]} argv - Program and arguments
+ * @returns {string[]} Bubblewrap arguments
  */
-const BWRAP_PROBE_ARGS = Object.freeze([
+export const restrictWrites = (roots, argv) => [
+  '--die-with-parent',
   '--unshare-user',
+  '--unshare-pid',
+  '--cap-drop',
+  'ALL',
   '--ro-bind',
   '/',
   '/',
+  '--dev',
+  '/dev',
+  '--proc',
+  '/proc',
+  ...roots.flatMap(root => ['--bind', root, root]),
   '--',
-  'true',
-]);
+  ...argv,
+];
 
 /**
  * Runs bubblewrap, Codex's sandbox, as the current user, to see whether it can
@@ -31,7 +41,7 @@ const BWRAP_PROBE_ARGS = Object.freeze([
  * @returns {Promise<SandboxProbe>} How bwrap exited, and what it printed
  */
 export const probeSandbox = async env => {
-  const result = await runCommand('bwrap', [...BWRAP_PROBE_ARGS], {
+  const result = await runCommand('bwrap', restrictWrites([], ['true']), {
     env: minimalEnv(env),
     timeoutMs: COMMAND_PROBE_TIMEOUT_MS,
   });

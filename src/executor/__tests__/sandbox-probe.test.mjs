@@ -14,7 +14,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { pathExists } from '#core/fs.mjs';
+import { createPaths } from '#core/paths.mjs';
+
 import { requestAgent } from '../isolation.mjs';
+import { attemptScratch } from '../review-scratch.mjs';
 import { probeSandbox } from '../sandbox-probe.mjs';
 
 const LAUNCHER_ENTRY = new URL(
@@ -42,10 +46,11 @@ async function fakeBwrap(dir, body) {
  * The agent launcher as vespiary-agent.socket runs it, with `path` as PATH.
  * @param {string} socket
  * @param {string} path
+ * @param {string} [home]
  */
-async function startLauncher(socket, path) {
+async function startLauncher(socket, path, home = tmpdir()) {
   const server = createServer(connection => {
-    const child = spawn(process.execPath, [LAUNCHER_ENTRY, tmpdir()], {
+    const child = spawn(process.execPath, [LAUNCHER_ENTRY, home], {
       stdio: [connection, 'ignore', 'inherit'],
       env: { PATH: path },
     });
@@ -65,18 +70,38 @@ describe('sandbox probe', () => {
   });
   after(() => rm(dir, { recursive: true, force: true }));
 
-  it('asks bwrap for a user namespace and nothing it does not need', async () => {
+  it('probes the namespace and mounts used by parent reviews', async () => {
     const bin = await fakeBwrap(join(dir, 'ok'), 'exit 0');
     const probe = await probeSandbox({ PATH: bin });
     assert.deepEqual(probe, { code: 0, errorCode: null, stderr: '' });
     const args = await readFile(join(bin, 'args'), 'utf8');
-    assert.equal(args.trim(), '--unshare-user --ro-bind / / -- true');
+    assert.equal(
+      args.trim(),
+      '--die-with-parent --unshare-user --unshare-pid --cap-drop ALL --ro-bind / / --dev /dev --proc /proc -- true'
+    );
   });
 
   it('reports a missing bwrap', async () => {
     const probe = await probeSandbox({ PATH: join(dir, 'empty') });
     assert.equal(probe.errorCode, 'ENOENT');
     assert.equal(probe.code, null);
+  });
+
+  it('recovers only the abandoned attempt through the agent launcher', async t => {
+    const socket = join(dir, 'recover.sock');
+    const server = await startLauncher(socket, dir, dir);
+    t.after(() => server.close());
+    const jobId = 'j_recover';
+    const { scratch } = createPaths(dir).job(jobId);
+    const stale = attemptScratch(scratch, 'old');
+    const live = attemptScratch(scratch, 'new');
+    await mkdir(stale, { recursive: true, mode: 0o700 });
+    await mkdir(live, { recursive: true, mode: 0o700 });
+    await requestAgent(socket, { op: 'clearReviews', jobId, attempt: 'old' });
+    const removed = await pathExists(stale);
+    const kept = await pathExists(live);
+    assert.equal(removed, false);
+    assert.equal(kept, true);
   });
 
   it('runs bwrap in the agent launcher and replies with how it went', async t => {

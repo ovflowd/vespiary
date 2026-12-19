@@ -149,6 +149,8 @@ jobs:
       # Annotates failures on the pull request and fails below the coverage thresholds in package.json.
       # A test still running after 3 minutes fails by name, so a hang says where it is.
       - name: Test
+        env:
+          VESPIARY_REQUIRE_REVIEW_SANDBOX: '1'
         run: node --run test:ci
       - name: Upgrade from rc.3 on SQLite and PostgreSQL
         run: node --run test:upgrade

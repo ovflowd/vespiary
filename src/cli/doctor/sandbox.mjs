@@ -91,9 +91,13 @@ export const sandboxCheck = async ({
   capacity = null,
   platform = process.platform,
 }) => {
-  const check = { id: 'sandbox', label: 'Codex sandbox' };
+  const check = { id: 'sandbox', label: 'Codex sandbox and parent reviews' };
   if (platform !== 'linux') {
-    return { ...check, status: 'skip', detail: 'bubblewrap is Linux only' };
+    return {
+      ...check,
+      status: 'skip',
+      detail: 'parent reviews require Linux bubblewrap',
+    };
   }
 
   const node = {
@@ -114,10 +118,10 @@ export const sandboxCheck = async ({
   if (probe.errorCode === 'ENOENT') {
     return {
       ...check,
-      status: usesCodex ? 'warn' : 'skip',
+      status: 'warn',
       detail:
         `bwrap not found on ${who}'s PATH; ` +
-        "install bubblewrap for Codex's sandbox",
+        "install bubblewrap for parent reviews and Codex's sandbox",
     };
   }
 
@@ -134,7 +138,7 @@ export const sandboxCheck = async ({
   return {
     ...check,
     status: usesCodex ? 'fail' : 'warn',
-    detail: `bwrap fails as ${who}: ${said}${failureHint(probe.stderr)}`,
+    detail: `bwrap fails as ${who}, blocking parent reviews: ${said}${failureHint(probe.stderr)}`,
     data: { ...probe },
   };
 };

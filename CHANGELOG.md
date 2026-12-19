@@ -517,6 +517,10 @@ Each release's notes are its section of this file (see
 - Models and Add integration now share a searchable catalogue with compact rows and detail pages.
   Compare variants against a node’s memory or review connections before adding another.
 
+- Read-only reviews of a parent Git job now run checks in a private writable copy of the
+  reviewed commit. The checkout stays read-only. Vespiary removes the scratch directory and
+  staged credentials after each attempt, including failed reviews.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,
