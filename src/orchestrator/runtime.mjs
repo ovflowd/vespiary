@@ -41,6 +41,8 @@ import { loginStamp } from './login-stamp.mjs';
  * } from './types.d.ts'
  */
 
+const sessionLocks = createKeyedLocks();
+
 /**
  * The state the controller and its tmux and headless drivers share, and the
  * small operations on it. One instance per controller; the drivers get it
@@ -74,8 +76,6 @@ export class OrchestratorRuntime {
 
   /** @type {Map<string, DecidedApproval>} */
   decidedApprovals = new Map();
-
-  #locks = createKeyedLocks();
 
   #guardSaved = '';
 
@@ -137,6 +137,25 @@ export class OrchestratorRuntime {
     const section = await this.services.settings.get('orchestrator');
 
     return settingsFor(section, this.id);
+  }
+
+  /**
+   * Keep the running target through turns and guard restarts.
+   * @returns {Promise<Settings['orchestrator']>} Active settings
+   */
+  async activeSettings() {
+    const settings = await this.orchestratorSettings();
+    if (!this.session) {
+      return settings;
+    }
+    const { provider, model, effort, mode } = this.session;
+    return {
+      ...settings,
+      provider: /** @type {typeof settings.provider} */ (provider),
+      model,
+      effort,
+      mode,
+    };
   }
 
   /**
@@ -239,7 +258,7 @@ export class OrchestratorRuntime {
    * @returns {Promise<T>} Its result
    */
   serial(fn) {
-    return this.#locks.run('session', fn);
+    return sessionLocks.run(this.id, fn);
   }
 
   /**
@@ -294,6 +313,7 @@ export class OrchestratorRuntime {
       nodeId: this.nodeId,
       provider: this.session?.provider ?? null,
       model: this.session?.model ?? null,
+      effort: this.session?.effort ?? null,
       mode: this.session?.mode ?? null,
       accountId: this.session?.accountId ?? null,
       ...extra,
@@ -397,6 +417,7 @@ export class OrchestratorRuntime {
         provider: source.provider,
         accountId: source.accountId,
         model: entry.model ?? source.model,
+        effort: this.session?.effort,
         role: 'orchestrator',
         inputTokens: entry.inputTokens,
         outputTokens: entry.outputTokens,

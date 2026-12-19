@@ -1,5 +1,4 @@
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 
 import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
@@ -111,16 +110,31 @@ const collectOutput = (child, turn, parseLine) => {
 };
 
 /**
+ * A rejected signal must leave escalation and the close listener in place.
+ * @param {ChildProcess} child - The running provider
+ * @param {NodeJS.Signals} signal - The termination signal
+ */
+const signalChild = (child, signal) => {
+  try {
+    child.kill(signal);
+  } catch (error) {
+    child.emit('error', error);
+  }
+};
+
+/**
  * Stops the child when the turn runs too long or is aborted: SIGTERM, then
  * SIGKILL after a grace period.
  *
  * @param {ChildProcess} child - The provider's process
  * @param {TurnState} turn - The turn, whose error says why it stopped
- * @param {{ timeoutMs: number, signal?: AbortSignal }} limits - The turn's time
+ * @param {{ timeoutMs: number, signal?: AbortSignal, onUncertain?: (pid?: number) => void }} limits - The turn's time
  * limit and abort signal
  * @returns {() => void} Stops watching
  */
-const enforceLimits = (child, turn, { timeoutMs, signal }) => {
+const enforceLimits = (child, turn, { timeoutMs, signal, onUncertain }) => {
+  /** @type {NodeJS.Timeout | undefined} */
+  let escalation;
   const timeout = AbortSignal.timeout(timeoutMs);
   const stop = signal ? AbortSignal.any([signal, timeout]) : timeout;
   /**
@@ -132,12 +146,23 @@ const enforceLimits = (child, turn, { timeoutMs, signal }) => {
     turn.error = timeout.aborted
       ? `turn timed out after ${Math.round(timeoutMs / 60_000)} min`
       : 'turn aborted';
-    child.kill('SIGTERM');
-    setTimeout(() => child.kill('SIGKILL'), KILL_GRACE_MS).unref();
+    onUncertain?.(child.pid);
+    signalChild(child, 'SIGTERM');
+    escalation = setTimeout(
+      () => signalChild(child, 'SIGKILL'),
+      KILL_GRACE_MS
+    ).unref();
   };
-  stop.addEventListener('abort', onStop, { once: true });
+  if (stop.aborted) {
+    onStop();
+  } else {
+    stop.addEventListener('abort', onStop, { once: true });
+  }
 
-  return () => stop.removeEventListener('abort', onStop);
+  return () => {
+    clearTimeout(escalation);
+    stop.removeEventListener('abort', onStop);
+  };
 };
 
 /**
@@ -146,17 +171,14 @@ const enforceLimits = (child, turn, { timeoutMs, signal }) => {
  * @param {ChildProcess} child - The provider's process
  * @param {TurnState} turn - The turn, whose error says why it could not start
  * @param {{command:string, env:NodeJS.ProcessEnv}} invocation - Spawn target
- * @param {string} cwd - Working directory
+ * @param {{cwd:string, onUncertain?: (pid?: number) => void}} options - Directory and error callback
  * @returns {Promise<number | null>} The exit code; null when it could not start
  * or was killed by a signal
  */
-const exited = async (child, turn, { command, env }, cwd) => {
-  try {
-    const [code, signal] = await once(child, 'close');
-    turn.signal = signal;
-
-    return code;
-  } catch (error) {
+const exited = async (child, turn, { command, env }, { cwd, onUncertain }) => {
+  // A failed kill can emit error while the child is still running.
+  child.on('error', error => {
+    onUncertain?.(child.pid);
     turn.error = cliMissing(
       {
         code: null,
@@ -168,9 +190,14 @@ const exited = async (child, turn, { command, env }, cwd) => {
     )
       ? missingCliMessage(command)
       : `cannot start ${command}: ${/** @type {Error} */ (error).message}`;
+  });
 
-    return null;
-  }
+  return new Promise(resolve => {
+    child.once('close', (code, signal) => {
+      turn.signal = signal;
+      resolve(child.pid ? code : null);
+    });
+  });
 };
 
 /**
@@ -214,6 +241,7 @@ function turnError(turn, exitCode, inputCode) {
  * @param {string} options.prompt - The turn's prompt
  * @param {number} options.timeoutMs - The longest the turn may run
  * @param {AbortSignal} [options.signal] - Aborts the turn
+ * @param {(pid?: number) => void} [options.onUncertain] - Child termination is unconfirmed
  * @param {Spawner} [options.spawn] - Starts the process, for tests
  * @returns {Promise<TurnResult>} What the turn produced
  */
@@ -226,6 +254,7 @@ export const runHeadlessTurn = async ({
   timeoutMs,
   signal,
   spawn: spawner = spawn,
+  onUncertain,
 }) => {
   const child = spawner(invocation.command, invocation.args, {
     cwd,
@@ -243,8 +272,12 @@ export const runHeadlessTurn = async ({
     stderr: '',
     windows: [],
   };
-  const release = enforceLimits(child, turn, { timeoutMs, signal });
-  const exit = exited(child, turn, invocation, cwd);
+  const exit = exited(child, turn, invocation, { cwd, onUncertain });
+  const release = enforceLimits(child, turn, {
+    timeoutMs,
+    signal,
+    onUncertain,
+  });
   collectOutput(child, turn, parseLine);
   /** @type {string | undefined} */
   let inputCode;
@@ -308,3 +341,62 @@ export const wakePrompt = lines =>
     ...lines.map(line => `- ${line}`),
     'Handle it within your loop (requests, finished jobs, approvals, the queue and your board), then end the turn.',
   ].join('\n');
+
+/** Tracks a single turn until close, even after its caller stops waiting. */
+export class HeadlessTermination {
+  controller = new AbortController();
+
+  /** @type {number | undefined} */
+  #pid;
+
+  uncertain = false;
+
+  /** @type {string | null} */
+  error = null;
+
+  /** @param {boolean} running - Whether a turn is preparing or running */
+  halt(running) {
+    if (running) {
+      this.uncertain = true;
+      this.controller.abort();
+    }
+  }
+
+  /** @param {number} [pid] - Child whose exit is unconfirmed */
+  mark = pid => {
+    this.#pid = pid;
+    this.uncertain = true;
+  };
+
+  /**
+   * Bound the caller's wait without resolving the underlying turn.
+   * @param {Promise<TurnResult | null> | null} turn - The running turn
+   * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Session owner
+   * @returns {Promise<boolean>} Whether the turn ended before the deadline
+   */
+  async wait(turn, runtime) {
+    if (!turn || this.error) {
+      return !turn;
+    }
+    const since = new Date(runtime.clock.now()).toISOString().slice(11, 16);
+    this.uncertain = true;
+    this.error = `old session not confirmed dead since ${since} UTC`;
+    const deadline = Promise.withResolvers();
+    const timer = setTimeout(() => deadline.resolve(false), 30_000);
+    try {
+      const stopped = await Promise.race([
+        turn.then(() => true),
+        deadline.promise,
+      ]);
+      if (stopped) {
+        return true;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    const target = this.#pid ? `pid ${this.#pid}` : 'headless process';
+    this.error = `termination failed: ${target} still alive. ${this.error}. Confirm the process is gone, then run vespiary orchestrator restart.`;
+    await runtime.alert('orchestrator.probe_indeterminate', 'warn', this.error);
+    return false;
+  }
+}

@@ -70,6 +70,7 @@ const PLAIN_STATE = new Set([
   'nodeId',
   'provider',
   'model',
+  'effort',
   'mode',
   'accountId',
 ]);

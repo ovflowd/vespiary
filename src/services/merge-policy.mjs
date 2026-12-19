@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { modelId } from '#config/fields.mjs';
+import { providerOverrides } from '#config/effort.mjs';
 import { projectPolicy } from '#config/sections/git-policy.mjs';
 import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
 
@@ -83,21 +83,8 @@ export function storedOverrides(raw) {
   return value;
 }
 
-export const overrideSchema = z
-  .record(
-    z.string(),
-    z.union([
-      z.array(z.string()),
-      modelId,
-      z.looseObject({ model: modelId.nullish() }),
-      z.null(),
-    ])
-  )
-  .refine(values =>
-    Object.entries(values).every(
-      ([key, value]) => Array.isArray(value) === (key === 'protectedBranches')
-    )
-  )
+export const overrideSchema = providerOverrides
+  .unwrap()
   .refine(
     values => projectSettings.safeParse(values).success,
     'Invalid project policy'

@@ -40,6 +40,7 @@ const GROUP_LABELS = /** @type {Record<string, string>} */ ({
   provider: 'Provider',
   account: 'Account',
   model: 'Model',
+  effort: 'Effort',
   day: 'Day',
   job: 'Job',
   node: 'Node',

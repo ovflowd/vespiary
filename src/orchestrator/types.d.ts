@@ -19,6 +19,7 @@ export interface OrchestratorSpec {
   id: string;
   provider: Settings['orchestrator']['provider'];
   model: string | null;
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
   account: string | null;
   mode: SessionMode;
   enabled: boolean;
@@ -91,6 +92,7 @@ export type SessionMode = 'tmux' | 'headless';
 export interface Session {
   provider: string;
   model: string | null;
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
   mode: SessionMode;
   accountId: string | null;
   startedAt: number;
@@ -272,7 +274,14 @@ export interface PaneState {
   exitStatus: number | null;
 }
 
+export type Presence = 'present' | 'absent' | 'unknown';
+
+export type TmuxProbe =
+  | { state: 'present'; pane: PaneState }
+  | { state: 'absent' | 'unknown' };
+
 export interface Tmux {
+  probe: () => Promise<TmuxProbe>;
   socket: string;
   session: string;
   /** The session exists and its program still runs. */
@@ -367,6 +376,7 @@ export interface OrchestratorDeps {
   sleep?: (ms: number) => Promise<void>;
   /** 0: no timer (tests call `tick`). */
   tickMs?: number;
+  probeAlertMs?: number;
   typeDelayMs?: number;
   wakeDebounceMs?: number;
   /** Base URL agents use for REST and MCP (default: from `listen`). */
@@ -391,8 +401,11 @@ export interface OrchestratorStatus {
   node: string;
   enabled: boolean;
   stoppedManually: boolean;
+  modeChange?: string;
+  configured?: Pick<OrchestratorSpec, 'provider' | 'model' | 'effort' | 'mode'>;
   provider: string;
   model: string | null;
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
   mode: SessionMode;
   session: Session | null;
   busy: boolean;

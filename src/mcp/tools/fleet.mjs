@@ -72,6 +72,7 @@ export const fleetTools = [
           enabled: spec.enabled,
           provider: spec.provider,
           model: spec.model ?? null,
+          effort: spec.effort ?? null,
           mode: spec.mode,
           state:
             /** @type {string | undefined} */ (event?.data.state) ?? 'unknown',
@@ -85,7 +86,7 @@ export const fleetTools = [
       const lines = orchestrators.map(
         item =>
           `- ${item.id}${item.enabled ? '' : ' (disabled)'}: ${item.state}${item.since ? ` since ${ago(item.since, now)}` : ''}, ` +
-          `${item.provider}${item.model ? `/${item.model}` : ''} ${item.mode}${item.nodeId ? ` on ${item.nodeId}` : ''}, holds ${item.holds}`
+          `${item.provider}${item.model ? `/${item.model}` : ''} ${item.effort ? `${item.effort} ` : ''}${item.mode}${item.nodeId ? ` on ${item.nodeId}` : ''}, holds ${item.holds}`
       );
 
       return result(lines.join('\n'), {

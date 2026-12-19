@@ -1,0 +1,269 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+import { z } from 'zod';
+
+import { effortLevels } from '#config/effort.mjs';
+import { modelId } from '#config/fields.mjs';
+
+import { accountHome } from './accounts.mjs';
+import { KEY_CHECKS, KEY_CHECK_TIMEOUT_MS } from './constants.mjs';
+
+/** @import {ModuleContext} from '#src/types.d.ts' */
+/** @import {Account} from '#services/types.d.ts' */
+
+const claude = [
+  'claude-opus-5-5',
+  'claude-opus-5',
+  'claude-opus-4-8',
+  'claude-opus-4-7',
+  'claude-opus-4-6',
+  'claude-opus-4-5',
+  'claude-sonnet-5-5',
+  'claude-sonnet-5',
+  'claude-sonnet-4-6',
+  'claude-sonnet-4-5',
+  'claude-haiku-5-5',
+  'claude-haiku-4-5',
+  'claude-haiku-4-5-20251001',
+  'claude-fable-5-2',
+  'claude-fable-5-1',
+  'claude-fable-5',
+];
+const aliases = [
+  'opus',
+  'sonnet',
+  'haiku',
+  'fable',
+  'best',
+  'opusplan',
+  'opus[1m]',
+  'sonnet[1m]',
+];
+const openai = [
+  'gpt-6.3-astra',
+  'gpt-6.2-sol',
+  'gpt-6.2-astra',
+  'gpt-6.1-sol',
+  'gpt-6.1-terra',
+  'gpt-6-astra',
+  'gpt-6-luna',
+  'gpt-6-sol',
+  'gpt-5.6-sol',
+  'gpt-5.5',
+  'gpt-5.4',
+  'gpt-5.4-mini',
+  'gpt-5.3-codex',
+  'gpt-5.2-codex',
+  'gpt-5.2',
+  'gpt-5.1-codex-max',
+  'gpt-5.1-codex-mini',
+  'gpt-5-codex',
+  'gpt-5',
+];
+/** @type {Record<string,string[]>} */
+const builtins = {
+  claude: [...aliases, ...claude],
+  codex: openai,
+  grok: [
+    'grok-4.3',
+    'grok-4.20-reasoning',
+    'grok-4-1-fast-reasoning',
+    'grok-4-1-fast-non-reasoning',
+    'grok-code-fast-1',
+    'grok-4',
+  ],
+  copilot: [
+    'auto',
+    ...openai,
+    ...claude.map(id => id.replace(/(\d)-(\d)$/, '$1.$2')),
+    'gemini-3.1-pro',
+    'gemini-3-flash',
+    'gemini-2.5-pro',
+    'gpt-4.1',
+  ],
+  perplexity: [
+    'sonar',
+    'sonar-pro',
+    'sonar-reasoning-pro',
+    'sonar-deep-research',
+  ],
+  opencode: [
+    ...openai.map(id => `openai/${id}`),
+    ...claude.map(id => `anthropic/${id}`),
+  ],
+};
+
+const report = z.object({
+  id: modelId,
+  display_name: z.string().max(200).optional(),
+  context_window: z.number().positive().optional(),
+  max_input_tokens: z.number().positive().optional(),
+  available: z.boolean().optional(),
+  disabled: z.boolean().optional(),
+});
+/** @typedef {z.infer<typeof report>} Report */
+
+/**
+ * @param {string} name - Model id
+ * @returns {number|null} Documented context size where known
+ */
+const contextSize = name => {
+  if (/\[1m\]|^claude-(opus-(4-[78]|5)|sonnet-5|fable)/.test(name)) {
+    return 1000000;
+  }
+  if (/^claude-.*-4-/.test(name)) {
+    return 200000;
+  }
+  return /^gpt-5\.[45]$/.test(name) ? 1050000 : null;
+};
+
+/**
+ * Merge preferences, stable identifiers and account capabilities without
+ * treating a failed or partial listing as an entitlement decision.
+ * @param {string} provider - Provider id
+ * @param {string[]} configured - Preferred and saved ids
+ * @param {Report[]} reports - Provider responses
+ * @param {boolean} [complete] - All enabled accounts gave complete lists
+ */
+export const catalogue = (provider, configured, reports, complete = false) => {
+  const ids = new Set([
+    ...configured,
+    ...(builtins[provider] ?? []),
+    ...reports.map(item => item.id),
+  ]);
+  return [...ids].map(name => {
+    const matches = reports.filter(item => item.id === name);
+    const allowed = matches.find(
+      item => item.available !== false && !item.disabled
+    );
+    const info = allowed ?? matches[0];
+    const unavailable =
+      !allowed && (matches.length || (complete && !aliases.includes(name)));
+    const label = name
+      .replace(/(\d)-(\d)$/, '$1.$2')
+      .replaceAll('-', ' ')
+      .replaceAll(/\b\w/g, c => c.toUpperCase())
+      .replace('Gpt', 'GPT');
+    const context =
+      info?.context_window ?? info?.max_input_tokens ?? contextSize(name);
+    return {
+      name,
+      label: info?.display_name || label,
+      context,
+      efforts: effortLevels(provider, name),
+      ...(unavailable
+        ? { disabledReason: 'Unavailable to the configured account(s)' }
+        : {}),
+    };
+  });
+};
+
+const TTL = 300_000;
+/** @typedef {{models:Report[],complete:boolean}} Listing */
+const cache = new WeakMap();
+/**
+ * Read only model metadata from the CLI cache or the provider's fixed API.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Account} account - Enabled account
+ * @returns {Promise<Listing>} Known models
+ */
+const discover = async (ctx, account) => {
+  const { provider, authKind, id } = account;
+  if (provider === 'codex' && authKind === 'cli_login') {
+    const raw = await readFile(
+      join(accountHome(ctx.paths.home, id), 'models_cache.json'),
+      'utf8'
+    );
+    const data = z
+      .object({
+        models: z.array(
+          z.object({
+            slug: modelId,
+            display_name: z.string().optional(),
+            context_window: z.number().optional(),
+            visibility: z.string().optional(),
+          })
+        ),
+      })
+      .parse(JSON.parse(raw));
+    return {
+      complete: false,
+      models: data.models.map(item =>
+        report.parse({
+          ...item,
+          id: item.slug,
+          disabled: item.visibility === 'hide',
+        })
+      ),
+    };
+  }
+  const check = KEY_CHECKS[provider];
+  if (check && authKind === 'api_key' && check.url.endsWith('/models')) {
+    const key = await ctx.services.accounts.credential(id);
+    if (key) {
+      const response = await fetch(check.url, {
+        headers: check.headers(key),
+        redirect: 'error',
+        signal: AbortSignal.timeout(KEY_CHECK_TIMEOUT_MS),
+      });
+      if (response.ok) {
+        const body = await response.json();
+        const data = z
+          .object({ data: z.array(report), has_more: z.boolean().optional() })
+          .parse(body);
+        return {
+          complete: !data.has_more && data.data.length > 0,
+          models: data.data,
+        };
+      }
+      await response.body?.cancel();
+    }
+  }
+  return { models: [], complete: false };
+};
+
+/**
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Account[]} enabled - Accounts whose models can be selected
+ * @returns {Promise<Listing>} Combined capabilities
+ */
+const collect = async (ctx, enabled) => {
+  const lists = await Promise.all(
+    enabled.map(async account => {
+      try {
+        const listing = await discover(ctx, account);
+        return listing;
+      } catch {
+        return { models: [], complete: false };
+      }
+    })
+  );
+  return {
+    models: lists.flatMap(list => list.models),
+    complete: lists.length > 0 && lists.every(list => list.complete),
+  };
+};
+
+/**
+ * Cache per daemon and account set. A changed key invalidates the listing.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {string} provider - Adapter id
+ * @param {boolean} refresh - Admin requested a refresh
+ * @returns {Promise<Listing>} Union of enabled account reports
+ */
+export const discoverModels = async (ctx, provider, refresh) => {
+  const enabled = await ctx.services.accounts.list({ provider, enabled: true });
+  const key = JSON.stringify(
+    enabled.map(a => [a.id, a.secret.fingerprint, a.authKind])
+  );
+  const entries = cache.get(ctx) ?? new Map();
+  cache.set(ctx, entries);
+  const old = entries.get(provider);
+  if (!refresh && old?.key === key && Date.now() - old.at < TTL) {
+    return old.result;
+  }
+  const result = collect(ctx, enabled);
+  entries.set(provider, { key, at: Date.now(), result });
+  return result;
+};

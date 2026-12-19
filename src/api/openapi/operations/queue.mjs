@@ -100,7 +100,7 @@ export const QUEUE_OPERATIONS = [
     id: 'rerunJob',
     tag: 'Queue',
     summary: 'Queue a finished job again as a new job',
-    description: `Copies the project, title, prompt, kind, parent, provider, model, account, mode, base ref, labels, node, priority and attempts of a succeeded, failed or cancelled job, but not its metadata; \`metadata.rerunOf\` names the original. It keeps a branch the original asked for, but not the \`vespiary/<id>\` (or \`vespiary-<id>\`) branch the executor named after the original, so the new job starts fresh from the base ref on its own branch. A parent deleted from the history since is dropped. Unlike a retry, the original keeps its state, output and result. The MCP tool \`job_rerun\` leaves the account pin out, as \`queue_enqueue\` cannot set one.
+    description: `Copies the project, title, prompt, kind, parent, provider, model, effort, account, mode, base ref, labels, node, priority and attempts of a succeeded, failed or cancelled job, but not its metadata; \`metadata.rerunOf\` names the original. It keeps a branch the original asked for, but not the \`vespiary/<id>\` (or \`vespiary-<id>\`) branch the executor named after the original, so the new job starts fresh from the base ref on its own branch. A parent deleted from the history since is dropped. Unlike a retry, the original keeps its state, output and result. The MCP tool \`job_rerun\` leaves the account pin out, as \`queue_enqueue\` cannot set one.
 
 ${HELD} A job held for such an approval that was never granted can be rerun only by an admin.`,
     roles: ORCHESTRATOR,

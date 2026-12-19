@@ -47,7 +47,7 @@ export const jobTools = [
       const now = call.ctx.clock.now();
       const lines = [
         `${job.id} [${job.state}] ${job.title}`,
-        `project ${project.name}, ${job.kind} job, ${job.provider}${job.model ? `/${job.model}` : ''}, mode ${job.mode}, ` +
+        `project ${project.name}, ${job.kind} job, ${job.provider}${job.model ? `/${job.model}` : ''}${job.effort ? ` (${job.effort})` : ''}, mode ${job.mode}, ` +
           `priority ${job.priority}, attempt ${job.attempts}/${job.maxAttempts}`,
         `branch ${job.branch ?? '(not yet)'} from ${job.baseRef ?? 'default'}${job.leaseNode ? `, node ${job.leaseNode}` : ''}`,
         `created ${ago(job.createdAt, now)} by ${job.createdBy}` +

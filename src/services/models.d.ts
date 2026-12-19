@@ -25,6 +25,7 @@ export interface Job {
   parentId: string | null;
   provider: string;
   model: string | null;
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
   accountId: string | null;
   mode: 'rw' | 'ro';
   baseRef: string | null;

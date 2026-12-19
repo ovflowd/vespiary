@@ -68,7 +68,11 @@ export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
     </td>
     <td class="small">
       ${job.provider}
-      <div class="muted">${job.model ?? 'Provider default'}</div>
+      <div>
+        <${Badge} plain=${true}
+          >${[job.metadata?.model ?? job.model ?? 'Provider default', job.effort].filter(Boolean).join(' · ')}<//
+        >
+      </div>
       ${typeof job.metadata?.fallback?.reason === 'string' ? html`<div>${job.metadata.fallback.reason}</div>` : null}
     </td>
     <td class="small nowrap">

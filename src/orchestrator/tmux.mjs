@@ -1,3 +1,5 @@
+import { createConnection } from 'node:net';
+
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
 
 import {
@@ -10,7 +12,7 @@ import {
   TMUX_WIDTH,
 } from './constants.mjs';
 
-/** @import { PaneState, Tmux, TmuxRunner } from './types.d.ts' */
+/** @import { PaneState, Tmux, TmuxProbe, TmuxRunner } from './types.d.ts' */
 
 /**
  * The real runner. tmux forks its server from the first client, and the
@@ -74,6 +76,10 @@ const readPaneState = async (run, pane) => {
     return null;
   }
 
+  if (!/^\d+ [01](?: \d+)?$/u.test(text.trim())) {
+    return null;
+  }
+
   const [width, dead, status] = text.trim().split(' ');
 
   return {
@@ -81,6 +87,64 @@ const readPaneState = async (run, pane) => {
     dead: dead === '1',
     exitStatus: status ? Number(status) : null,
   };
+};
+
+/**
+ * A missing or stale socket corroborates tmux's no-server diagnostic.
+ * @param {string} path - The socket tmux tried
+ * @returns {Promise<boolean>} True only on a definitive connection failure
+ */
+const noServer = async path => {
+  const socket = createConnection({ path });
+  try {
+    return await new Promise(resolve => {
+      socket.once('connect', () => resolve(false));
+      socket.once('error', error => {
+        const { code } = /** @type {NodeJS.ErrnoException} */ (error);
+        resolve(code === 'ENOENT' || code === 'ECONNREFUSED');
+      });
+      socket.setTimeout(TMUX_TIMEOUT_MS, () => resolve(false));
+    });
+  } finally {
+    socket.destroy();
+  }
+};
+
+/**
+ * Only has-session can establish absence. A failed pane read never can.
+ * @param {TmuxRunner} run - Runs tmux
+ * @param {string} target - Exact session target
+ * @returns {Promise<TmuxProbe>} The session and its pane, if readable
+ */
+const probe = async (run, target) => {
+  try {
+    await run(['has-session', '-t', target]);
+  } catch (error) {
+    const message =
+      error instanceof Error
+        ? error.message.replace(/^tmux has-session failed: /u, '')
+        : '';
+    if (
+      message === `can't find session: ${target}` ||
+      message === `can't find session: ${target.slice(1)}`
+    ) {
+      return { state: 'absent' };
+    }
+    const path =
+      /^(?:no server running on (\/[^\n]+)|error connecting to (\/[^\n]+) \(No such file or directory\))$/u.exec(
+        message
+      );
+    const socket = path?.[1] ?? path?.[2];
+    if (socket) {
+      const missing = await noServer(socket).catch(() => false);
+      if (missing) {
+        return { state: 'absent' };
+      }
+    }
+    return { state: 'unknown' };
+  }
+  const pane = await readPaneState(run, `${target}:`);
+  return pane ? { state: 'present', pane } : { state: 'unknown' };
 };
 
 /**
@@ -113,13 +177,15 @@ export const createTmux = (options = {}) => {
   const { socket = TMUX_SOCKET, session = TMUX_SESSION } = options;
   const run = options.run ?? createTmuxRunner({ socket });
   // `=` makes tmux match the session name exactly instead of as a prefix.
-  const target = `=${session}`;
-  const pane = `${target}:`;
+
+  const pane = `=${session}:`;
   const buffer = `${TMUX_PASTE_BUFFER}-${session}`;
 
   return {
     socket,
     session,
+    /** Checks session existence before interpreting the pane. */
+    probe: () => probe(run, `=${session}`),
 
     /**
      * The pane's state.
@@ -178,7 +244,7 @@ export const createTmux = (options = {}) => {
      * @returns {Promise<void>}
      */
     async killSession() {
-      await run(['kill-session', '-t', target]).catch(() => '');
+      await run(['kill-session', '-t', `=${session}`]).catch(() => '');
     },
 
     /**

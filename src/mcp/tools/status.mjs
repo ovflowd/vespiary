@@ -146,7 +146,7 @@ export const statusTools = [
     name: 'usage_summary',
     title: 'Token usage',
     description:
-      'Token usage and cost grouped by provider, account, model, job, day, node or role (orchestrator vs swarm) since ' +
+      'Token usage and cost grouped by provider, account, model, effort, job, day, node or role (orchestrator vs swarm) since ' +
       'a point in time (a duration like 24h or 7d, an ISO date, or ms since epoch).',
     access: 'read',
     input: z.strictObject({

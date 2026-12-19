@@ -7,12 +7,11 @@ import {
   SelectField,
 } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
-import { ModelPicker } from '../../components/model-picker.mjs';
+import { TargetFields } from '../../components/model-picker.mjs';
 import { FormError, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { providerOptions, useNodes } from '../../lib/provider-hosts.mjs';
 import { href } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
 
@@ -29,10 +28,10 @@ const MODE_OPTIONS = [
  * @param {string} id - The orchestrator
  * @returns {Promise<void>}
  */
-const offerRestart = async id => {
+export const offerRestart = async id => {
   const restart = await confirmAction({
     title: `Saved. Restart orchestrator ${id} now?`,
-    body: 'The new provider, model or mode is used from the next start. Restarting interrupts its current turn; it resumes from the board, open requests and the queue.',
+    body: 'The change takes effect on restart. Restarting interrupts the current turn. The same provider and account can resume the conversation.',
     confirmLabel: 'Restart now',
   });
   if (restart) {
@@ -50,26 +49,13 @@ const offerRestart = async id => {
 /**
  * The provider, model, mode and enabled fields.
  *
- * @param {{ draft: any, set: (key: string, value: unknown) => void }} props
+ * @param {{ draft: any,setDraft:(draft:any)=>void, set: (key: string, value: unknown) => void }} props
  * - The edited section and its setter
  * @returns {Markup} The fields
  */
-const SwitchFields = ({ draft, set }) => {
-  const nodes = useNodes();
-
+const SwitchFields = ({ draft, set, setDraft }) => {
   return html`<div class="form-grid">
-      <${SelectField}
-        label="Provider"
-        value=${draft.provider}
-        onChange=${(/** @type {string} */ value) => set('provider', value)}
-        options=${providerOptions(nodes, draft.provider)}
-      />
-      <${ModelPicker}
-        provider=${draft.provider}
-        label="Model"
-        value=${draft.model ?? ''}
-        onInput=${(/** @type {string} */ value) => set('model', value)}
-      />
+      <${TargetFields} target=${draft} onChange=${setDraft} />
       <${SelectField}
         label="Mode"
         value=${draft.mode}
@@ -96,25 +82,37 @@ const SwitchFields = ({ draft, set }) => {
 export const SwitchForm = ({ id, status, onSaved }) => {
   const [draft, setDraft] = useState(/** @type {any} */ (null));
 
+  const current = status?.configured ?? status;
   useEffect(() => {
     if (status) {
       setDraft({
-        provider: status.provider,
-        model: status.model ?? '',
-        mode: status.mode,
+        provider: current.provider,
+        effort: current.effort ?? '',
+        model: current.model ?? '',
+        mode: current.mode,
         enabled: status.enabled,
       });
     }
-  }, [id, status?.provider, status?.model, status?.mode, status?.enabled]);
+  }, [
+    id,
+    current?.provider,
+    current?.model,
+    current?.mode,
+    current?.effort,
+    status?.enabled,
+  ]);
 
   const form = useSubmit(async () => {
     await api.patch(`/orchestrators/${encodeURIComponent(id)}`, {
       provider: draft.provider,
+      effort: draft.effort || null,
       model: draft.model || null,
       mode: draft.mode,
       enabled: draft.enabled,
     });
-    await offerRestart(id);
+    if (draft.enabled) {
+      await offerRestart(id);
+    }
     onSaved();
   });
 
@@ -126,15 +124,11 @@ export const SwitchForm = ({ id, status, onSaved }) => {
    * @param {string} key - The field
    * @param {unknown} value - Its new value
    */
-  const set = (key, value) =>
-    setDraft({
-      ...draft,
-      ...(key === 'provider' ? { model: '' } : {}),
-      [key]: value,
-    });
+  const set = (key, value) => setDraft({ ...draft, [key]: value });
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
-    <${SwitchFields} draft=${draft} set=${set} />
+    <p class="muted">Each change takes effect on restart.</p>
+    <${SwitchFields} setDraft=${setDraft} draft=${draft} set=${set} />
     <${FormError} message=${form.error} />
     <${FormActions}>
       <a class="button" href=${href('/settings/orchestrator')}

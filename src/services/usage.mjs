@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { effort } from '#config/effort.mjs';
 import { DAY_MS, ID_PREFIX } from '#core/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
@@ -39,6 +40,7 @@ export const usageSchema = z.strictObject({
   provider: z.string().min(1).max(64),
   accountId: z.string().min(1).nullable().optional(),
   model: z.string().min(1).max(200).nullable().optional(),
+  effort,
   role: z.enum(['orchestrator', 'swarm']),
   inputTokens: tokens,
   outputTokens: tokens,
@@ -54,6 +56,7 @@ const GROUP_COLUMNS = {
   provider: 'provider',
   account: 'account_id',
   model: 'model',
+  effort: 'effort',
   job: 'job_id',
   node: 'node_id',
   role: 'role',
@@ -127,9 +130,9 @@ const record = async ({ store, clock, nodeId }, input) => {
     : newId(ID_PREFIX.usage);
 
   await store.run(
-    `INSERT INTO usage (id, job_id, node_id, provider, account_id, model, role, input_tokens, output_tokens,
+    `INSERT INTO usage (id, job_id, node_id, provider, account_id, model, effort, role, input_tokens, output_tokens,
        cache_read_tokens, cache_write_tokens, reasoning_tokens, cost_usd, at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (id) DO NOTHING`,
     [
       id,
@@ -138,6 +141,7 @@ const record = async ({ store, clock, nodeId }, input) => {
       data.provider,
       data.accountId ?? null,
       data.model ?? null,
+      data.effort ?? null,
       data.role,
       data.inputTokens,
       data.outputTokens,

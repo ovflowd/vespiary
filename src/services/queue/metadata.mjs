@@ -1,3 +1,5 @@
+import { GPU_LABEL } from '#config/constants.mjs';
+
 import { fromJson } from '../utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -13,6 +15,7 @@ export const initialMetadata = input => {
   delete metadata.usageLimitUntil;
   delete metadata.usageLimitRequeues;
   delete metadata.fallback;
+  delete metadata.model;
   delete metadata.runnerHold;
   delete metadata.parkReason;
   delete metadata.pullRequest;
@@ -56,4 +59,20 @@ export const schedulingMetadata = row => {
     delete metadata.usageLimitRequeues;
   }
   return metadata;
+};
+
+/**
+ * The labels a job needs: its own, its project's, and the GPU label when it
+ * asked for the GPU.
+ *
+ * @param {{ labels: string[], gpu?: boolean }} data - The job's input
+ * @param {string[]} projectLabels - Its project's labels
+ * @returns {string[]} The labels, each once
+ */
+export const jobLabels = ({ labels, gpu }, projectLabels) => {
+  const required = new Set([...labels, ...projectLabels]);
+  if (gpu) {
+    required.add(GPU_LABEL);
+  }
+  return [...required];
 };

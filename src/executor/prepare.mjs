@@ -65,6 +65,11 @@ const prepareJobDir = async (runtime, item) => {
   await resetAttempt(runtime.paths, item.state.job);
 };
 
+/** @param {Settings} all - Current settings
+ * @param {string} provider - Job provider */
+const providerSettings = (all, provider) =>
+  all.providers[/** @type {keyof Settings['providers']} */ (provider)];
+
 /**
  * Picks the job's model and checks its provider, as detected on this node,
  * can run it in this role.
@@ -80,7 +85,7 @@ const prepareJobDir = async (runtime, item) => {
 export const chooseModel = (item, all, detected) => {
   const { job } = item.state;
   const settings = /** @type {{ model?: string | null }} */ (
-    all.providers[/** @type {keyof Settings['providers']} */ (job.provider)]
+    providerSettings(all, job.provider)
   );
   const model = job.model ?? settings.model ?? null;
   const problem = roleProblem(
@@ -311,8 +316,7 @@ export const prepare = async (runtime, item) => {
   const resolved = await resolveJob(runtime, item, all);
   const { account, workspace, project, detected, grant } = resolved;
   const adapter = getProvider(job.provider);
-  const settings =
-    all.providers[/** @type {keyof Settings['providers']} */ (job.provider)];
+  const settings = providerSettings(all, job.provider);
   const { gpu, scratch, reviewExport } = await prepareScratch(runtime, item, {
     project,
     workspace,
@@ -320,8 +324,8 @@ export const prepare = async (runtime, item) => {
   });
   const endpoint = await agentAccess(runtime, item, all.swarm.jobTimeoutMin);
   const gate = await gateCommand(runtime, endpoint, job.provider);
-  const signing = await agentSigning(runtime, item, grant, all);
 
+  const signing = await agentSigning(runtime, item, grant, all);
   const invocation = adapter.buildExec({
     instructionCwd: workspace.cwd,
     reviewExport,
@@ -329,6 +333,7 @@ export const prepare = async (runtime, item) => {
     settings,
     allProviders: all.providers,
     model: item.state.model,
+    effort: job.effort,
     mode: job.mode,
     promptFile: files.prompt,
     resultFile: reviewExport ? undefined : files.result,

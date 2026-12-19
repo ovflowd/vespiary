@@ -605,6 +605,12 @@ Each release's notes are its section of this file (see
   existing homes. `vespiary doctor` checks the login service and shared folders and
   explains how to move a legacy home manually.
 
+- Search provider models and choose reasoning effort for jobs, projects, nodes, swarm
+  fallbacks and orchestrators. Usage reports can group costs by effort. The queue skips
+  incompatible fallback efforts and explains which settings to fix. Orchestrator changes
+  take effect on restart. Messages stay with the active session until it ends, and
+  recovery waits for confirmed exit before starting a replacement.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

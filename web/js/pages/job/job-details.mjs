@@ -109,6 +109,16 @@ const Delivery = ({ pull }) =>
     : null;
 
 /**
+ * @param {{job:any}} props - Job and any model the provider reported
+ * @returns {Markup} Agent selection
+ */
+const AgentDetails = ({ job }) =>
+  html`<${Entry} term="Agent">
+      ${[job.provider, job.model ?? 'Provider default', job.effort, job.accountId].filter(Boolean).join(' · ')}
+    <//>
+    ${job.metadata?.model && job.metadata.model !== job.model ? html`<${Entry} term="Reported model">${job.metadata.model}<//>` : null} `;
+
+/**
  * Agent, branch, worktree and node of a job.
  *
  * @param {{ job: any, nodeName: string | null }} props - The job and the name
@@ -116,9 +126,7 @@ const Delivery = ({ pull }) =>
  * @returns {Markup} The key-value pairs
  */
 const WhereItRuns = ({ job, nodeName }) =>
-  html`<${Entry} term="Agent">
-      ${job.provider}${job.model ? ` · ${job.model}` : ''}${job.accountId ? ` · ${job.accountId}` : ''}
-    <//>
+  html`<${AgentDetails} job=${job} />
     <${JobResources} job=${job} />
     ${typeof job.metadata?.fallback?.reason === 'string' ? html`<${Entry} term="Fallback">${job.metadata.fallback.reason}<//>` : null}
     <${Entry} term="Mode">${job.mode === 'ro' ? 'read-only' : 'read-write'}<//>

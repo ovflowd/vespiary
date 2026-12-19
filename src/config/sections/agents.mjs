@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { MAX_CONCURRENT_JOBS, MAX_JOB_ATTEMPTS } from '../constants.mjs';
+import { effort, validEffort } from '../effort.mjs';
 import {
   envMap,
   extraArgs,
@@ -29,20 +30,24 @@ export const orchestratorId = z
  * One more orchestrator besides `main`, each with its own provider, account
  * and session; the prompt, guard and routing are shared.
  */
-export const orchestratorInstanceSchema = z.strictObject({
-  id: orchestratorId.refine(id => id !== MAIN_ORCHESTRATOR, {
-    message: `"${MAIN_ORCHESTRATOR}" is reserved for the default orchestrator`,
-  }),
-  provider: providerId.default('claude'),
-  model: modelId.nullable().default(null),
-  account: z.string().min(1).nullable().default(null),
-  mode: z.enum(['tmux', 'headless']).default('tmux'),
-  enabled: z.boolean().default(true),
-});
+export const orchestratorInstanceSchema = z
+  .strictObject({
+    id: orchestratorId.refine(id => id !== MAIN_ORCHESTRATOR, {
+      message: `"${MAIN_ORCHESTRATOR}" is reserved for the default orchestrator`,
+    }),
+    provider: providerId.default('claude'),
+    effort,
+    model: modelId.nullable().default(null),
+    account: z.string().min(1).nullable().default(null),
+    mode: z.enum(['tmux', 'headless']).default('tmux'),
+    enabled: z.boolean().default(true),
+  })
+  .refine(validEffort, 'Unsupported orchestrator effort');
 
 export const orchestratorSchema = z
   .strictObject({
     provider: providerId.default('claude'),
+    effort,
     model: modelId.nullable().default(null),
     account: z.string().min(1).nullable().default(null),
     mode: z.enum(['tmux', 'headless']).default('tmux'),
@@ -74,6 +79,7 @@ export const orchestratorSchema = z
       ),
     routing: z.enum(['least-loaded', 'round-robin']).default('least-loaded'),
   })
+  .refine(validEffort, 'Unsupported orchestrator effort')
   .prefault({});
 
 export const swarmSchema = z
@@ -84,6 +90,33 @@ export const swarmSchema = z
       .record(z.string().min(1).max(128), modelId)
       .default({}),
     provider: providerId.default('codex'),
+    effort,
+    nodeModels: z
+      .array(
+        z
+          .strictObject({
+            nodeId: z.string().min(1),
+            provider: providerId,
+            model: modelId.nullish(),
+            effort,
+          })
+          .refine(validEffort, 'Unsupported node effort')
+      )
+      .optional(),
+    fallbackEfforts: z
+      .record(z.string().min(1).max(220), effort)
+      .refine(
+        values =>
+          Object.entries(values).every(([target, level]) => {
+            const [provider, ...parts] = target.split(':');
+            return (
+              providerId.safeParse(provider).success &&
+              validEffort({ provider, model: parts.join(':'), effort: level })
+            );
+          }),
+        'Unsupported fallback effort'
+      )
+      .optional(),
     model: modelId.nullable().default(null),
     fallbacks: z
       .array(
@@ -112,6 +145,7 @@ export const swarmSchema = z
       })
       .prefault({}),
   })
+  .refine(validEffort, 'Unsupported swarm effort')
   .prefault({});
 
 const providerCommon = {

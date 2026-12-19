@@ -1,7 +1,7 @@
 # Providers
 
 A provider is an agent CLI that Vespiary runs. Any of them can be the swarm, and most can be the
-orchestrator. Vespiary never calls model APIs itself: it runs the vendor's own CLI, so you get the
+orchestrator. Vespiary runs jobs through the vendor's own CLI, so you get the
 CLI's tools, sandbox and session handling, and the vendor's terms apply.
 
 | Provider     | CLI                                                               | Orchestrator               | Swarm | Gate | Sandbox          | Accounts                               |
@@ -38,6 +38,24 @@ vespiary queue add -p web --provider opencode:anthropic/claude-sonnet-5 "..."   
 ```
 
 `provider:model` works in `orchestrator use`, `swarm use` and `--provider`.
+
+## Choosing a model
+
+Search **Model** by name or ID. The first option leaves the choice to defaults.
+**Other…** accepts a custom ID, including a local tag such as `qwen3:8b`. A star marks a
+preferred model. The picker shows context size and effort levels when known.
+
+The catalogue combines built-in and configured names with the Codex login's cached list
+and model lists returned for enabled Anthropic, OpenAI, xAI and Perplexity API keys.
+Vespiary caches those reports for five minutes. An admin can use **Refresh models** to
+check again. Disabled choices explain known account restrictions. An incomplete list
+or a failed lookup leaves access uncertain. For Ollama and MLX, select a node to see
+its installed models. Without a node the picker lists installations across the cluster.
+
+Claude Code accepts `--effort` with `low`, `medium`, `high`, `xhigh` or `max` on
+supported models. Codex accepts `low`, `medium` or `high` through
+`-c model_reasoning_effort="high"`. **Provider default** leaves the flag unset when
+no preference applies. Other providers have no effort control.
 
 ## Accounts
 

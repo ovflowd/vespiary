@@ -81,6 +81,7 @@ const specFields = (ctx, spec) => {
 
   return {
     ...(spec ? { provider: spec.provider, model: spec.model } : {}),
+    ...(spec || ctx.opts.effort ? { effort: ctx.opts.effort ?? null } : {}),
     ...(mode ? { mode } : {}),
     ...(account ? { account: account === 'auto' ? null : account } : {}),
     ...(enabled === undefined ? {} : { enabled }),
@@ -95,6 +96,7 @@ const specFields = (ctx, spec) => {
  */
 const withSpecOptions = command =>
   command
+    .option('--effort <level>', 'reasoning effort')
     .option(
       '--mode <mode>',
       'tmux (interactive, long-lived) or headless (one turn per wake)',

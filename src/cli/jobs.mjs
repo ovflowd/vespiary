@@ -177,15 +177,10 @@ const pushDetails = job => {
 };
 
 /**
- * Prints one job in detail.
- *
- * @param {Output} out - The output
- * @param {any} job - The job
- * @param {Map<string, string>} names - Project names by id
- * @returns {void}
+ * @param {any} r - Resource snapshot
+ * @returns {[string,unknown][]} Rows for jobs show
  */
-export const printJob = (out, job, names) => {
-  const r = job.resources;
+const resourceRows = r => {
   /** @type {[string, unknown][]} */
   const resources = [];
   if (r) {
@@ -204,6 +199,19 @@ export const printJob = (out, job, names) => {
       resources.push(['limits', 'process tree sample, limits unverified']);
     }
   }
+  return resources;
+};
+
+/**
+ * Prints one job in detail.
+ *
+ * @param {Output} out - The output
+ * @param {any} job - The job
+ * @param {Map<string, string>} names - Project names by id
+ * @returns {void}
+ */
+export const printJob = (out, job, names) => {
+  const resources = resourceRows(job.resources);
   const position =
     job.state === 'queued'
       ? [/** @type {[string, unknown]} */ (['position', job.position])]
@@ -215,6 +223,8 @@ export const printJob = (out, job, names) => {
     ['project', names.get(job.projectId) ?? job.projectId],
     ['kind', job.kind],
     ['provider', formatProvider(job)],
+    ['reported model', job.metadata?.model],
+    ['effort', job.effort ?? 'Provider default'],
     ...(typeof job.metadata?.fallback?.reason === 'string'
       ? [
           /** @type {[string, unknown]} */ ([

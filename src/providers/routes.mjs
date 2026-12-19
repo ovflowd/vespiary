@@ -2,12 +2,14 @@ import { z } from 'zod';
 
 import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
 import { authOf, idParams, queryFlag, validate } from '#api/helpers.mjs';
+import { effortLevels } from '#config/effort.mjs';
 import { invalid } from '#core/errors.mjs';
 import { signInQr, signInQrQuery } from '#core/qr.mjs';
 import { shellJoin, shellQuote } from '#core/shell.mjs';
 import { jobTotal, ownJobCapacity } from '#executor/capacity.mjs';
 
 import { accountHome } from './accounts.mjs';
+import { catalogue, discoverModels } from './catalogue.mjs';
 import { DETECT_REFRESH_FLOOR_MS } from './constants.mjs';
 import { localModelName } from './local/models.mjs';
 import { LOCAL_RUNTIMES } from './local/runtimes.mjs';
@@ -224,10 +226,16 @@ const modelsRoute = async (ctx, detector, request) => {
         known.add(role.model);
       }
     }
+    const listing = await discoverModels(
+      ctx,
+      id,
+      refresh && authOf(request).role === 'admin'
+    );
     return {
       provider: id,
       preferredModels,
-      models: Array.from(known, name => ({ name })),
+      efforts: effortLevels(id),
+      models: catalogue(id, [...known], listing.models, listing.complete),
     };
   }
   const detected = await detector.detect(adapter.id, all.providers, {
