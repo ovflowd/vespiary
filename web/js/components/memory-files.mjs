@@ -3,25 +3,51 @@ import { useState } from 'preact/hooks';
 import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
 import { toastError } from '../lib/toast.mjs';
+import { ActionButton } from './buttons.mjs';
 import { Modal, DialogActions } from './dialog.mjs';
+import { Icon } from './icons.mjs';
 
 /** @typedef {{name:string,text:string}} NoteFile */
 /** @typedef {{files:NoteFile[],sections:{title:string,body:string}[],duplicates:number}} Plan */
 
 /** Preview selected browser files before creating pending notes.
- * @param {{scope:string,projectId?:string,status:string,done:()=>void}} props - Destination and refresh
+ * @param {{scope:string,projectId?:string,destination:string,status:string,done:()=>void,importOnly?:boolean}} props - Destination and refresh
  */
-export const MemoryFiles = ({ scope, projectId, status, done }) => {
+export const MemoryFiles = ({
+  scope,
+  projectId,
+  destination,
+  status,
+  done,
+  importOnly,
+}) => {
   const [open, setOpen] = useState(false);
-  return html`<div class="actions">
-    <button type="button" onClick=${() => setOpen(true)}>
-      Import Markdown
-    </button>
-    <button type="button" onClick=${() => download(scope, status, projectId)}>
-      Export Markdown
-    </button>
-    ${open ? html`<${ImportDialog} scope=${scope} projectId=${projectId} done=${done} cancel=${() => setOpen(false)} />` : null}
-  </div>`;
+  return html`
+    ${
+      importOnly
+        ? html`<button type="button" onClick=${() => setOpen(true)}>
+            Import Markdown
+          </button>`
+        : html` <${ActionButton}
+              class="icon"
+              label="Import Markdown"
+              tooltip=${true}
+              title=${`Import Markdown into ${destination}`}
+              opensDialog=${true}
+              onClick=${() => setOpen(true)}
+              ><${Icon} name="upload"
+            /><//>
+            <${ActionButton}
+              class="icon"
+              label="Export Markdown"
+              tooltip=${true}
+              title=${`Export Markdown from ${destination}`}
+              onClick=${() => download(scope, status, projectId)}
+              ><${Icon} name="download"
+            /><//>`
+    }
+    ${open ? html`<${ImportDialog} scope=${scope} projectId=${projectId} destination=${destination} done=${done} cancel=${() => setOpen(false)} />` : null}
+  `;
 };
 
 /** Read selected Markdown files within the upload budget.
@@ -107,7 +133,7 @@ const useImport = ({ scope, projectId, done, cancel }) => {
 };
 
 /** Review pending sections before saving.
- * @param {Parameters<typeof useImport>[0]} props - Destination and callbacks
+ * @param {Parameters<typeof useImport>[0] & {destination:string}} props - Destination and callbacks
  */
 const ImportDialog = props => {
   const { close, save, busy, preview, plan } = useImport(props);
@@ -117,6 +143,9 @@ const ImportDialog = props => {
     onClose=${close}
     onSubmit=${save}
   >
+    <p>
+      New notes will go to <strong>${props.destination}</strong> for review.
+    </p>
     <label
       >Markdown files<input
         type="file"

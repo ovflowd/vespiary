@@ -662,6 +662,9 @@ Each release's notes are its section of this file (see
   severity. Web digests refresh the inbox using current permissions. Losing project access
   hides the project's notifications and any job or queue replies that mention it.
 
+- Memory now shows searchable cards with scope counts, tag suggestions and inline review actions.
+  Owners can preview which notes a job would receive and how much of its token budget they use.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

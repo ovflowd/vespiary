@@ -1,0 +1,57 @@
+import { forbidden, invalid } from '#core/errors.mjs';
+
+import { read } from './memory-access.mjs';
+import { rankContext } from './memory-content.mjs';
+import { similarities } from './memory-embeddings.mjs';
+
+/** @import {Principal,Deps} from './memory-access.mjs' */
+/** @import {Input} from './memory-content.mjs' */
+
+/** Select job context without recording retrieval or changing the job prompt.
+ * @param {Deps} deps - Services
+ * @param {Principal} p - Job requester restricted to one project
+ * @param {string} query - Task description
+ * @param {number} budget - Configured memory allowance
+ */
+export const retrieve = async (deps, p, query, budget) => {
+  const rows = await read(
+    deps,
+    { ...p, proposal: 'agent' },
+    { action: 'list', status: 'active' }
+  );
+  const items = rows.filter(item => !item.needsReview);
+  const scores = await similarities(deps, items, query);
+  const { text, ids } = rankContext(items, query, budget, scores);
+  const byId = new Map(items.map(item => [item.id, item]));
+  return { text, matches: ids.flatMap(id => byId.get(id) ?? []) };
+};
+
+/** Preview as the signed-in owner, never as an arbitrary requester.
+ * @param {Deps} deps - Services
+ * @param {Principal} p - Verified caller
+ * @param {Input} q - Project and task
+ */
+export const previewRetrieval = async (deps, p, q) => {
+  if (
+    !p.admin ||
+    p.proposal ||
+    !q.projectId ||
+    (p.projects && !p.projects.includes(q.projectId))
+  ) {
+    throw forbidden('Memory preview unavailable');
+  }
+  if (!q.body?.trim()) {
+    throw invalid('Task description required');
+  }
+  const { memoryTokens: budget } = await deps.settings.get('swarm');
+  if (!budget) {
+    return { matches: [], tokens: 0, budget };
+  }
+  const { text, matches } = await retrieve(
+    deps,
+    { ...p, projects: [q.projectId] },
+    q.body,
+    budget
+  );
+  return { matches, tokens: Buffer.byteLength(text), budget };
+};

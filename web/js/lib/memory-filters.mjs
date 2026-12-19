@@ -1,0 +1,101 @@
+export const scopes = [
+  { value: 'all', label: 'All' },
+  { value: 'shared', label: 'Shared' },
+  { value: 'project', label: 'This project' },
+  { value: 'person', label: 'Mine' },
+];
+export const statuses = [
+  { value: 'active', label: 'Active' },
+  { value: 'pending', label: 'Suggested' },
+  { value: 'archived', label: 'Archived' },
+];
+
+/** Restore a job context link without forwarding arbitrary filter values.
+ * @param {URLSearchParams} [query] - Memory page query
+ */
+export const memoryFilters = (query = new URLSearchParams()) => ({
+  scope: scopes.find(s => s.value === query.get('scope'))?.value ?? 'all',
+  status:
+    statuses.find(s => s.value === query.get('status'))?.value ?? 'active',
+  project: query.get('project') ?? '',
+  id: query.get('id') || undefined,
+  search: '',
+  tags: /** @type {string[]} */ ([]),
+});
+
+/** @typedef {ReturnType<typeof memoryFilters>} Filters */
+
+/** Any explicit filter change releases the single-note constraint.
+ * @param {Filters} current - Current filters
+ * @param {Partial<Filters>} patch - Changed fields
+ */
+export const changeFilters = (current, patch) => ({
+  ...current,
+  ...patch,
+  id: undefined,
+});
+
+/** Only constrain project notes by the remembered project selection.
+ * @param {Filters} filters - Applied controls
+ */
+export const memoryQuery = ({ scope, status, project, id, search, tags }) => ({
+  action: 'list',
+  status,
+  id,
+  search,
+  tags,
+  scope: scope === 'all' ? undefined : scope,
+  projectId: scope === 'project' && project ? project : undefined,
+});
+
+/** @param {Filters} filters - Current filters */
+export const isFiltered = ({ scope, status, id, search, tags }) =>
+  Boolean(
+    scope !== 'all' || status !== 'active' || id || search || tags.length
+  );
+
+/** Count each scope in the current status and suggestions in the current scope.
+ * @param {Filters} filters - Applied controls
+ * @param {{scope:string,status:string,projectId?:string,count:number}[]} groups - Visible totals
+ */
+export const memoryCounts = ({ scope, status, project }, groups) => {
+  const counts = /** @type {Record<string,number>} */ ({
+    all: 0,
+    shared: 0,
+    project: 0,
+    person: 0,
+    pending: 0,
+  });
+  for (const group of groups) {
+    const matches =
+      group.scope !== 'project' || !project || group.projectId === project;
+    if (group.status === status) {
+      counts.all += group.count;
+      if (matches) {
+        counts[group.scope] += group.count;
+      }
+    }
+    if (
+      group.status === 'pending' &&
+      (scope === 'all' || (scope === group.scope && matches))
+    ) {
+      counts.pending += group.count;
+    }
+  }
+  return counts;
+};
+
+/** Choose a writable destination when the visible list spans multiple scopes.
+ * @param {string} scope - Selected scope
+ * @param {boolean} admin - Can write shared and project notes
+ * @param {boolean} personal - Can write personal notes
+ */
+export const writableScope = (scope, admin, personal) => {
+  if (scope === 'person' || (scope === 'all' && !admin)) {
+    return personal ? 'person' : null;
+  }
+  if (!admin) {
+    return null;
+  }
+  return scope === 'project' ? 'project' : 'shared';
+};

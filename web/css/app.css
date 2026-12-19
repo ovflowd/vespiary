@@ -1,3 +1,4 @@
+@import './memory.css';
 @import './settings-card.css';
 
 /* Vespiary dashboard. No framework: custom properties for light/dark, a handful of layout primitives. */

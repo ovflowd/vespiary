@@ -195,7 +195,7 @@
           "Status"
         ],
         "summary": "Search, export, import or manage memories",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nUse action list with search, tags, scope or jobId. For Markdown, preview then import files with name and text into one scope for review. Export with format markdown for heading sections. Writes require ownership or admin access. Agents and orchestrators propose changes.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nUse action list with search, tags, scope or jobId. People can request facets for counts and tags. Owners can use retrieve with projectId and a task in body to preview job context and its conservative token count. For Markdown, preview then import files with name and text into one scope for review. Export with format markdown for heading sections. Writes require ownership or admin access. Agents and orchestrators propose changes.",
         "requestBody": {
           "required": true,
           "content": {
@@ -207,6 +207,7 @@
                     "type": "string",
                     "enum": [
                       "list",
+                      "retrieve",
                       "export",
                       "import",
                       "preview",
@@ -289,6 +290,9 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 128
+                  },
+                  "facets": {
+                    "type": "boolean"
                   },
                   "search": {
                     "type": "string",

@@ -7,6 +7,10 @@ import { html } from '../lib/html.mjs';
  * aria-label on the control.
  */
 const PATHS = /** @type {Record<string, string[]>} */ ({
+  search: ['M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0', 'M15 15l6 6'],
+  pin: ['M8 3h8l-1 7 4 4v1H5v-1l4-4z', 'M12 15v7'],
+  archive: ['M3 4h18v5H3z', 'M5 9v11h14V9', 'M10 13h4'],
+  upload: ['M12 16V3', 'M7 8l5-5 5 5', 'M4 15v5h16v-5'],
   memory: [
     'M5 3h14v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2',
     'M3 19a2 2 0 0 1 2-2h14',

@@ -10,9 +10,16 @@ import {
   visibleRows,
   trackPersonal,
 } from './memory-access.mjs';
-import { decode, fields, rankContext, memoryInput } from './memory-content.mjs';
+import {
+  decode,
+  fields,
+  rankContext,
+  memoryInput,
+  facets,
+} from './memory-content.mjs';
 import { similarities, unchangedEmbedding } from './memory-embeddings.mjs';
 import { preview, markdown } from './memory-markdown.mjs';
+import { retrieve, previewRetrieval } from './memory-retrieval.mjs';
 import { proposals } from './memory-suggestions.mjs';
 import { cleanRecord } from './memory-validation.mjs';
 import { bindOperations } from './utils.mjs';
@@ -244,6 +251,9 @@ const execute = async (deps, caller, input) => {
   }
   const q = parsed.data;
   const p = await resolve(deps, caller);
+  if (q.action === 'retrieve') {
+    return previewRetrieval(deps, p, q);
+  }
   if (q.action === 'list' || q.action === 'export') {
     const rows = await read(deps, p, q);
     const start = q.offset ?? 0;
@@ -260,6 +270,7 @@ const execute = async (deps, caller, input) => {
     return {
       items,
       total: rows.length,
+      ...facets(rows, q.facets, p.proposal),
       reviewCount: rows.filter(item => item.needsReview).length,
       admin: p.admin,
       personal: Boolean(p.person),
@@ -315,19 +326,12 @@ const context = async (deps, job) => {
     admin: false,
     proposal: 'agent',
   });
-  const rows = await read(deps, p, { action: 'list', status: 'active' });
-  const items = rows.filter(item => !item.needsReview);
   const query = [...job.labels, job.title, job.prompt].join(' ');
-  const scores = await similarities(deps, items, query);
-  const { text, ids } = rankContext(items, query, config.memoryTokens, scores);
-  if (ids.length) {
+  const { text, matches } = await retrieve(deps, p, query, config.memoryTokens);
+  if (matches.length) {
     await tx.run(async () => {
-      await trackPersonal(
-        deps,
-        { ...p, job: job.id },
-        items.filter(item => ids.includes(item.id))
-      );
-      for (const id of ids) {
+      await trackPersonal(deps, { ...p, job: job.id }, matches);
+      for (const { id } of matches) {
         await store.run(
           'INSERT INTO memory_jobs(job_id,memory_id) VALUES(?,?) ON CONFLICT DO NOTHING',
           [job.id, id]

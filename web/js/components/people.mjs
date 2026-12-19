@@ -14,13 +14,13 @@ import { Icon } from './icons.mjs';
 import { Identity } from './identity.mjs';
 import { ItemCard } from './item-card.mjs';
 import { Notice } from './notice.mjs';
-import { useRecords } from './pagination.mjs';
 import { AccessDialogs } from './people/dialogs.mjs';
 import { identitiesOf } from './people/identities.mjs';
 import { LookUpNamesButton, useNameLookup } from './people/names.mjs';
 import { accessOf, PersonPasskeys, useAccess } from './people/passkeys.mjs';
 import { Skeleton } from './skeleton.mjs';
 import { Badge, Card, Empty, ErrorNotice, Loaded, Time } from './ui.mjs';
+import { usePeopleList } from './user-link.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import { AccessDialog } from './people/dialogs.mjs' */
@@ -415,30 +415,27 @@ const PanelIntro = ({ onInvite, onAdd }) =>
  * @returns {Markup} The cards
  */
 const PeopleList = ({ people, access, actions, compact }) => {
-  /** @type {any[]} */
-  const list = people.data?.people ?? [];
-  const { items, anchor, footer } = useRecords(list, '', people.loading);
-
-  return html`<${Loaded}
-    loading=${people.loading}
-    skeleton=${html`<${Skeleton} />`}
-    empty=${list.length === 0}
-    fallback=${html`<${Card}><${Empty} title="Nobody yet">Invite someone, or add yourself as owner.<//><//>`}
-  >
-    ${anchor}
-    <div class=${compact ? 'stack' : 'grid wide'}>
-      ${items.map(
-        person =>
-          html`<${PersonCard}
-            person=${person}
-            access=${accessOf(access, person)}
-            me=${person.id === authState.value?.user?.person?.id}
-            actions=${actions}
-          />`
-      )}
-    </div>
-    ${footer}
-  <//>`;
+  const { items, anchor, footer, back, empty } = usePeopleList(people);
+  return html`${back}<${Loaded}
+      loading=${people.loading}
+      skeleton=${html`<${Skeleton} />`}
+      empty=${empty}
+      fallback=${back ? html`<${Empty} title="Person unavailable" />` : html`<${Card}><${Empty} title="Nobody yet">Invite someone, or add yourself as owner.<//><//>`}
+    >
+      ${anchor}
+      <div class=${compact ? 'stack' : 'grid wide'}>
+        ${items.map(
+          person =>
+            html`<${PersonCard}
+              person=${person}
+              access=${accessOf(access, person)}
+              me=${person.id === authState.value?.user?.person?.id}
+              actions=${actions}
+            />`
+        )}
+      </div>
+      ${footer}
+    <//>`;
 };
 
 /**

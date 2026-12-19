@@ -420,3 +420,62 @@ it('rejects credentials across memory fields without exposing their values', asy
     }
   }
 });
+
+it('previews the owner’s job context without recording use and scopes list facets', async () => {
+  await using t = await createTestServices();
+  const s = t.services;
+  const project = await createProject(s);
+  const person = await s.people.create({ name: 'Anna' });
+  const owner = /** @type {const} */ ({
+    actor: 'admin',
+    via: 'web',
+    role: 'admin',
+    personId: person.id,
+  });
+  const note = {
+    action: 'create',
+    title: 'Testing',
+    body: 'Run tests',
+    scope: 'person',
+    tags: ['unit'],
+  };
+  await memoryCommand(s, owner, note);
+  await memoryCommand(s, owner, {
+    ...note,
+    scope: 'project',
+    projectId: project.id,
+    tags: ['test'],
+  });
+  await memoryCommand(s, owner, { ...note, scope: 'shared', expiresAt: 1 });
+  const command = {
+    action: 'retrieve',
+    body: 'unit tests',
+    projectId: project.id,
+  };
+  await assert.rejects(
+    memoryCommand(s, { ...owner, role: 'observer' }, command)
+  );
+  const result = await memoryCommand(s, owner, command);
+  assert.ok('matches' in result);
+  assert.deepEqual(
+    result.matches.map(m => m.scope),
+    ['person', 'project']
+  );
+  assert.ok(result.tokens > 0 && result.tokens <= result.budget);
+  const list = await memoryCommand(s, owner, {
+    action: 'list',
+    facets: true,
+    limit: 1,
+  });
+  assert.ok('facets' in list);
+  assert.deepEqual(list.facets?.tags, ['test', 'unit']);
+  assert.equal(list.facets?.counts.length, 3);
+  assert.equal(list.items[0].lastUsed, null);
+  assert.equal(list.items[0].uses, 0);
+  const job = await s.queue.enqueue(
+    { project: project.name, title: 'unit', prompt: 'tests' },
+    { by: 'admin', personId: person.id }
+  );
+  const text = await s.memories.context(job);
+  assert.equal(result.tokens, Buffer.byteLength(text));
+});
