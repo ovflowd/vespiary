@@ -350,6 +350,12 @@ for (const driver of DRIVERS) {
       const queue = t.services.queue;
       const head = await queue.page({ limit: 1 });
       assert.ok(head.next);
+      const forged = Buffer.from(head.next, 'base64url');
+      forged.writeUInt8(forged.readUInt8() ^ 1);
+      await assert.rejects(
+        queue.page({ after: forged.toString('base64url') }),
+        { code: 'E_INVALID' }
+      );
       const query = { after: head.next, limit: 1 };
       await queue.setPriority(first.id, -1, by);
       const moved = await queue.page(query);

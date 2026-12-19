@@ -387,6 +387,14 @@ describe('the Import dialog’s listings, account by account', () => {
     assert.deepEqual(now().ga2?.repos, [repo('ops/new')]);
     assert.equal(now().ga2?.complete, false);
     assert.equal(now().ga2?.restarted, true);
+    const more = store.more('ga2', '', 'ops/new', new AbortController().signal);
+    daemon.answer(/generation=new/u, {
+      repos: [repo('ops/next')],
+      total: 2,
+      generation: 'new',
+    });
+    await more;
+    assert.equal(now().ga2?.restarted, false);
     store.close();
   });
 
