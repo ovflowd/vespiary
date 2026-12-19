@@ -272,19 +272,38 @@ describe('data behind the dashboard', () => {
     }
   });
 
+  it('rejects recent event limits outside the dashboard range', async () => {
+    for (const limit of [9, 101]) {
+      const response = await daemon.adminFetch(
+        `/api/v1/events/recent?limit=${limit}`
+      );
+      assert.equal(response.status, 400);
+    }
+  });
+
   it("recent events seed the activity feed, newest first, in the stream's shape", async () => {
     const { eventsLog } = daemon.services;
+    for (let i = 0; i < 9; i++) {
+      await eventsLog.append('alert', {
+        data: { level: 'info', text: 'older' },
+      });
+    }
     await eventsLog.append('alert', { data: { level: 'info', text: 'first' } });
     await eventsLog.append('alert', {
       data: { level: 'info', text: 'second' },
     });
     const response = await daemon.adminFetch(
-      '/api/v1/events/recent?types=alert,job.queued&limit=2'
+      '/api/v1/events/recent?types=alert,job.queued&limit=10'
     );
     assert.equal(response.status, 200);
-    const { events } = await response.json();
+    const { events, next } = await response.json();
+    assert.equal(events.length, 10);
+    assert.equal(typeof next, 'string');
+    assert.notEqual(next, String(events.at(-1).id));
     assert.deepEqual(
-      events.map((/** @type {any} */ event) => [event.type, event.data.text]),
+      events
+        .slice(0, 2)
+        .map((/** @type {any} */ event) => [event.type, event.data.text]),
       [
         ['alert', 'second'],
         ['alert', 'first'],

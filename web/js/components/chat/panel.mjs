@@ -28,6 +28,7 @@ import {
 } from '../../lib/chat.mjs';
 import { classes, html } from '../../lib/html.mjs';
 import { connection } from '../../lib/live.mjs';
+import { readMore } from '../../lib/paging.mjs';
 import { Modal } from '../dialog.mjs';
 import { Icon } from '../icons.mjs';
 import { PagingFooter, usePrepend } from '../paging.mjs';
@@ -240,19 +241,36 @@ const ChatState = ({ loading, error, offline, empty, canAttach, onRetry }) => {
  */
 const useHistory = (list, props) => {
   const { messages } = props;
-  const [end, setEnd] = useState(false);
-  const cursor =
-    props.history && !end && messages.length ? String(messages[0]?.id) : null;
-  const paging = usePrepend(list, 'chat', cursor, async (before, signal) => {
-    const page = await api.get(
-      `/messaging/web/messages?before=${before}&limit=50`,
-      { signal }
+  const [resume, setResume] = useState(/** @type {string|null} */ (''));
+  const next =
+    props.history && resume !== null && messages.length
+      ? resume || String(messages[0]?.id)
+      : null;
+  const paging = usePrepend(list, 'chat', next, async (id, signal, pages) => {
+    const page = await readMore(
+      id,
+      signal,
+      async position => {
+        const params = new URLSearchParams({ limit: '50' });
+        if (position) {
+          params.set('before', position);
+        }
+        const result = await api.get(`/messaging/web/messages?${params}`, {
+          signal,
+        });
+        const items = /** @type {typeof messages} */ (result.messages);
+        return {
+          items,
+          next: items.length === 50 ? String(items[0]?.id) : null,
+        };
+      },
+      { seen: new Set(messages.map(message => message.id)), budget: pages }
     );
     return {
-      count: page.messages.length,
+      count: page.items.length,
       /** Preserves any newer copy already received. */ insert: () => {
-        setEnd(page.messages.length < 50);
-        chatMessages.value = mergeMessages(page.messages, chatMessages.value);
+        setResume(page.next && page.items.length ? '' : page.next);
+        chatMessages.value = mergeMessages(page.items, chatMessages.value);
       },
     };
   });

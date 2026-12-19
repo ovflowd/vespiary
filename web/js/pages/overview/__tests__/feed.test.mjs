@@ -12,8 +12,13 @@ globalThis.window = /** @type {any} */ ({
   addEventListener() {},
   history: { replaceState() {} },
 });
-const { ACTIVITY_LIMIT, ACTIVITY_TYPES, activityTimeline, mergeActivity } =
-  await import('../feed.mjs');
+const {
+  ACTIVITY_TYPES,
+  activityTimeline,
+  mergeActivity,
+  emptyFeed,
+  receiveActivity,
+} = await import('../feed.mjs');
 const { describeEvent } = await import('../event-lines.mjs');
 
 /**
@@ -57,9 +62,9 @@ describe('activity feed', () => {
         state: index % 2 ? 'idle' : 'working',
       })
     );
-    const merged = mergeActivity(jobs, flips);
+    const merged = mergeActivity(jobs, flips, 25);
     assert.deepEqual(
-      activityTimeline(merged).map(entry => entry.text),
+      merged.map(item => item.data.title),
       ['Job 3', 'Job 2', 'Job 1']
     );
   });
@@ -71,17 +76,17 @@ describe('activity feed', () => {
   });
 
   it('keeps the newest events, each once', () => {
-    const recent = Array.from({ length: ACTIVITY_LIMIT }, (_, index) =>
+    const recent = Array.from({ length: 25 }, (_, index) =>
       event(index + 1, 'job.queued', { title: `Job ${index + 1}` })
     );
     const live = [
-      event(ACTIVITY_LIMIT, 'job.queued'),
+      event(25, 'job.queued'),
       event(99, 'alert', { text: 'Disk low' }),
     ];
-    const merged = mergeActivity(recent, live);
-    assert.equal(merged.length, ACTIVITY_LIMIT + 1);
+    const merged = mergeActivity(recent, live, 25);
+    assert.equal(merged.length, 25);
     assert.equal(describeEvent(merged[0] ?? event(0, 'x')).text, 'Disk low');
-    assert.equal(new Set(merged.map(item => item.id)).size, ACTIVITY_LIMIT + 1);
+    assert.equal(new Set(merged.map(item => item.id)).size, 25);
   });
 
   it('says how an approval ended and who decided it, in plain words', () => {
@@ -379,6 +384,34 @@ describe('security advisory alerts', () => {
         ['security', 'Security advisories', '#/updates'],
         ['security-resolved', 'Advisories resolved', '#/updates'],
       ]
+    );
+  });
+});
+
+describe('bounded activity', () => {
+  it('evicts immediately even while reading and ignores replayed events', () => {
+    let feed = emptyFeed;
+    for (let id = 1; id <= 5000; id++) {
+      feed = receiveActivity(feed, event(id, 'alert'), true, 10);
+      assert.ok(feed.events.length <= 10);
+    }
+    assert.equal(feed.count, 5000);
+    assert.equal(feed.events.at(-1)?.id, 4991);
+    assert.equal(receiveActivity(feed, event(5000, 'alert'), true, 10), feed);
+  });
+
+  it('separates bursts interrupted by another kind or a long gap', () => {
+    const jobs = [100, 99, 98, 97, 96, 95, 1].map(id =>
+      jobEvent(id, 'job.started', String(id))
+    );
+    const entries = activityTimeline([
+      ...jobs.slice(0, 3),
+      jobEvent(98, 'job.failed', 'other'),
+      ...jobs.slice(3),
+    ]);
+    assert.deepEqual(
+      entries.map(entry => entry.label),
+      ['3 jobs started', 'Job failed', '3 jobs started', 'Job started']
     );
   });
 });

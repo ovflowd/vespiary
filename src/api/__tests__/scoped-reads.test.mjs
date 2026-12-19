@@ -9,6 +9,7 @@ import {
   EVENT_SCOPE_RECHECK_MS,
   SESSION_COOKIE_INSECURE,
 } from '../constants.mjs';
+import { continuation } from '../continuation.mjs';
 import { OPERATIONS } from '../openapi/operations/index.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
@@ -676,14 +677,14 @@ describe('reads of a person limited to some projects', () => {
     await d.services.jobs.remove({ ids: [late.id, mine.id] }, { by: 'cli' });
     const recentDeleted = await get(
       sessions.scoped,
-      '/api/v1/events/recent?limit=5&types=job.updated'
+      '/api/v1/events/recent?limit=10&types=job.updated'
     );
     const [deleted] = recentDeleted.body.events;
     assert.deepEqual(deleted?.data.jobIds, [mine.id], 'hears of its own');
     assert.equal(deleted?.data.deleted, 1);
     const earlier = await get(
       sessions.scoped,
-      `/api/v1/events/recent?before=${deleted.id}&limit=5`
+      `/api/v1/events/recent?before=${deleted.id}&limit=10`
     );
     assert.ok(earlier.body.events.length);
     assert.ok(
@@ -885,6 +886,37 @@ describe('reads of a person limited to some projects', () => {
     }
   });
 
+  it('rejects a continuation from the previous daemon without waiting for expiry', async () => {
+    const clock = { now: () => 1000 };
+    const auth = /** @type {const} */ ({
+      actor: 'reader',
+      via: 'web',
+      role: 'observer',
+    });
+    const first = continuation(clock, auth, undefined, {});
+    const token = first.encode(42);
+    assert.ok(token);
+    assert.equal(first.decode(token), '42');
+
+    // A separate module instance starts with a new daemon key.
+    const url = new URL('../continuation.mjs?restart', import.meta.url);
+    const restarted = await import(url.href);
+    const next = restarted.continuation(clock, auth, undefined, {});
+    assert.throws(() => next.decode(token), { code: 'E_INVALID_CONTINUATION' });
+  });
+
+  it('shares a history rate limit across feeds for each principal', async () => {
+    const reader = await sessionOf('Frequent reader', { roles: ['member'] });
+    const pages = await Promise.all(
+      Array.from({ length: 21 }, (_, i) =>
+        get(reader.headers, i % 2 ? '/api/v1/events/recent' : '/api/v1/logs')
+      )
+    );
+    assert.equal(pages.filter(page => page.status === 429).length, 1);
+    const other = await get(sessions.owner, '/api/v1/logs');
+    assert.equal(other.status, 200);
+  });
+
   it('protects sparse activity and log continuations across users, filters and scopes', async t => {
     const reader = await sessionOf('Pager', {
       roles: ['member'],
@@ -950,7 +982,7 @@ describe('reads of a person limited to some projects', () => {
     const pages = [];
     for (const [url, field, changed] of [
       [
-        '/api/v1/events/recent?limit=1&types=job.updated',
+        '/api/v1/events/recent?limit=10&types=job.updated',
         'events',
         'job.deleted',
       ],
@@ -958,6 +990,8 @@ describe('reads of a person limited to some projects', () => {
     ]) {
       const first = await get(reader.headers, url);
       assert.deepEqual(first.body[field], []);
+      assert.equal(first.body.exhausted, false);
+      assert.equal(first.body.scanned, field === 'events' ? 2000 : 800);
       const token = first.body.next;
       assert.equal(typeof token, 'string');
       assert.ok(!token.includes('9876543210123'));
@@ -979,6 +1013,7 @@ describe('reads of a person limited to some projects', () => {
         `${url}&before=${forged.toString('base64url')}`
       );
       assert.equal(tampered.status, 400);
+      assert.equal(tampered.body.error.code, 'E_INVALID_CONTINUATION');
       pages.push(path);
     }
     const now = d.daemon.ctx.clock.now();
@@ -990,6 +1025,7 @@ describe('reads of a person limited to some projects', () => {
     for (const path of pages) {
       const rejected = await get(reader.headers, path);
       assert.equal(rejected.status, 400);
+      assert.equal(rejected.body.error.code, 'E_INVALID_CONTINUATION');
     }
     clock.mock.restore();
     await d.services.people.update(reader.id, {

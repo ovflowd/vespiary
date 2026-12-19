@@ -29,6 +29,7 @@ export const IPV4_MAPPED_PREFIX = '::ffff:';
 
 export const ERROR_STATUS = Object.freeze({
   E_INVALID: 400,
+  E_INVALID_CONTINUATION: 400,
   E_UNAUTHENTICATED: 401,
   E_FORBIDDEN: 403,
   E_NOT_FOUND: 404,

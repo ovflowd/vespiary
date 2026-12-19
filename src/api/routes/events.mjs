@@ -32,7 +32,7 @@ const PRIVATE_PREFIX = 'webchat.';
 
 export const recentQuery = z.object({
   before: z.string().min(1).max(256).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
+  limit: z.coerce.number().int().min(10).max(100).default(20),
   types: queryList,
 });
 
@@ -98,7 +98,7 @@ const eventData = event => frame(event).data;
  * @param {RouteContext} ctx - The route context
  * @param {{ limit: number,before?:number, types?: string[] }} query - How many, and types
  * @param {EventFilter} filter - What the caller may hear of an event
- * @returns {Promise<{events:VespiaryEvent[], next:number|null}>} The events and scan boundary
+ * @returns {Promise<{events:VespiaryEvent[], next:number|null, exhausted?:false, scanned?:number}>} The events and scan boundary
  */
 const recentInScope = async (ctx, query, filter) => {
   /** @type {VespiaryEvent[]} */
@@ -131,7 +131,12 @@ const recentInScope = async (ctx, query, filter) => {
     before = events.at(-1)?.id;
   }
 
-  return { events: kept, next: before ?? null };
+  return {
+    events: kept,
+    next: before ?? null,
+    exhausted: false,
+    scanned: RECENT_SCAN_PAGES * REPLAY_PAGE,
+  };
 };
 
 /**
@@ -142,7 +147,7 @@ const recentInScope = async (ctx, query, filter) => {
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ events: Record<string, unknown>[],next:string|null }>} The events
+ * @returns {Promise<{ events: Record<string, unknown>[],next:string|null, exhausted?:false, scanned?:number }>} The events
  */
 const recentEvents = async (ctx, request) => {
   const query = validate(recentQuery, request.query, 'query');
@@ -161,8 +166,16 @@ const recentEvents = async (ctx, request) => {
   }
   const selection = { ...query, before };
   if (filter) {
-    const { events, next } = await recentInScope(ctx, selection, filter);
-    return { events: events.map(eventData), next: cursor.encode(next) };
+    const { events, next, ...scan } = await recentInScope(
+      ctx,
+      selection,
+      filter
+    );
+    return {
+      ...scan,
+      events: events.map(eventData),
+      next: cursor.encode(next),
+    };
   }
   const events = await ctx.services.eventsLog.recent(selection);
   return {

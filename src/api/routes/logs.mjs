@@ -123,7 +123,7 @@ const matches = (entry, query) => {
  * @param {RouteContext} ctx - The route context
  * @param {LogQuery} query - The filters, the page size and its cursor
  * @param {EventScope} scope - What the caller may hear of an event
- * @returns {Promise<{ entries: LogEntry[], next: string | null }>} The page
+ * @returns {Promise<{ entries: LogEntry[], next: string | null, exhausted?:false, scanned?:number }>} The page
  */
 const listInScope = async (ctx, query, scope) => {
   /** @type {LogEntry[]} */
@@ -160,7 +160,12 @@ const listInScope = async (ctx, query, scope) => {
     before = result.next;
   }
 
-  return { entries: kept, next: before ?? null };
+  return {
+    entries: kept,
+    next: before ?? null,
+    exhausted: false,
+    scanned: RECENT_SCAN_PAGES * MAX_LOG_PAGE,
+  };
 };
 
 /**
@@ -170,7 +175,7 @@ const listInScope = async (ctx, query, scope) => {
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ entries: LogEntry[], next: string | null }>} The page
+ * @returns {Promise<{ entries: LogEntry[], next: string | null, exhausted?:false, scanned?:number }>} The page
  */
 const listLogs = async (ctx, request) => {
   const query = validate(logsQuery(ctx.clock), request.query, 'query');
@@ -215,7 +220,7 @@ const listLogs = async (ctx, request) => {
   const page = await (scope
     ? listInScope(ctx, filters, scope)
     : ctx.services.logs.list(filters));
-  return { entries: page.entries, next: cursor.encode(page.next) };
+  return { ...page, next: cursor.encode(page.next) };
 };
 
 /** @type {RouteSpec[]} */

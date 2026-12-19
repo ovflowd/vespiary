@@ -557,7 +557,7 @@ describe('CLI parity with the dashboard', () => {
       await run(['notifications', '--action', 'readAll'], { check: true });
       await run(['events', '--since', '0', '--limit', '1'], { check: true });
       await run(
-        ['events', '--recent', '--limit', '5', '--type', 'job.queued'],
+        ['events', '--recent', '--limit', '10', '--type', 'job.queued'],
         { check: true }
       );
       await run(['janitor', 'report']);

@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
-import { invalid } from '#core/errors.mjs';
+import { VespiaryError } from '#core/errors.mjs';
 
 /** @import { Auth } from './types.d.ts' */
 /** @import { Clock } from '#core/types.d.ts' */
@@ -102,7 +102,10 @@ export const continuation = (clock, auth, projects, selection) => {
         // Treat all authentication failures alike.
       }
     }
-    throw invalid('Invalid or expired continuation');
+    throw new VespiaryError(
+      'E_INVALID_CONTINUATION',
+      'Invalid or expired continuation'
+    );
   };
   return { encode, decode };
 };
