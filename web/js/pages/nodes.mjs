@@ -185,9 +185,10 @@ const DialogBody = ({ kind, node, selfId, reload }) => {
  * the dashboard, how to close it and a reload of the page
  * @returns {Markup} The dialog
  */
-const NodeDialog = ({ dialog, selfId, onClose, reload, summary }) =>
+export const NodeDialog = ({ dialog, selfId, onClose, reload, summary }) =>
   html`<${Modal}
     open=${Boolean(dialog)}
+    focusClose
     title=${dialog ? `${DIALOG_TITLES[dialog.kind]} ${dialog.node.name}`.trim() : ''}
     onClose=${onClose}
     wide=${true}
