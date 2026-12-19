@@ -17,6 +17,7 @@ import { integrationStatus, kindInfo } from '../../lib/integration-kinds.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { settingsPath } from '../../lib/settings-search.mjs';
+import { TERMS } from '../../lib/terms.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import {
   GROUP_TITLES,
@@ -195,6 +196,11 @@ const NextStep = ({ item, manage, onPair }) => {
 };
 
 /**
+ * @param {any} item - Current integration
+ */
+const needsReview = item => !item.acceptance && Object.hasOwn(TERMS, item.kind);
+
+/**
  * @typedef {object} ItemProps
  * @property {any} item - The integration
  * @property {UsageWindow[]} [windows] - An agent account's usage windows
@@ -265,6 +271,10 @@ export const IntegrationItem = ({
   onPair,
 }) => {
   const manage = sectionPath(sectionOf(item.group));
+  const blocked = needsReview(item);
+  const reason = blocked
+    ? 'Review the current terms before testing or managing this integration.'
+    : null;
 
   return html`<${IntegrationCard}
     kind=${item.kind}
@@ -272,7 +282,7 @@ export const IntegrationItem = ({
     name=${item.name}
     description=${html`<${InlineCode} text=${describeIntegration(item)} />`}
     tags=${[kindInfo(item.kind, item.group).tag]}
-    status=${integrationStatus(item.status)}
+    status=${blocked && item.status !== 'disabled' ? { label: 'Needs terms review', tone: 'warn', icon: 'alert' } : integrationStatus(item.status)}
   >
     ${windows?.length ? html`<${UsageWindows} windows=${windows} />` : null}
     <p class="muted small">
@@ -281,9 +291,9 @@ export const IntegrationItem = ({
     </p>
     <${TermsStatus} item=${item} reload=${reload} />
     <div class="row integration-actions">
-      <${NextStep} item=${item} manage=${manage} onPair=${onPair} />
+      ${blocked ? null : html`<${NextStep} item=${item} manage=${manage} onPair=${onPair} />`}
       ${
-        needsSignIn(item)
+        !blocked && needsSignIn(item)
           ? html`<button
               type="button"
               class="small"
@@ -293,10 +303,13 @@ export const IntegrationItem = ({
             </button>`
           : null
       }
-      <${ActionButton} class="small" onClick=${() => runTest(item, reload)}
+      <${ActionButton}
+        class="small"
+        denied=${reason}
+        onClick=${() => runTest(item, reload)}
         >Test<//
       >
-      <${Manage} item=${item} onSignIn=${onSignIn} reload=${reload}>Manage<//>
+      ${blocked ? html`<${ActionButton} class="small" denied=${reason}><${Icon} name="settings" />Manage<//>` : html`<${Manage} item=${item} onSignIn=${onSignIn} reload=${reload}>Manage<//>`}
       ${item.group === 'agent' && isAdmin() ? html`<${PreferredModels} provider=${item.kind} />` : null}
     </div>
   <//>`;

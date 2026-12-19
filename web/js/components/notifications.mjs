@@ -15,15 +15,17 @@ import { needsSignIn } from './account-status.mjs';
 import { ActionButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { Skeleton } from './skeleton.mjs';
+import { pendingReviews, reviewExisting } from './terms.mjs';
 import { ErrorNotice } from './ui.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
-/** @typedef {{key:string,title:string,detail:string,kind:string,severity:string,at:number,path:string,ref?:string,read:boolean,account?:any,leaving?:boolean,update?:any}} Entry */
+/** @typedef {{key:string,title:string,detail:string,kind:string,severity:string,at:number,path:string,ref?:string,read:boolean,account?:any,leaving?:boolean,review?:import('./terms.mjs').Target,update?:any}} Entry */
 /** @typedef {(action:string,key?:string)=>void} Change */
 const open = observable(false);
 export const notificationTotals = observable({ count: 0, critical: 0 });
 /** @type {Record<string,string>} */
 const icons = {
+  terms: 'integrations',
   job: 'queue',
   approval: 'approvals',
   request: 'requests',
@@ -66,7 +68,7 @@ export const Bell = () => {
 /**
  * Load successive pages while the panel is visible.
  * @param {AbortSignal} signal - Cancellation
- * @returns {Promise<{expanded:boolean,delivery?:any,unconfirmedChats?:string[],items:Entry[],count:number,critical:number}>} Inbox
+ * @returns {Promise<{expanded:boolean,reviews?:import('./terms.mjs').Pending[],delivery?:any,unconfirmedChats?:string[],items:Entry[],count:number,critical:number}>} Inbox
  */
 const load = async signal => {
   const size = open.value ? 500 : 1;
@@ -81,6 +83,10 @@ const load = async signal => {
   return { ...data, expanded: size === 500 };
 };
 
+/** @param {Entry} row - Ongoing reviews have no occurrence time. */
+const timing = row =>
+  row.review ? '' : ` · ${ago(row.at)}${row.read ? ' · Read' : ''}`;
+
 /**
  * Show a summary and expand the existing decision form on demand.
  * @param {{row:Entry,change:Change}} props - Notice and state writer
@@ -88,6 +94,8 @@ const load = async signal => {
  */
 const Row = ({ row, change }) => {
   const [review, setReview] = useState(false);
+  const target = row.review;
+  const admin = isAdmin();
   return html`<article
     class="inbox-row"
     inert=${row.leaving}
@@ -98,29 +106,36 @@ const Row = ({ row, change }) => {
         >${row.title}</strong
       ><span class="count" data-tone=${row.severity}>${row.severity}</span>
     </div>
-    <p class="small muted">
-      ${row.detail} · ${ago(row.at)}${row.read ? ' · Read' : ''}
-    </p>
+    <p class="small muted">${row.detail}${timing(row)}</p>
     <div class="inbox-buttons">
-      <a href=${href(row.path)} onClick=${toggle}
-        >${row.account && needsSignIn(row.account) ? 'Sign in' : 'Open'}</a
-      >
-      ${row.update && isAdmin() ? html`<${ActionButton} class="small" onClick=${() => requestUpdate(row.update.node, row.update.item)}>Update<//>` : null}
-      ${row.kind === 'request' && isAdmin() ? html`<button class="small" onClick=${() => setReview(!review)}>Reply</button>` : null}
-      ${row.ref ? html`<button class="small" onClick=${() => setReview(!review)}>Review</button>` : null}
-      ${row.read ? null : html`<button class="small ghost" onClick=${() => change('read', row.key)}>Mark read</button>`}
-      <select
-        aria-label="Snooze or dismiss"
-        onChange=${(/** @type {any} */ e) => {
-          change(e.target.value, row.key);
-          e.target.value = '';
-        }}
-      >
-        <option value="" disabled selected>More</option>
-        <option value="1h">Snooze 1h</option>
-        <option value="1d">Snooze 1d</option>
-        <option value="dismiss">Dismiss</option>
-      </select>
+      ${
+        target
+          ? html`<${ActionButton}
+              opensDialog=${true}
+              class="small primary"
+              onClick=${() => reviewExisting([target])}
+              >Review terms<//
+            >`
+          : html` <a href=${href(row.path)} onClick=${toggle}
+                >${row.account && needsSignIn(row.account) ? 'Sign in' : 'Open'}</a
+              >
+              ${row.update && admin ? html`<${ActionButton} class="small" onClick=${() => requestUpdate(row.update.node, row.update.item)}>Update<//>` : null}
+              ${row.kind === 'request' && admin ? html`<button class="small" onClick=${() => setReview(!review)}>Reply</button>` : null}
+              ${row.ref ? html`<button class="small" onClick=${() => setReview(!review)}>Review</button>` : null}
+              ${row.read ? null : html`<button class="small ghost" onClick=${() => change('read', row.key)}>Mark read</button>`}
+              <select
+                aria-label="Snooze or dismiss"
+                onChange=${(/** @type {any} */ e) => {
+                  change(e.target.value, row.key);
+                  e.target.value = '';
+                }}
+              >
+                <option value="" disabled selected>More</option>
+                <option value="1h">Snooze 1h</option>
+                <option value="1d">Snooze 1d</option>
+                <option value="dismiss">Dismiss</option>
+              </select>`
+      }
     </div>
     ${review && row.kind === 'request' ? html`<${ReplyForm} id=${row.path.split('/').at(-1)} onSent=${() => setReview(false)} />` : null}
     ${review && row.ref ? html`<${SingleView} reference=${row.ref} />` : null}
@@ -206,7 +221,7 @@ export const Inbox = ({ items, change }) => {
       </select>
       <button
         class="small"
-        disabled=${!items.length}
+        disabled=${!items.some(item => !item.review && !item.read)}
         onClick=${() => change('readAll')}
       >
         Mark all read
@@ -250,6 +265,7 @@ const useShortcut = () => {
     return () => {
       window.removeEventListener('keydown', shortcut);
       notificationTotals.value = { count: 0, critical: 0 };
+      pendingReviews.value = [];
       open.value = false;
     };
   }, []);
@@ -321,12 +337,17 @@ export const Notifications = () => {
       'node.*',
       'orchestrator.state',
       'settings.changed',
+      'integration.terms',
+      'git.updated',
+      'source.updated',
+      'runner.updated',
     ],
     debounceMs: 1000,
     intervalMs: 60000,
   });
   useEffect(() => {
     if (data) {
+      pendingReviews.value = data.reviews ?? [];
       notificationTotals.value = { count: data.count, critical: data.critical };
     }
   }, [data]);

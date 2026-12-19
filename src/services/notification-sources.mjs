@@ -6,10 +6,13 @@ import { signingIdentityWarning } from '#executor/commit-signing.mjs';
 import { orchestratorSpecs } from '#orchestrator/instances.mjs';
 import { storeFilesProblem } from '#store/files-watch.mjs';
 import { getReport } from '#updates/state.mjs';
+import { TERMS } from '#web/lib/terms.mjs';
+
+import { pendingReviews } from './terms.mjs';
 
 /** @import {Services} from './types.d.ts' */
-/** @typedef {{projectIds:string[]|null,personId?:string,owner:string,admin:boolean}} Scope */
-/** @typedef {{key:string,kind:string,title:string,detail:string,at:number,path:string,severity:string,account?:Pick<import('./models.d.ts').Account,'authKind'|'provider'|'lastErrorClass'|'cooldownUntil'>,ref?:string,update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
+/** @typedef {{projectIds:string[]|null,personId?:string,owner:string,admin:boolean,mayReview?:boolean}} Scope */
+/** @typedef {{key:string,kind:string,title:string,detail:string,at:number,path:string,severity:string,account?:Pick<import('./models.d.ts').Account,'authKind'|'provider'|'lastErrorClass'|'cooldownUntil'>,ref?:string,review?:{id:string,kind:string,name:string,version:string},update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
 const hour = 3600000;
 /**
  * Make a stable identity independent of presentation and polling time.
@@ -295,5 +298,30 @@ export const storeNotices = async (s, scope, now, rows) => {
         ])
       );
     }
+  }
+};
+
+/**
+ * The receipt is shared by every owner. Never copy a challenge into an inbox.
+ * @param {Services} services - Integration store
+ * @param {number} now - Snapshot time
+ * @param {Item[]} rows - Inbox
+ */
+export const termsNotices = async (services, now, rows) => {
+  const pending = await pendingReviews(services);
+  for (const review of pending) {
+    const { id, kind, name, version } = review;
+    const provider = TERMS[kind].name;
+    const reason = id.startsWith('agent:')
+      ? ` · Review before running jobs with ${provider}`
+      : '';
+    const notice = item('terms', JSON.stringify([id, kind, version]), [
+      `Review ${provider} terms`,
+      `${name} · Terms version ${version}${reason}`,
+      now,
+      id.startsWith('runner:') ? '/integrations/runners' : '/integrations',
+    ]);
+    notice.review = { ...review, name: scrubText(name, 120) };
+    rows.push(notice);
   }
 };

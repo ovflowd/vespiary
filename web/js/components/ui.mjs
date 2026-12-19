@@ -175,7 +175,7 @@ export const ErrorNotice = ({
 /**
  * The general error of a form.
  *
- * @param {{ message: string | null | undefined }} props - The error text
+ * @param {{ message: Markup }} props - The error text
  * @returns {Markup} An alert, or nothing without an error
  */
 export const FormError = ({ message }) =>

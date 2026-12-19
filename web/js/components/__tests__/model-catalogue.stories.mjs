@@ -11,6 +11,7 @@ import {
   ModelCard,
   PullProgress,
 } from '../model-catalogue.mjs';
+import { TermsHost } from '../terms.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -351,7 +352,9 @@ export const ConfirmInstall = {
     };
   },
   render: () =>
-    html`<div><${ModelsPanel} name="qwen3" /><${ConfirmHost} /></div>`,
+    html`<div>
+      <${ModelsPanel} name="qwen3" /><${ConfirmHost} /><${TermsHost} />
+    </div>`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const target = await canvas.findByRole('combobox', { name: 'Install on' });
@@ -386,7 +389,7 @@ export const ConfirmInstall = {
         await closed;
         if (choice === 'Install') {
           const terms = await canvas.findByRole('dialog', {
-            name: 'Review Ollama terms',
+            name: /Review Ollama terms/,
           });
           const review = within(terms);
           await expect(pull).toHaveBeenCalledTimes(count);

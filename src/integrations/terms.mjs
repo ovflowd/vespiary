@@ -102,14 +102,13 @@ export const requireTerms = async (services, request, path, existing) => {
 };
 
 /** Persist a receipt independently of audit retention.
- * @param {Pick<import('#services/types.d.ts').Services,'kv'>} services - Daemon services
+ * @param {Pick<import('#services/types.d.ts').Services,'terms'>} services - Daemon services
  * @param {ReturnType<typeof readTerms>} receipt - Verified acceptance
  * @param {string} ref - Integration reference
  */
 export const recordTerms = async (services, receipt, ref) => {
   verifyVersion(receipt.kind, receipt.version);
-  const data = { ...receipt, at: Date.now() };
-  await services.kv.set('integration.terms', `${receipt.kind}:${ref}`, data);
+  await services.terms.record(receipt, ref);
 };
 
 /** @param {string} kind - Integration kind
@@ -220,20 +219,4 @@ export const checkBootstrapTerms = async (services, seed) => {
   }
 };
 
-/** @param {import('#services/types.d.ts').Services} services - Store
- * @param {{kind:string,ref:string}} item - Integration
- */
-export const currentReceipt = async (services, item) => {
-  const receipt = await services.kv.get(
-    'integration.terms',
-    `${item.kind}:${item.ref}`
-  );
-  return receipt && receipt.version === TERMS[item.kind]?.version
-    ? {
-        person: receipt.person,
-        at: receipt.at,
-        version: receipt.version,
-        kind: item.kind,
-      }
-    : null;
-};
+export { currentReceipt } from '#services/terms.mjs';

@@ -286,3 +286,28 @@ export const settingsTerms = reviews => {
     ? { termsByKind: Object.fromEntries(reviews) }
     : undefined;
 };
+
+/** Recognize older launch errors, including the CLI notice on its own.
+ * @param {string} error - Start failure
+ * @param {string} [provider] - Configured provider
+ */
+export const termsFailure = (error, provider) => {
+  if (
+    !/--accept-terms|terms (?:review|acknowledgement) (?:needed|required)|unacknowledged terms|terms (?:have )?not been (?:accepted|acknowledged)/i.test(
+      error
+    )
+  ) {
+    return null;
+  }
+  const text = error.toLowerCase();
+  const kind =
+    provider && Object.hasOwn(TERMS, provider)
+      ? provider
+      : Object.keys(TERMS).find(
+          id => text.includes(TERMS[id].name.toLowerCase()) || text.includes(id)
+        );
+  return {
+    kind,
+    name: kind ? TERMS[kind].name : provider || 'This integration',
+  };
+};

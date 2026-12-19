@@ -53,6 +53,11 @@ describe('notifications', () => {
       hub,
       log: createLogger({ level: 'silent' }),
     };
+    await services.accounts.create({
+      label: 'daily',
+      provider: 'copilot',
+      authKind: 'cli_login',
+    });
     await services.requests.post({
       fromLabel: 'test',
       source: 'cli',
@@ -60,7 +65,7 @@ describe('notifications', () => {
     });
     await services.kv.set('notification-delivery', `person:${owner.id}`, {
       action: 'delivery',
-      kinds: ['request'],
+      kinds: ['request', 'terms'],
       channels: ['web'],
       start: 0,
       end: 0,
@@ -74,6 +79,7 @@ describe('notifications', () => {
     await deliverInbox(deps);
     const after = await services.webChat.list(owner.id);
     assert.equal(after.length, 1);
+    assert.match(after[0].text, /Review GitHub Copilot terms/);
   });
   it('mentions only the named people, never everyone', async () => {
     h = await createHarness();

@@ -124,7 +124,7 @@ const PoolDialog = ({ form, kinds, close }) =>
  */
 export const RunnersPanel = () => {
   const runners = useResource(signal => api.get('/runners', { signal }), [], {
-    events: ['runner.updated'],
+    events: ['runner.updated', 'integration.terms'],
     intervalMs: RUNNERS_REFRESH_MS,
   });
   const [form, setForm] = useState(/** @type {{ pool: any } | null} */ (null));

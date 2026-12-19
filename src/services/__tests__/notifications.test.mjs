@@ -4,6 +4,7 @@ import { it } from 'node:test';
 import { quiet } from '#messaging/notification-delivery.mjs';
 import { createTestServices, createProject } from '#test/services.mjs';
 import { syncBody } from '#updates/schemas.mjs';
+import { TERMS } from '#web/lib/terms.mjs';
 
 import { notifications } from '../notifications.mjs';
 
@@ -142,6 +143,9 @@ it('resolves tunnel, account and usage conditions without exposing errors', asyn
     provider: 'codex',
     authKind: 'api_key',
     secret: 'mock',
+  });
+  await s.kv.set('integration.terms', `codex:${account.id}`, {
+    version: TERMS.codex.version,
   });
   await s.accounts.setError(account.id, 'sensitive reason');
   await s.usageWindows.record({
@@ -341,4 +345,67 @@ it('accepts package manager versions and rejects unsafe satellite versions', () 
     });
     assert.equal(syncBody.safeParse({ report: bad }).success, false, field);
   }
+});
+
+it('keeps each outstanding terms version actionable for all eligible owners until a shared receipt exists', async () => {
+  await using t = await createTestServices();
+  const { services: s, clock } = t;
+  const now = clock.now();
+  const account = await s.accounts.create({
+    label: 'daily',
+    provider: 'copilot',
+    authKind: 'cli_login',
+  });
+  const other = await s.accounts.create({
+    label: 'nightly',
+    provider: 'copilot',
+    authKind: 'cli_login',
+  });
+  const first = await notifications(s, all, now, page);
+  assert.equal(first.count, 2);
+  assert.equal(first.items[0].title, 'Review GitHub Copilot terms');
+  assert.ok(first.items[0].detail.includes(TERMS.copilot.version));
+  const keys = first.reviews.map(r => r.key);
+  assert.equal(new Set(keys).size, 2);
+  for (const scope of [
+    { ...all, admin: false },
+    { ...all, mayReview: false },
+    { ...all, projectIds: [] },
+  ]) {
+    const hidden = await notifications(s, scope, now, page);
+    assert.deepEqual(hidden.reviews, []);
+    assert.equal(hidden.count, 0);
+  }
+  await s.kv.set('integration.terms', `copilot:${account.id}`, {
+    version: 'old',
+  });
+  for (const change of /** @type {const} */ ([
+    { action: 'readAll' },
+    { action: 'dismiss', key: keys[0] },
+  ])) {
+    const repeated = await notifications(s, all, now + 1000, {
+      ...page,
+      change,
+    });
+    assert.deepEqual(
+      repeated.items.map(row => row.key),
+      keys
+    );
+    assert.ok(repeated.items.every(row => !row.read));
+  }
+  await s.kv.set('integration.terms', `copilot:${account.id}`, {
+    person: 'Bob',
+    version: TERMS.copilot.version,
+  });
+  const partial = await notifications(s, all, now, page);
+  assert.deepEqual(
+    partial.reviews.map(r => r.id),
+    [`agent:${other.id}`]
+  );
+  await s.kv.set('integration.terms', `copilot:${other.id}`, {
+    person: 'Alice',
+    version: TERMS.copilot.version,
+  });
+  const cleared = await notifications(s, { ...all, owner: 'bob' }, now, page);
+  assert.equal(cleared.count, 0);
 });

@@ -47,6 +47,8 @@ export const STATUS_OPERATIONS = [
     id: 'listNotifications',
     tag: 'Status',
     summary: 'List personal notifications and action counts',
+    description:
+      'Owners who can acknowledge terms receive all pending integrations in `reviews` on every page. Terms notices stay unread until a current receipt is recorded.',
     roles: READ,
     projects: 'scoped',
     query: notificationQuery,

@@ -4,6 +4,7 @@ import { Notice } from '../components/notice.mjs';
 import { PagingFooter, useWindowedList } from '../components/paging.mjs';
 import { Skeleton } from '../components/skeleton.mjs';
 import { StatGrid } from '../components/stat-grid.mjs';
+import { TermsBanner, pendingReviews } from '../components/terms.mjs';
 import {
   Badge,
   Card,
@@ -321,7 +322,7 @@ export const OverviewPage = () => {
       description="What the hive is doing right now."
     />
     <div class="stack">
-      ${isAdmin() ? html`<${GettingStarted} />` : null}
+      ${isAdmin() ? html`<${TermsBanner} reviews=${pendingReviews.value} /><${GettingStarted} />` : null}
       <${UsageLimitBanner} current=${current} />
       <${RecentAlerts} />
       ${current ? html`<${Stats} current=${current} />` : html`<${Loading} />`}
