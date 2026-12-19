@@ -544,6 +544,9 @@ Each release's notes are its section of this file (see
   ownership of merged branches, and manual cleanup previews flag unverified ownership.
   The daemon handles Git transport and pull requests so jobs no longer receive gh or glab credentials.
 
+- Memory admission now reserves each running or deferred job’s full budget so that releasing
+  memory or counting file cache twice cannot cause the node to start too many jobs.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

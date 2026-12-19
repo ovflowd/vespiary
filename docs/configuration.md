@@ -312,9 +312,10 @@ need HTTPS or `localhost` ([dashboard.md](dashboard.md#reaching-it)).
 
 An idle node always admits one eligible job. If the configured budget exceeds usable memory,
 doctor and the dashboard warn that the node can run only one job at a time.
-For additional jobs the node sets aside 15% of RAM and the unused budgets of running jobs. If the
-available memory left cannot cover another job, the job stays queued and its page and
-`vespiary jobs show` say **waiting for memory**. On a small node, lower the budget with
+For additional jobs the node sets aside 15% of RAM and reserves the full memory budget of each
+running or deferred job, regardless of current usage. If the remaining memory cannot cover another
+job, it stays queued and its page and `vespiary jobs show` say **waiting for memory**.
+To run more jobs at once, lower `executor.limits.memoryMax`, for example with
 `vespiary config set executor.limits.memoryMax 2G`. The same views show the latest memory and task
 sample against the executing node's launch limits. Detached jobs show configured budgets.
 A short job can finish between samples. Older jobs may have unknown limits.

@@ -33,18 +33,14 @@ export const memoryBytes = size =>
  *
  * @param {{available:number,total:number}} memory - Host reading
  * @param {number} budget - Bytes per new job
- * @param {number} reserved - Outstanding commitments to running jobs
+ * @param {number} reserved - Full budgets of running and deferred jobs
  * @param {boolean} [idle] - No tracked or deferred leases on this node
  * @returns {number} Additional jobs that fit
  */
 export const memorySlots = (memory, budget, reserved, idle = false) => {
-  const effective = Math.min(budget, Math.max(1, memory.total * 0.85));
-  if (effective < budget) {
-    return idle ? 1 : 0;
-  }
   return Math.max(
     idle ? 1 : 0,
-    Math.floor((memory.available - memory.total * 0.15 - reserved) / effective)
+    Math.floor((memory.available - memory.total * 0.15 - reserved) / budget)
   );
 };
 
@@ -60,26 +56,53 @@ const bytes = async path => {
 };
 
 /**
+ * Prefer the v1 memory controller on hybrid hosts.
+ * @param {string} root - Cgroup mount parent
+ * @param {string} membership - Process cgroup membership file
+ */
+const memoryGroup = async (root, membership) => {
+  const groups = await readFile(membership, 'utf8').catch(() => '');
+  const legacy = groups.match(/^\d+:(?:[^:\n]+,)?memory(?:,[^:\n]+)?:(\/.*)$/m);
+  const path = legacy?.[1] ?? groups.match(/^0::(\/.*)$/m)?.[1];
+  const mount = legacy ? join(root, 'memory') : root;
+  return path ? { legacy, mount, path: normalize(path) } : null;
+};
+
+/**
+ * A job can release memory before the host sample, so crediting its usage
+ * could count the same bytes twice. Keep larger launch limits on reload.
+ * @param {number} budget - Bytes per new job
+ * @param {Iterable<{limits?: {memoryMax:number|null}}>} tracked - Running leases
+ * @param {number} deferred - Leases waiting to start
+ */
+export const jobReservation = (budget, tracked, deferred) => {
+  let reserved = deferred * budget;
+  for (const job of tracked) {
+    reserved += Math.max(budget, job.limits?.memoryMax ?? 0);
+  }
+  return reserved;
+};
+
+/** @typedef {{total:number,available:number}} HostMemory */
+
+/**
  * The tightest ceiling and least remaining space can belong to different
  * ancestors, since each parent's usage includes sibling workloads.
- * @param {{total:number,available:number}} memory - Physical host reading
+ * @param {HostMemory | (() => Promise<HostMemory>)} sample - Host reading or live sampler
  * @param {string} [root] - Cgroup mount parent (v1 memory mounts under memory)
  * @param {string} [membership] - Process cgroup membership file
  */
 export const hostMemory = async (
-  memory,
+  sample,
   root = '/sys/fs/cgroup',
   membership = '/proc/self/cgroup'
 ) => {
-  const groups = await readFile(membership, 'utf8').catch(() => '');
-  const legacy = groups.match(/^\d+:(?:[^:\n]+,)?memory(?:,[^:\n]+)?:(\/.*)$/m);
-  const path = legacy?.[1] ?? groups.match(/^0::(\/.*)$/m)?.[1];
-  if (!path) {
-    return memory;
+  const groupInfo = await memoryGroup(root, membership);
+  if (!groupInfo) {
+    return typeof sample === 'function' ? sample() : sample;
   }
 
-  let { total, available } = memory;
-  const mount = legacy ? join(root, 'memory') : root;
+  const { legacy, mount, path } = groupInfo;
   const files = legacy
     ? [
         'memory.limit_in_bytes',
@@ -87,12 +110,21 @@ export const hostMemory = async (
         'memory.soft_limit_in_bytes',
       ]
     : ['memory.max', 'memory.current', 'memory.high'];
-  let pending = Infinity;
-  for (let group = normalize(path); ; group = dirname(group)) {
+  const levels = [];
+  for (let group = path; ; group = dirname(group)) {
     const dir = join(mount, group);
-    const [max, current, high] = await Promise.all(
-      files.map(file => bytes(join(dir, file)))
-    );
+    levels.push(Promise.all(files.map(file => bytes(join(dir, file)))));
+    if (group === '/') {
+      break;
+    }
+  }
+  const [memory, readings] = await Promise.all([
+    typeof sample === 'function' ? sample() : sample,
+    Promise.all(levels),
+  ]);
+  let { total, available } = memory;
+  let pending = Infinity;
+  for (const [max, current, high] of readings) {
     const limit = Math.min(max ?? Infinity, high ?? Infinity);
     total = Math.min(total, limit);
     // When usage is unknown, the next readable ancestor includes this group.
@@ -101,16 +133,13 @@ export const hostMemory = async (
       available = Math.min(available, Math.max(0, pending - current));
       pending = Infinity;
     }
-    if (group === '/') {
-      // No ancestor reported usage under a ceiling: count everything the
-      // host uses against it rather than assume the group is empty.
-      if (Number.isFinite(pending)) {
-        const used = memory.total - memory.available;
-        available = Math.min(available, Math.max(0, pending - used));
-      }
-      return { total, available };
-    }
   }
+  // With no readable usage under a ceiling, count all host usage against it.
+  if (Number.isFinite(pending)) {
+    const used = memory.total - memory.available;
+    available = Math.min(available, Math.max(0, pending - used));
+  }
+  return { total, available };
 };
 
 /** @type {WeakSet<Services>} */
