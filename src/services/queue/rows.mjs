@@ -1,11 +1,11 @@
 import { conflict, notFound } from '#core/errors.mjs';
 
-import { ACTIVE_STATES, RANK_STEP } from '../constants.mjs';
-import { toJob } from '../job-model.mjs';
+import { ACTIVE_STATES, ACTIVE_STATES_SQL, RANK_STEP } from '../constants.mjs';
+import { toJob, toLeasedJob } from '../job-model.mjs';
 import { forUpdate, fromJson } from '../utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { Job, ServiceDeps, Subject, QueueDeps } from '../types.d.ts' */
+/** @import { Job, LeasedJob, ServiceDeps, Subject, QueueDeps } from '../types.d.ts' */
 
 /**
  * The event subject of a job.
@@ -146,4 +146,21 @@ export const claim = async (
     [nodeId, token, now + leaseTtlMs, now, row.id, row.provider, row.updated_at]
   );
   return result.changes === 1;
+};
+
+/**
+ * In-process (executor reattach): a node's leased and running jobs with
+ * their lease tokens.
+ *
+ * @param {QueueDeps} deps - The store
+ * @param {string} nodeId - The node id
+ * @returns {Promise<LeasedJob[]>} The jobs, oldest first
+ */
+export const leasedBy = async ({ store }, nodeId) => {
+  const rows = await store.all(
+    `SELECT * FROM jobs WHERE lease_node = ? AND state IN ${ACTIVE_STATES_SQL} ORDER BY created_at`,
+    [nodeId]
+  );
+
+  return rows.map(toLeasedJob);
 };

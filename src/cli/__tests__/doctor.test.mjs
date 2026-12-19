@@ -265,6 +265,26 @@ describe('vespiary doctor', () => {
     assert.equal(result.code, report.ok ? 0 : 1);
   });
 
+  it('warns about memories excluded from automatic context', async t => {
+    t.mock.method(d.services.memories, 'execute', async () => ({
+      items: [{ body: 'private content' }],
+      reviewCount: 2,
+    }));
+    const result = await cli(['doctor', '--json'], {
+      env: {
+        VESPIARY_HOME: d.home,
+        HOME: temp.dir,
+        PATH: `${bin}:/usr/bin:/bin`,
+      },
+    });
+    const check = result
+      .json()
+      .checks.find((/** @type {any} */ entry) => entry.id === 'memory-review');
+    assert.equal(check?.status, 'warn');
+    assert.match(check.detail, /2 excluded/);
+    assert.doesNotMatch(check.detail, /private content/);
+  });
+
   it('fails without the daemon and reports missing agents', async () => {
     const empty = await fakeBin(`${temp.dir}/none`, {});
     const result = await cli(['doctor', '--json'], {

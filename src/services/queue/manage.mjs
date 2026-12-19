@@ -31,7 +31,7 @@ import {
   toJson,
   whereClause,
 } from '../utils.mjs';
-import { linkWork } from './continuation.mjs';
+import { linkWork, inheritContext } from './continuation.mjs';
 import { queueCursor } from './cursor.mjs';
 import { initialMetadata } from './metadata.mjs';
 import { defaultModel } from './model.mjs';
@@ -118,7 +118,7 @@ export const enqueue = async (deps, input, actor) => {
   }
   await tx.run(async () => {
     data.mode ??= data.kind === 'review' ? 'ro' : swarm.defaultMode;
-    await linkWork(deps, project.id, data);
+    const sources = await linkWork(deps, project.id, data);
 
     const now = clock.now();
     const rank = await endRank(deps, data.priority);
@@ -126,8 +126,8 @@ export const enqueue = async (deps, input, actor) => {
     await store.run(
       `INSERT INTO jobs (id, project_id, title, prompt, kind, parent_id, provider, model, account_id, mode, base_ref,
          branch, labels, node_affinity, priority, rank, state, attempts, max_attempts, created_by, created_at,
-         updated_at, metadata)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?)`,
+         updated_at, metadata, requester_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         project.id,
@@ -150,8 +150,10 @@ export const enqueue = async (deps, input, actor) => {
         now,
         now,
         toJson(initialMetadata(data.metadata)),
+        actor.personId ?? null,
       ]
     );
+    await inheritContext(deps, id, sources);
     await tx.append('job.queued', jobSubject({ id }), {
       jobId: id,
       projectId: project.id,

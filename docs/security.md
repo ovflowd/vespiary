@@ -1263,3 +1263,24 @@ enabling PR delivery because job titles and configured public URLs can leave the
 instance. Pre-push commands run in Bubblewrap with the worktree, read-only Git data,
 a fresh home and scratch space. Repository hooks have no network access. Only enable
 network access for configured commands you trust. A hook result is advisory for human review and cannot authorize landing.
+
+## Memory privacy
+
+Only a person's passkey session can directly manage their personal memories.
+There is no administrator support override. Authorized readers see shared and
+permitted project memories. Owners and admins manage them. Job workers and
+the daemon's orchestrator can receive personal context for the requester.
+The orchestrator uses a shared session, so only save information suitable for
+the relevant provider and worker. Agents may repeat context in output or logs.
+An administrator who controls the host and master key can read stored data.
+
+Titles, tags and bodies use authenticated encryption under the master key.
+Audit entries carry actions and identifiers. Known credential patterns are
+rejected, but detection is incomplete. Never save secrets. Context is untrusted
+reference data. All agent and orchestrator proposals require human approval.
+
+Embedding and suggestion requests require a loopback Ollama origin, local
+model weights and no redirects. Only use a trusted local server. Vectors are
+encrypted with the memory and excluded from exports. File imports and
+automatic job suggestions always require review. Check files before uploading
+and keep plaintext exports private.

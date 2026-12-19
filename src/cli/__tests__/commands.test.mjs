@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
@@ -785,6 +785,40 @@ describe('queue, jobs, requests, approvals and board', () => {
     assert.ok(Array.isArray(approvals.approvals));
     const missing = await fails(['approvals', 'approve', 'ap_missing']);
     assert.match(missing, /not found/);
+  });
+
+  it('round trips memory JSON and searches the imported copy', async () => {
+    const note = { scope: 'shared', title: 'Build', body: 'Run the compiler' };
+    const created = await json(['memory', 'create', JSON.stringify(note)]);
+    const data = await json(['memory', 'export']);
+    await ok(['memory', 'delete', JSON.stringify({ id: created.ids[0] })]);
+    await ok(['memory', 'import', JSON.stringify(data)]);
+    const result = await json([
+      'memory',
+      'search',
+      JSON.stringify({ search: 'compiler' }),
+    ]);
+    assert.equal(result.items[0].source, 'import');
+    assert.equal(result.items[0].body, note.body);
+  });
+
+  it('previews a notes folder and exports pending Markdown', async () => {
+    const dir = join(d.home, 'notes');
+    await mkdir(join(dir, 'nested'), { recursive: true });
+    await writeFile(join(dir, 'CLAUDE.md'), '# Testing\nUse fixtures');
+    await writeFile(join(dir, 'nested', 'AGENTS.md'), 'Use fixtures');
+    await writeFile(join(dir, 'ignored.txt'), 'Skip me');
+    const target = '{"scope":"shared"}';
+    const preview = await json(['memory', 'preview', target, dir]);
+    assert.equal(preview.duplicates, 1);
+    const result = await json(['memory', 'import', target, dir]);
+    assert.equal(result.ids.length, 1);
+    const exported = await ok([
+      'memory',
+      'export',
+      '{"scope":"shared","status":"pending","format":"markdown"}',
+    ]);
+    assert.equal(exported.stdout.trim(), '# Testing\n\nUse fixtures');
   });
 
   it('sets and shows the board', async () => {

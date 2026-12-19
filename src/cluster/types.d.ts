@@ -98,6 +98,7 @@ export interface PrimaryClient {
  * live), not the satellite's own local store.
  */
 export interface RemoteAgentAccess {
+  context?: string;
   /** An `agent` role token scoped to `job:<id>`, revoked when the job ends. */
   token: string;
   mcpUrl: string;

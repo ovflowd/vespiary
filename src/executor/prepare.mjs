@@ -155,9 +155,14 @@ const prepareScratch = async (
       await chmodNoFollow(files.scratch, 0o770);
     }
   }
+
+  let context = item.state.job.agent?.context ?? '';
+  if (!item.state.job.agent) {
+    context = await runtime.ctx.services.memories.context(item.state.job);
+  }
   const prompt = promptText(runtime.paths, {
     scratch,
-    job: item.state.job,
+    job: { ...item.state.job, prompt: context + item.state.job.prompt },
     project,
     workspace,
     push: item.state.push,

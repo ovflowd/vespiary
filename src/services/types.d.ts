@@ -95,6 +95,7 @@ export interface Subject {
 /** Who did something, as events and audit entries record it. */
 export interface Actor {
   principal?: string;
+  personId?: string | null;
   by: string;
 }
 
@@ -264,6 +265,7 @@ export type PersonTarget =
     };
 
 export interface Services {
+  memories: ReturnType<typeof import('./memories.mjs').createMemoriesService>;
   settings: SettingsService;
   secrets: SecretsService;
   accounts: AccountsService;

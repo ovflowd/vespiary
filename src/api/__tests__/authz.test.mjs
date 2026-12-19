@@ -58,6 +58,7 @@ const PUBLIC = {
  * @type {Record<string, string>}
  */
 const AGENT = {
+  'POST /api/v1/memories': 'reads and proposes in its job scope',
   'POST /mcp': "Vespiary's tools for the job",
   'POST /api/v1/requests': 'asks the orchestrator for something',
   'POST /api/v1/approvals': 'asks a person to approve a step',
@@ -73,6 +74,8 @@ const AGENT = {
  */
 const OBSERVER = {
   'POST /api/v1/notifications': 'only personal notification state',
+  'POST /api/v1/memories':
+    'searches and exports visible memories, web sessions may manage their own',
   'POST /mcp': 'read-only tools; the MCP server checks each tool',
   'POST /api/v1/security/gate/check':
     'asks what the gate would decide, changes nothing',
@@ -572,6 +575,41 @@ describe('dashboard sessions by role', () => {
       [403]
     );
     assert.deepEqual(reached, []);
+  });
+
+  it('never returns another person’s memory to an owner', async () => {
+    const member = await sessionOf('memory-member', { roles: ['member'] });
+    const owner = await sessionOf('memory-owner', { roles: ['owner'] });
+    const url = '/api/v1/memories';
+    const created = await d.daemon.server.app.inject({
+      url,
+      method: 'POST',
+      headers: member,
+      payload: {
+        action: 'create',
+        scope: 'person',
+        title: 'Private note',
+        body: 'Pink orchid',
+      },
+    });
+    assert.equal(created.statusCode, 200);
+    for (const action of ['list', 'export']) {
+      const response = await d.daemon.server.app.inject({
+        url,
+        method: 'POST',
+        headers: owner,
+        payload: { action, search: 'orchid' },
+      });
+      assert.equal(response.statusCode, 200);
+      assert.deepEqual(response.json().items, []);
+    }
+    const denied = await d.daemon.server.app.inject({
+      url,
+      method: 'POST',
+      headers: owner,
+      payload: { action: 'delete', id: created.json().ids[0] },
+    });
+    assert.equal(denied.statusCode, 404);
   });
 
   it("gives an owner's session everything", async () => {

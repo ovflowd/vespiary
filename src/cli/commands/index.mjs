@@ -13,6 +13,7 @@ import { registerJanitorCommands } from './janitor.mjs';
 import { registerJobCommands } from './jobs.mjs';
 import { registerLogCommands } from './logs.mjs';
 import { registerMcpCommands } from './mcp.mjs';
+import { registerMemoryCommands } from './memory.mjs';
 import { registerMessagingCommands } from './messaging.mjs';
 import { registerModelCommands } from './models.mjs';
 import { registerNodeRuntimeCommands } from './node-runtime.mjs';
@@ -51,6 +52,7 @@ const COMMAND_GROUPS = [
   registerRequestCommands,
   registerApprovalCommands,
   registerBoardCommands,
+  registerMemoryCommands,
   registerIntegrationCommands,
   registerAccountCommands,
   registerProjectCommands,

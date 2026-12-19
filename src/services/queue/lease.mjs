@@ -13,6 +13,7 @@ import {
 } from '../constants.mjs';
 import { completionOutcome, toLeasedJob } from '../job-model.mjs';
 import { getValue, setValue } from '../kv.mjs';
+import { suggestMemories } from '../memories.mjs';
 import { enrollReview } from '../merge-policy.mjs';
 import { runsProviderJobs } from '../nodes.mjs';
 import { fromJson, sqlList, toJson } from '../utils.mjs';
@@ -518,7 +519,10 @@ export const complete = async (deps, id, token, result = {}) => {
     });
   });
 
-  return reload(deps, id);
+  const job = await reload(deps, id);
+  const summary = result.resultText || result.resultSummary || '';
+  void suggestMemories(deps, job, summary);
+  return job;
 };
 
 /**
@@ -580,20 +584,3 @@ export const reclaimExpired = deps =>
 
     return reclaimed;
   });
-
-/**
- * In-process (executor reattach): a node's leased and running jobs with
- * their lease tokens.
- *
- * @param {QueueDeps} deps - The store
- * @param {string} nodeId - The node id
- * @returns {Promise<LeasedJob[]>} The jobs, oldest first
- */
-export const leasedBy = async ({ store }, nodeId) => {
-  const rows = await store.all(
-    `SELECT * FROM jobs WHERE lease_node = ? AND state IN ${ACTIVE_STATES_SQL} ORDER BY created_at`,
-    [nodeId]
-  );
-
-  return rows.map(toLeasedJob);
-};

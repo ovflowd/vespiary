@@ -238,6 +238,18 @@ const readDaemon = async (client, config, state) => {
   const files = storeFilesCheck(state.status);
 
   state.checks.push(store, ...(files ? [files] : []));
+  const count = await optional(
+    client.post('/memories', { action: 'list', limit: 1 }),
+    body => body.reviewCount
+  );
+  if (count) {
+    state.checks.push({
+      id: 'memory-review',
+      label: 'Memory',
+      status: 'warn',
+      detail: `${count} excluded from automatic context. Review flagged notes in the Memory tab.`,
+    });
+  }
 };
 
 /**
