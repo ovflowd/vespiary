@@ -37,6 +37,7 @@ const INTERNAL_KINDS = /** @type {const} */ ([
  */
 export const internalNotifySchema = notifySchema.extend({
   kind: z.enum(INTERNAL_KINDS).default('info'),
+  notificationKeys: z.array(z.string().length(32)).min(1).max(10).optional(),
   recipientRoles: z.record(z.string(), z.array(z.string())).optional(),
   recipientIds: z.array(z.string()).optional(),
   ownerOnly: z.boolean().optional(),

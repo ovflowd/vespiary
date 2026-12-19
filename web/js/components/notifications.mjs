@@ -1,4 +1,5 @@
 import { signal as observable } from '@preact/signals';
+import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
@@ -126,7 +127,7 @@ const day = at => {
 export const Inbox = ({ items, change }) =>
   items.length
     ? html`<ul class="inbox-list" role="list" aria-label="Notification feed">
-        ${items.map((row, i) => html`${(!i || day(items[i - 1].at) !== day(row.at)) && html`<li role="presentation" class="inbox-day">${day(row.at)}</li>`}<${Row} key=${row.key} row=${row} change=${change} />`)}
+        ${items.map((row, i) => html`<${Fragment} key=${row.key}>${(!i || day(items[i - 1].at) !== day(row.at)) && html`<li role="presentation" class="inbox-day">${day(row.at)}</li>`}<${Row} row=${row} change=${change} /><//>`)}
       </ul>`
     : html`<p class="muted inbox-empty">You're all caught up here.</p>`;
 
@@ -153,7 +154,6 @@ const read = async (query, cursor, signal) => {
  * @returns Data and paging controls */
 const useFeed = filters => {
   const visible = open.value;
-  const [version, refresh] = useState(0);
   const { data, error, reload } = useResource(
     signal => read(filters, '', signal),
     [visible, filters],
@@ -172,7 +172,7 @@ const useFeed = filters => {
     }
   );
   const { items, paging } = useOlderPages(
-    `${String(visible) + filters}:${version}`,
+    data ?? filters,
     data,
     (cursor, signal) => read(filters, cursor, signal)
   );
@@ -187,7 +187,6 @@ const useFeed = filters => {
           : { action, key }
       );
       await reload();
-      refresh(n => n + 1);
     } catch (err) {
       toastError(err);
     }

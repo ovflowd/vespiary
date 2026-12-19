@@ -1,7 +1,10 @@
 import { hasErrorCode } from '#core/errors.mjs';
-import { deliverySchema, notifications } from '#services/notifications.mjs';
+import {
+  deliverySchema,
+  digestLine,
+  inboxOf,
+} from '#services/notifications.mjs';
 import { listensTo } from '#services/permissions.mjs';
-import { readableProjects } from '#services/read-scope.mjs';
 
 import { identityOn } from './model.mjs';
 import { dmOn } from './notifier.mjs';
@@ -19,29 +22,6 @@ import { internalNotifySchema } from './outbox.mjs';
  */
 export const quiet = (start, end, hour) =>
   start > end ? hour >= start || hour < end : hour >= start && hour < end;
-
-/**
- * Resolve the same personal visibility used by the dashboard.
- * @param {HubDeps['services']} services - Current data
- * @param {Person} person - Current recipient
- * @param {string} owner - Preference key
- * @param {number} now - Clock
- * @returns Scoped inbox
- */
-const inboxOf = async (services, person, owner, now) => {
-  const projectIds = await readableProjects(services.projects, person);
-  return notifications(
-    services,
-    {
-      owner,
-      projectIds,
-      personId: projectIds ? person.id : undefined,
-      admin: person.roles.includes('owner'),
-    },
-    now,
-    { cursor: 0, limit: 500 }
-  );
-};
 
 /**
  * Identify linked accounts that still need proof from the delivery bot.
@@ -160,7 +140,7 @@ const deliverPerson = async (deps, personId) => {
     if (!runtime) {
       continue;
     }
-    const { items } = await inboxOf(services, person, owner, now);
+    const { items } = await inboxOf(services, person, now);
     const seen = new Set(previous);
     const pending = items
       .filter(
@@ -171,18 +151,20 @@ const deliverPerson = async (deps, personId) => {
     if (!pending.length) {
       continue;
     }
-    const text = pending
-      .map(row => [row.severity, row.title, row.detail].join(' · '))
-      .join('\n');
-    const sent = await dmOn(
-      deps,
-      runtime,
-      person,
-      internalNotifySchema.parse({ kind: 'info', text, dm: true })
-    );
+    const keys = pending.map(row => row.key);
+    const message = internalNotifySchema.parse({
+      kind: 'info',
+      text: pending.map(digestLine).join('\n'),
+      dm: true,
+      notificationKeys: channel === 'web' ? keys : undefined,
+    });
+    const sent = await dmOn(deps, runtime, person, message);
     if (sent === 'sent') {
-      const keys = [...seen, ...pending.map(row => row.key)].slice(-1000);
-      await services.kv.set('notification-sent', id, keys);
+      await services.kv.set(
+        'notification-sent',
+        id,
+        [...seen, ...keys].slice(-1000)
+      );
     }
   }
 };

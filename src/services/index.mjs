@@ -15,6 +15,7 @@ import { createLeasesService } from './leases.mjs';
 import { createLogsService } from './logs.mjs';
 import { createMemoriesService } from './memories.mjs';
 import { createNodesService } from './nodes.mjs';
+import { inboxOf } from './notifications.mjs';
 import { withAccessFeed } from './people-access.mjs';
 import { createPeopleService } from './people.mjs';
 import { createProjectsService } from './projects.mjs';
@@ -65,7 +66,10 @@ export const createServices = options => {
   const audit = createAuditService(deps);
   const people = withAccessFeed(log, events, createPeopleService(deps));
 
-  return {
+  /** @param {import('./types.d.ts').Person} person - Current thread owner */
+  const inbox = person => inboxOf(all, person, clock.now(), Infinity);
+  /** @type {Services} */
+  const all = {
     ...services,
     secrets: secretsService,
     git,
@@ -81,13 +85,10 @@ export const createServices = options => {
       queue,
       approvals,
     }),
-    fileRemotes: createFileRemotesService({
-      ...deps,
-      secretsService,
-    }),
+    fileRemotes: createFileRemotesService({ ...deps, secretsService }),
     sourceWrites: createSourceWritesService(deps),
     integrationCache: createIntegrationCacheService(deps),
-    webChat: createWebChatService({ ...deps, people }),
+    webChat: createWebChatService({ ...deps, people, inbox }),
     usage: createUsageService(deps),
     usageWindows: createUsageWindowsService(deps),
     samples: createSamplesService(deps),
@@ -103,6 +104,7 @@ export const createServices = options => {
     health: storeHealth(store),
     backup: createBackupService({ store, paths, clock }),
   };
+  return all;
 };
 
 /** Expose store diagnostics without giving callers the store.

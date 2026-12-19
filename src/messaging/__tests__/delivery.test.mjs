@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 
 import { createLogger } from '#core/logger.mjs';
+import { notifications } from '#services/notifications.mjs';
 import { createProject } from '#test/services.mjs';
 
 import {
@@ -75,6 +76,95 @@ describe('notifications', () => {
     const after = await services.webChat.list(owner.id);
     assert.equal(after.length, 1);
   });
+  it('rechecks each parked job in a web digest for history and unread counts', async () => {
+    h = await createHarness({ messaging: { web: { enabled: true } } });
+    const { services, clock, hub } = h;
+    const { id } = await services.people.get('Carol');
+    const owner = `person:${id}`;
+    const actor = { by: 'test' };
+    /** @param {string[]} projects - Current grants */
+    const allow = projects =>
+      services.people.update(id, {
+        permissions: { actions: ['ask', 'request'], projects },
+      });
+    for (const project of ['private', 'shared']) {
+      await createProject(services, project);
+      const job = await services.queue.enqueue(
+        { project, title: `${project} build`, prompt: 'work' },
+        actor
+      );
+      await services.queue.park(job.id, actor);
+    }
+    await allow(['private', 'shared']);
+    await services.kv.set('notification-delivery', owner, {
+      action: 'delivery',
+      kinds: ['job'],
+      channels: ['web'],
+      start: 0,
+      end: 0,
+    });
+    await deliverInbox({
+      services,
+      clock,
+      hub,
+      log: createLogger({ level: 'silent' }),
+    });
+    const { webChat } = services;
+    const initial = await webChat.list(id);
+    assert.equal(initial.length, 1);
+    const stored = await h.store.get(
+      'SELECT text, parts FROM web_chat_messages WHERE id = ?',
+      [initial[0].id]
+    );
+    assert.doesNotMatch(JSON.stringify(stored), /private build|shared build/);
+    assert.deepEqual(initial[0].parts, []);
+    assert.match(initial[0].text, /private build/);
+    assert.match(initial[0].text, /shared build/);
+    await allow(['shared']);
+    const remaining = await webChat.list(id, { after: 0 });
+    assert.equal(remaining.length, 1);
+    assert.match(remaining[0].text, /shared build/);
+    assert.doesNotMatch(remaining[0].text, /private build/);
+    const partial = await webChat.readState(id);
+    assert.equal(partial.unread, 1);
+    await allow([]);
+    const inbox = await notifications(
+      services,
+      { owner, personId: id, projectIds: [], admin: false },
+      clock.now(),
+      { cursor: 0, limit: 30 }
+    );
+    assert.deepEqual(inbox.items, []);
+    const hidden = await webChat.list(id);
+    const state = await webChat.readState(id);
+    assert.deepEqual(hidden, []);
+    assert.equal(state.unread, 0);
+  });
+
+  it('hides old unscoped web digests without hiding personal messages', async () => {
+    h = await createHarness();
+    const { people, webChat } = h.services;
+    const { id: personId } = await people.get('Carol');
+    const text = 'warning · private build · parked';
+    for (const kind of /** @type {const} */ (['text', 'notice'])) {
+      await webChat.append({ personId, kind, direction: 'out', text });
+    }
+    await webChat.append({ personId, kind: 'text', direction: 'in', text });
+    await webChat.append({
+      personId,
+      kind: 'text',
+      direction: 'out',
+      text: 'hello',
+    });
+    const messages = await webChat.list(personId);
+    assert.deepEqual(
+      messages.map(m => m.text),
+      [text, 'hello']
+    );
+    const state = await webChat.readState(personId);
+    assert.equal(state.unread, 1);
+  });
+
   it('mentions only the named people, never everyone', async () => {
     h = await createHarness();
     await notify(h, { kind: 'info', text: 'deploy finished', to: ['bob'] });

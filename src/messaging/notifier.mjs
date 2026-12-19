@@ -75,6 +75,7 @@ export const dmOn = async (deps, runtime, person, message) => {
     sent = await runtime.platform.sendDm({
       to: platformId,
       text: scrubText(text, Infinity),
+      notificationKeys: message.notificationKeys,
       requiredRoles: message.recipientRoles?.[person.id],
       ownerOnly: message.ownerOnly,
       projectId: message.projectId,

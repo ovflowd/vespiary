@@ -3,6 +3,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { api } from '../../lib/api.mjs';
 import { inboxOpen } from '../../lib/chat.mjs';
 import { html } from '../../lib/html.mjs';
+import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { Delivery, NotificationToolbar } from '../notification-controls.mjs';
 import { Bell, Inbox, Notifications } from '../notifications.mjs';
 
@@ -162,5 +163,152 @@ export const Center = {
     await userEvent.click(only);
     await canvas.findByText('Work finished');
     await canvas.findByText(/×7, latest/);
+  },
+};
+
+/** @param {typeof items} initial - Initial inbox */
+const liveFeed = initial => {
+  let rows = initial;
+  const { get, stream } = api;
+  const events = new EventTarget();
+  Object.assign(events, { close: fn() });
+  api.stream = () => /** @type {EventSource} */ (events);
+  api.get = async url => {
+    const params = new URL(url, 'https://example.org').searchParams;
+    if (params.get('limit') === '1') {
+      return { items: [], unread: rows.length };
+    }
+    const start = Number(params.get('cursor'));
+    const end = start + Number(params.get('limit'));
+    return {
+      items: rows.slice(start, end),
+      unread: rows.length,
+      next: end < rows.length ? end : null,
+    };
+  };
+  connectLive();
+  inboxOpen.value = false;
+  return {
+    /** @param {typeof items} next - Authoritative feed after the event */
+    refresh(next) {
+      rows = next;
+      const type = 'request.posted';
+      events.dispatchEvent(
+        new MessageEvent(type, { data: JSON.stringify({ type }) })
+      );
+    },
+    cleanup() {
+      disconnectLive();
+      inboxOpen.value = false;
+      Object.assign(api, { get, stream });
+    },
+  };
+};
+
+const parked = items.slice(0, 31).map((row, i) => ({
+  ...row,
+  kind: 'job',
+  severity: 'warning',
+  title: `Private job ${i + 1}`,
+  detail: 'parked',
+}));
+/** @type {ReturnType<typeof liveFeed>} */
+let feed;
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const RevokedProject = {
+  parameters: { layout: 'fullscreen' },
+  beforeEach: () => {
+    feed = liveFeed(parked);
+    return feed.cleanup;
+  },
+  render: () => html`<${Bell} /><${Notifications} />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole('button', { name: /Notifications,/ })
+    );
+    const last = await canvas.findByText('Private job 30');
+    last.scrollIntoView();
+    await canvas.findByText('Private job 31');
+    feed.refresh([]);
+    await waitFor(
+      () => expect(canvas.queryByText('Private job 1')).toBeNull(),
+      { timeout: 3000 }
+    );
+    await expect(canvas.queryByText('Private job 31')).toBeNull();
+    await expect(canvas.getByText(/all caught up/)).toBeVisible();
+  },
+};
+
+const request = {
+  ...items[0],
+  kind: 'request',
+  title: 'Choose a branch',
+  path: '/requests/one',
+};
+/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const LiveReply = {
+  ...RevokedProject,
+  beforeEach: () => {
+    feed = liveFeed([request]);
+    return feed.cleanup;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole('button', { name: /Notifications,/ })
+    );
+    await waitFor(() =>
+      expect(
+        canvasElement.querySelector('.chat-header button, dialog button')
+      ).toHaveFocus()
+    );
+    const reply = await canvas.findByRole('button', { name: 'Reply' });
+    await userEvent.click(reply);
+    const editor = await canvas.findByRole('textbox', { name: 'Reply' });
+    await userEvent.type(editor, 'Use main');
+    await expect(editor).toHaveValue('Use main');
+    await expect(editor).toHaveFocus();
+    feed.refresh([
+      { ...request, key: 'two', title: 'New request', path: '/requests/two' },
+      request,
+    ]);
+    await canvas.findByText('New request', {}, { timeout: 3000 });
+    await expect(canvas.getByRole('textbox', { name: 'Reply' })).toHaveValue(
+      'Use main'
+    );
+    await expect(editor).toHaveFocus();
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const RevokedDuringLoad = {
+  ...RevokedProject,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const get = api.get;
+    const pending = Promise.withResolvers();
+    const started = /** @type {PromiseWithResolvers<AbortSignal|undefined>} */ (
+      Promise.withResolvers()
+    );
+    api.get = (url, options) => {
+      if (url.includes('cursor=30')) {
+        started.resolve(options?.signal);
+        return pending.promise;
+      }
+      return get(url, options);
+    };
+    await userEvent.click(
+      canvas.getByRole('button', { name: /Notifications,/ })
+    );
+    const last = await canvas.findByText('Private job 30');
+    last.scrollIntoView();
+    const signal = await started.promise;
+    feed.refresh([]);
+    await canvas.findByText(/all caught up/, {}, { timeout: 3000 });
+    pending.resolve({ items: parked.slice(30), next: null });
+    await expect(signal?.aborted).toBe(true);
+    await expect(canvas.queryByText('Private job 31')).toBeNull();
   },
 };

@@ -2,13 +2,16 @@ import { ID_PREFIX } from '#core/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 
+import { digestLine } from './notifications.mjs';
 import { effectivePermissions, listensTo } from './permissions.mjs';
 import { sqlList, bindOperations, fromJson, toJson } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /**
  * @import {
+ *   Person,
  *   ServiceDeps,
+ *   Services,
  *   WebChatMessage,
  *   WebChatMessageInput,
  *   WebChatPart,
@@ -24,18 +27,28 @@ const PAGE_LIMIT = 200;
  * A message row as the API returns it.
  *
  * @param {Row} row - The row
+ * @param {Map<string,string>} [lines] - Authorized digest lines by notification key
  * @returns {WebChatMessage} The message
  */
-const messageOf = row => ({
-  id: Number(row.id),
-  direction: row.direction,
-  kind: row.kind,
-  text: row.text,
-  parts: fromJson(row.parts, []),
-  requestId: row.request_id ?? null,
-  receivedAt: row.received_at === null ? null : Number(row.received_at),
-  createdAt: Number(row.created_at),
-});
+const messageOf = (row, lines) => {
+  const digest = row.kind === 'digest';
+  const parts = fromJson(row.parts, []);
+  return {
+    id: Number(row.id),
+    direction: row.direction,
+    kind: digest ? 'notice' : row.kind,
+    text: digest
+      ? /** @type {string[]} */ (parts)
+          .map(key => lines?.get(key))
+          .filter(Boolean)
+          .join('\n')
+      : row.text,
+    parts: digest ? [] : parts,
+    requestId: row.request_id ?? null,
+    receivedAt: row.received_at === null ? null : Number(row.received_at),
+    createdAt: Number(row.created_at),
+  };
+};
 
 /**
  * An upload row, with where it is stored.
@@ -71,9 +84,9 @@ const append = async ({ store, clock }, input) => {
     [
       input.personId,
       input.direction,
-      input.kind,
-      input.kind === 'approval' ? '' : input.text,
-      toJson(input.parts ?? []),
+      input.notificationKeys ? 'digest' : input.kind,
+      input.notificationKeys || input.kind === 'approval' ? '' : input.text,
+      toJson(input.notificationKeys ?? input.parts ?? []),
       input.requestId ?? null,
       clock.now(),
       input.ownerOnly ? 1 : 0,
@@ -86,15 +99,34 @@ const append = async ({ store, clock }, input) => {
   return messageOf(/** @type {Row} */ (row));
 };
 
-/** @typedef {ServiceDeps & {people: import('./types.d.ts').Services['people']}} ChatDeps */
+/**
+ * @typedef {ServiceDeps & {
+ * people: Services['people'],
+ * inbox: (person: Person) => ReturnType<typeof import('./notifications.mjs').inboxOf>
+ * }} ChatDeps
+ */
+
+// Old digests have no source keys. Exclude their unlinked outbound copies
+// even on databases still receiving writes from a previous daemon.
+const legacyDigest = `direction = 'out' AND request_id IS NULL AND kind IN ('text','notice')
+  AND (text LIKE 'warning · % · %' OR text LIKE 'critical · % · %'
+    OR text LIKE 'info · % · %' OR text LIKE 'success · % · %')`;
+
+/** Match at least one authorized key before applying a limit or counting. */
+const digestVisible = {
+  sqlite:
+    'EXISTS (SELECT 1 FROM json_each(parts) WHERE value IN (SELECT value FROM json_each(?)))',
+  postgres:
+    'EXISTS (SELECT 1 FROM jsonb_array_elements_text(parts) WHERE value IN (SELECT jsonb_array_elements_text(?::jsonb)))',
+};
 
 /**
  * Apply the same current rights before pagination and before counting.
  * @param {ChatDeps} deps - Services
  * @param {string} personId - Thread owner
- * @returns {Promise<{sql:string, params:string[]}>} Visible rows
+ * @returns Visible rows and their current digest lines
  */
-const visibility = async ({ people }, personId) => {
+const visibility = async ({ people, store, inbox }, personId) => {
   const person = await people.get(personId, { idOnly: true });
   const { projects, actions } = effectivePermissions(person);
   const conditions = ['person_id = ?'];
@@ -129,7 +161,26 @@ const visibility = async ({ people }, personId) => {
       `((project_id IS NULL AND kind <> 'approval') OR ${allowed})`
     );
   }
-  return { sql: conditions.join(' AND '), params };
+  conditions.push(`NOT (${legacyDigest})`);
+  /** @type {Map<string,string>} */
+  const lines = new Map();
+  const digest = await store.get(
+    "SELECT 1 FROM web_chat_messages WHERE person_id = ? AND kind = 'digest' LIMIT 1",
+    [personId]
+  );
+  if (digest) {
+    const { items } = await inbox(person);
+    for (const row of items) {
+      lines.set(row.key, digestLine(row));
+    }
+  }
+  if (lines.size) {
+    conditions.push(`(kind <> 'digest' OR ${digestVisible[store.driver]})`);
+    params.push(toJson([...lines.keys()]));
+  } else {
+    conditions.push("kind <> 'digest'");
+  }
+  return { sql: conditions.join(' AND '), params, lines };
 };
 
 /**
@@ -144,7 +195,7 @@ const visibility = async ({ people }, personId) => {
  */
 const list = async (deps, personId, page = {}) => {
   const { store } = deps;
-  const { sql, params } = await visibility(deps, personId);
+  const { sql, params, lines } = await visibility(deps, personId);
   const limit = Math.min(page.limit ?? PAGE_LIMIT, PAGE_LIMIT);
 
   if (page.after !== undefined) {
@@ -154,7 +205,7 @@ const list = async (deps, personId, page = {}) => {
       [...params, page.after, limit]
     );
 
-    return rows.map(messageOf);
+    return rows.map(row => messageOf(row, lines));
   }
 
   const rows = await store.all(
@@ -165,7 +216,7 @@ const list = async (deps, personId, page = {}) => {
       : [...params, page.before, limit]
   );
 
-  return rows.map(messageOf).toReversed();
+  return rows.map(row => messageOf(row, lines)).toReversed();
 };
 
 /**

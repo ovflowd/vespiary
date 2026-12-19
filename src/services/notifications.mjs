@@ -10,7 +10,9 @@ import {
   storeNotices,
   alertNotices,
 } from './notification-sources.mjs';
-/** @import {Services} from './types.d.ts' */
+import { readableProjects } from './read-scope.mjs';
+
+/** @import {Person, Services} from './types.d.ts' */
 /** @import {Item, Scope} from './notification-sources.mjs' */
 const hour = 3600000;
 const namespace = 'notifications';
@@ -143,6 +145,33 @@ const derive = async (s, scope, now) => {
 };
 
 /**
+ * Resolve the same personal visibility used by the dashboard.
+ * @param {Services} services - Current data
+ * @param {Person} person - Current recipient
+ * @param {number} now - Clock
+ * @param {number} [limit] - Delivery window or all current items for history
+ * @returns Scoped inbox
+ */
+export const inboxOf = async (services, person, now, limit = 500) => {
+  const projectIds = await readableProjects(services.projects, person);
+  return notifications(
+    services,
+    {
+      owner: `person:${person.id}`,
+      projectIds,
+      personId: projectIds ? person.id : undefined,
+      admin: person.roles.includes('owner'),
+    },
+    now,
+    { cursor: 0, limit }
+  );
+};
+
+/** @param {Item} row - A currently visible digest entry */
+export const digestLine = row =>
+  [row.severity, row.title, row.detail].join(' · ');
+
+/**
  * Only retain personal state for keys still present on write. Compare and
  * swap prevents a simultaneous tab from silently undoing another decision.
  * @param {Services} s - Live sources
@@ -163,7 +192,6 @@ export const notifications = async (s, scope, now, page) => {
   const visible = rows.filter(
     row => !muted.has(row.kind) && !(state.get(row.key) > now)
   );
-  const actions = visible.filter(actionable);
   let informational = 0;
   const feed = visible
     .filter(
@@ -179,6 +207,7 @@ export const notifications = async (s, scope, now, page) => {
         occurrences: keys.length,
       };
     });
+  const actions = feed.filter(actionable);
   const items = feed.filter(
     row =>
       (!page.kind || row.kind === page.kind) &&

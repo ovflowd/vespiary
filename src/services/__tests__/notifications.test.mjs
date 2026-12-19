@@ -353,6 +353,7 @@ it('collapses repeated alerts before paging and applies personal changes to the 
   const first = await notifications(s, all, now, { cursor: 0, limit: 1 });
   assert.equal(first.next, 1);
   assert.equal(first.items[0]?.occurrences, 2);
+  assert.equal(first.count, 2);
   const key = first.items[0]?.key ?? '';
   const read = await notifications(s, all, now, {
     ...page,
