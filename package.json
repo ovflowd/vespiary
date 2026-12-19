@@ -102,6 +102,7 @@
     "@whiskeysockets/baileys": "7.2.0",
     "commander": "15.1.0",
     "discord.js": "14.28.1",
+    "entities": "9.0.0",
     "fastify": "5.12.9",
     "file-type": "22.3.0",
     "grammy": "1.48.0",

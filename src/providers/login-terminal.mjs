@@ -67,6 +67,34 @@ const stopGroup = async pid => {
 };
 
 /**
+ * Keep UTF-8 state per pipe so raw C1 controls survive decoding.
+ * @returns {(chunk: Buffer, limit: number) => string} Bounded terminal text
+ */
+const terminalDecoder = () => {
+  const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+  let pending = false;
+  return (chunk, limit) => {
+    let part = '';
+    for (let i = 0; i < chunk.length && part.length < limit; i++) {
+      const byte = chunk[i];
+      // C1 bytes can also be continuation bytes in valid UTF-8.
+      // A standalone raw CSI has no trustworthy visible payload.
+      let char;
+      if (!pending && byte >= 0x80 && byte <= 0x9f) {
+        char = byte === 0x9b ? '\ufffd' : String.fromCharCode(byte);
+      } else if (!pending && byte < 0x80) {
+        char = String.fromCharCode(byte);
+      } else {
+        char = decoder.decode(chunk.subarray(i, i + 1), { stream: true });
+        pending = char === '';
+      }
+      part += char;
+    }
+    return part.slice(0, limit);
+  };
+};
+
+/**
  * Runs a sign-in's CLI on pipes, for CLIs that print their link and code
  * without needing a terminal (device flows). The output is kept up to a
  * bound; the start of it holds the link and the code.
@@ -90,13 +118,11 @@ export const startPipeTerminal = async options => {
   let remaining = LOGIN_OUTPUT_MAX_CHARS;
   for (const pipe of [child.stdout, child.stderr]) {
     const strip = stripTerminalStrings();
-    // setEncoding gives each pipe its own streaming UTF-8 decoder.
-    pipe.setEncoding('utf8').on('data', (/** @type {string} */ chunk) => {
-      if (remaining > 0) {
-        const part = chunk.slice(0, remaining);
-        remaining -= part.length;
-        output += strip(part);
-      }
+    const decode = terminalDecoder();
+    pipe.on('data', (/** @type {Buffer} */ chunk) => {
+      const part = decode(chunk, remaining);
+      remaining -= part.length;
+      output += strip(part);
     });
   }
   child.stdin.on('error', () => {});

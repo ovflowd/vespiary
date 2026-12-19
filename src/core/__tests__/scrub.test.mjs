@@ -3,6 +3,7 @@ import { it } from 'node:test';
 
 import {
   containsSecret,
+  maskDiagnosticBlocks,
   scrubError,
   scrubRecord,
   scrubText,
@@ -34,6 +35,11 @@ for (const [label, value, secret] of [
   ['mixed hex', Buffer.from(fake).toString('hex').replaceAll('b', 'B'), fake],
   ['JSON slash', 'fake+\\/key', 'fake+/key'],
   ['JSON Unicode', 'fake\\u002B/key', 'fake+/key'],
+  ['HTML named', 'fake&UnderBar;key', 'fake_key'],
+  ['HTML numeric', 'fake&#43key', 'fake+key'],
+  ['JSON with literal percent', 'fake%2B\\"key', 'fake%2B"key'],
+  ['percent with literal slash', 'fake%2B\\"key', 'fake+\\"key'],
+  ['JSON and percent', 'fake%2B\\"key', 'fake+"key'],
   ['nested HTML', 'fake&amp;plus;&#x2F;key', 'fake+/key'],
   [
     'JSON controls',
@@ -66,10 +72,18 @@ for (const prefix of ['abc', 'git:', 'user:']) {
   });
 }
 
-it('limits short credentials to complete assignment and header values', () => {
+it('masks short credentials only as whole values', () => {
   assert.equal(
     scrubText('a key idea, k! name=ka id=k X-Test: a', Infinity, 'k', 'a'),
-    'a key idea, k! name=ka id=[redacted] X-Test: [redacted]'
+    '[redacted] key idea, [redacted]! name=ka id=[redacted] X-Test: [redacted]'
+  );
+  assert.equal(
+    scrubText(
+      'abc123 id=abc123 {"id":"abc123"} xabc123 abc123x',
+      Infinity,
+      'abc123'
+    ),
+    '[redacted] id=[redacted] {"id":"[redacted]"} xabc123 abc123x'
   );
 });
 
@@ -115,4 +129,34 @@ it('prevents recovery across credential encodings (seed 0xb704)', () => {
       }
     }
   }
+});
+
+it('uses Unicode boundaries for short credentials', () => {
+  for (const input of ['“abc123”', 'id=abc123\u00a0denied']) {
+    const expected = input.replace('abc123', '[redacted]');
+    assert.equal(scrubText(input, Infinity, 'abc123'), expected);
+    assert.equal(scrubError(new Error(input), Infinity, 'abc123'), expected);
+    assert.deepEqual(scrubRecord([input], 'abc123'), [expected]);
+    assert.ok(containsSecret(input, 'abc123'));
+  }
+  assert.ok(!containsSecret('éabc123 abc123२', 'abc123'));
+});
+
+it('decodes mixed escapes while preserving literal escape sequences', () => {
+  for (const [value, secret] of [
+    ['fake%2B\\"key&#43;end', 'fake%2B"key+end'],
+    ['fake%2B\\"key&plus;end', 'fake+\\"key+end'],
+    ['fake%252B\\u0022key&#43;end', 'fake+"key&#43;end'],
+  ]) {
+    assert.equal(scrubText(value, Infinity, secret), '[redacted]');
+  }
+});
+
+it('scans a MiB of repeated header prefixes in under 100 ms', () => {
+  const input = 'a-'.repeat(512 * 1024);
+  const start = performance.now();
+  const result = maskDiagnosticBlocks(input);
+  const elapsed = performance.now() - start;
+  assert.ok(elapsed < 100, elapsed.toString());
+  assert.ok(result.length < input.length);
 });

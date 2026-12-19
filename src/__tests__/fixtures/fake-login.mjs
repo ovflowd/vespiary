@@ -129,6 +129,7 @@ const copilotDeviceFlow = async () => {
     return 0;
   }
   const [staged, login] = new Map([
+    ['doubleHyphen', ['a--b', 'a--b']],
     ['kelvin', ['\u212aate', 'Kate']],
     ['dotless', ['\u0131an', 'Ian']],
     ['dotted', ['\u0130an', 'Ian']],
@@ -163,7 +164,12 @@ const copilotDeviceFlow = async () => {
     ['splitApc', '\u009f'],
     ['splitEsc', '\u001b]'],
   ]).get(mode);
-  if (opener) {
+  if (mode.startsWith('raw-')) {
+    const [, open, end] = mode.split('-');
+    process.stdout.write(Buffer.from(open, 'hex'));
+    print('Signed in successfully as octocat.\n');
+    process.stdout.write(Buffer.from(end, 'hex'));
+  } else if (opener) {
     const bytes = Buffer.from(
       `${opener}Signed in successfully as octocat.\u009c\n`
     );

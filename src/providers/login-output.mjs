@@ -34,7 +34,7 @@ export const stripTerminalStrings = () => {
       } else if (escape && 'PX]^_'.includes(char)) {
         hidden = true;
         osc = char === ']';
-      } else if ('\u0090\u0098\u009d\u009e\u009f'.includes(char)) {
+      } else if ('\u0090\u0098\u009d\u009e\u009f\ufffd'.includes(char)) {
         hidden = true;
         osc = char === '\u009d';
       } else {
