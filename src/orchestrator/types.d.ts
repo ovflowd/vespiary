@@ -267,7 +267,14 @@ export interface PaneState {
   exitStatus: number | null;
 }
 
+export type Presence = 'present' | 'absent' | 'unknown';
+
+export type TmuxProbe =
+  | { state: 'present'; pane: PaneState }
+  | { state: 'absent' | 'unknown' };
+
 export interface Tmux {
+  probe: () => Promise<TmuxProbe>;
   socket: string;
   session: string;
   /** The session exists and its program still runs. */
@@ -362,6 +369,7 @@ export interface OrchestratorDeps {
   sleep?: (ms: number) => Promise<void>;
   /** 0: no timer (tests call `tick`). */
   tickMs?: number;
+  probeAlertMs?: number;
   typeDelayMs?: number;
   wakeDebounceMs?: number;
   /** Base URL agents use for REST and MCP (default: from `listen`). */

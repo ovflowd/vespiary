@@ -57,7 +57,7 @@ export class TmuxDriver {
    * @param {object} deps - What the driver works with
    * @param {OrchestratorRuntime} deps.runtime - The shared runtime
    * @param {SessionSetup} deps.setup - Prepares sessions
-   * @param {(reason: string) => Promise<import('./types.d.ts').SessionMode>} deps.relaunch - Controller launch policy
+   * @param {(reason: string) => Promise<void>} deps.relaunch - Controller launch policy
    * @param {Tmux} deps.tmux - The tmux session
    * @param {(ms: number) => Promise<void>} deps.sleep - Waits
    * @param {number} deps.typeDelayMs - The pause after typing, before Enter
@@ -487,12 +487,12 @@ export class TmuxDriver {
 
   /**
    * One guard pass over the pane.
+   * @param {PaneState | null} pane - Null only after confirmed absence
    *
    * @returns {Promise<void>}
    */
-  async tick() {
+  async tick(pane) {
     const { runtime } = this;
-    const pane = await this.tmux.paneState();
     if (!pane || pane.dead) {
       await this.#paneGone(pane);
 

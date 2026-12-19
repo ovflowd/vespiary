@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import {
   appendFile,
@@ -924,6 +925,64 @@ describe('orchestrator controller (tmux mode)', () => {
     );
   });
 
+  it('locks out starts across two timeouts and retains the recovered tmux session', async () => {
+    const { orchestrator, services, provider, tmux, clock } = h;
+    await orchestrator.tick();
+    const original = orchestrator.runtime.session;
+    await services.settings.update('orchestrator', { mode: 'headless' });
+    const probe = tmux.probe;
+    let attempts = 0;
+    tmux.probe = async () => {
+      attempts += 1;
+      throw new Error('timed out');
+    };
+    await orchestrator.tick();
+    await orchestrator.startSession({ by: 'admin' });
+    await orchestrator.restart({ by: 'admin' });
+    assert.equal(attempts, 1);
+    clock.advance(10_000);
+    await orchestrator.tick();
+    assert.equal(attempts, 2);
+    const blocked = await orchestrator.status();
+    assert.equal(blocked.error, 'tmux probe indeterminate');
+    assert.equal(tmux.state.alive, true);
+    assert.equal(provider.turns.length, 0);
+    tmux.probe = probe;
+    clock.advance(20_000);
+    await orchestrator.tick();
+    const recovered = await orchestrator.status();
+    assert.equal(recovered.error, null);
+    assert.equal(orchestrator.runtime.session, original);
+    assert.equal(tmux.sessions.length, 1);
+    assert.equal(provider.turns.length, 0);
+  });
+
+  it('alerts once after three minutes and switches modes only on confirmed absence', async () => {
+    const { orchestrator, services, provider, tmux, clock } = h;
+    await orchestrator.tick();
+    await services.settings.update('orchestrator', { mode: 'headless' });
+    const probe = tmux.probe;
+    tmux.probe = async () => ({ state: 'unknown' });
+    await orchestrator.tick();
+    clock.advance(3 * MIN - 1);
+    await orchestrator.tick();
+    const kind = 'orchestrator.probe_indeterminate';
+    assert.equal(alertsOf(h, kind).length, 0);
+    clock.advance(1);
+    await orchestrator.tick();
+    clock.advance(MIN);
+    await orchestrator.tick();
+    assert.equal(alertsOf(h, kind).length, 1);
+    assert.equal(provider.turns.length, 0);
+    tmux.probe = probe;
+    tmux.state.alive = false;
+    clock.advance(MIN);
+    await orchestrator.tick();
+    await idle(h);
+    assert.equal(provider.turns.length, 1);
+    assert.equal(tmux.sessions.length, 1);
+  });
+
   it('keeps nudges, owner chat and pane capture on tmux until explicit restart', async () => {
     const { orchestrator, services, provider, tmux } = h;
     await orchestrator.tick();
@@ -990,6 +1049,30 @@ describe('orchestrator controller (tmux mode)', () => {
     assert.equal(recovered.session?.mode, 'headless');
     assert.equal(tmux.sessions.length, 2);
     assert.equal(provider.turns.length, 1);
+  });
+
+  it('holds a headless turn after a child error until close confirms exit', async () => {
+    const { orchestrator, services, tmux, clock } = h;
+    const child = new ChildProcess();
+    orchestrator.headless.spawn = () => child;
+    await services.settings.update('orchestrator', { mode: 'headless' });
+    await orchestrator.tick();
+    await waitUntil(() => child.listenerCount('close') > 0, {
+      what: 'headless child',
+    });
+    child.emit('error', new Error('kill failed'));
+    await services.settings.update('orchestrator', { mode: 'tmux' });
+    await orchestrator.tick();
+    const status = await orchestrator.restart({ by: 'admin' });
+    assert.equal(status.error, 'headless probe indeterminate');
+    assert.equal(tmux.sessions.length, 0);
+    child.emit('close', 1);
+    await waitUntil(() => orchestrator.headless.probe() === 'present', {
+      what: 'turn completion',
+    });
+    clock.advance(10_000);
+    await orchestrator.restart({ by: 'admin' });
+    assert.equal(tmux.sessions.length, 1);
   });
 
   it('retains a live headless session and recovers in tmux once it is gone', async () => {

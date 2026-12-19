@@ -1,5 +1,4 @@
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 
 import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
@@ -113,11 +112,11 @@ const collectOutput = (child, turn, parseLine) => {
  *
  * @param {ChildProcess} child - The provider's process
  * @param {TurnState} turn - The turn, whose error says why it stopped
- * @param {{ timeoutMs: number, signal?: AbortSignal }} limits - The turn's time
+ * @param {{ timeoutMs: number, signal?: AbortSignal, onUncertain?: () => void }} limits - The turn's time
  * limit and abort signal
  * @returns {() => void} Stops watching
  */
-const enforceLimits = (child, turn, { timeoutMs, signal }) => {
+const enforceLimits = (child, turn, { timeoutMs, signal, onUncertain }) => {
   const timeout = AbortSignal.timeout(timeoutMs);
   const stop = signal ? AbortSignal.any([signal, timeout]) : timeout;
   /**
@@ -129,6 +128,7 @@ const enforceLimits = (child, turn, { timeoutMs, signal }) => {
     turn.error = timeout.aborted
       ? `turn timed out after ${Math.round(timeoutMs / 60_000)} min`
       : 'turn aborted';
+    onUncertain?.();
     child.kill('SIGTERM');
     setTimeout(() => child.kill('SIGKILL'), KILL_GRACE_MS).unref();
   };
@@ -143,16 +143,14 @@ const enforceLimits = (child, turn, { timeoutMs, signal }) => {
  * @param {ChildProcess} child - The provider's process
  * @param {TurnState} turn - The turn, whose error says why it could not start
  * @param {{command:string, env:NodeJS.ProcessEnv}} invocation - Spawn target
- * @param {string} cwd - Working directory
+ * @param {{cwd:string, onUncertain?: () => void}} options - Directory and error callback
  * @returns {Promise<number | null>} The exit code; null when it could not start
  * or was killed by a signal
  */
-const exited = async (child, turn, { command, env }, cwd) => {
-  try {
-    const [code] = await once(child, 'close');
-
-    return code;
-  } catch (error) {
+const exited = async (child, turn, { command, env }, { cwd, onUncertain }) => {
+  // A failed kill can emit error while the child is still running.
+  child.on('error', error => {
+    onUncertain?.();
     turn.error = cliMissing(
       {
         code: null,
@@ -164,9 +162,11 @@ const exited = async (child, turn, { command, env }, cwd) => {
     )
       ? missingCliMessage(command)
       : `cannot start ${command}: ${/** @type {Error} */ (error).message}`;
+  });
 
-    return null;
-  }
+  return new Promise(resolve => {
+    child.once('close', code => resolve(child.pid ? code : null));
+  });
 };
 
 /**
@@ -187,6 +187,7 @@ const exited = async (child, turn, { command, env }, cwd) => {
  * @param {string} options.prompt - The turn's prompt
  * @param {number} options.timeoutMs - The longest the turn may run
  * @param {AbortSignal} [options.signal] - Aborts the turn
+ * @param {() => void} [options.onUncertain] - Child termination is unconfirmed
  * @param {Spawner} [options.spawn] - Starts the process, for tests
  * @returns {Promise<TurnResult>} What the turn produced
  */
@@ -199,6 +200,7 @@ export const runHeadlessTurn = async ({
   timeoutMs,
   signal,
   spawn: spawner = spawn,
+  onUncertain,
 }) => {
   const child = spawner(invocation.command, invocation.args, {
     cwd,
@@ -214,8 +216,12 @@ export const runHeadlessTurn = async ({
     stderr: '',
     windows: [],
   };
-  const release = enforceLimits(child, turn, { timeoutMs, signal });
-  const exit = exited(child, turn, invocation, cwd);
+  const release = enforceLimits(child, turn, {
+    timeoutMs,
+    signal,
+    onUncertain,
+  });
+  const exit = exited(child, turn, invocation, { cwd, onUncertain });
   collectOutput(child, turn, parseLine);
   child.stdin?.on('error', () => {});
   child.stdin?.end(invocation.stdin === 'prompt' ? prompt : undefined);

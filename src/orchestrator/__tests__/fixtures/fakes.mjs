@@ -55,6 +55,10 @@ export function createFakeTmux() {
     sessions,
     captures,
     state,
+    async probe() {
+      const pane = await tmux.paneState();
+      return pane ? { state: 'present', pane } : { state: 'absent' };
+    },
     async hasSession() {
       return state.alive && !state.dead;
     },

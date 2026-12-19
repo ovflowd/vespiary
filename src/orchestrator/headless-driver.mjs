@@ -42,10 +42,12 @@ export class HeadlessDriver {
   /** @type {AbortController | null} */
   #turnAbort = null;
 
+  #uncertain = false;
+
   #turns = 0;
 
   /** @type {LastTurn | null} */
-  #lastTurn = null;
+  lastTurn = null;
 
   /** @type {ReturnType<typeof usageLimitOf>} The limit its last turn hit. */
   #limited = null;
@@ -192,7 +194,12 @@ export class HeadlessDriver {
       timeoutMs: TURN_TIMEOUT_MS,
       signal: this.#turnAbort.signal,
       spawn: this.spawn,
+      /** Block replacements until the child closes. */
+      onUncertain: () => {
+        this.#uncertain = true;
+      },
     });
+    this.#uncertain = false;
     this.#turnAbort = null;
     this.#turns += 1;
     runtime.guard = {
@@ -201,7 +208,7 @@ export class HeadlessDriver {
       lastActivityAt: runtime.clock.now(),
       nudgesInRow: 0,
     };
-    this.#lastTurn = {
+    this.lastTurn = {
       at: runtime.clock.now(),
       exitCode: result.exitCode,
       error: result.error,
@@ -563,20 +570,16 @@ export class HeadlessDriver {
   }
 
   /**
-   * Whether a turn runs.
-   *
-   * @returns {boolean} True while a turn runs
+   * An idle session still owns its slot. A child whose termination is
+   * pending cannot release it until close.
+   * @returns {import('./types.d.ts').Presence} The headless session's liveness
    */
-  get running() {
-    return this.#turn !== null;
-  }
-
-  /**
-   * How the last turn ended.
-   *
-   * @returns {LastTurn | null} The last turn, or null before the first
-   */
-  get lastTurn() {
-    return this.#lastTurn;
+  probe() {
+    const session = this.runtime.session?.mode === 'headless';
+    const stopping = this.#uncertain || this.#turnAbort?.signal.aborted;
+    if (this.#turn && (!session || stopping)) {
+      return 'unknown';
+    }
+    return session ? 'present' : 'absent';
   }
 }

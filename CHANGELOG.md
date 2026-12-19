@@ -511,6 +511,8 @@ Each release's notes are its section of this file (see
   has to park. Other jobs can still run.
 - Orchestrator status shows pending mode changes. Messages and guard restarts stay with the
   active session until you restart it or the session ends.
+- Orchestrator recovery waits for confirmed session loss before starting a replacement and
+  alerts after three minutes of inconclusive checks.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

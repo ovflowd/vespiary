@@ -41,6 +41,8 @@ import { loginStamp } from './login-stamp.mjs';
  * } from './types.d.ts'
  */
 
+const sessionLocks = createKeyedLocks();
+
 /**
  * The state the controller and its tmux and headless drivers share, and the
  * small operations on it. One instance per controller; the drivers get it
@@ -74,8 +76,6 @@ export class OrchestratorRuntime {
 
   /** @type {Map<string, DecidedApproval>} */
   decidedApprovals = new Map();
-
-  #locks = createKeyedLocks();
 
   #guardSaved = '';
 
@@ -257,7 +257,7 @@ export class OrchestratorRuntime {
    * @returns {Promise<T>} Its result
    */
   serial(fn) {
-    return this.#locks.run('session', fn);
+    return sessionLocks.run(this.id, fn);
   }
 
   /**
