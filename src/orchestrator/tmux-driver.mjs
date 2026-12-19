@@ -13,6 +13,7 @@ import {
   STARTING_GRACE_MS,
 } from './constants.mjs';
 import { evaluateGuard, initialGuardState, markTyped } from './guard.mjs';
+import { launchTarget } from './instances.mjs';
 import { blocksTyping, classifyPane, paneSignature } from './pane.mjs';
 import {
   buildInteractiveInvocation,
@@ -104,6 +105,7 @@ export class TmuxDriver {
     const accountId = account?.id ?? null;
     const gated = build.gateCommand !== null;
     await runtime.kvSet(this.#startedKey(adapter.id), {
+      target: launchTarget(settings),
       accountId,
       gated,
       hookCommands: commandsOf(build),
@@ -123,9 +125,7 @@ export class TmuxDriver {
     this.#exitProvider = null;
 
     return {
-      provider: adapter.id,
-      model: settings.model,
-      mode: 'tmux',
+      ...launchTarget(settings),
       accountId,
       startedAt: runtime.clock.now(),
       reason,
@@ -190,9 +190,7 @@ export class TmuxDriver {
     runtime.log.info('adopted the running orchestrator session');
 
     return {
-      provider: settings.provider,
-      model: settings.model,
-      mode: 'tmux',
+      ...(started?.target ?? launchTarget(settings)),
       accountId,
       startedAt: runtime.clock.now(),
       reason: ADOPTED,

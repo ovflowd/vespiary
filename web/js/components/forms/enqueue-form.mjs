@@ -50,17 +50,26 @@ const JobOptions = ({ draft, set, errors }) => {
       onChange=${(/** @type {string} */ id) => {
         set('provider')(id);
         set('model')('');
+        set('effort')('');
       }}
       options=${[
         { value: '', label: 'Swarm default' },
         ...providerOptions(nodes, draft.provider),
       ]}
     />
+    ${nodes?.length ? html`<${SelectField} label="Node" value=${draft.nodeAffinity} onChange=${set('nodeAffinity')} options=${[{ value: '', label: 'Any eligible node' }, ...nodes.map((/** @type {any} */ n) => ({ value: n.id, label: n.name }))]} />` : null}
     <${ModelPicker}
       provider=${draft.provider}
       label="Model"
       value=${draft.model}
-      onInput=${set('model')}
+      key=${draft.provider + draft.nodeAffinity}
+      node=${draft.nodeAffinity}
+      effort=${draft.effort}
+      onEffort=${set('effort')}
+      onInput=${(/** @type {string} */ id) => {
+        set('model')(id);
+        set('effort')('');
+      }}
       error=${errors.model}
     />
     <${SelectField}
@@ -148,6 +157,8 @@ export const jobBody = (draft, labels, gpu = false) => {
     labels,
     ...(draft.provider ? { provider: draft.provider } : {}),
     ...(model ? { model } : {}),
+    ...(draft.effort ? { effort: draft.effort } : {}),
+    ...(draft.nodeAffinity ? { nodeAffinity: draft.nodeAffinity } : {}),
     ...(draft.mode ? { mode: draft.mode } : {}),
     ...(baseRef ? { baseRef } : {}),
     ...(gpu ? { gpu: true } : {}),
@@ -170,6 +181,8 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
     prompt: '',
     provider: '',
     model: '',
+    effort: '',
+    nodeAffinity: '',
     mode: '',
     priority: '0',
     baseRef: '',

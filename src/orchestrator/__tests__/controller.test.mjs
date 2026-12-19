@@ -920,11 +920,19 @@ describe('orchestrator controller (tmux mode)', () => {
     );
   });
 
-  it('restarts on request and on a provider or model change', async () => {
+  it('applies model and effort on restart and resumes the same provider', async () => {
     await h.orchestrator.tick();
     await h.orchestrator.restart({ by: 'user:admin' });
     assert.equal(h.tmux.sessions.length, 2);
-    await h.services.settings.update('orchestrator', { model: 'fake-2' });
+    await h.services.settings.update('orchestrator', {
+      model: 'fake-2',
+      effort: 'high',
+    });
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 2);
+    await h.orchestrator.restart({ by: 'user:admin' });
+    assert.equal(h.provider.builds[2]?.effort, 'high');
+    assert.equal(h.provider.builds[2]?.resume, true);
     await waitUntil(() => h.tmux.sessions.length === 3, {
       what: 'a restart for the new model',
     });
@@ -1065,7 +1073,10 @@ describe('orchestrator controller (headless mode)', () => {
   });
 
   it('names the provider and model in its state changes, for the status card', async () => {
-    await h.services.settings.update('orchestrator', { model: 'fake-2' });
+    await h.services.settings.update('orchestrator', {
+      model: 'fake-2',
+      effort: 'high',
+    });
     await h.orchestrator.tick();
     await idle(h);
     const states = h.eventsOf('orchestrator.state');
@@ -1073,6 +1084,7 @@ describe('orchestrator controller (headless mode)', () => {
     assert.equal(last?.data.state, 'idle');
     assert.equal(last?.data.provider, 'claude');
     assert.equal(last?.data.model, 'fake-2');
+    assert.equal(last?.data.effort, 'high');
     assert.equal(last?.data.mode, 'headless');
     const latest = await h.services.eventsLog.latest('orchestrator.state');
     assert.equal(latest?.data.model, 'fake-2');

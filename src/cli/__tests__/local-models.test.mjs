@@ -99,7 +99,8 @@ describe('local models', () => {
     const response = await d.adminFetch('/api/v1/providers/codex/models');
     assert.equal(response.status, 200);
     const result = await response.json();
-    assert.deepEqual(result.models, [{ name: 'gpt-5.5' }]);
+    assert.equal(result.models[0].name, 'gpt-5.5');
+    assert.deepEqual(result.models[0].efforts, ['low', 'medium', 'high']);
   });
 
   it('refuses an account for a local model provider', async () => {

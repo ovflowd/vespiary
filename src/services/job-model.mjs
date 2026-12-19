@@ -1,3 +1,4 @@
+import { modelId } from '#config/fields.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
 import { fromJson, num } from './utils.mjs';
@@ -55,6 +56,7 @@ export const toJob = row => ({
   parentId: row.parent_id ?? null,
   provider: row.provider,
   model: row.model ?? null,
+  effort: row.effort ?? null,
   accountId: row.account_id ?? null,
   mode: row.mode,
   baseRef: row.base_ref ?? null,
@@ -96,6 +98,7 @@ export const toLeasedJob = row => ({
  * @param {import('./types.d.ts').JobResult} result - Executor outcome */
 export function completionOutcome(row, result) {
   const metadata = { ...fromJson(row.metadata, {}), ...result.metadata };
+  metadata.model = modelId.safeParse(result.metadata?.model).data;
   for (const key of ['commit', 'pushed', 'committed']) {
     metadata[key] = result.metadata?.[key];
   }

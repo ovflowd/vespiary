@@ -88,6 +88,7 @@ export const rerunInput = async (deps, id, options = {}) => {
       job.provider
     ),
     model: job.model,
+    effort: job.effort,
     accountId: options.keepAccount === false ? null : job.accountId,
     mode: job.mode,
     baseRef: job.baseRef,

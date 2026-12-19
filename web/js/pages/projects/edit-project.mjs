@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { DialogActions } from '../../components/dialog.mjs';
 import { CheckField, ChipsField, TextField } from '../../components/fields.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
+import { ModelPreferences } from '../../components/model-picker.mjs';
 import { FormError, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { clusterPush, CLUSTER_PUSH_NOTE } from '../../lib/branch-push.mjs';
@@ -171,6 +172,9 @@ export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
     setupCommand: project.setupCommand ?? '',
     ...syncDraft(project.sync),
   });
+  const [preferences, setPreferences] = useState(
+    project.providerOverrides ?? {}
+  );
   const [pushBranches, setPushBranches] = useState(project.pushBranches);
   const [labels, setLabels] = useState(
     /** @type {string[]} */ (project.labels)
@@ -183,10 +187,10 @@ export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
     setError(null);
 
     try {
-      await api.patch(
-        `/projects/${encodeURIComponent(project.id)}`,
-        patchBody(project, draft, { pushBranches, labels })
-      );
+      await api.patch(`/projects/${encodeURIComponent(project.id)}`, {
+        ...patchBody(project, draft, { pushBranches, labels }),
+        providerOverrides: preferences,
+      });
       await saveIfMoved(project, git, draft, account);
 
       toast('Project saved.', 'ok');
@@ -212,6 +216,7 @@ export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
     />
     <${BranchAndSync} project=${project} draft=${draft} set=${set} />
     <${ChipsField} label="Labels" values=${labels} onChange=${setLabels} />
+    <${ModelPreferences} values=${preferences} onChange=${setPreferences} />
     <${PushOption}
       project=${project}
       checked=${pushBranches}

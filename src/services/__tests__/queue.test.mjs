@@ -43,6 +43,60 @@ for (const driver of DRIVERS) {
       );
     };
 
+    it('resolves job, project, node and swarm targets in order', async () => {
+      const { settings, projects, queue } = t.services;
+      await settings.update('swarm', {
+        provider: 'codex',
+        model: 'base',
+        effort: 'low',
+        nodeModels: [
+          { nodeId: 'n1', provider: 'codex', model: 'node', effort: 'medium' },
+        ],
+      });
+      const queued = await enqueue('unpinned');
+      assert.equal(queued.model, 'base');
+      assert.equal(queued.effort, 'low');
+      const leased = await queue.lease({ nodeId: 'n1' });
+      assert.equal(leased?.model, 'node');
+      assert.equal(leased?.effort, 'medium');
+      await projects.update(project.id, {
+        providerOverrides: { codex: { model: 'project', effort: 'high' } },
+      });
+      const inherited = await enqueue('pinned', { nodeAffinity: 'n1' });
+      assert.equal(inherited.model, 'project');
+      assert.equal(inherited.effort, 'high');
+      const explicit = await enqueue('custom', {
+        nodeAffinity: 'n1',
+        model: 'other:custom',
+        effort: 'low',
+      });
+      assert.equal(explicit.model, 'other:custom');
+      assert.equal(explicit.effort, 'low');
+      await assert.rejects(
+        enqueue('bad', { effort: 'max' }),
+        /Unsupported effort/
+      );
+      await assert.rejects(
+        queue.setModel(explicit.id, { provider: 'grok', effort: 'low' }, by),
+        /Unsupported effort/
+      );
+      await assert.rejects(settings.update('swarm', { effort: 'xhigh' }));
+    });
+
+    it('applies the fallback target’s own effort', async () => {
+      await t.services.settings.update('swarm', {
+        fallbacks: ['claude:opus'],
+        fallbackEfforts: { 'claude:opus': 'max' },
+      });
+      await enqueue('reroute', { provider: 'codex', effort: 'low' });
+      const leased = await t.services.queue.lease({
+        nodeId: 'n1',
+        unavailable: { codex: 'offline' },
+      });
+      assert.equal(leased?.model, 'opus');
+      assert.equal(leased?.effort, 'max');
+    });
+
     it('enqueues with defaults from settings and the project', async () => {
       await t.services.settings.update('swarm', {
         provider: 'opencode',

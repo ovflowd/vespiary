@@ -140,6 +140,25 @@ export class OrchestratorRuntime {
   }
 
   /**
+   * Freeze launch settings across headless turns until the session ends.
+   * @returns {Promise<Settings['orchestrator']>} Active settings
+   */
+  async activeSettings() {
+    const settings = await this.orchestratorSettings();
+    if (this.session?.mode !== 'headless') {
+      return settings;
+    }
+    const { provider, model, effort, mode } = this.session;
+    return {
+      ...settings,
+      provider: /** @type {typeof settings.provider} */ (provider),
+      model,
+      effort,
+      mode,
+    };
+  }
+
+  /**
    * Reads a value of this orchestrator's key-value namespace.
    *
    * @param {string} key - The key
@@ -293,6 +312,7 @@ export class OrchestratorRuntime {
       nodeId: this.nodeId,
       provider: this.session?.provider ?? null,
       model: this.session?.model ?? null,
+      effort: this.session?.effort ?? null,
       mode: this.session?.mode ?? null,
       accountId: this.session?.accountId ?? null,
       ...extra,
@@ -396,6 +416,7 @@ export class OrchestratorRuntime {
         provider: source.provider,
         accountId: source.accountId,
         model: entry.model ?? source.model,
+        effort: this.session?.effort,
         role: 'orchestrator',
         inputTokens: entry.inputTokens,
         outputTokens: entry.outputTokens,

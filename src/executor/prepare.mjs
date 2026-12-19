@@ -295,7 +295,7 @@ export const prepare = async (runtime, item) => {
   const files = runtime.paths.job(job.id);
   await prepareJobDir(runtime, item);
   const all = await runtime.ctx.services.settings.getAll();
-  const providers = all.providers;
+  const { providers } = all;
   const { account, workspace, project, detected, grant } = await resolveJob(
     runtime,
     item,
@@ -304,11 +304,11 @@ export const prepare = async (runtime, item) => {
   const adapter = getProvider(job.provider);
   const settings =
     providers[/** @type {keyof Settings['providers']} */ (job.provider)];
-  const commits = adapter.canCommit?.(settings) ?? true;
+
   const gpu = await prepareScratch(runtime, item, {
     project,
     workspace,
-    commits,
+    commits: adapter.canCommit?.(settings) ?? true,
   });
   const endpoint = await agentAccess(runtime, item, all.swarm.jobTimeoutMin);
   const gate = await gateCommand(runtime, endpoint, job.provider);
@@ -319,6 +319,7 @@ export const prepare = async (runtime, item) => {
     settings,
     allProviders: providers,
     model: item.state.model,
+    effort: job.effort,
     mode: job.mode,
     promptFile: files.prompt,
     resultFile: files.result,

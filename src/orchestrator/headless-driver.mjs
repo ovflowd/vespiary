@@ -254,7 +254,7 @@ export class HeadlessDriver {
    */
   async #runTurn(prompt, reason) {
     const { runtime } = this;
-    const current = await runtime.orchestratorSettings();
+    const current = await runtime.activeSettings();
     if (!current.enabled || runtime.manualStop) {
       return null;
     }
@@ -290,6 +290,7 @@ export class HeadlessDriver {
     runtime.session = {
       provider: adapter.id,
       model: settings.model,
+      effort: settings.effort,
       mode: 'headless',
       accountId,
       startedAt: runtime.session?.startedAt ?? runtime.clock.now(),
@@ -423,12 +424,13 @@ export class HeadlessDriver {
    */
   async #begin() {
     const { runtime } = this;
-    const current = await runtime.orchestratorSettings();
+    const current = await runtime.activeSettings();
     const security = await runtime.services.settings.get('security');
     const reason = await runtime.startReason();
     runtime.session = {
       provider: current.provider,
-      model: null,
+      model: current.model,
+      effort: current.effort,
       mode: 'headless',
       accountId: null,
       startedAt: runtime.clock.now(),

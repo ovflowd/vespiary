@@ -20,7 +20,7 @@ import { subscribeEvents } from './controller-events.mjs';
 import { soloCoordinator } from './coordinator.mjs';
 import { usageLimitedOf } from './guard.mjs';
 import { HeadlessDriver } from './headless-driver.mjs';
-import { identityOf } from './instances.mjs';
+import { launchTarget, identityOf } from './instances.mjs';
 import { LAUNCHER_PATH } from './launch.mjs';
 import { nudgeLine } from './messages.mjs';
 import { viewableCapture } from './pane.mjs';
@@ -98,7 +98,7 @@ export class Orchestrator {
         localUrl(ctx.config.listen.host, ctx.config.listen.port),
       env: deps.env ?? process.env,
       identity,
-      settingsOf: runtime.orchestratorSettings.bind(runtime),
+      settingsOf: runtime.activeSettings.bind(runtime),
     });
     this.id = identity.id;
     this.coordinator = coordinator;
@@ -165,7 +165,7 @@ export class Orchestrator {
       return;
     }
 
-    if (settings.mode === 'headless') {
+    if ((runtime.session?.mode ?? settings.mode) === 'headless') {
       await this.headless.tick();
     } else {
       await this.tmuxDriver.tick();
@@ -345,6 +345,8 @@ export class Orchestrator {
       stoppedManually: runtime.manualStop,
       provider: session?.provider ?? settings.provider,
       model: session ? session.model : settings.model,
+      effort: session ? session.effort : settings.effort,
+      configured: launchTarget(settings),
       mode: session?.mode ?? settings.mode,
       session: session ? { ...session } : null,
       busy: lastObservation.busy,

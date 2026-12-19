@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { Fieldset, SelectField, TextField } from '../../components/fields.mjs';
+import { ModelPicker } from '../../components/model-picker.mjs';
 import { ProviderStatus } from '../../components/providers.mjs';
 import { ErrorNotice, FormError, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
@@ -18,9 +19,11 @@ import { markSkipped, StepFooter } from './steps.mjs';
 /**
  * @typedef {object} AgentsDraft
  * @property {string} orchestratorProvider - Provider of the orchestrator
+ * @property {string} orchestratorEffort - Reasoning level
  * @property {string} orchestratorModel - Its model, empty for the default
  * @property {string} mode - How the orchestrator runs
  * @property {string} swarmProvider - Provider of the workers
+ * @property {string} swarmEffort - Reasoning level
  * @property {string} swarmModel - Their model, empty for the default
  * @property {string} maxConcurrentJobs - Jobs at once per node, as typed
  * @property {number} savedMaxConcurrentJobs - The stored value, used when the
@@ -43,9 +46,11 @@ const MODE_OPTIONS = [
  */
 const draftOf = (orchestrator, swarm) => ({
   orchestratorProvider: orchestrator.value.provider,
+  orchestratorEffort: orchestrator.value.effort ?? '',
   orchestratorModel: orchestrator.value.model ?? '',
   mode: orchestrator.value.mode,
   swarmProvider: swarm.value.provider,
+  swarmEffort: swarm.value.effort ?? '',
   swarmModel: swarm.value.model ?? '',
   maxConcurrentJobs: String(swarm.value.maxConcurrentJobs),
   savedMaxConcurrentJobs: swarm.value.maxConcurrentJobs,
@@ -60,11 +65,13 @@ const draftOf = (orchestrator, swarm) => ({
 const patchOf = draft => ({
   orchestrator: {
     provider: draft.orchestratorProvider,
+    effort: draft.orchestratorEffort || null,
     model: draft.orchestratorModel.trim() || null,
     mode: draft.mode,
   },
   swarm: {
     provider: draft.swarmProvider,
+    effort: draft.swarmEffort || null,
     model: draft.swarmModel.trim() || null,
     maxConcurrentJobs: numberInput(
       draft.maxConcurrentJobs,
@@ -85,14 +92,23 @@ const OrchestratorFields = ({ draft, set, nodes }) =>
     <${SelectField}
       label="Provider"
       value=${draft.orchestratorProvider}
-      onChange=${set('orchestratorProvider')}
+      onChange=${(/** @type {string} */ id) => {
+        set('orchestratorProvider')(id);
+        set('orchestratorModel')('');
+        set('orchestratorEffort')('');
+      }}
       options=${providerOptions(nodes, draft.orchestratorProvider)}
     />
-    <${TextField}
-      label="Model"
+    <${ModelPicker}
+      key=${draft.orchestratorProvider}
+      provider=${draft.orchestratorProvider}
+      effort=${draft.orchestratorEffort}
+      onEffort=${set('orchestratorEffort')}
       value=${draft.orchestratorModel}
-      onInput=${set('orchestratorModel')}
-      placeholder="provider default"
+      onInput=${(/** @type {string} */ model) => {
+        set('orchestratorModel')(model);
+        set('orchestratorEffort')('');
+      }}
     />
     <${SelectField}
       label="Runs as"
@@ -115,14 +131,23 @@ const SwarmFields = ({ draft, set, nodes }) =>
     <${SelectField}
       label="Provider"
       value=${draft.swarmProvider}
-      onChange=${set('swarmProvider')}
+      onChange=${(/** @type {string} */ id) => {
+        set('swarmProvider')(id);
+        set('swarmModel')('');
+        set('swarmEffort')('');
+      }}
       options=${providerOptions(nodes, draft.swarmProvider)}
     />
-    <${TextField}
-      label="Model"
+    <${ModelPicker}
+      key=${draft.swarmProvider}
+      provider=${draft.swarmProvider}
+      effort=${draft.swarmEffort}
+      onEffort=${set('swarmEffort')}
       value=${draft.swarmModel}
-      onInput=${set('swarmModel')}
-      placeholder="provider default"
+      onInput=${(/** @type {string} */ model) => {
+        set('swarmModel')(model);
+        set('swarmEffort')('');
+      }}
     />
     <${TextField}
       label="Jobs at once per node"

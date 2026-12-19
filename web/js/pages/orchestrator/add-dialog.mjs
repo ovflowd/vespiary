@@ -2,15 +2,20 @@ import { useState } from 'preact/hooks';
 
 import { DialogActions, Modal } from '../../components/dialog.mjs';
 import { SelectField, TextField } from '../../components/fields.mjs';
-import { ModelPicker } from '../../components/model-picker.mjs';
+import { TargetFields } from '../../components/model-picker.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
-import { providerOptions, useNodes } from '../../lib/provider-hosts.mjs';
 import { toast } from '../../lib/toast.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
-const INITIAL = { id: '', provider: 'claude', model: '', mode: 'tmux' };
+const INITIAL = {
+  id: '',
+  provider: 'claude',
+  model: '',
+  effort: '',
+  mode: 'tmux',
+};
 const MODE_OPTIONS = [
   { value: 'tmux', label: 'tmux (long-lived session)' },
   { value: 'headless', label: 'headless (one turn per wake-up)' },
@@ -25,7 +30,7 @@ const MODE_OPTIONS = [
  */
 export const AddDialog = ({ open, onClose, onAdded }) => {
   const [draft, setDraft] = useState(INITIAL);
-  const nodes = useNodes();
+
   /**
    * @param {string} key - The field
    * @param {string} value - Its new value
@@ -33,7 +38,6 @@ export const AddDialog = ({ open, onClose, onAdded }) => {
   const set = (key, value) =>
     setDraft({
       ...draft,
-      ...(key === 'provider' ? { model: '' } : {}),
       [key]: value,
     });
   /** Sends the new orchestrator. */
@@ -43,7 +47,8 @@ export const AddDialog = ({ open, onClose, onAdded }) => {
       await api.post('/orchestrators', {
         id,
         provider: draft.provider,
-        model: draft.model.trim() || null,
+        effort: draft.effort || null,
+        model: draft.model?.trim() || null,
         mode: draft.mode,
       });
       toast(`Orchestrator ${id} added.`, 'ok');
@@ -67,18 +72,7 @@ export const AddDialog = ({ open, onClose, onAdded }) => {
       hint="Lowercase letters, digits and dashes, such as work or night."
       required=${true}
     />
-    <${SelectField}
-      label="Provider"
-      value=${draft.provider}
-      onChange=${(/** @type {string} */ value) => set('provider', value)}
-      options=${providerOptions(nodes, draft.provider)}
-    />
-    <${ModelPicker}
-      provider=${draft.provider}
-      label="Model"
-      value=${draft.model}
-      onInput=${(/** @type {string} */ value) => set('model', value)}
-    />
+    <${TargetFields} target=${draft} onChange=${setDraft} />
     <${SelectField}
       label="Mode"
       value=${draft.mode}

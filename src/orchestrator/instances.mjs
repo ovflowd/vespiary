@@ -24,6 +24,7 @@ import { KV, TMUX_SESSION } from './constants.mjs';
 const OWN_FIELDS = /** @type {const} */ ([
   'provider',
   'model',
+  'effort',
   'account',
   'mode',
   'enabled',
@@ -43,6 +44,7 @@ export const orchestratorSpecs = section => [
     id: MAIN_ORCHESTRATOR,
     provider: section.provider,
     model: section.model,
+    ...(section.effort !== undefined ? { effort: section.effort } : {}),
     account: section.account,
     mode: section.mode,
     enabled: section.enabled,
@@ -65,7 +67,7 @@ export const settingsFor = (section, id) => {
     return { ...section, enabled: false };
   }
 
-  return { ...section, ...spec };
+  return { ...section, ...spec, effort: spec.effort };
 };
 
 /**
@@ -200,3 +202,14 @@ export const removeInstancePatch = (section, id) => {
 
   return { instances: section.instances.filter(item => item.id !== id) };
 };
+
+/**
+ * @param {OrchestratorSection} settings - Session settings
+ * @returns {Pick<OrchestratorSpec,'provider'|'model'|'effort'|'mode'>} Active target
+ */
+export const launchTarget = ({ provider, model, effort, mode }) => ({
+  provider,
+  model,
+  effort,
+  mode,
+});

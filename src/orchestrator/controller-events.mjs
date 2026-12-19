@@ -1,8 +1,4 @@
-import {
-  ADOPTED,
-  FINISHED_JOB_EVENTS,
-  WATCHED_SECTIONS,
-} from './constants.mjs';
+import { FINISHED_JOB_EVENTS, WATCHED_SECTIONS } from './constants.mjs';
 import { orchestratorOfActor } from './instances.mjs';
 import { ownerChatMessage, teamChangedText } from './messages.mjs';
 
@@ -204,15 +200,14 @@ const tellTeamChanged = async ({ runtime, tmux, tmuxDriver }, team) => {
 };
 
 /**
- * Refreshes the instructions after a settings change, then stops or restarts a
- * session the change affects.
+ * Refreshes the instructions after a settings change, leaving launch options
+ * pending until the next start.
  *
  * @param {Wiring} wiring - The controller's parts
- * @param {string} by - Who changed the settings
  * @returns {Promise<void>}
  */
-const applySettings = async (wiring, by) => {
-  const { runtime, setup, tmuxDriver } = wiring;
+const applySettings = async wiring => {
+  const { runtime, setup } = wiring;
   if (!runtime.active) {
     return;
   }
@@ -241,27 +236,8 @@ const applySettings = async (wiring, by) => {
     return;
   }
 
-  const providerChanged = settings.provider !== session.provider;
-  const changed =
-    providerChanged ||
-    settings.mode !== session.mode ||
-    (session.reason !== ADOPTED && settings.model !== session.model);
-  if (!changed) {
-    if (refreshed?.teamChanged && settings.mode === 'tmux') {
-      await tellTeamChanged(wiring, refreshed);
-    }
-
-    return;
-  }
-
-  await wiring.stopCurrent();
-  await runtime.logRestart('settings changed', by);
-
-  if (settings.mode === 'tmux') {
-    await tmuxDriver.launch({
-      reason: 'its provider, model or mode changed in the settings',
-      resume: !providerChanged,
-    });
+  if (refreshed?.teamChanged && session.mode === 'tmux') {
+    await tellTeamChanged(wiring, refreshed);
   }
 };
 
@@ -278,9 +254,8 @@ const onSettings = async (wiring, event) => {
     return;
   }
 
-  const by = String(event.data.by ?? 'settings');
   try {
-    await wiring.runtime.serial(() => applySettings(wiring, by));
+    await wiring.runtime.serial(() => applySettings(wiring));
   } catch (error) {
     wiring.runtime.log.error(
       { err: error },

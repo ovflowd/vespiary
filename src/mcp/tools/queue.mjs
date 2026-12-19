@@ -132,6 +132,7 @@ export const queueTools = [
         .describe('the job this one reviews or follows up'),
       provider: enqueueSchema.shape.provider,
       model: enqueueSchema.shape.model,
+      effort: enqueueSchema.shape.effort,
       mode: enqueueSchema.shape.mode,
       base_ref: enqueueSchema.shape.baseRef.describe(
         'branch, tag or commit to start from'
@@ -184,6 +185,7 @@ export const queueTools = [
           parentId: args.parent_id,
           provider: args.provider,
           model: args.model,
+          effort: args.effort,
           mode: args.mode,
           baseRef: args.base_ref,
           branch: args.branch,

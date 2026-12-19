@@ -176,12 +176,16 @@ export const registerQueueChanges = (io, queue) => {
 
   const model = queue
     .command('model')
+    .option('--effort <level>', 'reasoning effort')
     .argument('<id>', JOB_ID)
     .argument('<provider[:model]>', 'new target', parseProviderSpec)
     .description('change a queued job’s provider and model');
   bind(io, clientOptions(model), async (ctx, id, spec) => {
     const client = await ctx.client();
-    const job = await client.post(`/jobs/${enc(id)}/model`, spec);
+    const job = await client.post(`/jobs/${enc(id)}/model`, {
+      ...spec,
+      effort: ctx.opts.effort,
+    });
     ctx.out.result(job, () =>
       ctx.out.success(`${job.id} ${job.provider} ${job.model ?? 'default'}`)
     );

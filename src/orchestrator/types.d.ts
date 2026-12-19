@@ -19,6 +19,7 @@ export interface OrchestratorSpec {
   id: string;
   provider: Settings['orchestrator']['provider'];
   model: string | null;
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
   account: string | null;
   mode: SessionMode;
   enabled: boolean;
@@ -91,6 +92,7 @@ export type SessionMode = 'tmux' | 'headless';
 export interface Session {
   provider: string;
   model: string | null;
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
   mode: SessionMode;
   accountId: string | null;
   startedAt: number;
@@ -384,8 +386,10 @@ export interface OrchestratorStatus {
   node: string;
   enabled: boolean;
   stoppedManually: boolean;
+  configured?: Pick<OrchestratorSpec, 'provider' | 'model' | 'effort' | 'mode'>;
   provider: string;
   model: string | null;
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
   mode: SessionMode;
   session: Session | null;
   busy: boolean;

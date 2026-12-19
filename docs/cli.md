@@ -50,7 +50,7 @@ any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the t
 | `vespiary version`    | Prints the version                                                                    |
 | `vespiary events`     | Follows live events, or prints the newest with `--recent`                             |
 | `vespiary logs`       | The log, as the Logs page shows it ([below](#logs))                                   |
-| `vespiary usage`      | Tokens and cost, `--by provider\|account\|model\|job\|day\|node\|role`                |
+| `vespiary usage`      | Tokens and cost, `--by provider\|account\|model\|effort\|job\|day\|node\|role`        |
 | `vespiary audit`      | The audit log                                                                         |
 | `vespiary executor`   | This node's executor: capacity and running jobs                                       |
 | `vespiary metrics`    | Host load, jobs' CPU, memory and disk, token usage. `--prometheus` prints scrape text |
@@ -265,15 +265,25 @@ vespiary logs --level error --follow
 
 ```sh
 vespiary config set providers.codex.preferredModels '["gpt-5.5","gpt-5.4"]'
+vespiary swarm use codex:gpt-5.5 --effort medium
+vespiary queue add -p web --provider claude:opus --effort high "Check checkout"
+vespiary queue model j_123 codex:gpt-5.5 --effort low
+vespiary orchestrator use claude:opus --effort high
+vespiary orchestrator restart
+vespiary orchestrators set night codex:gpt-5.5 --effort medium
+vespiary usage --by effort
 vespiary queue model j_123 ollama:qwen3:8b
 vespiary swarm fallbacks set codex:gpt-5.5 grok ollama:qwen3:8b
 vespiary swarm show
 ```
 
 Use `queue add --provider provider:model` for a new job or **Model** on a queued row.
-An explicit model wins over the project's `providerOverrides` (for example
-`{"codex":{"model":"gpt-5.5"}}`), then the first preferred model, the matching swarm model
-and the provider default. Edit preferences in Settings → Providers or on an agent's
+Model and effort resolve independently. An explicit job value wins, followed by project
+`providerOverrides` (for example `{"codex":{"model":"gpt-5.5","effort":"high"}}`),
+then the selected node's preference and the swarm defaults. Within those defaults the
+first preferred model precedes `swarm.model`. For an unpinned job the node preference
+is selected at lease time from the queued snapshot. Check `jobs show <id>` for the
+result. Edit preferences in Settings → Providers or on an agent's
 Integrations card. A star marks preferred suggestions.
 
 A confirmed model rejection tries the remaining preferred models before the fallback

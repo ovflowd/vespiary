@@ -598,6 +598,10 @@ describe('queue, jobs, requests, approvals and board', () => {
       'queue',
       'add',
       'fix the login bug',
+      '--provider',
+      'codex:gpt-5.5',
+      '--effort',
+      'high',
       '-p',
       'api',
       '--priority',
@@ -610,6 +614,8 @@ describe('queue, jobs, requests, approvals and board', () => {
       }
     );
     assert.equal(first.state, 'queued');
+    assert.equal(first.effort, 'high');
+    assert.equal(first.model, 'gpt-5.5');
     assert.equal(second.title, 'Docs');
     const noProject = await fails(['queue', 'add', 'orphan']);
     assert.match(noProject, /project/);
@@ -830,10 +836,19 @@ describe('swarm and orchestrator settings', () => {
   });
 
   it("changes the orchestrator's provider and reports missing runtime routes", async () => {
-    await ok(['orchestrator', 'use', 'claude:opus', '--mode', 'headless']);
+    await ok([
+      'orchestrator',
+      'use',
+      'claude:opus',
+      '--mode',
+      'headless',
+      '--effort',
+      'max',
+    ]);
     const settings = await setting('orchestrator');
     assert.equal(settings.provider, 'claude');
     assert.equal(settings.model, 'opus');
+    assert.equal(settings.effort, 'max');
     assert.equal(settings.mode, 'headless');
     await ok(['orchestrator', 'disable']);
     const disabled = await setting('orchestrator.enabled');

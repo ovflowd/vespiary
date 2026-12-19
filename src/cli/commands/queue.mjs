@@ -43,6 +43,7 @@ const providerFields = spec => {
 const optionalFields = opts => ({
   ...(opts.reviewOf ? { kind: 'review', parentId: opts.reviewOf } : {}),
   ...providerFields(opts.provider),
+  effort: opts.effort,
   ...(opts.priority === undefined ? {} : { priority: opts.priority }),
   ...(opts.mode ? { mode: opts.mode } : {}),
   ...(opts.label ? { labels: opts.label } : {}),
@@ -101,6 +102,7 @@ const registerAdd = (io, queue) => {
       'higher runs first (-1000..1000)',
       intArg({ min: -MAX_PRIORITY, max: MAX_PRIORITY })
     )
+    .option('--effort <level>', 'reasoning effort')
     .option(
       '--provider <provider[:model]>',
       'agent for this job (default: swarm.provider)',

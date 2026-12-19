@@ -503,6 +503,10 @@ Each release's notes are its section of this file (see
 - Web chat slides in between navigation and the page and remembers whether you left it
   open. Below 760 pixels it fills the screen.
 
+- Search provider models and choose reasoning effort for jobs, projects, nodes, swarm
+  fallbacks and individual orchestrators. Usage reports can group costs by effort.
+- Orchestrator model changes wait for restart. Choose **Restart now** to apply them immediately.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

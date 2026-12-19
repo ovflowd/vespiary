@@ -93,6 +93,7 @@ export const USAGE_GROUPS = /** @type {const} */ ([
   'provider',
   'account',
   'model',
+  'effort',
   'job',
   'day',
   'node',

@@ -286,6 +286,7 @@ const useProvider = async (ctx, spec) => {
   const entry = await patchSection(client, 'orchestrator', {
     provider: spec.provider,
     model: spec.model,
+    effort: ctx.opts.effort ?? null,
     ...(mode ? { mode } : {}),
     ...(account ? { account: account === 'auto' ? null : account } : {}),
   });
@@ -316,6 +317,7 @@ const registerUse = (io, orchestrator) => {
       `${PROVIDER_IDS.join('|')}, optionally :model`,
       parseProviderSpec
     )
+    .option('--effort <level>', 'reasoning effort')
     .option(
       '--mode <mode>',
       'tmux (interactive, long-lived) or headless (one turn per wake)',

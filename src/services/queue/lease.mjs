@@ -17,6 +17,7 @@ import { runsProviderJobs } from '../nodes.mjs';
 import { fromJson, sqlList, toJson } from '../utils.mjs';
 import { applyFailure } from './failure.mjs';
 import { routeJob, recordFallback, fallbackPolicy } from './fallbacks.mjs';
+import { selectNodeTarget } from './model.mjs';
 import { claim, assertHolder, jobSubject, lockJob, reload } from './rows.mjs';
 
 /** @import { Row, SqlValue, StoreDriver } from '#store/types.d.ts' */
@@ -289,6 +290,7 @@ const claimFirst = async (deps, request, filter) => {
       offset,
     });
     for (const candidate of candidates) {
+      selectNodeTarget(candidate, request.nodeId);
       let decision;
       if (routing) {
         decision = await routeJob(deps, candidate, routing);

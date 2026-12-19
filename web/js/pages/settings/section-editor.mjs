@@ -23,6 +23,7 @@ import {
 } from '../../lib/settings-search.mjs';
 import { loadSection, needsForce, patchSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { offerRestart } from '../orchestrator/switch-form.mjs';
 
 /** @import { Markup, Resource, SettingsEntry } from '../../types.d.ts' */
 /** @import { SectionMatches } from '../../lib/settings-search.mjs' */
@@ -367,6 +368,29 @@ const SectionFields = ({ section, tabs, draft, edit, matches }) => {
 };
 
 /**
+ * @param {any} previous - Stored section
+ * @param {any} draft - Newly saved section
+ */
+const restartChanges = async (previous, draft) => {
+  for (const target of [{ ...draft, id: 'main' }, ...draft.instances]) {
+    const old =
+      target.id === 'main'
+        ? previous
+        : previous.instances.find(
+            (/** @type {any} */ row) => row.id === target.id
+          );
+    if (
+      target.enabled &&
+      ['provider', 'model', 'effort', 'mode'].some(
+        key => target[key] !== old?.[key]
+      )
+    ) {
+      await offerRestart(target.id);
+    }
+  }
+};
+
+/**
  * Edits one settings section with the form generated from its schema. A
  * section with several groups shows one tab per group and saves as a whole.
  *
@@ -382,7 +406,11 @@ export const SectionEditor = ({ section, tabs, matches }) => {
     async () => {
       await saveSection(section, withoutManaged(section, draft), entry.data);
       toast(`${humanize(section)} settings saved.`, 'ok');
+      const previous = entry.data?.value;
       await saved();
+      if (section === 'orchestrator' && previous) {
+        await restartChanges(previous, draft);
+      }
     },
     { describe: errorDescriber(section) }
   );
@@ -404,6 +432,7 @@ export const SectionEditor = ({ section, tabs, matches }) => {
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
     ${entry.data?.updatedBy ? html`<p class="muted small">Changed by ${entry.data.updatedBy}, <${Time} at=${entry.data.updatedAt} /></p>` : null}
+    ${section === 'orchestrator' ? html`<p class="muted">Each orchestrator’s model selection takes effect on restart.</p>` : null}
     <${SectionFields}
       section=${section}
       tabs=${tabs}

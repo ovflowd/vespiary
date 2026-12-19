@@ -313,6 +313,7 @@
                 "provider",
                 "account",
                 "model",
+                "effort",
                 "job",
                 "day",
                 "node",
@@ -955,6 +956,23 @@
                       }
                     ]
                   },
+                  "effort": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "accountId": {
                     "anyOf": [
                       {
@@ -1310,7 +1328,7 @@
           "Queue"
         ],
         "summary": "Queue a finished job again as a new job",
-        "description": "Roles: `admin`, `orchestrator`, or a dashboard session whose person may `queue`.\n\nCopies the project, title, prompt, kind, parent, provider, model, account, mode, base ref, labels, node, priority and attempts of a succeeded, failed or cancelled job, but not its metadata; `metadata.rerunOf` names the original. It keeps a branch the original asked for, but not the `vespiary/<id>` (or `vespiary-<id>`) branch the executor named after the original, so the new job starts fresh from the base ref on its own branch. A parent deleted from the history since is dropped. Unlike a retry, the original keeps its state, output and result. The MCP tool `job_rerun` leaves the account pin out, as `queue_enqueue` cannot set one.\n\nA job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). A job held for such an approval that was never granted can be rerun only by an admin.",
+        "description": "Roles: `admin`, `orchestrator`, or a dashboard session whose person may `queue`.\n\nCopies the project, title, prompt, kind, parent, provider, model, effort, account, mode, base ref, labels, node, priority and attempts of a succeeded, failed or cancelled job, but not its metadata; `metadata.rerunOf` names the original. It keeps a branch the original asked for, but not the `vespiary/<id>` (or `vespiary-<id>`) branch the executor named after the original, so the new job starts fresh from the base ref on its own branch. A parent deleted from the history since is dropped. Unlike a retry, the original keeps its state, output and result. The MCP tool `job_rerun` leaves the account pin out, as `queue_enqueue` cannot set one.\n\nA job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). A job held for such an approval that was never granted can be rerun only by an admin.",
         "parameters": [
           {
             "name": "id",
@@ -1466,6 +1484,23 @@
                         "minLength": 1,
                         "maxLength": 200,
                         "pattern": "^[^\\p{Cc}]*$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "effort": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ]
                       },
                       {
                         "type": "null"
@@ -3422,6 +3457,23 @@
                           "mlx"
                         ]
                       },
+                      "effort": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "low",
+                              "medium",
+                              "high",
+                              "xhigh",
+                              "max"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "model": {
                         "default": null,
                         "anyOf": [
@@ -3544,6 +3596,23 @@
                                 "mlx"
                               ]
                             },
+                            "effort": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "model": {
                               "default": null,
                               "anyOf": [
@@ -3618,6 +3687,108 @@
                           "ollama",
                           "mlx"
                         ]
+                      },
+                      "effort": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "low",
+                              "medium",
+                              "high",
+                              "xhigh",
+                              "max"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "nodeModels": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "nodeId": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "provider": {
+                              "type": "string",
+                              "enum": [
+                                "claude",
+                                "codex",
+                                "opencode",
+                                "grok",
+                                "copilot",
+                                "perplexity",
+                                "ollama",
+                                "mlx"
+                              ]
+                            },
+                            "model": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "pattern": "^[^\\p{Cc}]*$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "effort": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "nodeId",
+                            "provider"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "fallbackEfforts": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 220
+                        },
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "low",
+                                "medium",
+                                "high",
+                                "xhigh",
+                                "max"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
                       },
                       "model": {
                         "default": null,
@@ -5333,6 +5504,23 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "effort": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "low",
+                                        "medium",
+                                        "high",
+                                        "xhigh",
+                                        "max"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
                                 }
                               },
                               "additionalProperties": {}
@@ -5436,6 +5624,23 @@
                                       "minLength": 1,
                                       "maxLength": 200,
                                       "pattern": "^[^\\p{Cc}]*$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "effort": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "low",
+                                        "medium",
+                                        "high",
+                                        "xhigh",
+                                        "max"
+                                      ]
                                     },
                                     {
                                       "type": "null"
@@ -5584,6 +5789,23 @@
                                       "minLength": 1,
                                       "maxLength": 200,
                                       "pattern": "^[^\\p{Cc}]*$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "effort": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "low",
+                                        "medium",
+                                        "high",
+                                        "xhigh",
+                                        "max"
+                                      ]
                                     },
                                     {
                                       "type": "null"
@@ -5738,6 +5960,23 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "effort": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "low",
+                                        "medium",
+                                        "high",
+                                        "xhigh",
+                                        "max"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
                                 }
                               },
                               "additionalProperties": {}
@@ -5882,6 +6121,23 @@
                                       "minLength": 1,
                                       "maxLength": 200,
                                       "pattern": "^[^\\p{Cc}]*$"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "effort": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "low",
+                                        "medium",
+                                        "high",
+                                        "xhigh",
+                                        "max"
+                                      ]
                                     },
                                     {
                                       "type": "null"
@@ -6105,6 +6361,23 @@
                                   "minLength": 1,
                                   "maxLength": 200,
                                   "pattern": "^[^\\p{Cc}]*$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "effort": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max"
+                                  ]
                                 },
                                 {
                                   "type": "null"
@@ -8369,7 +8642,7 @@
           "Providers"
         ],
         "summary": "List known and preferred provider models",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nConfigured names for remote providers, or the models Ollama or MLX has on this node, marking the configured one. Only an admin can ask the runtime again with `refresh=1`.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nBuilt-in, configured and discovered models with effort levels, known context sizes and account restrictions, or installed Ollama and MLX models on this node. Admins can refresh discovery with `refresh=1`.",
         "parameters": [
           {
             "name": "id",
@@ -9553,6 +9826,23 @@
                       "mlx"
                     ]
                   },
+                  "effort": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "model": {
                     "default": null,
                     "anyOf": [
@@ -9655,6 +9945,23 @@
                       "perplexity",
                       "ollama",
                       "mlx"
+                    ]
+                  },
+                  "effort": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "low",
+                          "medium",
+                          "high",
+                          "xhigh",
+                          "max"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "model": {
@@ -15079,6 +15386,23 @@
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 200
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "effort": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "low",
+                                "medium",
+                                "high",
+                                "xhigh",
+                                "max"
+                              ]
                             },
                             {
                               "type": "null"

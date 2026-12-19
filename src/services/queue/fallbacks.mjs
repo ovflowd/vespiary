@@ -2,7 +2,7 @@ import { roleProblem } from '#providers/roles.mjs';
 
 import { toJson } from '../utils.mjs';
 import { schedulingMetadata } from './metadata.mjs';
-import { defaultModel } from './model.mjs';
+import { resolveTarget } from './model.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { QueueDeps,LeaseRequest } from '../types.d.ts' */
@@ -11,7 +11,7 @@ import { defaultModel } from './model.mjs';
  * Reuse the account picker’s eligibility checks without marking an account used.
  * @param {QueueDeps} deps - Queue services
  * @param {LeaseRequest} request - Node login status
- * @returns {Promise<{reported?:boolean,fallbacks:string[],reasons:Map<string,string>}|null>} Order and public explanations
+ * @returns {Promise<{reported?:boolean,nodeId?:string,fallbacks:string[],reasons:Map<string,string>}|null>} Order and public explanations
  */
 export const fallbackPolicy = async (deps, request) => {
   const { fallbacks } = await deps.settings.get('swarm');
@@ -33,7 +33,12 @@ export const fallbackPolicy = async (deps, request) => {
   } else if (!request.noFileProjects) {
     await accountReasons(deps.accounts, reasons);
   }
-  return { fallbacks, reasons, reported: Boolean(request.unavailable) };
+  return {
+    nodeId: request.nodeId,
+    fallbacks,
+    reasons,
+    reported: Boolean(request.unavailable),
+  };
 };
 
 /**
@@ -99,17 +104,18 @@ const rejected = (row, metadata) =>
  * Resolve a replacement before claiming, preserving node and role restrictions.
  * @param {QueueDeps} deps - Services
  * @param {Row} row - Queued job
- * @param {{reported?:boolean,fallbacks:string[],reasons:Map<string,string>,skip:string[]}} options - Policy and availability
- * @returns {Promise<{provider:string,model:string|null}|null>} First eligible target
+ * @param {{reported?:boolean,nodeId?:string,fallbacks:string[],reasons:Map<string,string>,skip:string[]}} options - Policy and availability
+ * @returns {Promise<{provider:string,model:string|null,effort:string|null,targets:string|null}|null>} First eligible target
  */
 const replacement = async (
   deps,
   row,
-  { fallbacks, reasons, skip, reported }
+  { nodeId, fallbacks, reasons, skip, reported }
 ) => {
   const project = await deps.projects.get(row.project_id);
   const providers = await deps.settings.get('providers');
   const metadata = schedulingMetadata(row);
+  const { fallbackEfforts: levels = {} } = await deps.settings.get('swarm');
   const retryModel = rejected(row, metadata);
   const current =
     providers[/** @type {keyof typeof providers} */ (row.provider)];
@@ -122,7 +128,6 @@ const replacement = async (
   for (const spec of choices) {
     const [provider, ...parts] = spec.split(':');
     if (
-      !provider ||
       (!retryModel && provider === row.provider) ||
       (row.account_id && provider !== row.provider) ||
       reasons.has(provider) ||
@@ -130,11 +135,16 @@ const replacement = async (
     ) {
       continue;
     }
-    /** @type {string|null} */
-    let model = parts.join(':').trim();
-    if (!model) {
-      model = await defaultModel(deps, project.providerOverrides, provider);
-    }
+    const { model, effort, targets } = await resolveTarget(
+      deps,
+      project.providerOverrides,
+      provider,
+      {
+        model: parts.join(':').trim() || undefined,
+        effort: levels[spec],
+        nodeAffinity: nodeId,
+      }
+    );
     if (exhausted(metadata, provider, model, deps.clock.now())) {
       continue;
     }
@@ -151,7 +161,7 @@ const replacement = async (
         jobMode: row.mode,
       })
     ) {
-      return { provider, model };
+      return { provider, model, effort, targets };
     }
   }
   return null;
@@ -162,8 +172,8 @@ const replacement = async (
  * may leave early only on another provider.
  * @param {QueueDeps} deps - Services
  * @param {Row} candidate - Queued job
- * @param {{reported?:boolean,fallbacks:string[],reasons:Map<string,string>,skip:string[],now:number}} options - Routing constraints
- * @returns {Promise<{provider:string,model:string|null,reason:string}|false|null>} Replacement, false for original, null to wait
+ * @param {{reported?:boolean,nodeId?:string,fallbacks:string[],reasons:Map<string,string>,skip:string[],now:number}} options - Routing constraints
+ * @returns {Promise<{provider:string,model:string|null,effort:string|null,targets:string|null,reason:string}|false|null>} Replacement, false for original, null to wait
  */
 export const routeJob = async (deps, candidate, options) => {
   const { now, reasons } = options;
@@ -208,7 +218,7 @@ export const routeJob = async (deps, candidate, options) => {
  * Persist the decision inside the lease transaction so replays see it too.
  * @param {QueueDeps} deps - Services
  * @param {Row} candidate - Original job
- * @param {{provider:string,model:string|null,reason:string}} target - Replacement
+ * @param {{provider:string,model:string|null,effort:string|null,targets:string|null,reason:string}} target - Replacement
  * @returns {Promise<void>}
  */
 export const recordFallback = async ({ store }, candidate, target) => {
@@ -222,8 +232,15 @@ export const recordFallback = async ({ store }, candidate, target) => {
     reason: `Ran on ${target.provider} because ${candidate.provider} ${target.reason}`,
   };
   await store.run(
-    'UPDATE jobs SET provider = ?, model = ?, available_at = NULL, metadata = ? WHERE id = ?',
-    [target.provider, target.model, toJson(metadata), candidate.id]
+    'UPDATE jobs SET provider = ?, model = ?, effort = ?, node_targets = ?, available_at = NULL, metadata = ? WHERE id = ?',
+    [
+      target.provider,
+      target.model,
+      target.effort,
+      target.targets,
+      toJson(metadata),
+      candidate.id,
+    ]
   );
 };
 
@@ -242,6 +259,7 @@ export const rejectModel = async (deps, row) => {
   const { fallbacks } = await deps.settings.get('swarm');
   return replacement(deps, row, {
     fallbacks,
+    nodeId: row.lease_node,
     reasons: new Map(),
     skip: [],
     reported: true,

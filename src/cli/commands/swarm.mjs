@@ -165,6 +165,9 @@ export const registerSwarmCommands = (io, program) => {
 
   for (const { name, description, args, toPatch } of SETTERS) {
     const command = swarm.command(name).description(description);
+    if (name === 'use') {
+      command.option('--effort <level>', 'reasoning effort');
+    }
 
     for (const [flags, help, parser] of args) {
       if (parser) {
@@ -176,7 +179,10 @@ export const registerSwarmCommands = (io, program) => {
 
     bind(io, clientOptions(command), async (ctx, ...values) => {
       const client = await ctx.client();
-      const entry = await patchSection(client, 'swarm', toPatch(...values));
+      const entry = await patchSection(client, 'swarm', {
+        ...toPatch(...values),
+        ...(name === 'use' ? { effort: ctx.opts.effort ?? null } : {}),
+      });
 
       ctx.out.result(entry, () => ctx.out.success(`swarm ${name} updated`));
     });

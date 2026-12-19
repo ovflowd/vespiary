@@ -165,29 +165,32 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 
 ### orchestrator
 
-| Key                                        | Default              | Meaning                                                                                                                                                                            |
-| ------------------------------------------ | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `orchestrator.provider`                    | `claude`             | A provider id: `claude`, `codex`, `opencode`, `grok`, `copilot`, `perplexity`, `ollama`, `mlx`                                                                                     |
-| `orchestrator.model`                       | `null`               | Model id; `null` uses the CLI's default                                                                                                                                            |
-| `orchestrator.account`                     | `null`               | Account id; `null` picks one the way a job does                                                                                                                                    |
-| `orchestrator.mode`                        | `tmux`               | `tmux` (long-lived, interactive) or `headless` (one turn per wake)                                                                                                                 |
-| `orchestrator.enabled`                     | `true`               | `false` keeps the orchestrator stopped; jobs still run                                                                                                                             |
-| `orchestrator.promptAppend`                | `''`                 | Your text, added to the built-in instructions (house rules, project notes)                                                                                                         |
-| `orchestrator.statusLine`                  | `true`               | Vespiary's status line in a Claude Code `tmux` session, which records its [usage windows](providers.md#usage-windows); `false` keeps your own status line there                    |
-| `orchestrator.guard.nudgeAfterIdleSec`     | `300`                | Idle this long with work waiting: type a nudge                                                                                                                                     |
-| `orchestrator.guard.nudgeCooldownSec`      | `900`                | At most one nudge this often                                                                                                                                                       |
-| `orchestrator.guard.restartAfterIdleSec`   | `2100`               | Idle this long with work waiting: restart it, continuing the session                                                                                                               |
-| `orchestrator.guard.restartMinIntervalSec` | `3600`               | At most one restart this often                                                                                                                                                     |
-| `orchestrator.guard.heartbeatAfterMin`     | `[30, 60, 120, 240]` | Wake an idle orchestrator with nothing waiting after these many minutes in a row                                                                                                   |
-| `orchestrator.guard.usageLimitAlert`       | `true`               | Alert everyone when a [usage limit](architecture.md#usage-limits) pauses it, and when it resumes                                                                                   |
-| `orchestrator.instances`                   | `[]`                 | More orchestrators besides `main`, each `{ id, provider, model, account, mode, enabled }` with the defaults above ([several orchestrators](architecture.md#several-orchestrators)) |
-| `orchestrator.routing`                     | `least-loaded`       | How new requests and finished jobs are shared out: `least-loaded` or `round-robin`                                                                                                 |
+| Key                                        | Default              | Meaning                                                                                                                                                                                    |
+| ------------------------------------------ | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `orchestrator.provider`                    | `claude`             | A provider id: `claude`, `codex`, `opencode`, `grok`, `copilot`, `perplexity`, `ollama`, `mlx`                                                                                             |
+| `orchestrator.model`                       | `null`               | Model id; `null` uses the CLI's default                                                                                                                                                    |
+| `orchestrator.effort`                      | unset                | Reasoning effort for the main orchestrator                                                                                                                                                 |
+| `orchestrator.account`                     | `null`               | Account id; `null` picks one the way a job does                                                                                                                                            |
+| `orchestrator.mode`                        | `tmux`               | `tmux` (long-lived, interactive) or `headless` (one turn per wake)                                                                                                                         |
+| `orchestrator.enabled`                     | `true`               | `false` keeps the orchestrator stopped; jobs still run                                                                                                                                     |
+| `orchestrator.promptAppend`                | `''`                 | Your text, added to the built-in instructions (house rules, project notes)                                                                                                                 |
+| `orchestrator.statusLine`                  | `true`               | Vespiary's status line in a Claude Code `tmux` session, which records its [usage windows](providers.md#usage-windows); `false` keeps your own status line there                            |
+| `orchestrator.guard.nudgeAfterIdleSec`     | `300`                | Idle this long with work waiting: type a nudge                                                                                                                                             |
+| `orchestrator.guard.nudgeCooldownSec`      | `900`                | At most one nudge this often                                                                                                                                                               |
+| `orchestrator.guard.restartAfterIdleSec`   | `2100`               | Idle this long with work waiting: restart it, continuing the session                                                                                                                       |
+| `orchestrator.guard.restartMinIntervalSec` | `3600`               | At most one restart this often                                                                                                                                                             |
+| `orchestrator.guard.heartbeatAfterMin`     | `[30, 60, 120, 240]` | Wake an idle orchestrator with nothing waiting after these many minutes in a row                                                                                                           |
+| `orchestrator.guard.usageLimitAlert`       | `true`               | Alert everyone when a [usage limit](architecture.md#usage-limits) pauses it, and when it resumes                                                                                           |
+| `orchestrator.instances`                   | `[]`                 | More orchestrators besides `main`, each `{ id, provider, model, effort, account, mode, enabled }` with the defaults above ([several orchestrators](architecture.md#several-orchestrators)) |
+| `orchestrator.routing`                     | `least-loaded`       | How new requests and finished jobs are shared out: `least-loaded` or `round-robin`                                                                                                         |
 
-- The section's own `provider`, `model`, `account`, `mode` and `enabled` are the orchestrator
+- The section's own `provider`, `model`, `effort`, `account`, `mode` and `enabled` are the orchestrator
   `main`. The prompt, `statusLine`, the guard and the routing are shared by every orchestrator. An
   `id` is a lowercase letter and up to 23 lowercase letters, digits or dashes, and `main` is taken.
   `vespiary orchestrators add|set|rm` edits the list.
-- Changing `provider`, `model` or `mode` restarts it. A new provider starts a fresh session.
+- Changes to provider, model, effort or mode take effect on restart. Choose **Restart now**
+  after saving to apply them immediately. Keeping the same provider and account lets the
+  CLI resume its conversation.
   `statusLine` applies from each orchestrator's next session; `vespiary orchestrator restart`
   applies it to `main` now and `vespiary orchestrators restart <id>` to another.
 - It keeps the account its session started on while that account is enabled and not cooling down
@@ -197,18 +200,21 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 
 ### swarm
 
-| Key                       | Default | Meaning                                                                                              |
-| ------------------------- | ------- | ---------------------------------------------------------------------------------------------------- |
-| `swarm.provider`          | `codex` | Default provider for jobs; a job may name another                                                    |
-| `swarm.fallbacks`         | `[]`    | Ordered targets for unpinned jobs when accounts are unavailable, each a provider or `provider:model` |
-| `swarm.model`             | `null`  | Default model for jobs                                                                               |
-| `swarm.maxConcurrentJobs` | `3`     | Jobs at once per node; `cluster.capacity` overrides it on one node                                   |
-| `swarm.maxAttempts`       | `3`     | Tries before a failing job is parked                                                                 |
-| `swarm.defaultMode`       | `rw`    | `rw` (worktree on a branch) or `ro` (read-only)                                                      |
-| `swarm.jobTimeoutMin`     | `240`   | A job running longer is stopped and fails                                                            |
-| `swarm.review.enabled`    | `true`  | The orchestrator reviews finished work with a review job                                             |
-| `swarm.review.provider`   | `null`  | Provider for review jobs; `null` uses the job's own. A different one catches different mistakes.     |
-| `swarm.review.maxRounds`  | `5`     | Review rounds before the orchestrator stops and asks a human                                         |
+| Key                       | Default | Meaning                                                                                                          |
+| ------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------- |
+| `swarm.provider`          | `codex` | Default provider for jobs; a job may name another                                                                |
+| `swarm.fallbacks`         | `[]`    | Ordered targets for unpinned jobs when accounts are unavailable, each a provider or `provider:model`             |
+| `swarm.model`             | `null`  | Default model for jobs                                                                                           |
+| `swarm.effort`            | unset   | Default reasoning effort for this provider                                                                       |
+| `swarm.nodeModels`        | unset   | Node preferences, an array of `{ nodeId, provider, model, effort }` entries managed under Nodes → Model settings |
+| `swarm.fallbackEfforts`   | unset   | Effort by exact fallback target, for example `{"claude:opus":"max"}`                                             |
+| `swarm.maxConcurrentJobs` | `3`     | Jobs at once per node; `cluster.capacity` overrides it on one node                                               |
+| `swarm.maxAttempts`       | `3`     | Tries before a failing job is parked                                                                             |
+| `swarm.defaultMode`       | `rw`    | `rw` (worktree on a branch) or `ro` (read-only)                                                                  |
+| `swarm.jobTimeoutMin`     | `240`   | A job running longer is stopped and fails                                                                        |
+| `swarm.review.enabled`    | `true`  | The orchestrator reviews finished work with a review job                                                         |
+| `swarm.review.provider`   | `null`  | Provider for review jobs; `null` uses the job's own. A different one catches different mistakes.                 |
+| `swarm.review.maxRounds`  | `5`     | Review rounds before the orchestrator stops and asks a human                                                     |
 
 ### providers
 

@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { requireAdmin, requireWholeRead } from '#api/auth/guard.mjs';
 import { actorOf, audit, validate } from '#api/helpers.mjs';
+import { effort } from '#config/effort.mjs';
 import { providerId } from '#config/fields.mjs';
 import {
   MAIN_ORCHESTRATOR,
@@ -48,6 +49,7 @@ export const orchestratorIdParams = z.object({ id: orchestratorId });
 export const addBody = orchestratorInstanceSchema;
 export const updateBody = z.strictObject({
   provider: providerId.optional(),
+  effort,
   model: z.string().min(1).nullable().optional(),
   account: z.string().min(1).nullable().optional(),
   mode: z.enum(['tmux', 'headless']).optional(),
@@ -115,6 +117,7 @@ const idleStatus = async (ctx, fleet, id) => {
     enabled: spec.enabled,
     provider: spec.provider,
     model: spec.model,
+    effort: spec.effort,
     mode: spec.mode,
     session: null,
     attach: { socket: fleet.tmuxSocket(id), session: fleet.tmuxSession(id) },

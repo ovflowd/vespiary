@@ -369,6 +369,7 @@ export class SessionSetup {
       settings: providerSettings,
       allProviders: all.providers,
       model: settings.model,
+      effort: settings.effort,
       mcp: { url: `${this.apiUrl}/mcp`, token: bearer },
       ...this.#hooks(mode, all.security.gate.enabled, settings.statusLine),
       approvalTimeoutSec: all.messaging.approvals.timeoutSec,

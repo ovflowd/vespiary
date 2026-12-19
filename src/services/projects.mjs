@@ -2,7 +2,7 @@ import { isAbsolute } from 'node:path';
 
 import { z } from 'zod';
 
-import { modelId } from '#config/fields.mjs';
+import { providerOverrides } from '#config/effort.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
@@ -72,22 +72,7 @@ const fields = {
   reviewInstall: z.boolean().optional(),
   pushBranches: z.boolean().optional(),
   labels: z.array(z.string().min(1).max(64)).max(32).optional(),
-  providerOverrides: z
-    .record(
-      z.string(),
-      z.union([
-        z.array(z.string()),
-        modelId,
-        z.looseObject({ model: modelId.nullish() }),
-        z.null(),
-      ])
-    )
-    .refine(values =>
-      Object.entries(values).every(
-        ([key, value]) => Array.isArray(value) === (key === 'protectedBranches')
-      )
-    )
-    .optional(),
+  providerOverrides,
 };
 
 export const createSchema = z.discriminatedUnion('sourceKind', [

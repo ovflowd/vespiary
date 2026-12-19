@@ -167,6 +167,9 @@ const commonFlags = (opts, { prefix, tui = false }) => {
     args.push(CLAUDE_FLAGS.settings, settings.path);
   }
 
+  if (opts.effort) {
+    args.push('--effort', opts.effort);
+  }
   if (opts.model) {
     args.push(CLAUDE_FLAGS.model, opts.model);
   }

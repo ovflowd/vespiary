@@ -107,7 +107,7 @@ const StateFacts = ({ data }) =>
     <${Entry} term="State"><${StateBadges} data=${data} /><//>
     ${data.since ? html`<${Entry} term="Since"><${Time} at=${data.since} /><//>` : null}
     <${Entry} term="Provider"
-      >${data.provider ?? DASH}${data.model ? ` · ${data.model}` : ''}<//
+      >${data.provider ?? DASH}${data.model ? ` · ${data.model}` : ''}${data.effort ? ` · ${data.effort}` : ''}<//
     >
     <${Entry} term="Mode">${data.mode ?? DASH}<//>
     <${Entry} term="Usage limits"

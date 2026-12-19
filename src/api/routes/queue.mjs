@@ -376,7 +376,7 @@ const setModel = async (ctx, request) => {
   await audit(ctx.services, request, {
     action: 'job.model',
     target: id,
-    data: { provider: job.provider, model: job.model },
+    data: { provider: job.provider, model: job.model, effort: job.effort },
   });
 
   return mutationResult(ctx, request, job);

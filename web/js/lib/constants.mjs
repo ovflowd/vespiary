@@ -41,6 +41,7 @@ export const USAGE_GROUPS = [
   'provider',
   'account',
   'model',
+  'effort',
   'job',
   'day',
   'node',
