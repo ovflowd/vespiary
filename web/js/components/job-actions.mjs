@@ -232,7 +232,7 @@ export const JobActions = ({ job, reload, onRerun, onDeleted, project }) => {
           )
         : null
     }
-    ${queued ? html`<${JobModelButton} job=${job} reload=${reload} denied=${denied} />` : null}
+    ${queued ? html`<${JobModelButton} key=${job.id} job=${job} reload=${reload} denied=${denied} />` : null}
     ${WAITING.has(job.state) ? html`<${PriorityButton} job=${job} reload=${reload} denied=${denied} />` : null}
     ${queued ? html`<${JobButton} denied=${denied} label=${`Park ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/park`, {}), 'Job parked.')}><${Icon} name="pause" />Park<//>` : null}
     ${job.state === 'parked' ? html`<${JobButton} denied=${denied} label=${`Resume ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/resume`, {}), 'Job resumed.')}><${Icon} name="play" />Resume<//>` : null}

@@ -1,8 +1,9 @@
 import { useState } from 'preact/hooks';
-import { expect, within, userEvent } from 'storybook/test';
+import { expect, within, userEvent, waitFor } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { EditProject } from '../../pages/projects/edit-project.mjs';
+import { JobsTable } from '../../pages/queue.mjs';
 import {
   ModelPicker,
   JobModelButton,
@@ -267,6 +268,90 @@ export const Scopes = {
     }
   },
 };
+
+/**
+ * A live refresh swaps two queued jobs without an outside click dismissing
+ * the picker first.
+ * @param {boolean} project - Apply the choice to the project default
+ * @returns {StoryObj<typeof ModelPicker>} Queue reorder regression
+ */
+const reorderQueue = project => ({
+  render: () => {
+    const [jobs, setJobs] = useState(
+      ['Alpha', 'Beta'].map(title => ({
+        title,
+        id: title.toLowerCase(),
+        projectId: `p-${title.toLowerCase()}`,
+        state: 'queued',
+        provider: 'codex',
+        model: 'gpt-5.5',
+        createdAt: Date.now(),
+      }))
+    );
+    return html`<div onrefresh=${() => setJobs(jobs.toReversed())}>
+      <${JobsTable} active list=${jobs} projects=${[]} reload=${() => {}} />
+    </div>`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const real = globalThis.fetch;
+    const writes = /** @type {string[]} */ ([]);
+    globalThis.fetch = async (input, init) => {
+      const path = new URL(String(input), location.href).pathname;
+      if (init?.body) {
+        writes.push(`${init.method} ${path}`);
+      }
+      if (path.includes('/projects/')) {
+        const id = path.split('/').at(-1);
+        return Response.json({
+          id,
+          version: (id === 'p-alpha' ? 'a' : 'b').repeat(64),
+          providerOverrides: { codex: { model: `${id}-default` } },
+        });
+      }
+      return Response.json(
+        path.endsWith('/models') ? catalogue : { nodes: [] }
+      );
+    };
+    try {
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Model of Alpha' })
+      );
+      if (project) {
+        await userEvent.click(
+          canvas.getByRole('button', { name: 'Project default' })
+        );
+      }
+      const model = await canvas.findByRole('button', {
+        name: project ? 'p-alpha-default' : 'GPT 5.5',
+      });
+      await userEvent.click(model);
+      const choice = await canvas.findByRole('button', { name: 'GPT 4.1' });
+      canvas
+        .getByRole('table')
+        .dispatchEvent(new Event('refresh', { bubbles: true }));
+      await waitFor(() =>
+        expect(canvas.getAllByRole('link')[0]).toHaveTextContent('Beta')
+      );
+      if (choice.isConnected) {
+        if (project) {
+          await canvas.findByRole('button', {
+            name: 'p-beta-default',
+            pressed: true,
+          });
+        }
+        await userEvent.click(choice);
+      }
+      await expect(writes).toEqual([]);
+      await expect(canvas.queryByRole('dialog')).toBeNull();
+    } finally {
+      globalThis.fetch = real;
+    }
+  },
+});
+
+export const ReorderProjectDefault = reorderQueue(true);
+export const ReorderJobOnly = reorderQueue(false);
 
 /** @type {StoryObj<typeof ModelPicker>} */
 export const NodeDefault = {

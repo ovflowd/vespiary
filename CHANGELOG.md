@@ -626,6 +626,9 @@ Each release's notes are its section of this file (see
   added by another editor. Swarm and provider settings reject incompatible
   model and effort choices, even during concurrent project edits.
 
+- When a queue refresh replaces a job in a row, its model picker closes so a
+  selection cannot change another job or its project's default.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,
