@@ -514,7 +514,7 @@ const inputPane = (capture, hints) => {
     }
   }
   // A dim menu selection can use the same marker as the input box.
-  if (hints && blocksTyping(classifyPane(plain, hints))) {
+  if (!box.framed && hints && blocksTyping(classifyPane(plain, hints))) {
     return plain;
   }
   lines.splice(start, end - start, prefix);

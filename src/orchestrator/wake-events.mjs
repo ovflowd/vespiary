@@ -155,7 +155,7 @@ export const deliverQueuedToPane = async driver => {
 };
 
 /**
- * Leave delivery receipts provisional until the provider has a process.
+ * Leave delivery receipts provisional until the turn succeeds.
  * @param {OrchestratorRuntime} runtime - Active session
  * @param {import('./types.d.ts').PaneObservation} observation - Last turn
  */

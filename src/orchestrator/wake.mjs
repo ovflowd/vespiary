@@ -152,12 +152,12 @@ export const trackWaiting = (state, observation, pending, now) => {
  * A stuck input cannot count toward an ignored-response restart. Rebuild
  * the wake from current work so resolved requests are never replayed.
  * @param {GuardState} state - Guard snapshot
- * @param {PendingWork} pending - Work below the job cap
  * @param {string} recover - Exact live automatic input, empty if discarded
  * @param {number} now - Observation time
+ * @param {() => GuardAction|null} [plan] - Rebuild a due wake from current work
  * @returns {GuardAction[]} One recovery, then one alert if still stuck
  */
-export const watchSubmission = (state, pending, recover, now) => {
+export const watchSubmission = (state, recover, now, plan) => {
   const episode = {
     ...(state.submission ?? { since: now, attempted: false, alerted: false }),
   };
@@ -168,8 +168,8 @@ export const watchSubmission = (state, pending, recover, now) => {
   /** @type {GuardAction[]} */
   const actions = [];
   if (now - episode.since >= 60_000) {
-    if (!episode.attempted && hasPendingWork(pending)) {
-      const batch = planBatch(state, pending, now, 0);
+    if (!episode.attempted && plan) {
+      const batch = plan();
       if (batch?.type === 'nudge') {
         actions.push({ ...batch, recover });
         episode.attempted = true;
@@ -223,10 +223,11 @@ export const beforeDelivery = (previous, { state, actions }) => {
  */
 export const sendWake = async (driver, action, planned) => {
   const { runtime } = driver;
-  const delivery = await driver.typeLine(
-    action.text,
-    action.type === 'nudge' ? action.recover : undefined
-  );
+  const usage = action.type === 'nudge' && action.usageRetry;
+  const delivery = await driver.typeLine(action.text, {
+    kind: usage ? 'usage' : action.type,
+    recover: action.type === 'nudge' ? action.recover : undefined,
+  });
   if (delivery !== 'sent') {
     const reason =
       delivery === 'uncertain'
@@ -240,8 +241,8 @@ export const sendWake = async (driver, action, planned) => {
       : reason;
     return;
   }
-  const { signature, selfTyped, lastSubmitted } = runtime.guard;
-  runtime.guard = { ...planned, signature, selfTyped, lastSubmitted };
+  const { signature, selfTyped, outstanding } = runtime.guard;
+  runtime.guard = { ...planned, signature, selfTyped, outstanding };
   if (action.type === 'nudge') {
     if (action.recover !== undefined) {
       runtime.guard.submission = null;
@@ -403,7 +404,10 @@ export const submissionPass = (state, observation, pending, now) => {
     !observation.activity &&
     hasPendingWork(pending);
   if (quiet && (observation.stuckInput || discarded)) {
-    return watchSubmission(state, pending, observation.stuckInput ?? '', now);
+    const plan = hasPendingWork(pending)
+      ? () => planBatch(state, pending, now, 0)
+      : undefined;
+    return watchSubmission(state, observation.stuckInput ?? '', now, plan);
   }
   if (quiet || observation.activity) {
     state.submission = null;

@@ -1,4 +1,3 @@
-import { COMMON_BUSY } from '../constants.mjs';
 import { capabilities } from '../utils.mjs';
 
 /**
@@ -64,7 +63,10 @@ export const CODEX_CREDENTIAL_ENV = Object.freeze([
 ]);
 
 export const CODEX_PANE_HINTS = Object.freeze({
-  busy: [...COMMON_BUSY, /\bWorking \(\d+/],
+  busy: [
+    /^\s*• [^()\n]+\(\d+[smh]\b[^()\n]*\besc to (?:interrupt|cancel)\)\s*$/imu,
+    /^\s*(?:esc to (?:interrupt|cancel)|(?:• )?Working \(\d+[smh][^\n]*\))\s*$/imu,
+  ],
   ready: [/\d+% context left/i, /^\s*›\s*$/m],
   dialog: [
     /Would you like to (run|make|grant|send input)/,

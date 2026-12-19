@@ -1063,6 +1063,10 @@ describe('orchestrator controller (tmux mode)', () => {
       await h.orchestrator.tick();
       h.clock.advance(MIN);
       await h.orchestrator.tick();
+      h.orchestrator.runtime.guard.outstanding = {
+        kind: 'nudge',
+        input: nudge.repeat(copies),
+      };
       h.tmux.state.pane =
         copies === 1 ? `${pane}\nweek 94%\n⏵⏵ auto mode on` : pane;
       if (copies === 1) {

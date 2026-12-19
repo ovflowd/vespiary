@@ -12,9 +12,8 @@ import {
 } from './constants.mjs';
 import { evaluateGuard, initialGuardState } from './guard.mjs';
 import { launchTarget } from './instances.mjs';
-import { pendingNudge } from './messages.mjs';
 import * as panes from './pane.mjs';
-import { submitLine } from './tmux-input.mjs';
+import { observeInput, submitLine } from './tmux-input.mjs';
 import {
   buildInteractiveInvocation,
   describeQuickExit as quickExit,
@@ -36,6 +35,7 @@ import { beforeDelivery, sendWake } from './wake.mjs';
  *   Prepared,
  *   Session,
  *   Tmux,
+ *   Wake,
  * } from './types.d.ts'
  */
 
@@ -203,15 +203,15 @@ export class TmuxDriver {
 
   /**
    * @param {string} text - Message or automatic wake
-   * @param {string} [recover] - Exact stuck input
+   * @param {Wake} [wake] - Automatic delivery
    */
-  async typeLine(text, recover) {
+  async typeLine(text, wake) {
     const { session } = this.runtime;
     const hints = session
       ? this.runtime.getProvider(session.provider).paneHints
       : NO_PANE_HINTS;
 
-    const delivery = await submitLine(this, hints, text, recover);
+    const delivery = await submitLine(this, hints, text, wake);
     // Direct messages can observe activity between guard passes too.
     if (delivery !== 'sent') {
       this.runtime.guard.nudgesInRow = 0;
@@ -373,12 +373,9 @@ export class TmuxDriver {
     const provider = runtime.getProvider(session.provider);
     const text = await panes.captureInput(this.tmux, provider.paneHints);
     const now = runtime.clock.now();
-    const input = panes.promptInput(text);
+    const input = observeInput(runtime.guard, text);
     const view = panes.classifyPane(text, provider.paneHints, now);
-    const stuck =
-      input &&
-      pendingNudge(input) &&
-      panes.paneSignature(input) !== runtime.guard.lastSubmitted;
+    const stuck = runtime.guard.outstanding?.input;
     const pending = await runtime.gatherPending();
     const accountReady = await runtime.accountReady(session, view.screen);
     const result = evaluateGuard({
@@ -387,7 +384,7 @@ export class TmuxDriver {
       observation: {
         alive: true,
         ready: view.ready,
-        stuckInput: stuck ? input : undefined,
+        stuckInput: input ? stuck : undefined,
         draft: Boolean(input && !stuck),
         unreadable: input === null,
         busy: view.busy,

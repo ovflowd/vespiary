@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { stripVTControlCharacters } from 'node:util';
 
 import { createClaudeAdapter } from '#providers/claude/index.mjs';
 import { createCodexAdapter } from '#providers/codex/index.mjs';
@@ -9,6 +11,7 @@ import { waitUntil } from '#test/wait.mjs';
 
 import { nudgeText, pendingNudge } from '../messages.mjs';
 import {
+  classifyPane,
   emptyPrompt,
   promptInput,
   submittedLine,
@@ -78,6 +81,14 @@ it('recognizes complete overflow lists through wraps and rejects edits', () => {
   assert.ok(!pendingNudge(line.replace('and 2 more', 'and my draft')));
 });
 
+/** @param {Harness} h - Test controller @param {string} ref - Approval reference */
+const decide = (h, ref) =>
+  h.orchestrator.runtime.decidedApprovals.set(ref, {
+    ref,
+    state: 'approved',
+    summary: '',
+  });
+
 describe('pane delivery', () => {
   /** @type {Harness} */
   let h;
@@ -88,6 +99,181 @@ describe('pane delivery', () => {
   });
   afterEach(async () => {
     await h.close();
+  });
+
+  for (const stage of [
+    'typing into the orchestrator',
+    'submitting orchestrator input',
+    'clearing a stuck nudge',
+  ]) {
+    it(`preserves a draft started during the leadership check for ${stage}`, async () => {
+      await request(h);
+      const { runtime } = h.orchestrator;
+      if (stage === 'clearing a stuck nudge') {
+        const send = h.tmux.sendKeys;
+        h.tmux.sendKeys = async () => {};
+        await h.orchestrator.tick();
+        h.tmux.sendKeys = send;
+        h.clock.advance(MIN);
+      }
+      const draft = '> my unfinished draft';
+      let changed = false;
+      runtime.stillLeader = async reason => {
+        if (reason === stage) {
+          changed = true;
+          h.tmux.state.pane = draft;
+        }
+        return true;
+      };
+      const count = h.tmux.typed.length;
+      await h.orchestrator.tick();
+      assert.ok(changed);
+      assert.equal(h.tmux.state.pane, draft);
+      assert.equal(
+        h.tmux.typed.length,
+        count + Number(stage.startsWith('submitting'))
+      );
+      assert.equal(h.countOf('orchestrator.nudged'), 0);
+    });
+  }
+
+  it('protects an edited older automatic turn even when it still looks generated', async () => {
+    for (const ref of ['A777', 'A888']) {
+      decide(h, ref);
+      await h.orchestrator.tick();
+      h.clock.advance(MIN);
+    }
+    assert.equal(enters(h), 2);
+    const draft = `> ${String(h.tmux.typed[0]).replace('A777', 'A779')}`;
+    assert.match(draft, /A779/);
+    h.tmux.state.pane = draft;
+    await request(h);
+    await h.orchestrator.tick();
+    h.clock.advance(61_000);
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.state.pane, draft);
+    assert.equal(h.tmux.typed.length, 4);
+  });
+
+  for (const draft of [
+    '› Please explain this quote:\n>',
+    '› Please explain this quote:\n›',
+    '›\n  95% context left',
+    '› Ask Codex to do anything',
+  ]) {
+    it(`preserves Codex input ${JSON.stringify(draft)}`, async () => {
+      h.provider.paneHints = createCodexAdapter().paneHints;
+      const pane = stripVTControlCharacters(
+        fixture('codex-idle-composer')
+      ).replace('› Ask Codex to do anything', draft);
+      h.tmux.state.pane = pane;
+      await request(h);
+      await h.orchestrator.tick();
+      assert.deepEqual(h.tmux.typed, []);
+      assert.equal(h.tmux.state.pane, pane);
+    });
+  }
+
+  for (const change of ['busy status', 'reply in composer']) {
+    it(`retains a decision when Enter produces only a ${change}`, async () => {
+      h.provider.paneHints = createClaudeAdapter().paneHints;
+      h.tmux.state.pane = claude;
+      decide(h, 'A777');
+      h.tmux.sendKeys = async (...keys) => {
+        h.tmux.typed.push(keys);
+        h.tmux.state.pane =
+          change === 'busy status'
+            ? h.tmux.state.pane.replace(
+                /✻ .*/u,
+                '✻ Thinking… (esc to interrupt)'
+              )
+            : h.tmux.state.pane.replace(/❯ .*/u, '$&\n  ⏺ Done');
+      };
+      await h.orchestrator.tick();
+      assert.equal(enters(h), 1);
+      assert.match(String(promptInput(h.tmux.state.pane)), /A777/);
+      assert.ok(h.orchestrator.runtime.decidedApprovals.has('A777'));
+      assert.deepEqual(h.orchestrator.runtime.guard.deliveredAt, {});
+      assert.equal(h.countOf('orchestrator.nudged'), 0);
+    });
+  }
+
+  it('still blocks wakes during a live Codex spinner', () => {
+    const hints = createCodexAdapter().paneHints;
+    assert.ok(classifyPane(fixture('codex-working'), hints).busy);
+  });
+
+  for (const provider of ['Claude', 'Codex']) {
+    it(`wakes despite ${provider} text resembling a terminal control`, async () => {
+      if (provider === 'Claude') {
+        h.provider.paneHints = createClaudeAdapter().paneHints;
+        h.tmux.state.pane = fixture('claude-ghost').replace(
+          /push the refused.*/u,
+          'Allow this change and rerun the tests'
+        );
+      } else {
+        h.provider.paneHints = createCodexAdapter().paneHints;
+        h.tmux.state.pane =
+          '› how do I stop you?\n\n• Press esc to interrupt me while I work.\n\n› \n\n  ? for shortcuts      98% context left';
+      }
+      await request(h);
+      for (let tick = 0; tick < 360; tick++) {
+        h.clock.advance(1000);
+        await h.orchestrator.tick();
+      }
+      assert.ok(enters(h) > 0);
+      assert.ok(h.countOf('orchestrator.nudged') > 0);
+    });
+  }
+
+  it('recovers a swallowed heartbeat when an approval arrives', async () => {
+    await h.orchestrator.tick();
+    const send = h.tmux.sendKeys;
+    h.tmux.sendKeys = async (...keys) => {
+      h.tmux.typed.push(keys);
+    };
+    h.clock.advance(120 * MIN);
+    await h.orchestrator.tick();
+    assert.match(h.tmux.state.pane, /Heartbeat from Vespiary/);
+    h.tmux.sendKeys = send;
+    decide(h, 'A777');
+    h.clock.advance(MIN);
+    await h.orchestrator.tick();
+    assert.equal(enters(h), 4);
+    assert.equal(h.countOf('orchestrator.nudged'), 1);
+    for (let tick = 1; tick < 60; tick++) {
+      h.clock.advance(MIN);
+      await h.orchestrator.tick();
+    }
+    assert.ok(!h.orchestrator.runtime.decidedApprovals.has('A777'));
+    assert.equal(
+      h.tmux.typed.filter(line => String(line).includes('A777')).length,
+      1
+    );
+  });
+
+  it('bounds recovery of swallowed usage retries even during a pause', async () => {
+    h.tmux.state.pane =
+      "> hi\n  ⎿  You've hit your weekly limit · resets Jan 3, 12am (UTC)\n\n> ";
+    await h.orchestrator.tick();
+    const send = h.tmux.sendKeys;
+    h.tmux.sendKeys = async (...keys) => {
+      if (keys[0] === 'Enter') {
+        h.tmux.typed.push(keys);
+        return;
+      }
+      await send(...keys);
+    };
+    h.clock.set(Date.UTC(2026, 0, 3));
+    await h.orchestrator.tick();
+    assert.match(h.tmux.state.pane, /usage limit should have reset/);
+    assert.equal(enters(h), 3);
+    for (let tick = 0; tick < 4; tick++) {
+      h.clock.advance(MIN);
+      await h.orchestrator.tick();
+    }
+    assert.equal(enters(h), 6);
+    assert.equal(alerts(h, 'orchestrator.nudge_pending'), 1);
   });
 
   it('keeps every quoted continuation inside a draft and alerts without typing', async () => {
@@ -176,6 +362,10 @@ describe('pane delivery', () => {
       const send = h.tmux.sendKeys;
       const type = h.tmux.sendLine;
       if (stage === 'clear' || stage === 'retype') {
+        h.orchestrator.runtime.guard.outstanding = {
+          kind: 'nudge',
+          input: nudge,
+        };
         h.tmux.state.pane = `> ${nudge}`;
         await h.orchestrator.tick();
         h.clock.advance(MIN);
@@ -258,6 +448,7 @@ describe('pane delivery', () => {
     h.tmux.sendKeys = async (...keys) => {
       h.tmux.typed.push(keys);
     };
+    h.orchestrator.runtime.guard.outstanding = { kind: 'nudge', input: nudge };
     for (let i = 0; i < 5; i++) {
       h.tmux.state.pane = `> ${nudge}`;
       await h.orchestrator.tick();
@@ -271,6 +462,7 @@ describe('pane delivery', () => {
 
   it('suppresses stale alerts across automatic restarts until the request revision changes', async () => {
     const item = await request(h);
+    h.orchestrator.runtime.guard.outstanding = { kind: 'nudge', input: nudge };
     h.tmux.state.pane = `> ${nudge}`;
     await h.orchestrator.tick();
     h.clock.advance(MIN);
@@ -307,6 +499,43 @@ describe('durable headless delivery', () => {
   afterEach(async () => {
     await h.close();
   });
+
+  for (const failure of ['EPIPE', 'exit 1']) {
+    it(`keeps an admin message queued after ${failure} on resume`, async () => {
+      const { headless, runtime } = h.orchestrator;
+      headless.wakeDebounceMs = MIN;
+      headless.spawn = (command, args, options) => {
+        if (failure === 'exit 1') {
+          return spawn(command, ['-e', 'process.exit(1)'], options);
+        }
+        const child = spawn(command, args, options);
+        child.once('spawn', () => {
+          child.stdin.emit(
+            'error',
+            Object.assign(new Error('broken pipe'), { code: 'EPIPE' })
+          );
+        });
+        return child;
+      };
+      await h.orchestrator.nudge({ by: 'admin', text: 'keep me' });
+      await h.orchestrator.tick();
+      await finishTurn(h);
+      assert.equal(
+        runtime.lastError,
+        failure === 'EPIPE' ? 'prompt delivery failed: EPIPE' : 'exit code 1'
+      );
+      const queued = await queuedMessages(runtime);
+      assert.equal(queued.length, 1);
+      assert.equal(h.countOf('orchestrator.nudged'), 0);
+      headless.spawn = undefined;
+      await h.orchestrator.tick();
+      await finishTurn(h);
+      assert.match(String(h.provider.turns.at(-1)?.initialPrompt), /keep me/);
+      const remaining = await queuedMessages(runtime);
+      assert.deepEqual(remaining, []);
+      assert.equal(h.countOf('orchestrator.nudged'), 1);
+    });
+  }
 
   it('does not acknowledge a failed durable write', async t => {
     t.mock.method(h.services.kv, 'set', async () => {

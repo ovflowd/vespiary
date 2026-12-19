@@ -626,6 +626,12 @@ Each release's notes are its section of this file (see
 - Headless orchestrator messages survive a leadership or mode change while waiting
   for the provider to start.
 
+- The orchestrator rechecks drafts before typing, clearing or submitting input. It can recover
+  a stuck heartbeat or usage retry and waits for a matching submitted turn before marking
+  approvals delivered. Claude suggestions and Codex replies no longer block wakes by mistake.
+- Headless orchestrators keep queued messages if the provider fails to start, resume or read
+  the prompt.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

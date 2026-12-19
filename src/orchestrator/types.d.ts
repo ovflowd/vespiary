@@ -130,6 +130,11 @@ export interface PendingWork {
 
 export type GuardSettings = Settings['orchestrator']['guard'];
 
+export interface Wake {
+  kind: 'nudge' | 'heartbeat' | 'usage';
+  recover?: string;
+}
+
 export interface GuardState {
   /** Pane fingerprint at the last snapshot. */
   signature: string | null;
@@ -142,7 +147,7 @@ export interface GuardState {
   lastBatchAt: number | null;
   waitingSince: Record<string, number>;
   recoveredKeys: string[];
-  lastSubmitted?: string;
+  outstanding?: { kind: Wake['kind']; input: string };
   submission: {
     since: number;
     attempted: boolean;
@@ -218,6 +223,7 @@ export interface PaneObservation {
 export type GuardAction =
   | {
       type: 'nudge';
+      usageRetry?: boolean;
       recover?: string;
       text: string;
       jobIds: string[];

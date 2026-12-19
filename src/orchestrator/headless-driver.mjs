@@ -184,11 +184,11 @@ export class HeadlessDriver {
    *
    * @param {Prepared} prepared - The prepared turn
    * @param {Invocation} invocation - The provider's invocation
-   * @param {{ text: string, reason: string, onStarted?: () => Promise<void> }} turn - The prompt sent and why
+   * @param {{ text: string, reason: string, onSuccess?: () => Promise<void> }} turn - The prompt sent and why
    * the turn runs
    * @returns {Promise<TurnResult|null>} Null if leadership changed
    */
-  async #execute({ adapter, envFor }, invocation, { text, reason, onStarted }) {
+  async #execute({ adapter, envFor }, invocation, { text, reason, onSuccess }) {
     const { runtime } = this;
     await runtime.setState('working', { reason });
     const leading = await runtime.stillLeader('starting the headless provider');
@@ -201,11 +201,6 @@ export class HeadlessDriver {
       return null;
     }
     const result = await runHeadlessTurn({
-      /** A receipt write failure must not detach the running child. */
-      onStarted: () =>
-        onStarted?.().catch(err =>
-          runtime.log.error({ err }, 'headless receipt failed')
-        ) ?? Promise.resolve(),
       invocation: { ...invocation, env: envFor(invocation) },
       adapter,
       cwd: runtime.dir,
@@ -216,6 +211,11 @@ export class HeadlessDriver {
       onUncertain: this.termination.mark,
     });
 
+    if (result.exitCode === 0 && !result.error && onSuccess) {
+      await onSuccess().catch(err =>
+        runtime.log.error({ err }, 'headless receipt failed')
+      );
+    }
     runtime.guard = {
       ...runtime.guard,
       signature: `turn:${++this.#turns}`,
@@ -275,10 +275,10 @@ export class HeadlessDriver {
    *
    * @param {string} prompt - The turn's prompt
    * @param {string} reason - Why it runs
-   * @param {() => Promise<void>} [onStarted] - Delivery receipt
+   * @param {() => Promise<void>} [onSuccess] - Delivery receipt
    * @returns {Promise<TurnResult | null>} The result; null when no turn ran
    */
-  async #runTurn(prompt, reason, onStarted) {
+  async #runTurn(prompt, reason, onSuccess) {
     const { runtime } = this;
     const current = await runtime.activeSettings();
     if (!current.enabled || runtime.manualStop) {
@@ -318,11 +318,8 @@ export class HeadlessDriver {
     }
     runtime.session.accountId = accountId;
     runtime.session.gated = build.gateCommand !== null;
-    const result = await this.#execute(prepared, invocation, {
-      text,
-      reason,
-      onStarted,
-    });
+    const turn = { text, reason, onSuccess };
+    const result = await this.#execute(prepared, invocation, turn);
     if (!result) {
       return null;
     }
@@ -343,13 +340,13 @@ export class HeadlessDriver {
    * @param {string} prompt - The turn's prompt
    * @param {string} reason - Why it runs
    * @param {string[]} refs - Decisions named in this prompt
-   * @param {() => Promise<void>} [onStarted] - Delivery receipt
+   * @param {() => Promise<void>} [onSuccess] - Delivery receipt
    * @returns {Promise<TurnResult | null>} The result; null when no turn ran
    */
-  async #runGuarded(prompt, reason, refs, onStarted) {
+  async #runGuarded(prompt, reason, refs, onSuccess) {
     const { runtime } = this;
     try {
-      const result = await this.#runTurn(prompt, reason, onStarted);
+      const result = await this.#runTurn(prompt, reason, onSuccess);
       if (result && !result.error && refs.length) {
         await acknowledgeDecisions(runtime, refs);
       }
@@ -387,15 +384,15 @@ export class HeadlessDriver {
    * @param {string} prompt - The turn's prompt
    * @param {string} reason - Why it runs
    * @param {string[]} [refs] - Decisions named in this prompt
-   * @param {() => Promise<void>} [onStarted] - Delivery receipt
+   * @param {() => Promise<void>} [onSuccess] - Delivery receipt
    * @returns {boolean} True when preparation started
    */
-  startTurn(prompt, reason, refs = [], onStarted) {
+  startTurn(prompt, reason, refs = [], onSuccess) {
     if (this.#turn || this.runtime.session?.mode !== 'headless') {
       return false;
     }
 
-    this.#turn = this.#runGuarded(prompt, reason, refs, onStarted);
+    this.#turn = this.#runGuarded(prompt, reason, refs, onSuccess);
 
     return true;
   }

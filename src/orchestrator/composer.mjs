@@ -15,12 +15,15 @@ const matchesAny = (patterns, line) =>
   });
 
 /** Standalone decorations next to the live prompt, never arbitrary output. */
+const CODEX_SHORTCUTS = /^\? for shortcuts(?:\s+\d+% context left)?$/iu;
+const CODEX_CONTEXT = /^\d+% context left$/iu;
+const CODEX_KEYS = /^⏎ send\s+⇧⏎ newline\s+⌃T transcript\s+⌃C quit$/u;
 const INPUT_DECORATIONS = [
   /^$/u,
   BOX_RULE,
-  /^\? for shortcuts(?:\s+\d+% context left)?$/iu,
-  /^\d+% context left$/iu,
-  /^⏎ send\s+⇧⏎ newline\s+⌃T transcript\s+⌃C quit$/u,
+  CODEX_SHORTCUTS,
+  CODEX_CONTEXT,
+  CODEX_KEYS,
   /^(?:5h \d+%(?: · week \d+%)?|week \d+%)$/u,
   /^⏵⏵ (?:auto mode on|accept edits on|bypass permissions on)(?: \(shift\+tab to cycle\))?$/iu,
   /^(?:tab agents\s+)?ctrl\+p commands$|^tab agents$/iu,
@@ -65,6 +68,41 @@ export const matchesTurn = (turn, text) => {
 export const PROMPT_PREFIX = /^[>❯›][ \t]?/u;
 
 /**
+ * Codex uses › for its own prompt. A quoted > and lines that look like
+ * a second footer above the actual shortcut row are still input.
+ * @param {string[]} lines - Terminal rows
+ * @param {number} start - Codex marker
+ */
+const codexBox = (lines, start) => {
+  let end = lines.length;
+  while (end > start + 1 && !lines[end - 1].trim()) {
+    end--;
+  }
+  const tail = end;
+  if (
+    CODEX_CONTEXT.test(lines[end - 1].trim()) &&
+    (CODEX_KEYS.test(lines[end - 2]?.trim()) || !lines[end - 2]?.trim())
+  ) {
+    end--;
+  }
+  if (matchesAny([CODEX_KEYS, CODEX_SHORTCUTS], lines[end - 1].trim())) {
+    end--;
+  }
+  // With the live footer visible, consecutive markers after the last
+  // response can be quoted lines in a single draft.
+  if (end < tail) {
+    const reply = lines.findLastIndex(
+      (line, i) => i < start && /^[•■⚠]/u.test(line)
+    );
+    const first = lines.findIndex(
+      (line, i) => i > reply && line.startsWith('›')
+    );
+    return { start: first, end, framed: false };
+  }
+  return { start, end, framed: false };
+};
+
+/**
  * A framed composer owns every row between its rules. In an unframed
  * composer only markers at the left margin start another turn.
  * @param {string[]} lines - Plain terminal rows
@@ -81,10 +119,14 @@ export const inputBox = lines => {
       (line, i) => i < bottom && BOX_RULE.test(line.trimEnd())
     );
     if (top >= 0 && PROMPT_PREFIX.test(lines[top + 1])) {
-      return { start: top + 1, end: bottom };
+      return { start: top + 1, end: bottom, framed: true };
     }
   }
 
+  const codex = lines.findLastIndex(line => line.startsWith('›'));
+  if (codex >= 0) {
+    return codexBox(lines, codex);
+  }
   let end = lines.length;
   while (
     end > marker + 1 &&
@@ -92,7 +134,7 @@ export const inputBox = lines => {
   ) {
     end--;
   }
-  return { start: marker, end };
+  return { start: marker, end, framed: false };
 };
 
 /**
@@ -101,20 +143,18 @@ export const inputBox = lines => {
  */
 export const boxText = (lines, box) => {
   const body = lines.slice(box.start, box.end).join('\n').trimEnd();
-  return body === '› Ask Codex to do anything'
-    ? ''
-    : body.replace(PROMPT_PREFIX, '');
+  return body.replace(PROMPT_PREFIX, '');
 };
 
 /**
  * Match up to the next prompt or reply. A quoted prompt in a multi-line
  * paste belongs to the message until we have seen the whole paste.
- * @param {string[]} lines - Rows above the empty composer
+ * @param {string[]} lines - Rows above the live composer
  * @param {string} text - Expected user turn
  * @param {RegExp[]} activity - Provider reply or working markers
- * @param {boolean} empty - A new composer follows the transcript
+ * @param {boolean} hasComposer - A live composer follows the transcript
  */
-const recordedTurns = (lines, text, activity, empty) => {
+const recordedTurns = (lines, text, activity, hasComposer) => {
   const turns = [];
   for (let i = 0; i < lines.length; i++) {
     if (!PROMPT_PREFIX.test(lines[i])) {
@@ -137,7 +177,7 @@ const recordedTurns = (lines, text, activity, empty) => {
     ) {
       body.pop();
     }
-    if (empty || matchesAny(activity, lines[i + 1] ?? '')) {
+    if (hasComposer || matchesAny(activity, lines[i + 1] ?? '')) {
       turns.push(matchesTurn(body.join('\n'), text));
     }
   }
@@ -157,11 +197,19 @@ export const submittedLine = (before, after, text, hints = NO_PANE_HINTS) => {
   const turns = pane => {
     const lines = pane.split('\n');
     const box = inputBox(lines);
-    const empty = box !== null && boxText(lines, box) === '';
-    if (empty) {
+    // A bare prompt followed by a left-margin provider response has
+    // become history. Never scan for responses within a live input box.
+    const answered =
+      box &&
+      !box.framed &&
+      /^>\s*\S/u.test(lines[box.start]) &&
+      lines
+        .slice(box.start + 1, box.end)
+        .some(line => /^\S/u.test(line) && matchesAny(activity, line));
+    if (box && !answered) {
       lines.length = box.start;
     }
-    return recordedTurns(lines, text, activity, empty);
+    return recordedTurns(lines, text, activity, Boolean(box && !answered));
   };
   const submitted = turns(after);
   return (

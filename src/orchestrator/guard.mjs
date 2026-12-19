@@ -42,6 +42,7 @@ import { screenPass, watchPrompt } from './screens.mjs';
 import {
   checkBlockers,
   wakeAction,
+  watchSubmission,
   submissionPass,
   trackWaiting,
   isRedraw,
@@ -365,7 +366,9 @@ const usageRetry = (state, { now, observation, pending }) => {
     !episode ||
     !observation.limited ||
     observation.busy ||
-    observation.dialog
+    observation.dialog ||
+    observation.prompt ||
+    observation.draft
   ) {
     return null;
   }
@@ -375,15 +378,28 @@ const usageRetry = (state, { now, observation, pending }) => {
     return null;
   }
 
-  state.usageLimit = { ...episode, retriedFor: due };
-  state.lastNudgeAt = now;
-
-  return {
-    type: 'nudge',
-    text: usageRetryText(pending),
-    jobIds: [],
-    approvalRefs: [],
+  /** @returns {GuardAction} Retry only after the current reset. */
+  const plan = () => {
+    state.usageLimit = { ...episode, retriedFor: due };
+    state.lastNudgeAt = now;
+    return {
+      type: 'nudge',
+      usageRetry: true,
+      text: usageRetryText(pending),
+      jobIds: [],
+      approvalRefs: [],
+    };
   };
+  if (observation.stuckInput || state.submission?.empty) {
+    const [action] = watchSubmission(
+      state,
+      observation.stuckInput ?? '',
+      now,
+      plan
+    );
+    return action ?? null;
+  }
+  return plan();
 };
 
 /**

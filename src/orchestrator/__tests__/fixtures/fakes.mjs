@@ -58,8 +58,11 @@ export function createFakeTmux() {
       /^[>❯›]/u.test(stripVTControlCharacters(line))
     );
     const prompt = lines[index] ?? '';
-    lines[index] =
-      `${prompt.replace('› Ask Codex to do anything', '›').split('\x1b[2m')[0].trimEnd()} ${text}`;
+    const plain = stripVTControlCharacters(prompt);
+    const ghost = ['2', '90', '38;5;244', '38;2;153;153;153'].some(style =>
+      prompt.includes(`\x1b[${style}m`)
+    );
+    lines[index] = `${ghost ? `\x1b[0m${plain[0]}` : plain.trimEnd()} ${text}`;
     state.pane = lines.join('\n');
   };
 
@@ -120,14 +123,15 @@ export function createFakeTmux() {
       const lines = stripVTControlCharacters(state.pane).split('\n');
       const index = lines.findLastIndex(line => /^[>❯›]/u.test(line));
       if (keys[0] === 'C-u') {
-        lines[index] = '> ';
+        lines[index] = `${lines[index][0]} `;
         state.pane = lines.join('\n');
       } else if (keys[0] === 'Enter' && last && !Array.isArray(last)) {
         const framed = /^─+$/u.test(lines[index - 1] ?? '');
         const turn =
           typeof last === 'string' ? lines[index] : `> ${last.paste}`;
-        lines[index] = '> ';
-        lines.splice(framed ? index - 1 : index, 0, turn, '');
+        lines[index] = `${lines[index][0]} `;
+        const reply = lines[index].startsWith('›') ? ['• Done', ''] : [];
+        lines.splice(framed ? index - 1 : index, 0, turn, '', ...reply);
         state.pane = lines.join('\n');
       }
       typed.push(keys);
