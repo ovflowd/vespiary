@@ -1,10 +1,12 @@
+import { createRef } from 'preact';
+
 import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
 import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { toast } from '../lib/toast.mjs';
 import { confirmAction } from './dialog.mjs';
-import { PriorityButton } from './job-priority.mjs';
-import { JobModelButton } from './model-picker.mjs';
+import { PriorityButton, PriorityDialog } from './job-priority.mjs';
+import { JobModelButton, JobModelDialog } from './model-picker.mjs';
 import { RowAction, RowActions } from './row-actions.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -189,34 +191,41 @@ export const JobActions = ({ job, reload, onRerun, onDeleted, project }) => {
       (onDeleted ?? reload)();
     }
   };
+  // The menu can disappear while a native dialog is still modal.
+  /** @type {import('preact').RefObject<(() => void) | null>} */
+  const model = createRef();
+  /** @type {import('preact').RefObject<(() => void) | null>} */
+  const priority = createRef();
   const queued = job.state === 'queued';
   const finished = FINISHED.has(job.state);
 
-  return html`<${RowActions} overflow=${`Actions for ${job.title}`}>
-    <${PushBranch} job=${job} reload=${reload} />
-    ${
-      queued
-        ? html`<div class="job-moves" role="group" aria-label="Reorder">
-            ${MOVES.map(
-              ([to, label]) =>
-                html`<${RowAction}
-                  icon=${to}
-                  label=${`${label}: ${job.title}`}
-                  title=${`${label}. ${MOVE_NOTE}`}
-                  denied=${denied}
-                  onClick=${act(() => api.post(`/jobs/${id}/move`, { to }), `Moved ${to}.`, reload)}
-                />`
-            )}
-          </div>`
-        : null
-    }
-    ${queued ? html`<${JobModelButton} job=${job} reload=${reload} denied=${denied} />` : null}
-    ${WAITING.has(job.state) ? html`<${PriorityButton} job=${job} reload=${reload} denied=${denied} />` : null}
-    ${queued ? html`<${RowAction} denied=${denied} label=${`Park ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/park`, {}), 'Job parked.', reload)} icon="pause" title="Park" />` : null}
-    ${job.state === 'parked' ? html`<${RowAction} denied=${denied} label=${`Resume ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/resume`, {}), 'Job resumed.', reload)} icon="play" title="Resume" />` : null}
-    ${RETRYABLE.has(job.state) ? html`<${RowAction} denied=${denied} label=${`Retry ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/retry`, {}), 'Job queued again.', reload)} icon="refresh" title="Retry" />` : null}
-    ${finished ? html`<${RowAction} denied=${denied} label=${`Rerun ${job.title} as a new job`} onClick=${rerun} icon="rerun" title="Rerun" />` : null}
-    ${CANCELLABLE.has(job.state) ? html`<${RowAction} danger denied=${denied} label=${`Cancel ${job.title}`} onClick=${cancel} icon="stop" title="Cancel" />` : null}
-    ${finished && isAdmin() ? html`<${RowAction} danger label=${`Delete ${job.title}`} onClick=${remove} icon="trash" title="Delete" />` : null}
-  <//>`;
+  return html`<${RowActions} overflow=${`Actions for ${job.title}`} key=${id}>
+      <${PushBranch} job=${job} reload=${reload} />
+      ${
+        queued
+          ? html`<div class="job-moves" role="group" aria-label="Reorder">
+              ${MOVES.map(
+                ([to, label]) =>
+                  html`<${RowAction}
+                    icon=${to}
+                    label=${`${label}: ${job.title}`}
+                    title=${`${label}. ${MOVE_NOTE}`}
+                    denied=${denied}
+                    onClick=${act(() => api.post(`/jobs/${id}/move`, { to }), `Moved ${to}.`, reload)}
+                  />`
+              )}
+            </div>`
+          : null
+      }
+      ${queued ? html`<${JobModelButton} job=${job} show=${() => model.current?.()} denied=${denied} />` : null}
+      ${WAITING.has(job.state) ? html`<${PriorityButton} job=${job} show=${() => priority.current?.()} denied=${denied} />` : null}
+      ${queued ? html`<${RowAction} denied=${denied} label=${`Park ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/park`, {}), 'Job parked.', reload)} icon="pause" title="Park" />` : null}
+      ${job.state === 'parked' ? html`<${RowAction} denied=${denied} label=${`Resume ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/resume`, {}), 'Job resumed.', reload)} icon="play" title="Resume" />` : null}
+      ${RETRYABLE.has(job.state) ? html`<${RowAction} denied=${denied} label=${`Retry ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/retry`, {}), 'Job queued again.', reload)} icon="refresh" title="Retry" />` : null}
+      ${finished ? html`<${RowAction} denied=${denied} label=${`Rerun ${job.title} as a new job`} onClick=${rerun} icon="rerun" title="Rerun" />` : null}
+      ${CANCELLABLE.has(job.state) ? html`<${RowAction} danger denied=${denied} label=${`Cancel ${job.title}`} onClick=${cancel} icon="stop" title="Cancel" />` : null}
+      ${finished && isAdmin() ? html`<${RowAction} danger label=${`Delete ${job.title}`} onClick=${remove} icon="trash" title="Delete" />` : null}
+    <//>
+    ${queued ? html`<${JobModelDialog} key=${`model-${job.id}`} job=${job} reload=${reload} showRef=${model} />` : null}
+    ${WAITING.has(job.state) ? html`<${PriorityDialog} key=${`priority-${job.id}`} job=${job} reload=${reload} showRef=${priority} />` : null}`;
 };

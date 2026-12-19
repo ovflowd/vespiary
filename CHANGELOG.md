@@ -618,6 +618,9 @@ Each release's notes are its section of this file (see
 - Compact job actions leave more room for titles and model names. On phones, open the row’s
   actions menu to manage or reorder a job.
 
+- On phones, scrolling a job out of view keeps its Model or Priority dialog visible.
+  Escape closes the active dialog before the job’s actions menu.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

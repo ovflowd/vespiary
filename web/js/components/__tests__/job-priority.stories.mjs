@@ -2,7 +2,11 @@ import { expect, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { JobActions } from '../job-actions.mjs';
-import { PriorityBadge, PriorityButton } from '../job-priority.mjs';
+import {
+  PriorityBadge,
+  PriorityButton,
+  PriorityDialog,
+} from '../job-priority.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -21,7 +25,7 @@ const JOB = {
 export default {
   title: 'Data/JobPriority',
   component: PriorityBadge,
-  subcomponents: { PriorityButton },
+  subcomponents: { PriorityButton, PriorityDialog },
   render: () =>
     html`<p>
         ${JOB.title} <${PriorityBadge} priority=${2} />

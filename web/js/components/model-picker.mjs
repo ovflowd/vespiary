@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useImperativeHandle, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
@@ -168,11 +168,25 @@ export const ModelPicker = ({
 };
 
 /**
- * Edit the selected queued job without submitting a stale provider's model.
- * @param {{job:any,reload:()=>void,denied?:string|null}} props - Queue control
- * @returns {Markup} Button and dialog
+ * Opens the job provider and model editor from the row's actions.
+ * @param {{job:any, denied?:string|null, show:()=>void}} props - Job and editor trigger
+ * @returns {Markup} The action button
  */
-export const JobModelButton = ({ job, reload, denied }) => {
+export const JobModelButton = ({ job, denied, show }) =>
+  html`<${RowAction}
+    icon="chip"
+    title="Model"
+    label=${`Model of ${job.title}`}
+    denied=${denied}
+    onClick=${show}
+  />`;
+
+/**
+ * Edit the selected queued job without submitting a stale provider's model.
+ * @param {{job:any, reload:()=>void, showRef:import('preact').RefObject<(() => void) | null>}} props - Job, refresh and editor trigger
+ * @returns {Markup} The dialog
+ */
+export const JobModelDialog = ({ job, reload, showRef }) => {
   const [open, setOpen] = useState(false);
   const [provider, setProvider] = useState(job.provider);
   const [target, setTarget] = useState(job);
@@ -184,6 +198,7 @@ export const JobModelButton = ({ job, reload, denied }) => {
     setTarget(job);
     setOpen(true);
   };
+  useImperativeHandle(showRef, () => show, [job]);
   /** Save under the queue's state guard. */
   const save = async () => {
     try {
@@ -198,39 +213,32 @@ export const JobModelButton = ({ job, reload, denied }) => {
       toastError(error);
     }
   };
-  return html`<${RowAction}
-      icon="chip"
-      title="Model"
-      label=${`Model of ${job.title}`}
-      denied=${denied}
-      onClick=${show}
+  return html`<${Modal}
+    open=${open}
+    title="Job provider and model"
+    onClose=${() => setOpen(false)}
+    onSubmit=${save}
+  >
+    <${SelectField}
+      label="Provider"
+      value=${provider}
+      options=${providerOptions(nodes, provider).filter(option => !job.accountId || option.value === job.provider)}
+      onChange=${(/** @type {string} */ id) => {
+        setProvider(id);
+        setTarget({ model: '', effort: '' });
+      }}
     />
-    <${Modal}
-      open=${open}
-      title="Job provider and model"
-      onClose=${() => setOpen(false)}
-      onSubmit=${save}
-    >
-      <${SelectField}
-        label="Provider"
-        value=${provider}
-        options=${providerOptions(nodes, provider).filter(option => !job.accountId || option.value === job.provider)}
-        onChange=${(/** @type {string} */ id) => {
-          setProvider(id);
-          setTarget({ model: '', effort: '' });
-        }}
-      />
-      <${ModelPicker}
-        key=${provider}
-        provider=${provider}
-        node=${job.nodeAffinity}
-        value=${model ?? ''}
-        onInput=${(/** @type {string} */ id) => setTarget({ model: id, effort: '' })}
-        effort=${effort}
-        onEffort=${(/** @type {string} */ level) => setTarget({ model, effort: level })}
-      />
-      <${DialogActions} label="Set model" onCancel=${() => setOpen(false)} />
-    <//>`;
+    <${ModelPicker}
+      key=${provider}
+      provider=${provider}
+      node=${job.nodeAffinity}
+      value=${model ?? ''}
+      onInput=${(/** @type {string} */ id) => setTarget({ model: id, effort: '' })}
+      effort=${effort}
+      onEffort=${(/** @type {string} */ level) => setTarget({ model, effort: level })}
+    />
+    <${DialogActions} label="Set model" onCancel=${() => setOpen(false)} />
+  <//>`;
 };
 
 /**
