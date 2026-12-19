@@ -1,8 +1,9 @@
-import { ago, bytes, DASH } from '../lib/format.mjs';
+import { ago, bytes, DASH, plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
+import { variantTags } from '../lib/marketplace.mjs';
 import { ActionButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
-import { ItemCard } from './item-card.mjs';
+import { MarketplaceDetail } from './marketplace.mjs';
 import { ActionsCell } from './row-actions.mjs';
 import { ACTIONS_COLUMN, Badge, DataTable, Meter } from './ui.mjs';
 
@@ -18,7 +19,7 @@ const FITS = /** @type {Record<string, { text: string, tone: Tone }>} */ ({
 });
 
 /** The runtimes' names. */
-const RUNTIME_LABELS = /** @type {Record<string, string>} */ ({
+export const RUNTIME_LABELS = /** @type {Record<string, string>} */ ({
   ollama: 'Ollama',
   mlx: 'MLX',
 });
@@ -44,12 +45,20 @@ export const FitBadge = ({ fit }) => {
  * why it is off on a node that cannot run the runtime.
  *
  * @param
- * {{ variant: any, installed: boolean, onInstall?: () => Promise<unknown>, pulling?: boolean, denied?: string | null }}
+ * {{ variant: any, input:string, nodeId?:string, installed: boolean, onInstall?: () => Promise<unknown>, pulling?: boolean, denied?: string | null }}
  * props - The size, whether the target node has it, what Install does (none
  * for someone who may not), whether it is being pulled and why it cannot be
  * @returns {Markup} The row
  */
-const VariantRow = ({ variant, installed, onInstall, pulling, denied }) => {
+const VariantRow = ({
+  variant,
+  input,
+  nodeId,
+  installed,
+  onInstall,
+  pulling,
+  denied,
+}) => {
   let action = null;
 
   if (installed) {
@@ -74,9 +83,10 @@ const VariantRow = ({ variant, installed, onInstall, pulling, denied }) => {
     <td class="num">${bytes(variant.sizeBytes)}</td>
     <td class="num">${bytes(variant.requiredBytes)}</td>
     <td>${variant.context ?? DASH}</td>
+    <td>${input}</td>
     <td>
       <div class="row">
-        ${(variant.fits ?? []).map((/** @type {any} */ fit) => html`<${FitBadge} fit=${fit} />`)}
+        ${(variant.fits ?? []).filter((/** @type {any} */ fit) => !nodeId || fit.nodeId === nodeId).map((/** @type {any} */ fit) => html`<${FitBadge} fit=${fit} />`)}
       </div>
     </td>
     <${ActionsCell}>${action}<//>
@@ -84,16 +94,22 @@ const VariantRow = ({ variant, installed, onInstall, pulling, denied }) => {
 };
 
 const VARIANT_COLUMNS = [
-  'Size',
+  'Variant',
   { label: 'Download', class: 'num' },
   { label: 'Memory', class: 'num' },
   'Context',
+  'Input',
   'Fits',
   ACTIONS_COLUMN,
 ];
 
 /**
  * @typedef {object} ModelCardProps
+ * @property {string[]} [eligible] - Downloads matching the browse filters
+ * @property {Markup} [selector] - Node selector
+ * @property {string} [updated] - Catalogue date
+ * @property {any[]} [inventory] - This family's installations
+ * @property {(entry:any)=>(runtime:string,model:any)=>Promise<void>} [remove] - Confirm removal
  * @property {any} model - The catalogue entry
  * @property {Set<string>} [installed] - Models the target node has, by
  * `<runtime>:<name>`
@@ -124,6 +140,35 @@ const installDenied = (model, variant, target) => {
 };
 
 /**
+ * @param {Pick<ModelCardProps,'inventory'|'remove'>} props - Per-node status
+ * @returns {Markup} Installed variants and active pulls
+ */
+const Installations = ({ inventory = [], remove }) =>
+  html`<div class="stack">
+    <h3>Installation</h3>
+    ${inventory.map(
+      entry =>
+        html`<div class="stack">
+          <strong>${entry.node.name}</strong>
+          ${entry.error ?? (entry.runtimes.some((/** @type {any} */ r) => r.models.length) ? null : 'Not installed')}
+          ${entry.runtimes.flatMap((/** @type {any} */ r) =>
+            r.models.map(
+              (/** @type {any} */ m) =>
+                html`<div class="row">
+                  <code>${m.name}</code
+                  ><${Badge} tone="ok"
+                    >${m.loaded ? 'In memory' : 'Installed'}<//
+                  >
+                  ${remove && r.runtime === 'ollama' ? html`<${ActionButton} class="small danger" label=${`Remove ${m.name} from ${entry.node.name}`} onClick=${() => remove(entry)(r.runtime, m)}>Remove<//>` : null}
+                </div>`
+            )
+          )}
+          ${entry.pulls.map((/** @type {any} */ pull) => html`<${PullProgress} pull=${pull} />`)}
+        </div>`
+    )}
+  </div>`;
+
+/**
  * A model of the catalogue: its family, license and capabilities, and each
  * size with the nodes it fits.
  *
@@ -131,19 +176,46 @@ const installDenied = (model, variant, target) => {
  * pulling, and what Install does
  * @returns {Markup} The card
  */
-export const ModelCard = ({ model, installed, pulling, onInstall, target }) =>
-  html`<${ItemCard}
-    title=${model.family}
-    subtitle=${`${RUNTIME_LABELS[model.runtime] ?? model.runtime} · ${model.license ?? 'license unknown'}`}
-    aside=${html`<div class="row">
-      ${model.tags.map((/** @type {string} */ tag) => html`<${Badge} plain=${true}>${tag}<//>`)}
+export const ModelCard = ({
+  model,
+  installed,
+  pulling,
+  onInstall,
+  target,
+  selector,
+  eligible,
+  updated,
+  inventory = [],
+  remove,
+}) => {
+  const choices = model.variants.filter(
+    (/** @type {any} */ v) => !eligible || eligible.includes(v.id)
+  );
+  const primary =
+    choices.find((/** @type {any} */ v) => v.default) ?? choices[0];
+  const key = `${model.runtime}:${primary?.id}`;
+  const source = model.sourceUrl;
+  return html`<${MarketplaceDetail}
+    item=${{ name: model.family, icon: model.runtime, tags: [RUNTIME_LABELS[model.runtime], ...model.tags], description: model.description }}
+    action=${html`${selector}
+    ${primary && onInstall && !installed?.has(key) && !pulling?.has(key) ? html`<${ActionButton} class="primary" denied=${installDenied(model, primary, target)} onClick=${() => onInstall(primary)}>Install ${primary.label}<//>` : null}`}
+    metadata=${html`<div class="stack">
+      <a href=${source}
+        >${model.runtime === 'mlx' ? 'Hugging Face' : 'Ollama'} ↗</a
+      >
+      ${model.downloads ? html`<span>${model.downloads.toLocaleString()} downloads</span>` : null}
+      <span>License · ${model.license ?? DASH}</span>
+      ${updated ? html`<span>Updated ${updated}</span>` : null}
+      <${Installations} inventory=${inventory} remove=${remove} />
     </div>`}
   >
-    ${model.description ? html`<p class="muted small">${model.description}</p>` : null}
+    <h3>Variants</h3>
     <${DataTable} caption=${`${model.family} sizes`} columns=${VARIANT_COLUMNS}>
       ${model.variants.map(
         (/** @type {any} */ variant) =>
           html`<${VariantRow}
+            nodeId=${target?.id}
+            input=${variantTags(model.tags, variant).includes('vision') ? 'Text, image' : 'Text'}
             variant=${variant}
             installed=${installed?.has(`${model.runtime}:${variant.id}`) ?? false}
             pulling=${pulling?.has(`${model.runtime}:${variant.id}`) ?? false}
@@ -152,7 +224,15 @@ export const ModelCard = ({ model, installed, pulling, onInstall, target }) =>
           />`
       )}
     <//>
+    <h3>About ${model.family}</h3>
+    <p>
+      ${plural(model.variants.length, 'variant')} for
+      ${RUNTIME_LABELS[model.runtime]}.
+      ${primary ? `The suggested download is ${primary.label} (${bytes(primary.sizeBytes)}).` : 'No variant matches the current filters.'}
+      <a href=${source}>Read the model card</a>
+    </p>
   <//>`;
+};
 
 /**
  * A pull's progress: a bar while Ollama reports bytes, its status otherwise,

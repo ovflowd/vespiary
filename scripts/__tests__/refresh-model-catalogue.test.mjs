@@ -21,6 +21,8 @@ const row = (id, facts) =>
 const PAGE = `<!doctype html><html><head>
 <meta name="description" content="Qwen3 is the latest generation of models &amp; more." />
 </head><body>
+<span >1.2M</span><span class="hidden sm:flex">&nbsp;Downloads</span>
+<span title="Oct 10, 2025 8:18 PM UTC">Updated</span>
 <span class="inline-flex items-center rounded-md bg-indigo-50 px-2">tools</span>
 <span class="inline-flex items-center rounded-md bg-indigo-50 px-2">thinking</span>
 <span class="inline-flex items-center rounded-md bg-indigo-50 px-2">cloud</span>
@@ -45,7 +47,12 @@ const fetcher = async input => {
   }
 
   if (url.includes('huggingface.co')) {
-    return Response.json({ siblings: [{ size: 7 }], cardData: {} });
+    return Response.json({
+      downloadsAllTime: 1234,
+      lastModified: '2025-03-01T10:00:00Z',
+      siblings: [{ size: 7 }],
+      cardData: {},
+    });
   }
 
   return new Response('gone', { status: 404 });
@@ -125,6 +132,10 @@ describe('refresh-model-catalogue', () => {
 
     assert.equal(catalogue.refreshedAt, '2026-12-18');
     assert.equal(catalogue.models[0].variants.length, 2);
+    assert.equal(catalogue.models[0].downloads, 1200000);
+    assert.equal(catalogue.models[0].updatedAt, '2025-10-10');
+    assert.equal(catalogue.models[1].downloads, 1234);
+    assert.equal(catalogue.models[1].updatedAt, '2025-03-01');
     assert.equal(catalogue.models[1].variants[0].sizeBytes, 7);
     assert.equal(catalogue.models[1].license, 'MIT');
     assert.deepEqual(catalogue.models[2], gone);

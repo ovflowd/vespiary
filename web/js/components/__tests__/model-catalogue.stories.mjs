@@ -1,6 +1,9 @@
-import { expect, fn, within } from 'storybook/test';
+import { expect, fn, within, userEvent } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
+import { location } from '../../lib/router.mjs';
+import { ModelsPanel } from '../../pages/integrations/models.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 import {
   FitBadge,
   InstalledModels,
@@ -15,6 +18,8 @@ const GB = 1e9;
 const QWEN3 = {
   runtime: 'ollama',
   name: 'qwen3',
+  sourceUrl: 'https://ollama.com/library/qwen3',
+  downloads: 48000000,
   family: 'Qwen3',
   description:
     'Qwen3 is the latest generation of large language models in Qwen series.',
@@ -70,6 +75,8 @@ const QWEN3 = {
 const QWEN3_MLX = {
   runtime: 'mlx',
   name: 'qwen3-mlx',
+  sourceUrl: 'https://huggingface.co/mlx-community/Qwen3-8B-4bit',
+  downloads: 470230,
   family: 'Qwen3 (MLX)',
   license: 'Apache-2.0',
   tags: ['tools', 'thinking'],
@@ -250,4 +257,139 @@ export const States = {
         )}
       </div>
     </div>`,
+};
+
+/** @type {StoryObj<typeof ModelCard>} */
+export const ModelDetails = {
+  args: {
+    inventory: [
+      {
+        ...NODE,
+        runtimes: [
+          { ...NODE.runtimes[0], models: [NODE.runtimes[0].models[0]] },
+        ],
+      },
+    ],
+    updated: '2025-10-10',
+    remove: () => fn(),
+    selector: html`<span>Install on node-1</span>`,
+  },
+};
+
+/** @type {StoryObj<typeof ModelCard>} */
+export const BrowseModels = {
+  beforeEach: () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async input => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/models')) {
+        return Response.json({ nodes: [{ ...NODE, pulls: [] }] });
+      }
+      if (url.endsWith('/api/v1/models/catalogue')) {
+        return Response.json({
+          models: [QWEN3, QWEN3_MLX],
+          refreshedAt: '2026-12-18',
+        });
+      }
+      return real(input);
+    };
+    return () => {
+      globalThis.fetch = real;
+    };
+  },
+  render: () => html`<${ModelsPanel} />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const chip = await canvas.findByRole('button', { name: 'Ollama' });
+    await userEvent.click(chip);
+    const result = await canvas.findByRole('link', {
+      name: /Qwen3.*Installed on 1 node/,
+    });
+    await expect(result).toHaveAttribute(
+      'href',
+      '#/integrations/models/qwen3?category=ollama'
+    );
+    await expect(canvas.queryByText('Qwen3 (MLX)')).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: 'All' }));
+  },
+};
+
+const pull = fn();
+/** @type {StoryObj<typeof ModelCard>} */
+export const ConfirmInstall = {
+  beforeEach: () => {
+    const real = globalThis.fetch;
+    const previous = location.value;
+    const url = window.location.href;
+    location.value = {
+      path: '/integrations/models/qwen3',
+      query: new URLSearchParams('q=Qwen3:30b&size=large&node=missing'),
+    };
+    pull.mockClear();
+    globalThis.fetch = async (input, init) => {
+      const path = String(input);
+      if (path.endsWith('/models')) {
+        return Response.json({ nodes: [{ ...NODE, runtimes: [], pulls: [] }] });
+      }
+      if (path.endsWith('/models/catalogue')) {
+        return Response.json({ models: [QWEN3] });
+      }
+      if (path.endsWith('/models/pull')) {
+        pull(init?.method, JSON.parse(String(init?.body)));
+        return Response.json({});
+      }
+      return real(input, init);
+    };
+    return () => {
+      globalThis.fetch = real;
+      window.history.replaceState(null, '', url);
+      location.value = previous;
+    };
+  },
+  render: () =>
+    html`<div><${ModelsPanel} name="qwen3" /><${ConfirmHost} /></div>`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const target = await canvas.findByRole('combobox', { name: 'Install on' });
+    await canvas.findByText('qwen3:30b');
+    await expect(target).toHaveValue('');
+    await expect(canvas.queryByRole('button', { name: /^Install/ })).toBeNull();
+    await userEvent.selectOptions(target, 'n1');
+    await expect(
+      canvas.queryByRole('button', { name: 'Install 8b' })
+    ).toBeNull();
+    let count = 0;
+    for (const [name, model, size] of [
+      ['Install 30b', 'qwen3:30b', '18 GiB'],
+      ['Install qwen3:8b', 'qwen3:8b', '4.8 GiB'],
+    ]) {
+      for (const choice of ['Cancel', 'Install']) {
+        const button = await canvas.findByRole('button', { name });
+        await userEvent.click(button);
+        const dialog = await canvas.findByRole('dialog', {
+          name: `Install ${model}?`,
+        });
+        await expect(dialog).toHaveTextContent(
+          `Download ${size} to node-1 (n1).`
+        );
+        await expect(pull).toHaveBeenCalledTimes(count);
+        const closed = new Promise(resolve =>
+          dialog.addEventListener('close', resolve, { once: true })
+        );
+        await userEvent.click(
+          within(dialog).getByRole('button', { name: choice })
+        );
+        await closed;
+        if (choice === 'Install') {
+          count += 1;
+          await expect(pull).toHaveBeenLastCalledWith('POST', {
+            node: 'n1',
+            runtime: 'ollama',
+            model,
+          });
+        }
+        await expect(pull).toHaveBeenCalledTimes(count);
+      }
+    }
+  },
 };

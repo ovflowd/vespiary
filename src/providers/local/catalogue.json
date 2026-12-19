@@ -22,7 +22,10 @@
           "sizeBytes": 290000000000,
           "context": "256K"
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/qwen3-coder",
+      "updatedAt": "2025-09-23",
+      "downloads": 12100000
     },
     {
       "runtime": "ollama",
@@ -81,7 +84,10 @@
           "sizeBytes": 142000000000,
           "context": "256K"
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/qwen3",
+      "updatedAt": "2025-10-10",
+      "downloads": 48000000
     },
     {
       "runtime": "ollama",
@@ -104,7 +110,10 @@
           "sizeBytes": 65000000000,
           "context": "128K"
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/gpt-oss",
+      "updatedAt": "2026-10-09",
+      "downloads": 16700000
     },
     {
       "runtime": "ollama",
@@ -157,7 +166,10 @@
           "sizeBytes": 404000000000,
           "context": "160K"
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/deepseek-r1",
+      "updatedAt": "2025-07-02",
+      "downloads": 96100000
     },
     {
       "runtime": "ollama",
@@ -198,7 +210,10 @@
           "sizeBytes": 17000000000,
           "context": "128K"
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/gemma3",
+      "updatedAt": "2026-10-09",
+      "downloads": 42700000
     },
     {
       "runtime": "ollama",
@@ -221,7 +236,10 @@
           "context": "32K",
           "default": true
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/gemma3n",
+      "updatedAt": "2026-10-14",
+      "downloads": 2700000
     },
     {
       "runtime": "ollama",
@@ -250,7 +268,10 @@
           "sizeBytes": 243000000000,
           "context": "128K"
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/llama3.1",
+      "updatedAt": "2024-11-30",
+      "downloads": 121900000
     },
     {
       "runtime": "ollama",
@@ -273,7 +294,10 @@
           "context": "128K",
           "default": true
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/llama3.2",
+      "updatedAt": "2024-09-25",
+      "downloads": 89900000
     },
     {
       "runtime": "ollama",
@@ -290,7 +314,10 @@
           "context": "128K",
           "default": true
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/llama3.3",
+      "updatedAt": "2024-12-06",
+      "downloads": 4600000
     },
     {
       "runtime": "ollama",
@@ -313,7 +340,10 @@
           "sizeBytes": 245000000000,
           "context": "1M"
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/llama4",
+      "updatedAt": "2025-06-16",
+      "downloads": 2000000
     },
     {
       "runtime": "ollama",
@@ -360,7 +390,10 @@
           "sizeBytes": 20000000000,
           "context": "32K"
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/qwen2.5-coder",
+      "updatedAt": "2025-05-28",
+      "downloads": 25400000
     },
     {
       "runtime": "ollama",
@@ -413,7 +446,10 @@
           "sizeBytes": 47000000000,
           "context": "32K"
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/qwen2.5",
+      "updatedAt": "2024-09-19",
+      "downloads": 51500000
     },
     {
       "runtime": "ollama",
@@ -448,7 +484,10 @@
           "sizeBytes": 49000000000,
           "context": "125K"
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/qwen2.5vl",
+      "updatedAt": "2025-05-22",
+      "downloads": 7100000
     },
     {
       "runtime": "ollama",
@@ -495,7 +534,10 @@
           "sizeBytes": 143000000000,
           "context": "256K"
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/qwen3-vl",
+      "updatedAt": "2026-10-20",
+      "downloads": 8100000
     },
     {
       "runtime": "ollama",
@@ -512,7 +554,10 @@
           "context": "32K",
           "default": true
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/mistral",
+      "updatedAt": "2025-07-13",
+      "downloads": 34500000
     },
     {
       "runtime": "ollama",
@@ -529,7 +574,10 @@
           "context": "128K",
           "default": true
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/mistral-small3.2",
+      "updatedAt": "2025-06-20",
+      "downloads": 2600000
     },
     {
       "runtime": "ollama",
@@ -546,7 +594,10 @@
           "context": "1000K",
           "default": true
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/mistral-nemo",
+      "updatedAt": "2025-07-23",
+      "downloads": 5900000
     },
     {
       "runtime": "ollama",
@@ -563,7 +614,10 @@
           "context": "128K",
           "default": true
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/devstral",
+      "updatedAt": "2025-07-04",
+      "downloads": 1200000
     },
     {
       "runtime": "ollama",
@@ -580,7 +634,10 @@
           "context": "32K",
           "default": true
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/codestral",
+      "updatedAt": "2024-09-03",
+      "downloads": 1400000
     },
     {
       "runtime": "ollama",
@@ -597,7 +654,10 @@
           "context": "39K",
           "default": true
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/magistral",
+      "updatedAt": "2025-06-16",
+      "downloads": 1500000
     },
     {
       "runtime": "ollama",
@@ -614,7 +674,10 @@
           "context": "16K",
           "default": true
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/phi4",
+      "updatedAt": "2025-01-08",
+      "downloads": 7900000
     },
     {
       "runtime": "ollama",
@@ -631,7 +694,10 @@
           "context": "128K",
           "default": true
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/phi4-mini",
+      "updatedAt": "2025-02-28",
+      "downloads": 2000000
     },
     {
       "runtime": "ollama",
@@ -648,7 +714,10 @@
           "context": "32K",
           "default": true
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/phi4-reasoning",
+      "updatedAt": "2025-05-01",
+      "downloads": 1800000
     },
     {
       "runtime": "ollama",
@@ -671,7 +740,10 @@
           "context": "128K",
           "default": true
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/granite3.3",
+      "updatedAt": "2025-04-16",
+      "downloads": 1200000
     },
     {
       "runtime": "ollama",
@@ -688,7 +760,10 @@
           "context": "40K",
           "default": true
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/qwq",
+      "updatedAt": "2025-03-13",
+      "downloads": 2300000
     },
     {
       "runtime": "ollama",
@@ -711,7 +786,10 @@
           "sizeBytes": 133000000000,
           "context": "4K"
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/deepseek-coder-v2",
+      "updatedAt": "2024-09-06",
+      "downloads": 3500000
     },
     {
       "runtime": "ollama",
@@ -740,7 +818,10 @@
           "sizeBytes": 9100000000,
           "context": "16K"
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/starcoder2",
+      "updatedAt": "2024-09-06",
+      "downloads": 3200000
     },
     {
       "runtime": "ollama",
@@ -769,7 +850,10 @@
           "sizeBytes": 20000000000,
           "context": "4K"
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/llava",
+      "updatedAt": "2024-02-01",
+      "downloads": 15600000
     },
     {
       "runtime": "ollama",
@@ -786,7 +870,10 @@
           "context": "32K",
           "default": true
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/minicpm-v",
+      "updatedAt": "2024-11-18",
+      "downloads": 5900000
     },
     {
       "runtime": "ollama",
@@ -815,7 +902,10 @@
           "context": "8K",
           "default": true
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/smollm2",
+      "updatedAt": "2024-11-01",
+      "downloads": 4300000
     },
     {
       "runtime": "ollama",
@@ -838,7 +928,10 @@
           "sizeBytes": 8400000000,
           "context": "4K"
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/olmo2",
+      "updatedAt": "2025-01-11",
+      "downloads": 3800000
     },
     {
       "runtime": "ollama",
@@ -861,7 +954,10 @@
           "sizeBytes": 274000000,
           "context": "2K"
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/nomic-embed-text",
+      "updatedAt": "2024-02-21",
+      "downloads": 101200000
     },
     {
       "runtime": "ollama",
@@ -890,7 +986,10 @@
           "context": "40K",
           "default": true
         }
-      ]
+      ],
+      "sourceUrl": "https://ollama.com/library/qwen3-embedding",
+      "updatedAt": "2025-09-23",
+      "downloads": 5300000
     },
     {
       "runtime": "mlx",
@@ -904,15 +1003,18 @@
           "id": "mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit",
           "label": "30B A3B 4-bit",
           "sizeBytes": 17197118924,
-          "context": null
+          "context": "256K"
         },
         {
           "id": "mlx-community/Qwen3-Coder-30B-A3B-Instruct-8bit",
           "label": "30B A3B 8-bit",
           "sizeBytes": 32456773757,
-          "context": null
+          "context": "256K"
         }
-      ]
+      ],
+      "sourceUrl": "https://huggingface.co/mlx-community/Qwen3-Coder-30B-A3B-Instruct-4bit",
+      "downloads": 143986,
+      "updatedAt": "2025-08-06"
     },
     {
       "runtime": "mlx",
@@ -926,27 +1028,30 @@
           "id": "mlx-community/Qwen3-4B-4bit",
           "label": "4B 4-bit",
           "sizeBytes": 2278972183,
-          "context": null
+          "context": "40K"
         },
         {
           "id": "mlx-community/Qwen3-8B-4bit",
           "label": "8B 4-bit",
           "sizeBytes": 4623784971,
-          "context": null
+          "context": "40K"
         },
         {
           "id": "mlx-community/Qwen3-14B-4bit",
           "label": "14B 4-bit",
           "sizeBytes": 8323870520,
-          "context": null
+          "context": "40K"
         },
         {
           "id": "mlx-community/Qwen3-30B-A3B-4bit",
           "label": "30B A3B 4-bit",
           "sizeBytes": 17190786248,
-          "context": null
+          "context": "40K"
         }
-      ]
+      ],
+      "sourceUrl": "https://huggingface.co/mlx-community/Qwen3-4B-4bit",
+      "downloads": 1285797,
+      "updatedAt": "2025-04-29"
     },
     {
       "runtime": "mlx",
@@ -960,9 +1065,12 @@
           "id": "mlx-community/gpt-oss-20b-MXFP4-Q8",
           "label": "20B MXFP4",
           "sizeBytes": 12104218243,
-          "context": null
+          "context": "128K"
         }
-      ]
+      ],
+      "sourceUrl": "https://huggingface.co/mlx-community/gpt-oss-20b-MXFP4-Q8",
+      "downloads": 8111964,
+      "updatedAt": "2026-03-19"
     },
     {
       "runtime": "mlx",
@@ -976,21 +1084,24 @@
           "id": "mlx-community/gemma-3-4b-it-4bit",
           "label": "4B 4-bit",
           "sizeBytes": 3439897526,
-          "context": null
+          "context": "128K"
         },
         {
           "id": "mlx-community/gemma-3-12b-it-4bit",
           "label": "12B 4-bit",
           "sizeBytes": 8068021302,
-          "context": null
+          "context": "128K"
         },
         {
           "id": "mlx-community/gemma-3-27b-it-4bit",
           "label": "27B 4-bit",
           "sizeBytes": 16873384701,
-          "context": null
+          "context": "128K"
         }
-      ]
+      ],
+      "sourceUrl": "https://huggingface.co/mlx-community/gemma-3-4b-it-4bit",
+      "downloads": 747345,
+      "updatedAt": "2025-03-21"
     },
     {
       "runtime": "mlx",
@@ -1004,15 +1115,18 @@
           "id": "mlx-community/Llama-3.2-3B-Instruct-4bit",
           "label": "3.2 3B 4-bit",
           "sizeBytes": 1824825759,
-          "context": null
+          "context": "128K"
         },
         {
           "id": "mlx-community/Meta-Llama-3.1-8B-Instruct-4bit",
           "label": "3.1 8B 4-bit",
           "sizeBytes": 4526698444,
-          "context": null
+          "context": "128K"
         }
-      ]
+      ],
+      "sourceUrl": "https://huggingface.co/mlx-community/Llama-3.2-3B-Instruct-4bit",
+      "downloads": 4241473,
+      "updatedAt": "2025-03-05"
     },
     {
       "runtime": "mlx",
@@ -1026,9 +1140,12 @@
           "id": "mlx-community/Mistral-7B-Instruct-v0.3-4bit",
           "label": "7B 4-bit",
           "sizeBytes": 4080222853,
-          "context": null
+          "context": "32K"
         }
-      ]
+      ],
+      "sourceUrl": "https://huggingface.co/mlx-community/Mistral-7B-Instruct-v0.3-4bit",
+      "downloads": 297526,
+      "updatedAt": "2024-06-18"
     },
     {
       "runtime": "mlx",
@@ -1042,9 +1159,12 @@
           "id": "mlx-community/Devstral-Small-2505-4bit",
           "label": "24B 4-bit",
           "sizeBytes": 13277563657,
-          "context": null
+          "context": "128K"
         }
-      ]
+      ],
+      "sourceUrl": "https://huggingface.co/mlx-community/Devstral-Small-2505-4bit",
+      "downloads": 173772,
+      "updatedAt": "2025-05-21"
     },
     {
       "runtime": "mlx",
@@ -1058,9 +1178,12 @@
           "id": "mlx-community/DeepSeek-R1-Distill-Qwen-14B-4bit",
           "label": "Qwen 14B 4-bit",
           "sizeBytes": 8321034914,
-          "context": null
+          "context": "128K"
         }
-      ]
+      ],
+      "sourceUrl": "https://huggingface.co/mlx-community/DeepSeek-R1-Distill-Qwen-14B-4bit",
+      "downloads": 241838,
+      "updatedAt": "2025-02-26"
     },
     {
       "runtime": "mlx",
@@ -1074,9 +1197,12 @@
           "id": "mlx-community/phi-4-4bit",
           "label": "14B 4-bit",
           "sizeBytes": 8256387316,
-          "context": null
+          "context": "16K"
         }
-      ]
+      ],
+      "sourceUrl": "https://huggingface.co/mlx-community/phi-4-4bit",
+      "downloads": 880912,
+      "updatedAt": "2025-01-12"
     }
   ]
 }

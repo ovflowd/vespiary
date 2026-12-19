@@ -1,0 +1,115 @@
+/**
+ * @typedef {object} Listing
+ * @property {string} id
+ * @property {string} name
+ * @property {string} icon
+ * @property {string} category
+ * @property {string} description
+ * @property {string[]} tags
+ * @property {string} meta
+ * @property {number | null} count
+ * @property {number} [downloads]
+ * @property {number} recent
+ * @property {{id:string,tags?:string[],sizeBytes:number,fits:boolean,installed:boolean}[]} [sizes]
+ */
+
+/**
+ * @param {string[]} tags - Family capabilities
+ * @param {{id:string,tags?:string[]}} variant - Download
+ * @returns {string[]} Capabilities for this download
+ */
+export const variantTags = (tags, variant) =>
+  variant.tags ??
+  (['gemma3:270m', 'gemma3:1b'].includes(variant.id)
+    ? tags.filter(tag => tag !== 'vision')
+    : tags);
+
+/**
+ * Match size, node and installation on the same variant.
+ * @param {NonNullable<Listing['sizes']>[number]} size - One download
+ * @param {URLSearchParams} query - Browse filters
+ * @returns {boolean} Whether the variant qualifies
+ */
+const matchesSize = (size, query) => {
+  let group = 'large';
+  if (size.sizeBytes < 4e9) {
+    group = 'small';
+  } else if (size.sizeBytes < 16e9) {
+    group = 'medium';
+  }
+  return (
+    (!query.get('size') || query.get('size') === group) &&
+    (!query.get('fit') || size.fits) &&
+    (query.get('state') !== 'installed' || size.installed)
+  );
+};
+
+/**
+ * Search all terms and rank by activity or the smallest eligible download.
+ * @param {Listing[]} items - Catalogue entries
+ * @param {URLSearchParams} query - Browse filters
+ * @returns {Listing[]} Matching entries
+ */
+export const browse = (items, query) => {
+  const words = (query.get('q') ?? '').toLowerCase().trim().split(/\s+/);
+  const sort = query.get('sort') || 'popular';
+  const state = query.get('state');
+  const tag = query.get('tag');
+  const category = query.get('category');
+  const matches = items.flatMap(item => {
+    if (category && item.category !== category) {
+      return [];
+    }
+    if (state === 'available' && item.count !== 0) {
+      return [];
+    }
+    if (state === 'installed' && !item.sizes && !item.count) {
+      return [];
+    }
+    /**
+     * @param {string[]} tags - Capabilities
+     * @param {string} id - Variant name
+     * @returns {boolean} Whether all terms match
+     */
+    const matchesText = (tags, id) => {
+      const family = [item.id, item.name, item.description, item.category];
+      const text = [...family, ...tags, id].join(' ').toLowerCase();
+      return (
+        (!tag || tags.includes(tag)) && words.every(word => text.includes(word))
+      );
+    };
+    if (!item.sizes) {
+      return matchesText(item.tags, '') ? [{ item, minimum: Infinity }] : [];
+    }
+    const sizes = item.sizes.filter(
+      size =>
+        matchesSize(size, query) &&
+        matchesText(variantTags(item.tags, size), size.id)
+    );
+    return sizes.length
+      ? [
+          {
+            item: { ...item, sizes },
+            minimum: Math.min(...sizes.map(size => size.sizeBytes)),
+          },
+        ]
+      : [];
+  });
+  return matches
+    .toSorted((a, b) => {
+      if (sort === 'size') {
+        return a.minimum - b.minimum;
+      }
+      if (sort === 'newest') {
+        return b.item.recent - a.item.recent;
+      }
+      if (sort === 'name') {
+        return a.item.name.localeCompare(b.item.name, 'en', { numeric: true });
+      }
+      return (
+        (b.item.downloads ?? b.item.count ?? 0) -
+        (a.item.downloads ?? a.item.count ?? 0)
+      );
+    })
+    .map(row => row.item);
+};

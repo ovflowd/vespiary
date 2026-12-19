@@ -180,6 +180,34 @@ const get = async (fetcher, url) => {
 };
 
 /**
+ * Ollama rounds downloads on the public page. Keep the last snapshot if
+ * the counters disappear from the markup.
+ * @param {string} html - Library page
+ * @returns {{updatedAt?:string, downloads?:number}} Published statistics
+ */
+const libraryStats = html => {
+  const count =
+    /<span[^>]*>([\d.,]+)([KMB]?)<\/span>\s*<span[^>]*>&nbsp;Downloads/.exec(
+      html
+    );
+  const updated = Date.parse(/title="([^"]+ UTC)"/.exec(html)?.[1] ?? '');
+  const units = /** @type {Record<string,number>} */ ({
+    K: 1e3,
+    M: 1e6,
+    B: 1e9,
+  });
+  const downloads = count
+    ? Number(count[1].replaceAll(',', '')) * (units[count[2]] ?? 1)
+    : Number.NaN;
+  return {
+    ...(Number.isFinite(downloads) ? { downloads: Math.round(downloads) } : {}),
+    ...(Number.isFinite(updated)
+      ? { updatedAt: new Date(updated).toISOString().slice(0, 10) }
+      : {}),
+  };
+};
+
+/**
  * One Ollama model, refreshed from its library page.
  *
  * @param {any} entry - The catalogue entry
@@ -197,6 +225,8 @@ const refreshOllama = async (entry, fetcher) => {
 
   return {
     ...entry,
+    ...libraryStats(html),
+    sourceUrl: `${OLLAMA_LIBRARY}/${entry.name}`,
     description: page.description ?? entry.description,
     tags: page.tags,
     variants: page.variants,
@@ -213,6 +243,8 @@ const refreshOllama = async (entry, fetcher) => {
 const refreshMlx = async (entry, fetcher) => {
   const variants = [];
   let license = entry.license;
+  let downloads = 0;
+  let updatedAt = '';
 
   for (const variant of entry.variants) {
     const response = await get(
@@ -222,11 +254,31 @@ const refreshMlx = async (entry, fetcher) => {
     const body = await response.json();
     const repo = parseHuggingFaceModel(body);
 
+    const statsResponse = await get(
+      fetcher,
+      `${HUGGING_FACE_API}/${variant.id}?expand%5B%5D=downloadsAllTime&expand%5B%5D=lastModified`
+    );
+    const stats = await statsResponse.json();
+    if (!Number.isSafeInteger(stats.downloadsAllTime) || !stats.lastModified) {
+      throw new Error(`${variant.id}: missing repository statistics`);
+    }
+    downloads += stats.downloadsAllTime;
+    const date = new Date(stats.lastModified).toISOString().slice(0, 10);
+    if (date > updatedAt) {
+      updatedAt = date;
+    }
     license = repo.license ?? license;
     variants.push({ ...variant, sizeBytes: repo.sizeBytes });
   }
 
-  return { ...entry, license, variants };
+  return {
+    ...entry,
+    license,
+    variants,
+    downloads,
+    updatedAt,
+    sourceUrl: `https://huggingface.co/${variants[0].id}`,
+  };
 };
 
 /**
