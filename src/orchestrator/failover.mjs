@@ -3,6 +3,7 @@ import { MINUTE_MS } from '#core/constants.mjs';
 
 import { ADOPTED, PANE_LINES } from './constants.mjs';
 import { holdsWakes, initialGuardState } from './guard.mjs';
+import { resumableSession } from './headless.mjs';
 import { saveRoute, recoverPane } from './pane-identity.mjs';
 import { classifyPane, paneSignature } from './pane.mjs';
 
@@ -16,10 +17,37 @@ export { saveRoute };
  */
 const recoveringProvider = (runtime, primary) => {
   const episode = runtime.guard.usageLimit;
-  if (!episode || holdsWakes(episode, runtime.clock.now())) {
+  if (!episode) {
+    return primary.provider;
+  }
+  if (holdsWakes(episode, runtime.clock.now())) {
     return null;
   }
   return runtime.alternate ?? primary.provider;
+};
+
+/**
+ * Match preparation's preference for the account that owns the conversation.
+ * @param {OrchestratorRuntime} runtime - Active session
+ * @param {Primary} primary - Configured provider
+ * @param {string} id - Candidate provider
+ * @param {string|null} pin - Required credential
+ */
+const sessionAccount = async (runtime, primary, id, pin) => {
+  const free = await runtime.services.accounts.candidates(id);
+  if (pin) {
+    return free.find(a => a.id === pin);
+  }
+  if (free.length < 2 || id !== (runtime.alternate ?? primary.provider)) {
+    return free[0];
+  }
+  let saved;
+  if (primary.mode === 'headless') {
+    saved = await resumableSession(runtime, id);
+  } else {
+    saved = await runtime.kvGet(`started:${runtime.nodeId}:${id}`);
+  }
+  return free.find(a => a.id === saved?.accountId) ?? free[0];
 };
 
 /**
@@ -49,8 +77,7 @@ const readyTargets = async (controller, chain, primary) => {
     if (id !== primary.provider) {
       pin = id === runtime.alternate ? runtime.alternateAccount : null;
     }
-    const free = await runtime.services.accounts.candidates(id);
-    const selected = free.find(a => !pin || a.id === pin);
+    const selected = await sessionAccount(runtime, primary, id, pin);
     if (!selected && (pin || accounts.some(a => a.provider === id))) {
       continue;
     }

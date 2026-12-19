@@ -15,7 +15,7 @@ import { gateHookArgv } from '#security/gate.mjs';
 import { hookEntry, hookPaths } from '#security/hook-entry.mjs';
 
 import { STATUS_LINE_FILE } from './constants.mjs';
-import { orchestratorSpecs } from './instances.mjs';
+import { orchestratorSpecs, settingsFor } from './instances.mjs';
 import { buildInstructions, writeInstructions } from './prompt.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
@@ -250,7 +250,7 @@ export class SessionSetup {
   }
 
   /**
-   * Check the selected login again after a long quota pause. A probe must
+   * Verify the selected login at startup or after expiry. A probe must
    * succeed under the normal verification policy before the turn can run.
    * @param {string} id - Provider
    * @param {import('#services/types.d.ts').Account|undefined} selected - Credential
@@ -289,7 +289,9 @@ export class SessionSetup {
    */
   async #account(adapter, choice) {
     const picked = await this.services.accounts.pick(adapter.id, choice);
-    const { providers, swarm } = await this.services.settings.getAll();
+    const { providers, swarm, orchestrator } =
+      await this.services.settings.getAll();
+    const primary = settingsFor(orchestrator, this.identity.id);
     const eligible = await this.verifiedAccount(
       adapter.id,
       picked ?? undefined,
@@ -297,6 +299,10 @@ export class SessionSetup {
         providers,
         swarm,
         force: true,
+        // A manual wake can start a turn before the next routing check.
+        recover:
+          adapter.id === primary.provider &&
+          swarm.allowedProviders?.includes(primary.provider) !== false,
       }
     );
     if (!eligible) {

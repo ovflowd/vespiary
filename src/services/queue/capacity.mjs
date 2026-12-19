@@ -137,28 +137,20 @@ const verificationStatus = async (deps, row, options, { id, exclusion }) => {
 };
 
 /**
- * Collect each target's deadline across node reports and daemon restarts.
+ * Disabled providers count towards escalation but need no probes.
  * @param {QueueDeps} deps - Queue services
  * @param {Row} row - Waiting job
  * @param {Parameters<typeof routeJob>[2]} options - Node report
- * @param {string} reason - Current provider's exclusion
+ * @param {{reason:string,ids:Set<string>}} report - Current exclusion and allowed targets
  */
-const verificationWait = async (deps, row, options, reason) => {
-  if (reason === 'invalid provider policy') {
-    return;
-  }
+const verificationTargets = async (deps, row, options, { reason, ids }) => {
   const { now, reasons } = options;
-  const { allowed, chain } = policyFor(options.swarm, row);
-  const ids = new Set(
-    [
-      row.provider,
-      ...(row.account_id ? [] : chain.map(s => s.split(/[:@]/)[0])),
-    ].filter(allowed)
-  );
   const previous = schedulingMetadata(row).waitingForCapacity;
   const saved = previous?.targets ?? {};
   /** @type {Record<string,{since:number,until:number}>} */
   const targets = {};
+  /** @type {Record<string,number>} */
+  const disabledSince = {};
   const providers = [];
   for (const id of ids) {
     const exclusion = id === row.provider ? reason : reasons.get(id);
@@ -171,24 +163,53 @@ const verificationWait = async (deps, row, options, reason) => {
       providers.push(id);
     } else if (status === 'unknown' && Number.isSafeInteger(saved[id]?.since)) {
       targets[id] = saved[id];
+    } else if (status === 'unknown') {
+      // A verified but occupied node clears this clock. Other nodes cannot
+      // restart it by alternating disabled and unavailable reports.
+      const start = previous?.disabledSince?.[id];
+      if (Number.isSafeInteger(start)) {
+        disabledSince[id] = start;
+      } else if (exclusion === 'is disabled') {
+        disabledSince[id] = now;
+      }
     }
   }
+  return { targets, disabledSince, providers };
+};
+
+/**
+ * Collect each target's deadline across node reports and daemon restarts.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Row} row - Waiting job
+ * @param {Parameters<typeof routeJob>[2]} options - Node report
+ * @param {string} reason - Current provider's exclusion
+ */
+const verificationWait = async (deps, row, options, reason) => {
+  if (reason === 'invalid provider policy') {
+    return;
+  }
+  const { now } = options;
+  const { allowed, chain } = policyFor(options.swarm, row);
+  const ids = new Set(
+    [
+      row.provider,
+      ...(row.account_id ? [] : chain.map(s => s.split(/[:@]/)[0])),
+    ].filter(allowed)
+  );
+  const { targets, disabledSince, providers } = await verificationTargets(
+    deps,
+    row,
+    options,
+    { reason, ids }
+  );
   const waiting = Object.keys(targets);
   if (!waiting.length) {
     return;
   }
-  const since = Math.max(...waiting.map(id => targets[id].since));
+  const disabled = Object.values(disabledSince);
+  const since = Math.max(...waiting.map(id => targets[id].since), ...disabled);
   const until = Math.min(...waiting.map(id => targets[id].until));
   const text = `waiting for verification of ${waiting.join(', ')}`;
-  // A fallback disabled throughout the wait never needs a probe. A recovered
-  // fallback with occupied slots must still prevent parking on another node.
-  const disabled = [...ids].filter(
-    id =>
-      id !== row.provider &&
-      reasons.get(id) === 'is disabled' &&
-      (!previous?.targets ||
-        (Array.isArray(previous.disabled) && previous.disabled.includes(id)))
-  );
   if (
     now - since >= 2 * HOUR_MS &&
     waiting.length + disabled.length === ids.size
@@ -196,12 +217,16 @@ const verificationWait = async (deps, row, options, reason) => {
     await parkUnverified(deps, row, now, text);
     return null;
   }
+  const timing =
+    until <= now
+      ? 'probe overdue'
+      : `probing at ${new Date(until).toISOString().slice(11, 16)}`;
   return {
-    reason: `${text} (probing at ${new Date(until).toISOString().slice(11, 16)})`,
+    reason: `${text} (${timing})`,
     until,
     since,
     providers,
-    disabled,
+    disabledSince,
     targets,
   };
 };

@@ -30,7 +30,7 @@ import {
   settle,
 } from './fixtures/fakes.mjs';
 
-/** @import { BuildOptions, InteractiveSeed } from '#providers/types.d.ts' */
+/** @import { InteractiveSeed } from '#providers/types.d.ts' */
 
 const MIN = 60_000;
 
@@ -1357,6 +1357,84 @@ describe('orchestrator controller (headless mode)', () => {
     await h.close();
   });
 
+  it('verifies a pinned API key on upgrade and after ordinary expiry', async t => {
+    const { accounts, settings } = h.services;
+    const account = await accounts.create({
+      provider: 'claude',
+      label: 'existing',
+      authKind: 'api_key',
+      secret: 'synthetic',
+    });
+    accounts.registerTester('claude', async () => ({ ok: true, detail: 'OK' }));
+    await settings.update('orchestrator', {
+      account: account.id,
+      fallbacks: [],
+    });
+    await settings.update('swarm', { verificationHours: 1 });
+    const probes = successfulProbe(t, h, account.id);
+    await h.orchestrator.tick();
+    await turnFinished(h);
+    await h.orchestrator.nudge({ by: 'owner', text: 'after upgrade' });
+    await turnFinished(h);
+    for (let minute = 15; minute <= 180; minute += 15) {
+      h.clock.advance(15 * MIN);
+      await h.orchestrator.tick();
+      await turnFinished(h);
+    }
+    assert.ok(
+      h.provider.turns.some(turn =>
+        turn.initialPrompt?.includes('after upgrade')
+      )
+    );
+    const checks = probes.mock.callCount();
+    assert.ok(checks >= 2);
+    h.clock.advance(60 * MIN);
+    await h.orchestrator.nudge({ by: 'owner', text: 'before the next tick' });
+    await turnFinished(h);
+    assert.equal(probes.mock.callCount(), checks + 1);
+    assert.match(
+      String(h.provider.turns.at(-1)?.initialPrompt),
+      /before the next tick/
+    );
+    assert.deepEqual(h.orchestrator.runtime.wakes, []);
+  });
+
+  it('probes the saved conversation account after a weekly limit with another key available', async t => {
+    const first = await addAccount(h, 'a');
+    await h.orchestrator.tick();
+    await turnFinished(h);
+    assert.equal(h.provider.turns[0]?.account?.id, first.id);
+    await addAccount(h, 'b');
+    nextScript(
+      h,
+      `process.stderr.write("You've hit your weekly limit · resets Jan 3, 12am (UTC)"); process.exitCode = 1;`
+    );
+    await h.orchestrator.nudge({ by: 'owner', text: 'first request' });
+    await turnFinished(h);
+    await h.orchestrator.tick();
+    assert.equal(
+      h.orchestrator.runtime.guard.usageLimit?.resetsAt,
+      Date.UTC(2026, 0, 3)
+    );
+    await h.orchestrator.nudge({ by: 'owner', text: 'second request' });
+    const probes = successfulProbe(t, h, first.id);
+    h.clock.set(Date.UTC(2026, 0, 3));
+    for (let minute = 15; minute <= 240; minute += 15) {
+      h.clock.advance(15 * MIN);
+      await h.orchestrator.tick();
+      await turnFinished(h);
+    }
+    assert.equal(probes.mock.callCount(), 1);
+    const delivered = h.provider.turns
+      .slice(2)
+      .find(turn => turn.initialPrompt?.includes('second request'));
+    assert.match(String(delivered?.initialPrompt), /first request/);
+    assert.equal(delivered?.account?.id, first.id);
+    assert.equal(h.provider.turns[2]?.sessionId, 'sess-new');
+    assert.equal(delivered?.sessionId, 'sess-sess-new');
+    assert.deepEqual(h.orchestrator.runtime.wakes, []);
+  });
+
   it('keeps an accepted nudge running across primary verification expiry', async () => {
     await expiringPrimary(h);
     await h.orchestrator.tick();
@@ -1457,25 +1535,7 @@ describe('orchestrator controller (headless mode)', () => {
       }
       const { runtime, headless, setup } = h.orchestrator;
       const prepare = t.mock.method(setup, 'prepare');
-      const probes = t.mock.method(
-        h.provider,
-        'buildExec',
-        (/** @type {BuildOptions} */ options) => {
-          assert.equal(options.account?.id, account.id);
-          assert.equal(options.mcp, undefined);
-          return {
-            command: process.execPath,
-            args: [
-              '-e',
-              'console.log(JSON.stringify({type:"result",result:"OK",is_error:false}))',
-            ],
-            env: {},
-            stdin: 'ignore',
-            files: [],
-            parser: 'claude',
-          };
-        }
-      );
+      const probes = successfulProbe(t, h, account.id);
       h.clock.set(reset - MIN);
       await h.orchestrator.tick();
       await waitUntil(() => !headless.running, { what: 'cooldown' });
@@ -1818,6 +1878,42 @@ describe('orchestrator controller (headless mode)', () => {
     assert.match(String(status.error), /no headless mode/);
   });
 });
+
+/** @param {Harness} h - Test controller */
+const turnFinished = h =>
+  waitUntil(() => !h.orchestrator.headless.running, { what: 'headless turn' });
+
+/**
+ * @param {import('node:test').TestContext} t - Test mocks
+ * @param {Harness} h - Test controller
+ * @param {string} accountId - Expected probe credential
+ */
+const successfulProbe = (t, h, accountId) => {
+  const probes = t.mock.method(h.provider, 'buildExec', () => {
+    return {
+      command: process.execPath,
+      args: [
+        '-e',
+        'console.log(JSON.stringify({type:"result",result:"OK",is_error:false}))',
+      ],
+      env: {},
+      stdin: 'ignore',
+      files: [],
+      parser: 'claude',
+    };
+  });
+  // Probe errors are caught by the controller, so check the calls outside it.
+  t.after(() => {
+    for (const {
+      arguments: [options],
+    } of probes.mock.calls) {
+      assert.ok(options);
+      assert.equal(options.account?.id, accountId);
+      assert.equal(options.mcp, undefined);
+    }
+  });
+  return probes;
+};
 
 /** @param {Harness} h @param {string} label */
 const addAccount = async (h, label) => {

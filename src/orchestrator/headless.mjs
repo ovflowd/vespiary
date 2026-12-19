@@ -22,7 +22,7 @@ import {
   OUTPUT_TAIL_LINES,
   STDERR_TAIL_CHARS,
 } from './constants.mjs';
-import { saveRoute } from './failover.mjs';
+import { saveRoute } from './pane-identity.mjs';
 
 /** @import { ChildProcess } from 'node:child_process' */
 /**
@@ -408,12 +408,21 @@ export const settleHeadlessTurn = async (
  * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
  * @param {string} provider - Provider name
  */
-export const resumeSession = async (runtime, provider) => {
+export const resumableSession = async (runtime, provider) => {
   const prior = await runtime.kvGet(`session:${runtime.nodeId}:${provider}`);
-  const saved =
-    runtime.handoff || (runtime.alternate && runtime.conversation !== prior?.id)
-      ? null
-      : prior;
+  return runtime.handoff ||
+    (runtime.alternate && runtime.conversation !== prior?.id)
+    ? null
+    : prior;
+};
+
+/**
+ * Consume the handoff only when preparing the turn, never while routing.
+ * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
+ * @param {string} provider - Provider name
+ */
+export const resumeSession = async (runtime, provider) => {
+  const saved = await resumableSession(runtime, provider);
   runtime.handoff = '';
   if (saved && !runtime.conversation) {
     runtime.conversation = saved.id;

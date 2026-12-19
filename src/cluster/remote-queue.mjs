@@ -247,8 +247,8 @@ export const createRemoteQueueClient = options => {
 
       pendingLease = null;
 
+      collectProbes(request, result?.verificationDue);
       if (!result?.job) {
-        collectProbes(request, result?.verificationDue);
         return null;
       }
 

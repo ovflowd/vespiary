@@ -976,6 +976,60 @@ for (const driver of DRIVERS) {
       assert.equal(leased?.id, job.id);
     });
 
+    for (const primaryDisabled of [true, false]) {
+      it(`bounds verification with a disabled ${primaryDisabled ? 'primary' : 'fallback added to the wait'}`, async () => {
+        const { queue, settings, jobs } = t.services;
+        await settings.update('swarm', { fallbacks: ['grok'] });
+        const job = await enqueue('waiting', { provider: 'codex' });
+        const deadline = primaryDisabled ? 120 : 150;
+        let parkedAt;
+        /** @type {string[]} */
+        const probes = [];
+        for (let minute = 0; minute <= 25 * 60; minute += 15) {
+          await queue.lease({
+            nodeId: 'n1',
+            unavailable: primaryDisabled
+              ? { codex: 'is disabled', grok: 'is unverified' }
+              : {
+                  codex: 'is unverified',
+                  grok: minute < 30 ? 'has no enabled accounts' : 'is disabled',
+                },
+            verificationDue: id => probes.push(id),
+          });
+          const current = await jobs.get(job.id);
+          if (current.state === 'parked') {
+            parkedAt ??= minute;
+          }
+          t.clock.advance(15 * 60000);
+        }
+        assert.equal(parkedAt, deadline);
+        assert.deepEqual(
+          probes,
+          Array(deadline / 15 - 1).fill(primaryDisabled ? 'grok' : 'codex')
+        );
+        assert.deepEqual(
+          t.eventsOf('alert').map(e => e.data.kind),
+          ['provider.unverified']
+        );
+      });
+    }
+
+    it('marks a preserved verification probe as overdue on an unavailable node', async () => {
+      const { queue, jobs } = t.services;
+      const job = await enqueue('waiting', { provider: 'grok' });
+      await queue.lease({
+        nodeId: 'n1',
+        unavailable: { grok: 'is unverified' },
+      });
+      t.clock.advance(30 * 60000);
+      await queue.lease({
+        nodeId: 'n2',
+        unavailable: { grok: 'has no enabled accounts' },
+      });
+      const current = await jobs.get(job.id);
+      assert.match(current.metadata.waitingForCapacity.reason, /probe overdue/);
+    });
+
     it('alerts after two hours when a fallback was disabled throughout the wait', async () => {
       const { queue, settings, jobs } = t.services;
       await settings.update('swarm', { fallbacks: ['grok'] });

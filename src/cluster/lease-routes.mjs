@@ -150,8 +150,9 @@ const leaseJob = async (ctx, request) => {
     noFileProjects: true,
   });
 
+  const probes = due.size ? { verificationDue: [...due] } : {};
   if (!job) {
-    return due.size ? { job: null, verificationDue: [...due] } : { job: null };
+    return { job: null, ...probes };
   }
 
   const project = await services.projects.get(job.projectId);
@@ -171,7 +172,7 @@ const leaseJob = async (ctx, request) => {
     });
   }
 
-  return { job, project, agent: agent.access };
+  return { job, project, agent: agent.access, ...probes };
 };
 
 /**
