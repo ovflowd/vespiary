@@ -495,6 +495,7 @@ export const ChatButton = ({ class: extra }) => {
     type="button"
     class=${classes('ghost icon chat-button', extra)}
     aria-label=${label}
+    title=${label}
     aria-expanded=${open}
     aria-controls=${open ? DOCK_ID : undefined}
     aria-keyshortcuts=${CHAT_SHORTCUT}

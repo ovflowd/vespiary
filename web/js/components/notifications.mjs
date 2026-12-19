@@ -20,7 +20,7 @@ import { ErrorNotice } from './ui.mjs';
 /** @typedef {{key:string,title:string,detail:string,kind:string,severity:string,at:number,path:string,ref?:string,read:boolean,leaving?:boolean,update?:any}} Entry */
 /** @typedef {(action:string,key?:string)=>void} Change */
 const open = observable(false);
-const totals = observable({ count: 0, critical: 0 });
+export const notificationTotals = observable({ count: 0, critical: 0 });
 /** @type {Record<string,string>} */
 const icons = {
   job: 'queue',
@@ -47,16 +47,18 @@ const toggle = () => {
  * @returns {Markup} Bell
  */
 export const Bell = () => {
-  const { count, critical } = totals.value;
+  const { count, critical } = notificationTotals.value;
+  const label = `Notifications, ${count} need action`;
   return html`<button
     class="ghost small inbox-bell"
-    aria-label=${`Notifications, ${count} need action`}
+    aria-label=${label}
+    title=${label}
     aria-expanded=${open.value}
     aria-keyshortcuts="Alt+N"
     data-tone=${critical ? 'critical' : (count && 'warning') || ''}
     onClick=${toggle}
   >
-    <${Icon} name="bell" />${count || null}
+    <${Icon} name="bell" />${count ? html`<span>${count}</span>` : null}
   </button>`;
 };
 
@@ -246,7 +248,7 @@ const useShortcut = () => {
     window.addEventListener('keydown', shortcut);
     return () => {
       window.removeEventListener('keydown', shortcut);
-      totals.value = { count: 0, critical: 0 };
+      notificationTotals.value = { count: 0, critical: 0 };
       open.value = false;
     };
   }, []);
@@ -324,7 +326,7 @@ export const Notifications = () => {
   });
   useEffect(() => {
     if (data) {
-      totals.value = { count: data.count, critical: data.critical };
+      notificationTotals.value = { count: data.count, critical: data.critical };
     }
   }, [data]);
   useShortcut();
@@ -343,7 +345,7 @@ export const Notifications = () => {
     await reload();
   };
   return html`<span class="sr-only" aria-live="assertive"
-      >${totals.value.critical ? `${totals.value.critical} critical notifications` : ''}</span
+      >${notificationTotals.value.critical ? `${notificationTotals.value.critical} critical notifications` : ''}</span
     >
     ${
       open.value

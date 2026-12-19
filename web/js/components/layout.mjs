@@ -268,9 +268,9 @@ const NodeBlock = () => {
  * Who is signed in, with the passkey in a tooltip, and the theme and
  * sign-out buttons.
  *
- * @returns {Markup} The user row
+ * @returns {Markup} The identity and action rows
  */
-const UserRow = () => {
+const UserFooter = () => {
   const user = authState.value?.user;
   const passkey = actorLabel(user?.actor);
   const name = user?.person?.name ?? passkey;
@@ -279,36 +279,40 @@ const UserRow = () => {
     ><span class="truncate">${name}</span>`;
 
   return html`<div class="footer-user">
-    ${
-      user?.person && passkey
-        ? html`<${Tooltip} content=${`${name} · Passkey: ${passkey}`}>
-            <button type="button" class="footer-who">${who}</button>
-          <//>`
-        : html`<span class="footer-who" title=${name}>${who}</span>`
-    }
-    <${Bell} />
-    ${chatAvailable() ? html`<${ChatButton} class="small" />` : null}
-    <${Tooltip} content=${THEME_TEXT[theme.value]}>
-      <button
-        type="button"
-        class="ghost icon small"
-        onClick=${cycleTheme}
-        aria-label="Change theme"
-      >
-        <${Icon} name=${THEME_ICONS[theme.value]} />
-      </button>
-    <//>
-    <${Tooltip} content="Sign out">
-      <button
-        type="button"
-        class="ghost icon small"
-        onClick=${signOutOrToast}
-        aria-label="Sign out"
-      >
-        <${Icon} name="logout" />
-      </button>
-    <//>
-  </div>`;
+      ${
+        user?.person && passkey
+          ? html`<${Tooltip} content=${`${name} · Passkey: ${passkey}`}>
+              <button type="button" class="footer-who">${who}</button>
+            <//>`
+          : html`<span class="footer-who" title=${name}>${who}</span>`
+      }
+    </div>
+    <div class="footer-actions">
+      <${Bell} />
+      ${chatAvailable() ? html`<${ChatButton} class="small" />` : null}
+      <${Tooltip} content=${THEME_TEXT[theme.value]}>
+        <button
+          type="button"
+          class="ghost icon small"
+          onClick=${cycleTheme}
+          title=${THEME_TEXT[theme.value]}
+          aria-label="Change theme"
+        >
+          <${Icon} name=${THEME_ICONS[theme.value]} />
+        </button>
+      <//>
+      <${Tooltip} content="Sign out">
+        <button
+          type="button"
+          class="ghost icon small"
+          onClick=${signOutOrToast}
+          title="Sign out"
+          aria-label="Sign out"
+        >
+          <${Icon} name="logout" />
+        </button>
+      <//>
+    </div>`;
 };
 
 /**
@@ -320,7 +324,7 @@ const UserRow = () => {
 export const SidebarFooter = () =>
   html`<div class="sidebar-footer">
     <${NodeBlock} />
-    <${UserRow} />
+    <${UserFooter} />
   </div>`;
 
 /**

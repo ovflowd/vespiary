@@ -1,0 +1,14 @@
+.footer {
+  width: var(--sidebar);
+  padding: 1rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.footer.icons {
+  width: 5.5rem;
+}
+@media (max-width: 900px) {
+  .footer:not(.icons) {
+    width: min(18rem, 85vw);
+  }
+}

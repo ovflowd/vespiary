@@ -272,6 +272,7 @@ hr {
 }
 
 .sidebar-footer {
+  container: footer / inline-size;
   margin-top: auto;
   display: flex;
   flex-direction: column;
@@ -335,8 +336,49 @@ hr {
 .footer-user {
   display: flex;
   align-items: center;
-  gap: 0.15rem;
   min-width: 0;
+}
+.footer-actions {
+  display: flex;
+  justify-content: space-evenly;
+  align-items: center;
+  gap: 0.5rem;
+}
+.footer-actions button.small {
+  position: relative;
+  width: 2.2rem;
+  height: 2.2rem;
+  padding: 0;
+}
+.footer-actions .inbox-bell > span {
+  position: absolute;
+  top: -0.35rem;
+  right: -0.5rem;
+  padding: 0 0.2rem;
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 1rem;
+}
+@container footer (width < 10.5rem) {
+  .footer-actions {
+    flex-direction: column;
+  }
+}
+@container footer (width < 7rem) {
+  .footer-node {
+    display: none;
+  }
+  .footer-who .truncate {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  .footer-user .footer-who {
+    justify-content: center;
+  }
 }
 .footer-who,
 button.footer-who,
