@@ -893,6 +893,18 @@ describe('reads of a person limited to some projects', () => {
     assert.throws(() => next.decode(token), { code: 'E_INVALID_CONTINUATION' });
   });
 
+  it('shares a history rate limit across feeds for each principal', async () => {
+    const reader = await sessionOf('Frequent reader', { roles: ['member'] });
+    const pages = await Promise.all(
+      Array.from({ length: 21 }, (_, i) =>
+        get(reader.headers, i % 2 ? '/api/v1/events/recent' : '/api/v1/logs')
+      )
+    );
+    assert.equal(pages.filter(page => page.status === 429).length, 1);
+    const other = await get(sessions.owner, '/api/v1/logs');
+    assert.equal(other.status, 200);
+  });
+
   it('protects sparse activity and log continuations across users, filters and scopes', async t => {
     const reader = await sessionOf('Pager', {
       roles: ['member'],
@@ -966,6 +978,8 @@ describe('reads of a person limited to some projects', () => {
     ]) {
       const first = await get(reader.headers, url);
       assert.deepEqual(first.body[field], []);
+      assert.equal(first.body.exhausted, false);
+      assert.equal(first.body.scanned, field === 'events' ? 2000 : 800);
       const token = first.body.next;
       assert.equal(typeof token, 'string');
       assert.ok(!token.includes('9876543210123'));

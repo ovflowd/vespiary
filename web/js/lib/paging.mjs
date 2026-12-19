@@ -1,16 +1,48 @@
 // A trimmed live window may have no server cursor before the discarded rows.
 export const REPLAY = '@start';
 
+export const PAGE_BUDGET = 10;
+const PAGE_DELAY = 150;
+
+/** Counts requests across retries, overlapping pages and observer callbacks. */
+export class PageBudget {
+  /** @param {number} [used] - Requests already made for the initial page */
+  constructor(used = 0) {
+    this.used = used;
+    this.errors = 0;
+    this.empty = 0;
+  }
+
+  /** @returns Whether another request requires user input */
+  get full() {
+    return this.used >= PAGE_BUDGET;
+  }
+
+  /** @param {AbortSignal} signal - Stop before issuing a stale request */
+  async take(signal) {
+    signal.throwIfAborted();
+    if (this.used) {
+      await new Promise(resolve =>
+        setTimeout(resolve, PAGE_DELAY * 2 ** this.errors)
+      );
+      signal.throwIfAborted();
+    }
+    this.used++;
+  }
+}
+
 /**
  * Walk overlapping pages without changing the displayed list until new rows arrive.
  * @template {{id:string|number}} T
  * @param {string} cursor - Continuation or replay marker
  * @param {AbortSignal} signal - Request lifetime
- * @param {(cursor:string,signal:AbortSignal)=>Promise<{items:T[],next:string|null}>} read - Same filtered query
- * @param {Set<string|number>} seen - Loaded ids
+ * @param {(cursor:string,signal:AbortSignal)=>Promise<{items:T[],next:string|null,total?:number,waiting?:number}>} read - Same filtered query
+ * @param {Set<string|number>|{seen:Set<string|number>,budget:PageBudget}} state - Loaded ids and optional shared request budget
  * @returns First unseen rows and the server's next cursor
  */
-export const readMore = async (cursor, signal, read, seen) => {
+export const readMore = async (cursor, signal, read, state) => {
+  const { seen, budget } =
+    state instanceof Set ? { seen: state, budget: new PageBudget(1) } : state;
   let before = cursor === REPLAY ? '' : cursor;
   const visited = new Set();
   for (;;) {
@@ -21,6 +53,7 @@ export const readMore = async (cursor, signal, read, seen) => {
     visited.add(before);
     const page = await read(before, signal);
     signal.throwIfAborted();
+    budget.errors = 0;
     const ids = new Set();
     const items = page.items.filter(({ id }) => {
       if (seen.has(id) || ids.has(id)) {
@@ -29,10 +62,12 @@ export const readMore = async (cursor, signal, read, seen) => {
       ids.add(id);
       return true;
     });
-    if (items.length || !page.next) {
-      return { items, next: page.next };
+    budget.empty = items.length ? 0 : budget.empty + 1;
+    if (items.length || !page.next || budget.full) {
+      return { ...page, items };
     }
     before = page.next;
+    await budget.take(signal);
   }
 };
 
@@ -43,34 +78,39 @@ export class RecoveryError extends Error {}
  * Retry only rejected continuations, leaving ordinary failures to the caller.
  * @param {string} cursor - Current position
  * @param {AbortSignal} signal - Request lifetime
- * @param {(cursor:string,signal:AbortSignal)=>Promise<number>} append - Append unseen rows
+ * @param {(cursor:string,signal:AbortSignal,budget:PageBudget)=>Promise<number>} append - Append unseen rows
+ * @param {PageBudget} [budget] - Shared across all recovery attempts
  * @returns Number added
  */
-export const recoverPage = async (cursor, signal, append) => {
-  if (cursor !== REPLAY) {
+export const recoverPage = async (
+  cursor,
+  signal,
+  append,
+  budget = new PageBudget()
+) => {
+  let replay = cursor === REPLAY;
+  let retries = 0;
+  for (;;) {
+    await budget.take(signal);
     try {
-      const count = await append(cursor, signal);
+      const count = await append(replay ? '' : cursor, signal, budget);
       return count;
     } catch (error) {
-      if (!(
-        error instanceof Error &&
-        'code' in error &&
-        error.code === 'E_INVALID_CONTINUATION'
-      )) {
+      budget.errors++;
+      if (
+        !replay &&
+        !(
+          error instanceof Error &&
+          'code' in error &&
+          error.code === 'E_INVALID_CONTINUATION'
+        )
+      ) {
         throw error;
       }
-    }
-  }
-  for (let attempt = 0; attempt < 2; attempt++) {
-    signal.throwIfAborted();
-    try {
-      const count = await append('', signal);
-      return count;
-    } catch (error) {
-      if (attempt) {
+      if (budget.full || (replay && ++retries >= 2)) {
         throw new RecoveryError('Could not reload list', { cause: error });
       }
+      replay = true;
     }
   }
-  return 0;
 };

@@ -1,4 +1,4 @@
-import { expect, within, waitFor } from 'storybook/test';
+import { expect, userEvent, within, waitFor } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -285,18 +285,22 @@ export const LiveTail = {
   },
 };
 
+let searched = 0;
+
 /** @type {import('@storybook/preact-vite').StoryObj<typeof LogsPage>} */
 export const SparseLogs = {
   render: () => html`<${LogsPage} />`,
   beforeEach: () => {
+    searched = 0;
     const real = globalThis.fetch;
     globalThis.fetch = async input => {
       const url = new URL(String(input), location.href);
       if (!url.pathname.endsWith('/logs')) {
         return Response.json({ nodes: [], projects: [] });
       }
+      searched++;
       return Response.json(
-        url.searchParams.get('before') === '123:event:2'
+        url.searchParams.get('before') === 'cursor-10'
           ? {
               entries: [
                 {
@@ -311,7 +315,7 @@ export const SparseLogs = {
               ],
               next: null,
             }
-          : { entries: [], next: '123:event:2' }
+          : { entries: [], next: `cursor-${searched}` }
       );
     };
     return () => {
@@ -320,6 +324,17 @@ export const SparseLogs = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    const more = await canvas.findByRole(
+      'button',
+      { name: 'Keep searching' },
+      { timeout: 5000 }
+    );
+    await expect(
+      canvas.getByText('Searched 10 pages without finding more entries')
+    ).toBeVisible();
+    await expect(searched).toBe(10);
+    await userEvent.click(more);
     await canvas.findByText(/Visible history/);
+    await expect(searched).toBe(11);
   },
 };

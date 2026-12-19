@@ -516,6 +516,9 @@ Each release's notes are its section of this file (see
 - Scrolling through history now recovers from expired cursors and daemon restarts without
   clearing loaded rows.
 
+- Long searches through older entries pause after ten page requests. Choose **Keep searching**
+  to continue from where the list stopped.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

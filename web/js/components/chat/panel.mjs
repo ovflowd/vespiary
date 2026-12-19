@@ -241,12 +241,14 @@ const ChatState = ({ loading, error, offline, empty, canAttach, onRetry }) => {
  */
 const useHistory = (list, props) => {
   const { messages } = props;
-  const [end, setEnd] = useState(false);
-  const cursor =
-    props.history && !end && messages.length ? String(messages[0]?.id) : null;
-  const paging = usePrepend(list, 'chat', cursor, async (before, signal) => {
+  const [resume, setResume] = useState(/** @type {string|null} */ (''));
+  const next =
+    props.history && resume !== null && messages.length
+      ? resume || String(messages[0]?.id)
+      : null;
+  const paging = usePrepend(list, 'chat', next, async (id, signal, pages) => {
     const page = await readMore(
-      before,
+      id,
       signal,
       async position => {
         const params = new URLSearchParams({ limit: '50' });
@@ -262,12 +264,12 @@ const useHistory = (list, props) => {
           next: items.length === 50 ? String(items[0]?.id) : null,
         };
       },
-      new Set(messages.map(message => message.id))
+      { seen: new Set(messages.map(message => message.id)), budget: pages }
     );
     return {
       count: page.items.length,
       /** Preserves any newer copy already received. */ insert: () => {
-        setEnd(!page.next);
+        setResume(page.next && page.items.length ? '' : page.next);
         chatMessages.value = mergeMessages(page.items, chatMessages.value);
       },
     };

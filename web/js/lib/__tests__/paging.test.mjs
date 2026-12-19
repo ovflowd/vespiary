@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { ApiError } from '../api.mjs';
-import { readMore, recoverPage, RecoveryError } from '../paging.mjs';
+import {
+  PAGE_BUDGET,
+  readMore,
+  recoverPage,
+  RecoveryError,
+} from '../paging.mjs';
 
 const signal = new AbortController().signal;
 const invalid = new ApiError(
@@ -77,4 +82,32 @@ it('stops after two failed replays and leaves unrelated errors alone', async () 
     error
   );
   assert.equal(attempts, 4);
+});
+
+it('pauses a 1,001-page sparse replay including the expired request in its budget', async () => {
+  let calls = 0;
+  let next = '';
+  const count = await recoverPage(
+    'expired',
+    signal,
+    async (cursor, lifetime, budget) => {
+      const page = await readMore(
+        cursor,
+        lifetime,
+        async before => {
+          calls++;
+          if (before === 'expired') {
+            throw invalid;
+          }
+          return { items: [], next: calls <= 1002 ? String(calls) : null };
+        },
+        { seen: new Set(), budget }
+      );
+      next = page.next ?? '';
+      return page.items.length;
+    }
+  );
+  assert.equal(count, 0);
+  assert.equal(calls, PAGE_BUDGET);
+  assert.equal(next, String(PAGE_BUDGET));
 });

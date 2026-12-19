@@ -17,7 +17,7 @@ import { plural } from '../lib/format.mjs';
 import { useDebounced, useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { subscribe } from '../lib/live.mjs';
-import { readMore, REPLAY } from '../lib/paging.mjs';
+import { PageBudget, readMore, REPLAY } from '../lib/paging.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { location, setQuery } from '../lib/router.mjs';
 import {
@@ -212,9 +212,9 @@ const useLiveEntries = (filters, shown, add) => {
  * @param {LogFilters} filters - The filters
  * @param {{ current: Set<string> }} shown - The ids shown or waiting
  * @param {PageSetters} set - Where the page goes
- * @returns {(before:string|null,signal:AbortSignal)=>Promise<number>} Reads one page
+ * @returns {(before:string|null,signal:AbortSignal,budget:PageBudget)=>Promise<number>} Reads one page
  */
-const pageReader = (filters, shown, set) => async (before, signal) => {
+const pageReader = (filters, shown, set) => async (before, signal, budget) => {
   const page = await readMore(
     before ?? '',
     signal,
@@ -227,7 +227,7 @@ const pageReader = (filters, shown, set) => async (before, signal) => {
         next: result.next,
       };
     },
-    shown.current
+    { seen: shown.current, budget }
   );
   const fresh = page.items.filter(entry => !shown.current.has(entry.id));
   for (const entry of fresh) {
@@ -314,12 +314,8 @@ const useLog = filters => {
   const controller = useRef(new AbortController());
 
   const read = pageReader(filters, shown, { setEntries, setNext });
-  const [generation, setGeneration] = useState(0);
-  const paging = usePaging(
-    JSON.stringify([key, generation]),
-    loading ? null : next,
-    read
-  );
+  const [initial, setInitial] = useState(new PageBudget(1));
+  const paging = usePaging(key, loading ? null : next, read, initial);
 
   /**
    * Reads the first page, with placeholders until it is in.
@@ -332,12 +328,13 @@ const useLog = filters => {
     shown.current = new Set();
     setLoading(true);
     setWaiting([]);
-    setGeneration(n => n + 1);
     setNext(null);
     setEntries([]);
     setError(null);
     try {
-      await read(null, signal);
+      const budget = new PageBudget(1);
+      setInitial(budget);
+      await read(null, signal, budget);
     } catch (caught) {
       if (!signal.aborted) {
         setError(/** @type {Error} */ (caught));
