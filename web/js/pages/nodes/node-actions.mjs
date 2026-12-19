@@ -1,6 +1,7 @@
 import { ActionButton } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { NodeModels } from '../../components/model-picker.mjs';
 import { RowActions } from '../../components/row-actions.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { api } from '../../lib/api.mjs';
@@ -105,7 +106,7 @@ const IconAction = ({ label, icon, blocked, count, onClick }) => {
  * {{ node: any, selfId: string | undefined, updates: number, open: (kind: NodeDialogKind) => void, reload: () => Promise<void> }}
  * props - The node, the node serving the dashboard, how many updates it has,
  * how to open one of its dialogs, and a reload
- * @returns {Markup} The button row
+ * @returns {Markup} The button row and, for owners, model settings
  */
 export const NodeActions = ({ node, selfId, updates, open, reload }) => {
   const blocked = blockedActions(node, selfId);
@@ -127,7 +128,7 @@ export const NodeActions = ({ node, selfId, updates, open, reload }) => {
     return html`<${RowActions}>${info}<//>`;
   }
 
-  return html`<${RowActions}>
+  const buttons = html`<${RowActions}>
     ${info}
     <${IconAction}
       label=${`Update ${node.name}`}
@@ -155,4 +156,9 @@ export const NodeActions = ({ node, selfId, updates, open, reload }) => {
     />
     ${node.id === selfId ? null : html`<${ActionButton} class="small danger" onClick=${() => run(removeNode)}><${Icon} name="trash" />Remove<//>`}
   <//>`;
+
+  return html`<div class="stack node-actions">
+    ${buttons}
+    <${NodeModels} node=${node} />
+  </div>`;
 };

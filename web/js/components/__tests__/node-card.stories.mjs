@@ -6,6 +6,7 @@ import { NodeActions } from '../../pages/nodes/node-actions.mjs';
 import { reachBadge } from '../../pages/nodes/reach.mjs';
 import { NodeCard } from '../node-card.mjs';
 import { Badge } from '../ui.mjs';
+import styles from './node-card.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -29,7 +30,7 @@ const node = overrides => ({
   platform: 'linux',
   capabilities: ['agents', 'runners'],
   supported: ['agents', 'runners', 'files'],
-  jobCapacity: 4,
+  jobCapacity: { limit: 4, source: 'node', node: 4, runnerSlots: 0 },
   labels: [],
   lastSeenAt: Date.now(),
   tunnel: null,
@@ -145,5 +146,49 @@ export const Grid = {
         1
       );
     }
+  },
+};
+
+/**
+ * The owner's actions must clear Model settings even when Remove wraps.
+ *
+ * @type {StoryObj<typeof NodeCard>}
+ */
+export const ModelSettings = {
+  decorators: [story => html`<div class=${styles.viewport}>${story()}</div>`],
+  play: async ({ canvasElement }) => {
+    const rem = Number.parseFloat(
+      getComputedStyle(document.documentElement).fontSize
+    );
+    for (const card of within(canvasElement).getAllByRole('article')) {
+      const settings = within(card).getByRole('button', {
+        name: 'Model settings',
+      });
+      const actions = /** @type {HTMLElement} */ (
+        card.querySelector('.row-actions')
+      );
+      const row = actions.getBoundingClientRect();
+      await expect(
+        settings.getBoundingClientRect().top - row.bottom
+      ).toBeGreaterThanOrEqual(rem / 2);
+      await expect(actions.scrollWidth).toBeLessThanOrEqual(
+        actions.clientWidth
+      );
+    }
+
+    const card = within(canvasElement).getByRole('article', {
+      name: 'angelthesis',
+    });
+    const badge = within(card).getByText('3');
+    await expect(badge).toBeVisible();
+    const bounds = badge.getBoundingClientRect();
+    await expect(bounds.top).toBeGreaterThanOrEqual(
+      within(card)
+        .getByRole('group', { name: 'Capabilities' })
+        .getBoundingClientRect().bottom
+    );
+    await expect(bounds.right).toBeLessThanOrEqual(
+      card.getBoundingClientRect().right
+    );
   },
 };

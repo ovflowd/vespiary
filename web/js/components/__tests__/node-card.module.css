@@ -1,0 +1,6 @@
+/* A 320px phone with the page's 1rem padding on each side. */
+@media (max-width: 600px) {
+  .viewport {
+    max-width: calc(320px - 2rem);
+  }
+}
