@@ -101,6 +101,9 @@ export const resolveLogin = async ({
   // A CLI that does not report its login state cannot tell for an account
   // either, so there is nothing to probe.
   if (detected.authenticated === undefined) {
+    if (selectedOnly && own.length === 1 && own[0].authKind === 'cli_login') {
+      return { ...viaAccount(own[0], 0), authenticated: undefined };
+    }
     return { authenticated: undefined, via: null, account: null, checked: 0 };
   }
 

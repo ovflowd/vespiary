@@ -145,6 +145,13 @@ export const recordWait = async (deps, candidate, options, reason) => {
   if (verification === null) {
     return;
   }
+  if (
+    !verification &&
+    Number.isSafeInteger(metadata.waitingForCapacity?.since) &&
+    ['is disabled', 'is unavailable', 'is signed out'].includes(reason)
+  ) {
+    return;
+  }
   if (verification && options.now >= verification.since + 15 * MINUTE_MS) {
     for (const id of verification.providers) {
       options.verificationDue?.(id, candidate.account_id);

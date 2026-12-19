@@ -345,8 +345,7 @@ const fail = async (runtime, item, status) => {
   const now = runtime.ctx.clock.now();
   const agentFailed = !resource && status && item.stopping === null;
   const auth = agentFailed && AUTH_FAILURE.test(output);
-  const limit =
-    agentFailed && !auth ? providerLimit(status, output, now) : null;
+  const limit = agentFailed ? providerLimit(status, output, now) : null;
   if (agentFailed && providerBroken(status, output, limit)) {
     await runtime.ctx.services.accounts.verifyRun(
       item.state.job.provider,
@@ -354,7 +353,7 @@ const fail = async (runtime, item, status) => {
       false
     );
   }
-  if (!resource) {
+  if (!resource && !auth) {
     await coolAccount(runtime, item, { failure, output, limit, now });
   }
 

@@ -596,11 +596,66 @@ describe('executor lifecycle', () => {
     assert.equal(requeued.length, 1);
   });
 
+  it('probes and leases a Grok device login with unknown CLI status', async t => {
+    const h = await createExecutorHarness();
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    const { accounts, queue, jobs, projects, settings } = h.services;
+    const source = await createSourceRepo();
+    h.track(source);
+    await projects.create({ name: 'demo', sourceKind: 'path', source });
+    const command = join(h.paths.home, 'bin', 'grok');
+    await writeFile(
+      command,
+      `#!/bin/sh
+case "$1" in
+--version) echo 1.0.112 ;;
+--help) echo streaming-json --prompt-file --permission-mode --cwd ;;
+*) test -n "$GROK_HOME" || exit 1
+echo '{"type":"end"}' ;;
+esac
+`,
+      { mode: 0o700 }
+    );
+    await settings.update('providers', { grok: { command, via: 'cli' } });
+    const account = await accounts.create({
+      provider: 'grok',
+      authKind: 'cli_login',
+      label: 'device',
+    });
+    await accounts.verifyRun('grok', null, true);
+    const job = await queue.enqueue(
+      {
+        project: 'demo',
+        title: 'device',
+        prompt: 'x',
+        provider: 'grok',
+        accountId: account.id,
+      },
+      { by: 'test' }
+    );
+    await executor.start();
+    await waitUntil(
+      async () => {
+        const current = await jobs.get(job.id);
+        return Boolean(current.metadata.waitingForCapacity?.providers);
+      },
+      { what: 'Grok verification wait' }
+    );
+    h.clock.advance(15 * 60000);
+    await waitForState(h.services, job.id, ['succeeded']);
+    const verified = await accounts.verified('grok', account, 24);
+    assert.equal(verified, true);
+  });
+
   it('restores a failed login with a background job probe after signing back in', async t => {
     const h = await createExecutorHarness({
       agentEnv: {
         FAKE_AGENT_EXIT: '1',
-        FAKE_AGENT_STDERR: 'Authentication failed',
+        FAKE_AGENT_STDERR: '429 Too Many Requests\n401 invalid API key',
       },
     });
     const source = await createSourceRepo();

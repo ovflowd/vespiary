@@ -517,6 +517,11 @@ Each release's notes are its section of this file (see
   and waiting jobs retry verification automatically with an alert after two hours.
 - Upgrades preserve live orchestrator conversations and alert the owner when a pane cannot be identified.
 
+- Orchestrators check the live tmux process and account before reconnecting. Disabled nodes no
+  longer restart the two-hour verification wait.
+- Verified Grok device logins work for jobs and orchestrator failover. Authentication errors
+  invalidate verification even when the provider also reports a rate limit.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

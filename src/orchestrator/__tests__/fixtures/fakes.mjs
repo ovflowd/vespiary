@@ -46,6 +46,8 @@ export function createFakeTmux() {
     exitStatus: /** @type {number | null} */ (null),
     pane: READY_PANE,
     kills: 0,
+    identity: 'orch-test:$1:%1:42:100',
+    command: '',
   };
   /** @type {Tmux & { typed: typeof typed, sessions: typeof sessions, captures: string[], state: typeof state }} */
   const tmux = {
@@ -60,7 +62,12 @@ export function createFakeTmux() {
     },
     async paneState() {
       return state.alive
-        ? { dead: state.dead, exitStatus: state.dead ? state.exitStatus : null }
+        ? {
+            identity: state.identity,
+            command: state.command,
+            dead: state.dead,
+            exitStatus: state.dead ? state.exitStatus : null,
+          }
         : null;
     },
     async newSession({ cwd, argv }) {

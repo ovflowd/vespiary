@@ -150,6 +150,9 @@ export const failureLog = async (files, status) => {
  * @param {number} now - Failure time
  */
 export const providerLimit = (status, output, now) => {
+  if (AUTH_FAILURE.test(output)) {
+    return null;
+  }
   const temporary =
     status.reason !== 'setup-error' &&
     (SHORT_RATE_LIMIT_PATTERN.test(output) ||
@@ -176,10 +179,13 @@ export const providerLimit = (status, output, now) => {
  * @param {import('#providers/types.d.ts').UsageLimit|null} limit - Retry delay
  */
 export const providerBroken = (status, output, limit) => {
-  if (
-    status.reason === 'setup-error' ||
-    SHORT_RATE_LIMIT_PATTERN.test(output)
-  ) {
+  if (status.reason === 'setup-error') {
+    return false;
+  }
+  if (AUTH_FAILURE.test(output)) {
+    return true;
+  }
+  if (SHORT_RATE_LIMIT_PATTERN.test(output)) {
     return false;
   }
   if (status.reason === 'spawn-error') {
@@ -187,8 +193,7 @@ export const providerBroken = (status, output, limit) => {
   }
   return (
     !limit &&
-    (AUTH_FAILURE.test(output) ||
-      MODEL_REJECTION.test(output) ||
+    (MODEL_REJECTION.test(output) ||
       (status.reason === 'exit' && Boolean(status.signal)) ||
       /segmentation fault|panicked at|command not found|fatal error: runtime/i.test(
         output

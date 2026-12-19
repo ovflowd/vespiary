@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { defaultSettings } from '#config/settings.mjs';
+import { processStartTime } from '#executor/proc.mjs';
 import { parseClaudeLine } from '#providers/claude/parser.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 
@@ -386,6 +387,18 @@ describe('resume prompt', () => {
 });
 
 describe('tmux control', () => {
+  it('identifies the pane only when its process start time is available', async () => {
+    const session = `orch:$4:%7:${process.pid}`;
+    const tmux = createTmux({ run: async () => `0  ${session} codex\n` });
+    const pane = await tmux.paneState();
+    const start = await processStartTime(process.pid);
+    assert.equal(pane?.command, 'codex');
+    assert.equal(
+      pane?.identity,
+      start === null ? undefined : `${session}:${start}`
+    );
+  });
+
   it('passes exact targets and argument arrays to tmux', async () => {
     /** @type {string[][]} */
     const calls = [];
@@ -438,7 +451,7 @@ describe('tmux control', () => {
       '-p',
       '-t',
       '=orch:',
-      '#{pane_dead} #{pane_dead_status} #{session_id}:#{pane_pid} #{pane_current_command}',
+      '#{pane_dead} #{pane_dead_status} #{session_name}:#{session_id}:#{pane_id}:#{pane_pid} #{pane_current_command}',
     ];
     assert.deepEqual(calls, [
       status,

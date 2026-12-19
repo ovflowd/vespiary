@@ -327,4 +327,4 @@ export const describeReset = resetsAt =>
     : `${new Date(resetsAt).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
 export const AUTH_FAILURE =
-  /not signed in|invalid api key|authentication failed|unauthorized|expired token|\b401\b/i;
+  /not (?:signed|logged) in|invalid api key|authentication failed|unauthorized|expired token|\b40[13]\b/i;

@@ -1,4 +1,5 @@
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
+import { processStartTime } from '#executor/proc.mjs';
 
 import {
   PANE_LINES,
@@ -68,13 +69,20 @@ const readPaneState = async (run, pane) => {
       '-p',
       '-t',
       pane,
-      '#{pane_dead} #{pane_dead_status} #{session_id}:#{pane_pid} #{pane_current_command}',
+      '#{pane_dead} #{pane_dead_status} #{session_name}:#{session_id}:#{pane_id}:#{pane_pid} #{pane_current_command}',
     ]);
   } catch {
     return null;
   }
 
-  const [dead, status, identity, command] = text.trim().split(' ');
+  const [dead, status, session, command] = text.trim().split(' ');
+  let identity;
+  if (session && dead === '0') {
+    const start = await processStartTime(Number(session.split(':').at(-1)));
+    if (start !== null) {
+      identity = `${session}:${start}`;
+    }
+  }
 
   return {
     ...(identity && { identity }),

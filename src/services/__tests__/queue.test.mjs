@@ -868,6 +868,36 @@ for (const driver of DRIVERS) {
       }
       assert.equal(t.eventsOf('alert').length, 1);
     });
+    it('keeps verification deadlines when a disabled node polls between attempts', async () => {
+      const { queue, jobs } = t.services;
+      const job = await enqueue('waiting', { provider: 'grok' });
+      const since = t.clock.now();
+      const due = new Set();
+      for (let minute = 0; minute < 180; minute++) {
+        const disabled = minute % 2 === 1;
+        await queue.lease({
+          nodeId: disabled ? 'n2' : 'n1',
+          unavailable: { grok: disabled ? 'is disabled' : 'is unverified' },
+          verificationDue: id => {
+            assert.equal(disabled, false);
+            assert.equal(id, 'grok');
+            due.add(Math.floor(minute / 15));
+          },
+        });
+        if (minute < 120) {
+          const waiting = await jobs.get(job.id);
+          assert.equal(waiting.metadata.waitingForCapacity.since, since);
+          assert.equal(waiting.state, 'queued');
+        }
+        if (minute === 120) {
+          const parked = await jobs.get(job.id);
+          assert.equal(parked.state, 'parked');
+        }
+        t.clock.advance(60000);
+      }
+      assert.deepEqual([...due], [1, 2, 3, 4, 5, 6, 7]);
+    });
+
     it('checks original Grok jobs at every lease and bounds the wait', async () => {
       const { queue, accounts, jobs } = t.services;
       await accounts.verifyRun('grok', null, false);

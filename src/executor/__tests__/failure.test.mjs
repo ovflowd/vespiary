@@ -166,6 +166,23 @@ describe('failureLog', () => {
 });
 
 describe('provider verification after failure', () => {
+  it('gives authentication errors precedence in either order', () => {
+    const failed = status({});
+    const rate = '429 Too Many Requests';
+    for (const auth of [
+      '401 invalid API key',
+      '403',
+      'not logged in',
+      'expired token',
+    ]) {
+      for (const output of [`${rate}\n${auth}`, `${auth}\n${rate}`]) {
+        const limit = providerLimit(failed, output, 0);
+        assert.equal(limit, null);
+        assert.equal(providerBroken(failed, output, limit), true);
+      }
+    }
+  });
+
   it('distinguishes broken credentials and CLIs from temporary failures', () => {
     const failed = status({});
     for (const output of [

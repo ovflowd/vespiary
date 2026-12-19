@@ -165,6 +165,21 @@ describe('orchestrator controller (tmux mode)', () => {
     assert.equal(h.orchestrator.runtime.session?.provider, 'grok');
   });
 
+  it('launches a verified Grok device login as an alternate', async () => {
+    h.provider.detect = async () => ({ installed: true });
+    await h.services.settings.update('orchestrator', { fallbacks: ['grok'] });
+    const account = await h.services.accounts.create({
+      provider: 'grok',
+      authKind: 'cli_login',
+      label: 'device',
+    });
+    await h.services.accounts.verifyRun('grok', account.id, true);
+    h.orchestrator.runtime.state = 'failed';
+    await h.orchestrator.tick();
+    assert.equal(h.orchestrator.runtime.alternate, 'grok');
+    assert.equal(h.orchestrator.runtime.session?.accountId, account.id);
+  });
+
   it('skips an untested Grok key for a healthy Codex login', async () => {
     await h.services.settings.update('orchestrator', {
       fallbacks: ['claude', 'grok', 'codex'],
@@ -433,6 +448,29 @@ describe('orchestrator controller (tmux mode)', () => {
     });
   }
 
+  it('rejects a replaced pane, reused pid or different account on recovery', async () => {
+    await h.services.settings.update('orchestrator', { provider: 'codex' });
+    await h.orchestrator.tick();
+    const { runtime } = h.orchestrator;
+    const key = `pane:${runtime.nodeId}`;
+    for (const [command, identity, accountId] of [
+      ['grok', 'orch-test:$1:%1:43:101', null],
+      ['codex', 'orch-test:$1:%1:44:101', null],
+      ['codex', 'orch-test:$1:%1:44:102', null],
+      ['codex', 'orch-test:$1:%1:44:102', 'other'],
+    ]) {
+      await h.orchestrator.stop();
+      const previous = await runtime.kvGet(key);
+      await runtime.kvSet(key, { ...previous, accountId });
+      h.tmux.state.command = String(command);
+      h.tmux.state.identity = String(identity);
+      const launches = h.tmux.sessions.length;
+      await h.orchestrator.start();
+      await h.orchestrator.tick();
+      assert.equal(h.tmux.sessions.length, launches + 1);
+    }
+  });
+
   it('leaves an ambiguous legacy pane alone and alerts once', async () => {
     await h.services.settings.update('orchestrator', {
       instances: [{ id: 'second', provider: 'codex' }],
@@ -450,6 +488,7 @@ describe('orchestrator controller (tmux mode)', () => {
     await h.orchestrator.stop();
     const { runtime } = h.orchestrator;
     const key = `pane:${runtime.nodeId}`;
+    h.tmux.state.command = '/bin/claude';
     await runtime.kvDelete(key);
     await runtime.kvDelete(`route:${runtime.nodeId}`);
     await h.orchestrator.start();
@@ -458,7 +497,7 @@ describe('orchestrator controller (tmux mode)', () => {
     assert.equal(h.tmux.state.kills, 0);
     const identity = await runtime.kvGet(key);
     assert.equal(identity.provider, 'claude');
-    assert.equal(identity.session, h.tmux.session);
+    assert.equal(identity.session, h.tmux.state.identity);
     const status = await h.orchestrator.status();
     assert.equal(status.session?.reason, 'adopted a running session');
   });
