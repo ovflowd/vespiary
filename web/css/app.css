@@ -1424,6 +1424,9 @@ dialog {
   max-height: calc(100vh - 2rem);
   box-shadow: 0 10px 40px rgb(0 0 0 / 0.3);
 }
+dialog:focus-visible {
+  outline: none;
+}
 dialog.wide {
   width: min(52rem, calc(100vw - 2rem));
 }
@@ -3418,8 +3421,53 @@ button.meter-detail {
   background: transparent;
   padding: 0;
 }
-ol.guide .snippet {
-  margin-top: 0.4rem;
+.snippet-file {
+  grid-template-columns: minmax(0, 1fr);
+}
+.snippet-file figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.4rem;
+}
+.snippet-file pre {
+  position: relative;
+  overflow-x: auto;
+  white-space: pre;
+  font-size: 0.875rem;
+}
+.snippet-file pre code {
+  font-size: inherit;
+}
+.setup-steps {
+  display: grid;
+  gap: 1.25rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  min-width: 0;
+}
+.setup-steps li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.75rem;
+}
+.setup-steps strong {
+  line-height: 1.6rem;
+  font-size: 0.95rem;
+}
+.setup-steps p {
+  margin: 0.25rem 0 0.75rem;
+}
+.setup-steps .notice {
+  margin-top: 0.75rem;
+}
+.files-enabled {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--ok);
 }
 /* The count of updates in a node's Update button. */
 button .count {
