@@ -65,6 +65,7 @@ const backend = root => (req, res) => {
       CONTENT_LENGTH: req.headers['content-length'],
     },
   });
+  child.stdin.on('error', () => req.resume());
   req.pipe(child.stdin);
   /** @type {Buffer[]} */
   const chunks = [];

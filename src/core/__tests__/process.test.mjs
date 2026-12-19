@@ -1,9 +1,40 @@
 import assert from 'node:assert/strict';
+import { channel } from 'node:diagnostics_channel';
 import { describe, it } from 'node:test';
 
 import { commandFailure, minimalEnv, runCommand } from '../process.mjs';
 
 const node = process.execPath;
+
+/**
+ * Inject a write error on the actual child without racing pipe capacity.
+ *
+ * @param {string} code - The simulated errno
+ * @param {string} script - Child program
+ * @returns {ReturnType<typeof runCommand>} The command outcome
+ */
+function withInputFailure(code, script) {
+  const children = channel('child_process');
+  /** @param {unknown} message */
+  const inject = message => {
+    const { process: child } =
+      /** @type {{ process: import('node:child_process').ChildProcess }} */ (
+        message
+      );
+    child.once('spawn', () => {
+      child.stdin?.emit(
+        'error',
+        Object.assign(new Error('secret-canary'), { code })
+      );
+    });
+  };
+  children.subscribe(inject);
+  try {
+    return runCommand(node, ['-e', script], { input: 'secret-canary' });
+  } finally {
+    children.unsubscribe(inject);
+  }
+}
 
 describe('runCommand', () => {
   it('collects the output of a command that succeeds', async () => {
@@ -23,12 +54,31 @@ describe('runCommand', () => {
     assert.equal(commandFailure(result), 'broken');
   });
 
-  it('reports a broken input pipe even when the child exits successfully', async () => {
-    const result = await runCommand(node, ['-e', 'process.exit(0)'], {
-      input: 'x'.repeat(4 * 1024 * 1024),
+  for (const code of ['EPIPE', 'ECONNRESET']) {
+    it(`reports ${code} even when the child exits successfully`, async () => {
+      const result = await withInputFailure(code, 'process.exit(0)');
+      assert.equal(result.code, null);
+      assert.equal(result.errorCode, code);
+      assert.equal(commandFailure(result), `input delivery failed: ${code}`);
     });
+  }
+
+  it('keeps echoed input out of diagnostics on EPIPE and SIGTERM', async () => {
+    const result = await withInputFailure(
+      'EPIPE',
+      `
+      process.stdin.once('data', chunk => {
+        process.stderr.write(chunk, () => process.kill(process.pid, 'SIGTERM'));
+      });
+    `
+    );
     assert.equal(result.code, null);
-    assert.match(String(result.errorCode), /^(EPIPE|ECONNRESET)$/);
+    assert.equal(result.errorCode, 'EPIPE');
+    assert.equal(
+      commandFailure(result),
+      'input delivery failed: EPIPE (SIGTERM)'
+    );
+    assert.doesNotMatch(JSON.stringify(result), /secret-canary/);
   });
 
   it('reports a command that cannot start as code null with the spawn error', async () => {

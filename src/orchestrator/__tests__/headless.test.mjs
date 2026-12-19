@@ -91,6 +91,21 @@ describe('headless turns', () => {
     );
   });
 
+  it('suppresses echoed prompt data on a broken pipe and SIGTERM', async () => {
+    const result = await turn(
+      `
+      process.stdin.once('data', chunk => {
+        process.stderr.write(chunk.subarray(0, 13), () => process.kill(process.pid, 'SIGTERM'));
+      });
+    `,
+      { prompt: `secret-canary${'x'.repeat(4 * 1024 * 1024)}` }
+    );
+    assert.match(
+      String(result.error),
+      /^prompt delivery failed: (EPIPE|ECONNRESET) \(SIGTERM\)$/
+    );
+  });
+
   it('kills a turn that times out or is aborted', async () => {
     const slow = 'setTimeout(() => {}, 60_000)';
     const timedOut = await turn(slow, { timeoutMs: 200 });

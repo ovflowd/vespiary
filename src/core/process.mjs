@@ -15,7 +15,16 @@ import { redactUserinfo } from './url.mjs';
 /** @import { ChildProcess } from 'node:child_process' */
 /** @import { CommandResult, RunOptions } from './types.d.ts' */
 
-/** @typedef {NodeJS.ErrnoException & { code?: unknown, killed?: boolean }} ExecFailure */
+/** @typedef {import('node:child_process').ExecFileException} ExecFailure */
+
+/**
+ * Only expose known pipe errors, never the input or the stream's message.
+ *
+ * @param {NodeJS.ErrnoException} error - The failed write
+ * @returns {string} A safe diagnostic code
+ */
+export const inputFailureCode = ({ code }) =>
+  code === 'EPIPE' || code === 'ECONNRESET' ? code : 'EIO';
 
 /**
  * Turns `execFile`'s outcome into a `CommandResult`.
@@ -23,16 +32,13 @@ import { redactUserinfo } from './url.mjs';
  * @param {ExecFailure | null} failure - The error `execFile` reported, if any
  * @param {{ stdout: string, stderr: string, timeoutMs: number }} output - The
  * collected output and the timeout that applied
+ * @param {string | undefined} inputCode - Failure writing stdin, if any
  * @returns {CommandResult} The result
  */
-const toResult = (failure, { stdout, stderr, timeoutMs }) => {
-  const out = { stdout, stderr };
+const toResult = (failure, { stdout, stderr, timeoutMs }, inputCode) => {
+  const out = { stdout, stderr: inputCode ? '' : stderr };
 
-  if (!failure) {
-    return { code: 0, ...out };
-  }
-
-  if (failure.killed) {
+  if (failure?.killed) {
     return {
       code: null,
       ...out,
@@ -41,15 +47,32 @@ const toResult = (failure, { stdout, stderr, timeoutMs }) => {
     };
   }
 
+  // A signal can leave code null and execFile's message full of echoed input.
+  if (inputCode && typeof failure?.code !== 'string') {
+    const signal = failure?.signal ? ` (${failure.signal})` : '';
+    return {
+      code: null,
+      ...out,
+      error: `input delivery failed: ${inputCode}${signal}`,
+      errorCode: inputCode,
+    };
+  }
+
+  if (!failure) {
+    return { code: 0, ...out };
+  }
+
   if (typeof failure.code === 'number') {
     return { code: failure.code, ...out };
   }
 
+  const errorCode = String(failure.code ?? 'EUNKNOWN');
+  const message = inputCode ? `command failed: ${errorCode}` : failure.message;
   return {
     code: null,
     ...out,
-    error: failure.message,
-    errorCode: String(failure.code ?? 'EUNKNOWN'),
+    error: failure.signal ? `terminated by ${failure.signal}` : message,
+    errorCode,
   };
 };
 
@@ -92,8 +115,8 @@ export const runCommand = (command, args, options = {}) => {
   /** @type {PromiseWithResolvers<CommandResult>} */
   const { promise, resolve } = Promise.withResolvers();
 
-  /** @type {ExecFailure | undefined} */
-  let inputError;
+  /** @type {string | undefined} */
+  let inputCode;
   const child = execFile(
     command,
     args,
@@ -106,23 +129,22 @@ export const runCommand = (command, args, options = {}) => {
       signal: options.signal,
     },
     (error, stdout, stderr) => {
-      // Keep spawn and timeout diagnostics even if stdin also broke.
-      const failure =
-        error && (error.killed || typeof error.code !== 'number')
-          ? error
-          : (inputError ?? error);
       resolve(
-        toResult(/** @type {ExecFailure | null} */ (failure), {
-          stdout: String(stdout ?? ''),
-          stderr: String(stderr ?? ''),
-          timeoutMs,
-        })
+        toResult(
+          error,
+          {
+            stdout: String(stdout ?? ''),
+            stderr: String(stderr ?? ''),
+            timeoutMs,
+          },
+          inputCode
+        )
       );
     }
   );
   if (options.input !== undefined) {
     child.stdin?.on('error', error => {
-      inputError = error;
+      inputCode = inputFailureCode(error);
     });
     child.stdin?.end(options.input);
   }
