@@ -952,4 +952,37 @@ describe('API server', () => {
     const jobUsageBody = await expectJson(jobUsage, 200);
     assert.equal(jobUsageBody.totals.records, 0);
   });
+
+  it('reports a memory wait only when both eligible satellites are blocked', async () => {
+    await d.services.projects.create({
+      name: 'remote',
+      sourceKind: 'git',
+      source: 'https://example.org/demo.git',
+    });
+    const job = await d.services.queue.enqueue(
+      { project: 'remote', title: 'build', prompt: 'p', labels: ['builder'] },
+      { by: 'test' }
+    );
+    for (const id of ['n_big', 'n_small']) {
+      await d.services.nodes.register({
+        id,
+        name: id,
+        role: 'satellite',
+        version: '0.3.0',
+        capabilities: ['agents'],
+        labels: ['builder'],
+      });
+    }
+    await d.services.nodes.heartbeat('n_small', {
+      stats: { waitingForMemory: true },
+    });
+    for (const waiting of [false, true, false]) {
+      await d.services.nodes.heartbeat('n_big', {
+        stats: { waitingForMemory: waiting },
+      });
+      const response = await d.adminFetch(`/api/v1/jobs/${job.id}`);
+      const detail = await expectJson(response, 200);
+      assert.equal(detail.resources.waitingForMemory, waiting);
+    }
+  });
 });
