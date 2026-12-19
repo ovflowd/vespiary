@@ -14,6 +14,7 @@ const empty = {
   requests: {},
 };
 const view = {
+  transport: 'hub',
   listening: true,
   authentication: 'Bearer token bound to the joined node',
   url: 'wss://vespiary.example.org/base/api/v1/cluster/tunnel',
@@ -26,7 +27,15 @@ const view = {
 
 /** @type {Meta<typeof TunnelSummary>} */
 export default {
-  title: 'Components/TunnelSummary',
+  title: 'Pages/Tunnel',
+  beforeEach: () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async () =>
+      Response.json({ calls: day.calls, requests: {}, traffic: day });
+    return () => {
+      globalThis.fetch = real;
+    };
+  },
   component: TunnelSummary,
   subcomponents: { TunnelSettings },
   args: { onAdd: () => {}, view },
@@ -38,8 +47,8 @@ export const NoSatellites = {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('No satellites connected')).toBeVisible();
     await expect(
-      canvas.getByRole('button', { name: 'Add a node' })
-    ).toBeVisible();
+      canvas.getAllByRole('button', { name: 'Add a node' })
+    ).toHaveLength(2);
     await expect(
       canvas.getByRole('link', { name: 'Tunnel settings' })
     ).toHaveAttribute('href', '#/settings/cluster/tunnel');
@@ -83,7 +92,7 @@ const day = {
 };
 
 /** @type {StoryObj<typeof TunnelSummary>} */
-export const Several = {
+export const Errors = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('reconnecting')).toBeVisible();
@@ -91,7 +100,9 @@ export const Several = {
     await userEvent.click(
       canvas.getByText('Calls by operation or path · last day')
     );
-    await expect(canvas.getByText('health')).toBeVisible();
+    await expect(
+      canvas.getByText('health', { selector: 'details[open] *' })
+    ).toBeVisible();
   },
   args: {
     view: {
@@ -99,20 +110,55 @@ export const Several = {
       connected: 1,
       satellites,
       events,
-      traffic: { hour: empty, day },
+      traffic: { hour: day, day },
     },
   },
 };
 
 /** @type {StoryObj<typeof TunnelSummary>} */
-export const Errors = {
+export const Healthy = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const table = within(
+      canvas.getByRole('table', { name: 'Satellite connections' })
+    );
+    const totals = await table.findAllByText('15');
+    await expect(totals[0]).toBeVisible();
+    const log = canvas.getByRole('region', { name: 'Connection history' });
+    log.scrollIntoView();
+    log.scrollTop = log.scrollHeight;
+    const older = await within(log).findByText('Loaded 8 more');
+    await expect(older).toBeInTheDocument();
+  },
   args: {
     view: {
       ...view,
-      listening: false,
-      events,
-      satellites: satellites.slice(2),
-      traffic: { hour: day, day },
+      connected: 2,
+      events: Array.from({ length: 20 }, (_, i) => ({
+        ...events[1],
+        at: now - i * 60000,
+      })),
+      satellites: [
+        satellites[0],
+        { ...satellites[0], id: 'n2', name: 'Build' },
+      ],
+      traffic: {
+        hour: {
+          ...day,
+          errors: 0,
+          bytesIn: 42000,
+          bytesOut: 94000,
+          calls: { health: { total: 15, failed: 0, timedOut: 0 } },
+        },
+        day: {
+          ...day,
+          errors: 0,
+          calls: { health: { total: 15, failed: 0, timedOut: 0 } },
+        },
+      },
     },
   },
 };
+
+/** @type {StoryObj<typeof TunnelSummary>} */
+export const Loading = { args: { view: null } };

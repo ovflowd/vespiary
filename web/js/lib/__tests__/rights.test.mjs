@@ -92,6 +92,7 @@ describe('dashboard rights', () => {
       '/integrations/runners',
       '/runners',
       '/runners/ci',
+      '/tunnel',
       '/updates',
       '/setup/providers',
     ]) {
@@ -178,5 +179,30 @@ describe('dashboard rights', () => {
       .map(node => node.props.denied ?? null);
 
     assert.deepEqual(denied, [null, null]);
+  });
+});
+
+const { tunnelState } = await import('../tunnel.mjs');
+
+describe('Tunnel navigation', () => {
+  it('places Tunnel after Nodes for owners only', () => {
+    const pages = paths(OWNER);
+    assert.equal(pages[pages.indexOf('/nodes') + 1], '/tunnel');
+    assert.ok(!paths(MEMBER).includes('/tunnel'));
+  });
+
+  it('distinguishes an idle listener, normal operation and recent failures', () => {
+    assert.equal(tunnelState(null), 'idle');
+    const hub = { listening: true, satellites: [{ state: 'down' }] };
+    assert.equal(tunnelState(hub), 'listening');
+    assert.equal(
+      tunnelState({ ...hub, traffic: { hour: { errors: 1 } } }),
+      'degraded'
+    );
+    assert.equal(
+      tunnelState({ satellites: [{ state: 'reconnecting' }] }),
+      'degraded'
+    );
+    assert.equal(tunnelState(hub, new Error('offline')), 'degraded');
   });
 });

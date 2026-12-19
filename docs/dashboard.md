@@ -24,6 +24,7 @@ say: hover, focus or tap it to read it.
 | Logs         | Every event and alert, and an owner's daemon errors and audit log, filtered and live ([below](#logs)) |
 | Usage        | Tokens and cost by day, provider, account, model, job, node or role, and usage limits                 |
 | Nodes        | Every node's health, capacity and capabilities, its own pages, and Add node ([below](#nodes))         |
+| Tunnel       | Local listener, satellites, traffic and recent connections ([below](#tunnel))                         |
 | Updates      | The updates available on every node, by node ([updates.md](updates.md))                               |
 | Projects     | Import and manage projects, file remotes and write-backs ([below](#projects))                         |
 | Integrations | Every connection to something outside ([below](#integrations))                                        |
@@ -66,7 +67,7 @@ daemon errors or the audit log), Usage, Nodes (their Info) and Projects, and tak
 
 A control they may not use is disabled, and its tooltip says why; one that is only ever an owner's,
 such as clearing the queue, deleting jobs, draining a node or editing a project, is not shown. The
-sidebar leaves out Updates, Integrations, People, Settings, Security and the setup wizard,
+sidebar leaves out Tunnel, Updates, Integrations, People, Settings, Security and the setup wizard,
 and a link to one of them shows that you don't have access. `GET /api/v1/auth/state` returns what
 the signed-in person may do as `user.rights`.
 
@@ -161,9 +162,7 @@ in approval history, Tab reaches **Load older** for keyboard paging.
 The Nodes page shows every node with its health, capabilities, capacity, jobs, CPU, memory and disk,
 and which one leads. Each node has:
 
-- **Info:** who it is and every component's version. On the primary, owners also see the
-  **Tunnel** card here and above the nodes. Copy the endpoint, check connections and traffic,
-  open **Tunnel settings** or choose **Add a node** when no satellites are connected.
+- **Info:** who it is and every component's version.
 - **Update:** its available updates, as on the Updates page.
 - **Housekeeping:** its disk and janitor passes, with a dry run and Clean up.
 - **Files:** its shared folders ([cluster.md](cluster.md#file-sharing)): browse, download and drop,
@@ -172,10 +171,21 @@ and which one leads. Each node has:
 - **Tunnel**, for a satellite: its tunnel's state, round trips, last pong, reconnects, recent
   disconnects with why each happened, traffic, and the calls both ways by op or path
   ([cluster.md](cluster.md#tunnel-status)). Its card shows the state and the last round trip as a
-  badge. A satellite's own dashboard does not show its end yet: `vespiary nodes tunnel` there does.
+  badge. For full details on the satellite itself, run `vespiary nodes tunnel`.
 - **Drain** and, for a satellite, **Remove**. A satellite's pages go through its tunnel.
 
 **Add node** creates a node token and shows, once, the command that joins a machine.
+
+## Tunnel
+
+Owners can open **Tunnel** below **Nodes** in the sidebar. The badge counts connected
+satellites. The dot is green while listening, amber for degraded service and grey when idle.
+When satellites have joined or errors occur, the Nodes header also links here.
+
+On the primary, copy the endpoint, choose **Add a node** or open **Tunnel settings**.
+The tiles summarize the listener and the last hour. Compare incoming and outgoing bytes
+over the last hour and day, expand calls by operation, or scroll through recent connections.
+See [Tunnel status](cluster.md#tunnel-status) for how the counters work.
 
 ## Projects
 
@@ -283,7 +293,9 @@ the REST API with its parameters, body and the roles that may call it.
 
 ## Screenshots
 
-Every page, with fictional demo data. The pictures follow your light or dark theme.
+The pictures use fictional demo data and follow your light or dark theme. The Nodes
+screenshot predates the separate **Tunnel** sidebar entry. For the new page in both themes
+and at phone and desktop widths, see **Pages → Tunnel** in Storybook.
 
 <table>
   <tr>

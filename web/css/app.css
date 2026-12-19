@@ -5233,3 +5233,68 @@ button.chat-thumb {
     text-align: left;
   }
 }
+
+.tunnel-icon {
+  display: inline-flex;
+  position: relative;
+}
+.tunnel-icon::after {
+  content: '';
+  position: absolute;
+  bottom: -2px;
+  right: -3px;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--muted);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.tunnel-icon[data-state='listening']::after {
+  background: var(--chart-3);
+}
+.tunnel-icon[data-state='degraded']::after {
+  background: var(--chart-1);
+}
+.tunnel-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.tunnel-stats .value {
+  font-size: 1.15rem;
+  overflow-wrap: anywhere;
+}
+.tunnel-columns {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+@media (min-width: 950px) {
+  .tunnel-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1250px) {
+  .tunnel-columns {
+    grid-template-columns: minmax(0, 2fr) minmax(19rem, 1fr);
+  }
+}
+.tunnel-bar {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) 5rem;
+  align-items: center;
+  gap: 0.45rem;
+  margin-block: 0.4rem;
+}
+.tunnel-bar svg {
+  width: 100%;
+  height: 0.55rem;
+  background: var(--surface-2);
+  border-radius: 1rem;
+  fill: var(--chart-1);
+}
+.tunnel-bar[data-direction='Out'] svg {
+  fill: var(--chart-2);
+}
+.tunnel-log {
+  position: relative;
+  max-height: 12rem;
+  overflow: auto;
+}

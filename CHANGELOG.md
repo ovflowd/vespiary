@@ -497,9 +497,6 @@ Each release's notes are its section of this file (see
 - Dashboard activity and log pages now use opaque cursors so scrolling through older entries
   keeps hidden event IDs private. Queue pages also reject altered cursors.
 
-- Nodes now shows the Tunnel endpoint, connections, traffic and a link to Tunnel settings
-  before the first satellite joins. Run `vespiary nodes tunnel` for the same overview.
-
 - Web chat slides in between navigation and the page and remembers whether you left it
   open. Below 760 pixels it fills the screen.
 
@@ -520,6 +517,9 @@ Each release's notes are its section of this file (see
 - Read-only reviews of a parent Git job now run checks in a private writable copy of the
   reviewed commit. The checkout stays read-only. Vespiary removes the scratch directory and
   staged credentials after each attempt, including failed reviews.
+
+- Tunnel now has its own sidebar page with a connected count, compact status tiles, traffic
+  bars and recent connections. Run `vespiary nodes tunnel` for the same overview.
 
 ## 0.3.0-rc.3 (2026-12-18)
 
