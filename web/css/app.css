@@ -3807,10 +3807,17 @@ button.meter-detail {
 button .count {
   margin-left: 0.3rem;
 }
+/* Align the last subgrid row at the bottom, including the info-only row. */
+.node-card > .row-actions,
+.node-actions {
+  align-self: end;
+}
+.node-actions {
+  gap: 0.5rem;
+}
 /* A node's actions start at the card's left edge, so a second row of them
    lines up under the first. */
-.node-card .row-actions {
-  align-self: end;
+.node-grid .row-actions {
   justify-content: flex-start;
 }
 /* A count on an icon button sits on its top-right corner, like the chat

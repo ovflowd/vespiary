@@ -106,7 +106,7 @@ const IconAction = ({ label, icon, blocked, count, onClick }) => {
  * {{ node: any, selfId: string | undefined, updates: number, open: (kind: NodeDialogKind) => void, reload: () => Promise<void> }}
  * props - The node, the node serving the dashboard, how many updates it has,
  * how to open one of its dialogs, and a reload
- * @returns {Markup} The button row
+ * @returns {Markup} The button row and, for owners, model settings
  */
 export const NodeActions = ({ node, selfId, updates, open, reload }) => {
   const blocked = blockedActions(node, selfId);
@@ -128,33 +128,35 @@ export const NodeActions = ({ node, selfId, updates, open, reload }) => {
     return html`<${RowActions}>${info}<//>`;
   }
 
-  return html`<${RowActions}>
-    ${info}
-    <${IconAction}
-      label=${`Update ${node.name}`}
-      icon="updates"
-      count=${updates}
-      onClick=${() => open('update')}
-    />
-    <${IconAction}
-      label=${`Housekeeping on ${node.name}`}
-      icon="wrench"
-      blocked=${blocked.housekeeping}
-      onClick=${() => open('housekeeping')}
-    />
-    <${IconAction}
-      label=${`Files on ${node.name}`}
-      icon="download"
-      blocked=${blocked.files}
-      onClick=${() => open('files')}
-    />
-    ${node.tunnel ? html`<${IconAction} label=${`Tunnel of ${node.name}`} icon="network" onClick=${() => open('tunnel')} />` : null}
-    <${IconAction}
-      label=${node.draining ? `Resume ${node.name}` : `Drain ${node.name}`}
-      icon=${node.draining ? 'play' : 'pause'}
-      onClick=${() => void run(toggleDrain)}
-    />
+  return html`<div class="stack node-actions">
+    <${RowActions}>
+      ${info}
+      <${IconAction}
+        label=${`Update ${node.name}`}
+        icon="updates"
+        count=${updates}
+        onClick=${() => open('update')}
+      />
+      <${IconAction}
+        label=${`Housekeeping on ${node.name}`}
+        icon="wrench"
+        blocked=${blocked.housekeeping}
+        onClick=${() => open('housekeeping')}
+      />
+      <${IconAction}
+        label=${`Files on ${node.name}`}
+        icon="download"
+        blocked=${blocked.files}
+        onClick=${() => open('files')}
+      />
+      ${node.tunnel ? html`<${IconAction} label=${`Tunnel of ${node.name}`} icon="network" onClick=${() => open('tunnel')} />` : null}
+      <${IconAction}
+        label=${node.draining ? `Resume ${node.name}` : `Drain ${node.name}`}
+        icon=${node.draining ? 'play' : 'pause'}
+        onClick=${() => void run(toggleDrain)}
+      />
+      ${node.id === selfId ? null : html`<${ActionButton} class="small danger" onClick=${() => run(removeNode)}><${Icon} name="trash" />Remove<//>`}
+    <//>
     <${NodeModels} node=${node} />
-    ${node.id === selfId ? null : html`<${ActionButton} class="small danger" onClick=${() => run(removeNode)}><${Icon} name="trash" />Remove<//>`}
-  <//>`;
+  </div>`;
 };
