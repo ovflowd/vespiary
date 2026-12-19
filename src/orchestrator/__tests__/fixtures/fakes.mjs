@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
+import { stripVTControlCharacters } from 'node:util';
 
 import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
@@ -47,6 +48,20 @@ export function createFakeTmux() {
     pane: READY_PANE,
     kills: 0,
   };
+  /**
+   * Typing replaces Claude's faint suggestion. A long paste shows as a chip.
+   * @param {string} text - Visible input
+   */
+  const type = text => {
+    const lines = state.pane.split('\n');
+    const index = lines.findLastIndex(line =>
+      /^[>❯›]/u.test(stripVTControlCharacters(line))
+    );
+    const prompt = lines[index] ?? '';
+    lines[index] = `${prompt.split('\x1b[2m')[0].trimEnd()} ${text}`;
+    state.pane = lines.join('\n');
+  };
+
   /** @type {Tmux & { typed: typeof typed, sessions: typeof sessions, captures: string[], state: typeof state }} */
   const tmux = {
     socket: 'vespiary-test',
@@ -84,46 +99,35 @@ export function createFakeTmux() {
       state.alive = false;
       state.dead = false;
     },
-    async capture() {
+    async capture({ ansi } = {}) {
       if (!state.alive) {
         throw new Error('tmux capture-pane failed: no such session');
       }
-      return captures.shift() ?? state.pane;
+      const pane = captures.shift() ?? state.pane;
+      return ansi ? pane : stripVTControlCharacters(pane);
     },
     async sendLine(text) {
       typed.push(text);
-      const lines = state.pane.split('\n');
-      const index = lines.findLastIndex(line => /^[>❯›]/u.test(line));
-      lines[index] = `${(lines[index] ?? '').trimEnd()} ${text}`;
-      state.pane = lines.join('\n');
+      type(text);
     },
     async pasteText(text) {
       typed.push({ paste: text });
+      type('[Pasted text]');
     },
     async sendKeys(...keys) {
       const last = typed.at(-1);
-      const lines = state.pane.split('\n');
+      const lines = stripVTControlCharacters(state.pane).split('\n');
       const index = lines.findLastIndex(line => /^[>❯›]/u.test(line));
       if (keys[0] === 'C-u') {
         lines[index] = '> ';
         state.pane = lines.join('\n');
-      } else if (keys[0] === 'Enter' && typeof last === 'string') {
+      } else if (keys[0] === 'Enter' && last && !Array.isArray(last)) {
         const framed = /^─+$/u.test(lines[index - 1] ?? '');
-        const turn = lines[index] ?? '';
+        const turn =
+          typeof last === 'string' ? lines[index] : `> ${last.paste}`;
         lines[index] = '> ';
         lines.splice(framed ? index - 1 : index, 0, turn, '');
         state.pane = lines.join('\n');
-      }
-      if (
-        last &&
-        typeof last === 'object' &&
-        'paste' in last &&
-        keys[0] === 'Enter'
-      ) {
-        state.pane = state.pane.replace(
-          /> \n$/u,
-          () => `> ${last.paste}\n\n> \n`
-        );
       }
       typed.push(keys);
     },

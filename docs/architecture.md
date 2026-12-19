@@ -185,8 +185,9 @@ the next pass. The idle threshold and cooldown govern repeat nudges. After three
 of idle waiting on the same work, the guard raises `orchestrator.stale` at most once an hour.
 The status reports `wakeReason` when a wake has to wait.
 
-The guard checks for an empty prompt twice, 500 ms apart. It lets the nudge settle before
-sending Enter separately. If the same nudge remains in the input, it retries Enter up to
+The guard checks for an empty prompt twice, 500 ms apart. It reads the terminal styling
+so Claude Code's dim or grey suggestion counts as empty. Before pressing Enter, it checks
+that the input contains exactly the nudge it typed. If the nudge remains, it retries Enter up to
 twice. The status shows `nudge pending submit` while the nudge remains. After 60 seconds
 the guard rechecks that the input contains only complete automatic nudges, clears it with
 Ctrl-U and checks for an empty prompt before resending once. It leaves human drafts alone.

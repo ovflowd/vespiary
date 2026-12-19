@@ -6,7 +6,6 @@ import {
   EXIT_LINES,
   FAILED_STARTS_ALERT,
   NO_PANE_HINTS,
-  PANE_LINES,
   QUICK_EXIT_MS,
   START_BACKOFF_MS,
   STARTING_GRACE_MS,
@@ -369,9 +368,9 @@ export class TmuxDriver {
     const { runtime } = this;
     const settings = await runtime.orchestratorSettings();
     const messaging = await runtime.services.settings.get('messaging');
-    const text = await this.tmux.capture({ lines: PANE_LINES });
-    const now = runtime.clock.now();
     const provider = runtime.getProvider(session.provider);
+    const text = await panes.captureInput(this.tmux, provider.paneHints);
+    const now = runtime.clock.now();
     const input = panes.promptInput(text);
     const view = panes.classifyPane(text, provider.paneHints, now);
     const pending = await runtime.gatherPending();

@@ -71,6 +71,19 @@ describe('pane classification', () => {
     assert.equal(classifyPane('done\n> \n', HINTS).ready, true);
   });
 
+  it('ignores only entirely faint or grey input, including wrapped suggestions', () => {
+    for (const style of ['2', '90', '38;5;244', '38;2;153;153;153']) {
+      const pane = `❯ \x1b[${style}mmaybe\n  later\x1b[m\n────\n? for shortcuts`;
+      assert.equal(promptInput(pane), '');
+    }
+    assert.equal(promptInput('❯ \x1b[2mgrey\x1b[22m draft'), 'grey draft');
+    assert.equal(promptInput('❯ draft\x1b[90m suffix'), 'draft suffix');
+    assert.equal(promptInput('❯ \x1b[2mgrey\n\x1b[mreal'), 'grey\nreal');
+    for (const style of ['90;39', '38;2;255;255;255', '48;5;244', '38;5;2']) {
+      assert.equal(promptInput(`❯ \x1b[${style}mdraft`), 'draft');
+    }
+  });
+
   it('distinguishes a new submitted turn from scrollback and an unsent draft', () => {
     const snapshot = '› same nudge\n• Done\n› ';
     assert.equal(submittedLine(snapshot, snapshot, 'same nudge'), false);

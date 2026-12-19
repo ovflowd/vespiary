@@ -394,6 +394,71 @@ describe('orchestrator controller (tmux mode)', () => {
     assert.ok(h.provider.builds[0]?.gateCommand);
   });
 
+  it('replaces a Claude suggestion with the exact manual nudge before Enter', async () => {
+    await h.orchestrator.tick();
+    const calls = claudePane(h);
+    h.tmux.state.pane = fixture('claude-ghost');
+    await h.orchestrator.nudge({ by: 'user:admin', text: 'check requests' });
+    const message =
+      '[message from user:admin via Vespiary admin] check requests';
+    assert.deepEqual(calls, [
+      ['sendLine', message],
+      ['sendKeys', 'Enter'],
+    ]);
+    assert.ok(h.tmux.state.pane.includes(`❯ ${message}\n`));
+    assert.doesNotMatch(h.tmux.state.pane, /push the refused/u);
+  });
+
+  it('waits for a real draft to clear and wakes immediately over the same words in grey', async () => {
+    await h.orchestrator.tick();
+    const calls = claudePane(h);
+    await postRequest(h);
+    h.tmux.state.pane = fixture('claude-draft');
+    await h.orchestrator.tick();
+    h.clock.advance(MIN);
+    await h.orchestrator.tick();
+    assert.deepEqual(calls, []);
+    assert.equal(h.tmux.state.pane, fixture('claude-draft'));
+    h.tmux.state.pane = fixture('claude-ghost');
+    await h.orchestrator.tick();
+    assert.deepEqual(
+      calls.map(call => call[0]),
+      ['sendLine', 'sendKeys']
+    );
+    assert.equal(enterPresses(h), 1);
+    assert.equal(h.countOf('orchestrator.nudged'), 1);
+  });
+
+  it('keeps a dim select menu blocked even when its marker looks like a prompt', async () => {
+    await h.orchestrator.tick();
+    const calls = claudePane(h);
+    h.tmux.state.pane = `\x1b[2m${fixture('claude-select-unknown')}`;
+    await assert.rejects(
+      h.orchestrator.nudge({ by: 'user:admin', text: 'check requests' }),
+      /busy or nonempty/
+    );
+    assert.deepEqual(calls, []);
+  });
+
+  it('never submits or clears a suggestion even if it matches the automatic nudge', async () => {
+    await h.orchestrator.tick();
+    claudePane(h);
+    await postRequest(h);
+    h.tmux.state.pane = fixture('claude-ghost');
+    h.tmux.sendLine = async text => {
+      h.tmux.typed.push(text);
+      h.tmux.state.pane = `❯ \x1b[2m${text}\x1b[0m`;
+    };
+    await h.orchestrator.tick();
+    h.clock.advance(MIN);
+    await h.orchestrator.tick();
+    const status = await h.orchestrator.status();
+    assert.notEqual(status.state, 'nudge pending submit');
+    assert.ok(typedLines(h).length > 0);
+    assert.deepEqual(h.tmux.typed, typedLines(h));
+    assert.equal(h.countOf('orchestrator.nudged'), 0);
+  });
+
   it('wakes on a CLI request and again on reopening after a reply during cooldown', async () => {
     await h.orchestrator.tick();
     claudePane(h);
@@ -1000,6 +1065,15 @@ describe('orchestrator controller (tmux mode)', () => {
       await h.orchestrator.tick();
       h.tmux.state.pane =
         copies === 1 ? `${pane}\nweek 94%\n⏵⏵ auto mode on` : pane;
+      if (copies === 1) {
+        const send = h.tmux.sendKeys;
+        h.tmux.sendKeys = async (...keys) => {
+          await send(...keys);
+          if (keys[0] === 'C-u') {
+            h.tmux.state.pane = fixture('claude-ghost');
+          }
+        };
+      }
       await h.orchestrator.tick();
       h.clock.advance(MIN - 1);
       await h.orchestrator.tick();

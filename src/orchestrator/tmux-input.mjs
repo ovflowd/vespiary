@@ -1,7 +1,8 @@
-import { MAX_TYPED_LINE, PANE_LINES } from './constants.mjs';
+import { MAX_TYPED_LINE } from './constants.mjs';
 import { markTyped } from './guard.mjs';
 import {
   blocksTyping,
+  captureInput,
   classifyPane,
   emptyPrompt,
   paneSignature,
@@ -91,7 +92,7 @@ export const submitLine = async (driver, hints, text, recover) => {
     return view.ready && !blocksTyping(view) && emptyPrompt(pane);
   };
   /** Read the current display including scrollback. */
-  const capture = () => driver.tmux.capture({ lines: PANE_LINES });
+  const capture = () => captureInput(driver.tmux, hints);
   /** @param {string} pane - Captured terminal */
   const safe = pane =>
     recover
@@ -129,7 +130,10 @@ export const submitLine = async (driver, hints, text, recover) => {
   }
   await driver.sleep(driver.typeDelayMs);
   const pasted = await capture();
-  if (blocksTyping(classify(pasted)) || (!paste && !typedLine(pasted, text))) {
+  if (
+    blocksTyping(classify(pasted)) ||
+    (paste ? !promptInput(pasted) : !typedLine(pasted, text))
+  ) {
     return 'uncertain';
   }
   return pressEnter(driver, { text, before, hints, capture, classify });

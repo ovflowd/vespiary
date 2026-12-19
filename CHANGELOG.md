@@ -618,6 +618,9 @@ Each release's notes are its section of this file (see
 - The tmux orchestrator checks that automatic nudges were submitted. If one stays in
   the input box for a minute, Vespiary clears and resends it once, leaving drafts alone.
 
+- Claude Code's grey prompt suggestions no longer block orchestrator nudges. Vespiary
+  checks that the nudge replaced the suggestion before pressing Enter.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

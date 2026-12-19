@@ -3,12 +3,14 @@ import { hash } from 'node:crypto';
 import { collapseWhitespace, truncate } from '#core/text.mjs';
 import { parseResetsAt } from '#providers/limits.mjs';
 import { maskPane } from '#web/lib/pane-lines.mjs';
+import { terminalRows } from '#web/lib/terminal.mjs';
 
 import {
   LIVE_LINES,
   MAX_LINE,
   NOTICE_LINES,
   NO_PANE_HINTS,
+  PANE_LINES,
 } from './constants.mjs';
 
 /**
@@ -507,29 +509,103 @@ const matchesTurn = (turn, text) => {
   return joined === text;
 };
 
+const PROMPT_PREFIX = /^[ \t]*[>❯›][ \t]?/u;
+
 /**
- * Only the last input box counts. Keep wrapped drafts and discard known
- * status rows below the box.
+ * Locate the last prompt and its continuations, excluding the status rows.
+ * @param {string[]} lines - Plain terminal rows
+ */
+const inputBox = lines => {
+  const start = lines.findLastIndex(line => PROMPT_PREFIX.test(line));
+  if (start < 0) {
+    return null;
+  }
+  let end = lines.length;
+  while (
+    end > start + 1 &&
+    matchesAny(INPUT_DECORATIONS, lines[end - 1].trim())
+  ) {
+    end -= 1;
+  }
+  return { start, end };
+};
+
+/**
+ * The terminal decoder maps bright black to #999999 and indexed and true
+ * colour greys to RGB. Keep light foregrounds used for ordinary text.
+ * @param {string | undefined} fg - Decoded foreground
+ */
+const mutedGrey = fg => {
+  if (fg === '#999999') {
+    return true;
+  }
+  const grey = /^rgb\((\d+) \1 \1\)$/u.exec(fg ?? '');
+  return grey !== null && Number(grey[1]) > 0 && Number(grey[1]) <= 188;
+};
+
+/**
+ * Claude renders a suggestion inside an empty prompt. Ignore it only if
+ * every visible character after the marker is dim, keeping mixed drafts
+ * intact for exact comparison before Enter or Ctrl-U.
+ * @param {string} capture - Styled tmux snapshot
+ * @param {PaneHints} [hints] - Provider patterns for screens that block typing
+ * @returns {string} Plain pane for the guard and input checks
+ */
+const inputPane = (capture, hints) => {
+  if (!capture.includes('\x1b')) {
+    return capture;
+  }
+  const rows = terminalRows(capture.split('\n'));
+  const lines = rows.map(row => row.runs.map(run => run.text).join(''));
+  const box = inputBox(lines);
+  const plain = lines.join('\n');
+  if (!box) {
+    return plain;
+  }
+  const { start, end } = box;
+  const prefix = lines[start].match(PROMPT_PREFIX)?.[0] ?? '';
+  let skip = prefix.length;
+  for (const { runs } of rows.slice(start, end)) {
+    for (const { text, ink } of runs) {
+      const content = text.slice(skip);
+      skip = Math.max(0, skip - text.length);
+      if (content.trim() && !ink.dim && !mutedGrey(ink.fg)) {
+        return plain;
+      }
+    }
+  }
+  // A dim menu selection can use the same marker as the input box.
+  if (hints && blocksTyping(classifyPane(plain, hints))) {
+    return plain;
+  }
+  lines.splice(start, end - start, prefix);
+  return lines.join('\n');
+};
+
+/**
+ * @param {import('./types.d.ts').Tmux} tmux - Live terminal
+ * @param {PaneHints} hints - Provider patterns
+ * @returns {Promise<string>} The pane with suggestions removed
+ */
+export const captureInput = async (tmux, hints) => {
+  const capture = await tmux.capture({ lines: PANE_LINES, ansi: true });
+  return inputPane(capture, hints);
+};
+
+/**
  * @param {string} pane - Captured terminal
  * @returns {string | null} Live input, or null during a redraw
  */
 export const promptInput = pane => {
-  const lines = pane.trimEnd().split('\n');
-  const index = lines.findLastIndex(line => /^[ \t]*[>❯›]/u.test(line));
-  if (index < 0) {
-    return null;
-  }
-  while (
-    lines.length > index + 1 &&
-    matchesAny(INPUT_DECORATIONS, lines.at(-1)?.trim() ?? '')
-  ) {
-    lines.pop();
-  }
-  return lines
-    .slice(index)
-    .join('\n')
-    .replace(/^[ \t]*[>❯›][ \t]?/u, '')
-    .trimEnd();
+  const lines = inputPane(pane).split('\n');
+  const box = inputBox(lines);
+  return box
+    ? lines
+        .slice(box.start, box.end)
+        .join('\n')
+        .replace(PROMPT_PREFIX, '')
+        .trimEnd()
+    : null;
 };
 
 /** @param {string} pane - Snapshot including the input box */
