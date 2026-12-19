@@ -110,6 +110,9 @@ export const withPosition = async (client, job) => {
  * @returns {string} The styled state
  */
 const stateText = (out, job) => {
+  if (job.waitReason) {
+    return out.style('yellow', job.waitReason);
+  }
   if (job.pushError || job.pushSkipped) {
     return out.style('yellow', `${job.state}, not pushed`);
   }
@@ -220,6 +223,7 @@ export const printJob = (out, job, names) => {
     ['id', job.id],
     ['title', job.title],
     ['state', job.state],
+    ['queue', job.waitReason],
     ['project', names.get(job.projectId) ?? job.projectId],
     ['kind', job.kind],
     ['provider', formatProvider(job)],

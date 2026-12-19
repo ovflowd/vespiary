@@ -8,6 +8,8 @@ import { parse as parseYaml } from 'yaml';
 import { createAuthModule } from '#api/auth/index.mjs';
 import { createClusterModule } from '#cluster/index.mjs';
 import { createLogger } from '#core/logger.mjs';
+import { createIntegrationsModule } from '#integrations/index.mjs';
+import { createProvidersModule } from '#providers/index.mjs';
 import { startDaemon } from '#src/daemon.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 
@@ -84,14 +86,6 @@ describe('vespiary init (non-interactive)', () => {
     await temp.cleanup();
   });
 
-  it('requires explicit consent before seeding integrations', async () => {
-    const result = await cli(
-      args.filter(arg => arg !== '--accept-terms'),
-      { env, cwd: temp.dir }
-    );
-    assert.equal(result.code, 1);
-    assert.match(result.stderr, /--accept-terms/);
-  });
   it('bootstraps a fresh home from flags alone', async () => {
     const result = await cli(args, { env, cwd: temp.dir });
     assert.equal(result.code, 0, result.stderr);
@@ -130,7 +124,7 @@ describe('vespiary init (non-interactive)', () => {
     );
     assert.ok(
       report.next.some((/** @type {string} */ step) =>
-        /starts the orchestrator \(\w+\) right away/.test(step)
+        /to run the orchestrator \(\w+\), sign in/.test(step)
       )
     );
     for (const step of report.next) {
@@ -607,4 +601,77 @@ describe('vespiary init --join', () => {
     assert.match(result.stderr, /role observer/);
     await assert.rejects(stat(join(temp.dir, 'o', 'config.yaml')));
   });
+});
+
+it('upgrades and serves with missing or superseded provider receipts', async () => {
+  const temp = await tempDir('up-');
+  const env = { VESPIARY_HOME: temp.dir, HOME: temp.dir };
+  const args = [
+    'init',
+    '--non-interactive',
+    '--service',
+    'none',
+    '--account',
+    'claude:login',
+  ];
+  /** Start a new daemon over the same store. */
+  const start = () =>
+    startDaemon({
+      env,
+      log: createLogger({ level: 'silent' }),
+      handleSignals: false,
+      modules: [
+        createAuthModule(),
+        createIntegrationsModule(),
+        createProvidersModule(),
+      ],
+    });
+  try {
+    const first = await cli([...args, '--listen', '127.0.0.1:0'], { env });
+    assert.equal(first.code, 0, first.stderr);
+    assert.match(first.stdout, /Terms review needed/);
+    for (const version of [undefined, 'old']) {
+      const upgrade = await cli(args, { env });
+      assert.equal(upgrade.code, 0, upgrade.stderr);
+      assert.match(upgrade.stdout, /waiting for terms acknowledgement/);
+      assert.doesNotMatch(upgrade.stderr, /terms/i);
+      const replay = await cli([...args, '--accept-terms'], { env });
+      assert.equal(replay.code, 0, replay.stderr);
+      assert.match(replay.stdout, /Terms review needed/);
+      const daemon = await start();
+      try {
+        const { services } = daemon.ctx;
+        const [account] = await services.accounts.list({ provider: 'claude' });
+        assert.ok(account);
+        const key = `claude:${account.id}`;
+        const online = await cli([...args, '--account', 'codex:login'], {
+          env,
+        });
+        assert.equal(online.code, 0, online.stderr);
+        assert.match(online.stdout, /Terms review needed/);
+        const status = await cli(['status', '--json'], { env });
+        assert.equal(status.code, 0, status.stderr);
+        const receipt = await services.kv.get('integration.terms', key);
+        assert.equal(receipt?.version, version);
+        const login = await cli(['accounts', 'login', account.id], { env });
+        assert.equal(login.code, 1);
+        assert.match(login.stderr, /Terms review needed/);
+        const accept = await cli(
+          ['integrations', 'accept', `agent:${account.id}`, '--accept-terms'],
+          { env }
+        );
+        assert.equal(accept.code, 0, accept.stderr);
+        const current = await services.kv.get('integration.terms', key);
+        assert.ok(current.version);
+        await services.kv.set('integration.terms', key, {
+          ...current,
+          version: 'old',
+        });
+      } finally {
+        await daemon.stop();
+      }
+    }
+  } finally {
+    await temp.cleanup();
+  }
 });

@@ -103,6 +103,8 @@ const collectionOver = (client, collection) => ({
   update: (id, patch) => client.patch(`/${collection}/${enc(id)}`, patch),
 });
 
+const STAGE = { headers: { 'x-vespiary-bootstrap': '1' } };
+
 /**
  * The subset of `Services` that `applySeed` uses, implemented over the REST
  * API. Lets `vespiary config import` and a re-run of `vespiary init` go
@@ -111,9 +113,14 @@ const collectionOver = (client, collection) => ({
  *
  * @param {Client} client - The daemon
  * @param {import('./types.d.ts').InitInput['reviews']} [reviewed] - Kinds acknowledged by the installer
+ * @param {{bootstrap?:boolean}} [options] - Local init may defer review
  * @returns {ApiServices} The services
  */
-export const createApiServices = (client, reviewed = new Map()) => ({
+export const createApiServices = (
+  client,
+  reviewed = new Map(),
+  { bootstrap = false } = {}
+) => ({
   settings: settingsOver({
     ...client,
     /**
@@ -137,7 +144,7 @@ export const createApiServices = (client, reviewed = new Map()) => ({
       return client.patch(
         path,
         accepted ? { .../** @type {object} */ (body), ...accepted } : body,
-        options
+        bootstrap && entries.length && !accepted ? STAGE : options
       );
     },
   }),
@@ -170,6 +177,14 @@ export const createApiServices = (client, reviewed = new Map()) => ({
     {
       ...client,
       /**
+       * Reapplying a seed may update an existing account.
+       * @param {string} path - Account endpoint
+       * @param {unknown} body - Seed changes
+       * @param {any} options - Request options
+       */
+      patch: (path, body, options) =>
+        client.patch(path, body, bootstrap ? STAGE : options),
+      /**
        * @param {string} path - API path
        * @param {unknown} body - Input
        * @param {any} options - Request options
@@ -178,17 +193,11 @@ export const createApiServices = (client, reviewed = new Map()) => ({
         const kind = /** @type {any} */ (body).provider;
         const review = reviewed.get(kind);
         if (!review) {
-          return client.post(path, body, options);
+          return client.post(path, body, bootstrap ? STAGE : options);
         }
         const consent = await challenged(client, kind, review);
-        return client.post(
-          path,
-          {
-            .../** @type {object} */ (body),
-            ...consent,
-          },
-          options
-        );
+        const input = { .../** @type {object} */ (body), ...consent };
+        return client.post(path, input, options);
       },
     },
     'accounts'

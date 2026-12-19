@@ -33,7 +33,7 @@ import {
 } from '../runtime-installers.mjs';
 import { installService } from '../service.mjs';
 import { which } from '../system.mjs';
-import { installTerms } from '../terms.mjs';
+import { remindAfterInstall } from '../terms.mjs';
 import { registerInstallRunners } from './install-runners.mjs';
 import { registerInstallSystemUpdates } from './install-system-updates.mjs';
 import { registerInstallTools } from './install-tools.mjs';
@@ -109,9 +109,6 @@ const installAgents = async (ctx, names) => {
     return;
   }
 
-  for (const agent of requests) {
-    await installTerms(ctx, agent.name);
-  }
   const agents = await runAgentInstall(steps, {
     env: ctx.io.env,
     /** @param {import("../types.d.ts").InstallStep} step - Planned agent installation */
@@ -127,6 +124,7 @@ const installAgents = async (ctx, names) => {
   if (agents.some(result => !result.ok)) {
     throw new CliExit(1);
   }
+  await remindAfterInstall(ctx);
 };
 
 /**
@@ -139,7 +137,7 @@ const installAgents = async (ctx, names) => {
 const registerInstallAgents = (io, install) => {
   const command = install
     .command('agents')
-    .option('--accept-terms', 'accept service terms and usage policies')
+    .option('--accept-terms', 'ignored for compatibility')
     .argument(
       '<agents>',
       `comma-separated: ${AGENT_NAMES.join(',')} (name@version to pin)`,
@@ -207,7 +205,6 @@ const installRuntime = async (ctx, runtime) => {
     return;
   }
 
-  await installTerms(ctx, runtime);
   const results = await runRuntimeInstall(steps, {
     env: ctx.io.env,
     onStep: announceRuntimeStep(ctx.out),
@@ -233,6 +230,7 @@ const installRuntime = async (ctx, runtime) => {
   if (failed) {
     throw new CliExit(1);
   }
+  await remindAfterInstall(ctx);
 };
 
 /**
@@ -245,7 +243,7 @@ const installRuntime = async (ctx, runtime) => {
 const registerInstallRuntime = (io, install) => {
   const command = install
     .command('runtime')
-    .option('--accept-terms', 'accept service terms and usage policies')
+    .option('--accept-terms', 'ignored for compatibility')
     .argument(
       '<runtime>',
       RUNTIME_NAMES.join('|'),

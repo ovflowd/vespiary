@@ -20,7 +20,7 @@ import { subscribeEvents } from './controller-events.mjs';
 import { soloCoordinator } from './coordinator.mjs';
 import { usageLimitedOf } from './guard.mjs';
 import { HeadlessDriver } from './headless-driver.mjs';
-import { statusTarget, identityOf } from './instances.mjs';
+import { statusTarget, identityOf, stopReason } from './instances.mjs';
 import { LAUNCHER_PATH } from './launch.mjs';
 import { nudgeLine } from './messages.mjs';
 import { maskedCapture, viewableCapture } from './pane.mjs';
@@ -152,18 +152,14 @@ export class Orchestrator {
     }
 
     const settings = await runtime.orchestratorSettings();
-    if (!settings.enabled || runtime.manualStop) {
+    const reason = await stopReason(runtime, settings);
+    if (reason) {
       const leftover = await this.tmux.paneState();
       if (runtime.session || this.headless.probe() !== 'absent' || leftover) {
         await this.stopCurrent();
       }
 
-      await runtime.setState('stopped', {
-        reason: runtime.manualStop
-          ? 'stopped by a human'
-          : 'disabled in the settings',
-      });
-
+      await runtime.setState('stopped', { reason });
       return;
     }
 
@@ -236,6 +232,10 @@ export class Orchestrator {
       throw conflict(DISABLED);
     }
 
+    await this.runtime.services.terms.requireProvider(
+      settings.provider,
+      settings.account
+    );
     return settings;
   }
 
@@ -358,7 +358,7 @@ export class Orchestrator {
       screen: lastObservation.screen,
       idleSec: Math.round(lastObservation.idleMs / 1000),
       pending: lastObservation.pending,
-      wakeReason: guard.wakeReason,
+      wakeReason: runtime.termsWait ?? guard.wakeReason,
       lastNudgeAt: guard.lastNudgeAt || null,
       lastHeartbeatAt: guard.lastHeartbeatAt || null,
       lastRestartAt: guard.lastRestartAt || null,

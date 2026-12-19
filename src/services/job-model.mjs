@@ -1,10 +1,12 @@
 import { modelId } from '#config/fields.mjs';
+import { notFound } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
+import { explainTermsWait } from './terms.mjs';
 import { fromJson, num } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { Job, JobState, LeasedJob } from './types.d.ts' */
+/** @import { Job, JobsDeps, JobState, LeasedJob } from './types.d.ts' */
 
 /**
  * Older executors recorded only the commit, push flag and Git error. File
@@ -120,3 +122,22 @@ export function completionOutcome(row, result) {
   }
   return branchOutcome(metadata);
 }
+
+/**
+ * A job by id, with its stored prompt and result fields.
+ *
+ * @param {JobsDeps} deps - The store
+ * @param {string} id - The job id
+ * @returns {Promise<Job>} The job
+ */
+export const getJob = async (deps, id) => {
+  const row = await deps.store.get('SELECT * FROM jobs WHERE id = ?', [id]);
+
+  if (!row) {
+    throw notFound(`job ${id} not found`);
+  }
+
+  const job = toJob(row);
+  await explainTermsWait(deps, [job]);
+  return job;
+};

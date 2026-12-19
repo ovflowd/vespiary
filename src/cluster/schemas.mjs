@@ -5,6 +5,7 @@ import { NODE_NAME_MAX } from '#core/node-name.mjs';
 import { launchLimits } from '#executor/controls.mjs';
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { sampleSchema } from '#services/samples.mjs';
+import { TERMS_WAIT } from '#services/terms.mjs';
 import { usageSchema } from '#services/usage.mjs';
 
 import { MAX_RECORDS } from './constants.mjs';
@@ -39,6 +40,7 @@ export const leaseBody = z.strictObject({
     .partialRecord(
       z.enum(PROVIDER_IDS),
       z.enum([
+        TERMS_WAIT,
         'is disabled',
         'is unavailable',
         'is signed out',

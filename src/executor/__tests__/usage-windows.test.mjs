@@ -9,6 +9,7 @@ import {
   FAKE_AGENT,
   waitForState,
 } from '#test/executor.mjs';
+import { reviewAccount } from '#test/terms.mjs';
 
 describe('executor usage windows', () => {
   it("records the usage windows a job's stream reported for its account", async t => {
@@ -46,6 +47,7 @@ describe('executor usage windows', () => {
       authKind: 'api_key',
       secret: 'sk-ant-test',
     });
+    await reviewAccount(h.services, account);
     await h.services.projects.create({
       name: 'demo',
       sourceKind: 'path',

@@ -86,6 +86,12 @@ const cells = row =>
     .filter(Boolean);
 
 describe('queue job row', () => {
+  it('explains why a queued job is waiting for review', () => {
+    const waitReason = 'waiting for terms acknowledgement';
+    assert.ok(texts(cells(job({ waitReason }))).includes(waitReason));
+    assert.ok(!texts(cells(job({}))).includes(waitReason));
+  });
+
   it('uses the same agent and project for reviews as for other jobs', () => {
     const review = job({
       kind: 'review',

@@ -417,14 +417,17 @@ const pinnedAccount = async (deps, id, provider) => {
  * @param {AccountsDeps} deps - The store, clock and secrets service
  * @param {string} provider - The provider
  * @param {PickOptions} options - The preferred account and cooldown
+ * @param {Set<string>} pending - Accounts awaiting review
  * @returns {Promise<Account | undefined>} The account, if any is enabled
  */
-const bestAccount = async (deps, provider, options) => {
+const bestAccount = async (deps, provider, options, pending) => {
   const ranked = await candidates(deps, provider, {
     cooldownMs: options.cooldownMs,
   });
   const best =
-    ranked.find(candidate => candidate.id === options.prefer) ?? ranked[0];
+    ranked.find(
+      candidate => candidate.id === options.prefer && !pending.has(candidate.id)
+    ) ?? ranked.find(candidate => !pending.has(candidate.id));
 
   if (best) {
     return best;
@@ -443,10 +446,12 @@ const bestAccount = async (deps, provider, options) => {
       ? /** @type {number} */ (account.cooldownUntil)
       : 0;
 
-  return enabled.toSorted(
-    (a, b) =>
-      resetOf(a) - resetOf(b) || (a.lastErrorAt ?? 0) - (b.lastErrorAt ?? 0)
-  )[0];
+  return enabled
+    .filter(account => !pending.has(account.id))
+    .toSorted(
+      (a, b) =>
+        resetOf(a) - resetOf(b) || (a.lastErrorAt ?? 0) - (b.lastErrorAt ?? 0)
+    )[0];
 };
 
 /**
@@ -462,12 +467,13 @@ const bestAccount = async (deps, provider, options) => {
  * has no enabled account
  */
 const pick = async (deps, provider, options = {}) => {
+  const pending = await deps.terms.requireProvider(provider, options.pinned);
   let account;
 
   if (options.pinned) {
     account = await pinnedAccount(deps, options.pinned, provider);
   } else {
-    account = await bestAccount(deps, provider, options);
+    account = await bestAccount(deps, provider, options, pending);
   }
 
   if (!account) {
@@ -530,12 +536,12 @@ const test = async (deps, id, stage) => {
  * one.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
- * @param {{ secrets: SecretsService }} services - The secrets service
+ * @param {{ secrets: SecretsService, terms: AccountsDeps['terms'] }} services - The secrets service
  * @returns The accounts service
  */
-export const createAccountsService = (deps, { secrets }) =>
+export const createAccountsService = (deps, { secrets, terms }) =>
   bindOperations(
-    { ...deps, secretsService: secrets, testers: new Map() },
+    { ...deps, terms, secretsService: secrets, testers: new Map() },
     {
       list,
       get,

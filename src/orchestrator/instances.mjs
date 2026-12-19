@@ -5,6 +5,7 @@ import {
   orchestratorInstanceSchema,
 } from '#config/sections/agents.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
+import { TERMS_WAIT } from '#services/terms.mjs';
 import { parseInput } from '#services/utils.mjs';
 
 import { KV, TMUX_SESSION } from './constants.mjs';
@@ -230,3 +231,28 @@ export const statusTarget = (settings, session) => ({
     }),
   mode: session?.mode ?? settings.mode,
 });
+
+/**
+ * A stopped instance retries after review without setting the manual stop flag.
+ * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
+ * @param {OrchestratorSection} settings - Configured provider and account
+ */
+export const stopReason = async (runtime, settings) => {
+  runtime.termsWait = null;
+  if (!settings.enabled || runtime.manualStop) {
+    return runtime.manualStop
+      ? 'stopped by a human'
+      : 'disabled in the settings';
+  }
+  const { session } = runtime;
+  const reviews = await runtime.services.terms.providerReviews();
+  if (
+    reviews.waits(
+      session?.provider ?? settings.provider,
+      session?.accountId ?? settings.account
+    )
+  ) {
+    runtime.termsWait = TERMS_WAIT;
+  }
+  return runtime.termsWait;
+};

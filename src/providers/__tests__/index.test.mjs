@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { startTestDaemon } from '#test/daemon.mjs';
+import { reviewAccount } from '#test/terms.mjs';
 
 import { accountHome } from '../accounts.mjs';
 import { createProvidersModule } from '../index.mjs';
@@ -121,6 +122,7 @@ printf '#!/bin/sh\\necho 1.0.0\\n' > "$HOME/.local/bin/copilot"
       label: 'me',
       authKind: 'cli_login',
     });
+    await reviewAccount(daemon.services, account);
 
     /** @returns {Promise<any>} GET /providers/codex */
     const codexStatus = async () => {

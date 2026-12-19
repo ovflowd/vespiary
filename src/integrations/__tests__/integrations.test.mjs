@@ -10,7 +10,7 @@ import {
   FAKE_HOST_KEY,
   FAKE_PRIVATE_KEY,
 } from '#test/remote.mjs';
-import { acknowledge } from '#test/terms.mjs';
+import { acknowledge, reviewAccount } from '#test/terms.mjs';
 
 import { createIntegrationsModule } from '../index.mjs';
 
@@ -302,6 +302,9 @@ describe('integrations', () => {
         ? { ok: true }
         : { ok: false, status: 401, detail: 'invalid x-api-key' }
     );
+    await runTest(`agent:${made.claude.id}`, 409);
+    await reviewAccount(d.services, made.claude);
+    await reviewAccount(d.services, { provider: 'ollama', id: 'ollama' });
     const ok = await runTest(`agent:${made.claude.id}`);
     assert.equal(ok.ok, true);
     assert.equal(ok.integration.status, 'ok');
@@ -469,6 +472,7 @@ describe('integrations', () => {
       secret: 'sk-ant-api03-old',
     });
     const id = `agent:${account.id}`;
+    await reviewAccount(d.services, account);
     const passed = await runTest(id);
     assert.equal(passed.integration.status, 'ok');
     await d.services.accounts.update(account.id, {
@@ -694,7 +698,7 @@ describe('integrations', () => {
   });
 });
 
-it('keeps grandfathered accounts usable and asks again after the terms version changes', async () => {
+it('flags legacy accounts and asks again after the terms version changes', async () => {
   const account = await d.services.accounts.create({
     provider: 'codex',
     label: 'legacy',
@@ -713,6 +717,14 @@ it('keeps grandfathered accounts usable and asks again after the terms version c
   assert.ok(initial);
   const old = await listed('agent');
   assert.equal(old.get(id).acceptance, null);
+  const enable = () =>
+    d.adminFetch(`/api/v1/accounts/${account.id}`, {
+      method: 'PATCH',
+      body: { enabled: true },
+    });
+  await d.services.accounts.update(account.id, { enabled: false });
+  const denied = await enable();
+  assert.equal(denied.status, 409);
   const path = `/api/v1/integrations/${id}/terms`;
   const review = await acknowledge(d, 'codex');
   const stale = await d.adminFetch(path, {
@@ -739,6 +751,8 @@ it('keeps grandfathered accounts usable and asks again after the terms version c
   const current = await listed('agent');
   const receipt = current.get(id).acceptance;
   assert.equal(receipt.kind, 'codex');
+  const enabled = await enable();
+  assert.equal(enabled.status, 200);
   const cleared = await pending();
   assert.equal(cleared, false);
   await d.services.kv.set('integration.terms', `codex:${account.id}`, {

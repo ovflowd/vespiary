@@ -17,7 +17,6 @@ import { createPaths, ensureHomeDirs } from '#core/paths.mjs';
 import { every } from '#core/schedule.mjs';
 import { createSecrets, loadMasterKey } from '#core/secrets.mjs';
 import { VERSION } from '#core/version.mjs';
-import { checkBootstrapTerms } from '#integrations/terms.mjs';
 import { deployedProblems, RECOVERY } from '#security/deployed-hooks.mjs';
 import { createServices } from '#services/index.mjs';
 import { createStoreFilesWatch } from '#store/files-watch.mjs';
@@ -140,7 +139,6 @@ const prepareStore = async (store, storeClock, log) => {
  * @returns {Promise<void>}
  */
 const seedAndRegister = async (services, { config, env, nodeId, log }) => {
-  await checkBootstrapTerms(services, config.seed);
   const seeded = await applySeed({ services, seed: config.seed, env });
 
   if (Object.values(seeded).some(items => items.length > 0)) {

@@ -253,7 +253,12 @@ const collect = async (ctx, enabled) => {
  * @returns {Promise<Listing>} Union of enabled account reports
  */
 export const discoverModels = async (ctx, provider, refresh) => {
-  const enabled = await ctx.services.accounts.list({ provider, enabled: true });
+  const accounts = await ctx.services.accounts.list({
+    provider,
+    enabled: true,
+  });
+  const { pending } = await ctx.services.terms.providerReviews();
+  const enabled = accounts.filter(account => !pending.has(account.id));
   const key = JSON.stringify(
     enabled.map(a => [a.id, a.secret.fingerprint, a.authKind])
   );

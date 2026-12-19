@@ -17,6 +17,7 @@ export type QueueMove = (typeof QUEUE_MOVES)[number];
 export type NodeCapability = (typeof NODE_CAPABILITIES)[number];
 
 export interface Job {
+  waitReason?: string;
   id: string;
   projectId: string;
   title: string;

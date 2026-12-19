@@ -16,6 +16,7 @@ import {
   userNpmPrefix,
 } from '../installers.mjs';
 import { installService } from '../service.mjs';
+import { reviewHint } from '../terms.mjs';
 import {
   initConfigFile,
   mergedConfig,
@@ -233,7 +234,7 @@ const currentSetup = async (data, { waitFor, onStep }) => {
  * The steps left for the admin after init, most urgent first.
  *
  * @param
- * {{ input: InitInput, home: string, env: NodeJS.ProcessEnv, satellite: boolean, running: boolean, setupCode: SetupCode | null, setupCompleted: boolean }}
+ * {{ input: InitInput, home: string, env: NodeJS.ProcessEnv, satellite: boolean, running: boolean, setupCode: SetupCode | null, setupCompleted: boolean, pending: import('../terms.mjs').PendingReview[] }}
  * state - What init did and found
  * @param {string[]} next - The steps found so far (agent logins, unit hints)
  * @returns {string[]} Every step
@@ -252,19 +253,15 @@ const nextSteps = (state, next) => {
     );
   }
 
-  if (state.satellite) {
-    return steps;
-  }
-
-  if (state.input.orchestrator) {
+  if (!state.satellite && state.input.orchestrator) {
     const { provider } = state.input.orchestrator;
 
     steps.push(
-      `the daemon starts the orchestrator (${provider}) right away: log its CLI in or add an account first (${vespiary} accounts add ${provider} ...)`
+      `to run the orchestrator (${provider}), sign in or add an account (${vespiary} accounts add ${provider} ...)`
     );
   }
 
-  if (!state.setupCompleted) {
+  if (!state.satellite && !state.setupCompleted) {
     steps.push(
       state.setupCode
         ? 'open the dashboard and enter the setup code to register your first passkey (HTTPS or localhost only)'
@@ -272,6 +269,9 @@ const nextSteps = (state, next) => {
     );
   }
 
+  if (state.pending.length) {
+    steps.push(reviewHint(state.pending));
+  }
   return steps;
 };
 
@@ -446,6 +446,7 @@ export const runInit = async (initial, { env, onStep = ignoreStep }) => {
     running,
     setupCode,
     setupCompleted,
+    pending: data.pending,
   };
 
   return {

@@ -7,6 +7,7 @@ import { invalid } from '#core/errors.mjs';
 import { signInQr, signInQrQuery } from '#core/qr.mjs';
 import { shellJoin, shellQuote } from '#core/shell.mjs';
 import { jobTotal, ownJobCapacity } from '#executor/capacity.mjs';
+import { reviewedAccount } from '#services/terms.mjs';
 
 import { accountHome } from './accounts.mjs';
 import { catalogue, discoverModels } from './catalogue.mjs';
@@ -348,7 +349,7 @@ const registerLoginRoutes = (app, ctx, logins) => {
     async (request, reply) => {
       const { id } = validate(idParams, request.params);
       const { method } = validate(loginStartBody, request.body);
-      const account = await ctx.services.accounts.get(id);
+      const account = await reviewedAccount(ctx.services, id);
       const session = await logins.start(account, {
         method,
         owner: ownerOf(request),

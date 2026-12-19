@@ -406,6 +406,11 @@ an agent CLI, run `vespiary install agents <name>@<version>` as `vespiary`. Then
 `vespiary doctor`: on Linux its `store files` check says whether the daemon holds SQLite's locks on
 its database and whether a file of it was deleted under it, which only a restart mends.
 
+Installs, upgrades, migrations, restarts and `vespiary doctor` require no terms acknowledgement.
+A **Terms review needed** message after a successful install is informational. Review the
+affected connection in **Integrations** or run `vespiary integrations accept <id>`.
+Queued jobs become eligible automatically after acknowledgement.
+
 ### Several nodes
 
 Upgrade a [cluster](../cluster.md) one node at a time, the primary first:

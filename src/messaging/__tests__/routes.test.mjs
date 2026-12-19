@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import { createIntegrationsModule } from '#integrations/index.mjs';
 import { ownerPost, startTestDaemon } from '#test/daemon.mjs';
 import { acknowledge } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
@@ -486,4 +487,35 @@ describe('a channel as a node that does not lead sees it', () => {
     );
     assert.deepEqual([odd.reason, odd.linked], [null, null]);
   });
+});
+
+it('starts a seeded channel only after review without delaying daemon startup', async () => {
+  const messaging = createMessagingModule({
+    factories: { whatsapp: createMemoryPlatform },
+  });
+  await using daemon = await startTestDaemon({
+    modules: [messaging, createIntegrationsModule()],
+    seed: {
+      people: [],
+      accounts: [],
+      projects: [],
+      settings: {
+        messaging: { channels: [{ platform: 'whatsapp', id: 'legacy' }] },
+      },
+    },
+  });
+  const hub = messaging.hub();
+  assert.ok(hub);
+  await hub.reconcile();
+  assert.equal(hub.runtime('legacy'), null);
+  const body = await acknowledge(daemon, 'whatsapp');
+  const response = await daemon.adminFetch(
+    '/api/v1/integrations/chat:legacy/terms',
+    {
+      method: 'POST',
+      body,
+    }
+  );
+  assert.equal(response.status, 200);
+  await waitUntil(() => Boolean(hub.runtime('legacy')));
 });

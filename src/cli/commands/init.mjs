@@ -17,6 +17,7 @@ import { promptMissing } from '../init/prompts.mjs';
 import { printReport } from '../init/report.mjs';
 import { runInit } from '../init/run.mjs';
 import { AGENT_NAMES } from '../installers.mjs';
+import { CliExit } from '../prompts.mjs';
 import { reviewInit } from '../terms.mjs';
 import { parseProviderSpec } from '../values.mjs';
 
@@ -225,7 +226,9 @@ const initHandler = async ctx => {
     await promptMissing(ctx, input);
   }
 
-  input.reviews = await reviewInit(ctx, input, !nonInteractive);
+  if (ctx.opts.acceptTerms) {
+    input.reviews = await reviewInit(ctx, input);
+  }
   const report = await runInit(input, {
     env: ctx.io.env,
     onStep: nonInteractive ? undefined : text => ctx.prompt.info(text),
@@ -236,6 +239,9 @@ const initHandler = async ctx => {
   }
 
   ctx.out.result(report, data => printReport(ctx, data));
+  if (report.agents.some(agent => !agent.ok)) {
+    throw new CliExit(1);
+  }
 };
 
 /**

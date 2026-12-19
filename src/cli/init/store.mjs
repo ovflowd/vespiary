@@ -4,13 +4,14 @@ import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
 import { recordTerms } from '#integrations/terms.mjs';
 import { createServices } from '#services/index.mjs';
+import { pendingReviews } from '#services/terms.mjs';
 import { openStore } from '#store/index.mjs';
 import { migrate } from '#store/migrate.mjs';
 import { settingsConnections } from '#web/lib/terms.mjs';
 
 import { createApiServices } from '../api-services.mjs';
 import { createClient } from '../client.mjs';
-import { challenged } from '../terms.mjs';
+import { pendingConnections } from '../terms.mjs';
 import { requestSetupCode } from './daemon.mjs';
 import { seedAccounts, seedAll } from './seed.mjs';
 
@@ -24,6 +25,7 @@ import { seedAccounts, seedAll } from './seed.mjs';
  * @property {string[]} migrations - Migrations applied to the store
  * @property {SeedOutcome} seed - What seeding did
  * @property {InitReport['setupCode']} setupCode - A fresh dashboard setup code
+ * @property {import('../terms.mjs').PendingReview[]} pending - Connections needing review
  * @property {boolean} setupCompleted - Whether the first passkey exists
  */
 
@@ -78,33 +80,26 @@ export const seedThroughDaemon = async ({
     seed: nothingSeeded(),
     setupCode: null,
     setupCompleted: false,
+    pending: [],
   };
 
   const client = createClient({ kind: 'socket', socket: config.socket });
-  const services = createApiServices(client, input.reviews);
-  for (const { name: kind } of input.installAgents ?? []) {
-    const review = input.reviews?.get(kind);
-    if (review) {
-      const body = await challenged(client, kind, review);
-      await client.post('/integrations/terms/install', { kind, ...body });
-    }
-  }
+  const services = createApiServices(client, input.reviews, {
+    bootstrap: true,
+  });
 
   if (satellite) {
     outcome.seed = await seedAccounts(services, input, env);
-
-    return outcome;
+  } else {
+    outcome.seed = await seedAll(services, input, env);
+    const code = await requestSetupCode(client);
+    outcome.setupCompleted = code.completed;
+    if (!code.completed) {
+      outcome.setupCode = { code: code.code, expiresAt: code.expiresAt };
+    }
   }
 
-  outcome.seed = await seedAll(services, input, env);
-
-  const code = await requestSetupCode(client);
-
-  outcome.setupCompleted = code.completed;
-
-  if (!code.completed) {
-    outcome.setupCode = { code: code.code, expiresAt: code.expiresAt };
-  }
+  outcome.pending = await pendingConnections(client);
 
   return outcome;
 };
@@ -139,6 +134,7 @@ export const seedThroughStore = async context => {
       seed: nothingSeeded(),
       setupCode: null,
       setupCompleted: false,
+      pending: [],
     };
 
     const services = createServices({
@@ -154,14 +150,20 @@ export const seedThroughStore = async context => {
     if (satellite) {
       onStep('seeding accounts');
       outcome.seed = await seedAccounts(services, input, env);
-      await saveReviews(services, input);
-      return outcome;
+    } else {
+      onStep('seeding settings, projects, people and accounts');
+      outcome.seed = await seedAll(services, input, env);
     }
 
-    onStep('seeding settings, projects, people and accounts');
-    outcome.seed = await seedAll(services, input, env);
-
-    await saveReviews(services, input);
+    await saveReviews(services, input, outcome.seed);
+    try {
+      outcome.pending = await pendingReviews(services);
+    } catch {
+      // A reminder must never change the install result.
+    }
+    if (satellite) {
+      return outcome;
+    }
     const state = await services.webSessions.setupState();
 
     outcome.setupCompleted = state.completed;
@@ -173,26 +175,33 @@ export const seedThroughStore = async context => {
 };
 
 /** @param {import('#services/types.d.ts').Services} services - Local services
- * @param {import('../types.d.ts').InitInput} input - Reviewed installation
+ * @param {InitInput} input - Reviewed connections
+ * @param {SeedOutcome} written - Only record consent for entries applied on this run
  */
-const saveReviews = async (services, input) => {
+const saveReviews = async (services, input, written) => {
+  if (!input.reviews?.size) {
+    return;
+  }
   const seed = input.file?.bootstrap.seed;
+  const settings = Object.entries(seed?.settings ?? {}).filter(([key]) =>
+    written.seeded.settings.includes(key)
+  );
+  const flags = Object.entries(input).filter(([key]) =>
+    written.settings.includes(key)
+  );
   const entries = [
-    ...(input.installAgents ?? []).map(agent => ({
-      kind: agent.name,
-      ref: null,
-    })),
-    ...settingsConnections(seed?.settings),
-    ...settingsConnections(input),
-    ...input.channels.map(item => ({ kind: item.platform, ref: item.id })),
+    ...settingsConnections(Object.fromEntries(settings)),
+    ...settingsConnections(Object.fromEntries(flags)),
   ];
+  if (written.settings.includes('messaging')) {
+    for (const channel of input.channels) {
+      entries.push({ kind: channel.platform, ref: channel.id });
+    }
+  }
   const accounts = await services.accounts.list();
-  for (const spec of [...input.accounts, ...(seed?.accounts ?? [])]) {
-    const account = accounts.find(
-      a => a.provider === spec.provider && a.label === spec.label
-    );
-    if (account) {
-      entries.push({ kind: account.provider, ref: account.id });
+  for (const { id, provider, label } of accounts) {
+    if (written.seeded.accounts.includes(`${provider}/${label}`)) {
+      entries.push({ kind: provider, ref: id });
     }
   }
   for (const { kind, ref } of entries) {
@@ -214,9 +223,7 @@ const saveReviews = async (services, input) => {
         version: review.termsVersion,
       });
       await services.terms.consume(session, [receipt]);
-      if (ref !== null) {
-        await recordTerms(services, receipt, ref);
-      }
+      await recordTerms(services, receipt, ref);
     }
   }
 };

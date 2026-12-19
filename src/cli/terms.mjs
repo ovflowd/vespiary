@@ -16,20 +16,15 @@ export const termsDetails = policy =>
 
 /** @param {import('./types.d.ts').CommandContext} ctx - Caller
  * @param {string} kind - Integration kind
- * @param {boolean} [interactive] - May ask a question
  */
-const review = async (
-  ctx,
-  kind,
-  interactive = ctx.interactive && !ctx.opts.json
-) => {
+const review = async (ctx, kind) => {
   const policy = termsFor(kind);
   let accepted = ctx.opts.acceptTerms === true;
   const details = termsDetails(policy);
   if (accepted) {
     ctx.out.info(details);
   }
-  if (!accepted && interactive) {
+  if (!accepted && ctx.interactive && !ctx.opts.json) {
     ctx.prompt.info(details);
     accepted = await ctx.prompt.confirm({
       message: statement(policy),
@@ -44,9 +39,8 @@ const review = async (
 
 /** @param {import('./types.d.ts').CommandContext} ctx - Caller
  * @param {import('./types.d.ts').InitInput} input - Resolved flags and seed
- * @param {boolean} interactive - May ask questions
  */
-export const reviewInit = async (ctx, input, interactive) => {
+export const reviewInit = async (ctx, input) => {
   const seed = input.file?.bootstrap.seed;
   const kinds = new Set([
     ...[...input.accounts, ...(seed?.accounts ?? [])].map(item =>
@@ -55,20 +49,18 @@ export const reviewInit = async (ctx, input, interactive) => {
     ...input.channels.map(item => item.platform),
     ...settingsConnections(input).map(item => item.kind),
     ...settingsConnections(seed?.settings).map(item => item.kind),
-    ...(input.installAgents ?? []).map(item => item.name),
   ]);
-  return reviewKinds(ctx, kinds, interactive);
+  return reviewKinds(ctx, kinds);
 };
 
 /** @param {import('./types.d.ts').CommandContext} ctx - Caller
  * @param {Set<string>} kinds - Selected services
- * @param {boolean} [interactive] - May ask questions
  */
-export const reviewKinds = async (ctx, kinds, interactive) => {
+export const reviewKinds = async (ctx, kinds) => {
   /** @type {Map<string,Awaited<ReturnType<typeof review>>>} */
   const reviews = new Map();
   for (const kind of kinds) {
-    const receipt = await review(ctx, kind, interactive);
+    const receipt = await review(ctx, kind);
     reviews.set(kind, receipt);
   }
   return reviews;
@@ -104,12 +96,51 @@ export const termsClient = async ctx => {
     : client;
 };
 
-/** @param {import('./types.d.ts').CommandContext} ctx - Installer
- * @param {string} kind - Local software
+/**
+ * A reminder is optional on older daemons and must never fail an install.
+ * @param {import('./types.d.ts').Client} client - Local daemon
+ * @returns {Promise<PendingReview[]>} Connections awaiting review
  */
-export const installTerms = async (ctx, kind) => {
-  const receipt = await review(ctx, kind);
-  const client = await ctx.client();
-  const body = await challenged(client, kind, receipt);
-  await client.post('/integrations/terms/install', { kind, ...body });
+export const pendingConnections = async client => {
+  try {
+    const { reviews } = await client.request('GET', '/notifications', {
+      query: { limit: 1 },
+      signal: AbortSignal.timeout(1500),
+    });
+    return reviews.filter(
+      (/** @type {PendingReview} */ item) =>
+        typeof item?.id === 'string' && typeof item.kind === 'string'
+    );
+  } catch {
+    return [];
+  }
+};
+
+/** @typedef {{id:string,kind:string}} PendingReview */
+
+/** @param {PendingReview[]} reviews - Connections awaiting review */
+export const reviewHint = reviews => {
+  const names = reviews.map(({ id, kind }) => `${kind} (${id})`);
+  const jobs = reviews.some(item => item.id.startsWith('agent:'))
+    ? ' Affected jobs are waiting for terms acknowledgement.'
+    : '';
+  return `Terms review needed for ${names.join(', ')}. Review in Integrations.${jobs}`;
+};
+
+/** @param {import('./types.d.ts').CommandContext} ctx - Successful local install */
+export const remindAfterInstall = async ctx => {
+  if (ctx.opts.json || ctx.io.env.VESPIARY_URL) {
+    return;
+  }
+  try {
+    const client = await termsClient(ctx);
+    if (client) {
+      const pending = await pendingConnections(client);
+      if (pending.length) {
+        ctx.out.info(reviewHint(pending));
+      }
+    }
+  } catch {
+    // Installing standalone software also works without a configured home.
+  }
 };

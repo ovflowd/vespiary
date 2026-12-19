@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-import { requireTerms, recordTerms } from '#integrations/terms.mjs';
+import { requireTerms, recordTerms, staging } from '#integrations/terms.mjs';
+import { reviewedAccount } from '#services/terms.mjs';
 
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import { audit, idParams, mountRoutes, validate } from '../helpers.mjs';
@@ -48,12 +49,17 @@ const getAccount = (ctx, request) => {
  * @returns {Promise<unknown>} The account (201)
  */
 const createAccount = async (ctx, request, reply) => {
-  const receipt = await requireTerms(ctx.services, request, '/accounts');
+  let receipt;
+  if (!staging(request)) {
+    receipt = await requireTerms(ctx.services, request, '/accounts');
+  }
   const account = await ctx.services.accounts.create(
     /** @type {any} */ (request.body ?? {})
   );
 
-  await recordTerms(ctx.services, receipt, account.id);
+  if (receipt) {
+    await recordTerms(ctx.services, receipt, account.id);
+  }
   await audit(ctx.services, request, {
     action: 'account.create',
     target: account.id,
@@ -79,6 +85,9 @@ const createAccount = async (ctx, request, reply) => {
 const updateAccount = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const body = /** @type {Record<string, unknown>} */ (request.body ?? {});
+  if (body.enabled === true && !staging(request)) {
+    await reviewedAccount(ctx.services, id);
+  }
   const account = await ctx.services.accounts.update(
     id,
     /** @type {any} */ (body)
@@ -119,6 +128,7 @@ const deleteAccount = async (ctx, request, reply) => {
  */
 const testAccount = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
+  await reviewedAccount(ctx.services, id);
   const result = await ctx.services.accounts.test(id);
 
   await audit(ctx.services, request, {

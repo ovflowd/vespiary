@@ -1,5 +1,6 @@
 import { roleProblem } from '#providers/roles.mjs';
 
+import { TERMS_WAIT } from '../terms.mjs';
 import { toJson } from '../utils.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { fallbackTarget, selectNodeTarget } from './model.mjs';
@@ -11,11 +12,22 @@ import { fallbackTarget, selectNodeTarget } from './model.mjs';
  * Reuse the account picker’s eligibility checks without marking an account used.
  * @param {QueueDeps} deps - Queue services
  * @param {LeaseRequest} request - Node login status
- * @returns {Promise<{reported?:boolean,nodeId?:string,fallbacks:string[],reasons:Map<string,string>}|null>} Order and public explanations
+ * @returns {Promise<{reported?:boolean,nodeId?:string,fallbacks:string[],reasons:Map<string,string>,pending:Set<string>}|null>} Order and public explanations
  */
 export const fallbackPolicy = async (deps, request) => {
   const { fallbacks } = await deps.settings.get('swarm');
-  if (!fallbacks.length && !request.unavailable) {
+  // A satellite reports eligibility from its own account store.
+  let pending = new Set();
+  let blocked = new Set();
+  if (!request.noFileProjects) {
+    ({ pending, blocked } = await deps.terms.providerReviews());
+  }
+  if (
+    !fallbacks.length &&
+    !request.unavailable &&
+    !pending.size &&
+    !blocked.size
+  ) {
     const providers = await deps.settings.get('providers');
     if (
       !Object.values(providers).some(config => config.preferredModels.length)
@@ -31,9 +43,13 @@ export const fallbackPolicy = async (deps, request) => {
       reasons.set(id, reason);
     }
   } else if (!request.noFileProjects) {
-    await accountReasons(deps.accounts, reasons);
+    await accountReasons(deps.accounts, reasons, pending);
+  }
+  for (const id of blocked) {
+    reasons.set(id, TERMS_WAIT);
   }
   return {
+    pending,
     nodeId: request.nodeId,
     fallbacks,
     reasons,
@@ -45,8 +61,9 @@ export const fallbackPolicy = async (deps, request) => {
  * Check the executing node's accounts without reserving one.
  * @param {QueueDeps['accounts']} service - Node account picker
  * @param {Map<string,string>} reasons - Excluded providers
+ * @param {Set<string>} [pending] - Accounts awaiting review
  */
-export const accountReasons = async (service, reasons) => {
+export const accountReasons = async (service, reasons, pending = new Set()) => {
   const accounts = await service.list();
   for (const provider of new Set(accounts.map(a => a.provider))) {
     if (
@@ -58,7 +75,7 @@ export const accountReasons = async (service, reasons) => {
       continue;
     }
     const free = await service.candidates(provider);
-    if (free.length) {
+    if (free.some(account => !pending.has(account.id))) {
       continue;
     }
     const weekly = accounts.some(
@@ -192,7 +209,7 @@ const replacement = async (
  * may leave early only on another provider.
  * @param {QueueDeps} deps - Services
  * @param {Row} candidate - Queued job
- * @param {{reported?:boolean,nodeId?:string,fallbacks:string[],reasons:Map<string,string>,skip:string[],now:number}} options - Routing constraints
+ * @param {{reported?:boolean,nodeId?:string,fallbacks:string[],reasons:Map<string,string>,skip:string[],now:number,pending:Set<string>}} options - Routing constraints
  * @returns {Promise<{provider:string,model:string|null,effort:string|null,targets:string|null,reason:string}|{park:string}|false|null>} Replacement, false for original, null to wait
  */
 const routeUnavailable = async (deps, candidate, options) => {
@@ -257,6 +274,12 @@ const explain = (target, reason) => {
  */
 export const routeJob = async (deps, candidate, nodeId, routing) => {
   try {
+    if (
+      routing?.reasons.get(candidate.provider) === TERMS_WAIT ||
+      routing?.pending.has(candidate.account_id)
+    ) {
+      return null;
+    }
     selectNodeTarget(candidate, nodeId);
     if (!routing) {
       return false;

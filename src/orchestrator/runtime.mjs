@@ -59,6 +59,8 @@ export class OrchestratorRuntime {
   active = false;
 
   manualStop = false;
+  /** @type {string|null} */
+  termsWait = null;
 
   launches = 0;
 
@@ -210,7 +212,8 @@ export class OrchestratorRuntime {
 
     return {
       eligible,
-      healthy: eligible && !limited && this.state !== 'failed',
+      healthy:
+        eligible && !this.termsWait && !limited && this.state !== 'failed',
       limited,
     };
   }

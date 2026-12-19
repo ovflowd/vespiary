@@ -1,12 +1,7 @@
-import {
-  challengeBody,
-  issueTerms,
-  requireTerms,
-  termsOwner,
-} from '#integrations/terms.mjs';
+import { issueTerms } from '#integrations/terms.mjs';
 
 import { requireAdmin } from '../auth/guard.mjs';
-import { mountRoutes, validate } from '../helpers.mjs';
+import { mountRoutes } from '../helpers.mjs';
 
 /** @import {FastifyInstance, FastifyRequest} from 'fastify' */
 /** @import {RouteContext,RouteSpec} from '../types.d.ts' */
@@ -22,20 +17,6 @@ const routes = [
      * @param {FastifyRequest} request - Owner request
      */
     handler: (ctx, request) => issueTerms(ctx.services, request),
-  },
-  {
-    method: 'POST',
-    url: '/integrations/terms/install',
-    preHandler: requireAdmin(),
-    /** Standalone installs have no integration creation request.
-     * @param {RouteContext} ctx - Daemon
-     * @param {FastifyRequest} request - Owner request
-     */
-    handler: (ctx, request) => {
-      termsOwner(request);
-      const { kind } = validate(challengeBody.loose(), request.body, 'body');
-      return requireTerms(ctx.services, request, '', kind);
-    },
   },
 ];
 

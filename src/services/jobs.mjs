@@ -16,11 +16,12 @@ import {
   PROGRESS_TEXT_MAX,
   UNACKED_SCAN_LIMIT,
 } from './constants.mjs';
-import { toJob } from './job-model.mjs';
+import { getJob as get, toJob } from './job-model.mjs';
 import { recordPullState, recordPush } from './job-push.mjs';
 import { checkJobs, jobDigest } from './job-set.mjs';
 import { latestReview, latestRound } from './merge-policy.mjs';
 import { jobNotices as notices } from './notification-query.mjs';
+import { explainTermsWait } from './terms.mjs';
 import {
   bindOperations,
   clampLimit,
@@ -49,23 +50,6 @@ import {
  *   SqlCondition,
  * } from './types.d.ts'
  */
-
-/**
- * A job by id, with its stored prompt and result fields.
- *
- * @param {ServiceDeps} deps - The store
- * @param {string} id - The job id
- * @returns {Promise<Job>} The job
- */
-const get = async ({ store }, id) => {
-  const row = await store.get('SELECT * FROM jobs WHERE id = ?', [id]);
-
-  if (!row) {
-    throw notFound(`job ${id} not found`);
-  }
-
-  return toJob(row);
-};
 
 /**
  * The WHERE conditions of a job query: states, projects, ids, parent,
@@ -132,6 +116,7 @@ const list = async (deps, query = {}) => {
     [...params, clampLimit(query.limit), query.offset ?? 0]
   );
   const jobs = rows.map(toJob);
+  await explainTermsWait(deps, jobs);
 
   return query.after ? jobs.toReversed() : jobs;
 };
@@ -289,7 +274,7 @@ const readResult = async (deps, id) => {
  * Publishes a worker's progress line (MCP report_progress) as an event;
  * nothing is stored on the job row.
  *
- * @param {ServiceDeps} deps - The store and transactor
+ * @param {JobsDeps} deps - The store and transactor
  * @param {string} id - The job id
  * @param {string} text - The progress line
  * @param {Actor} actor - Who reported it
@@ -575,12 +560,12 @@ const removeOne = async (deps, id, actor) => {
  *
  * @param {ServiceDeps & { paths: Paths }} deps - The store, transactor,
  * clock and the home's paths
- * @param {{ projects: ProjectsService }} services - The projects service
+ * @param {{ projects: ProjectsService, terms: JobsDeps['terms'] }} services - The projects service
  * @returns The jobs service
  */
-export const createJobsService = (deps, { projects }) =>
+export const createJobsService = (deps, { projects, terms }) =>
   bindOperations(
-    { ...deps, projects },
+    { ...deps, projects, terms },
     {
       get,
       latestReview,

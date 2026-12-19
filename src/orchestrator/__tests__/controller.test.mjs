@@ -20,6 +20,7 @@ import { accountHome } from '#providers/accounts.mjs';
 import { createClaudeAdapter } from '#providers/claude/index.mjs';
 import { readStatusLineWindows } from '#providers/claude/status-line.mjs';
 import { createProject } from '#test/services.mjs';
+import { reviewAccount } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { LAUNCHER_PATH } from '../launch.mjs';
@@ -151,6 +152,26 @@ describe('orchestrator controller (tmux mode)', () => {
   });
   afterEach(async () => {
     await h.close();
+  });
+
+  it('waits for the selected integration without failing and starts on review', async () => {
+    const account = await h.services.accounts.create({
+      provider: 'claude',
+      label: 'pending',
+      authKind: 'cli_login',
+    });
+    await h.orchestrator.tick();
+    const waiting = await h.orchestrator.status();
+    assert.equal(waiting.state, 'stopped');
+    assert.equal(waiting.wakeReason, 'waiting for terms acknowledgement');
+    assert.equal(h.tmux.sessions.length, 0);
+    await assert.rejects(
+      h.orchestrator.startSession({ by: 'owner' }),
+      /waiting for terms acknowledgement/
+    );
+    await reviewAccount(h.services, account);
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 1);
   });
 
   it('starts a session through the launcher with a private env file and the resume prompt', async () => {
@@ -579,6 +600,7 @@ describe('orchestrator controller (tmux mode)', () => {
       label: 'login',
       authKind: 'cli_login',
     });
+    await reviewAccount(h.services, account);
     for (let step = 0; step < 3; step += 1) {
       h.clock.advance(10 * MIN);
       await h.orchestrator.tick();
@@ -628,6 +650,7 @@ describe('orchestrator controller (tmux mode)', () => {
       label: 'login',
       authKind: 'cli_login',
     });
+    await reviewAccount(h.services, account);
     await h.orchestrator.tick();
     const status = await h.orchestrator.status();
     assert.equal(status.session?.accountId, account.id);
@@ -665,6 +688,7 @@ describe('orchestrator controller (tmux mode)', () => {
       label: 'login',
       authKind: 'cli_login',
     });
+    await reviewAccount(h.services, own);
     await h.orchestrator.tick();
     h.tmux.state.pane =
       ' Select login method:\n\n ❯ 1. Claude account with subscription\n';
@@ -1833,13 +1857,16 @@ describe('orchestrator controller (headless mode)', () => {
 });
 
 /** @param {Harness} h @param {string} label */
-const addAccount = (h, label) =>
-  h.services.accounts.create({
+const addAccount = async (h, label) => {
+  const account = await h.services.accounts.create({
     provider: 'claude',
     label,
     authKind: 'api_key',
     secret: `sk-ant-${label}`,
   });
+  await reviewAccount(h.services, account);
+  return account;
+};
 
 /** @param {Harness} h */
 const idle = h =>

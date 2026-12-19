@@ -21,18 +21,22 @@ under its license.
 
 Review the links and check the box when connecting a service. Ask the administrator of a
 private server for its rules. An owner can review an existing connection in **Integrations**
-or run `vespiary integrations accept <id>`. Existing connections keep working. The card asks
-again when its recorded version differs from the
-[reviewed table](../web/js/lib/terms.mjs). These versions identify the wording in this
-repository. Providers can change their terms independently.
+or run `vespiary integrations accept <id>`. A missing receipt or a version change in the
+[reviewed table](../web/js/lib/terms.mjs) marks the affected integration **Terms review needed**.
+Providers can change their terms independently.
+
+Sign-in and orchestrator startup wait for review. Jobs pinned to that account, or jobs with
+no reviewed account for their provider, stay queued with **waiting for terms acknowledgement**.
+They become eligible automatically after review. Other providers and reviewed accounts keep working.
 
 Owners can also open a pending review from the notification center. Terms notices stay unread
 until someone acknowledges that version. Choose **terms** in **Chat delivery** to include them
 in private digests. On Overview, **Review all** opens one dialog with a separate checkbox for each
 connection. Each acknowledgement uses its own challenge.
 
-The CLI prompts interactively. For unattended creation, installs and init, the responsible
-operator must explicitly pass `--accept-terms` after reviewing the selected services.
+Installing or updating Vespiary, agent CLIs and runners never requires acknowledgement.
+You can seed connections during setup and review them later. For unattended connection creation
+or to acknowledge seeded connections during `init`, pass `--accept-terms` only after review.
 Never let an agent supply consent. The local administrative socket represents the local
 operator and logs the CLI actor. Keep it away from jobs and untrusted users. For named
 personal attribution, use an owner dashboard session. Request a challenge with
@@ -41,13 +45,11 @@ personal attribution, use an owner dashboard session. Request a challenge with
 and `accepted: true` together from the same session within ten minutes. Each challenge
 works once. For several kinds, put each review under its kind in `termsByKind`.
 Bearer tokens cannot acknowledge. Without a daemon, `vespiary terms` shows the catalogue
-only. Standalone installs need the daemon to record consent. Initial setup with
-`vespiary init` can record consent directly in the new store.
+only. Initial setup with `vespiary init` can record consent directly in the new store.
 Audit entries use `integration.terms`. Receipts survive audit pruning.
 
 The default image includes no provider CLIs. For custom builds, check redistribution rights
-separately before using `ACCEPT_AGENT_TERMS=true` with pinned CLI versions. The Coder VM
-operator must enable acceptance for agent and runner installs.
+separately before including pinned CLI versions.
 
 ## Credits and release checks
 

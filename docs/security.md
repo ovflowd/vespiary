@@ -520,6 +520,10 @@ secret Vespiary holds.
 
 ### Provider sign-ins
 
+Local setup can seed accounts without accepting terms, either offline or through the
+administrative socket. The daemon requires a current acknowledgement for the account before
+starting a sign-in, job or orchestrator with it.
+
 `vespiary accounts login` and the dashboard's Sign in run a provider's own login command on the node
 ([providers.md](providers.md#signing-in-on-a-headless-server)). Only admins can start one, and a
 sign-in answers only the token or web session that started it: another admin gets "not found".

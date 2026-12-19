@@ -23,6 +23,7 @@ const JobTitle = ({ job }) => {
   return html`<a href=${href(jobPath(job.id))}>${job.title}</a>
     ${job.kind === 'review' ? html` <${Badge} tone="info" plain=${true}>review<//>` : null}
     ${job.priority ? html` <${PriorityBadge} priority=${job.priority} />` : null}
+    ${job.waitReason ? html`<div class="muted small">${job.waitReason}</div>` : null}
     ${attempt ? html`<div class="muted small">${attempt}</div>` : null}`;
 };
 

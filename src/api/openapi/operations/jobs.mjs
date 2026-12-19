@@ -94,7 +94,7 @@ Counting costs one extra query per call, and a second one for a page asked for w
     id: 'getJob',
     tag: 'Jobs',
     summary: 'Read a job',
-    description: `\`resources\` gives memory usage and limits in bytes, task counts and limits, the configured CPU quota and whether a queued job is waiting for memory. \`pushSkipped\` is \`project-disabled\` when the project kept new commits local, otherwise null. \`pushError\` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is \`null\`. Such a job can still be \`succeeded\`; its work then stays only on the node that ran it. ${OWN_JOB}`,
+    description: `A queued job has \`waitReason\` while its integration needs terms acknowledgement. \`resources\` gives memory usage and limits in bytes, task counts and limits, the configured CPU quota and whether a queued job is waiting for memory. \`pushSkipped\` is \`project-disabled\` when the project kept new commits local, otherwise null. \`pushError\` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is \`null\`. Such a job can still be \`succeeded\`; its work then stays only on the node that ran it. ${OWN_JOB}`,
     roles: READ_OR_OWN_JOB,
     projects: 'scoped',
     params: idParams,

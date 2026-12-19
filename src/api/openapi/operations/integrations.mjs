@@ -31,18 +31,6 @@ export const INTEGRATION_OPERATIONS = [
   },
   {
     method: 'POST',
-    path: `${INTEGRATIONS}/terms/install`,
-    id: 'acceptInstallTerms',
-    tag: 'Integrations',
-    summary: 'Accept terms for a standalone installation',
-    description:
-      'Records the owner’s acknowledgement before installing local software.',
-    roles: ADMIN,
-    ownerOnly: true,
-    body: challengeBody.extend(acceptance.shape),
-  },
-  {
-    method: 'POST',
     path: `${INTEGRATIONS}/:id/terms`,
     id: 'acceptIntegrationTerms',
     tag: 'Integrations',

@@ -433,16 +433,15 @@ Chat channels on Telegram, Discord, Slack and WhatsApp: setup, pairing, messages
 
 Everything Vespiary connects to, in one list: provider accounts, Git accounts, file remotes, runner pools and chat channels. Adding, changing and signing in stay on each group's own routes.
 
-| Route                                | Who   | What                                       |
-| ------------------------------------ | ----- | ------------------------------------------ |
-| `POST /integrations/terms/challenge` | admin | Request a single-use terms challenge       |
-| `POST /integrations/terms/install`   | admin | Accept terms for a standalone installation |
-| `POST /integrations/:id/terms`       | admin | Accept current integration terms           |
-| `GET /integrations`                  | read  | List every integration                     |
-| `GET /integrations/kinds`            | read  | List the kinds of integration              |
-| `GET /integrations/:id`              | read  | Read an integration                        |
-| `POST /integrations/:id/test`        | admin | Test an integration                        |
-| `DELETE /integrations/:id`           | admin | Remove an integration                      |
+| Route                                | Who   | What                                 |
+| ------------------------------------ | ----- | ------------------------------------ |
+| `POST /integrations/terms/challenge` | admin | Request a single-use terms challenge |
+| `POST /integrations/:id/terms`       | admin | Accept current integration terms     |
+| `GET /integrations`                  | read  | List every integration               |
+| `GET /integrations/kinds`            | read  | List the kinds of integration        |
+| `GET /integrations/:id`              | read  | Read an integration                  |
+| `POST /integrations/:id/test`        | admin | Test an integration                  |
+| `DELETE /integrations/:id`           | admin | Remove an integration                |
 
 ### Git
 

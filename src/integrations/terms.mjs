@@ -130,7 +130,7 @@ export const reviewSettings = async (services, request, value, section) => {
   const entries = settingsConnections(section ? { [section]: value } : value);
   /** @type {{receipt:ReturnType<typeof readTerms>,ref:string}[]} */
   const receipts = [];
-  if (entries.length) {
+  if (entries.length && !staging(request)) {
     const { termsByKind: byKind } = validate(settingsReviews, value, 'terms');
     const current = await services.settings.getAll();
     const previous = settingsConnections(current);
@@ -189,34 +189,12 @@ export const termsOwner = request => {
   return auth;
 };
 
-/** Bootstrap has no person present. Only replay previously seeded connections.
- * @param {import('#services/types.d.ts').Services} services - Local services
- * @param {import('#config/types.d.ts').BootstrapConfig['seed']} seed - Configuration
+/**
+ * Local init can stage integrations without a receipt, just like an offline seed.
+ * @param {import('fastify').FastifyRequest} request - Caller
  */
-export const checkBootstrapTerms = async (services, seed) => {
-  const message =
-    'Review new integrations with vespiary init --config <file> before starting the daemon';
-  if (seed.accounts.length) {
-    const existing = await services.accounts.list();
-    if (
-      seed.accounts.some(
-        spec =>
-          !existing.some(
-            item => item.label === spec.label && item.provider === spec.provider
-          )
-      )
-    ) {
-      throw invalid(message);
-    }
-  }
-  for (const [section, value] of Object.entries(seed.settings)) {
-    if (settingsConnections({ [section]: value }).length) {
-      const written = await services.settings.isWritten(section);
-      if (!written) {
-        throw invalid(message);
-      }
-    }
-  }
-};
+export const staging = request =>
+  request.headers?.['x-vespiary-bootstrap'] === '1' &&
+  authOf(request).via === 'socket';
 
 export { currentReceipt } from '#services/terms.mjs';

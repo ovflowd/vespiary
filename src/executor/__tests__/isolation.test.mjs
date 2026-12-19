@@ -16,6 +16,7 @@ import {
 } from '#test/executor.mjs';
 import { useFixtureUmask } from '#test/host.mjs';
 import { runSqlitePeer } from '#test/sqlite-peer.mjs';
+import { reviewAccount } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { STOP_FILE } from '../constants.mjs';
@@ -121,6 +122,7 @@ describe('isolated executor (executor.agentUser)', () => {
       label: 'login',
       authKind: 'cli_login',
     });
+    await reviewAccount(h.services, account);
     const own = accountHome(h.paths.home, account.id);
     await mkdir(own, { recursive: true, mode: 0o700 });
     await writeFile(

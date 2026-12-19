@@ -38,7 +38,14 @@ const INTEGRATION_COLUMNS = [
   { key: 'id', max: 40 },
   { key: 'kind' },
   { key: 'name', max: 30 },
-  { key: 'status' },
+  {
+    key: 'status',
+    /** @param {any} row - Integration with its current receipt */
+    get: row =>
+      row.acceptance === null && row.status !== 'disabled'
+        ? 'Terms review needed'
+        : row.status,
+  },
   { key: 'usedBy', label: 'used by', get: usersCell, max: 40 },
   { key: 'detail', max: 60 },
 ];

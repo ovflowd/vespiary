@@ -1,6 +1,7 @@
 import { notFound } from '#core/errors.mjs';
 import { every } from '#core/schedule.mjs';
 import { parseInput } from '#services/utils.mjs';
+import { TERMS } from '#web/lib/terms.mjs';
 
 import { recordApprovalMessage } from './approval-notices.mjs';
 import { sendDueBrief } from './brief.mjs';
@@ -396,7 +397,13 @@ export class Hub {
         );
       }
 
-      await this.#channels.reconcile(channelsWithWeb(this.#messaging));
+      const versions = await this.#ctx.services.terms.versions();
+      const channels = channelsWithWeb(this.#messaging).filter(
+        ({ platform, id }) =>
+          !Object.hasOwn(TERMS, platform) ||
+          versions.get(`${platform}:${id}`) === TERMS[platform].version
+      );
+      await this.#channels.reconcile(channels);
     }, 'reconcile failed');
   }
 
@@ -424,6 +431,7 @@ export class Hub {
     this.#running = true;
     await this.#loadSettings();
     this.#unsubscribe.push(
+      events.on('integration.terms', () => void this.reconcile()),
       events.on('settings.changed', event => {
         const { section } = event.data;
 

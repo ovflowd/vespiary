@@ -5,6 +5,7 @@ import { runtimeSupported } from '#providers/local/detect.mjs';
 import { LOCAL_RUNTIMES } from '#providers/local/runtimes.mjs';
 import { runsProviderJobs } from '#services/nodes.mjs';
 import { accountReasons } from '#services/queue/fallbacks.mjs';
+import { TERMS_WAIT } from '#services/terms.mjs';
 
 import { ownJobCapacity } from './capacity.mjs';
 import { installed, isolatedBudget } from './controls.mjs';
@@ -117,16 +118,22 @@ export const nodeAvailability = async runtime => {
   const { services } = runtime.ctx;
   const providers = await services.settings.get('providers');
   const accounts = await services.accounts.list({ enabled: true });
+  const { pending, blocked } = await services.terms.providerReviews();
+  const reviewed = accounts.filter(account => !pending.has(account.id));
   const reasons = new Map();
-  await accountReasons(services.accounts, reasons);
+  await accountReasons(services.accounts, reasons, pending);
   await Promise.all(
     PROVIDER_IDS.map(async id => {
+      if (blocked.has(id)) {
+        reasons.set(id, TERMS_WAIT);
+        return;
+      }
       if (!providers[id].enabled || !runsProviderJobs(process.platform, id)) {
         reasons.set(id, 'is disabled');
         return;
       }
       const { detected, login } = await runtime.detector.status(id, providers, {
-        accounts,
+        accounts: reviewed,
         home: runtime.paths.home,
       });
       if (detected.installed === false || detected.local?.running === false) {

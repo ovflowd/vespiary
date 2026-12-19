@@ -11,6 +11,7 @@ import {
   isAlive,
   waitForState,
 } from '#test/executor.mjs';
+import { reviewAccount } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { pushJob } from '../push-job.mjs';
@@ -604,6 +605,7 @@ describe('executor lifecycle', () => {
       authKind: 'api_key',
       secret: 'sk-ant-test',
     });
+    await reviewAccount(h.services, account);
     await h.services.projects.create({
       name: 'demo',
       sourceKind: 'path',
@@ -651,6 +653,7 @@ describe('executor lifecycle', () => {
       authKind: 'api_key',
       secret: 'sk-ant-test',
     });
+    await reviewAccount(h.services, account);
     await h.services.projects.create({
       name: 'demo',
       sourceKind: 'path',
@@ -740,4 +743,50 @@ describe('executor lifecycle', () => {
     const status = JSON.parse(statusText);
     assert.equal(status.reason, 'cancelled');
   });
+});
+
+it('leaves work queued without spending attempts and runs it after review', async t => {
+  const h = await createExecutorHarness();
+  const executor = h.executor();
+  t.after(async () => {
+    await executor.stop();
+    await h.cleanup();
+  });
+  const source = await createSourceRepo();
+  h.track(source);
+  const { accounts, projects, queue, jobs } = h.services;
+  const account = await accounts.create({
+    provider: 'claude',
+    label: 'legacy',
+    authKind: 'api_key',
+    secret: 'sk-ant-test',
+  });
+  await projects.create({ name: 'demo', sourceKind: 'path', source });
+  const job = await queue.enqueue(
+    {
+      project: 'demo',
+      title: 'Waiting',
+      prompt: 'x',
+      provider: 'claude',
+      maxAttempts: 1,
+    },
+    { by: 'test' }
+  );
+  await executor.start();
+  const lease = await queue.lease({ nodeId: h.ctx.nodeId });
+  assert.equal(lease, null);
+  const waiting = await jobs.get(job.id);
+  assert.equal(waiting.state, 'queued');
+  assert.equal(waiting.waitReason, 'waiting for terms acknowledgement');
+  assert.equal(waiting.attempts, 0);
+  assert.equal(waiting.error, null);
+  await reviewAccount(h.services, account);
+  const done = await waitForState(h.services, job.id, [
+    'succeeded',
+    'failed',
+    'parked',
+  ]);
+  assert.equal(done.state, 'succeeded', done.error ?? '');
+  assert.equal(done.waitReason, undefined);
+  assert.equal(done.attempts, 0);
 });

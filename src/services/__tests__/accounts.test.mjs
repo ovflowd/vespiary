@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
+import { reviewAccount } from '#test/terms.mjs';
 
 import { safeLogData } from '../logs.mjs';
 
@@ -477,6 +478,8 @@ describe('accounts service', () => {
       });
     const a = await make('a');
     const b = await make('b');
+    await reviewAccount(t.services, a);
+    await reviewAccount(t.services, b);
     await accounts.create({
       provider: 'codex',
       label: 'free',

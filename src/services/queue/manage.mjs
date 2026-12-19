@@ -16,6 +16,7 @@ import { checkRequestedBranch } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
 import { checkJobs } from '../job-set.mjs';
 import { pinReview } from '../merge-policy.mjs';
+import { explainTermsWait } from '../terms.mjs';
 import {
   forUpdate,
   fromJson,
@@ -216,6 +217,7 @@ export const page = async (deps, query = {}) => {
     rows.pop();
   }
   const jobs = await positioned(deps, rows, query);
+  await explainTermsWait(deps, jobs);
   const last = rows.at(-1);
   return {
     jobs,

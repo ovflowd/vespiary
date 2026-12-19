@@ -6,12 +6,93 @@ import { fromJson } from './utils.mjs';
 
 /** @import { ServiceDeps, Services } from './types.d.ts' */
 
+export const TERMS_WAIT = 'waiting for terms acknowledgement';
+
 const namespace = 'integration.challenges';
 const receiptsNamespace = 'integration.terms';
 const lifetime = 10 * 60_000;
 
 /** @typedef {{kind:string,version:string,session:string}} Binding */
 /** @typedef {{challengeId:string,via:string,person:string,personId:string|null,termsAccepted:true,kind:string,version:string}} Receipt */
+
+/**
+ * Determine which configured providers can run without reserving credentials.
+ * @param {ServiceDeps['store']} store - Account records
+ * @param {Services['settings']} settings - Configured local runtimes
+ */
+const providerPolicy = (store, settings) => ({
+  /** Snapshot enabled integrations once for a scheduling pass or job page. */
+  async providerReviews() {
+    const accounts = await store.all(
+      'SELECT id, provider FROM accounts WHERE enabled = 1'
+    );
+    const [providers, orchestrator, swarm] = await Promise.all([
+      settings.get('providers'),
+      settings.get('orchestrator'),
+      settings.get('swarm'),
+    ]);
+    const versions = await receiptVersions(store);
+    /** @type {Set<string>} */
+    const pending = new Set();
+    const ready = new Set();
+    /** @type {Set<string>} */
+    const blocked = new Set();
+    for (const { id, provider } of accounts) {
+      if (versions.get(`${provider}:${id}`) === TERMS[provider]?.version) {
+        ready.add(provider);
+      } else {
+        pending.add(id);
+        blocked.add(provider);
+      }
+    }
+    for (const provider of ready) {
+      blocked.delete(provider);
+    }
+    for (const { kind, ref } of settingsConnections({
+      providers,
+      orchestrator,
+      swarm,
+    })) {
+      if (
+        (kind === 'ollama' || kind === 'mlx') &&
+        versions.get(`${kind}:${ref}`) !== TERMS[kind].version
+      ) {
+        blocked.add(kind);
+      }
+    }
+    return {
+      pending,
+      blocked,
+      /** @param {string} provider - Agent kind
+       * @param {string|null} [id] - Pinned account
+       */
+      waits: (provider, id) =>
+        blocked.has(provider) || Boolean(id && pending.has(id)),
+    };
+  },
+
+  /** @param {string} provider - Agent kind
+   * @param {string|null} [id] - Pinned account
+   */
+  async requireProvider(provider, id) {
+    const reviews = await this.providerReviews();
+    if (reviews.waits(provider, id)) {
+      throw conflict(`${provider} is ${TERMS_WAIT}`);
+    }
+    return reviews.pending;
+  },
+});
+
+/** @param {ServiceDeps['store']} store - Receipt storage */
+const receiptVersions = async store => {
+  const rows = await store.all(
+    'SELECT key, value FROM kv WHERE namespace = ?',
+    [receiptsNamespace]
+  );
+  return new Map(
+    rows.map(row => [String(row.key), fromJson(row.value, null)?.version])
+  );
+};
 
 /** Keep receipts beyond the lifetime of a challenge or audit entry.
  * @param {Pick<ServiceDeps,'clock'|'tx'|'store'>} deps - Transaction and store
@@ -33,23 +114,19 @@ const receiptsStore = ({ clock, tx, store }, kv) => ({
     });
   },
   /** Read the versions together so a bell poll costs one query for all receipts. */
-  async versions() {
-    const rows = await store.all(
-      'SELECT key, value FROM kv WHERE namespace = ?',
-      [receiptsNamespace]
-    );
-    return new Map(
-      rows.map(row => [String(row.key), fromJson(row.value, null)?.version])
-    );
-  },
+  versions: () => receiptVersions(store),
 });
 
 /** Share challenges across daemon replicas and commit each review with its audit.
  * @param {ServiceDeps} deps - Store dependencies
- * @param {Pick<Services,'kv'|'audit'>} services - Shared storage
+ * @param {Pick<Services,'kv'|'audit'|'settings'>} services - Shared storage
  */
-export const createTermsService = ({ clock, tx, store }, { kv, audit }) => ({
+export const createTermsService = (
+  { clock, tx, store },
+  { kv, audit, settings }
+) => ({
   ...receiptsStore({ clock, tx, store }, kv),
+  ...providerPolicy(store, settings),
   /** @param {Binding} binding - Policy and authenticated session */
   async issue(binding) {
     const now = clock.now();
@@ -193,4 +270,40 @@ export const pendingReviews = async services => {
     }
   }
   return pending;
+};
+
+/**
+ * Derive the reason on read so accepting terms clears it without rewriting jobs.
+ * @param {Pick<Services, 'terms'>} deps - Receipt store
+ * @param {import('./models.d.ts').Job[]} jobs - Current job page
+ */
+export const explainTermsWait = async ({ terms }, jobs) => {
+  const queued = jobs.filter(job => job.state === 'queued');
+  if (queued.length) {
+    const reviews = await terms.providerReviews();
+    for (const job of queued) {
+      if (reviews.waits(job.provider, job.accountId)) {
+        job.waitReason = TERMS_WAIT;
+      }
+    }
+  }
+};
+
+/**
+ * Require a current review before opening an account's sign-in or enabling it.
+ * @param {Services} services - Daemon
+ * @param {string} id - Account being used
+ */
+export const reviewedAccount = async (services, id) => {
+  const account = await services.accounts.get(id);
+  const receipt = await currentReceipt(services, {
+    kind: account.provider,
+    ref: id,
+  });
+  if (!receipt) {
+    throw conflict(
+      `Terms review needed. Run vespiary integrations accept agent:${id}`
+    );
+  }
+  return account;
 };

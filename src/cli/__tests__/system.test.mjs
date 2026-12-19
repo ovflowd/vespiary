@@ -601,13 +601,37 @@ describe('install agents', () => {
     });
     const env = { HOME: temp.dir, PATH: `${bin}:/usr/bin:/bin` };
     const target = { ...env, VESPIARY_SOCKET: daemon.socket };
-    const terms = await cli(['terms', 'codex', '--json'], { env: target });
-    const refused = await cli(
+    const account = await daemon.services.accounts.create({
+      provider: 'codex',
+      label: 'work',
+      authKind: 'cli_login',
+    });
+    for (const version of [undefined, 'previous']) {
+      if (version) {
+        await daemon.services.kv.set(
+          'integration.terms',
+          `codex:${account.id}`,
+          { version }
+        );
+      }
+      const upgraded = await cli(
+        ['install', 'agents', 'codex', '--prefix', prefix],
+        { env: target }
+      );
+      assert.equal(upgraded.code, 0, upgraded.stderr);
+      assert.match(
+        upgraded.stdout,
+        /Terms review needed.*waiting for terms acknowledgement/
+      );
+      assert.doesNotMatch(upgraded.stderr, /terms/i);
+      const status = await daemon.httpFetch('/healthz');
+      assert.equal(status.status, 200);
+    }
+    const offline = await cli(
       ['install', 'agents', 'codex', '--prefix', prefix, '--json'],
       { env }
     );
-    assert.equal(refused.code, 1);
-    assert.ok(refused.stderr.includes(terms.json().codex.version));
+    assert.equal(offline.code, 0, offline.stderr);
     const result = await cli(
       [
         'install',
@@ -624,9 +648,7 @@ describe('install agents', () => {
     const entries = await daemon.services.audit.list({
       action: 'integration.terms',
     });
-    assert.equal(entries.length, 1);
-    assert.equal(entries[0].data.version, terms.json().codex.version);
-    assert.ok(entries[0].data.challengeId);
+    assert.deepEqual(entries, []);
     const [agent] = result.json().agents;
     assert.equal(agent.ok, true);
     assert.equal(agent.version, '0.177.3');
@@ -638,6 +660,14 @@ describe('install agents', () => {
     const bin = await fakeBin(join(temp.dir, 'failing'), {
       npm: "echo 'E404 not found' >&2; exit 1",
     });
+    const failed = await cli(
+      ['install', 'agents', 'opencode', '--prefix', join(temp.dir, 'p2')],
+      {
+        env: { HOME: temp.dir, PATH: `${bin}:/bin` },
+      }
+    );
+    assert.equal(failed.code, 1);
+    assert.match(failed.stderr, /E404 not found/);
     const steps = planAgentInstall(parseAgentList(['opencode']), {
       method: 'npm',
       prefix: join(temp.dir, 'p2'),

@@ -80,6 +80,7 @@ export const NodeName = ({ id, name, pid }) => {
  * @returns {Markup} Resource entries
  */
 const JobResources = ({ job }) => html`
+  ${job.waitReason ? html`<${Entry} term="Queue">${job.waitReason}<//>` : null}
   ${job.resources?.waitingForMemory ? html`<${Entry} term="Queue">waiting for memory<//>` : null}
   ${
     job.resources

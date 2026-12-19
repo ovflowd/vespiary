@@ -361,11 +361,13 @@ export interface SettingsDeps extends ServiceDeps {
 }
 
 export interface AccountsDeps extends ServiceDeps {
+  terms: Services['terms'];
   secretsService: SecretsService;
   testers: Map<string, AccountTester>;
 }
 
 export interface JobsDeps extends ServiceDeps {
+  terms: Services['terms'];
   paths: Paths;
   projects: ProjectsService;
 }
@@ -376,6 +378,7 @@ export interface ApprovalsDeps extends ServiceDeps {
 }
 
 export interface QueueDeps extends ServiceDeps {
+  terms: Services['terms'];
   accounts: AccountsService;
   settings: SettingsService;
   projects: ProjectsService;

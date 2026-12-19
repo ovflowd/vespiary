@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
+import { reviewAccount } from '#test/terms.mjs';
 
 /** @import { Project } from '../types.d.ts' */
 
@@ -1197,6 +1198,7 @@ for (const driver of DRIVERS) {
         label: 'primary',
         authKind: 'cli_login',
       });
+      await reviewAccount(t.services, account);
       await accounts.setCooldown(account.id, {
         until: t.clock.now() + 3600000,
         error: 'weekly usage limit',
@@ -1237,6 +1239,52 @@ for (const driver of DRIVERS) {
       const wait = await queue.lease({ nodeId: 'n1' });
       assert.equal(wait, null);
     });
+    it('holds only the stale integration, including pins, without routing it to a fallback', async () => {
+      const { accounts, queue, settings, kv } = t.services;
+      await settings.update('swarm', { fallbacks: ['codex'] });
+      const stale = await accounts.create({
+        provider: 'claude',
+        label: 'old',
+        authKind: 'cli_login',
+        weight: 100,
+      });
+      const other = await accounts.create({
+        provider: 'codex',
+        label: 'ready',
+        authKind: 'cli_login',
+      });
+      await reviewAccount(t.services, other);
+      await kv.set('integration.terms', `claude:${stale.id}`, {
+        version: 'old',
+      });
+      const pinned = await enqueue('pinned', {
+        provider: 'claude',
+        accountId: stale.id,
+      });
+      const free = await enqueue('any claude', { provider: 'claude' });
+      const independent = await enqueue('independent', { provider: 'codex' });
+      const request = { nodeId: 'n1' };
+      const first = await queue.lease(request);
+      assert.equal(first?.id, independent.id);
+      const held = await queue.lease(request);
+      assert.equal(held, null);
+      const ready = await accounts.create({
+        provider: 'claude',
+        label: 'ready',
+        authKind: 'cli_login',
+      });
+      await reviewAccount(t.services, ready);
+      const second = await queue.lease(request);
+      assert.equal(second?.id, free.id);
+      const selected = await accounts.pick('claude', { prefer: stale.id });
+      assert.equal(selected?.id, ready.id);
+      const [waiting] = await queue.list({ state: 'queued' });
+      assert.equal(waiting?.waitReason, 'waiting for terms acknowledgement');
+      await reviewAccount(t.services, stale);
+      const third = await queue.lease(request);
+      assert.equal(third?.id, pinned.id);
+    });
+
     it('holds the jobs of a provider whose every account waits for a reset', async () => {
       const accounts = t.services.accounts;
       const a = await accounts.create({
@@ -1249,6 +1297,8 @@ for (const driver of DRIVERS) {
         label: 'b',
         authKind: 'cli_login',
       });
+      await reviewAccount(t.services, a);
+      await reviewAccount(t.services, b);
       const until = t.clock.now() + 3_600_000;
       await accounts.setCooldown(a.id, { until, error: 'usage limit' });
       const pinned = await enqueue('pinned', {

@@ -668,6 +668,9 @@ Each release's notes are its section of this file (see
 - Each node card now shows owners one Model settings button below the actions, even when
   Remove wraps onto a second row.
 
+- Installs and upgrades no longer require terms acknowledgement. Jobs waiting for a
+  provider's terms review resume automatically after you acknowledge it in Integrations.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { withTimeout } from '#core/schedule.mjs';
+import { currentReceipt } from '#services/terms.mjs';
 
 import {
   AMBIGUOUS_CODE,
@@ -243,6 +244,14 @@ export const getIntegration = async (services, id, now) => {
  */
 export const testIntegration = async (deps, id) => {
   const found = await find(deps.services, id, deps.now());
+  if (found.group === 'agent') {
+    const receipt = await currentReceipt(deps.services, found);
+    if (!receipt) {
+      throw conflict(
+        `Terms review needed. Run vespiary integrations accept ${found.id}`
+      );
+    }
+  }
   let outcome;
 
   try {

@@ -74,9 +74,11 @@ it('caches the CLI report until refresh', async () => {
   const home = join(dir.path, 'accounts', 'acc_1');
   await mkdir(home, { recursive: true });
   const file = join(home, 'models_cache.json');
+  const pending = new Set(['acc_1']);
   const ctx = /** @type {any} */ ({
     paths: { home: dir.path },
     services: {
+      terms: { providerReviews: async () => ({ pending }) },
       accounts: {
         list: async () => [
           { id: 'acc_1', provider: 'codex', authKind: 'cli_login', secret: {} },
@@ -85,6 +87,9 @@ it('caches the CLI report until refresh', async () => {
     },
   });
   await writeFile(file, JSON.stringify({ models: [{ slug: 'new-model' }] }));
+  const waiting = await discoverModels(ctx, 'codex', false);
+  assert.deepEqual(waiting.models, []);
+  pending.clear();
   const first = await discoverModels(ctx, 'codex', false);
   assert.equal(first.models[0].id, 'new-model');
   await writeFile(file, JSON.stringify({ models: [{ slug: 'another' }] }));

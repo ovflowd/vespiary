@@ -141,7 +141,9 @@ describe('daemon', () => {
           { name: 'seeded-project', sourceKind: 'path', source: '/srv/s' },
         ],
         people: [],
-        accounts: [],
+        accounts: [
+          { provider: 'claude', label: 'seed', authKind: 'cli_login' },
+        ],
       },
       modules: [
         {
@@ -157,6 +159,8 @@ describe('daemon', () => {
     });
     const instance = await test.services.settings.get('instance');
     assert.equal(instance.name, 'seeded');
+    const pending = await test.services.terms.providerReviews();
+    assert.ok(pending.waits('claude'));
     const project = await test.services.projects.get('seeded-project');
     assert.equal(project.sourceKind, 'path');
     const api = await test.adminFetch('/api/v1/probe');

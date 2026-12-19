@@ -182,15 +182,16 @@ describe('Coder template for Azure VMs', async () => {
       script,
       /vespiary init sample-accept_terms --config \/etc\/vespiary\/bootstrap\.yaml --non-interactive "\$@" sample-init_args/
     );
-    const ready = script.indexOf('[ ! -S /home/vespiary/run/vespiary.sock ]');
-    assert.ok(ready > script.indexOf('systemctl enable --now vespiary\n'));
     for (const kind of ['agents', 'runners']) {
-      assert.ok(
-        script.indexOf(
-          `VESPIARY_HOME=/home/vespiary /usr/local/bin/vespiary install ${kind}`
-        ) > ready
-      );
+      const install = script
+        .split('\n')
+        .find((/** @type {string} */ line) =>
+          line.includes(`vespiary install ${kind}`)
+        );
+      assert.ok(install);
+      assert.doesNotMatch(install, /accept_terms|--accept-terms/);
     }
+    assert.doesNotMatch(script, /sample-accept_terms.*exit 1/);
     assert.match(
       script,
       /systemctl enable --now vespiary-agent\.socket\nsystemctl enable --now vespiary\.socket\nsystemctl enable --now vespiary$/m

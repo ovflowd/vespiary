@@ -50,6 +50,12 @@ describe('local model routing', () => {
               get: async (/** @type {keyof Settings} */ key) => settings[key],
             },
             accounts: { list: async () => [] },
+            terms: {
+              providerReviews: async () => ({
+                pending: new Set(),
+                blocked: new Set(['grok']),
+              }),
+            },
           },
         },
         detector: {
@@ -65,6 +71,7 @@ describe('local model routing', () => {
     );
     const report = await nodeAvailability(runtime);
     assert.equal(report?.ollama, 'is unavailable');
+    assert.equal(report?.grok, 'waiting for terms acknowledgement');
     if (process.platform !== 'darwin') {
       assert.equal(report?.codex, 'is unavailable');
       assert.equal(report?.claude, undefined);

@@ -57,12 +57,14 @@ export const createServices = options => {
     git,
     secretsService,
   });
-  const accounts = createAccountsService(deps, { secrets: secretsService });
-  const services = { settings, projects, accounts };
-  const queue = createQueueService(deps, services, options.queue);
-  const approvals = createApprovalsService(deps, services, options.approvals);
   const kv = createKvService(deps);
   const audit = createAuditService(deps);
+  const terms = createTermsService(deps, { kv, audit, settings });
+  const credentials = { secrets: secretsService, terms };
+  const accounts = createAccountsService(deps, credentials);
+  const services = { settings, projects, accounts, terms };
+  const queue = createQueueService(deps, services, options.queue);
+  const approvals = createApprovalsService(deps, services, options.approvals);
   const people = withAccessFeed(log, events, createPeopleService(deps));
 
   return {
@@ -70,7 +72,7 @@ export const createServices = options => {
     secrets: secretsService,
     git,
     queue,
-    jobs: createJobsService({ ...deps, paths }, { projects }),
+    jobs: createJobsService({ ...deps, paths }, { projects, terms }),
     requests: createRequestsService(deps),
     board: createBoardService(deps),
     memories: createMemoriesService(deps, settings),
@@ -94,7 +96,6 @@ export const createServices = options => {
     nodes: createNodesService(deps),
     tokens: createTokensService(deps),
     audit,
-    terms: createTermsService(deps, { kv, audit }),
     eventsLog: createEventsLogService(deps),
     logs: createLogsService(deps),
     webSessions: createWebSessionsService(deps, { people }),
