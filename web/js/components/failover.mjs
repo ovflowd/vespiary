@@ -74,7 +74,7 @@ export const Failover = ({ draft, edit }) => {
 export const capacityNote = job =>
   job.state === 'queued' && job.metadata?.waitingForCapacity
     ? html`<div>
-        Waiting for capacity
-        ${job.metadata.waitingForCapacity.until ? `until ${new Date(job.metadata.waitingForCapacity.until).toLocaleString()}` : ''}
+        ${job.metadata.waitingForCapacity.providers ? job.metadata.waitingForCapacity.reason : 'Waiting for capacity'}
+        ${!job.metadata.waitingForCapacity.providers && job.metadata.waitingForCapacity.until ? `until ${new Date(job.metadata.waitingForCapacity.until).toLocaleString()}` : ''}
       </div>`
     : null;

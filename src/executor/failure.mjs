@@ -1,7 +1,12 @@
 import { readTail } from '#core/fs.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { redactUserinfo } from '#core/url.mjs';
-import { SHORT_RATE_LIMIT_PATTERN, usageLimitOf } from '#providers/limits.mjs';
+import {
+  AUTH_FAILURE,
+  MODEL_REJECTION,
+  SHORT_RATE_LIMIT_PATTERN,
+  usageLimitOf,
+} from '#providers/limits.mjs';
 
 import { FAILURE_TAIL, STDERR_TAIL } from './constants.mjs';
 
@@ -161,5 +166,32 @@ export const providerLimit = (status, output, now) => {
           resetsAt: null,
         }
       : null)
+  );
+};
+
+/**
+ * A missing executable also gets a retry delay, but needs verification once installed.
+ * @param {JobStatus} status - Failed run
+ * @param {string} output - Diagnostic
+ * @param {import('#providers/types.d.ts').UsageLimit|null} limit - Retry delay
+ */
+export const providerBroken = (status, output, limit) => {
+  if (
+    status.reason === 'setup-error' ||
+    SHORT_RATE_LIMIT_PATTERN.test(output)
+  ) {
+    return false;
+  }
+  if (status.reason === 'spawn-error') {
+    return true;
+  }
+  return (
+    !limit &&
+    (AUTH_FAILURE.test(output) ||
+      MODEL_REJECTION.test(output) ||
+      (status.reason === 'exit' && Boolean(status.signal)) ||
+      /segmentation fault|panicked at|command not found|fatal error: runtime/i.test(
+        output
+      ))
   );
 };

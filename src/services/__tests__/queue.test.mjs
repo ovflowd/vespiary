@@ -868,6 +868,45 @@ for (const driver of DRIVERS) {
       }
       assert.equal(t.eventsOf('alert').length, 1);
     });
+    it('checks original Grok jobs at every lease and bounds the wait', async () => {
+      const { queue, accounts, jobs } = t.services;
+      await accounts.verifyRun('grok', null, false);
+      const job = await enqueue('original', { provider: 'grok' });
+      const due = new Set();
+      const request = {
+        nodeId: 'n1',
+        verificationDue: (/** @type {string} */ id) => due.add(id),
+      };
+      const blocked = await queue.lease(request);
+      assert.equal(blocked, null);
+      const waiting = await jobs.get(job.id);
+      assert.match(
+        waiting.metadata.waitingForCapacity.reason,
+        /waiting for verification of grok \(probing at \d\d:\d\d\)/
+      );
+      assert.equal(due.size, 0);
+      t.clock.advance(15 * 60000);
+      await queue.lease(request);
+      assert.deepEqual([...due], ['grok']);
+      t.clock.advance(105 * 60000);
+      await queue.lease(request);
+      const parked = await jobs.get(job.id);
+      assert.equal(parked.state, 'parked');
+      assert.equal(
+        t.eventsOf('alert').at(-1)?.data.kind,
+        'provider.unverified'
+      );
+      await enqueue('ready', { provider: 'grok' });
+      await accounts.verifyRun('grok', null, true);
+      const excluded = await queue.lease({
+        ...request,
+        unavailable: { grok: 'is unverified' },
+      });
+      assert.equal(excluded, null);
+      const lease = await queue.lease(request);
+      assert.equal(lease?.provider, 'grok');
+    });
+
     it('requires a current successful verification even for explicit Grok', async () => {
       const { queue, accounts, settings } = t.services;
       await settings.update('swarm', {
@@ -1080,6 +1119,43 @@ for (const driver of DRIVERS) {
         assert.equal(replacement?.provider, withFallback ? 'grok' : undefined);
       });
     }
+
+    it('recovers after verified Codex and Grok accounts both hit quota', async () => {
+      const { queue, accounts, settings } = t.services;
+      await settings.update('swarm', { fallbacks: ['grok'] });
+      const targets = [];
+      for (const provider of /** @type {const} */ (['codex', 'grok'])) {
+        const account = await accounts.create({
+          provider,
+          label: provider,
+          authKind: 'api_key',
+          secret: 'synthetic',
+        });
+        await accounts.verifyRun(provider, account.id, true);
+        targets.push(account);
+      }
+      const job = await enqueue('quota recovery');
+      const until = t.clock.now() + 60000;
+      for (const account of targets) {
+        const lease = await queue.lease({ nodeId: 'n1' });
+        assert.equal(lease?.provider, account.provider);
+        await accounts.setCooldown(account.id, { until, error: 'usage limit' });
+        await queue.fail(job.id, String(lease?.leaseToken), {
+          error: 'quota exceeded',
+          usageLimited: { availableAt: until },
+        });
+      }
+      const blocked = await queue.lease({ nodeId: 'n1' });
+      assert.equal(blocked, null);
+      t.clock.advance(60001);
+      const resumed = await queue.lease({ nodeId: 'n1' });
+      assert.equal(resumed?.provider, 'grok');
+      for (const target of targets) {
+        const current = await accounts.get(target.id);
+        const verified = await accounts.verified(current.provider, current, 24);
+        assert.equal(verified, true);
+      }
+    });
 
     it('can return from Grok when the original resets before the fallback', async () => {
       const { queue, settings, jobs } = t.services;

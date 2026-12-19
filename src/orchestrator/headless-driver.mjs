@@ -117,7 +117,7 @@ export class HeadlessDriver {
    */
   async #resumeOrRestart({ saved, providerId, accountId, prompt, reason }) {
     const sessionId =
-      saved && saved.accountId === accountId ? saved.id : undefined;
+      saved && (saved.accountId ?? null) === accountId ? saved.id : undefined;
     if (saved && !sessionId) {
       await this.runtime.kvDelete(this.#sessionKey(providerId));
     }

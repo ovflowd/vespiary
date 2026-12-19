@@ -1,3 +1,5 @@
+import { requiresVerification } from '#providers/registry.mjs';
+
 import { getValue, setValue } from './kv.mjs';
 /** @import {ServiceDeps,Account} from './types.d.ts' */
 /**
@@ -17,21 +19,24 @@ export const verifyRun = (deps, provider, id, ok) =>
  * @param {ServiceDeps} deps - Store and clock
  * @param {string} provider - Provider id
  * @param {Account|undefined} account - Selected credential
- * @param {number} hours - Maximum age
+ * @param {number | {hours:number,allowLogin:boolean}} policy - Maximum age and whether a healthy login suffices
  */
-export const verified = async (deps, provider, account, hours) => {
+export const verified = async (deps, provider, account, policy) => {
+  const { hours, allowLogin } =
+    typeof policy === 'number' ? { hours: policy, allowLogin: false } : policy;
   const at = await getValue(
     deps,
     `provider-verification:${deps.nodeId}`,
     `${provider}:${account?.id ?? ''}`
   );
+  if (allowLogin && !requiresVerification(provider) && !account?.secret.set) {
+    return at !== null;
+  }
   const now = deps.clock.now();
   return (
     Number.isSafeInteger(at) &&
     at <= now &&
     now - at < hours * 3600000 &&
-    (!account ||
-      (at >= account.createdAt &&
-        (account.lastErrorAt === null || at > account.lastErrorAt)))
+    (!account || at >= account.createdAt)
   );
 };

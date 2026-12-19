@@ -44,3 +44,7 @@ export const getProvider = id => {
 
   return adapter;
 };
+
+/** @param {string} id - Provider whose login alone may be insufficient */
+export const requiresVerification = id =>
+  id === 'grok' || getProvider(id).experimental === true;

@@ -3,7 +3,11 @@ import { verifiedLogin } from '#providers/login.mjs';
 
 import { ADOPTED, PANE_LINES } from './constants.mjs';
 import { initialGuardState } from './guard.mjs';
+import { saveRoute, recoverPane } from './pane-identity.mjs';
 import { classifyPane, paneSignature } from './pane.mjs';
+
+export { saveRoute };
+
 /** @import { Orchestrator } from './controller.mjs' */
 /** @typedef {import('#config/types.d.ts').Settings['orchestrator']} Primary */
 /**
@@ -36,16 +40,14 @@ const readyTargets = async (controller, chain, primary) => {
     if (!selected && (pin || accounts.some(a => a.provider === id))) {
       continue;
     }
-    if (id !== primary.provider) {
-      const eligible = await eligibleAlternate(controller, {
-        id,
-        providers,
-        selected,
-        swarm,
-      });
-      if (!eligible) {
-        continue;
-      }
+    const eligible = await eligibleTarget(controller, {
+      id,
+      providers,
+      selected,
+      swarm,
+    });
+    if (!eligible) {
+      continue;
     }
     ready.set(id, selected?.id ?? null);
   }
@@ -93,6 +95,12 @@ const idle = async ({ runtime, headless, tmux }) => {
 export const routeSession = async controller => {
   const { runtime } = controller;
   const primary = await runtime.primarySettings();
+  if (primary.mode === 'tmux') {
+    const recovered = await recoverPane(controller);
+    if (recovered !== undefined) {
+      return recovered;
+    }
+  }
   const current = runtime.alternate ?? primary.provider;
   const { chain, episode, failed } = routingOrder(runtime, primary, current);
   const { ready, disallowed } = await readyTargets(controller, chain, primary);
@@ -101,11 +109,7 @@ export const routeSession = async controller => {
     !chain.includes(current) ||
     Boolean(runtime.alternate && !ready.has(current) && !episode && !failed);
   if (!removed && !disallowed && (!target || target === current)) {
-    return (
-      !target &&
-      !runtime.session &&
-      runtime.moveReason === 'alternate removed or disallowed'
-    );
+    return !target && blockLaunch(runtime, current);
   }
   const wait = await postpone(controller, { removed, disallowed });
   if (wait) {
@@ -208,39 +212,24 @@ const move = async (
  * @param {Orchestrator} controller - Session owner
  * @param {{id:Primary['provider'],selected:Account|undefined,providers:Settings['providers'],swarm:Settings['swarm']}} choice - Exact credential
  */
-const eligibleAlternate = async (
+const eligibleTarget = async (
   { runtime, setup },
   { id, selected, providers, swarm }
 ) => {
   if (swarm.allowedProviders && !swarm.allowedProviders.includes(id)) {
     return false;
   }
-  const verified = await runtime.services.accounts.verified(
-    id,
-    selected,
-    swarm.verificationHours
-  );
-  if (!verified) {
-    return false;
-  }
   const { login, detected } = await setup.detector.status(id, providers, {
     accounts: selected ? [selected] : [],
+    selectedOnly: true,
     home: runtime.ctx.paths.home,
   });
-  return detected.installed && verifiedLogin(login, selected, verified);
-};
-/** @param {OrchestratorRuntime} runtime - Active session */
-export const saveRoute = async runtime => {
-  await runtime.kvSet(`route:${runtime.nodeId}`, {
-    provider: runtime.alternate,
-    account: runtime.alternateAccount,
-    sessionId: runtime.conversation,
-    since: runtime.since,
-    dwellStart: runtime.since,
-    reason: runtime.moveReason,
-    handoff: runtime.handoff,
-    unavailable: [...runtime.unavailableUntil],
+  const verified = await runtime.services.accounts.verified(id, selected, {
+    hours: swarm.verificationHours,
+    allowLogin:
+      login.authenticated === true && !runtime.getProvider(id).experimental,
   });
+  return detected.installed && verifiedLogin(login, selected, verified);
 };
 /** @param {OrchestratorRuntime} runtime - Active session */
 export const restoreRoute = async runtime => {
@@ -273,40 +262,6 @@ export const queueWakeSave = async runtime => {
 };
 
 /** @import {TmuxDriver} from './tmux-driver.mjs' */
-/**
- * @param {TmuxDriver} driver - Just launched
- * @param {string} provider - Provider name
- * @param {string|null} accountId - Selected account
- */
-export const recordPane = async ({ runtime, tmux }, provider, accountId) => {
-  const pane = await tmux.paneState();
-  runtime.conversation = pane?.identity ?? tmux.session;
-  await runtime.kvSet(`pane:${runtime.nodeId}`, {
-    provider,
-    accountId,
-    session: runtime.conversation,
-  });
-  await saveRoute(runtime);
-};
-/**
- * @param {TmuxDriver} driver - Recovering session
- * @param {import('./types.d.ts').PaneState} pane - Live pane
- */
-export const matchesPane = async ({ runtime, tmux }, pane) => {
-  const identity = await runtime.kvGet(`pane:${runtime.nodeId}`);
-  const settings = await runtime.orchestratorSettings();
-  if (!identity) {
-    return false;
-  }
-  return (
-    identity.provider === settings.provider &&
-    identity.session === (pane.identity ?? tmux.session) &&
-    (!settings.account || settings.account === identity.accountId) &&
-    (!runtime.alternate ||
-      (runtime.conversation === identity.session &&
-        runtime.alternateAccount === identity.accountId))
-  );
-};
 /** @param {TmuxDriver} driver - Session driver
  * @returns {Promise<import('./types.d.ts').Session>} Session
  */
@@ -327,8 +282,6 @@ export const adoptPane = async ({ runtime, usage, setup }) => {
     accountId,
     startedAt: runtime.clock.now(),
     reason: ADOPTED,
-    // Without a record of its start the session is not known to have the
-    // gate: with the gate on, it is restarted.
     gated: started?.gated === true,
     staleHooks: stale,
   };
@@ -415,3 +368,13 @@ const prohibited = (runtime, providers, swarm, accounts) => {
     )
   );
 };
+
+/**
+ * @param {OrchestratorRuntime} runtime - Active session
+ * @param {string} current - Requested provider
+ */
+const blockLaunch = (runtime, current) =>
+  !runtime.session &&
+  (runtime.moveReason === 'alternate removed or disallowed' ||
+    current === 'grok' ||
+    runtime.getProvider(current).experimental);

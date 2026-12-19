@@ -153,7 +153,22 @@ describe('orchestrator controller (tmux mode)', () => {
     );
   });
 
-  it('refuses an untested Grok key in the implicit chain', async () => {
+  it('skips an unverified primary until a Grok run succeeds', async () => {
+    await h.services.settings.update('orchestrator', {
+      provider: 'grok',
+      fallbacks: [],
+    });
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.sessions.length, 0);
+    await h.services.accounts.verifyRun('grok', null, true);
+    await h.orchestrator.tick();
+    assert.equal(h.orchestrator.runtime.session?.provider, 'grok');
+  });
+
+  it('skips an untested Grok key for a healthy Codex login', async () => {
+    await h.services.settings.update('orchestrator', {
+      fallbacks: ['claude', 'grok', 'codex'],
+    });
     await h.services.accounts.create({
       provider: 'grok',
       authKind: 'api_key',
@@ -162,7 +177,7 @@ describe('orchestrator controller (tmux mode)', () => {
     });
     h.orchestrator.runtime.state = 'failed';
     await h.orchestrator.tick();
-    assert.equal(h.orchestrator.runtime.alternate, null);
+    assert.equal(h.orchestrator.runtime.alternate, 'codex');
   });
   it('restores the alternate before adoption and stops a mismatched pane', async () => {
     const { runtime } = h.orchestrator;
@@ -418,23 +433,44 @@ describe('orchestrator controller (tmux mode)', () => {
     });
   }
 
-  it('adopts a session that is already running instead of starting another', async () => {
+  it('leaves an ambiguous legacy pane alone and alerts once', async () => {
+    await h.services.settings.update('orchestrator', {
+      instances: [{ id: 'second', provider: 'codex' }],
+    });
+    h.tmux.state.alive = true;
+    await h.orchestrator.tick();
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.state.kills, 0);
+    assert.equal(h.tmux.sessions.length, 0);
+    assert.equal(alertsOf(h, 'orchestrator.legacy').length, 1);
+  });
+
+  it('adopts a legacy session and writes its missing identity', async () => {
     await h.orchestrator.tick();
     await h.orchestrator.stop();
+    const { runtime } = h.orchestrator;
+    const key = `pane:${runtime.nodeId}`;
+    await runtime.kvDelete(key);
+    await runtime.kvDelete(`route:${runtime.nodeId}`);
     await h.orchestrator.start();
     await h.orchestrator.tick();
     assert.equal(h.tmux.sessions.length, 1);
+    assert.equal(h.tmux.state.kills, 0);
+    const identity = await runtime.kvGet(key);
+    assert.equal(identity.provider, 'claude');
+    assert.equal(identity.session, h.tmux.session);
     const status = await h.orchestrator.status();
     assert.equal(status.session?.reason, 'adopted a running session');
   });
 
-  it('restarts a running session it has no record of starting while the gate is on', async () => {
+  it('leaves a legacy pane with unknown gate status untouched until a deliberate restart', async () => {
     await h.orchestrator.stop();
     h.tmux.state.alive = true;
     await h.orchestrator.start();
     await h.orchestrator.tick();
-    assert.equal(h.tmux.sessions.length, 1);
-    assert.ok(h.provider.builds[0]?.gateCommand);
+    assert.equal(h.tmux.sessions.length, 0);
+    assert.equal(h.tmux.state.kills, 0);
+    assert.equal(alertsOf(h, 'orchestrator.legacy').length, 1);
   });
 
   it('nudges an idle orchestrator with waiting work: clear, literal text, Enter', async () => {
@@ -593,6 +629,7 @@ describe('orchestrator controller (tmux mode)', () => {
       label: 'login',
       authKind: 'cli_login',
     });
+    await mkdir(accountHome(h.paths.home, account.id), { recursive: true });
     await h.orchestrator.tick();
     const status = await h.orchestrator.status();
     assert.equal(status.session?.accountId, account.id);
@@ -630,6 +667,7 @@ describe('orchestrator controller (tmux mode)', () => {
       label: 'login',
       authKind: 'cli_login',
     });
+    await mkdir(accountHome(h.paths.home, own.id), { recursive: true });
     await h.orchestrator.tick();
     h.tmux.state.pane =
       ' Select login method:\n\n ❯ 1. Claude account with subscription\n';
@@ -1134,6 +1172,16 @@ describe('orchestrator controller (headless mode)', () => {
     await h.close();
   });
 
+  it('resumes a legacy headless session without a route record', async () => {
+    const { runtime } = h.orchestrator;
+    await runtime.kvSet(`session:${runtime.nodeId}:claude`, { id: 'legacy' });
+    await h.orchestrator.tick();
+    await idle(h);
+    assert.equal(h.provider.turns[0]?.sessionId, 'legacy');
+    const route = await runtime.kvGet(`route:${runtime.nodeId}`);
+    assert.ok(route.sessionId);
+  });
+
   it('resumes the saved headless alternate and keeps pending messages', async () => {
     const { runtime } = h.orchestrator;
     await h.services.settings.update('orchestrator', { fallbacks: ['codex'] });
@@ -1369,13 +1417,16 @@ describe('orchestrator controller (headless mode)', () => {
 });
 
 /** @param {Harness} h @param {string} label */
-const addAccount = (h, label) =>
-  h.services.accounts.create({
+const addAccount = async (h, label) => {
+  const account = await h.services.accounts.create({
     provider: 'claude',
     label,
     authKind: 'api_key',
     secret: `sk-ant-${label}`,
   });
+  await h.services.accounts.verifyRun('claude', account.id, true);
+  return account;
+};
 
 /** @param {Harness} h */
 const idle = h =>
@@ -1429,13 +1480,19 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
 
   it('passes what detection found to the builder and refuses a provider that is not installed', async () => {
     await open({
-      detected: { installed: true, version: '1.2.3', via: 'opencode' },
+      detected: {
+        installed: true,
+        authenticated: true,
+        version: '1.2.3',
+        via: 'opencode',
+      },
     });
     await h.orchestrator.tick();
     await idle(h);
     assert.deepEqual(h.provider.turns[0]?.detected, {
       installed: true,
       version: '1.2.3',
+      authenticated: true,
       via: 'opencode',
     });
     await h.close();
@@ -1476,7 +1533,11 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
       'Fake Claude cannot be run: /opt/fake/agent is not executable (EACCES)'
     );
 
-    options.detected = { installed: true, version: '1.0.0' };
+    options.detected = {
+      installed: true,
+      authenticated: true,
+      version: '1.0.0',
+    };
     await h.orchestrator.tick();
     await idle(h);
     assert.equal(h.provider.turns.length, 0, 'a tick reuses the detection');

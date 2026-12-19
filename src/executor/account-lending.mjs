@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { readTextFile, writeFileAtomic } from '#core/fs.mjs';
 import { accountCredential, accountHome } from '#providers/accounts.mjs';
+import { verifiedLogin } from '#providers/login.mjs';
 import { getProvider } from '#providers/registry.mjs';
 
 import { ACCOUNT_DIR, LOGIN_FILE_MAX_BYTES } from './constants.mjs';
@@ -120,16 +121,30 @@ export const selectAccount = async (runtime, item) => {
     throw error;
   }
 
-  if (job.metadata.fallback) {
-    const swarm = await services.settings.get('swarm');
-    const verified = await services.accounts.verified(
-      job.provider,
-      account ?? undefined,
-      swarm.verificationHours
-    );
-    if (!verified) {
-      throw conflict('Fallback account is unverified');
+  const { swarm, providers } = await services.settings.getAll();
+  const { login, detected } = await runtime.detector.status(
+    job.provider,
+    providers,
+    {
+      accounts: account ? [account] : [],
+      home: runtime.paths.home,
+      selectedOnly: true,
+      force: true,
     }
+  );
+  const verified = await services.accounts.verified(
+    job.provider,
+    account ?? undefined,
+    {
+      hours: swarm.verificationHours,
+      allowLogin: login.authenticated === true || Boolean(detected.local),
+    }
+  );
+  if (
+    !detected.installed ||
+    !verifiedLogin(login, account ?? undefined, verified)
+  ) {
+    throw conflict('Provider account is unverified');
   }
   if (!account) {
     return null;

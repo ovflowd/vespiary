@@ -94,6 +94,8 @@ export interface LeaseRequest {
   signedOut?: string[];
   unavailable?: Record<string, string>;
   verifiedProviders?: string[];
+  /** Collect due probes for the executor to run after the lease transaction. */
+  verificationDue?: (provider: string, accountId: string | null) => void;
   /**
    * Most jobs of a provider the node runs at once, such as one per GPU for a
    * local model; a provider at its limit is skipped, not the whole node.

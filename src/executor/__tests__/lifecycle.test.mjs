@@ -507,6 +507,8 @@ describe('executor lifecycle', () => {
       grok: { command: '/nonexistent/grok', via: 'auto', model: null },
       opencode: { command: process.execPath },
     });
+    await h.services.accounts.verifyRun('perplexity', null, true);
+    await h.services.accounts.verifyRun('grok', null, true);
     const grok = await h.services.queue.enqueue(
       {
         project: 'plain',
@@ -570,6 +572,16 @@ describe('executor lifecycle', () => {
       { by: 'test' }
     );
     await executor.start();
+    await waitUntil(() => h.eventsOf('job.requeued').length > 0, {
+      what: 'crash retry',
+    });
+    const verified = await h.services.accounts.verified(
+      'claude',
+      undefined,
+      24
+    );
+    assert.equal(verified, false);
+    await h.services.accounts.verifyRun('claude', null, true);
     const parked = await waitForState(h.services, job.id, [
       'parked',
       'failed',
@@ -582,6 +594,49 @@ describe('executor lifecycle', () => {
       .eventsOf('job.requeued')
       .filter(event => event.subjectId === job.id);
     assert.equal(requeued.length, 1);
+  });
+
+  it('restores a failed login with a background job probe after signing back in', async t => {
+    const h = await createExecutorHarness({
+      agentEnv: {
+        FAKE_AGENT_EXIT: '1',
+        FAKE_AGENT_STDERR: 'Authentication failed',
+      },
+    });
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    const { accounts, queue, jobs, projects } = h.services;
+    await projects.create({ name: 'demo', sourceKind: 'path', source });
+    await accounts.verifyRun('claude', null, true);
+    const input = {
+      project: 'demo',
+      title: 'login',
+      prompt: 'x',
+      provider: /** @type {const} */ ('claude'),
+    };
+    const first = await queue.enqueue(input, { by: 'test' });
+    await executor.start();
+    await waitForState(h.services, first.id, ['parked']);
+    const invalidated = await accounts.verified('claude', undefined, 24);
+    assert.equal(invalidated, false);
+    await h.agentEnv({ FAKE_AGENT_EXIT: '0', FAKE_AGENT_STDERR: '' });
+    const second = await queue.enqueue(input, { by: 'test' });
+    await waitUntil(
+      async () => {
+        const job = await jobs.get(second.id);
+        return Boolean(job.metadata.waitingForCapacity?.providers);
+      },
+      { what: 'verification wait' }
+    );
+    h.clock.advance(15 * 60000);
+    await waitForState(h.services, second.id, ['succeeded']);
+    const restored = await accounts.verified('claude', undefined, 24);
+    assert.equal(restored, true);
   });
 
   it('marks the account rate limited when the agent says so', async t => {
@@ -604,6 +659,7 @@ describe('executor lifecycle', () => {
       authKind: 'api_key',
       secret: 'sk-ant-test',
     });
+    await h.services.accounts.verifyRun('claude', account.id, true);
     await h.services.projects.create({
       name: 'demo',
       sourceKind: 'path',
@@ -627,6 +683,8 @@ describe('executor lifecycle', () => {
     assert.equal(done.state, 'queued');
     assert.equal(done.attempts, 0);
     const after = await h.services.accounts.get(account.id);
+    const verified = await h.services.accounts.verified('claude', after, 24);
+    assert.equal(verified, true);
     assert.match(after.lastError ?? '', /rate limited/);
   });
 
@@ -651,6 +709,7 @@ describe('executor lifecycle', () => {
       authKind: 'api_key',
       secret: 'sk-ant-test',
     });
+    await h.services.accounts.verifyRun('claude', account.id, true);
     await h.services.projects.create({
       name: 'demo',
       sourceKind: 'path',
@@ -682,6 +741,8 @@ describe('executor lifecycle', () => {
     const [requeued] = h.eventsOf('job.requeued');
     assert.equal(requeued?.data.reason, 'usage_limit');
     const after = await h.services.accounts.get(account.id);
+    const verified = await h.services.accounts.verified('claude', after, 24);
+    assert.equal(verified, true);
     assert.equal(after.cooldownUntil, Date.UTC(2026, 0, 3));
     assert.match(after.lastError ?? '', /usage limit: .*weekly limit/);
     const [exhausted, ...more] = h

@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import { defaultSettings } from '#config/settings.mjs';
 import { createMlxAdapter } from '#providers/local/index.mjs';
 
+import { selectAccount } from '../account-lending.mjs';
 import { PermanentJobError } from '../errors.mjs';
 import { nodeAvailability, providerLimits } from '../leasing.mjs';
 import { chooseModel } from '../prepare.mjs';
@@ -69,6 +70,37 @@ describe('local model routing', () => {
       assert.equal(report?.codex, 'is unavailable');
       assert.equal(report?.claude, 'is unverified');
     }
+  });
+
+  it('checks original Grok jobs again after the lease', async () => {
+    let verified = false;
+    const runtime = /** @type {ExecutorRuntime} */ (
+      /** @type {unknown} */ ({
+        paths: { home: 'unused' },
+        timings: { accountCooldownMs: 0 },
+        ctx: {
+          services: {
+            settings: { getAll: async () => defaultSettings() },
+            accounts: {
+              pick: async () => null,
+              verified: async () => verified,
+            },
+          },
+        },
+        detector: {
+          status: async () => ({
+            detected: { installed: true },
+            login: { authenticated: true },
+          }),
+        },
+      })
+    );
+    const item = jobOf('grok');
+    item.state.job.metadata = {};
+    await assert.rejects(selectAccount(runtime, item), /unverified/);
+    verified = true;
+    const credential = await selectAccount(runtime, item);
+    assert.equal(credential, null);
   });
 
   it('leases no job of a local provider the node cannot run', async () => {

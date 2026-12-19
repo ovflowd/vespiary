@@ -255,6 +255,7 @@ export async function settle(rounds = 20) {
  */
 export async function createHarness(options = {}) {
   const t = await createTestServices();
+  await t.services.settings.update('orchestrator', { fallbacks: [] });
   const tmux = createFakeTmux();
   const provider = options.provider ?? createFakeProvider();
   const leader = { value: options.leader ?? true };

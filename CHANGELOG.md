@@ -513,6 +513,10 @@ Each release's notes are its section of this file (see
 - Failover requires recent verification. Orchestrators remember the active provider across
   restarts and wait for idle before returning to the primary.
 
+- Jobs and orchestrators check provider readiness before starting. Quota resets preserve verification,
+  and waiting jobs retry verification automatically with an alert after two hours.
+- Upgrades preserve live orchestrator conversations and alert the owner when a pane cannot be identified.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

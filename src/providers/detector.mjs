@@ -120,6 +120,7 @@ const resolveStatus = async ({ adapter, providers, base, opts, detection }) => {
   const login = await resolveLogin({
     adapter,
     detected,
+    selectedOnly: opts.selectedOnly,
     accounts: opts.accounts,
     home: opts.home,
     detectWith,
@@ -195,6 +196,7 @@ export const createDetector = (options = {}) => {
       const key = JSON.stringify([
         cacheKey(providers[id] ?? {}, providers),
         accountsKey(id, opts.accounts, opts.home),
+        opts.selectedOnly,
       ]);
       const hit = statusCache.get(id);
       const age = hit?.key === key ? now() - hit.at : Infinity;

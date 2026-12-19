@@ -46,6 +46,7 @@ describe('executor usage windows', () => {
       authKind: 'api_key',
       secret: 'sk-ant-test',
     });
+    await h.services.accounts.verifyRun('claude', account.id, true);
     await h.services.projects.create({
       name: 'demo',
       sourceKind: 'path',

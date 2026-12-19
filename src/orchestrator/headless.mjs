@@ -335,5 +335,9 @@ export const resumeSession = async (runtime, provider) => {
       ? null
       : prior;
   runtime.handoff = '';
+  if (saved && !runtime.conversation) {
+    runtime.conversation = saved.id;
+    await saveRoute(runtime);
+  }
   return saved;
 };

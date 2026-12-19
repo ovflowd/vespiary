@@ -76,6 +76,7 @@ export const resolveLogin = async ({
   accounts,
   home,
   detectWith,
+  selectedOnly,
 }) => {
   const own = accounts.filter(
     account => account.provider === adapter.id && account.enabled
@@ -93,7 +94,7 @@ export const resolveLogin = async ({
     return { ...viaAccount(stored, 0), authenticated: undefined };
   }
 
-  if (detected.authenticated === true) {
+  if (detected.authenticated === true && !(selectedOnly && own.length)) {
     return { authenticated: true, via: 'default', account: null, checked: 0 };
   }
 
@@ -157,8 +158,7 @@ export const loginNeeded = ({
   (mode !== 'satellite' && orchestrates);
 
 /**
- * A successful key probe authenticates that key only. A CLI login still
- * needs a positive status for the selected home.
+ * Only a recent successful run can stand in for unknown login status.
  * @param {LoginStatus} login - Node detector
  * @param {Account|undefined} account - Selected credential
  * @param {boolean} verified - Recent run with this credential
@@ -170,8 +170,5 @@ export const verifiedLogin = (login, account, verified) => {
   if (account?.secret.set) {
     return login.account?.id === account.id;
   }
-  return (
-    login.authenticated === true &&
-    (login.account?.id ?? null) === (account?.id ?? null)
-  );
+  return (login.account?.id ?? null) === (account?.id ?? null);
 };

@@ -358,6 +358,7 @@ export type CredentialEnvFor = (
 export type InvocationBuilder = (opts: BuildOptions) => Invocation;
 
 export interface ProviderAdapter {
+  experimental?: boolean;
   id: string;
   label: string;
   /** Best case; `capabilitiesFor` narrows it for a configuration */
@@ -468,6 +469,7 @@ export interface LoginStatus {
 }
 
 export interface LoginOptions {
+  selectedOnly?: boolean;
   adapter: ProviderAdapter;
   /** Detection with the CLI's default home */
   detected: DetectResult;
@@ -480,6 +482,7 @@ export interface LoginOptions {
 }
 
 export interface StatusOptions {
+  selectedOnly?: boolean;
   /** Every account; only the provider's enabled ones count */
   accounts: Account[];
   /** VESPIARY_HOME */

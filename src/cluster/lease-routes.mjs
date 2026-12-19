@@ -133,7 +133,10 @@ const leaseJob = async (ctx, request) => {
   const nodeId = await nodeOf(services, request);
   const node = await services.nodes.get(nodeId);
   const capacity = await leaseCapacity(ctx, node, body.capacity);
+  const due = new Set();
   const job = await services.queue.lease({
+    /** @param {string} id - Forward only the provider name to the satellite. */
+    verificationDue: id => due.add(id),
     nodeId,
     capacity,
     gpuCapacity: body.gpuCapacity,
@@ -148,7 +151,7 @@ const leaseJob = async (ctx, request) => {
   });
 
   if (!job) {
-    return { job: null };
+    return due.size ? { job: null, verificationDue: [...due] } : { job: null };
   }
 
   const project = await services.projects.get(job.projectId);

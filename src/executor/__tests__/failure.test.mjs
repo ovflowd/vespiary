@@ -4,7 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { describeFailure, failureLog } from '../failure.mjs';
+import {
+  describeFailure,
+  failureLog,
+  providerBroken,
+  providerLimit,
+} from '../failure.mjs';
 
 /** @import { JobStatus, TrackedJob } from '../types.d.ts' */
 
@@ -157,5 +162,34 @@ describe('failureLog', () => {
   it('quotes stderr when no setup ran', async () => {
     const text = await quoted(null, null);
     assert.equal(text, 'agent said\n');
+  });
+});
+
+describe('provider verification after failure', () => {
+  it('distinguishes broken credentials and CLIs from temporary failures', () => {
+    const failed = status({});
+    for (const output of [
+      'weekly limit',
+      'quota exceeded',
+      '429 Too Many Requests',
+      'overloaded',
+      'service unavailable',
+      'job failed',
+    ]) {
+      const limit = providerLimit(failed, output, 0);
+      assert.equal(providerBroken(failed, output, limit), false, output);
+    }
+    for (const output of [
+      'Authentication failed',
+      'unknown model',
+      'segmentation fault',
+    ]) {
+      assert.equal(providerBroken(failed, output, null), true, output);
+    }
+    const missing = status({ reason: 'spawn-error' });
+    assert.equal(
+      providerBroken(missing, 'ENOENT', providerLimit(missing, 'ENOENT', 0)),
+      true
+    );
   });
 });

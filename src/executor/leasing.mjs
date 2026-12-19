@@ -24,6 +24,7 @@ import {
 } from './proc.mjs';
 import { tryReady } from './readiness.mjs';
 import { hold, track } from './runtime.mjs';
+import { probeWaiting } from './verification.mjs';
 
 /** @import { ExecJob, ExecutorRuntime, TrackedJob } from './types.d.ts' */
 
@@ -162,6 +163,7 @@ export const nodeAvailability = async runtime => {
       }
       const { detected, login } = await runtime.detector.status(id, providers, {
         accounts: selected ? [selected] : [],
+        selectedOnly: true,
         home: runtime.paths.home,
       });
       if (detected.installed === false || detected.local?.running === false) {
@@ -170,11 +172,10 @@ export const nodeAvailability = async runtime => {
         reasons.set(id, 'is signed out');
       } else if (!reasons.has(id)) {
         const swarm = await services.settings.get('swarm');
-        const verified = await services.accounts.verified(
-          id,
-          selected,
-          swarm.verificationHours
-        );
+        const verified = await services.accounts.verified(id, selected, {
+          hours: swarm.verificationHours,
+          allowLogin: login.authenticated === true || Boolean(detected.local),
+        });
         if (!verifiedLogin(login, selected, verified)) {
           reasons.set(id, 'is unverified');
         }
@@ -221,7 +222,15 @@ export const fill = async runtime => {
         waitingForMemory.add(services);
         break;
       }
+      /** @type {Map<string,{id:string,pin:string|null}>} */
+      const due = new Map();
       const job = await runtime.queue.lease({
+        /**
+         * @param {string} id - Provider
+         * @param {string|null} pin - Requested credential
+         */
+        verificationDue: (id, pin) =>
+          due.set(JSON.stringify([id, pin]), { id, pin }),
         nodeId: runtime.ctx.nodeId,
         capacity: limit,
         gpuCapacity: runtime.ctx.config.cluster.gpuCapacity,
@@ -232,6 +241,9 @@ export const fill = async runtime => {
         ),
         providerLimits: limits,
       });
+      if (due.size) {
+        void hold(runtime, probeWaiting(runtime, due));
+      }
       if (!job) {
         break;
       }

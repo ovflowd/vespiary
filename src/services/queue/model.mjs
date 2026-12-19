@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { PROVIDER_IDS } from '#config/constants.mjs';
 import { modelId } from '#config/fields.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
+import { requiresVerification } from '#providers/registry.mjs';
 
 import { parseInput, toJson } from '../utils.mjs';
 import { schedulingMetadata } from './metadata.mjs';
@@ -76,6 +77,7 @@ export const setModel = async (deps, id, input, actor) => {
         available = null;
       }
       delete metadata.usageLimitUntil;
+      delete metadata.waitingForCapacity;
     }
     await deps.store.run(
       'UPDATE jobs SET provider = ?, model = ?, available_at = ?, metadata = ?, updated_at = ? WHERE id = ?',
@@ -96,7 +98,7 @@ export const setModel = async (deps, id, input, actor) => {
  * @param {QueueDeps} deps - Services
  * @param {Row} row - Job
  * @param {string} provider - Candidate provider
- * @param {{swarm:{verificationHours:number},remote?:string[]}} options - Policy and satellite verification
+ * @param {{swarm:{verificationHours:number},remote?:string[]|null}} options - Policy and satellite verification
  */
 export const eligibleAccount = async (
   deps,
@@ -112,13 +114,21 @@ export const eligibleAccount = async (
   if (row.account_id && !selected) {
     return false;
   }
-  if (provider === row.provider && !schedulingMetadata(row).fallback) {
-    return true;
+  // Older satellites report signed-out providers but no verified alternatives.
+  if (remote === null) {
+    return (
+      provider === row.provider &&
+      !schedulingMetadata(row).fallback &&
+      !requiresVerification(provider)
+    );
   }
   if (remote) {
     return remote.includes(provider);
   }
-  return deps.accounts.verified(provider, selected, swarm.verificationHours);
+  return deps.accounts.verified(provider, selected, {
+    hours: swarm.verificationHours,
+    allowLogin: true,
+  });
 };
 /**
  * @param {QueueDeps} deps - Services

@@ -90,7 +90,7 @@ const CLUSTER = [
     id: 'leaseJob',
     summary: 'Lease a job',
     description:
-      'Answers `{ "job": null }` when nothing fits. A Mac gets local-model jobs only, whatever limits it sends. A retry with the same `requestId` gets the lease the lost answer carried.',
+      'Answers `{ "job": null }` when nothing fits, optionally with `verificationDue` listing providers to probe on this node. A Mac gets local-model jobs only, whatever limits it sends. A retry with the same `requestId` gets the lease the lost answer carried.',
     body: leaseBody,
   }),
   {

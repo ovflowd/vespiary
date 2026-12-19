@@ -10,7 +10,12 @@ import {
 import { returnLogin } from './account-lending.mjs';
 import { cleanup } from './cleanup.mjs';
 import { RATE_LIMIT_NOTE_CHARS, SUMMARY_CHARS } from './constants.mjs';
-import { providerLimit, describeFailure, failureLog } from './failure.mjs';
+import {
+  providerBroken,
+  providerLimit,
+  describeFailure,
+  failureLog,
+} from './failure.mjs';
 import { readStatus } from './job-files.mjs';
 import { reap } from './reap.mjs';
 import { causedExit, wrapperOom } from './resource-events.mjs';
@@ -342,7 +347,7 @@ const fail = async (runtime, item, status) => {
   const auth = agentFailed && AUTH_FAILURE.test(output);
   const limit =
     agentFailed && !auth ? providerLimit(status, output, now) : null;
-  if (agentFailed) {
+  if (agentFailed && providerBroken(status, output, limit)) {
     await runtime.ctx.services.accounts.verifyRun(
       item.state.job.provider,
       item.state.accountId,

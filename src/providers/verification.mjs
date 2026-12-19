@@ -43,11 +43,13 @@ export const registerGrokProbe = (app, ctx) => {
         { PATH: process.env.PATH, XAI_API_KEY: key },
         settings.command
       );
-      await accounts.verifyRun(
-        'grok',
-        account?.id ?? null,
-        result === 'success'
-      );
+      if (result !== 'limit') {
+        await accounts.verifyRun(
+          'grok',
+          account?.id ?? null,
+          result === 'success'
+        );
+      }
       return { result };
     }
   );

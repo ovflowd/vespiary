@@ -68,16 +68,17 @@ const readPaneState = async (run, pane) => {
       '-p',
       '-t',
       pane,
-      '#{pane_dead} #{pane_dead_status} #{session_id}:#{pane_pid}',
+      '#{pane_dead} #{pane_dead_status} #{session_id}:#{pane_pid} #{pane_current_command}',
     ]);
   } catch {
     return null;
   }
 
-  const [dead, status, identity] = text.trim().split(' ');
+  const [dead, status, identity, command] = text.trim().split(' ');
 
   return {
     ...(identity && { identity }),
+    ...(command && { command }),
     dead: dead === '1',
     exitStatus: status ? Number(status) : null,
   };

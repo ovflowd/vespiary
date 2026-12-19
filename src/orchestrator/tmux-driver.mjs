@@ -11,8 +11,9 @@ import {
   START_BACKOFF_MS,
   STARTING_GRACE_MS,
 } from './constants.mjs';
-import { adoptPane, recordPane, matchesPane } from './failover.mjs';
+import { adoptPane } from './failover.mjs';
 import { evaluateGuard, initialGuardState, markTyped } from './guard.mjs';
+import { recordPane, matchesPane, holdLegacyPane } from './pane-identity.mjs';
 import { blocksTyping, classifyPane, paneSignature } from './pane.mjs';
 import {
   buildInteractiveInvocation,
@@ -384,6 +385,10 @@ export class TmuxDriver {
       return false;
     }
 
+    const held = await holdLegacyPane(this.runtime);
+    if (held) {
+      return true;
+    }
     const reason = 'refreshing session hooks';
     await this.#restart({ reason, by: 'settings', launchReason: reason });
 
@@ -477,6 +482,9 @@ export class TmuxDriver {
 
     if (!runtime.session) {
       const matches = await matchesPane(this, pane);
+      if (matches === null) {
+        return;
+      }
       if (!matches) {
         await this.kill();
         await this.launch({

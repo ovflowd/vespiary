@@ -123,7 +123,11 @@ export const queuedOrder = ({ store }) =>
  * @returns {Record<string, unknown>} The metadata
  */
 export const unparkedMetadata = row => {
-  const { parkReason: _parkReason, ...metadata } = fromJson(row.metadata, {});
+  const {
+    parkReason: _parkReason,
+    waitingForCapacity: _wait,
+    ...metadata
+  } = fromJson(row.metadata, {});
 
   return metadata;
 };

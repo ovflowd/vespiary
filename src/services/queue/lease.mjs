@@ -254,7 +254,12 @@ const findCandidates = ({ store }, request, { skip, gpuWaits, offset }) => {
 const claimFirst = async (deps, request, filter) => {
   const { now, skip } = filter;
   const policy = await fallbackPolicy(deps, request);
-  const routing = { ...policy, skip, now };
+  const routing = {
+    ...policy,
+    skip,
+    now,
+    verificationDue: request.verificationDue,
+  };
   const token = randomToken(LEASE_TOKEN_BYTES);
   const lease = { nodeId: request.nodeId, token, now };
 

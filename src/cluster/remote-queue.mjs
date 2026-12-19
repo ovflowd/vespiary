@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto';
 
+import { z } from 'zod';
+
+import { PROVIDER_IDS } from '#config/constants.mjs';
+
 import { LEASE_HEARTBEAT_TIMEOUT_MS } from './constants.mjs';
 import { createPrimaryClient } from './primary.mjs';
 
@@ -244,6 +248,7 @@ export const createRemoteQueueClient = options => {
       pendingLease = null;
 
       if (!result?.job) {
+        collectProbes(request, result?.verificationDue);
         return null;
       }
 
@@ -297,4 +302,20 @@ export const createRemoteQueueClient = options => {
     usage: remoteRecorder(primary, '/cluster/usage'),
     samples: remoteRecorder(primary, '/cluster/samples'),
   };
+};
+
+/**
+ * @param {LeaseRequest} request - Local provider availability
+ * @param {unknown} value - Providers with waiting jobs on the primary
+ */
+const collectProbes = (request, value) => {
+  const due = z
+    .array(z.enum(PROVIDER_IDS))
+    .max(PROVIDER_IDS.length)
+    .safeParse(value);
+  for (const id of due.data ?? []) {
+    if (request.unavailable?.[id] === 'is unverified') {
+      request.verificationDue?.(id, null);
+    }
+  }
 };

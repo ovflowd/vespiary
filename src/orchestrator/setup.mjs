@@ -6,6 +6,7 @@ import { invalid } from '#core/errors.mjs';
 import { minimalEnv } from '#core/process.mjs';
 import { accountCredential } from '#providers/accounts.mjs';
 import { createDetector } from '#providers/detector.mjs';
+import { verifiedLogin } from '#providers/login.mjs';
 import { adapterRoleProblem } from '#providers/roles.mjs';
 import { GATE_CONFIG_FILE } from '#security/constants.mjs';
 import { commandsOf, hookProblem } from '#security/deployed-hooks.mjs';
@@ -258,6 +259,24 @@ export class SessionSetup {
    */
   async #account(adapter, choice) {
     const picked = await this.services.accounts.pick(adapter.id, choice);
+    const { providers, swarm } = await this.services.settings.getAll();
+    const { login } = await this.detector.status(adapter.id, providers, {
+      accounts: picked ? [picked] : [],
+      home: this.paths.home,
+      selectedOnly: true,
+      force: true,
+    });
+    const verified = await this.services.accounts.verified(
+      adapter.id,
+      picked ?? undefined,
+      {
+        hours: swarm.verificationHours,
+        allowLogin: login.authenticated === true && !adapter.experimental,
+      }
+    );
+    if (!verifiedLogin(login, picked ?? undefined, verified)) {
+      throw invalid('Orchestrator account is unverified');
+    }
     if (!picked) {
       return null;
     }

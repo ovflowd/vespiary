@@ -147,6 +147,7 @@ export class OrchestratorRuntime {
   alternateAccount = null;
   /** @type {string|null} */
   conversation = null;
+  legacyAlerted = false;
   since = 0;
   moveReason = '';
   /** @type {Map<string,number>} */
