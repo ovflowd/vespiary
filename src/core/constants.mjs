@@ -72,6 +72,7 @@ export const EVENT_TYPES = Object.freeze([
   'leader.changed',
   'runner.updated',
   'runner.message',
+  'integration.terms',
   'git.updated',
   'source.updated',
   'settings.changed',

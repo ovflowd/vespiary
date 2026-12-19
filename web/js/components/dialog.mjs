@@ -36,7 +36,7 @@ const ModalBody = ({ header, children, onSubmit }) => {
  * natively.
  *
  * @param
- * {{ open: boolean, title: string, onClose: () => void, children: Markup, wide?: boolean | 'full', onSubmit?: (event: SubmitEvent) => void, actions?: Markup, focusTitle?: boolean, focusClose?: boolean, class?: string }}
+ * {{ open: boolean, title: Markup, onClose: () => void, children: Markup, wide?: boolean | 'full', onSubmit?: (event: SubmitEvent) => void, actions?: Markup, focusTitle?: boolean, focusClose?: boolean, class?: string }}
  * props - Whether it is open, its title, close handler, content, width
  * (`full` for nearly the whole screen), `onSubmit` to make the body a form,
  * small buttons beside the title, `focusTitle` to focus the title on open
@@ -99,7 +99,7 @@ export const Modal = ({
     ref=${ref}
     class=${classes(wide && 'wide', wide === 'full' && 'full', extra)}
     aria-labelledby=${titleId}
-    onClose=${() => open && !ref.current?.open && onClose()}
+    onClose=${() => open && ref.current?.isConnected && !ref.current.open && onClose()}
     onCancel=${cancel}
   >
     ${open ? html`<${ModalBody} header=${header} onSubmit=${onSubmit}>${children}<//>` : null}

@@ -8,6 +8,7 @@ import {
 } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { TargetFields } from '../../components/model-picker.mjs';
+import { StartFailure } from '../../components/terms.mjs';
 import { FormError, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
@@ -129,7 +130,9 @@ export const SwitchForm = ({ id, status, onSaved }) => {
   return html`<form class="form" onSubmit=${form.onSubmit}>
     <p class="muted">Each change takes effect on restart.</p>
     <${SwitchFields} setDraft=${setDraft} draft=${draft} set=${set} />
-    <${FormError} message=${form.error} />
+    <${FormError}
+      message=${form.error && html`<${StartFailure} source=${{ error: form.error, provider: draft.provider }} />`}
+    />
     <${FormActions}>
       <a class="button" href=${href('/settings/orchestrator')}
         ><${Icon} name="settings" />All orchestrator settings</a

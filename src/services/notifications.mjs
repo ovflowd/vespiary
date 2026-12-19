@@ -9,6 +9,7 @@ import {
   accountNotices,
   storeNotices,
   alertNotices,
+  termsNotices,
 } from './notification-sources.mjs';
 /** @import {Services} from './types.d.ts' */
 /** @import {Item, Scope} from './notification-sources.mjs' */
@@ -34,9 +35,10 @@ export const deliverySchema = z.strictObject({
         'alert',
         'store',
         'doctor',
+        'terms',
       ])
     )
-    .max(11),
+    .max(12),
   channels: z.array(z.enum(['web', 'telegram', 'discord'])).max(3),
   start: z.number().int().min(0).max(23),
   end: z.number().int().min(0).max(23),
@@ -125,6 +127,9 @@ const derive = async (s, scope, now) => {
     );
   }
   if (projectIds === null) {
+    if (scope.admin && scope.mayReview !== false) {
+      await termsNotices(s, now, rows);
+    }
     await fleet(s, now, rows);
     await alertNotices(s, now, rows);
     await accountNotices(s, now, rows);
@@ -146,30 +151,14 @@ export const notifications = async (s, scope, now, page) => {
   const { change } = page;
   const rows = await derive(s, scope, now);
   const previous = await s.kv.get(namespace, scope.owner);
-  const state = new Map(rows.map(row => [row.key, previous?.[row.key]]));
+  // Personal actions, including readAll, cannot resolve a required review.
+  const state = new Map(
+    rows.filter(row => !row.review).map(row => [row.key, previous?.[row.key]])
+  );
   if (change?.action === 'delivery') {
     await s.kv.set('notification-delivery', scope.owner, change);
   } else if (change) {
-    if (change.action === 'readAll') {
-      for (const [key, value] of state) {
-        if (!value || value <= now) {
-          state.set(key, -1);
-        }
-      }
-    } else {
-      if (!state.has(change.key)) {
-        throw notFound('Notification no longer available');
-      }
-      state.set(
-        change.key,
-        {
-          read: -1,
-          dismiss: Number.MAX_SAFE_INTEGER,
-          '1h': now + hour,
-          '1d': now + 24 * hour,
-        }[change.action]
-      );
-    }
+    applyChange(state, rows, change, now);
     const saved = await s.kv.compareAndSet(
       namespace,
       scope.owner,
@@ -188,6 +177,9 @@ export const notifications = async (s, scope, now, page) => {
   const end = page.cursor + page.limit;
   return scrubRecord({
     delivery,
+    reviews: rows.flatMap(row =>
+      row.review ? [{ ...row.review, key: row.key }] : []
+    ),
     count: actions.length,
     critical: actions.filter(row => row.severity === 'critical').length,
     items: items
@@ -195,4 +187,34 @@ export const notifications = async (s, scope, now, page) => {
       .map(row => ({ ...row, read: state.get(row.key) === -1 })),
     next: end < items.length ? end : null,
   });
+};
+
+/** @param {Map<string,number>} state - Read and snooze decisions
+ * @param {Item[]} rows - Current inbox
+ * @param {Exclude<z.infer<typeof notificationChange>,{action:'delivery'}>} change - Personal action
+ * @param {number} now - Snapshot time
+ */
+const applyChange = (state, rows, change, now) => {
+  if (change.action === 'readAll') {
+    for (const [key, value] of state) {
+      if (!value || value <= now) {
+        state.set(key, -1);
+      }
+    }
+  } else {
+    if (!rows.some(row => row.key === change.key)) {
+      throw notFound('Notification no longer available');
+    }
+    if (state.has(change.key)) {
+      state.set(
+        change.key,
+        {
+          read: -1,
+          dismiss: Number.MAX_SAFE_INTEGER,
+          '1h': now + hour,
+          '1d': now + 24 * hour,
+        }[change.action]
+      );
+    }
+  }
 };

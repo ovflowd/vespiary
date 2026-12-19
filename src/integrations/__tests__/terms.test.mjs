@@ -62,6 +62,8 @@ for (const kind of Object.keys(TERMS)) {
     assert.deepEqual(request.body, {});
     await recordTerms(services, result, 'sample');
     const stored = await services.kv.get('integration.terms', `${kind}:sample`);
+    const update = await services.eventsLog.latest('integration.terms');
+    assert.deepEqual(update?.data, { kind });
     assert.equal(stored.person, 'Rae');
     assert.equal(stored.version, version);
     const [entry] = await services.audit.list({ action: 'integration.terms' });

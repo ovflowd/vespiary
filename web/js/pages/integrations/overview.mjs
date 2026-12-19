@@ -19,6 +19,7 @@ import { GROUP_TITLES } from './sections.mjs';
 
 /** Events after which the list may have changed. */
 const INTEGRATION_EVENTS = [
+  'integration.terms',
   'git.updated',
   'source.updated',
   'runner.updated',

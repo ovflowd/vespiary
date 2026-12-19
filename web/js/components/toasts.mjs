@@ -1,6 +1,7 @@
 import { html } from '../lib/html.mjs';
 import { dismiss, toasts } from '../lib/toast.mjs';
 import { Icon } from './icons.mjs';
+import { StartFailure } from './terms.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -17,7 +18,7 @@ export const Toasts = () =>
       item =>
         html`<li class=${`toast ${item.kind}`}>
           <p role=${item.kind === 'danger' ? 'alert' : undefined}>
-            ${item.text}
+            ${item.kind === 'danger' ? html`<${StartFailure} source=${{ error: item.text }} />` : item.text}
           </p>
           <button
             type="button"

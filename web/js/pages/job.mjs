@@ -6,6 +6,7 @@ import { JobActions } from '../components/job-actions.mjs';
 import { Markdown } from '../components/markdown.mjs';
 import { Notice } from '../components/notice.mjs';
 import { Tabs } from '../components/tabs.mjs';
+import { StartFailure } from '../components/terms.mjs';
 import { Card, ErrorNotice, Loading, PageHeader } from '../components/ui.mjs';
 import { api, ApiError } from '../lib/api.mjs';
 import { ACTIVE_STATES, FINISHED_STATES } from '../lib/constants.mjs';
@@ -164,7 +165,7 @@ const JobView = ({ job, reload, tab, setTab }) =>
       ${
         job.error
           ? html`<${Notice} tone="danger" role="status" title="Last error">
-              <p>${job.error}</p>
+              <p><${StartFailure} source=${job} /></p>
             <//>`
           : null
       }

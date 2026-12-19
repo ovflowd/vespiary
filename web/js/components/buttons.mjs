@@ -35,10 +35,11 @@ const DeniedButton = ({ reason, children, class: className, label }) =>
 /**
  * Button running an async action: disabled and aria-busy while it runs, errors
  * become a toast. With `denied`, the signed-in person may not run it: the
- * button says why in a tooltip and does nothing.
+ * button says why in a tooltip and does nothing. Keep a dialog trigger
+ * focusable while busy so the browser can restore focus on close.
  *
  * @param
- * {{ onClick: () => Promise<unknown> | unknown, children: Markup, class?: string, label?: string, disabled?: boolean, title?: string, tooltip?:boolean, denied?: string | null }}
+ * {{ onClick: () => Promise<unknown> | unknown, children: Markup, class?: string, label?: string, disabled?: boolean, title?: string, tooltip?:boolean, opensDialog?: boolean, denied?: string | null }}
  * props - The action, content, classes, accessible label, tooltip, and why
  * the person may not run it
  * @returns {Markup} The button
@@ -51,6 +52,7 @@ export const ActionButton = ({
   disabled,
   title,
   tooltip,
+  opensDialog,
   denied,
 }) => {
   const [busy, setBusy] = useState(false);
@@ -81,9 +83,11 @@ export const ActionButton = ({
     class=${className}
     aria-label=${label}
     title=${tooltip ? undefined : (title ?? label)}
-    disabled=${disabled || busy}
+    disabled=${disabled || (busy && !opensDialog)}
+    aria-haspopup=${opensDialog ? 'dialog' : undefined}
+    aria-disabled=${busy && opensDialog ? 'true' : undefined}
     aria-busy=${busy ? 'true' : undefined}
-    onClick=${run}
+    onClick=${busy ? undefined : run}
   >
     ${busy ? html`<${Spinner} />` : null}${children}
   </button>`;

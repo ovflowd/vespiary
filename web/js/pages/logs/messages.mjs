@@ -179,6 +179,10 @@ const templates = new Map([
     ({ d }) => [`Message from ${d.from} to ${d.to ?? 'everyone'}`],
   ],
   [
+    'integration.terms',
+    ({ d }) => [`${words(d.kind || 'Integration')} terms acknowledged`],
+  ],
+  [
     'git.updated',
     ({ d, names, id }) => [
       `${label(names, id) || words(d.kind || 'Git configuration')} updated`,

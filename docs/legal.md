@@ -26,6 +26,11 @@ again when its recorded version differs from the
 [reviewed table](../web/js/lib/terms.mjs). These versions identify the wording in this
 repository. Providers can change their terms independently.
 
+Owners can also open a pending review from the notification center. Terms notices stay unread
+until someone acknowledges that version. Choose **terms** in **Chat delivery** to include them
+in private digests. On Overview, **Review all** opens one dialog with a separate checkbox for each
+connection. Each acknowledgement uses its own challenge.
+
 The CLI prompts interactively. For unattended creation, installs and init, the responsible
 operator must explicitly pass `--accept-terms` after reviewing the selected services.
 Never let an agent supply consent. The local administrative socket represents the local
