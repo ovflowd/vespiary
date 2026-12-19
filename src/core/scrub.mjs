@@ -351,11 +351,12 @@ export const containsSecret = (value, secret) => secretMatcher([secret])(value);
 /**
  * Mask whole blocks before terminal controls can erase their opening markers.
  * @param {string} text - Raw diagnostic
+ * @param {number} [limit] - Maximum input length
  * @returns {string} Diagnostic without private keys or header values
  */
-export const maskDiagnosticBlocks = text =>
+export const maskDiagnosticBlocks = (text, limit = MAX_DIAGNOSTIC) =>
   text
-    .slice(0, MAX_DIAGNOSTIC)
+    .slice(0, limit)
     .replaceAll(
       /PuTTY-User-Key-File[\s\S]*?(?:Private-MAC:[^\r\n]*|$)/gi,
       '[redacted]'
@@ -370,11 +371,12 @@ export const maskDiagnosticBlocks = text =>
  * @param {string} text - Diagnostic
  * @param {number} max - Output limit
  * @param {Forms} forms - Known credential spellings
+ * @param {number} [limit] - Maximum input length
  * @returns {string} Clean diagnostic
  */
-const cleanText = (text, max, forms) => {
+const cleanText = (text, max, forms, limit) => {
   const clean = redactUserinfo(
-    maskDiagnosticBlocks(maskSecrets(text, forms) ?? text)
+    maskDiagnosticBlocks(maskSecrets(text, forms) ?? text, limit)
   )
     .replaceAll(/\b((?:__Host-)?vsp_session)\s*=\s*[^;\s]+/gi, '$1=[redacted]')
     .replaceAll(URL_USERINFO, '$1')
@@ -453,3 +455,22 @@ export const scrubRecord = (value, ...secrets) => {
   };
   return /** @type {T} */ (visit(value, 0));
 };
+
+/** Decode one layer of diagnostic escapes for credential pattern checks.
+ * @param {string} text - Untrusted input
+ */
+export const decodeDiagnostic = text => {
+  let view = /** @type {View} */ ({
+    stream: Buffer.from(text).toString('latin1'),
+  });
+  for (const pattern of [FOLD, ...ESCAPES]) {
+    view = decodeLayer(view, pattern);
+  }
+  return Buffer.from(view.stream, 'latin1').toString();
+};
+
+/** Scan a size-bounded upload without applying the diagnostic truncation limit.
+ * @param {string} text - Complete input
+ */
+export const hasCredentialPattern = text =>
+  cleanText(text, Infinity, secretForms([]), text.length) !== text;

@@ -1,13 +1,14 @@
 import { invalid } from '#core/errors.mjs';
 
-import { clean, cleanBody, fields } from './memory-content.mjs';
-
+import { fields } from './memory-content.mjs';
+import { cleanRecord, cleanBody } from './memory-validation.mjs';
 /** @import {Input,Memory} from './memory-content.mjs' */
 
 /** Keep heading-like lines inside fenced code with the enclosing note.
  * @param {{name:string,text:string}} file - Uploaded Markdown
  */
-const split = ({ name, text }) => {
+const split = ({ name, text: source }) => {
+  const text = cleanBody(source);
   const notes = [];
   let title = name.replace(/\.md$/i, '');
   let lines = [];
@@ -29,10 +30,7 @@ const split = ({ name, text }) => {
     }
     const body = lines.join('\n').replaceAll(/^\r?\n|\r$/g, '');
     if (body.trim()) {
-      const parsed = fields.safeParse({
-        title: clean(title),
-        body: cleanBody(body),
-      });
+      const parsed = fields.safeParse(cleanRecord({ title, body }));
       if (!parsed.success) {
         throw invalid('Markdown section exceeds memory limits');
       }

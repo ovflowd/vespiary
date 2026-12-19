@@ -17,6 +17,7 @@ import * as reviewInstall from './016_review_install.mjs';
 import * as paging from './017_paging.mjs';
 import * as memories from './018_memories.mjs';
 import * as suggestions from './019_memory_suggestions.mjs';
+import * as personalContext from './020_job_personal_context.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -41,4 +42,5 @@ export const MIGRATIONS = [
   paging,
   memories,
   suggestions,
+  personalContext,
 ];

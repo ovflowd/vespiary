@@ -206,9 +206,6 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | `swarm.memoryTokens`           | `1500`                  | Context budget per job or direct message, zero disables injection                                                 |
 | `swarm.memoryEmbeddingModel`   | `nomic-embed-text:v1.5` | Pulled Ollama model for local ranking, or `null` for lexical ranking                                              |
 | `swarm.memorySuggestionModels` | `{}`                    | Map of project IDs to local Ollama generation models for [pending suggestions](memories.md#suggestions-from-jobs) |
-| `swarm.memoryAutoProject`      | `true`                  | Accept agent project proposals immediately                                                                        |
-| `swarm.memoryAutoShared`       | `false`                 | Accept shared proposals immediately                                                                               |
-| `swarm.memoryAutoPerson`       | `false`                 | Accept personal proposals immediately                                                                             |
 | `swarm.maxAttempts`            | `3`                     | Tries before a failing job is parked                                                                              |
 | `swarm.defaultMode`            | `rw`                    | `rw` (worktree on a branch) or `ro` (read-only)                                                                   |
 | `swarm.jobTimeoutMin`          | `240`                   | A job running longer is stopped and fails                                                                         |

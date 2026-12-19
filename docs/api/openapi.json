@@ -3890,18 +3890,6 @@
                           "pattern": "^[^\\p{Cc}]*$"
                         }
                       },
-                      "memoryAutoProject": {
-                        "default": true,
-                        "type": "boolean"
-                      },
-                      "memoryAutoShared": {
-                        "default": false,
-                        "type": "boolean"
-                      },
-                      "memoryAutoPerson": {
-                        "default": false,
-                        "type": "boolean"
-                      },
                       "provider": {
                         "default": "codex",
                         "type": "string",

@@ -507,6 +507,11 @@ Each release's notes are its section of this file (see
 - Fix paging through memories and keep tags containing commas intact when editing or filtering.
 - Preserve tabs, indentation and line endings in memory text when saving or importing.
 
+- Agent memories now require approval. Jobs that read personal notes and their continuations
+  stay excluded from project suggestions even after note deletion.
+- Memory imports reject credentials spanning fields, local models skip sensitive inputs,
+  and CLI folder imports enforce traversal limits and refuse symlinks.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

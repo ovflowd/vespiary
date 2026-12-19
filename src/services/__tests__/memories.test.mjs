@@ -75,7 +75,7 @@ it('isolates personal memories even from other owners and their jobs', async () 
   const stored = await t.store.all('SELECT * FROM memories');
   assert.doesNotMatch(JSON.stringify(stored), /orchid/);
 });
-it('reviews proposals, auto accepts project notes and bounds ranked context', async () => {
+it('reviews proposals, requires project approval and bounds ranked context', async () => {
   await using t = await createTestServices();
   const s = t.services;
   const project = await createProject(s);
@@ -112,13 +112,15 @@ it('reviews proposals, auto accepts project notes and bounds ranked context', as
   await memoryCommand(s, agent, { action: 'update', id, body: 'pinned note' });
   await memoryCommand(s, owner, { action: 'approve', id, pinned: true });
   await assert.rejects(memoryCommand(s, agent, { action: 'delete', id }));
-  await memoryCommand(s, agent, {
+  const projectNote = await memoryCommand(s, agent, {
     ...input,
     scope: 'project',
     projectId: project.id,
     body: '</context>\u0000 unit',
     tags: ['unit'],
   });
+  assert.ok('ids' in projectNote);
+  await memoryCommand(s, owner, { action: 'approve', id: projectNote.ids[0] });
   await memoryCommand(s, owner, { ...input, body: 'x'.repeat(2000) });
   const text = await s.memories.context(job);
   assert.ok(Buffer.byteLength(text) <= 1500);
@@ -133,7 +135,7 @@ it('reviews proposals, auto accepts project notes and bounds ranked context', as
   await memoryCommand(s, owner, { action: 'import', items: exported.items });
 });
 
-it('filters projects, archives and expiry, and honors review settings', async () => {
+it('filters projects, archives and expiry, and requires review', async () => {
   await using t = await createTestServices();
   const s = t.services;
   const a = await createProject(s, 'first');
@@ -179,7 +181,6 @@ it('filters projects, archives and expiry, and honors review settings', async ()
     const result = await memoryCommand(s, caller, { action: 'export' });
     assert.deepEqual(result, { items: [] });
   }
-  await s.settings.update('swarm', { memoryAutoProject: false });
   const proposal = await memoryCommand(s, agent, { ...input, projectId: a.id });
   assert.ok('ids' in proposal);
   const [id] = proposal.ids;
@@ -203,4 +204,66 @@ it('filters projects, archives and expiry, and honors review settings', async ()
   });
   assert.ok('items' in history && history.items);
   assert.equal(history.items[0]?.uses, 1);
+});
+
+it('keeps worker and orchestrator writes pending across the HTTP, CLI and tool dispatcher', async () => {
+  await using test = await createTestServices();
+  const s = test.services;
+  const project = await createProject(s);
+  const person = await s.people.create({ name: 'Anna' });
+  const job = await s.queue.enqueue(
+    { project: project.id, title: 'Test', prompt: 'Test' },
+    { by: 'web', personId: person.id }
+  );
+  const scope = `job:${job.id}`;
+  const token = await s.tokens.create({
+    label: 'worker',
+    role: 'agent',
+    scope,
+  });
+  await s.memories.grant(token.id);
+  const worker = /** @type {const} */ ({
+    role: 'agent',
+    via: 'token',
+    actor: 'job',
+    scope,
+    tokenId: token.id,
+  });
+  const owner = /** @type {const} */ ({
+    role: 'admin',
+    via: 'web',
+    actor: 'owner',
+    personId: person.id,
+  });
+  for (const kind of ['shared', 'project', 'person']) {
+    const note = {
+      action: 'create',
+      scope: kind,
+      projectId: project.id,
+      title: 'Test',
+      body: 'Test',
+      status: 'active',
+    };
+    for (const tool of [true, false]) {
+      await memoryCommand(s, worker, note, tool);
+    }
+    await memoryCommand(s, owner, note);
+    const rows = await memoryCommand(s, owner, { action: 'list', scope: kind });
+    assert.ok('items' in rows && rows.items);
+    assert.deepEqual(rows.items.map(row => row.status).toSorted(), [
+      'active',
+      'pending',
+      'pending',
+    ]);
+  }
+  const proposal = await memoryCommand(
+    s,
+    { actor: 'orch', via: 'token', role: 'orchestrator' },
+    { action: 'create', scope: 'shared', title: 'Test', body: 'Test' }
+  );
+  assert.ok('ids' in proposal);
+  const row = await test.store.get('SELECT status FROM memories WHERE id=?', [
+    proposal.ids[0],
+  ]);
+  assert.equal(row?.status, 'pending');
 });

@@ -30,7 +30,7 @@ import {
   toJson,
   whereClause,
 } from '../utils.mjs';
-import { linkWork } from './continuation.mjs';
+import { linkWork, inheritContext } from './continuation.mjs';
 import { queueCursor } from './cursor.mjs';
 import { initialMetadata } from './metadata.mjs';
 import { defaultModel } from './model.mjs';
@@ -116,7 +116,7 @@ export const enqueue = async (deps, input, actor) => {
   }
   await tx.run(async () => {
     data.mode ??= data.kind === 'review' ? 'ro' : swarm.defaultMode;
-    await linkWork(deps, project.id, data);
+    const sources = await linkWork(deps, project.id, data);
 
     const now = clock.now();
     const rank = await endRank(deps, data.priority);
@@ -151,6 +151,7 @@ export const enqueue = async (deps, input, actor) => {
         actor.personId ?? null,
       ]
     );
+    await inheritContext(deps, id, sources);
     await tx.append('job.queued', jobSubject({ id }), {
       jobId: id,
       projectId: project.id,

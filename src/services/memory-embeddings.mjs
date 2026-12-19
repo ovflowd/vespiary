@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { memoryModel } from '#providers/local/memory.mjs';
 
+import { cleanBody } from './memory-validation.mjs';
 /** @import {ServiceDeps,SettingsService} from './types.d.ts' */
 /** @import {Memory} from './memory-content.mjs' */
 
@@ -58,10 +59,6 @@ export const similarities = async (deps, items, query) => {
     if (!model) {
       return scores;
     }
-    const call = await memoryModel(deps.settings, model);
-    if (!call) {
-      return scores;
-    }
     const missing = items
       .filter(item => cache.get(item)?.embedding?.model !== model)
       .slice(0, 32);
@@ -69,12 +66,18 @@ export const similarities = async (deps, items, query) => {
     const input = missing.map(
       m =>
         (nomic ? 'search_document: ' : '') +
-        [m.title, m.body, ...m.tags].join('\n')
+        cleanBody([m.title, m.body, ...m.tags].join('\n'))
     );
     if (query !== undefined) {
-      input.push((nomic ? 'search_query: ' : '') + query.slice(0, 8000));
+      input.push(
+        (nomic ? 'search_query: ' : '') + cleanBody(query).slice(0, 8000)
+      );
     }
     if (!input.length) {
+      return scores;
+    }
+    const call = await memoryModel(deps.settings, model);
+    if (!call) {
       return scores;
     }
     const response = await call('embed', { input });

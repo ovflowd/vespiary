@@ -2,17 +2,18 @@ import { forbidden, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 
 import { createAuditService } from './audit.mjs';
-import { grant, assigned, resolve, read } from './memory-access.mjs';
 import {
-  fields,
-  clean,
-  cleanBody,
-  rankContext,
-  memoryInput,
-} from './memory-content.mjs';
+  grant,
+  assigned,
+  resolve,
+  read,
+  trackPersonal,
+} from './memory-access.mjs';
+import { fields, rankContext, memoryInput } from './memory-content.mjs';
 import { similarities, unchangedEmbedding } from './memory-embeddings.mjs';
 import { preview, markdown } from './memory-markdown.mjs';
 import { proposals } from './memory-suggestions.mjs';
+import { cleanRecord } from './memory-validation.mjs';
 import { bindOperations } from './utils.mjs';
 
 export { memoryInput };
@@ -66,12 +67,11 @@ const checkReview = (p, { action }, old) => {
 };
 
 /** Choose status independently of any client-supplied value on updates.
- * @param {Deps} deps - Configuration
  * @param {Principal} p - Caller
  * @param {Input} q - Command
- * @param {{old:Memory|undefined,kind:Memory['scope']}} target - Record identity and previous row
+ * @param {Memory|undefined} old - Previous row
  */
-const review = async ({ settings }, p, q, { old, kind }) => {
+const review = (p, q, old) => {
   if (q.action === 'approve') {
     return 'active';
   }
@@ -81,22 +81,10 @@ const review = async ({ settings }, p, q, { old, kind }) => {
   if (old) {
     return old.status;
   }
-  if (p.sourceJobId) {
+  if (p.proposal || p.sourceJobId) {
     return 'pending';
   }
-  if (q.action === 'import') {
-    return q.status ?? 'active';
-  }
-  if (!p.proposal) {
-    return 'active';
-  }
-  const config = await settings.get('swarm');
-  const accept = {
-    shared: config.memoryAutoShared,
-    project: config.memoryAutoProject,
-    person: config.memoryAutoPerson,
-  };
-  return accept[kind] ? 'active' : 'pending';
+  return q.action === 'import' ? (q.status ?? 'active') : 'active';
 };
 
 /** Preserve pin state across agent edits.
@@ -121,17 +109,13 @@ const save = async (deps, p, q, { old, id }) => {
   if (!data.success) {
     throw invalid('Title and body required');
   }
-  const value = {
-    title: clean(data.data.title),
-    body: cleanBody(data.data.body),
-    tags: (data.data.tags ?? []).map(clean),
-  };
+  const value = cleanRecord(data.data);
   const embedding = unchangedEmbedding(old, value);
   const sealed = secrets.seal(
     JSON.stringify({ ...value, embedding }),
     `memory:${id}`
   );
-  const state = await review(deps, p, q, { old, kind });
+  const state = review(p, q, old);
   const pinned = pinValue(p, q, old);
   const values = [
     sealed.nonce,
@@ -253,14 +237,17 @@ const execute = async (deps, caller, input) => {
   const p = await resolve(deps, caller);
   if (q.action === 'list' || q.action === 'export') {
     const rows = await read(deps, p, q);
+    const start = q.offset ?? 0;
+    const items =
+      q.action === 'export' ? rows : rows.slice(start, start + (q.limit ?? 25));
+    await trackPersonal(deps, p, items);
     if (q.action === 'export') {
       if (q.format === 'markdown') {
         return { markdown: markdown(rows) };
       }
       return { items: rows };
     }
-    const start = q.offset ?? 0;
-    const items = rows.slice(start, start + (q.limit ?? 25));
+
     return {
       items,
       total: rows.length,
@@ -324,6 +311,11 @@ const context = async (deps, job) => {
   const { text, ids } = rankContext(items, query, config.memoryTokens, scores);
   if (ids.length) {
     await tx.run(async () => {
+      await trackPersonal(
+        deps,
+        { ...p, job: job.id },
+        items.filter(item => ids.includes(item.id))
+      );
       for (const id of ids) {
         await store.run(
           'INSERT INTO memory_jobs(job_id,memory_id) VALUES(?,?) ON CONFLICT DO NOTHING',
@@ -367,7 +359,7 @@ const chat = async (deps, person, text) => {
 
 /** Keep access, review and audit identical across transports.
  * @param {ServiceDeps} deps - Store and key
- * @param {SettingsService} settings - Review defaults
+ * @param {SettingsService} settings - Memory settings
  */
 export const createMemoriesService = (deps, settings) =>
   bindOperations(
@@ -375,7 +367,7 @@ export const createMemoriesService = (deps, settings) =>
     { execute, context, grant, assigned, chat }
   );
 
-/** Keep generated project notes pending even with agent auto-accept enabled.
+/** Keep generated project notes pending.
  * @param {QueueDeps} deps - Services
  * @param {Job} job - Successful job
  * @param {string} result - Result text

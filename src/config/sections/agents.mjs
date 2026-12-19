@@ -83,9 +83,6 @@ export const swarmSchema = z
     memorySuggestionModels: z
       .record(z.string().min(1).max(128), modelId)
       .default({}),
-    memoryAutoProject: z.boolean().default(true),
-    memoryAutoShared: z.boolean().default(false),
-    memoryAutoPerson: z.boolean().default(false),
     provider: providerId.default('codex'),
     model: modelId.nullable().default(null),
     fallbacks: z

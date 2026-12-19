@@ -1,9 +1,7 @@
 import { z } from 'zod';
 
-import { invalid } from '#core/errors.mjs';
-import { scrubText } from '#core/scrub.mjs';
-
 import { cache, embedding } from './memory-embeddings.mjs';
+import { cleanRecord } from './memory-validation.mjs';
 import { toBuffer } from './utils.mjs';
 /** @import {ServiceDeps} from './types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
@@ -58,34 +56,6 @@ export const memoryInput = z.strictObject({
 });
 /** @typedef {z.infer<typeof memoryInput>} Input */
 
-/** Check both literal text and credentials split across tabs or carriage returns.
- * @param {string} text - One representation of the field
- */
-const sensitive = text =>
-  scrubText(text, Infinity) !== text ||
-  /-----BEGIN .*PRIVATE KEY-----/i.test(text);
-
-/**
- * Reject credentials even when split by control characters.
- * @param {string} value - A field
- */
-export const cleanBody = value => {
-  const text = value.replaceAll(/[^\P{Cc}\t\n\r]|\p{Cf}/gu, '');
-  if (
-    !text.trim() ||
-    sensitive(text) ||
-    (/[\t\r]/.test(text) && sensitive(text.replaceAll(/[\t\r]/g, '')))
-  ) {
-    throw invalid('Empty memory field or possible credential');
-  }
-  return text;
-};
-
-/** Trim surrounding whitespace only for titles and tags.
- * @param {string} value - Metadata field
- */
-export const clean = value => cleanBody(value).trim();
-
 /**
  * Open only rows already authorized in SQL.
  * @param {ServiceDeps} deps - Encryption key
@@ -101,15 +71,14 @@ export const decode = ({ secrets }, row) => {
     `memory:${row.id}`
   );
   const content = storedFields.parse(JSON.parse(plain.toString()));
+  const value = cleanRecord(content);
   const item = {
     sourceJobId: row.source_job_id ?? null,
     id: String(row.id),
     scope: scope.parse(row.scope),
     projectId: row.project_id ?? null,
     projectName: row.project_name ?? null,
-    title: content.title,
-    body: content.body,
-    tags: content.tags ?? [],
+    ...value,
     author: String(row.author),
     source: String(row.source),
     status: status.parse(row.status),

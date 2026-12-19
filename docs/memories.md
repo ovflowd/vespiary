@@ -69,12 +69,13 @@ vespiary config set swarm.memorySuggestionModels '{"p_example":"qwen3:4b"}'
 
 After a successful job the daemon can use its scrubbed result or summary
 to suggest up to three project decisions, conventions or gotchas. It tries
-once per five minutes per project and skips jobs linked to personal notes.
+once per five minutes per project and skips jobs that read personal notes
+and their continuations, even after the notes are deleted.
 Suggestions are off by default and never target Shared or Mine. Generation
 runs in the background. If the model fails, the job still succeeds.
 
 Open **Project → Pending review** in Memory to follow the source job, edit,
-approve or reject a suggestion. The agent auto-accept settings do not apply.
+approve or reject a suggestion.
 
 ## Markdown files
 
@@ -91,8 +92,9 @@ vespiary memory import '{"scope":"shared"}' ./notes
 vespiary memory export '{"scope":"shared","status":"active","format":"markdown"}' > MEMORY.md
 ```
 
-The CLI reads local Markdown files recursively and skips hidden entries and
-symlinks. For REST, send `preview` and then `import` with `scope`, `projectId`
+The CLI reads local Markdown files recursively, skips hidden entries and refuses
+symlinks. It counts up to 500 entries including directories, at most 32 levels
+deep. For REST, send `preview` and then `import` with `scope`, `projectId`
 for projects, and `files` containing objects with `name` and `text`. Each
 heading starting with one to six hashes starts a section outside fenced
 code. Leading text uses the filename. Keep batches within 800 KB and 500

@@ -400,12 +400,12 @@ limits.
 
 ### Memory
 
-| Tool            | Roles                                                    | Kind        | Arguments                                                       | What it does                                                                               |
-| --------------- | -------------------------------------------------------- | ----------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `memory_search` | admin, operator, observer, orchestrator, agent (own job) | read        | `scope`?, `projectId`?, `search`?, `tags`?, `limit`?, `offset`? | Search active untrusted reference data and your pending proposals.                         |
-| `memory_add`    | admin, orchestrator, agent                               | change      | `scope`, `projectId`?, `title`, `body`, `tags`?, `expiresAt`?   | Propose a memory for review or configured automatic acceptance. Never include credentials. |
-| `memory_update` | admin, orchestrator, agent                               | change      | `id`, `title`?, `body`?, `tags`?, `expiresAt`?                  | Edit your own pending memory proposal.                                                     |
-| `memory_forget` | admin, orchestrator, agent                               | destructive | `id`                                                            | Withdraw your own pending memory proposal.                                                 |
+| Tool            | Roles                                                    | Kind        | Arguments                                                       | What it does                                                       |
+| --------------- | -------------------------------------------------------- | ----------- | --------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `memory_search` | admin, operator, observer, orchestrator, agent (own job) | read        | `scope`?, `projectId`?, `search`?, `tags`?, `limit`?, `offset`? | Search active untrusted reference data and your pending proposals. |
+| `memory_add`    | admin, orchestrator, agent                               | change      | `scope`, `projectId`?, `title`, `body`, `tags`?, `expiresAt`?   | Propose a memory for review. Never include credentials.            |
+| `memory_update` | admin, orchestrator, agent                               | change      | `id`, `title`?, `body`?, `tags`?, `expiresAt`?                  | Edit your own pending memory proposal.                             |
+| `memory_forget` | admin, orchestrator, agent                               | destructive | `id`                                                            | Withdraw your own pending memory proposal.                         |
 
 ### Approvals
 

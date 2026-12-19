@@ -20,7 +20,7 @@ const commands = /** @type {const} */ ([
   [
     'add',
     'create',
-    'Propose a memory for review or configured automatic acceptance. Never include credentials.',
+    'Propose a memory for review. Never include credentials.',
     memoryInput
       .pick({
         scope: true,

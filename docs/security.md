@@ -1249,8 +1249,7 @@ An administrator who controls the host and master key can read stored data.
 Titles, tags and bodies use authenticated encryption under the master key.
 Audit entries carry actions and identifiers. Known credential patterns are
 rejected, but detection is incomplete. Never save secrets. Context is untrusted
-reference data. Review proposals before relying on them, especially project
-proposals which are accepted automatically by default.
+reference data. All agent and orchestrator proposals require human approval.
 
 Embedding and suggestion requests require a loopback Ollama origin, local
 model weights and no redirects. Only use a trusted local server. Vectors are

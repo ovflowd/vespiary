@@ -46,6 +46,7 @@ const runtime = t => {
         'third',
         'fourth',
       ].map(body => ({ title: 'Convention', body }));
+      items.unshift({ title: 'Authori', body: 'zation: abc123456789' });
       return Response.json({ response: JSON.stringify({ items }) });
     }
   );
@@ -96,7 +97,7 @@ it('limits successful job proposals and keeps scrubbed project notes pending unt
   const s = test.services;
   const project = await createProject(s);
   /** Complete through the normal lease path. */
-  const finish = async () => {
+  const finish = async (resultText = 'Use Node.') => {
     await s.queue.enqueue(
       { project: project.id, title: 'Build', prompt: 'Build' },
       { by: 'cli' }
@@ -104,7 +105,7 @@ it('limits successful job proposals and keeps scrubbed project notes pending unt
     const job = await s.queue.lease({ nodeId: 'node' });
     assert.ok(job);
     await s.queue.complete(job.id, job.leaseToken, {
-      resultText: 'Use Node. password=abc123456789',
+      resultText,
     });
     await setImmediate();
     return job.id;
@@ -114,6 +115,9 @@ it('limits successful job proposals and keeps scrubbed project notes pending unt
   await s.settings.update('swarm', {
     memorySuggestionModels: { [project.id]: 'qwen3:4b' },
   });
+  await finish('Use Node. password=abc123456789');
+  await finish('Authori	zation: abc123456789');
+  assert.equal(calls.length, 0);
   const source = await finish();
   await finish();
   assert.equal(calls.filter(call => call.includes('system')).length, 1);
@@ -296,4 +300,160 @@ it('round trips comma tags and literal reference text through edits and imports'
   });
   assert.ok('items' in pending && pending.items);
   assert.equal(pending.items[0].body, recipe);
+});
+
+it('rejects split records and skips sensitive model queries', async t => {
+  await using test = await createTestServices();
+  const s = test.services;
+  const calls = runtime(t);
+  const project = await createProject(s);
+  const note = { scope: 'shared', title: 'Authori', body: 'zation: synthetic' };
+  for (const action of ['preview', 'import']) {
+    await assert.rejects(
+      memoryCommand(s, admin, {
+        action,
+        scope: 'shared',
+        files: [{ name: 'a.md', text: '# Authori\nzation: synthetic' }],
+      }),
+      /credential/
+    );
+  }
+  await assert.rejects(
+    memoryCommand(s, admin, { ...note, action: 'create' }),
+    /credential/
+  );
+  await assert.rejects(
+    memoryCommand(s, admin, {
+      action: 'import',
+      items: [
+        {
+          ...note,
+          title: 'Note',
+          body: 'Authori',
+          tags: ['zation: synthetic'],
+        },
+      ],
+    }),
+    /credential/
+  );
+  await memoryCommand(s, admin, {
+    ...note,
+    action: 'create',
+    title: 'Note',
+    body: 'Useful',
+  });
+  for (const prompt of [
+    'Authori zation: synthetic',
+    'Authori\tzation: synthetic',
+    '%41uthorization%3A synthetic',
+    'Authori&#122;ation: synthetic',
+    Buffer.from('Authorization: synthetic').toString('base64'),
+    Buffer.from('Authorization: synthetic').toString('hex'),
+  ]) {
+    await assert.rejects(
+      memoryCommand(s, admin, {
+        ...note,
+        action: 'create',
+        title: 'Note',
+        body: prompt,
+      }),
+      /credential/
+    );
+    const job = await s.queue.enqueue(
+      { project: project.id, title: 'Build', prompt },
+      { by: 'cli' }
+    );
+    calls.length = 0;
+    await s.memories.chat('person', prompt);
+    await s.memories.context(job);
+    assert.ok(!calls.some(call => call.includes('"input"')));
+  }
+});
+
+it('retains personal exposure across deletion and derived jobs on every read path', async t => {
+  await using test = await createTestServices();
+  const s = test.services;
+  const project = await createProject(s);
+  const person = await s.people.create({ name: 'Anna' });
+  const owner = /** @type {const} */ ({
+    ...admin,
+    via: 'web',
+    personId: person.id,
+  });
+  const calls = runtime(t);
+  await s.settings.update('swarm', {
+    memoryEmbeddingModel: null,
+    memorySuggestionModels: { [project.id]: 'qwen3:4b' },
+  });
+  for (const path of [
+    'context',
+    'search',
+    'list',
+    'id',
+    'export',
+    'markdown',
+    'mcp',
+  ]) {
+    const created = await memoryCommand(s, owner, {
+      action: 'create',
+      scope: 'person',
+      title: 'Build',
+      body: 'orchid',
+    });
+    assert.ok('ids' in created);
+    const [id] = created.ids;
+    const input = { project: project.id, title: 'Build', prompt: 'orchid' };
+    await s.queue.enqueue(input, { by: 'web', personId: person.id });
+    const job = await s.queue.lease({ nodeId: 'node' });
+    assert.ok(job);
+    const scope = `job:${job.id}`;
+    const token = await s.tokens.create({
+      label: 'worker',
+      role: 'agent',
+      scope,
+    });
+    await s.memories.grant(token.id);
+    const worker = /** @type {const} */ ({
+      actor: 'job',
+      role: 'agent',
+      via: 'token',
+      scope,
+      tokenId: token.id,
+    });
+    let reply;
+    if (path === 'context') {
+      reply = await s.memories.context(job);
+    } else {
+      reply = await memoryCommand(
+        s,
+        worker,
+        {
+          action: ['markdown', 'export'].includes(path) ? 'export' : 'list',
+          id: path === 'id' ? id : undefined,
+          search: ['search', 'mcp'].includes(path) ? 'orchid' : undefined,
+          format: path === 'markdown' ? 'markdown' : undefined,
+        },
+        path === 'mcp'
+      );
+    }
+    assert.match(JSON.stringify(reply), /orchid/);
+    await memoryCommand(s, owner, { action: 'delete', id });
+    const flag = await test.store.get(
+      'SELECT person_id FROM job_personal_context WHERE job_id=?',
+      [job.id]
+    );
+    assert.equal(flag?.person_id, person.id, path);
+    await s.queue.complete(job.id, job.leaseToken, { resultText: 'orchid' });
+    await setImmediate();
+    if (path === 'context') {
+      await s.queue.enqueue({ ...input, parentId: job.id }, { by: 'cli' });
+      const child = await s.queue.lease({ nodeId: 'node' });
+      assert.ok(child);
+      await s.queue.complete(child.id, child.leaseToken, {
+        resultText: 'derived',
+      });
+      await setImmediate();
+    }
+    assert.equal(calls.length, 0, path);
+  }
 });
