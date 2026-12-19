@@ -7,9 +7,10 @@ import {
   assigned,
   resolve,
   read,
+  visibleRows,
   trackPersonal,
 } from './memory-access.mjs';
-import { fields, rankContext, memoryInput } from './memory-content.mjs';
+import { decode, fields, rankContext, memoryInput } from './memory-content.mjs';
 import { similarities, unchangedEmbedding } from './memory-embeddings.mjs';
 import { preview, markdown } from './memory-markdown.mjs';
 import { proposals } from './memory-suggestions.mjs';
@@ -21,10 +22,11 @@ export { memoryInput };
 /** @import {ServiceDeps, SettingsService,Job,QueueDeps} from './types.d.ts' */
 /** @import {Principal,Deps} from './memory-access.mjs' */
 /** @import {Input,Memory} from './memory-content.mjs' */
+/** @typedef {Pick<Memory,"scope"|"projectId"|"status"|"author">} Target */
 /** Resolve immutable scope keys on updates and check write permissions.
  * @param {Principal} p - Caller
  * @param {Input} q - Command
- * @param {Memory|undefined} old - Previous row
+ * @param {Target|undefined} old - Previous row
  */
 const destination = (p, q, old) => {
   const kind = old?.scope ?? q.scope;
@@ -47,7 +49,7 @@ const destination = (p, q, old) => {
 /** Agents cannot change accepted content or approve themselves.
  * @param {Principal} p - Caller
  * @param {Input} q - Command
- * @param {Memory|undefined} old - Previous row
+ * @param {Target|undefined} old - Previous row
  */
 const checkReview = (p, { action }, old) => {
   if (
@@ -158,23 +160,30 @@ const save = async (deps, p, q, { old, id }) => {
  */
 const write = async (deps, p, q) => {
   const { action } = q;
-  let old;
+  let row;
+  let target;
   if (action !== 'create' && action !== 'import') {
     if (!q.id) {
       throw invalid('Memory id required');
     }
-    [old] = await read(deps, p, { action: 'list', id: q.id });
-    if (!old) {
+    [row] = await visibleRows(deps, p, { action, id: q.id });
+    if (!row) {
       throw notFound('Memory unavailable');
     }
+    target = {
+      scope: row.scope,
+      projectId: row.project_id,
+      status: row.status,
+      author: row.author,
+    };
   }
-  checkReview(p, q, old);
-  const id = old?.id ?? newId('mem');
+  checkReview(p, q, target);
+  const id = row ? String(row.id) : newId('mem');
   if (action === 'delete' || action === 'reject') {
-    destination(p, q, old);
+    destination(p, q, target);
     await deps.store.run('DELETE FROM memories WHERE id=?', [id]);
   } else {
-    await save(deps, p, q, { old, id });
+    await save(deps, p, q, { old: row ? decode(deps, row) : undefined, id });
   }
   await createAuditService(deps).record({
     actor: p.actor,
@@ -251,6 +260,7 @@ const execute = async (deps, caller, input) => {
     return {
       items,
       total: rows.length,
+      reviewCount: rows.filter(item => item.needsReview).length,
       admin: p.admin,
       personal: Boolean(p.person),
     };
@@ -305,7 +315,8 @@ const context = async (deps, job) => {
     admin: false,
     proposal: 'agent',
   });
-  const items = await read(deps, p, { action: 'list', status: 'active' });
+  const rows = await read(deps, p, { action: 'list', status: 'active' });
+  const items = rows.filter(item => !item.needsReview);
   const query = [...job.labels, job.title, job.prompt].join(' ');
   const scores = await similarities(deps, items, query);
   const { text, ids } = rankContext(items, query, config.memoryTokens, scores);
@@ -338,7 +349,7 @@ const context = async (deps, job) => {
  */
 const chat = async (deps, person, text) => {
   const config = await deps.settings.get('swarm');
-  const items = await read(
+  const rows = await read(
     deps,
     {
       projects: [],
@@ -353,6 +364,7 @@ const chat = async (deps, person, text) => {
   if (!config.memoryTokens) {
     return '';
   }
+  const items = rows.filter(item => !item.needsReview);
   const scores = await similarities(deps, items, text);
   return rankContext(items, text, config.memoryTokens, scores).text;
 };

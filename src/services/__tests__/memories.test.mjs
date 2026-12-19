@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { memoryCommand } from '#api/routes/memories.mjs';
-import { createProject, createTestServices } from '#test/services.mjs';
+import { createSecrets } from '#core/secrets.mjs';
+import {
+  TEST_KEY,
+  createProject,
+  createTestServices,
+} from '#test/services.mjs';
 
 it('isolates personal memories even from other owners and their jobs', async () => {
   await using t = await createTestServices();
@@ -266,4 +271,106 @@ it('keeps worker and orchestrator writes pending across the HTTP, CLI and tool d
     proposal.ids[0],
   ]);
   assert.equal(row?.status, 'pending');
+});
+
+it('keeps pre-upgrade notes accessible and isolates unsafe context', async () => {
+  await using t = await createTestServices();
+  const s = t.services;
+  const project = await createProject(s);
+  const admin = /** @type {const} */ ({
+    actor: 'owner',
+    via: 'web',
+    role: 'admin',
+  });
+  const secrets = createSecrets(TEST_KEY);
+  const notes = [
+    { title: 'Visual Basic', body: 'Use Option Explicit.' },
+    { title: 'Makefile', body: 'build:\n\tmake all\n', tags: ['sales, EU'] },
+    { title: 'Bearer', body: 'Abc12345Def67890' },
+  ];
+  for (const [index, note] of notes.entries()) {
+    const id = `legacy${index}`;
+    const sealed = secrets.seal(JSON.stringify(note), `memory:${id}`);
+    await t.store.run(
+      "INSERT INTO memories(id,scope,status,author,source,pinned,created_at,updated_at,nonce,ciphertext,tag) VALUES(?,'shared','active','owner','person',1,1,1,?,?,?)",
+      [id, sealed.nonce, sealed.ciphertext, sealed.tag]
+    );
+  }
+  const job = await s.queue.enqueue(
+    { project: project.name, title: 'Build', prompt: 'run tests' },
+    { by: 'cli' }
+  );
+  const text = await s.memories.context(job);
+  assert.match(text, /Visual Basic/);
+  assert.match(text, /Makefile/);
+  assert.doesNotMatch(text, /Abc12345/);
+  const chat = await s.memories.chat('person', 'Build');
+  assert.match(chat, /Visual Basic/);
+  assert.doesNotMatch(chat, /Abc12345/);
+  for (const action of ['list', 'export']) {
+    const result = await memoryCommand(s, admin, { action });
+    assert.ok('items' in result && result.items);
+    const items = result.items;
+    assert.equal(items.length, 3);
+    for (const [i, note] of notes.entries()) {
+      const item = items.find(m => m.id === `legacy${i}`);
+      assert.equal(item?.body, note.body);
+      assert.deepEqual(item?.tags, note.tags ?? []);
+      assert.equal(item?.needsReview, i === 2);
+    }
+  }
+  const found = await memoryCommand(s, admin, {
+    action: 'list',
+    search: 'Abc12345',
+    id: 'legacy2',
+  });
+  assert.ok('reviewCount' in found);
+  assert.equal(found.reviewCount, 1);
+  await memoryCommand(s, admin, {
+    action: 'update',
+    id: 'legacy2',
+    body: 'ordinary words',
+  });
+  const revised = await s.memories.context(job);
+  assert.match(revised, /ordinary words/);
+  await t.store.run("UPDATE memories SET ciphertext=? WHERE id='legacy2'", [
+    Buffer.from('unreadable'),
+  ]);
+  await memoryCommand(s, admin, { action: 'delete', id: 'legacy2' });
+  const remaining = await memoryCommand(s, admin, { action: 'list' });
+  assert.ok('total' in remaining);
+  assert.equal(remaining.total, 2);
+});
+
+it('distinguishes scheme words from credentials across memory fields', async () => {
+  await using t = await createTestServices();
+  const admin = /** @type {const} */ ({
+    actor: 'owner',
+    via: 'web',
+    role: 'admin',
+  });
+  await assert.rejects(
+    memoryCommand(t.services, admin, {
+      action: 'create',
+      scope: 'shared',
+      title: 'Example',
+      body: 'Basic',
+      tags: ['YWJjZA==.'],
+    }),
+    /credential/
+  );
+  for (const title of ['Visual Basic', 'Bearer', 'Digest', 'Token']) {
+    const note = { action: 'create', scope: 'shared', title };
+    await memoryCommand(t.services, admin, {
+      ...note,
+      body: 'Use Option Explicit.',
+    });
+    await assert.rejects(
+      memoryCommand(t.services, admin, {
+        ...note,
+        body: title === 'Visual Basic' ? 'dXNlcjpwYXNz' : 'Abc12345Def67890',
+      }),
+      /credential/
+    );
+  }
 });

@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 
-import { Modal, DialogActions } from '../components/dialog.mjs';
+import { confirmAction, Modal, DialogActions } from '../components/dialog.mjs';
 import { ChipsField, SelectField, TextField } from '../components/fields.mjs';
 import { MemoryFiles } from '../components/memory-files.mjs';
 import { MemoryList } from '../components/memory-list.mjs';
@@ -58,6 +58,14 @@ const Editor = ({ item, save, close }) => {
   /><//> `;
 };
 
+/** Confirm permanent removal before submitting the command. */
+const confirmDeletion = () =>
+  confirmAction({
+    title: 'Delete memory?',
+    body: 'This permanently removes the memory.',
+    confirmLabel: 'Delete',
+  });
+
 /** Scope and filters reset the page cursor. */
 export const MemoryPage = () => {
   const page = useMemoryPage();
@@ -78,6 +86,12 @@ export const MemoryPage = () => {
    */
   const change = async (action, item, fields) => {
     try {
+      if (action === 'delete') {
+        const confirmed = await confirmDeletion();
+        if (!confirmed) {
+          return;
+        }
+      }
       await api.post('/memories', {
         action,
         id: item.id,

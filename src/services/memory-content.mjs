@@ -15,7 +15,7 @@ export const fields = z.object({
   pinned: z.boolean().optional(),
   expiresAt: z.number().int().positive().nullable().optional(),
 });
-const storedFields = fields.extend({ embedding: embedding.optional() });
+
 const portable = fields.extend({
   scope,
   projectId: key.nullable().optional(),
@@ -70,8 +70,24 @@ export const decode = ({ secrets }, row) => {
     },
     `memory:${row.id}`
   );
-  const content = storedFields.parse(JSON.parse(plain.toString()));
-  const value = cleanRecord(content);
+  const content = JSON.parse(plain.toString());
+  const value = {
+    title: String(content.title ?? ''),
+    body: String(content.body ?? ''),
+    tags: /** @type {string[]} */ (
+      Array.isArray(content.tags) ? content.tags.map(String) : []
+    ),
+  };
+  let needsReview = !fields.safeParse(content).success;
+  try {
+    const cleaned = cleanRecord(value);
+    needsReview ||=
+      cleaned.title !== value.title ||
+      cleaned.body !== value.body ||
+      cleaned.tags.some((tag, index) => tag !== value.tags[index]);
+  } catch {
+    needsReview = true;
+  }
   const item = {
     sourceJobId: row.source_job_id ?? null,
     id: String(row.id),
@@ -79,6 +95,7 @@ export const decode = ({ secrets }, row) => {
     projectId: row.project_id ?? null,
     projectName: row.project_name ?? null,
     ...value,
+    needsReview,
     author: String(row.author),
     source: String(row.source),
     status: status.parse(row.status),
@@ -89,7 +106,10 @@ export const decode = ({ secrets }, row) => {
     lastUsed: row.last_used === null ? null : Number(row.last_used),
     uses: Number(row.uses),
   };
-  cache.set(item, { nonce: toBuffer(row.nonce), embedding: content.embedding });
+  cache.set(item, {
+    nonce: toBuffer(row.nonce),
+    embedding: embedding.safeParse(content.embedding).data,
+  });
   return item;
 };
 /** @typedef {ReturnType<typeof decode>} Memory */

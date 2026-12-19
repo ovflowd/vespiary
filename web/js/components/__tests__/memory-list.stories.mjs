@@ -24,6 +24,7 @@ export default {
       {
         ...note,
         id: 'two',
+        needsReview: true,
         sourceJobId: 'j_example',
         projectName: 'Dashboard',
         source: 'agent',
@@ -39,7 +40,12 @@ export default {
     change: () => {},
   },
 };
-export const Review = {};
+/** @type {import('@storybook/preact-vite').StoryObj<typeof MemoryList>} */
+export const Review = {
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/Needs review/)).toBeVisible();
+  },
+};
 export const Reader = { args: { editable: false } };
 export const Empty = { args: { items: [] } };
 

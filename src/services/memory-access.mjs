@@ -61,7 +61,7 @@ export const resolve = async (deps, caller) => {
  * @param {Principal} p - Resolved caller
  * @param {Input} q - Filters
  */
-export const read = async (deps, p, q) => {
+export const visibleRows = async (deps, p, q) => {
   const { store, clock } = deps;
   let projects = '1=1';
   if (p.projects) {
@@ -109,6 +109,16 @@ export const read = async (deps, p, q) => {
     `SELECT m.*, (SELECT name FROM projects WHERE id=m.project_id) AS project_name, (SELECT count(*) FROM memory_jobs WHERE memory_id=m.id) AS uses FROM memories m WHERE ${clauses.join(' AND ')} ORDER BY updated_at DESC,id DESC`,
     params
   );
+  return rows;
+};
+
+/** Decode only records visible to this caller.
+ * @param {Deps} deps - Services
+ * @param {Principal} p - Resolved caller
+ * @param {Input} q - Filters
+ */
+export const read = async (deps, p, q) => {
+  const rows = await visibleRows(deps, p, q);
   return rows
     .map(row => decode(deps, row))
     .filter(

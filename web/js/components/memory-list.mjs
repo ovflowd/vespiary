@@ -25,6 +25,7 @@ export const MemoryList = ({ items, editable, edit, change }) =>
                 </div>
                 ${item.projectName ? html`<strong>${item.projectName}</strong>` : null}
                 ${item.sourceJobId ? html`<a href=${href(jobPath(item.sourceJobId))}>Source job ${item.sourceJobId}</a>` : null}
+                ${item.needsReview ? html`<strong>Needs review. Edit and save this memory before it can appear in automatic context.</strong>` : null}
                 <pre>${item.body}</pre>
                 ${item.tags.length ? html`<div class="muted small">${item.tags.join(' · ')}</div>` : null}
                 ${
@@ -34,6 +35,12 @@ export const MemoryList = ({ items, editable, edit, change }) =>
                           Edit
                         </button>
                         ${item.status === 'pending' ? html`<button class="primary" type="button" onClick=${() => change('approve', item)}>Approve</button><button type="button" onClick=${() => change('reject', item)}>Reject</button>` : null}${item.status === 'active' ? html`<button type="button" onClick=${() => change('pin', item)}>${item.pinned ? 'Unpin' : 'Pin'}</button><button type="button" onClick=${() => change('archive', item)}>Archive</button>` : null}
+                        <button
+                          type="button"
+                          onClick=${() => change('delete', item)}
+                        >
+                          Delete
+                        </button>
                       </div>`
                     : null
                 }

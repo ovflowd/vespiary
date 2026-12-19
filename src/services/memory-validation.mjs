@@ -17,14 +17,45 @@ const splitHeader = new RegExp(
   'i'
 );
 
+// Diagnostics must redact even short, ambiguous values. In prose, inspect
+// bare schemes separately while keeping explicit headers and assignments.
+const scheme =
+  /\b(b\s*a\s*s\s*i\s*c|b\s*e\s*a\s*r\s*e\s*r|t\s*o\s*k\s*e\s*n|d\s*i\s*g\s*e\s*s\s*t)\s+(?=([\w.~+/=-]+))/gi;
+
+/** @param {string} text - One spelling of a memory field */
+const schemeCredential = text => {
+  for (const match of text.matchAll(scheme)) {
+    const basic = match[1].replaceAll(/\s/g, '').toLowerCase() === 'basic';
+    const value = basic
+      ? (/^[A-Za-z0-9+/]+={0,2}/.exec(match[2])?.[0] ?? '')
+      : match[2];
+    const mixed =
+      /\d/.test(value) || (/[A-Z]/.test(value) && /[a-z]/.test(value));
+    if (basic) {
+      if (value.length >= 8 && (mixed || value.endsWith('='))) {
+        return true;
+      }
+    } else if (
+      value.length >= 16 &&
+      new Set(value).size >= 6 &&
+      (mixed || /[.~+/_=-]/.test(value))
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
+
 /** Check both literal text and credentials split across tabs or carriage returns.
  * @param {string} text - One representation of the field
  */
 const sensitive = text =>
-  hasCredentialPattern(text) ||
+  schemeCredential(text) ||
+  hasCredentialPattern(
+    text.replaceAll(/\b(?:basic|bearer|token)(?=\s)/gi, 'scheme')
+  ) ||
   /-----BEGIN .*PRIVATE KEY-----/i.test(text) ||
-  splitHeader.test(text) ||
-  /\b(?:b\s*e\s*a\s*r\s*e\s*r|b\s*a\s*s\s*i\s*c)\s/i.test(text);
+  splitHeader.test(text);
 
 /** Inspect printable encodings without changing the saved spelling.
  * @param {string} value - Candidate field

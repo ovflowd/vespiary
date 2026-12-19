@@ -512,6 +512,10 @@ Each release's notes are its section of this file (see
 - Memory imports reject credentials spanning fields, local models skip sensitive inputs,
   and CLI folder imports enforce traversal limits and refuse symlinks.
 
+- Older memories stay readable, editable, exportable and removable after upgrades. Memory and
+  doctor warn about notes excluded from automatic context until reviewed. Ordinary phrases such as
+  “Visual Basic” no longer trigger credential warnings.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,
