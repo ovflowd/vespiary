@@ -1,0 +1,213 @@
+import { every } from '#core/schedule.mjs';
+import { settingsFor, fingerprint } from '#services/ci.mjs';
+
+import { accessHint, Limited, MissingAccess } from './client.mjs';
+import { github } from './github.mjs';
+
+/** @import {Project} from '#services/types.d.ts' */
+/** @import {Context,Result,Watch,Snapshot} from './types.d.ts' */
+
+const deadline = 7200000;
+const discover = 300000;
+
+/** @param {Snapshot} previous - Same branch
+ * @param {Result} current - New observation
+ * @param {number} now - Clock
+ * @returns {Snapshot} Current incident and latest distinct runs */
+export function transition(previous, current, now) {
+  const { sha, state, runs } = current;
+  const workflows = runs.filter(r => r.kind === 'workflow');
+  const recent = (workflows.length ? workflows : runs).map(r => ({
+    ...r,
+    sha,
+  }));
+  const older = (previous.history ?? []).filter(
+    r => !recent.some(n => n.id === r.id && n.kind === r.kind)
+  );
+  const history = [...recent, ...older]
+    .toSorted((a, b) => (b.start ?? 0) - (a.start ?? 0))
+    .slice(0, 10);
+  const next = { ...previous, current, history, problem: undefined };
+  if (state === 'passing') {
+    next.green = sha;
+    delete next.red;
+  } else if (state === 'failing') {
+    const run = runs.find(r => r.state === 'failing');
+    const job = run?.failures[0]?.name;
+    next.red = {
+      sha,
+      since: previous.red?.since ?? sha,
+      at: previous.red?.sha === sha ? previous.red.at : now,
+      url: current.url,
+      detail: [run?.name, job].filter(Boolean).join(' / '),
+    };
+  }
+  return next;
+}
+
+/** @param {Snapshot} s - Current observation */
+const active = s =>
+  s.current?.state === 'queued' || s.current?.state === 'running';
+
+/** @param {Context} ctx - Daemon
+ * @param {Project} p - Current project
+ * @param {Watch} w - Due target
+ * @param {{old:Snapshot,workflows:string[]}} options - Matching history and selection */
+async function observe(ctx, p, w, { old, workflows }) {
+  const { ci } = ctx.services;
+  const now = ctx.host.now();
+  const idle = w.target ? null : now + discover;
+  const expired = old.started !== undefined && now - old.started >= deadline;
+  if (w.target && expired && w.due !== 0) {
+    await ci.save(w, old, null);
+    return;
+  }
+  const host = await github(ctx, p);
+  let tip;
+  if (w.target) {
+    tip = { sha: w.target, branch: undefined };
+  } else {
+    tip = await host.head(p.defaultBranch);
+  }
+  const same = tip.sha === old.current?.sha && old.branch === tip.branch;
+  if (w.due !== 0 && same && stopped(old, expired)) {
+    await ci.save(w, old, idle);
+    return;
+  }
+  const result = await host.result(tip.sha, workflows);
+  const { next, due } = advance(w, old, result, { now, idle, same, tip });
+  if (!same || w.due === 0) {
+    await backfill(host, next, workflows);
+  }
+  await ci.save(w, next, due, result);
+}
+
+/** @param {Watch} w - Due target
+ * @param {Snapshot} old - Matching history
+ * @param {Result} result - Observed commit
+ * @param {{now:number,idle:number|null,same:boolean,tip:{sha:string,branch?:string}}} timing - Branch and clock */
+function advance(w, old, result, { now, idle, same, tip }) {
+  const previous =
+    old.branch === tip.branch
+      ? old
+      : { source: old.source, config: old.config };
+  const next = w.target
+    ? { ...old, current: result, problem: undefined }
+    : transition(previous, result, now);
+  next.branch = tip.branch;
+  const resume = same && w.due !== 0;
+  next.started = resume ? (old.started ?? now) : now;
+  next.polls = resume ? (old.polls ?? 0) + 1 : 0;
+  const delay = [15000, 60000][next.polls] ?? discover;
+  const due = active(next)
+    ? Math.min(next.started + deadline, now + delay)
+    : idle;
+  return { next, due };
+}
+
+/** @param {Context} ctx - Daemon
+ * @param {Watch} w - Due target */
+async function processWatch(ctx, w) {
+  const { ci, projects } = ctx.services;
+  const p = await projects.get(w.project);
+  const settings = settingsFor(p);
+  if (!settings?.observe) {
+    await ci.save(w, {}, null);
+    return;
+  }
+  const config = fingerprint(p);
+  const old =
+    w.snapshot.config === config ? w.snapshot : { source: p.source, config };
+  try {
+    await observe(ctx, p, w, { old, workflows: settings.workflows });
+  } catch (error) {
+    const now = ctx.host.now();
+    if (error instanceof MissingAccess) {
+      await ci.save(w, { ...old, problem: accessHint }, null);
+      return;
+    }
+    const limited = error instanceof Limited;
+    const problem = limited
+      ? 'GitHub rate limited CI.'
+      : 'Could not read CI from GitHub.';
+    const due = limited ? error.until : now + discover;
+    await ci.save(w, { ...old, problem, started: old.started ?? now }, due);
+  }
+}
+
+/** Enroll existing and newly imported GitHub repositories.
+ * @param {Context} ctx - Daemon */
+async function seed({ services }) {
+  const projects = await services.projects.list();
+  const mains = await services.ci.mains();
+  for (const p of projects) {
+    if (settingsFor(p)?.observe && mains.get(p.id)?.config !== fingerprint(p)) {
+      await services.ci.schedule(p.id);
+    }
+  }
+}
+
+/** @param {Context} ctx - Daemon
+ * @param {boolean} [scan] - Discover projects */
+export async function poll(ctx, scan = false) {
+  if (scan) {
+    await seed(ctx);
+  }
+  const work = await ctx.services.ci.due();
+  for (const w of work) {
+    await processWatch(ctx, w);
+  }
+}
+
+/** @param {Context & Pick<import('#src/types.d.ts').ModuleContext,'log'|'isLeader'>} ctx - Leader */
+export function startObserver(ctx) {
+  let next = 0;
+  return every(
+    5000,
+    async () => {
+      if (!ctx.isLeader()) {
+        return;
+      }
+      const now = ctx.host.now();
+      await poll(ctx, now >= next);
+      if (now >= next) {
+        next = now + 60000;
+      }
+    },
+    () => ctx.log.warn('CI observation interrupted')
+  );
+}
+
+/** Backfill the project panel without delaying or replacing a fresh result
+ * if the history endpoint is unavailable.
+ * @param {import('./types.d.ts').CiHost} host - Read-only adapter
+ * @param {Snapshot} next - Main observation
+ * @param {string[]} workflows - Selection */
+async function backfill(host, next, workflows) {
+  if (!next.branch) {
+    return;
+  }
+  const recent = await host.history(next.branch, workflows).catch(() => []);
+  if (!recent.length) {
+    return;
+  }
+  const current = next.history ?? [];
+  const combined = [
+    ...current.filter(r => r.sha === next.current?.sha),
+    ...recent,
+    ...current,
+  ];
+  const unique = combined.filter(
+    (run, i) =>
+      combined.findIndex(r => r.id === run.id && r.kind === run.kind) === i
+  );
+  next.history = unique
+    .toSorted((a, b) => (b.start ?? 0) - (a.start ?? 0))
+    .slice(0, 10);
+}
+
+/** @param {Snapshot} previous - Last successful read
+ * @param {boolean} expired - Run deadline passed */
+function stopped(previous, expired) {
+  return expired || (!previous.problem && !active(previous));
+}

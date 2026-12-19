@@ -1,6 +1,7 @@
 import { isVespiaryError } from '#core/errors.mjs';
 import { every } from '#core/schedule.mjs';
 
+import { startObserver } from './ci/observer.mjs';
 import { sweepBranches } from './cleanup.mjs';
 import { sweepCliLogins } from './cli-login.mjs';
 import { CLI_REFRESH_MS, refreshCliAccounts } from './cli-tokens.mjs';
@@ -71,6 +72,7 @@ export const createGitModule = (options = {}) => {
   /** @type {NodeJS.Timeout | undefined} */
   let timer;
   /** @type {NodeJS.Timeout|undefined} */ let queueTimer;
+  /** @type {NodeJS.Timeout|undefined} */ let ciTimer;
 
   return {
     name: 'git',
@@ -87,6 +89,7 @@ export const createGitModule = (options = {}) => {
         await migrateExecutorIdentity(ctx);
         await sweepCliLogins(ctx.services, ctx.paths.home);
         const deps = { services: ctx.services, host: hostDeps(ctx, options) };
+        ciTimer = startObserver({ ...ctx, host: deps.host });
         /** Report store failures without including credential details. */
         const warn = () =>
           ctx.log.warn('could not list git accounts for CLI refresh');
@@ -123,6 +126,7 @@ export const createGitModule = (options = {}) => {
      */
     async stop() {
       clearInterval(queueTimer);
+      clearInterval(ciTimer);
       devices?.stop();
       clearInterval(timer);
     },

@@ -24,6 +24,7 @@ export const deliverySchema = z.strictObject({
   kinds: z
     .array(
       z.enum([
+        'ci',
         'job',
         'request',
         'approval',
@@ -38,7 +39,7 @@ export const deliverySchema = z.strictObject({
         'terms',
       ])
     )
-    .max(12),
+    .max(13),
   channels: z.array(z.enum(['web', 'telegram', 'discord'])).max(3),
   start: z.number().int().min(0).max(23),
   end: z.number().int().min(0).max(23),
@@ -126,6 +127,7 @@ const derive = async (s, scope, now) => {
       ])
     );
   }
+  await ciNotices(s, projectIds, rows);
   if (projectIds === null) {
     if (scope.admin && scope.mayReview !== false) {
       await termsNotices(s, now, rows);
@@ -218,3 +220,22 @@ const applyChange = (state, rows, change, now) => {
     }
   }
 };
+
+/** @param {Services} s - Live sources
+ * @param {string[]|null} projectIds - Read scope
+ * @param {Item[]} rows - Inbox */
+async function ciNotices(s, projectIds, rows) {
+  const incidents = await s.ci.red(projectIds, true);
+  for (const incident of incidents) {
+    const { project, name, branch, since, sha, at, url, detail } = incident;
+    const notice = item('ci', project + sha, [
+      `CI red on ${branch} since ${since.slice(0, 12)}: ${detail}`,
+      name,
+      at,
+      `/projects?ci=${encodeURIComponent(project)}`,
+      'critical',
+    ]);
+    notice.ci = { project, name, sha, url };
+    rows.push(notice);
+  }
+}

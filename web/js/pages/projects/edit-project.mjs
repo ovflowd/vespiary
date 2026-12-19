@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { CiSettings } from '../../components/ci.mjs';
 import { DialogActions } from '../../components/dialog.mjs';
 import { CheckField, ChipsField, TextField } from '../../components/fields.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
@@ -263,6 +264,7 @@ export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
       checked=${pushBranches}
       onChange=${setPushBranches}
     />
+    ${project.ci && html`<${CiSettings} value=${{ ...project.ci.settings, ...draft.preferences.ci }} onChange=${(/** @type {any} */ ci) => set('preferences')({ ...draft.preferences, ci })} />`}
     ${panes}
     <${FormError}
       message=${invalid ? 'Correct the project settings above before saving.' : error}

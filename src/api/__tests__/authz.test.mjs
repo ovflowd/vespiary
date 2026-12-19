@@ -180,6 +180,7 @@ const READS = new Set([
  */
 const ACTIONS = {
   'POST /api/v1/queue': 'queue',
+  'POST /api/v1/projects/:id/ci/fix': 'queue',
   'POST /api/v1/jobs/:id/cancel': 'queue',
   'POST /api/v1/jobs/:id/park': 'queue',
   'POST /api/v1/jobs/:id/resume': 'queue',

@@ -1,6 +1,7 @@
 import { stat } from 'node:fs/promises';
 
 import { invalid } from '#core/errors.mjs';
+import { withCi } from '#services/ci.mjs';
 
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import { readScope, visibleProject } from '../auth/scope.mjs';
@@ -57,10 +58,12 @@ const listProjects = async (ctx, request) => {
   const projects = await ctx.services.projects.list();
   const scope = await readScope(ctx.services, authOf(request));
 
+  const mains = await ctx.services.ci.mains();
   return {
-    projects: scope
+    projects: (scope
       ? projects.filter(project => scope.includes(project.id))
-      : projects,
+      : projects
+    ).map(p => withCi(p, mains)),
   };
 };
 
@@ -71,10 +74,12 @@ const listProjects = async (ctx, request) => {
  * @param {FastifyRequest} request - The request
  * @returns {Promise<unknown>} The project
  */
-const getProject = (ctx, request) => {
+const getProject = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
 
-  return visibleProject(ctx.services, authOf(request), id);
+  const project = await visibleProject(ctx.services, authOf(request), id);
+  const mains = await ctx.services.ci.mains(project.id);
+  return withCi(project, mains);
 };
 
 /**

@@ -196,7 +196,7 @@ export const JobPage = ({ id }) => {
   const job = useResource(
     signal => api.get(`/jobs/${encodeURIComponent(id)}`, { signal }),
     [id],
-    { events: ['job.*'], intervalMs: 15_000 }
+    { events: ['ci.updated', 'job.*'], intervalMs: 15_000 }
   );
   const [tab, setTab] = useState('output');
   if (job.loading) {

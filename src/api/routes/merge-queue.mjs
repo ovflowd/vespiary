@@ -14,7 +14,19 @@ export const MERGE_ROUTES = [
      * Lists queues.
      * @param ctx - Daemon
      */
-    handler: ctx => lanes(ctx),
+    handler: async ctx => {
+      const list = await lanes(ctx);
+      const results = await ctx.services.ci.results(
+        list.flatMap(l => l.entries.map(e => e.head))
+      );
+      return list.map(l => ({
+        ...l,
+        entries: l.entries.map(e => ({
+          ...e,
+          ci: results.get(l.project + e.head),
+        })),
+      }));
+    },
   },
   {
     method: 'POST',

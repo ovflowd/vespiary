@@ -14,6 +14,7 @@ import { nodeOf, requireNode } from '#cluster/binding.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
 import { publicView } from '#services/git.mjs';
 
+import { ciRoutes } from './ci/routes.mjs';
 import { cleanup, cleanupBody } from './cleanup.mjs';
 import { MAX_SIGN_BYTES } from './constants.mjs';
 import { doctorChecks } from './doctor.mjs';
@@ -182,6 +183,7 @@ export const registerGitRoutes = async (app, ctx) => {
   const node = requireNode(ctx.config);
   /** @type {RouteSpec<GitRouteContext>[]} */
   const routes = [
+    ...ciRoutes,
     {
       method: 'POST',
       url: '/git/cleanup',

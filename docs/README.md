@@ -13,6 +13,7 @@ the reference lists every command, setting and route.
 ## Guides
 
 - [Git policy](git.md) for delivery, cleanup and hooks
+- [Observe GitHub CI](ci-observe.md) for branch results and reviewed fix jobs
 - [Merge queue](merge-queue.md) status and protected branch safeguards
 - [Dashboard](dashboard.md): the pages, the first sign-in with a passkey, and reaching it remotely
 - [Memories](memories.md) for shared, project and personal job context

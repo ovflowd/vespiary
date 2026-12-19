@@ -183,6 +183,12 @@ const templates = new Map([
     ({ d }) => [`${words(d.kind || 'Integration')} terms acknowledged`],
   ],
   [
+    'ci.updated',
+    ({ d, project }) => [
+      `${project || 'Project'} · CI ${d.state ?? 'updated'}`,
+    ],
+  ],
+  [
     'git.updated',
     ({ d, names, id }) => [
       `${label(names, id) || words(d.kind || 'Git configuration')} updated`,

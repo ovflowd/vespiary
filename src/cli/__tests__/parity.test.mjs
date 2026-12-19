@@ -394,6 +394,8 @@ async function gitRoutes() {
       check: true,
     }
   );
+  await run(['projects', 'ci', 'imported', '--refresh'], { check: true });
+  await run(['projects', 'ci', 'imported', '--fix', 'a'.repeat(40)]);
   await run(['projects', 'rm', 'imported', '--yes'], { check: true });
   for (const account of ['pat', 'key', 'device']) {
     await run(['git', 'accounts', 'rm', account, '--yes'], { check: true });

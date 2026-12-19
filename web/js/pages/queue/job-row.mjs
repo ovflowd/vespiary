@@ -1,3 +1,4 @@
+import { CiChip } from '../../components/ci.mjs';
 import { JobActions } from '../../components/job-actions.mjs';
 import { PriorityBadge } from '../../components/job-priority.mjs';
 import { MergeBadge } from '../../components/merge-badge.mjs';
@@ -61,7 +62,8 @@ export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
     <td><${JobTitle} job=${job} /></td>
     <td>${project}</td>
     <td>
-      <${StateBadge} state=${job.state} /> <${MergeBadge} job=${job} />
+      <${StateBadge} state=${job.state} />
+      <${MergeBadge} job=${job} /><${CiChip} ci=${job.ci} />
       <${PushBadge}
         reason=${job.pushError ?? (job.pushSkipped ? 'Project keeps job branches local.' : null)}
       />

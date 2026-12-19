@@ -1,0 +1,129 @@
+import { api } from '../lib/api.mjs';
+import { html } from '../lib/html.mjs';
+import { deniedReason, isAdmin } from '../lib/rights.mjs';
+import { jobPath, navigate } from '../lib/router.mjs';
+import { toast } from '../lib/toast.mjs';
+import { ActionButton } from './buttons.mjs';
+import { CheckField, ChipsField } from './fields.mjs';
+import { Tooltip } from './tooltip.mjs';
+import { Badge, Time } from './ui.mjs';
+
+/** @typedef {{state:string,url?:string,failures?:string[]}} Chip */
+/** @typedef {{project:string,name:string,sha:string,url?:string}} Target */
+/** @typedef {{observe:boolean,workflows:string[],notify:boolean}} Settings */
+/** @type {Record<string,import('../types.d.ts').Tone>} */
+const tones = {
+  passing: 'ok',
+  queued: 'info',
+  running: 'info',
+  failing: 'danger',
+  cancelled: 'warn',
+  none: 'neutral',
+};
+
+/** @param {{ci?:Chip}} props - Observed commit */
+export function CiChip({ ci }) {
+  if (!ci) {
+    return null;
+  }
+  const badge = html`<${Badge} tone=${tones[ci.state]}>CI ${ci.state}<//>`;
+  if (!ci.url) {
+    return badge;
+  }
+  const detail = ci.failures?.length
+    ? `Failed: ${ci.failures.join(', ')}`
+    : 'Open run';
+  return html`<${Tooltip} content=${detail}
+    ><a href=${ci.url} target="_blank" rel="noopener noreferrer">${badge}</a><//
+  >`;
+}
+
+/** @param {{target?:Target}} props - Exact failing default branch commit */
+export function CiActions({ target }) {
+  if (!target) {
+    return null;
+  }
+  const { project, sha } = target;
+  /** Queue only after an explicit click. */
+  async function create() {
+    const job = await api.post(
+      `/projects/${encodeURIComponent(project)}/ci/fix`,
+      { sha }
+    );
+    navigate(jobPath(job.id));
+  }
+  return html`${target.url && html`<a href=${target.url} target="_blank" rel="noopener noreferrer">Open run</a>`}
+  ${!deniedReason('queue', { id: target.project, name: target.name }) && html`<${ActionButton} class="small" onClick=${create}>Create fix job<//>`}`;
+}
+
+/** @param {{project:string,jobId?:string}} props - Project or published job */
+export function RefreshCi({ project, jobId }) {
+  /** Ask the daemon for a new observation. */
+  async function refresh() {
+    await api.post(`/projects/${encodeURIComponent(project)}/ci/refresh`, {
+      jobId,
+    });
+    toast('CI refresh scheduled.', 'ok');
+  }
+  return isAdmin()
+    ? html`<${ActionButton} class="small" onClick=${refresh}>Refresh CI<//>`
+    : null;
+}
+
+/** @param {{value:Settings,onChange:(settings:Settings)=>void}} props - Project overrides */
+export function CiSettings({ value, onChange }) {
+  return html`<fieldset class="stack">
+    <legend>Continuous integration</legend>
+    <${CheckField}
+      label="Observe CI"
+      checked=${value.observe}
+      onChange=${(/** @type {boolean} */ observe) => onChange({ ...value, observe })}
+    />
+    <${ChipsField}
+      label="Workflows to watch"
+      values=${value.workflows}
+      hint="Leave empty for all checks and workflows. Use exact workflow names."
+      onChange=${(/** @type {string[]} */ workflows) => onChange({ ...value, workflows })}
+    />
+    <${CheckField}
+      label="Notify when main is red"
+      checked=${value.notify}
+      onChange=${(/** @type {boolean} */ notify) => onChange({ ...value, notify })}
+    />
+  </fieldset>`;
+}
+
+/** @param {{project:any}} props - Visible GitHub project */
+export function ProjectCi({ project }) {
+  const { id, name, ci } = project;
+  const { branch, current, history, problem, settings } = ci;
+  if (!settings.observe) {
+    return html`<p>CI observation is off.</p>`;
+  }
+  return html`<section class="stack" aria-label="Continuous integration">
+    <div class="row">
+      <strong>${branch ?? project.defaultBranch ?? 'Default branch'}</strong>
+      ${current ? html`<code>${current.sha.slice(0, 12)}</code><${CiChip} ci=${current} />` : 'No result yet'}
+      <${RefreshCi} project=${id} />
+      ${current?.state === 'failing' && html`<${CiActions} target=${{ project: id, name, sha: current.sha, url: current.url }} />`}
+    </div>
+    ${problem && html`<p role="status">${problem}</p>`}
+    ${current?.failures?.length > 0 && html`<p>Failed jobs and checks · ${current.failures.join(', ')}</p>`}
+    <h3>Last 10 runs</h3>
+    ${
+      history?.length
+        ? history.map(
+            (/** @type {any} */ run) =>
+              html`<div class="row">
+                <${CiChip}
+                  ci=${{ ...run, failures: run.failures.map((/** @type {any} */ j) => j.name) }}
+                />
+                <strong>${run.name}</strong>
+                <code>${run.sha.slice(0, 12)}</code>
+                ${(run.end ?? run.start) && html`<${Time} at=${run.end ?? run.start} />`}
+              </div>`
+          )
+        : html`<p class="muted">No runs observed yet.</p>`
+    }
+  </section>`;
+}

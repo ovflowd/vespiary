@@ -13,18 +13,20 @@ import { ReplyForm } from '../pages/requests/request-detail.mjs';
 import { requestUpdate } from '../pages/updates/update-rows.mjs';
 import { needsSignIn } from './account-status.mjs';
 import { ActionButton } from './buttons.mjs';
+import { CiActions } from './ci.mjs';
 import { Icon } from './icons.mjs';
 import { Skeleton } from './skeleton.mjs';
 import { pendingReviews, reviewExisting } from './terms.mjs';
 import { ErrorNotice } from './ui.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
-/** @typedef {{key:string,title:string,detail:string,kind:string,severity:string,at:number,path:string,ref?:string,read:boolean,account?:any,leaving?:boolean,review?:import('./terms.mjs').Target,update?:any}} Entry */
+/** @typedef {{ci?:import("./ci.mjs").Target,key:string,title:string,detail:string,kind:string,severity:string,at:number,path:string,ref?:string,read:boolean,account?:any,leaving?:boolean,review?:import('./terms.mjs').Target,update?:any}} Entry */
 /** @typedef {(action:string,key?:string)=>void} Change */
 const open = observable(false);
 export const notificationTotals = observable({ count: 0, critical: 0 });
 /** @type {Record<string,string>} */
 const icons = {
+  ci: 'queue',
   terms: 'integrations',
   job: 'queue',
   approval: 'approvals',
@@ -119,6 +121,7 @@ const Row = ({ row, change }) => {
           : html` <a href=${href(row.path)} onClick=${toggle}
                 >${row.account && needsSignIn(row.account) ? 'Sign in' : 'Open'}</a
               >
+              <${CiActions} target=${row.ci} />
               ${row.update && admin ? html`<${ActionButton} class="small" onClick=${() => requestUpdate(row.update.node, row.update.item)}>Update<//>` : null}
               ${row.kind === 'request' && admin ? html`<button class="small" onClick=${() => setReview(!review)}>Reply</button>` : null}
               ${row.ref ? html`<button class="small" onClick=${() => setReview(!review)}>Review</button>` : null}
@@ -331,6 +334,7 @@ export const Notifications = () => {
   const { data, error, reload } = useResource(load, [open.value], {
     events: [
       'approval.*',
+      'ci.updated',
       'job.*',
       'request.*',
       'alert',

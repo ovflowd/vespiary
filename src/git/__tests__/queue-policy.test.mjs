@@ -28,7 +28,7 @@ it('starts one landing worker even with a stored automatic grant', async test =>
   try {
     assert.deepEqual(
       timer.mock.calls.map(call => call.arguments[1]),
-      [CLI_REFRESH_MS, 15000]
+      [5000, CLI_REFRESH_MS, 15000]
     );
   } finally {
     await git.stop?.();

@@ -536,11 +536,12 @@
                         "const": "delivery"
                       },
                       "kinds": {
-                        "maxItems": 12,
+                        "maxItems": 13,
                         "type": "array",
                         "items": {
                           "type": "string",
                           "enum": [
+                            "ci",
                             "job",
                             "request",
                             "approval",
@@ -9020,6 +9021,122 @@
         "x-vespiary-roles": [
           "admin"
         ]
+      }
+    },
+    "/api/v1/projects/{id}/ci/refresh": {
+      "post": {
+        "operationId": "refreshCI",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Refresh default branch CI or a published job commit",
+        "description": "Roles: `admin`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "jobId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/ci/fix": {
+      "post": {
+        "operationId": "fixCI",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Queue a reviewed fix for a failing default branch commit",
+        "description": "Roles: `admin`, `orchestrator`, or a dashboard session whose person may `queue`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sha": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{40}$"
+                  }
+                },
+                "required": [
+                  "sha"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator"
+        ],
+        "x-vespiary-action": "queue"
       }
     },
     "/api/v1/projects/{id}/snapshot": {

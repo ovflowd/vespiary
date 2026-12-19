@@ -1,4 +1,5 @@
 import { ActionButton } from '../components/buttons.mjs';
+import { CiChip } from '../components/ci.mjs';
 import { confirmAction } from '../components/dialog.mjs';
 import { Card, ErrorNotice, Loaded } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
@@ -116,7 +117,8 @@ function entryRow(e, button) {
       · ${entryState(e)}
     </h3>
     <p>
-      Reviewed <code>${e.head}</code> · Priority ${e.priority}
+      Reviewed <code>${e.head}</code> <${CiChip} ci=${e.ci} /> · Priority
+      ${e.priority}
       ${e.depends.length ? ` · After ${e.depends.join(', ')}` : ''}
     </p>
     ${e.base && html`<p>Base <code>${e.base}</code></p>`}

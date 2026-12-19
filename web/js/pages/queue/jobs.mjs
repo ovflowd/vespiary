@@ -61,7 +61,7 @@ export const useJobs = query => {
       return api.get(`/jobs?${params}`, { signal });
     },
     [key, size, offset],
-    { events: ['job.*', 'queue.*'] }
+    { events: ['ci.updated', 'job.*', 'queue.*'] }
   );
   const controls = usePagination(
     view === 'history' ? resource.data?.total : undefined

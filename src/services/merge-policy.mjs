@@ -4,6 +4,7 @@ import { providerOverrides } from '#config/effort.mjs';
 import { projectPolicy } from '#config/sections/git-policy.mjs';
 import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
 
+import { ciSettings, published } from './ci.mjs';
 import { patterns } from './job-branch.mjs';
 import { toJob } from './job-model.mjs';
 import { setValue } from './kv.mjs';
@@ -58,7 +59,8 @@ export async function pinReview(store, data) {
  * @param {import('#store/types.d.ts').Row} row - Completed job
  * @param {import('./types.d.ts').JobResult} result - Executor outcome
  * @param {number} now - Finish time */
-export async function enrollReview(deps, row, result, now) {
+export async function recordCompletion(deps, row, result, now) {
+  await published(deps, row.project_id, result.metadata ?? {});
   if (
     row.kind === 'review' &&
     row.parent_id &&
@@ -91,6 +93,7 @@ export const overrideSchema = providerOverrides
   )
   .optional();
 const projectSettings = z.looseObject({
+  ci: ciSettings.optional(),
   gitPolicy: projectPolicy.optional(),
   protectedBranches: patterns.optional(),
   land: landPolicy.optional(),

@@ -265,6 +265,7 @@ export type PersonTarget =
     };
 
 export interface Services {
+  ci: ReturnType<typeof import('./ci.mjs').createCiService>;
   memories: ReturnType<typeof import('./memories.mjs').createMemoriesService>;
   terms: ReturnType<typeof import('./terms.mjs').createTermsService>;
   settings: SettingsService;

@@ -1,0 +1,261 @@
+import { randomUUID } from 'node:crypto';
+
+import { z } from 'zod';
+
+import { parseRemote } from '#git/remote.mjs';
+
+import { fromJson, inProjects, sqlList } from './utils.mjs';
+
+/** @import {Project,Job,ServiceDeps,Services} from './types.d.ts' */
+/** @import {Watch,Snapshot,Result} from '#git/ci/types.d.ts' */
+
+export const ciSettings = z.strictObject({
+  observe: z.boolean().default(true),
+  workflows: z.array(z.string().trim().min(1).max(200)).max(50).default([]),
+  notify: z.boolean().default(true),
+});
+
+/** @typedef {Pick<Project,'source'|'defaultBranch'|'providerOverrides'> & {sourceKind:string}} Source */
+/** @param {Source} p - Saved project */
+export function settingsFor(p) {
+  try {
+    if (
+      p.sourceKind === 'git' &&
+      parseRemote(p.source)?.host === 'github.com'
+    ) {
+      return ciSettings.safeParse(p.providerOverrides?.ci ?? {}).data;
+    }
+  } catch {
+    return;
+  }
+}
+
+/** Separate histories after a change of repository, branch or workflow selection.
+ * @param {Source} p - Project
+ */
+export const fingerprint = p =>
+  JSON.stringify([p.source, p.defaultBranch, settingsFor(p)?.workflows]);
+
+/** An empty target tracks the moving default branch. Jobs pin the published SHA.
+ * @param {Pick<ServiceDeps,'store'>} deps - Transaction
+ * @param {string} project - Project id
+ * @param {string} [target] - Exact commit
+ */
+export async function schedule({ store }, project, target = '') {
+  await store.run(
+    `INSERT INTO ci_watch(project_id,target,revision,due,snapshot)
+    VALUES(?,?,?,0,'{}') ON CONFLICT(project_id,target)
+    DO UPDATE SET revision=excluded.revision,due=0`,
+    [project, target, randomUUID()]
+  );
+}
+
+/** @param {ServiceDeps} deps - Job transaction
+ * @param {string} project - Project id
+ * @param {Record<string,unknown>} metadata - Publication receipt */
+export async function published(deps, project, { pushed, commit }) {
+  if (
+    pushed === true &&
+    typeof commit === 'string' &&
+    /^[a-f0-9]{40}$/.test(commit)
+  ) {
+    await schedule(deps, project, commit);
+  }
+}
+
+/** Ignore an in-flight answer overtaken by a push, refresh or leader change.
+ * @param {ServiceDeps} deps - Shared services
+ * @param {Watch} watch - Fenced work
+ * @param {Snapshot} next - Updated observation
+ * @param {{due:number|null,result?:Result}} update - Next check and fresh result
+ */
+async function save({ store, tx }, watch, next, { due, result }) {
+  const { project, target, revision } = watch;
+  await tx.run(async () => {
+    const changed = await store.run(
+      `UPDATE ci_watch SET revision=?,due=?,snapshot=?
+      WHERE project_id=? AND target=? AND revision=?`,
+      [randomUUID(), due, JSON.stringify(next), project, target, revision]
+    );
+    if (!changed.changes) {
+      return;
+    }
+    if (result && next.source) {
+      await store.run(
+        `INSERT INTO ci_results(project_id,sha,source,result)
+      VALUES(?,?,?,?) ON CONFLICT(project_id,sha)
+      DO UPDATE SET source=excluded.source,result=excluded.result`,
+        [project, result.sha, next.source, JSON.stringify(result)]
+      );
+    }
+    if (
+      watch.snapshot.problem !== next.problem ||
+      (result &&
+        JSON.stringify(watch.snapshot.current) !== JSON.stringify(result))
+    ) {
+      await tx.append(
+        'ci.updated',
+        { kind: 'project', id: project },
+        {
+          projectId: project,
+          sha: next.current?.sha,
+          state: next.current?.state,
+        }
+      );
+    }
+    if (target && due === null) {
+      await store.run('DELETE FROM ci_watch WHERE project_id=? AND target=?', [
+        project,
+        target,
+      ]);
+    }
+  });
+}
+
+/** Resolve only the requested commits in their current repositories.
+ * @param {ServiceDeps} deps - Database
+ * @param {string[]} commits - Pinned heads
+ * @returns {Promise<Map<string,Result>>} CI by project and SHA */
+async function resultsFor({ store }, commits) {
+  if (!commits.length) {
+    return new Map();
+  }
+  const rows = await store.all(
+    `SELECT c.*,p.provider_overrides FROM ci_results c JOIN projects p
+    ON p.id=c.project_id AND p.source=c.source WHERE c.sha IN ${sqlList(commits)}`,
+    commits
+  );
+  return new Map(
+    rows
+      .filter(r => fromJson(r.provider_overrides, {}).ci?.observe !== false)
+      .map(r => [r.project_id + r.sha, JSON.parse(r.result)])
+  );
+}
+
+/** @param {ServiceDeps} deps - Store
+ * @param {Job[]} jobs - Visible page */
+async function decorate(deps, jobs) {
+  const commits = jobs.flatMap(j =>
+    j.metadata.pushed === true && typeof j.metadata.commit === 'string'
+      ? [j.metadata.commit]
+      : []
+  );
+  const results = await resultsFor(deps, commits);
+  return jobs.map(j => {
+    const ci =
+      j.metadata.pushed === true
+        ? results.get(j.projectId + j.metadata.commit)
+        : undefined;
+    return { ...j, ci };
+  });
+}
+
+/** Published jobs can predate the observer or the account's read grant.
+ * @param {Services} services - Daemon
+ * @param {Job} job - Visible job
+ * @param {boolean} admin - Owner controls */
+export async function jobWithCi(services, job, admin) {
+  const [shown] = await services.ci.decorate([job]);
+  if (!admin || shown.ci || job.metadata.pushed !== true) {
+    return shown;
+  }
+  const project = await services.projects.find(job.projectId, { idOnly: true });
+  return project && settingsFor(project)?.observe
+    ? { ...shown, ciRefresh: true }
+    : shown;
+}
+
+/** Scope before loading any incident details.
+ * @param {ServiceDeps} deps - Database
+ * @param {string[]|null} ids - Readable projects
+ * @param {boolean} notify - Apply notification setting */
+async function red({ store }, ids, notify) {
+  const [where, ...params] = inProjects('p.id', ids) || ['1 = 1'];
+  const rows = await store.all(
+    `SELECT p.id,p.name,p.source,p.default_branch,p.provider_overrides,c.snapshot
+ FROM ci_watch c JOIN projects p ON p.id=c.project_id
+ WHERE c.target='' AND p.source_kind='git' AND ${where}`,
+    params
+  );
+  return rows.flatMap(r => {
+    const s = /** @type {Snapshot} */ (JSON.parse(r.snapshot));
+    if (!s.red) {
+      return [];
+    }
+    const p = {
+      sourceKind: 'git',
+      source: r.source,
+      defaultBranch: r.default_branch,
+      providerOverrides: fromJson(r.provider_overrides, {}),
+    };
+    const config = settingsFor(p);
+    if (
+      !config?.observe ||
+      (notify && !config.notify) ||
+      s.config !== fingerprint(p)
+    ) {
+      return [];
+    }
+    return [{ ...s.red, project: r.id, name: r.name, branch: s.branch }];
+  });
+}
+
+/** @param {ServiceDeps} deps - Store */
+export function createCiService(deps) {
+  const { store, clock } = deps;
+  return {
+    /** @param {string} id - Project
+     * @param {string} [sha] - Published job commit */
+    schedule: (id, sha) => schedule(deps, id, sha),
+    /** @param {Job[]} jobs - Page */
+    decorate: jobs => decorate(deps, jobs),
+    /** @param {Watch} watch - Original work
+     * @param {Snapshot} next - Observed state
+     * @param {number|null} due - Next deadline
+     * @param {Result} [result] - Fresh result */
+    save: (watch, next, due, result) =>
+      save(deps, watch, next, { due, result }),
+    /** @returns {Promise<Watch[]>} Due work */
+    async due() {
+      const rows = await store.all(
+        'SELECT * FROM ci_watch WHERE due<=? ORDER BY due LIMIT 50',
+        [clock.now()]
+      );
+      return rows.map(r => ({
+        project: r.project_id,
+        target: r.target,
+        due: Number(r.due),
+        revision: r.revision,
+        snapshot: JSON.parse(r.snapshot),
+      }));
+    },
+    /** @param {string} [id] - Single project
+     * @returns {Promise<Map<string,Snapshot>>} Latest branch observations */
+    async mains(id) {
+      const rows = await store.all(
+        `SELECT project_id,snapshot FROM ci_watch WHERE target='' ${id ? 'AND project_id=?' : ''}`,
+        id ? [id] : []
+      );
+      return new Map(rows.map(r => [r.project_id, JSON.parse(r.snapshot)]));
+    },
+    /** @param {string[]|null} ids - Read scope
+     * @param {boolean} [notify] - Limit to subscribed projects */
+    red: (ids, notify = false) => red(deps, ids, notify),
+    /** @param {string[]} commits - Visible merge heads */
+    results: commits => resultsFor(deps, commits),
+  };
+}
+
+/** @param {Project} project - Visible project
+ * @param {Map<string,Snapshot>} mains - Branch state */
+export function withCi(project, mains) {
+  const settings = settingsFor(project);
+  if (!settings) {
+    return project;
+  }
+  const saved = mains.get(project.id);
+  const ci =
+    settings.observe && saved?.config === fingerprint(project) ? saved : {};
+  const { current, history, problem, branch } = ci;
+  return { ...project, ci: { settings, current, history, problem, branch } };
+}

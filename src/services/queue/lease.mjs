@@ -14,7 +14,7 @@ import {
 import { completionOutcome, toLeasedJob } from '../job-model.mjs';
 import { getValue, setValue } from '../kv.mjs';
 import { suggestMemories } from '../memories.mjs';
-import { enrollReview } from '../merge-policy.mjs';
+import { recordCompletion } from '../merge-policy.mjs';
 import { runsProviderJobs } from '../nodes.mjs';
 import { fromJson, sqlList, toJson } from '../utils.mjs';
 import { applyFailure, parkTarget } from './failure.mjs';
@@ -487,7 +487,7 @@ export const complete = async (deps, id, token, result = {}) => {
 
     const now = clock.now();
     const { metadata, pushError, pushSkipped } = completionOutcome(row, result);
-    await enrollReview(deps, row, result, now);
+    await recordCompletion(deps, row, result, now);
     await store.run(
       `UPDATE jobs SET state = 'succeeded', exit_code = ?, result_summary = ?, error = NULL, finished_at = ?,
          updated_at = ?, lease_token = NULL, lease_expires_at = NULL, metadata = ?

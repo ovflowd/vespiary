@@ -1,4 +1,5 @@
 import { CopyButton } from '../../components/buttons.mjs';
+import { CiChip, RefreshCi } from '../../components/ci.mjs';
 import { Disclosure } from '../../components/disclosure.mjs';
 import { MergeBadge } from '../../components/merge-badge.mjs';
 import { StateBadge } from '../../components/ui.mjs';
@@ -29,6 +30,8 @@ export const JobHeader = ({ job, children }) =>
       </nav>
       <div class="job-header-actions">
         <${StateBadge} state=${job.state} /> <${MergeBadge} job=${job} />
+        <${CiChip} ci=${job.ci} />
+        ${(job.ci || job.ciRefresh) && html`<${RefreshCi} project=${job.projectId} jobId=${job.id} />`}
         ${children}
       </div>
     </div>

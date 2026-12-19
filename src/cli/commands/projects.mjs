@@ -281,6 +281,7 @@ export const registerProjectCommands = (io, program) => {
     .command('projects')
     .description('repositories and folders the swarm works on');
 
+  registerCi(io, projects);
   registerPolicy(io, projects);
   registerListAndAdd(io, projects);
   registerImportCommands(io, projects);
@@ -319,3 +320,33 @@ export const registerProjectCommands = (io, program) => {
     );
   });
 };
+
+/** @param {Io} io - Streams
+ * @param {Command} projects - Parent */
+function registerCi(io, projects) {
+  const ci = projects
+    .command('ci')
+    .argument('<name>', 'project name')
+    .description('show CI, refresh or queue a fix')
+    .option('--refresh', 'refresh CI')
+    .option('--job <id>', 'refresh a published job')
+    .option('--fix <sha>', 'queue a fix for this failing commit');
+  bind(io, clientOptions(ci), async (ctx, name) => {
+    const client = await ctx.client();
+    const path = `/projects/${enc(name)}`;
+    const { refresh, fix, job } = ctx.opts;
+    if (fix && (refresh || job)) {
+      throw invalid('Choose --fix or --refresh');
+    }
+    if (fix || refresh || job) {
+      const response = await client.post(
+        `${path}/ci/${fix ? 'fix' : 'refresh'}`,
+        fix ? { sha: fix } : { jobId: job }
+      );
+      ctx.out.result(response);
+      return;
+    }
+    const p = await client.get(path);
+    ctx.out.result(p.ci ?? null);
+  });
+}

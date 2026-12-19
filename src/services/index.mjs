@@ -5,6 +5,7 @@ import { createApprovalsService } from './approvals.mjs';
 import { createAuditService } from './audit.mjs';
 import { createBackupService } from './backup.mjs';
 import { createBoardService } from './board.mjs';
+import { createCiService } from './ci.mjs';
 import { createEventsLogService } from './events-log.mjs';
 import { createFileRemotesService } from './file-remotes.mjs';
 import { createGitService } from './git.mjs';
@@ -67,6 +68,7 @@ export const createServices = options => {
 
   return {
     ...services,
+    ci: createCiService(deps),
     secrets: secretsService,
     git,
     queue,

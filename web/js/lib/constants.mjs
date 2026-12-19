@@ -255,6 +255,7 @@ export const EVENT_TYPES = [
   'runner.message',
   'integration.terms',
   'git.updated',
+  'ci.updated',
   'source.updated',
   'settings.changed',
   'messaging.status',
@@ -280,6 +281,7 @@ export const CLUSTER_EVENTS = ['node.*', 'leader.changed', 'job.*'];
 
 /** Live events after which GET /status is fetched again. */
 export const STATUS_EVENTS = [
+  'ci.updated',
   'job.*',
   'queue.*',
   'request.*',

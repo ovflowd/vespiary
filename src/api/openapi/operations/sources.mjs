@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { idParams } from '#api/helpers.mjs';
+import { fixBody, refreshBody } from '#git/ci/routes.mjs';
 import { acceptance } from '#integrations/terms.mjs';
 import {
   createSchema as remoteCreate,
@@ -20,7 +22,7 @@ import {
 } from '#sources/routes.mjs';
 
 import { V1 } from '../constants.mjs';
-import { ADMIN, READ } from '../roles.mjs';
+import { ADMIN, READ, ORCHESTRATOR } from '../roles.mjs';
 
 /** @import { Operation } from '../types.d.ts' */
 
@@ -29,6 +31,28 @@ const ADMINS_ONLY =
 
 /** @type {Operation[]} */
 const PROJECTS = [
+  {
+    method: 'POST',
+    path: `${V1}/projects/:id/ci/refresh`,
+    id: 'refreshCI',
+    tag: 'Projects',
+    summary: 'Refresh default branch CI or a published job commit',
+    roles: ADMIN,
+    params: idParams,
+    body: refreshBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/projects/:id/ci/fix`,
+    id: 'fixCI',
+    tag: 'Projects',
+    summary: 'Queue a reviewed fix for a failing default branch commit',
+    roles: ORCHESTRATOR,
+    action: 'queue',
+    params: idParams,
+    body: fixBody,
+    status: 201,
+  },
   {
     method: 'GET',
     path: `${V1}/projects/:id/snapshot`,

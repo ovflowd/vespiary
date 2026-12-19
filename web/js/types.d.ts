@@ -176,6 +176,7 @@ export interface UsageWindow {
 
 /** GET /status. */
 export interface Status {
+  redMain?: { project: string; name: string; branch: string; detail: string }[];
   now: number;
   node: {
     id: string;
