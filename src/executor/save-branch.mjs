@@ -68,7 +68,12 @@ export const commitAndPush = async (runtime, item, settings) => {
 
     return result;
   } finally {
-    await transport.dispose();
+    // Cleanup must never mask a protected-ref change reported by finalize.
+    await bestEffort(
+      runtime,
+      { what: 'clean up the git transport', jobId: item.id },
+      transport.dispose
+    );
     await bestEffort(
       runtime,
       { what: 'revoke the commit token', jobId: item.id },

@@ -1,5 +1,5 @@
 import { conflict } from '#core/errors.mjs';
-import { assertJobBranch, isProtectedBranch } from '#services/job-branch.mjs';
+import { assertJobBranch, protectedRefMatcher } from '#services/job-branch.mjs';
 
 /** @import {GitOptions, WorkspaceContext} from './types.d.ts' */
 
@@ -11,20 +11,16 @@ const protocol = ['-c', 'protocol.version=2'];
 /**
  * @param {string} refs - Git's symbolic and resolved refs
  * @param {string} destination - Full destination ref
- * @param {string[]} rules - Protected branches including the live default
+ * @param {(ref: string) => boolean} isProtected - Matches protected branch refs
  */
-const inspectTips = (refs, destination, rules) => {
+const inspectTips = (refs, destination, isProtected) => {
   const protectedTips = new Set();
   const protectedRefs = new Set();
   let error = null;
   let expected = '';
   for (const line of refs.split('\n')) {
     const [value, name] = line.split('\t');
-    if (
-      name === 'HEAD' ||
-      (name?.startsWith('refs/heads/') &&
-        isProtectedBranch(name.slice('refs/heads/'.length), rules))
-    ) {
+    if (name === 'HEAD' || (name && isProtected(name))) {
       protectedTips.add(value);
       protectedRefs.add(line);
     }
@@ -83,7 +79,8 @@ export const inspectBranch = async (target, pushOptions, args) => {
     throw conflict('push refused: default remote branch');
   }
   assertJobBranch(branch, rules);
-  const tips = inspectTips(refs, destination, rules);
+  const isProtected = protectedRefMatcher(rules);
+  const tips = inspectTips(refs, destination, isProtected);
   if (tips.error) {
     return tips.error;
   }
@@ -95,7 +92,7 @@ export const inspectBranch = async (target, pushOptions, args) => {
     destination,
     expected,
     advertise,
-    rules,
+    isProtected,
     protectedRefs: tips.protectedRefs,
   };
 };
@@ -108,9 +105,9 @@ export const inspectBranch = async (target, pushOptions, args) => {
  * @param {boolean} accepted - Whether push reported success
  */
 export const verifyCreation = async (before, commit, accepted) => {
-  const { destination, rules, protectedRefs } = before;
+  const { destination, isProtected, protectedRefs } = before;
   const refs = await before.advertise().catch(() => null);
-  const after = inspectTips(refs ?? '', destination, rules);
+  const after = inspectTips(refs ?? '', destination, isProtected);
   const changed = protectedRefs.symmetricDifference(after.protectedRefs);
   let reason;
   if (!refs) {

@@ -31,18 +31,36 @@ export const branchRules = (project, globalBases = []) => {
 };
 
 /**
- * @param {string} branch - Unqualified remote branch
+ * A configured name like origin/foo can also be a literal branch on the remote.
  * @param {string[]} rules - Current policy and remote default
+ * @returns {(ref: string) => boolean} Matcher for full refnames
  */
-export const isProtectedBranch = (branch, rules) =>
-  ['main', 'master', 'release/*', ...rules].some(rule => {
-    const name = rule
-      .replace(/^(?:refs\/(?:heads\/|remotes\/origin\/)|origin\/)/i, '')
-      .toLowerCase();
-    return name.endsWith('*')
-      ? branch.toLowerCase().startsWith(name.slice(0, -1))
-      : branch.toLowerCase() === name;
-  });
+export const protectedRefMatcher = rules => {
+  const names = new Set();
+  const prefixes = new Set();
+  for (const rule of ['main', 'master', 'release/*', ...rules]) {
+    const literal = rule.toLowerCase();
+    const normalized = literal.replace(
+      /^(?:refs\/(?:heads\/|remotes\/origin\/)|origin\/)/,
+      ''
+    );
+    for (const name of [literal, normalized]) {
+      const ref = `refs/heads/${name}`;
+      if (ref.endsWith('*')) {
+        prefixes.add(ref.slice(0, -1));
+      } else {
+        names.add(ref);
+      }
+    }
+  }
+  return ref => {
+    const name = ref.toLowerCase();
+    return (
+      names.has(name) ||
+      prefixes.values().some(prefix => name.startsWith(prefix))
+    );
+  };
+};
 
 /**
  * @param {string} branch - Unqualified job branch
@@ -53,7 +71,7 @@ export const assertJobBranch = (branch, rules) => {
     !rules ||
     !/^(?![-/])(?!.*\.\.)[\w./-]+$/.test(branch) ||
     /^(?:refs|origin)\//i.test(branch) ||
-    isProtectedBranch(branch, rules)
+    protectedRefMatcher(rules)(`refs/heads/${branch}`)
   ) {
     throw invalid('protected or invalid job branch');
   }
