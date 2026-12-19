@@ -106,6 +106,10 @@ const AccountDialogs = ({ adding, replacing, loggingIn, open, reload }) => {
 export const AccountsPanel = () => {
   const accounts = useResource(signal => api.get('/accounts', { signal }), []);
   const windows = useWindowsByAccount();
+  const swarm = useResource(
+    signal => api.get('/settings/swarm', { signal }),
+    []
+  ).data?.value;
   const [dialog, setDialog] = useState(
     /** @type {{ adding?: boolean, replacing?: any, loggingIn?: any }} */ ({})
   );
@@ -141,7 +145,7 @@ export const AccountsPanel = () => {
         ${sorted.map(
           account =>
             html`<${AccountRow}
-              account=${account}
+              account=${{ ...account, fallbackFor: swarm?.fallbacks?.some((/** @type {string} */ spec) => spec.split(/[:@]/)[0] === account.provider) ? swarm.provider : null }}
               windows=${windows.get(account.id)}
               reload=${accounts.reload}
               onReplace=${(/** @type {any} */ replacing) => setDialog({ replacing })}

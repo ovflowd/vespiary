@@ -34,6 +34,7 @@ export const orchestratorInstanceSchema = z.strictObject({
     message: `"${MAIN_ORCHESTRATOR}" is reserved for the default orchestrator`,
   }),
   provider: providerId.default('claude'),
+  fallbacks: z.array(providerId).optional(),
   model: modelId.nullable().default(null),
   account: z.string().min(1).nullable().default(null),
   mode: z.enum(['tmux', 'headless']).default('tmux'),
@@ -43,6 +44,7 @@ export const orchestratorInstanceSchema = z.strictObject({
 export const orchestratorSchema = z
   .strictObject({
     provider: providerId.default('claude'),
+    fallbacks: z.array(providerId).optional(),
     model: modelId.nullable().default(null),
     account: z.string().min(1).nullable().default(null),
     mode: z.enum(['tmux', 'headless']).default('tmux'),
@@ -76,25 +78,49 @@ export const orchestratorSchema = z
   })
   .prefault({});
 
+const chain = z.array(
+  z
+    .string()
+    .min(1)
+    .max(220)
+    .refine(spec => {
+      const [target, effort, ...extra] = spec.split('@');
+      if (
+        extra.length ||
+        (effort !== undefined &&
+          !['low', 'medium', 'high', 'xhigh'].includes(effort))
+      ) {
+        return false;
+      }
+      const [id, ...model] = target.split(':');
+      return (
+        providerId.safeParse(id).success &&
+        (!model.length || modelId.safeParse(model.join(':')).success)
+      );
+    }, 'Expected provider or provider:model')
+);
+const policy = z.strictObject({
+  allowedProviders: z.array(providerId).optional(),
+  fallbacks: chain.optional(),
+});
+
 export const swarmSchema = z
   .strictObject({
     provider: providerId.default('codex'),
     model: modelId.nullable().default(null),
-    fallbacks: z
-      .array(
-        z
-          .string()
-          .min(1)
-          .max(220)
-          .refine(spec => {
-            const [id, ...model] = spec.split(':');
-            return (
-              providerId.safeParse(id).success &&
-              (!model.length || modelId.safeParse(model.join(':')).success)
-            );
-          }, 'Expected provider or provider:model')
+    fallbacks: chain.default([]),
+    allowedProviders: z.array(providerId).optional(),
+    projectPolicies: z.record(z.string(), policy).optional(),
+    jobPolicies: z.record(z.string(), policy).optional(),
+    usageAlerts: z
+      .record(
+        z.string(),
+        z.strictObject({
+          thresholds: z.array(z.number().int().min(1).max(100)).optional(),
+          pause: z.boolean().optional(),
+        })
       )
-      .default([]),
+      .optional(),
     maxConcurrentJobs: nonNegativeInt.max(MAX_CONCURRENT_JOBS).default(3),
     maxAttempts: positiveInt.max(MAX_JOB_ATTEMPTS).default(3),
     defaultMode: z.enum(['rw', 'ro']).default('rw'),

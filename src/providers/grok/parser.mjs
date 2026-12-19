@@ -51,6 +51,7 @@ const parseEnd = end => {
   const event = {
     type: 'result',
     isError: endFailed(end),
+    ...(typeof end.error === 'string' ? { message: end.error } : {}),
     sessionId: end.sessionId,
   };
   const usage = runTotalUsage(end);
@@ -70,7 +71,11 @@ const parseEnd = end => {
  */
 const parseError = error => {
   /** @type {ProviderEvent} */
-  const event = { type: 'error', message: String(error.message ?? 'error') };
+  const event = {
+    type: 'error',
+    isError: true,
+    message: String(error.message ?? 'error'),
+  };
   const usage = runTotalUsage(error);
   if (usage) {
     event.usage = usage;

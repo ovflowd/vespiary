@@ -2,11 +2,7 @@ import { conflict } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { MODEL_REJECTION } from '#providers/limits.mjs';
 
-import {
-  ACTIVE_STATES_SQL,
-  JOB_ERROR_MAX,
-  MAX_USAGE_LIMIT_REQUEUES,
-} from '../constants.mjs';
+import { ACTIVE_STATES_SQL, JOB_ERROR_MAX } from '../constants.mjs';
 import { toJson } from '../utils.mjs';
 import { rejectModel } from './fallbacks.mjs';
 import { schedulingMetadata } from './metadata.mjs';
@@ -139,9 +135,7 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
  * @returns {Promise<FailureOutcome>} What happened to the job
  */
 export const applyFailure = async (deps, row, failure) => {
-  const requeues = schedulingMetadata(row).usageLimitRequeues ?? 0;
-  const usageLimited =
-    requeues < MAX_USAGE_LIMIT_REQUEUES ? failure.usageLimited : undefined;
+  const { usageLimited } = failure;
   const attempts = Number(row.attempts) + (usageLimited ? 0 : 1);
   const error = scrubText(failure.error, JOB_ERROR_MAX, failure.guardToken);
   const modelRejected =

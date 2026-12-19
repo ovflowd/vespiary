@@ -145,7 +145,11 @@ export const AccountRow = ({ account, windows, reload, onReplace, onLogin }) =>
       <div class="muted small">${account.id}</div>
     </th>
     <td>
-      ${providerLabel(account.provider)}<${LoginTool} id=${account.provider} />
+      ${providerLabel(account.provider)}
+      ${account.fallbackFor ? html`<div class="small">Fallback for ${account.fallbackFor}</div>` : null}
+      ${account.cooldownUntil > Date.now() ? html`<div>Cooldown until <${Time} at=${account.cooldownUntil} /></div>` : null}<${LoginTool}
+        id=${account.provider}
+      />
     </td>
     <td class="small">
       ${AUTH_KIND_LABELS[account.authKind] ?? account.authKind}

@@ -52,3 +52,19 @@ export const exhausted = async ({ store, clock }) => {
     until: Number(row.until),
   }));
 };
+
+/**
+ * A known reset supersedes the generic error delay for the same failure.
+ * @param {Account} account - Account
+ * @param {number} now - Lease time
+ * @param {number} delay - Default delay
+ */
+export const availableNow = (account, now, delay) => {
+  if (limitedNow(account, now)) {
+    return false;
+  }
+  const last = account.lastErrorAt;
+  return (
+    last === null || last < (account.cooldownUntil ?? 0) || now - last >= delay
+  );
+};

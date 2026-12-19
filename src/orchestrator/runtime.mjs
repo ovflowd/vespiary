@@ -133,10 +133,22 @@ export class OrchestratorRuntime {
    *
    * @returns {Promise<Settings['orchestrator']>} The settings
    */
-  async orchestratorSettings() {
+  async primarySettings() {
     const section = await this.services.settings.get('orchestrator');
 
     return settingsFor(section, this.id);
+  }
+
+  /** @type {Settings['orchestrator']['provider']|null} */
+  alternate = null;
+  handoff = '';
+
+  /** Resolve the active provider without changing the configured primary. */
+  async orchestratorSettings() {
+    const primary = await this.primarySettings();
+    return this.alternate
+      ? { ...primary, provider: this.alternate, model: null, account: null }
+      : primary;
   }
 
   /**

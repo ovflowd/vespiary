@@ -53,18 +53,19 @@ export const ManagedField = ({ label, managed }) =>
  * @param {FieldProps} props - The field
  * @returns {Markup} A textarea of KEY=value lines
  */
-export const RecordField = ({ label, value, onChange, hint }) => {
+export const RecordField = ({ label, value, onChange, hint, schema }) => {
+  const nested = schema?.additionalProperties?.type === 'object';
   const [text, setText] = useState(
     Object.entries(value ?? {})
-      .map(([key, item]) => `${key}=${item}`)
+      .map(([key, item]) => `${key}=${nested ? JSON.stringify(item) : item}`)
       .join('\n')
   );
   const [error, setError] = useState(/** @type {string | null} */ (null));
   /** @param {string} next - The edited lines */
   const update = next => {
     setText(next);
-    /** @type {Record<string, string>} */
-    const record = {};
+    /** @type {Record<string, unknown>} */
+    const record = Object.create(null);
     for (const line of next.split('\n')) {
       if (!line.trim()) {
         continue;
@@ -77,7 +78,13 @@ export const RecordField = ({ label, value, onChange, hint }) => {
         return;
       }
 
-      record[line.slice(0, index).trim()] = line.slice(index + 1);
+      const raw = line.slice(index + 1);
+      try {
+        record[line.slice(0, index).trim()] = nested ? JSON.parse(raw) : raw;
+      } catch {
+        setError('Use ID followed by = and a JSON object.');
+        return;
+      }
     }
 
     setError(null);
@@ -91,7 +98,7 @@ export const RecordField = ({ label, value, onChange, hint }) => {
     multiline=${true}
     rows=${3}
     mono=${true}
-    placeholder="KEY=value"
+    placeholder=${nested ? 'ID={"fallbacks":["grok"]}' : 'KEY=value'}
     hint=${hint}
     error=${error}
   />`;

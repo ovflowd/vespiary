@@ -12,7 +12,7 @@ import {
   USAGE_WINDOWS_KV,
   USAGE_WINDOWS_MAX,
 } from './constants.mjs';
-import { getValue, setValue } from './kv.mjs';
+import { createKvService, getValue, setValue } from './kv.mjs';
 import { bindOperations, parseInput } from './utils.mjs';
 
 /** @import { ObservedWindow } from '#providers/types.d.ts' */
@@ -24,6 +24,7 @@ import { bindOperations, parseInput } from './utils.mjs';
  * } from './types.d.ts'
  */
 
+/** @typedef {ServiceDeps & {settings:import('./types.d.ts').SettingsService}} WindowDeps */
 const WEEK_MINUTES = 7 * 24 * 60;
 
 /**
@@ -156,6 +157,26 @@ const accountWindows = async (deps, accountId) => {
 };
 
 /**
+ * Account-wide windows must all have reset before a job can start.
+ * @param {ServiceDeps} deps - Services
+ * @param {string} id - Account
+ */
+export const fullUntil = async (deps, id) => {
+  const windows = await accountWindows(deps, id);
+  return Math.max(
+    0,
+    ...windows
+      .filter(w => (peakPercent([w], deps.clock.now()) ?? 0) >= 100)
+      .map(
+        w =>
+          w.resetsAt ??
+          w.observedAt +
+            (w.windowMinutes ?? USAGE_WINDOW_DEFAULT_MINUTES) * MINUTE_MS
+      )
+  );
+};
+
+/**
  * Coarse headroom, so small differences leave the order to least recent use.
  *
  * @param {number | null} peak - The fullest window, null when unknown
@@ -202,6 +223,14 @@ export const rankByHeadroom = async (deps, accounts, now) => {
  * @returns {Promise<void>}
  */
 export const forgetAccountWindows = async ({ store }, accountId) => {
+  await store.run(
+    "DELETE FROM kv WHERE namespace IN ('usage-history','usage-stale') AND key = ?",
+    [`account:${accountId}`]
+  );
+  await store.run(
+    "DELETE FROM kv WHERE namespace = 'usage-alerts' AND substr(key,1,?) = ?",
+    [accountId.length + 9, `account:${accountId}:`]
+  );
   await store.run('DELETE FROM kv WHERE namespace = ? AND key = ?', [
     USAGE_WINDOWS_KV,
     windowsKey({ provider: '', accountId }),
@@ -238,18 +267,105 @@ const boundWindow = (window, now) => {
 };
 
 /**
+ * Claim each threshold once across nodes, even when reset estimates drift.
+ * @param {WindowDeps} deps - Service dependencies
+ * @param {UsageWindowsRecord} record - Latest readings
+ */
+const notify = async (deps, record) => {
+  const { accountId, provider, windows } = record;
+  const now = deps.clock.now();
+  const swarm = await deps.settings.get('swarm');
+  const config = swarm.usageAlerts?.[accountId ?? provider];
+
+  for (const window of windows) {
+    if (!windowActive(window, now) || window.usedPercent === null) {
+      continue;
+    }
+    const until =
+      window.resetsAt ??
+      window.observedAt +
+        (window.windowMinutes ?? USAGE_WINDOW_DEFAULT_MINUTES) * MINUTE_MS;
+    if (
+      accountId &&
+      config?.pause &&
+      window.usedPercent >= 100 &&
+      !MODEL_WINDOW_KINDS.includes(window.kind)
+    ) {
+      await deps.store.run(
+        'UPDATE accounts SET cooldown_until = ? WHERE id = ? AND provider = ? AND COALESCE(cooldown_until,0) < ?',
+        [until, accountId, provider, until]
+      );
+    }
+    await alertThresholds(deps, record, window, {
+      until,
+      thresholds: config?.thresholds ?? [80, 90, 100],
+    });
+  }
+};
+
+/**
+ * @param {WindowDeps} deps - Services
+ * @param {UsageWindowsRecord} record - Source
+ * @param {ObservedWindow} window - Current window
+ * @param {{until:number,thresholds:number[]}} options - Alert policy
+ */
+const alertThresholds = async (deps, record, window, { until, thresholds }) => {
+  const { provider, accountId } = record;
+  const kv = createKvService(deps);
+  const now = deps.clock.now();
+  for (const threshold of thresholds) {
+    if ((window.usedPercent ?? 0) < threshold) {
+      continue;
+    }
+    const key = `${windowsKey(record)}:${window.kind}:${threshold}`;
+    const last = await kv.get('usage-alerts', key);
+    if (last > now) {
+      continue;
+    }
+    const claimed = await kv.compareAndSet('usage-alerts', key, last, until);
+    if (claimed) {
+      const minutes = Math.ceil((until - now) / MINUTE_MS);
+      const duration =
+        minutes >= 60 ? `${Math.ceil(minutes / 60)}h` : `${minutes}m`;
+      await deps.tx.append(
+        'alert',
+        { kind: 'account', id: accountId ?? provider },
+        {
+          kind: 'usage.threshold',
+          level: threshold === 100 ? 'error' : 'warn',
+          threshold,
+          until,
+          text: `${provider} ${accountId ?? 'default'} ${window.kind} reached ${threshold}% · resets in ${duration}`,
+        }
+      );
+    }
+  }
+};
+/**
+ * Record and notify in the same transaction.
+ * @param {WindowDeps} deps - Services
+ * @param {z.input<typeof recordSchema>} input - Readings
+ */
+const record = (deps, input) =>
+  deps.tx.run(async () => {
+    const next = await save(deps, input);
+    await notify(deps, next);
+    return next;
+  });
+/**
  * Records the usage windows a run reported, keeping the newest of each kind.
  *
- * @param {ServiceDeps} deps - The store, master key and clock
+ * @param {WindowDeps} deps - The store, master key and clock
  * @param {z.input<typeof recordSchema>} input - Who ran and what it reported
  * @returns {Promise<UsageWindowsRecord>} What is known now
  */
-const record = async (deps, input) => {
+const save = async (deps, input) => {
   const data = parseInput(recordSchema, input, 'usage windows');
   const key = windowsKey(data);
   const known = await readRecord(deps, key);
   const now = deps.clock.now();
   const reported = data.windows.map(window => boundWindow(window, now));
+  await saveHistory(deps, key, reported);
   const windows = newestWindows(known?.windows ?? [], reported).slice(
     0,
     USAGE_WINDOWS_MAX
@@ -264,7 +380,7 @@ const record = async (deps, input) => {
 /**
  * The windows of one account, or of a provider's runs without an account.
  *
- * @param {ServiceDeps} deps - The store and master key
+ * @param {WindowDeps} deps - The store and master key
  * @param {{ provider: string, accountId: string | null }} source - Who ran
  * @returns {Promise<UsageWindowsRecord | null>} The record, or null when none
  * was seen
@@ -274,7 +390,7 @@ const get = (deps, source) => readRecord(deps, windowsKey(source));
 /**
  * The windows of the account the orchestrator's latest state event names.
  *
- * @param {ServiceDeps} deps - The store and master key
+ * @param {WindowDeps} deps - The store and master key
  * @param {Record<string, unknown> | undefined} state - The event's data
  * @returns {Promise<UsageWindowsRecord | null>} The record, or null when the
  * event names no account or none was seen
@@ -289,7 +405,7 @@ const ofOrchestrator = (deps, state) => {
  * Every account's and provider's last seen windows, with the account's label;
  * windows of removed accounts are left out.
  *
- * @param {ServiceDeps} deps - The store and master key
+ * @param {WindowDeps} deps - The store and master key
  * @returns {Promise<(UsageWindowsRecord & { label: string | null })[]>} The
  * records, by provider and label
  */
@@ -299,6 +415,7 @@ const list = async deps => {
     [USAGE_WINDOWS_KV]
   );
   const accounts = await deps.store.all('SELECT id, label FROM accounts');
+  const swarm = await deps.settings.get('swarm');
   const labels = new Map(
     accounts.map(row => [String(row.id), String(row.label)])
   );
@@ -310,8 +427,15 @@ const list = async deps => {
       continue;
     }
 
+    const history = await getValue(deps, 'usage-history', String(row.key));
     records.push({
       ...found,
+      windows: found.windows.map(window => ({
+        ...window,
+        history: history?.[window.kind] ?? [],
+        thresholds: swarm.usageAlerts?.[found.accountId ?? found.provider]
+          ?.thresholds ?? [80, 90, 100],
+      })),
       label: found.accountId ? (labels.get(found.accountId) ?? null) : null,
     });
   }
@@ -327,8 +451,78 @@ const list = async deps => {
  * The usage windows (5-hour session, weekly) of each provider account, as
  * runs last reported them.
  *
- * @param {ServiceDeps} deps - The store, master key and clock
+ * @param {WindowDeps} deps - The store, master key and clock
  * @returns The usage windows service
  */
 export const createUsageWindowsService = deps =>
-  bindOperations(deps, { record, get, ofOrchestrator, list });
+  bindOperations(deps, { record, get, ofOrchestrator, list, checkStale });
+
+/**
+ * Warn once per stalled feed while the last observation is still relevant.
+ * @param {WindowDeps} deps - Services
+ */
+const checkStale = async deps => {
+  const records = await list(deps);
+  const now = deps.clock.now();
+  const kv = createKvService(deps);
+  for (const source of records) {
+    const latest = Math.max(...source.windows.map(w => w.observedAt));
+    if (
+      latest > now - 60 * MINUTE_MS ||
+      !source.windows.some(w => windowActive(w, now))
+    ) {
+      continue;
+    }
+    const key = windowsKey(source);
+    const previous = await kv.get('usage-stale', key);
+    if (previous === latest) {
+      continue;
+    }
+    const claimed = await kv.compareAndSet(
+      'usage-stale',
+      key,
+      previous,
+      latest
+    );
+    if (claimed) {
+      await deps.tx.append(
+        'alert',
+        { kind: 'account', id: source.accountId ?? source.provider },
+        {
+          kind: 'usage.stale',
+          level: 'warn',
+          text: `Usage data stale for ${source.provider} ${source.label ?? 'default'}`,
+        }
+      );
+    }
+  }
+};
+
+/**
+ * Keep the last reading per quarter hour, bounded to one week per kind.
+ * @param {WindowDeps} deps - Services
+ * @param {string} key - Account
+ * @param {ObservedWindow[]} windows - Readings
+ */
+const saveHistory = async (deps, key, windows) => {
+  const namespace = 'usage-history';
+  const history = await getValue(deps, namespace, key);
+  const data = Object.assign(Object.create(null), history);
+  for (const { kind, usedPercent, observedAt } of windows) {
+    if (usedPercent === null) {
+      continue;
+    }
+    const points = data[kind] ?? [];
+    if (points.at(-1)?.at >= observedAt) {
+      continue;
+    }
+    if (
+      Math.floor(points.at(-1)?.at / 900000) === Math.floor(observedAt / 900000)
+    ) {
+      points.pop();
+    }
+    points.push({ at: observedAt, value: usedPercent });
+    data[kind] = points.slice(-672);
+  }
+  await setValue(deps, { namespace, key, value: data });
+};

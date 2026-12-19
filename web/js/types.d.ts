@@ -164,6 +164,8 @@ export interface RegisteredPasskey {
 /** A provider usage window (5-hour session, weekly) as a run reported it. */
 export interface UsageWindow {
   kind: string;
+  history?: { at: number; value: number }[];
+  thresholds?: number[];
   usedPercent: number | null;
   resetsAt: number | null;
   windowMinutes: number | null;

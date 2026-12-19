@@ -1,5 +1,6 @@
 import { resolveHome } from '#core/paths.mjs';
 import { jobTotal } from '#executor/capacity.mjs';
+import { probeGrok } from '#providers/grok/probes.mjs';
 
 import { advisoriesCheck } from './advisories.mjs';
 import { agentChecks, reportedAgentChecks } from './agents.mjs';
@@ -101,6 +102,22 @@ const jobChecks = async (daemon, environment) => {
   const gpu = await gpuCheck({ config, env });
 
   const checks = [...agents, sandbox, gpu];
+  const grok = agents.find(check => check.id === 'agent:grok');
+  if (
+    grok?.status === 'ok' &&
+    daemon.settings?.providers?.grok?.via !== 'opencode'
+  ) {
+    const result = await probeGrok(env);
+    checks.push({
+      id: 'grok-job',
+      label: 'Grok can run a job',
+      status: result === 'success' ? 'ok' : 'warn',
+      detail:
+        result === 'auth'
+          ? 'Local probe needs XAI_API_KEY. Stored accounts were not tested.'
+          : result,
+    });
+  }
   if (daemon.settings?.executor?.limits) {
     const check = await limitsCheck(
       daemon.settings.executor,

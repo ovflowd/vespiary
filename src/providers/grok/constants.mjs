@@ -81,11 +81,16 @@ export const GROK_CREDENTIAL_ENV = Object.freeze(['XAI_API_KEY', 'GROK_HOME']);
  */
 export const GROK_PANE_HINTS = Object.freeze({
   busy: [/send a message to interrupt/i, ...OPENCODE_PANE_HINTS.busy],
-  ready: [...OPENCODE_PANE_HINTS.ready],
-  dialog: [...OPENCODE_PANE_HINTS.dialog],
-  limited: [],
-  prompt: [],
-  reply: [],
-  login: [],
+  ready: [/^\s*[❯›]\s*$/m, ...OPENCODE_PANE_HINTS.ready],
+  dialog: [
+    /Allow Grok to|Do you trust this folder/i,
+    ...OPENCODE_PANE_HINTS.dialog,
+  ],
+  limited: [
+    /^\s*(?:Error:|■|⚠)?\s*(?:you.ve hit your|usage limit|weekly limit|quota exceeded)/i,
+  ],
+  prompt: [/^[❯›] /],
+  reply: [/^\s*(?:Error:|■|⚠|●|Usage limit|Weekly limit|Quota exceeded)/i],
+  login: [/Sign in to Grok|grok login --device-code/i],
   setup: [],
 });

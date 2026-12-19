@@ -55,6 +55,43 @@ const detailOf = (window, now) => {
 };
 
 /**
+ * @param {UsageWindow} window - Time series of observed utilization
+ */
+const timeline = window => {
+  const points = window.history ?? [];
+  if (points.length < 2) {
+    return null;
+  }
+  const first = points[0].at;
+  const span = (points.at(-1)?.at ?? first) - first;
+  const line = points
+    .map(
+      p => `${((p.at - first) * 300) / span},${101 - Math.min(p.value, 100)}`
+    )
+    .join(' ');
+  return html`<figure>
+    <svg
+      role="img"
+      aria-label=${`${window.kind} usage history`}
+      viewBox="0 0 300 103"
+      width="100%"
+      height="90"
+    >
+      ${(window.thresholds ?? []).map(t => html`<line x1="0" x2="300" y1=${101 - t} y2=${101 - t} stroke="currentColor" stroke-dasharray="4 4" />`)}
+      <polyline
+        points=${line}
+        stroke="currentColor"
+        stroke-width="2"
+        fill="none"
+      />
+    </svg>
+    <figcaption class="muted small">
+      ${ago(first)} – ${ago(first + span)}
+    </figcaption>
+  </figure>`;
+};
+
+/**
  * An account's usage windows as meters that turn red near the limit, with
  * when they were last reported. A window whose reset has passed shows empty.
  *
@@ -74,11 +111,13 @@ export const UsageWindows = ({ windows, empty = 'None reported' }) => {
   return html`<div class="usage-windows">
     ${list.map(
       window =>
-        html`<${Meter}
-          label=${WINDOW_LABELS[window.kind] ?? window.kind}
-          value=${window.resetsAt !== null && window.resetsAt <= now ? 0 : window.usedPercent}
-          detail=${detailOf(window, now)}
-        />`
+        html`<div>
+          <${Meter}
+            label=${WINDOW_LABELS[window.kind] ?? window.kind}
+            value=${window.resetsAt !== null && window.resetsAt <= now ? 0 : window.usedPercent}
+            detail=${[detailOf(window, now), ...(window.thresholds ?? []).map(n => `${((window.usedPercent ?? 0) >= n && (window.resetsAt ?? Infinity) > now ? '✓ ' : '· ') + n}%`)].join(' ')}
+          />${timeline(window)}
+        </div>`
     )}
     <span class="muted small">As of <${Time} at=${newest} /></span>
   </div>`;

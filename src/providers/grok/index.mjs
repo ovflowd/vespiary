@@ -10,6 +10,7 @@ import {
 } from './constants.mjs';
 import { detectGrok } from './detect.mjs';
 import { parseGrokLine } from './parser.mjs';
+import { grokWindows } from './probes.mjs';
 
 /**
  * @import {
@@ -106,6 +107,7 @@ export const createGrokAdapter = () => ({
   buildExec: grokBuilder('exec'),
   buildInteractive: grokBuilder('interactive'),
   buildHeadlessTurn: grokBuilder('headless'),
+  readUsageWindows: grokWindows,
   parseOutputLine: parseGrokLine,
   paneHints: GROK_PANE_HINTS,
 });

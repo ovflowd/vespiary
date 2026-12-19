@@ -366,7 +366,7 @@
           "Status"
         ],
         "summary": "List the usage windows last seen",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThe 5-hour and weekly windows last seen per account, and per provider for runs without an account.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nLatest usage windows, configured percentage thresholds and sampled history per account or node login.",
         "responses": {
           "200": {
             "description": "OK",
@@ -3422,6 +3422,22 @@
                           "mlx"
                         ]
                       },
+                      "fallbacks": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "claude",
+                            "codex",
+                            "opencode",
+                            "grok",
+                            "copilot",
+                            "perplexity",
+                            "ollama",
+                            "mlx"
+                          ]
+                        }
+                      },
                       "model": {
                         "default": null,
                         "anyOf": [
@@ -3544,6 +3560,22 @@
                                 "mlx"
                               ]
                             },
+                            "fallbacks": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "claude",
+                                  "codex",
+                                  "opencode",
+                                  "grok",
+                                  "copilot",
+                                  "perplexity",
+                                  "ollama",
+                                  "mlx"
+                                ]
+                              }
+                            },
                             "model": {
                               "default": null,
                               "anyOf": [
@@ -3640,6 +3672,117 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 220
+                        }
+                      },
+                      "allowedProviders": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "claude",
+                            "codex",
+                            "opencode",
+                            "grok",
+                            "copilot",
+                            "perplexity",
+                            "ollama",
+                            "mlx"
+                          ]
+                        }
+                      },
+                      "projectPolicies": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "allowedProviders": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "claude",
+                                  "codex",
+                                  "opencode",
+                                  "grok",
+                                  "copilot",
+                                  "perplexity",
+                                  "ollama",
+                                  "mlx"
+                                ]
+                              }
+                            },
+                            "fallbacks": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 220
+                              }
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "jobPolicies": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "allowedProviders": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "claude",
+                                  "codex",
+                                  "opencode",
+                                  "grok",
+                                  "copilot",
+                                  "perplexity",
+                                  "ollama",
+                                  "mlx"
+                                ]
+                              }
+                            },
+                            "fallbacks": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 220
+                              }
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "usageAlerts": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "thresholds": {
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 100
+                              }
+                            },
+                            "pause": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
                         }
                       },
                       "maxConcurrentJobs": {
@@ -9552,6 +9695,22 @@
                       "ollama",
                       "mlx"
                     ]
+                  },
+                  "fallbacks": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "claude",
+                        "codex",
+                        "opencode",
+                        "grok",
+                        "copilot",
+                        "perplexity",
+                        "ollama",
+                        "mlx"
+                      ]
+                    }
                   },
                   "model": {
                     "default": null,

@@ -1,3 +1,4 @@
+import { capacityNote } from '../../components/failover.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { LongValue } from '../../components/long-value.mjs';
 import { Markdown } from '../../components/markdown.mjs';
@@ -105,7 +106,8 @@ const JobResources = ({ job }) => html`
  */
 const WhereItRuns = ({ job, nodeName }) =>
   html`<${Entry} term="Agent">
-      ${job.provider}${job.model ? ` · ${job.model}` : ''}${job.accountId ? ` · ${job.accountId}` : ''}
+      ${job.provider}
+      ${capacityNote(job)}${job.model ? ` · ${job.model}` : ''}${job.accountId ? ` · ${job.accountId}` : ''}
     <//>
     <${JobResources} job=${job} />
     ${typeof job.metadata?.fallback?.reason === 'string' ? html`<${Entry} term="Fallback">${job.metadata.fallback.reason}<//>` : null}

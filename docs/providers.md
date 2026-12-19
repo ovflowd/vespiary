@@ -246,6 +246,20 @@ key. For other providers, use a login account (`opencode auth login`).
 
 ## Grok
 
+Grok Build 1.0.116 was checked locally for version detection, device-code login options,
+headless prompt flags, streaming authentication errors and `usage --json`. In an isolated
+home the CLI reported that plan usage was unavailable. The probe accepts percentage windows
+with `usedPercent`, `resetsAt` and an optional `kind` or `windowMinutes`. That JSON shape,
+successful responses, quota errors and crashes were tested with fakes. Live installation,
+device authorization, API key access, account usage, MCP calls, sandbox behavior, tmux
+interaction and switching between authenticated providers remain unverified.
+
+Use Accounts to add an API key or choose CLI login and Sign in for device authorization.
+With Grok detected, `vespiary doctor` runs a one-turn local probe in an empty home with tools
+disabled. It can use the local `XAI_API_KEY` and consume a small amount of quota. It cannot
+verify stored account credentials. A successful result requires a clean exit and a successful
+stream terminator.
+
 ```sh
 vespiary install agents grok
 vespiary config set providers.grok.via cli

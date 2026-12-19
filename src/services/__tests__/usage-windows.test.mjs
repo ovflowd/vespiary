@@ -92,6 +92,53 @@ describe('usage windows service', () => {
     );
   });
 
+  it('alerts once per threshold and rearms at reset', async () => {
+    const account = await codexAccount('alerts');
+    for (const percent of [90, 95, 100, 100]) {
+      await t.services.usageWindows.record({
+        accountId: account.id,
+        provider: 'codex',
+        windows: [seen('weekly', percent)],
+      });
+    }
+    assert.deepEqual(
+      t.eventsOf('alert').map(e => e.data.threshold),
+      [80, 90, 100]
+    );
+    t.clock.advance(HOUR);
+    await t.services.usageWindows.record({
+      accountId: account.id,
+      provider: 'codex',
+      windows: [seen('weekly', 81)],
+    });
+    assert.equal(t.eventsOf('alert').length, 4);
+  });
+
+  it('uses custom markers and warns only once about stale observations', async () => {
+    const { usageWindows, settings, accounts } = t.services;
+    const { id } = await codexAccount('custom');
+    await settings.update('swarm', {
+      usageAlerts: { [id]: { thresholds: [72], pause: true } },
+    });
+    await usageWindows.record({
+      provider: 'codex',
+      accountId: id,
+      windows: [seen('weekly', 100, { resetsAt: t.clock.now() + 2 * HOUR })],
+    });
+    const account = await accounts.get(id);
+    assert.equal(account.cooldownUntil, t.clock.now() + 2 * HOUR);
+    t.clock.advance(HOUR);
+    await usageWindows.checkStale();
+    await usageWindows.checkStale();
+    assert.deepEqual(
+      t.eventsOf('alert').map(e => e.data.kind),
+      ['usage.threshold', 'usage.stale']
+    );
+    t.clock.advance(HOUR);
+    const ready = await accounts.candidates('codex');
+    assert.equal(ready[0]?.id, id);
+  });
+
   it('rejects malformed windows', async () => {
     await assert.rejects(
       t.services.usageWindows.record({

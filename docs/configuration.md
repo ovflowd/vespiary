@@ -195,6 +195,14 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 - `vespiary usage --by role` counts its tokens as role `orchestrator`. In `tmux` mode only a Claude
   Code orchestrator is counted; headless turns are counted for every provider.
 
+Set `orchestrator.fallbacks` or an instance's `fallbacks` to an ordered array of provider
+ids. The configured provider comes first. The default then tries Claude, Grok and Codex,
+skipping duplicates and alternatives without configured accounts. An explicit list also
+permits node logins where supported. Use `[]` to disable switching. A failed start gets
+a five-minute hold. A replacement keeps the session for at least five minutes before
+returning to a recovered preferred provider. Every move starts with the board and open
+requests and emits an alert and restart event.
+
 ### swarm
 
 | Key                       | Default | Meaning                                                                                              |
@@ -209,6 +217,31 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | `swarm.review.enabled`    | `true`  | The orchestrator reviews finished work with a review job                                             |
 | `swarm.review.provider`   | `null`  | Provider for review jobs; `null` uses the job's own. A different one catches different mistakes.     |
 | `swarm.review.maxRounds`  | `5`     | Review rounds before the orchestrator stops and asks a human                                         |
+
+Set `swarm.allowedProviders` to restrict the initial provider and every fallback. An empty
+array blocks all providers. Set `swarm.projectPolicies` and `swarm.jobPolicies` to objects
+keyed by project and job ID. Each entry accepts `allowedProviders` and `fallbacks`. All
+allowlists apply together. The job chain takes precedence over the project chain, then the
+swarm chain. Account pins stay on their account. Set policies before leasing a job.
+For example, to allow Grok and a local model as alternatives, run
+
+```sh
+vespiary config set swarm.fallbacks '["grok:grok-4.7@high","ollama:qwen3:8b"]'
+vespiary config set swarm.allowedProviders '["codex","grok","ollama"]'
+```
+
+The optional effort suffix is `@low`, `@medium`, `@high` or `@xhigh`. Choose an effort the
+target supports. Vespiary passes effort to Grok Build, Codex and Claude. Queued jobs show
+when capacity is expected back if a reset is known. A short rate limit, overload or failed
+authentication holds the account for five minutes.
+
+`swarm.usageAlerts` maps account IDs (or provider IDs for node logins) to options.
+For example, `{"acc_example":{"thresholds":[75,90,100],"pause":true}}` sets three alerts
+per window and holds the account until reset at 100%. The default thresholds are 80, 90
+and 100. The scheduler already skips full accounts. The optional pause keeps the cooldown
+even if a later reading drops before reset. Alerts use the existing notification settings.
+The scheduled janitor warns when an active feed has gone an hour without an observation.
+See the Usage timeline or run `vespiary usage` to check the markers.
 
 ### providers
 

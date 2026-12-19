@@ -24,9 +24,13 @@ const AUDIT_COLUMNS = [
  *
  * @param {Output} out - The output
  * @param {any} usage - `GET /usage`
+ * @param {any[]} limits - Quota windows
  * @returns {void}
  */
-const printUsage = (out, usage) => {
+const printUsage = (out, usage, limits) => {
+  if (limits.length) {
+    out.table(limitRows(limits), LIMIT_COLUMNS);
+  }
   out.table(usage.rows, USAGE_COLUMNS, { empty: 'no usage recorded' });
 
   if (usage.rows.length === 0) {
@@ -94,7 +98,8 @@ export const registerReportCommands = (io, program) => {
       until: ctx.opts.until,
     });
 
-    ctx.out.result(body, data => printUsage(ctx.out, data));
+    const limits = await fetchLimits(client);
+    ctx.out.result(body, data => printUsage(ctx.out, data, limits));
   });
 
   registerLimits(io, usage);

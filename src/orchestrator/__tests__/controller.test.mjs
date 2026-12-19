@@ -116,6 +116,36 @@ describe('orchestrator controller (tmux mode)', () => {
     await h.close();
   });
 
+  it('moves a limited session and waits five minutes before returning', async () => {
+    await h.services.settings.update('orchestrator', { fallbacks: ['codex'] });
+    const { runtime } = h.orchestrator;
+    const now = h.clock.now();
+    runtime.guard.usageLimit = {
+      text: 'weekly limit',
+      since: now,
+      resetsAt: now + MIN,
+      retriedFor: null,
+      busyTicks: 0,
+    };
+    await h.orchestrator.tick();
+    assert.equal(runtime.alternate, 'codex');
+    assert.match(
+      h.provider.builds.at(-1)?.initialPrompt ?? '',
+      /Handoff from claude/
+    );
+    h.clock.advance(MIN);
+    await h.orchestrator.tick();
+    assert.equal(runtime.alternate, 'codex');
+    h.clock.advance(4 * MIN);
+    await h.orchestrator.tick();
+    assert.equal(runtime.alternate, null);
+    assert.equal(
+      h.eventsOf('alert').filter(e => e.data.kind === 'orchestrator.moved')
+        .length,
+      2
+    );
+  });
+
   it('starts a session through the launcher with a private env file and the resume prompt', async () => {
     await h.orchestrator.tick();
     assert.equal(h.tmux.sessions.length, 1);

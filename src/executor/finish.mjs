@@ -296,6 +296,32 @@ const coolAccount = async (runtime, item, { failure, output, limit, now }) => {
 };
 
 /**
+ * @param {JobStatus} status - Failed run
+ * @param {string} output - Diagnostic
+ * @param {number} now - Failure time
+ */
+const providerLimit = (status, output, now) => {
+  const temporary =
+    status.reason !== 'setup-error' &&
+    (SHORT_RATE_LIMIT_PATTERN.test(output) ||
+      /not signed in|invalid api key|authentication failed|unauthorized|expired token|\b401\b|service unavailable/i.test(
+        output
+      ) ||
+      (status.reason === 'spawn-error' &&
+        /ENOENT|EACCES|not found/i.test(output)));
+  return (
+    usageLimitOf(output, now) ??
+    (temporary
+      ? {
+          text: SHORT_RATE_LIMIT_PATTERN.test(output)
+            ? 'rate limited'
+            : 'provider unavailable',
+          resetsAt: now + 300000,
+        }
+      : null)
+  );
+};
+/**
  * Fails the job (retryable unless it timed out or its agent could not start),
  * cooling its account down after a rate or usage limit. A usage limit is the
  * account's, not the job's: the job goes back to the queue without using up an
@@ -332,7 +358,7 @@ const fail = async (runtime, item, status) => {
   const output = `${diagnosis}\n${stderrTail}`;
   const now = runtime.ctx.clock.now();
   const agentFailed = !resource && status && item.stopping === null;
-  const limit = agentFailed ? usageLimitOf(output, now) : null;
+  const limit = agentFailed ? providerLimit(status, output, now) : null;
   if (!resource) {
     await coolAccount(runtime, item, { failure, output, limit, now });
   }

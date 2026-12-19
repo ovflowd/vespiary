@@ -280,6 +280,27 @@ const agentSigning = async (runtime, item, grant, all) => {
   return config;
 };
 
+/** @param {TrackedJob["state"]["job"]} job - Leased target */
+const effortArgs = job => {
+  const effort = job.metadata.fallback?.effort;
+  return ['low', 'medium', 'high', 'xhigh'].includes(effort)
+    ? {
+        codex: ['-c', `model_reasoning_effort="${effort}"`],
+        grok: ['--reasoning-effort', effort],
+        claude: ['--effort', effort],
+      }[/** @type {'codex'|'grok'|'claude'} */ (job.provider)]
+    : undefined;
+};
+/**
+ * @param {TrackedJob["state"]["job"]} job - Job
+ * @param {Settings['providers'][keyof Settings['providers']]} settings - Defaults
+ */
+const withEffort = (job, settings) => {
+  const args = effortArgs(job);
+  return args
+    ? { ...settings, extraArgs: [...settings.extraArgs, ...args] }
+    : settings;
+};
 /**
  * Everything an attempt needs before its wrapper starts: job directory,
  * account, workspace, prompt, agent access, provider files, setup and
@@ -316,7 +337,7 @@ export const prepare = async (runtime, item) => {
 
   const invocation = adapter.buildExec({
     cwd: workspace.cwd,
-    settings,
+    settings: withEffort(job, settings),
     allProviders: providers,
     model: item.state.model,
     mode: job.mode,

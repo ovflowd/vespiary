@@ -24,6 +24,12 @@ export const Reported = {
       {
         kind: 'weekly',
         usedPercent: 93,
+        history: [
+          { at: Date.now() - 3 * HOUR, value: 53 },
+          { at: Date.now() - 2 * HOUR, value: 80 },
+          { at: Date.now() - HOUR, value: 93 },
+        ],
+        thresholds: [80, 90, 100],
         resetsAt: Date.now() + 50 * HOUR,
         windowMinutes: 10_080,
         observedAt: Date.now() - 60_000,

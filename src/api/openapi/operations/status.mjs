@@ -73,7 +73,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'List the usage windows last seen',
     description:
-      'The 5-hour and weekly windows last seen per account, and per provider for runs without an account.',
+      'Latest usage windows, configured percentage thresholds and sampled history per account or node login.',
     roles: READ,
   },
   {

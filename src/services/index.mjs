@@ -83,7 +83,7 @@ export const createServices = options => {
     integrationCache: createIntegrationCacheService(deps),
     webChat: createWebChatService(deps),
     usage: createUsageService(deps),
-    usageWindows: createUsageWindowsService(deps),
+    usageWindows: createUsageWindowsService({ ...deps, settings }),
     samples: createSamplesService(deps),
     nodes: createNodesService(deps),
     tokens: createTokensService(deps),

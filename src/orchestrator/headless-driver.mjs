@@ -264,7 +264,9 @@ export class HeadlessDriver {
       return null;
     }
 
-    const saved = await runtime.kvGet(this.#sessionKey(current.provider));
+    const prior = await runtime.kvGet(this.#sessionKey(current.provider));
+    const saved = runtime.handoff ? null : prior;
+    runtime.handoff = '';
     const prepared = await this.setup.prepare('headless', {
       preferAccount: saved?.accountId,
     });
@@ -439,8 +441,8 @@ export class HeadlessDriver {
     await runtime.kvSet('node', runtime.nodeId);
     const previous = await runtime.kvGet(this.#sessionKey(current.provider));
     const prompt = await this.#resumePrompt({
-      reason,
-      continued: Boolean(previous),
+      reason: runtime.handoff + reason,
+      continued: Boolean(previous) && !runtime.handoff,
     });
     this.startTurn(prompt, 'start');
   }

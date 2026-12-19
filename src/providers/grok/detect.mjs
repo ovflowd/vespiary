@@ -31,6 +31,17 @@ const detectGrokBuild = async (command, env) => {
     };
   }
 
+  if (
+    !help.ok ||
+    !['--prompt-file', '--permission-mode', '--cwd'].every(flag =>
+      help.output.includes(flag)
+    )
+  ) {
+    return {
+      installed: false,
+      detail: `${command} lacks Grok Build job flags`,
+    };
+  }
   return { ...found, via: 'cli' };
 };
 

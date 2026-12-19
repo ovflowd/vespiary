@@ -18,6 +18,7 @@ import {
 } from './constants.mjs';
 import { subscribeEvents } from './controller-events.mjs';
 import { soloCoordinator } from './coordinator.mjs';
+import { routeSession } from './failover.mjs';
 import { usageLimitedOf } from './guard.mjs';
 import { HeadlessDriver } from './headless-driver.mjs';
 import { identityOf } from './instances.mjs';
@@ -138,6 +139,9 @@ export class Orchestrator {
     this.runtime.session = null;
   }
 
+  /** @type {Map<string,number>} */
+  unavailableUntil = new Map();
+  dwellUntil = 0;
   /**
    * One guard pass, run serially with the other session work.
    *
@@ -165,6 +169,7 @@ export class Orchestrator {
       return;
     }
 
+    await routeSession(this);
     if (settings.mode === 'headless') {
       await this.headless.tick();
     } else {

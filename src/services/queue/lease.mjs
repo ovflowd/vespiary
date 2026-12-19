@@ -17,6 +17,7 @@ import { runsProviderJobs } from '../nodes.mjs';
 import { fromJson, sqlList, toJson } from '../utils.mjs';
 import { applyFailure } from './failure.mjs';
 import { routeJob, recordFallback, fallbackPolicy } from './fallbacks.mjs';
+import { schedulingMetadata } from './metadata.mjs';
 import { claim, assertHolder, jobSubject, lockJob, reload } from './rows.mjs';
 
 /** @import { Row, SqlValue, StoreDriver } from '#store/types.d.ts' */
@@ -53,17 +54,6 @@ const HAS_GPU_LABEL = {
     'EXISTS (SELECT 1 FROM json_each(jobs.labels) WHERE value IN (SELECT value FROM json_each(?)))',
   postgres: 'labels @> ?::jsonb',
 };
-
-/**
- * Holds a job while its account waits for a usage limit to reset: every
- * enabled account of its provider (a provider without accounts runs on the
- * CLI's own login), or the account it is pinned to. Binds the time twice.
- */
-const NOT_LIMITED = `jobs.provider NOT IN (
-         SELECT provider FROM accounts WHERE enabled = 1
-         GROUP BY provider HAVING MIN(COALESCE(cooldown_until, 0)) > ?)
-       AND (jobs.account_id IS NULL OR jobs.account_id NOT IN (
-         SELECT id FROM accounts WHERE cooldown_until > ?))`;
 
 /**
  * The job an earlier request with the same id leased, when the node still
@@ -205,22 +195,14 @@ const gpuFull = async ({ store }, { nodeId, gpuCapacity }) => {
  *
  * @param {QueueDeps} deps - The store
  * @param {LeaseRequest} request - The lease request
- * @param {{ now: number, skip: string[], gpuWaits: boolean, routing: boolean, offset:number }} filter - The
- * current time, providers the node may not take now (its platform never
+ * @param {{ skip: string[], gpuWaits: boolean, offset:number }} filter - The
+ * providers the node may not take now (its platform never
  * runs them, or they are at their limit), and whether GPU jobs must wait
  * @returns {Promise<Row[]>} The candidates
  */
-const findCandidates = (
-  { store },
-  request,
-  { now, skip, gpuWaits, routing, offset }
-) => {
+const findCandidates = ({ store }, request, { skip, gpuWaits, offset }) => {
   /** @type {SqlValue[]} */
-  const params = [
-    ...(routing ? [] : [now]),
-    request.nodeId,
-    toJson(request.labels ?? []),
-  ];
+  const params = [request.nodeId, toJson(request.labels ?? [])];
   let projectFilter = '';
 
   if (request.projects?.length) {
@@ -242,10 +224,6 @@ const findCandidates = (
     params.push(...skip);
   }
 
-  if (!routing) {
-    params.push(now, now);
-  }
-
   let gpuFilter = '';
   if (gpuWaits) {
     gpuFilter = `AND NOT ${HAS_GPU_LABEL[store.driver]}`;
@@ -254,13 +232,12 @@ const findCandidates = (
 
   return store.all(
     `SELECT * FROM jobs
-     WHERE state = 'queued' AND COALESCE(created_by, '') <> 'merge-queue' ${routing ? '' : 'AND (available_at IS NULL OR available_at <= ?)'}
+     WHERE state = 'queued' AND COALESCE(created_by, '') <> 'merge-queue'
        AND (node_affinity IS NULL OR node_affinity = ?)
        AND ${LABELS_FIT[store.driver]}
        ${projectFilter}
        ${fileFilter}
        ${providerFilter}
-       ${routing ? '' : `AND ${NOT_LIMITED}`}
        ${gpuFilter}
      ORDER BY priority DESC, rank ASC, created_at ASC LIMIT ${LEASE_CANDIDATES} OFFSET ${offset}`,
     params
@@ -277,24 +254,20 @@ const findCandidates = (
 const claimFirst = async (deps, request, filter) => {
   const { now, skip } = filter;
   const policy = await fallbackPolicy(deps, request);
-  const routing = policy && { ...policy, skip, now };
+  const routing = { ...policy, skip, now };
   const token = randomToken(LEASE_TOKEN_BYTES);
   const lease = { nodeId: request.nodeId, token, now };
 
   for (let offset = 0; ; offset += LEASE_CANDIDATES) {
     const candidates = await findCandidates(deps, request, {
       ...filter,
-      skip: skip.filter(id => !policy?.reasons.has(id)),
-      routing: Boolean(policy),
+      skip: skip.filter(id => !policy.reasons.has(id)),
       offset,
     });
     for (const candidate of candidates) {
-      let decision;
-      if (routing) {
-        decision = await routeJob(deps, candidate, routing);
-        if (decision === null) {
-          continue;
-        }
+      const decision = await routeJob(deps, candidate, routing);
+      if (decision === null) {
+        continue;
       }
       const claimed = await claim(deps, candidate, lease);
       if (!claimed) {
@@ -302,6 +275,15 @@ const claimFirst = async (deps, request, filter) => {
       }
       if (decision) {
         await recordFallback(deps, candidate, decision);
+      } else {
+        const metadata = schedulingMetadata(candidate);
+        if (metadata.waitingForCapacity) {
+          delete metadata.waitingForCapacity;
+          await deps.store.run('UPDATE jobs SET metadata = ? WHERE id = ?', [
+            toJson(metadata),
+            candidate.id,
+          ]);
+        }
       }
       return candidate;
     }

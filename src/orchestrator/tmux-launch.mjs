@@ -50,7 +50,7 @@ export const buildInteractiveInvocation = async (
   const prompt = await buildResumePrompt({
     services: runtime.services,
     now: runtime.clock.now(),
-    reason,
+    reason: runtime.handoff + reason,
     nodeName,
     continued,
   });
@@ -60,6 +60,7 @@ export const buildInteractiveInvocation = async (
     resume: continued,
   });
   await writeInvocationFiles(invocation.files);
+  runtime.handoff = '';
 
   return invocation;
 };

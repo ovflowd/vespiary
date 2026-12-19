@@ -806,7 +806,7 @@ for (const driver of DRIVERS) {
       assert.equal(resumed.availableAt, null);
     });
 
-    it('requeues a usage-limited failure without using up an attempt, up to a cap', async () => {
+    it('requeues a usage-limited failure without using up an attempt across repeated outages', async () => {
       const job = await enqueue('limited', { maxAttempts: 1 });
       for (let round = 0; round < 20; round += 1) {
         const leased = await t.services.queue.lease({ nodeId: 'n1' });
@@ -825,7 +825,7 @@ for (const driver of DRIVERS) {
       }
 
       assert.equal(t.eventsOf('job.requeued')[0]?.data.reason, 'usage_limit');
-      // Past the cap it counts, so a job cannot requeue forever.
+
       const last = await t.services.queue.lease({ nodeId: 'n1' });
       const parked = await t.services.queue.fail(
         job.id,
@@ -835,8 +835,33 @@ for (const driver of DRIVERS) {
           usageLimited: { availableAt: t.clock.now() },
         }
       );
-      assert.equal(parked.state, 'parked');
-      assert.equal(parked.attempts, 1);
+      assert.equal(parked.state, 'queued');
+      assert.equal(parked.attempts, 0);
+    });
+
+    it('intersects restrictions and carries effort on an authorized replacement', async () => {
+      const job = await enqueue('restricted');
+      const { queue, settings } = t.services;
+      await settings.update('swarm', {
+        projectPolicies: {
+          [project.id]: { allowedProviders: ['claude', 'grok'] },
+        },
+        jobPolicies: {
+          [job.id]: {
+            allowedProviders: ['codex', 'grok'],
+            fallbacks: ['claude', 'grok:next@high'],
+          },
+        },
+      });
+      const blocked = await queue.lease({
+        nodeId: 'n1',
+        unavailable: { grok: 'missing' },
+      });
+      assert.equal(blocked, null);
+      const leased = await queue.lease({ nodeId: 'n1' });
+      assert.equal(leased?.provider, 'grok');
+      assert.equal(leased?.model, 'next');
+      assert.equal(leased?.metadata.fallback.effort, 'high');
     });
 
     it('reserves scheduling history at enqueue', async () => {
@@ -891,6 +916,29 @@ for (const driver of DRIVERS) {
         assert.equal(replacement?.provider, withFallback ? 'grok' : undefined);
       });
     }
+
+    it('can return from Grok when the original resets before the fallback', async () => {
+      const { queue, settings, jobs } = t.services;
+      await settings.update('swarm', { fallbacks: ['grok'] });
+      const job = await enqueue('return');
+      const now = t.clock.now();
+      for (const ms of [1000, 60000]) {
+        const lease = await queue.lease({ nodeId: 'n1' });
+        assert.equal(lease?.provider, ms === 1000 ? 'codex' : 'grok');
+        await queue.fail(job.id, String(lease?.leaseToken), {
+          error: 'weekly limit',
+          usageLimited: { availableAt: now + ms },
+        });
+      }
+      const wait = await queue.lease({ nodeId: 'n1' });
+      assert.equal(wait, null);
+      const pending = await jobs.get(job.id);
+      assert.equal(pending.metadata.waitingForCapacity.until, now + 1000);
+      t.clock.advance(1000);
+      const next = await queue.lease({ nodeId: 'n1' });
+      assert.equal(next?.provider, 'codex');
+      assert.equal(next?.attempts, 0);
+    });
 
     it('remembers every CLI cooldown until reset', async () => {
       const { queue, settings } = t.services;

@@ -46,9 +46,18 @@ const windowCell = (windows, kind, now = Date.now()) => {
       ? `${Math.round(window.usedPercent)}%`
       : '?';
 
-  return window.resetsAt === null
-    ? used
-    : `${used} (${formatTime(window.resetsAt, now)})`;
+  const markers = (window.thresholds ?? [])
+    .map(
+      (/** @type {number} */ n) =>
+        `${(window.usedPercent >= n ? '✓' : '·') + n}%`
+    )
+    .join(' ');
+  return (
+    (window.resetsAt === null
+      ? used
+      : `${used} (${formatTime(window.resetsAt, now)})`) +
+    (markers ? ` ${markers}` : '')
+  );
 };
 
 /**
@@ -129,6 +138,12 @@ export const limitRows = limits =>
       account: record.label ?? '(node login)',
       window: windowLabel(window.kind),
       used: window.usedPercent,
+      markers: (window.thresholds ?? [])
+        .map(
+          (/** @type {number} */ n) =>
+            `${(window.usedPercent >= n ? '✓' : '·') + n}%`
+        )
+        .join(' '),
       resetsAt: window.resetsAt,
       observedAt: window.observedAt,
     }))
@@ -141,6 +156,7 @@ export const LIMIT_COLUMNS = Object.freeze(
     { key: 'account' },
     { key: 'window' },
     { key: 'used', format: 'percent', align: 'right' },
+    { key: 'markers' },
     { key: 'resets', from: 'resetsAt', format: 'time' },
     { key: 'seen', label: 'as of', from: 'observedAt', format: 'time' },
   ])

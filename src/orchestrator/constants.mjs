@@ -280,6 +280,7 @@ export const WINDOWS_POLL_MS = 60_000;
 export const WINDOWS_ENV_KEYS = Object.freeze([
   'HOME',
   'CODEX_HOME',
+  'GROK_HOME',
   'CLAUDE_CONFIG_DIR',
   'VESPIARY_STATUS_LINE_FILE',
 ]);

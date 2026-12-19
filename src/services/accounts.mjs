@@ -6,7 +6,7 @@ import { conflict, invalid, notFound, unavailable } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
-import { exhausted, limitedNow, setCooldown } from './account-limits.mjs';
+import { availableNow, exhausted, setCooldown } from './account-limits.mjs';
 import {
   ACCOUNT_COOLDOWN_MS,
   ACCOUNT_ERROR_MAX,
@@ -16,7 +16,11 @@ import {
   SECRET_MAX_BYTES,
 } from './constants.mjs';
 import { refToId } from './secrets.mjs';
-import { forgetAccountWindows, rankByHeadroom } from './usage-windows.mjs';
+import {
+  fullUntil,
+  forgetAccountWindows,
+  rankByHeadroom,
+} from './usage-windows.mjs';
 import {
   bindOperations,
   fromFlag,
@@ -76,13 +80,14 @@ export const updateSchema = z.strictObject({
  * @param {Row} row - The row
  * @returns {Promise<Account>} The account
  */
-const toAccount = async ({ secretsService }, row) => {
+const toAccount = async (deps, row) => {
+  const reset = await fullUntil(deps, row.id);
   /** @type {Account['secret']} */
   let secretState = { set: false };
 
   if (row.secret_id) {
     try {
-      const meta = await secretsService.get(row.secret_id);
+      const meta = await deps.secretsService.get(row.secret_id);
 
       secretState = { set: true, fingerprint: meta.fingerprint };
     } catch {
@@ -103,7 +108,7 @@ const toAccount = async ({ secretsService }, row) => {
     lastUsedAt: num(row.last_used_at),
     lastError: scrubText(row.last_error ?? '', ACCOUNT_ERROR_MAX) || null,
     lastErrorAt: num(row.last_error_at),
-    cooldownUntil: num(row.cooldown_until),
+    cooldownUntil: Math.max(reset, num(row.cooldown_until) ?? 0) || null,
   };
 };
 
@@ -169,16 +174,7 @@ const list = async (deps, query = {}) => {
     `SELECT * FROM accounts ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY provider, created_at`,
     params
   );
-  /** @type {Account[]} */
-  const accounts = [];
-
-  for (const row of rows) {
-    const account = await toAccount(deps, row);
-
-    accounts.push(account);
-  }
-
-  return accounts;
+  return Promise.all(rows.map(row => toAccount(deps, row)));
 };
 
 /**
@@ -437,11 +433,8 @@ const candidates = async (deps, provider, options = {}) => {
   const cooldownMs = options.cooldownMs ?? ACCOUNT_COOLDOWN_MS;
   const now = deps.clock.now();
   const accounts = await list(deps, { provider, enabled: true });
-  const free = accounts.filter(
-    account =>
-      (account.lastErrorAt === null ||
-        now - account.lastErrorAt >= cooldownMs) &&
-      !limitedNow(account, now)
+  const free = accounts.filter(account =>
+    availableNow(account, now, cooldownMs)
   );
 
   return rankByHeadroom(deps, free, now);
@@ -496,16 +489,9 @@ const bestAccount = async (deps, provider, options) => {
 
   const enabled = await list(deps, { provider, enabled: true });
   const now = deps.clock.now();
-  /**
-   * When an account's usage limit resets, or 0 when it has none now.
-   *
-   * @param {Account} account - The account
-   * @returns {number} The reset
-   */
+  /** @param {Account} account - Candidate */
   const resetOf = account =>
-    limitedNow(account, now)
-      ? /** @type {number} */ (account.cooldownUntil)
-      : 0;
+    (account.cooldownUntil ?? 0) > now ? (account.cooldownUntil ?? 0) : 0;
 
   return enabled.toSorted(
     (a, b) =>

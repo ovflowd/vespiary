@@ -252,6 +252,7 @@ export const createJanitorModule = (options = {}) => {
 
     try {
       await run(ctx, { apply: true, full: false });
+      await ctx.services.usageWindows.checkStale();
     } catch (error) {
       ctx.log.error({ err: error }, 'janitor pass failed');
     }

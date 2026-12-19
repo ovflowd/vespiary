@@ -1,3 +1,4 @@
+import { capacityNote } from '../../components/failover.mjs';
 import { JobActions } from '../../components/job-actions.mjs';
 import { PriorityBadge } from '../../components/job-priority.mjs';
 import { Badge, StateBadge, Time } from '../../components/ui.mjs';
@@ -66,7 +67,7 @@ export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
       />
     </td>
     <td class="small">
-      ${job.provider}
+      ${job.provider} ${capacityNote(job)}
       <div class="muted">${job.model ?? 'Provider default'}</div>
       ${typeof job.metadata?.fallback?.reason === 'string' ? html`<div>${job.metadata.fallback.reason}</div>` : null}
     </td>

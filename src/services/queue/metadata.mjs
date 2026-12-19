@@ -13,6 +13,7 @@ export const initialMetadata = input => {
   delete metadata.usageLimitUntil;
   delete metadata.usageLimitRequeues;
   delete metadata.fallback;
+  delete metadata.waitingForCapacity;
   delete metadata.runnerHold;
   delete metadata.parkReason;
   return metadata;

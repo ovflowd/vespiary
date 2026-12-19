@@ -21,8 +21,18 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'Restart the orchestrator with --continue when it stays idle this long.',
   'orchestrator.guard.heartbeatAfterMin':
     'Send people a heartbeat message after this many minutes of silence.',
+  'swarm.allowedProviders':
+    'All providers are allowed until you select a list. An empty list blocks every job.',
+  'swarm.projectPolicies':
+    'One project ID per line, for example p_example={"allowedProviders":["codex","grok"]}.',
+  'swarm.jobPolicies':
+    'One job ID per line, for example j_example={"fallbacks":["grok@high"]}.',
+  'swarm.usageAlerts':
+    'One account ID per line, for example acc_example={"thresholds":[80,90,100],"pause":true}.',
+  'orchestrator.fallbacks':
+    'After the preferred provider, try these providers in order. Defaults to Claude, Grok and Codex with configured accounts.',
   'swarm.fallbacks':
-    'Try in order when no account is available. Enter a provider or provider:model, such as ollama:qwen3:8b.',
+    'Try in order when no account is available. Enter a provider or provider:model, such as ollama:qwen3:8b or grok@high.',
   ...Object.fromEntries(
     PROVIDERS.map(({ id }) => [
       `providers.${id}.preferredModels`,

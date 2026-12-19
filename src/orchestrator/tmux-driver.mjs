@@ -158,7 +158,7 @@ export class TmuxDriver {
     // The CLI keeps its conversations in the account's home, so one made under
     // another account cannot continue.
     const continued =
-      resume && Boolean(started) && started.accountId === accountId;
+      resume && !runtime.handoff && started?.accountId === accountId;
     const invocation = await buildInteractiveInvocation(runtime, prepared, {
       reason,
       continued,

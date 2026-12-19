@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { confirmAction } from '../../components/dialog.mjs';
+import { Failover } from '../../components/failover.mjs';
 import { FormActions } from '../../components/fields.mjs';
 import { SchemaForm } from '../../components/schema-form.mjs';
 import { TabBar, TabLabel } from '../../components/tab-bar.mjs';
@@ -404,6 +405,7 @@ export const SectionEditor = ({ section, tabs, matches }) => {
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
     ${entry.data?.updatedBy ? html`<p class="muted small">Changed by ${entry.data.updatedBy}, <${Time} at=${entry.data.updatedAt} /></p>` : null}
+    ${section === 'swarm' ? html`<${Failover} draft=${draft} edit=${edit} />` : null}
     <${SectionFields}
       section=${section}
       tabs=${tabs}

@@ -195,11 +195,7 @@ export const SYSTEM_APPROVAL_KINDS = Object.freeze([
 
 /** How long an account that failed stays behind its healthy peers. */
 export const ACCOUNT_COOLDOWN_MS = 15 * MINUTE_MS;
-/**
- * Usage-limit failures a job may have without using up attempts: past this, a
- * job whose own output only mentions a usage limit cannot requeue forever.
- */
-export const MAX_USAGE_LIMIT_REQUEUES = 20;
+
 /**
  * Where the leader keeps the orchestrator's usage-limit pause, for the status,
  * the dashboard and the chat auto-reply on any node.
