@@ -195,6 +195,7 @@ export const copyPaneHints = hints => ({
   limited: [...hints.limited],
   prompt: [...hints.prompt],
   reply: [...hints.reply],
+  ...(hints.answer && { answer: [...hints.answer] }),
   login: [...hints.login],
   setup: [...hints.setup],
   ...(hints.select && { select: [...hints.select] }),

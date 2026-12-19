@@ -80,6 +80,7 @@ export const CODEX_PANE_HINTS = Object.freeze({
   ],
   prompt: [/^› \S/],
   reply: [/^\s*[•■⚠]/],
+  answer: [/^\s*•\s+\S/],
   // Its onboarding: how to sign in, the browser step, and whether to trust
   // the working directory. Each pattern pairs a title with the screen's own
   // numbered options or step, so a reply that quotes it does not match.

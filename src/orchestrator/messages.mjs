@@ -75,19 +75,21 @@ export const nudgeText = pending => {
 
 /**
  * The one nudge after a usage limit's reset: the CLI tries again only on a new
- * prompt.
+ * prompt. Include the deadline so successive retries remain distinguishable
+ * even when a bounded capture contains only identical refusals.
  *
  * @param {PendingWork} pending - The waiting work
+ * @param {number} due - The reset this retry belongs to
  * @returns {string} The line to type
  */
-export const usageRetryText = pending => {
+export const usageRetryText = (pending, due) => {
   const waiting = hasPendingWork(pending)
     ? ` Waiting: ${pending.requests.length} open request(s), ${pending.jobs.length} finished job(s) not acknowledged, ${pending.approvals.length} decided approval(s).`
     : '';
 
   return typeableLine(
     `Your usage limit should have reset. Pick up your loop where it stopped: get_live_status, list_requests and ` +
-      `queue_list, answer what waits, then set_status.${waiting} (automatic retry from Vespiary after your usage limit)`
+      `queue_list, answer what waits, then set_status.${waiting} (automatic retry from Vespiary for the reset at ${new Date(due).toISOString()})`
   );
 };
 

@@ -1975,18 +1975,56 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     assert.equal(status.usageLimited, null);
   });
 
-  for (const untimed of [true, false]) {
-    it(`retries queued work after a second headless failure (${untimed ? 'untimed limit' : 'connection error'})`, async () => {
+  it('delivers a manual headless message once after account cooldown', async () => {
+    await open();
+    const account = await addAccount(h, 'only');
+    await h.orchestrator.tick();
+    await turnEnded();
+    await h.services.accounts.setCooldown(account.id, {
+      until: h.clock.now() + 5 * MIN,
+      error: 'Usage limit reached',
+    });
+    const result = await h.orchestrator.nudge({
+      by: 'user:admin',
+      text: 'IMPORTANT_MESSAGE',
+    });
+    assert.deepEqual(result, { ok: true });
+    await turnEnded();
+    h.clock.advance(4 * MIN);
+    await h.orchestrator.tick();
+    await turnEnded();
+    assert.equal(h.provider.turns.length, 1);
+    h.clock.advance(MIN);
+    await h.orchestrator.tick();
+    await turnEnded();
+    await h.orchestrator.tick();
+    await turnEnded();
+    const prompts = h.provider.turns.map(turn => turn.initialPrompt).join('\n');
+    assert.equal(prompts.match(/IMPORTANT_MESSAGE/g)?.length, 1);
+  });
+
+  for (const failure of [
+    'untimed limit',
+    'expired reset',
+    'connection error',
+  ]) {
+    it(`retries queued work after a second headless failure (${failure})`, async () => {
       await open();
       // Drive every guard pass with the manual clock. A real-time debounce
       // could otherwise nudge again before the successful turn's reply.
       h.orchestrator.headless.wakeDebounceMs = MIN;
-      const errors = untimed
-        ? ['Usage limit reached.', 'Usage limit reached.']
-        : [
-            'Usage limit reached. Try again in 5 minutes.',
-            'Connection refused',
-          ];
+      const untimed = failure === 'untimed limit';
+      const errors =
+        failure === 'connection error'
+          ? [
+              'Usage limit reached. Try again in 5 minutes.',
+              'Connection refused',
+            ]
+          : Array(2).fill(
+              untimed
+                ? 'Usage limit reached.'
+                : 'Claude AI usage limit reached|1767225900'
+            );
       const build = h.provider.buildHeadlessTurn;
       assert.ok(build);
       h.provider.buildHeadlessTurn = opts => {
@@ -2013,7 +2051,7 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
       // still has the account cooling down.
       await turnEnded();
       assert.equal(h.provider.turns.length, 2);
-      if (untimed) {
+      if (failure !== 'connection error') {
         h.clock.advance(59 * MIN);
         await h.orchestrator.tick();
         assert.equal(h.provider.turns.length, 2);
@@ -2034,13 +2072,71 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     });
   }
 
+  const codexNotice = "■ You've hit your usage limit. Try again in 5 minutes.";
+
+  /** Run through the first automatic retry without observing a busy tick. */
+  const retryCodex = async () => {
+    await open({}, 'tmux');
+    await addAccount(h, 'only');
+    h.provider.paneHints = createCodexAdapter().paneHints;
+    await h.orchestrator.tick();
+    h.tmux.state.pane = `› check the queue\n\n${codexNotice}\n\n› `;
+    await h.orchestrator.tick();
+    h.clock.advance(5 * MIN);
+    await h.orchestrator.tick();
+    assert.equal(typedLines(h).length, 1);
+  };
+
+  it('keeps retrying identical Codex refusals in bounded scrollback', async () => {
+    await retryCodex();
+    let history = `› check the queue\n\n${codexNotice}\n\n`;
+    for (let attempt = 1; attempt <= 40; attempt++) {
+      const retry = typedLines(h).at(-1);
+      history += `› ${retry}\n\n${codexNotice}\n\n`;
+      h.tmux.state.pane = `${history}› \n  99% context left`
+        .split('\n')
+        .slice(-110)
+        .join('\n');
+      await h.orchestrator.tick();
+      h.clock.advance(5 * MIN);
+      await h.orchestrator.tick();
+      assert.equal(typedLines(h).length, attempt + 1);
+    }
+  });
+
+  it('waits for a Codex answer before announcing recovery', async () => {
+    await retryCodex();
+    const [retry] = typedLines(h);
+    const history = `› check the queue\n\n${codexNotice}\n\n› ${retry}\n\n`;
+    for (const pending of ['', '⚠ Reconnecting…', '■ Connection failed']) {
+      h.tmux.state.pane = `${history}${pending}\n\n› `;
+      await h.orchestrator.tick();
+      const waiting = await h.orchestrator.status();
+      assert.ok(waiting.usageLimited);
+    }
+  });
+
+  it('resumes queued work after a fast Codex reply to the retry', async () => {
+    await retryCodex();
+    const [retry] = typedLines(h);
+    const history = `› check the queue\n\n${codexNotice}\n\n› ${retry}\n\n`;
+    h.tmux.state.pane = `${history}• The queue is empty.\n\n› `;
+    await postRequest(h);
+    await h.orchestrator.tick();
+    h.clock.advance(25 * 60 * MIN);
+    await h.orchestrator.tick();
+    const status = await h.orchestrator.status();
+    assert.equal(status.usageLimited, null);
+    assert.equal(alertsOf(h, 'orchestrator.usage_restored').length, 1);
+    assert.match(String(typedLines(h)[1]), /request/i);
+  });
+
   it('renews an identical Codex notice only after a new prompt is answered', async () => {
     await open({}, 'tmux');
     const account = await addAccount(h, 'only');
     h.provider.paneHints = createCodexAdapter().paneHints;
     await h.orchestrator.tick();
-    const notice = "■ You've hit your usage limit. Try again in 5 minutes.";
-    h.tmux.state.pane = `› check the queue\n\n${notice}\n\n› \n  100% context left`;
+    h.tmux.state.pane = `› check the queue\n\n${codexNotice}\n\n› \n  100% context left`;
     await h.orchestrator.tick();
     h.clock.advance(5 * MIN);
     await h.orchestrator.tick();
@@ -2052,7 +2148,7 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     await h.orchestrator.tick();
     const unchanged = await h.services.accounts.get(account.id);
     assert.equal(unchanged.cooldownUntil, h.clock.now());
-    h.tmux.state.pane = `› check the queue\n\n${notice}\n\n› ${retry}\n\n${notice}\n\n› \n  99% context left`;
+    h.tmux.state.pane = `› check the queue\n\n${codexNotice}\n\n› ${retry}\n\n${codexNotice}\n\n› \n  99% context left`;
     await h.orchestrator.tick();
     const renewed = await h.services.accounts.get(account.id);
     assert.equal(renewed.cooldownUntil, h.clock.now() + 5 * MIN);
@@ -2087,6 +2183,32 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     await h.orchestrator.tick();
     const cooled = await h.services.accounts.get(target.id);
     assert.equal(cooled.cooldownUntil, h.clock.now() + 5 * MIN);
+  });
+
+  it('drops a legacy Claude pause when switching Claude accounts after upgrade', async () => {
+    await open({}, 'tmux');
+    await addAccount(h, 'original');
+    await h.orchestrator.tick();
+    h.tmux.state.pane =
+      "  ⎿  You've hit your weekly limit · resets Jan 3, 12am (UTC)\n\n> ";
+    await h.orchestrator.tick();
+    await h.orchestrator.stop();
+    const saved = await h.orchestrator.runtime.kvGet('guard');
+    // Before pause ownership was stored, only the launch recorded the account.
+    delete saved.usageLimit.owner;
+    await h.orchestrator.runtime.kvSet('guard', saved);
+    const target = await addAccount(h, 'replacement');
+    await h.services.settings.update('orchestrator', { account: target.id });
+    await h.orchestrator.start();
+    await h.orchestrator.restart({ by: 'user:admin' });
+    await postRequest(h);
+    await h.orchestrator.tick();
+    h.clock.advance(3 * 24 * 60 * MIN);
+    await h.orchestrator.tick();
+    const status = await h.orchestrator.status();
+    assert.equal(status.session?.accountId, target.id);
+    assert.equal(status.usageLimited, null);
+    assert.match(String(typedLines(h)[0]), /request/i);
   });
 
   it('drops a Claude pause when restarting tmux on a pinned Codex account', async () => {

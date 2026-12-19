@@ -14,7 +14,7 @@ import {
 import { launchTarget } from './instances.mjs';
 import { buildResumePrompt } from './resume.mjs';
 import { restoreLimit, turnLimit } from './usage-pause.mjs';
-import { flushEvents } from './wake-events.mjs';
+import { HeadlessWakes } from './wake-events.mjs';
 
 /** @import { Invocation, UsageEntry } from '#providers/types.d.ts' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
@@ -38,11 +38,7 @@ import { flushEvents } from './wake-events.mjs';
  * the next one.
  */
 export class HeadlessDriver {
-  /** @type {string[]} */
-  #wakeLines = [];
-
-  /** @type {NodeJS.Timeout | undefined} */
-  #wakeTimer;
+  #wakes = new HeadlessWakes(this);
 
   /** @type {Promise<TurnResult | null> | null} */
   #turn = null;
@@ -355,9 +351,9 @@ export class HeadlessDriver {
       this.#turn = null;
       this.termination = new HeadlessTermination();
 
-      if (this.#wakeLines.length > 0) {
-        this.#scheduleWake();
-      }
+      this.#wakes.settled(
+        (reason === 'manual' || reason === 'event') && this.lastTurn !== before
+      );
     }
   }
 
@@ -384,36 +380,11 @@ export class HeadlessDriver {
   }
 
   /**
-   * Starts the debounce timer unless it runs.
-   *
-   * @returns {void}
+   * @param {string} [line] - Direct message, or empty for a guard pass
+   * @param {boolean} [manual] - Send immediately when idle
    */
-  #scheduleWake() {
-    if (this.#wakeTimer || !this.runtime.active) {
-      return;
-    }
-
-    this.#wakeTimer = setTimeout(() => {
-      this.#wakeTimer = undefined;
-      void flushEvents(this, this.#wakeLines);
-    }, this.wakeDebounceMs);
-    this.#wakeTimer.unref?.();
-  }
-
-  /**
-   * Queues a line for the next turn and wakes the orchestrator once events stop
-   * arriving.
-   *
-   * @param {string} [line] - Direct owner or admin message. Ordinary events only schedule a guard pass.
-   * @returns {void}
-   */
-  wake(line = '') {
-    if (this.runtime.session?.mode === 'headless') {
-      if (line || !this.#wakeLines.length) {
-        this.#wakeLines.push(line);
-      }
-      this.#scheduleWake();
-    }
+  wake(line = '', manual = false) {
+    this.#wakes.wake(line, manual);
   }
 
   /**
@@ -427,7 +398,13 @@ export class HeadlessDriver {
     // If selection fails during cooldown there is no turn to report the
     // notice again. Keep the saved reset available to the guard.
     const { provider, account } = current;
-    this.#limited = restoreLimit(runtime.guard, provider, account ?? undefined);
+    const previous = await runtime.kvGet(this.#sessionKey(provider));
+    this.#limited = restoreLimit(
+      runtime.guard,
+      provider,
+      account ?? undefined,
+      previous?.accountId
+    );
     runtime.session = {
       ...launchTarget(current),
       accountId: null,
@@ -437,7 +414,6 @@ export class HeadlessDriver {
     };
     runtime.launches += 1;
     await runtime.kvSet('node', runtime.nodeId);
-    const previous = await runtime.kvGet(this.#sessionKey(current.provider));
     const prompt = await this.#resumePrompt(reason, Boolean(previous));
     this.startTurn(prompt, 'start');
   }
@@ -529,6 +505,9 @@ export class HeadlessDriver {
       await this.#perform(action, session);
     }
 
+    if (!this.#turn && !runtime.guard.usageLimit) {
+      this.#wakes.retry();
+    }
     if (!this.#turn) {
       await runtime.setState(
         result.status === 'working' ? 'idle' : result.status
@@ -546,7 +525,7 @@ export class HeadlessDriver {
    * @returns {Promise<boolean>} Whether the turn ended before the deadline
    */
   abort() {
-    this.#wakeLines = [];
+    this.#wakes.clear();
     this.halt();
     return this.termination.wait(this.#turn, this.runtime);
   }
@@ -558,8 +537,7 @@ export class HeadlessDriver {
    * @returns {void}
    */
   halt() {
-    clearTimeout(this.#wakeTimer);
-    this.#wakeTimer = undefined;
+    this.#wakes.halt();
     this.termination.halt(this.running);
   }
 

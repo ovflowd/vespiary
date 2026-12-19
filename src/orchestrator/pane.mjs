@@ -95,17 +95,19 @@ const limitNotice = (text, hints, now) => {
 
   const lines = text.trimEnd().split('\n');
   const { prompt, reply: start } = newestReply(lines, hints);
+  const replyKey =
+    prompt === -1
+      ? undefined
+      : paneSignature(lines.slice(prompt, start).join('\n').slice(1));
   const reply = start === -1 ? [] : lines.slice(start);
   const at = reply.findLastIndex(line => matchesAny(hints.limited, line));
-  if (at === -1) {
-    return { limited: null };
+  const last = reply.findLastIndex(line => matchesAny(hints.reply, line));
+  if (at === -1 || last > at) {
+    const answered = matchesAny(hints.answer ?? [], reply[last] ?? '');
+    return { limited: null, replyKey: answered ? replyKey : undefined };
   }
 
   const after = reply.slice(at + 1);
-  if (after.some(line => matchesAny(hints.reply, line))) {
-    return { limited: null };
-  }
-
   const blank = after.findIndex(line => line.trim() === '');
   const notice = collapseWhitespace(
     [reply[at], ...after.slice(0, blank === -1 ? undefined : blank)]
@@ -114,17 +116,10 @@ const limitNotice = (text, hints, now) => {
       .replace(/^\s*\W+\s*/u, '')
   );
 
-  // A retry can repeat the last prompt verbatim. Include its position among
-  // prompts, ignoring wrapping, draft input and the redrawing status footer.
-  const limited = { text: notice, resetsAt: parseResetsAt(notice, now) };
-  if (prompt === -1) {
-    return { limited };
-  }
-  const earlier = lines
-    .slice(0, prompt)
-    .filter(line => matchesAny(hints.prompt, line));
-  const key = paneSignature(lines.slice(prompt, start).join('\n'));
-  return { limited, replyKey: `${earlier.length}:${key}` };
+  return {
+    limited: { text: notice, resetsAt: parseResetsAt(notice, now) },
+    replyKey,
+  };
 };
 
 /**

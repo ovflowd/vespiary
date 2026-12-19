@@ -300,6 +300,8 @@ export interface PaneHints {
   prompt: RegExp[];
   /** The first line of the CLI's reply to a prompt. */
   reply: RegExp[];
+  /** A normal answer that confirms recovery, excluding warnings and errors. */
+  answer?: RegExp[];
   /** A sign-in screen: the CLI has no usable login. */
   login: RegExp[];
   /** A first-run screen: theme, security notes, folder trust, API key. */

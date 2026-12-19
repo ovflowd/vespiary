@@ -291,10 +291,10 @@ only quotes the words. While it is paused, the guard:
 - raises one `orchestrator.usage_limited` alert per pause, to every channel whatever the progress
   level, with the reset time;
 - once the reset has passed and the notice still shows, sends one nudge, because the CLI only tries
-  again on a new prompt (an hour after the notice when it gave no reset time). A headless
+  again on a new prompt (an hour after a notice with no future reset). A headless
   orchestrator keeps the events that arrive until then for the turn after the retry;
-- ends the pause when the session is busy two ticks in a row or spends tokens again, and raises
-  `orchestrator.usage_restored` with how long the pause lasted.
+- ends the pause when the session replies to the retry without another limit, is busy two ticks
+  in a row or spends tokens again. It raises `orchestrator.usage_restored` with the pause length.
 
 [`orchestrator.guard.usageLimitAlert`](configuration.md#orchestrator) turns the two alerts off; the
 pause stays. Someone who writes in a chat during a pause gets one reply per pause saying so and when

@@ -162,7 +162,12 @@ export class TmuxDriver {
       continued,
     });
     const cursor = await startTmuxSession(this, prepared, invocation);
-    restoreLimit(runtime.guard, prepared.adapter.id, accountId);
+    restoreLimit(
+      runtime.guard,
+      prepared.adapter.id,
+      accountId,
+      started?.accountId
+    );
     const session = await this.#recordStart(prepared, reason);
     const env = prepared.envFor(invocation);
     await this.usage.start(prepared.adapter, accountId, { cursor, env });
@@ -186,7 +191,12 @@ export class TmuxDriver {
     const started = await runtime.kvGet(this.#startedKey(settings.provider));
     const cursorAccount = await this.usage.adopt(settings.provider);
     const accountId = cursorAccount ?? started?.accountId ?? null;
-    restoreLimit(runtime.guard, settings.provider, accountId);
+    restoreLimit(
+      runtime.guard,
+      settings.provider,
+      accountId,
+      started?.accountId
+    );
     const stale = await this.setup.staleHooks(settings, started?.hookCommands);
     runtime.log.info('adopted the running orchestrator session');
 
@@ -379,6 +389,12 @@ export class TmuxDriver {
     const view = panes.classifyPane(text, provider.paneHints, now);
     const previous = runtime.guard.usageLimit;
     const limited = paneLimit(previous, view, session, now);
+    const answeredRetry =
+      previous?.retryKey !== undefined &&
+      previous.retryKey === view.replyKey &&
+      !limited &&
+      view.ready &&
+      !panes.blocksTyping(view);
     const pending = await runtime.gatherPending();
     const accountReady = await runtime.accountReady(session, view.screen);
     const result = evaluateGuard({
@@ -391,7 +407,7 @@ export class TmuxDriver {
         dialog: view.dialog,
         signature: panes.paneSignature(text),
         limited,
-        activity,
+        activity: activity || answeredRetry,
         screen: view.screen,
         prompt: view.prompt && {
           cli: provider.label,

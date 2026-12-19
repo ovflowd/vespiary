@@ -1,5 +1,6 @@
 import { MAX_LISTED, NUDGES_BEFORE_RESTART } from './constants.mjs';
 import { hasPendingWork, nudgeText, validDecision } from './messages.mjs';
+import { paneSignature } from './pane.mjs';
 
 /** @import { GuardAction, GuardSettings, GuardState, PaneObservation, PendingWork } from './types.d.ts' */
 /** @import { TmuxDriver } from './tmux-driver.mjs' */
@@ -179,6 +180,9 @@ export const sendWake = async (driver, action, previous) => {
     return;
   }
   if (action.type === 'nudge') {
+    if (runtime.guard.usageLimit) {
+      runtime.guard.usageLimit.retryKey = paneSignature(action.text);
+    }
     // Measure the final response interval from confirmation, after both captures.
     runtime.guard.lastNudgeAt = runtime.clock.now();
     for (const ref of action.approvalRefs) {

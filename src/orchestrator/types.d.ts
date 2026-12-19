@@ -179,6 +179,8 @@ export interface UsageLimitEpisode extends LimitNotice {
   since: number;
   /** The reset the guard already retried after, so it nudges once per reset. */
   retriedFor: number | null;
+  /** Fingerprint of the retry confirmed submitted to the pane. */
+  retryKey?: string;
   /** Ticks in a row it was seen busy: one could be the retry failing again. */
   busyTicks: number;
 }
@@ -197,7 +199,7 @@ export interface PaneObservation {
   signature: string | null;
   /** A usage-limit notice as its newest reply (tmux) or last turn (headless). */
   limited?: LimitNotice | null;
-  /** It used tokens since the last tick: a reply got through. */
+  /** It spent tokens or completed a reply to the submitted retry. */
   activity?: boolean;
   /** A sign-in or first-run screen it waits on (tmux only). */
   screen?: SetupScreen | null;

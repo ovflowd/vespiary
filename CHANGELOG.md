@@ -628,6 +628,11 @@ Each release's notes are its section of this file (see
 
 - Config imports accept older account weights from 101 to 1000 and cap them at 100.
 
+- Switching accounts after an upgrade clears the old account's usage pause. Orchestrators
+  retry repeated limits and resume queued work even when Codex replies between checks.
+- Headless orchestrators keep manual messages during account cooldowns and deliver them
+  when an account becomes available.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

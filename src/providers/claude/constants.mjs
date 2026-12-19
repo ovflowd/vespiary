@@ -103,6 +103,7 @@ export const CLAUDE_PANE_HINTS = Object.freeze({
   ],
   prompt: [/^[>❯] \S/],
   reply: [/^\s*[⏺●⎿]/],
+  answer: [/^\s*[⏺●]\s+\S/],
   // Without a usable login the TUI asks how to sign in, then waits on the
   // OAuth page's code; on a first run it asks for a theme, shows its security
   // notes and asks whether to trust the folder. None of them is a permission

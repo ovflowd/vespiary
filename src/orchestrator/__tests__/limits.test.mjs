@@ -83,6 +83,14 @@ describe('usage-limit notices in the pane', () => {
     assert.equal(view.limited?.resetsAt, NOW + 200 * 60_000);
   });
 
+  it('keeps the same refusal key as earlier prompts scroll out', () => {
+    const latest =
+      "› check\n■ You've hit your usage limit. Try again in 5 minutes.\n\n› ";
+    const full = classifyPane(`› previous\n• Done\n${latest}`, CODEX, NOW);
+    const trimmed = classifyPane(latest, CODEX, NOW + 5 * 60_000);
+    assert.equal(trimmed.replyKey, full.replyKey);
+  });
+
   it('reads nothing for a provider without limit hints', () => {
     const hints = { ...CLAUDE, limited: [] };
     assert.equal(

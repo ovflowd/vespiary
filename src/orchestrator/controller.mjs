@@ -487,8 +487,8 @@ export class Orchestrator {
       if (this.runtime.session?.mode !== 'headless') {
         await this.#typeNudge(line);
         this.runtime.guard.lastNudgeAt = this.runtime.clock.now();
-      } else if (!this.headless.startTurn(line, 'manual')) {
-        this.headless.wake(line);
+      } else {
+        this.headless.wake(line, true);
       }
     });
 

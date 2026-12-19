@@ -10,15 +10,18 @@ import { cooldownUntil, usageLimitOf } from '#providers/limits.mjs';
  * @param {GuardState} guard - The persisted guard
  * @param {string} provider - Active provider
  * @param {string | null} [accountId] - Selected account, undefined before selection
+ * @param {string | null} [previousAccount] - Last launch for a pre-upgrade pause
  * @returns {UsageLimit | null} The notice without the guard's retry bookkeeping
  */
-export const restoreLimit = (guard, provider, accountId) => {
+export const restoreLimit = (guard, provider, accountId, previousAccount) => {
   const pause = guard.usageLimit;
+  if (pause && !pause.owner && previousAccount !== undefined) {
+    pause.owner = { provider, accountId: previousAccount };
+  }
   const owner = pause?.owner;
   if (
-    owner &&
-    (owner.provider !== provider ||
-      (accountId !== undefined && owner.accountId !== accountId))
+    (owner && owner.provider !== provider) ||
+    (accountId !== undefined && owner?.accountId !== accountId)
   ) {
     guard.usageLimit = null;
     return null;
@@ -33,11 +36,16 @@ export const restoreLimit = (guard, provider, accountId) => {
  * @param {number} now - When the provider replied
  * @returns {LimitNotice} The guard's notice
  */
-const notice = (limit, { provider, accountId }, now) => ({
-  ...limit,
-  owner: { provider, accountId },
-  fallbackAt: limit.resetsAt === null ? cooldownUntil(limit, now) : undefined,
-});
+const notice = (limit, { provider, accountId }, now) => {
+  const resetsAt =
+    limit.resetsAt !== null && limit.resetsAt > now ? limit.resetsAt : null;
+  return {
+    text: limit.text,
+    resetsAt,
+    owner: { provider, accountId },
+    fallbackAt: resetsAt === null ? cooldownUntil(limit, now) : undefined,
+  };
+};
 
 /**
  * A different turn failure ends the pause without announcing a recovery.
@@ -71,7 +79,7 @@ export const paneLimit = (previous, view, session, now) => {
   }
   if (
     previous?.text === view.limited.text &&
-    previous.replyKey === view.replyKey
+    (view.replyKey === undefined || previous.replyKey === view.replyKey)
   ) {
     return previous;
   }
