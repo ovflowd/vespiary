@@ -177,12 +177,12 @@ const NodeJobs = ({ node, jobs }) => {
  * each child one more, so that in a `.node-grid` the same sections of the
  * cards in a row line up.
  *
- * @param {{ node: any, status?: Markup, children?: Markup }} props - The
+ * @param {{ node: any, jobLimit?:number, status?: Markup, children?: Markup }} props - The
  * node, badges of the page's own for its header, and the sections below the
  * stats (chart, capabilities, actions)
  * @returns {Markup} The card
  */
-export const NodeCard = ({ node, status, children }) => {
+export const NodeCard = ({ node, jobLimit, status, children }) => {
   const metrics = nodeMetrics(node.stats);
   /** @type {any[]} */
   const jobs = node.jobs ?? [];
@@ -216,7 +216,7 @@ export const NodeCard = ({ node, status, children }) => {
         detail=${html`<${DiskDetail} metrics=${metrics} />`}
       />
       <${NodeFacts} node=${node} metrics=${metrics} running=${jobs.length} />
-      <${NodeJobs} node=${node} jobs=${jobs} />
+      <${NodeJobs} node=${node} jobs=${jobs.slice(0, jobLimit)} />
     </div>
     ${children}
   </article>`;

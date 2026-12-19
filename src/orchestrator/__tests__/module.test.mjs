@@ -93,6 +93,8 @@ describe('orchestrator module routes', () => {
     /** @type {any} */
     const paneBody = await pane.json();
     assert.equal(paneBody.mode, 'tmux');
+    assert.equal(paneBody.columns, 132);
+    assert.equal(paneBody.height, 40);
     assert.match(tmux.state.pane, /check the release branch/);
     assert.equal(
       paneBody.text,
@@ -174,6 +176,7 @@ describe('orchestrator module routes', () => {
       assert.deepEqual(JSON.parse(first.value.data), {
         mode: 'tmux',
         columns: 132,
+        height: 40,
         keep: 0,
         lines: ['\x1b[32mClaude\x1b[0m', 'TOKEN=[redacted]'],
       });
@@ -182,6 +185,7 @@ describe('orchestrator module routes', () => {
       assert.deepEqual(JSON.parse(next.value.data), {
         mode: 'tmux',
         columns: 132,
+        height: 40,
         keep: 1,
         lines: ['Ready'],
       });

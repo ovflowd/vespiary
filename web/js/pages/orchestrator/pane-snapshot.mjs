@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 
+import { CliCommands } from '../../components/cli-commands.mjs';
 import { TerminalConsole } from '../../components/terminal-console.mjs';
 import { Card, ErrorNotice, Loading } from '../../components/ui.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
@@ -29,7 +30,7 @@ const PaneError = ({ error, retry }) =>
         title="No pane snapshot"
       />`;
 
-/** @typedef {{rows:TerminalRow[],columns?:number}} Screen */
+/** @typedef {{rows:TerminalRow[],columns?:number,height?:number}} Screen */
 
 /**
  * Start with an independent screen so a reconnect cannot reuse stale rows.
@@ -60,7 +61,7 @@ const follow = (id, signal, display, fallback) => {
       }
       clearTimeout(timeout);
       try {
-        const { lines, columns, keep } = JSON.parse(event.data);
+        const { lines, columns, height, keep } = JSON.parse(event.data);
         if (
           !Array.isArray(lines) ||
           !lines.every(line => typeof line === 'string') ||
@@ -75,6 +76,7 @@ const follow = (id, signal, display, fallback) => {
         rows = terminalRows(lines, rows.slice(0, keep));
         display({
           rows,
+          height: Number.isInteger(height) && height > 0 ? height : undefined,
           columns:
             Number.isInteger(columns) && columns > 0 ? columns : undefined,
         });
@@ -131,9 +133,10 @@ const usePane = (id, active) => {
           const lines = paneLines(text);
           setScreen({
             rows: terminalRows(lines),
+            height: data.height,
             columns:
               data.mode === 'tmux'
-                ? terminalColumns(lines.join('\n'))
+                ? (data.columns ?? terminalColumns(lines.join('\n')))
                 : undefined,
           });
         } catch (reason) {
@@ -194,19 +197,12 @@ export const PaneSnapshot = ({ id, attach }) => {
     }`;
   return html`<${Card}
     title=${`Pane of ${id}`}
-    actions=${html`<button type="button" class="small" aria-expanded=${!collapsed} onClick=${() => setCollapsed(!collapsed)}>${collapsed ? 'Expand pane' : 'Collapse pane'}</button>`}
+    actions=${html`<${CliCommands} label="Console commands" hint="Read-only. On the server, use the first command to type into the session or the second to watch." commands=${[`vespiary orchestrators attach ${id}`, attach ? `tmux -L ${attach.socket} attach -r -t =${attach.session}` : RAW_ATTACH]} /><button type="button" class="small" aria-expanded=${!collapsed} onClick=${() => setCollapsed(!collapsed)}>${collapsed ? 'Expand pane' : 'Collapse pane'}</button>`}
   >
     ${
       !collapsed &&
       html`<${PaneError} error=${error} retry=${refresh} />
-        ${screen ? html`<${TerminalConsole} ...${screen} actions=${actions} />` : html`<div class="row">${actions}${!error && !paused && html`<${Loading} />`}</div>`}
-        <p class="muted small pane-note">
-          Read-only. To type into the session, attach from the server with
-          <code>vespiary orchestrators attach ${id}</code> or watch with
-          <code
-            >${attach ? `tmux -L ${attach.socket} attach -r -t =${attach.session}` : RAW_ATTACH}</code
-          >.
-        </p>`
+        ${screen ? html`<${TerminalConsole} ...${screen} actions=${actions} />` : html`<div class="row">${actions}${!error && !paused && html`<${Loading} />`}</div>`} `
     }
   <//>`;
 };

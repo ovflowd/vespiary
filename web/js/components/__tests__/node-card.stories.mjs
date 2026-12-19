@@ -4,6 +4,7 @@ import { html } from '../../lib/html.mjs';
 import { NodeCapabilities } from '../../pages/nodes/capabilities.mjs';
 import { NodeActions } from '../../pages/nodes/node-actions.mjs';
 import { reachBadge } from '../../pages/nodes/reach.mjs';
+import { Hosts } from '../../pages/overview.mjs';
 import { NodeCard } from '../node-card.mjs';
 import { Badge } from '../ui.mjs';
 import { expectCardPadding } from './card-padding.mjs';
@@ -151,6 +152,39 @@ export const Grid = {
     if (first && second && first.offsetTop === second.offsetTop) {
       await expect(Math.abs(chartTop(first) - chartTop(second))).toBeLessThan(
         1
+      );
+    }
+  },
+};
+
+/** @type {StoryObj<typeof NodeCard>} */
+export const AtCapacity = {
+  render: ({ node: host }) =>
+    html`<${Hosts}
+      total=${1}
+      nodes=${{ data: { nodes: [host] }, loading: false, error: null, reload: async () => {} }}
+    />`,
+  args: {
+    node: node({
+      jobCapacity: { limit: 12, source: 'node', node: 12, runnerSlots: 0 },
+      jobs: Array.from({ length: 13 }, (_, i) => ({
+        id: String(i),
+        title: `Running job ${i}`,
+        provider: 'demo',
+      })),
+    }),
+  },
+  play: async ({ canvas }) => {
+    const jobs = canvas.getByRole('list', { name: 'Jobs on angelthesis' });
+    await expect(jobs.children).toHaveLength(12);
+    const hosts = canvas.getByRole('region', { name: 'Hosts' });
+    for (
+      let element = /** @type {HTMLElement|null} */ (jobs);
+      element && element !== hosts;
+      element = element.parentElement
+    ) {
+      await expect(element.scrollHeight).toBeLessThanOrEqual(
+        element.clientHeight + 1
       );
     }
   },

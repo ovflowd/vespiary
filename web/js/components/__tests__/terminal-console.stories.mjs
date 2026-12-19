@@ -36,6 +36,7 @@ export const Busy = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const box = canvas.getByRole('region');
+    await userEvent.click(canvas.getByText('Fit'));
     await expect(box).toHaveStyle({ fontSize: '14px' });
     await expect(canvas.queryByRole('link')).toBeNull();
     await userEvent.click(canvas.getByText('A+'));
@@ -50,7 +51,29 @@ export const LongLines = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const view = canvas.getByRole('region');
+    await expect(view.scrollWidth).toBe(view.clientWidth);
+    await expect(view.scrollHeight).toBe(view.clientHeight);
+    await expect(canvas.queryByText('Line 0')).toBeNull();
+    await expect(view.querySelectorAll('.console-line')).toHaveLength(24);
+    await userEvent.click(canvas.getByText('A+'));
+    await userEvent.click(canvas.getByText('A−'));
+    await expect(view.scrollWidth).toBe(view.clientWidth);
+    await userEvent.click(canvas.getByText('Fit'));
     await expect(view.scrollWidth).toBeGreaterThan(view.clientWidth);
+    await userEvent.click(canvas.getByText('Fit'));
+    await expect(view.scrollWidth).toBe(view.clientWidth);
+    const width = canvasElement.style.width;
+    try {
+      canvasElement.style.width = '280px';
+      await waitFor(() => expect(view.scrollWidth).toBe(view.clientWidth));
+    } finally {
+      canvasElement.style.width = width;
+    }
+    await userEvent.click(canvas.getByText('Show the full screen'));
+    await waitFor(() => expect(view.scrollHeight).toBe(view.clientHeight));
+    await userEvent.click(canvas.getByText('Exit full screen'));
+    await userEvent.click(canvas.getByText('Scrollback'));
+    await expect(view.scrollWidth).toBe(view.clientWidth);
     const rule = canvas.getByText('─'.repeat(220));
     await expect(rule.getClientRects().length).toBe(1);
     view.scrollTop = 0;
@@ -60,9 +83,10 @@ export const LongLines = {
   },
   args: {
     columns: 220,
+    height: 24,
     rows: terminalRows([
+      ...Array.from({ length: 240 }, (_, n) => `Line ${n}`),
       '─'.repeat(220),
-      ...Array.from({ length: 80 }, (_, n) => `Line ${n}`),
       `⏺ ${'Reading source files… '.repeat(9)}`,
     ]),
   },
@@ -109,6 +133,20 @@ export const Live = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const label = await canvas.findByText('Following live');
+    const commands = canvas.getByRole('button', { name: 'Console commands' });
+    const hint = canvas.getByText(/Read-only\. On the server/);
+    await expect(hint).not.toBeVisible();
+    await userEvent.click(commands);
+    await waitFor(() => expect(hint).toBeVisible());
+    for (const command of [
+      'vespiary orchestrators attach main',
+      'tmux -L vespiary attach -r -t =vespiary-orchestrator',
+    ]) {
+      await expect(
+        canvas.getByRole('button', { name: `Copy ${command}` })
+      ).toBeVisible();
+    }
+    await userEvent.click(commands);
     await userEvent.click(canvas.getByText('Pause'));
     await waitFor(() => expect(closes).toBe(1));
     await expect(label).toHaveTextContent('Paused');

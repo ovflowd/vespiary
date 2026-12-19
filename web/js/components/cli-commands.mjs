@@ -10,16 +10,20 @@ import { Toggletip } from './tooltip.mjs';
  * button for its header. The button opens a panel listing each command with
  * a copy button.
  *
- * @param {{ commands: string[] }} props - The commands
+ * @param {{ commands: string[], label?: string, hint?: string }} props - The commands
  * @returns {Markup} The button and its panel
  */
-export const CliCommands = ({ commands }) =>
+export const CliCommands = ({
+  commands,
+  label = 'CLI commands',
+  hint = 'From the CLI',
+}) =>
   html`<${Toggletip}
-    label="CLI commands"
+    label=${label}
     icon=${html`<${Icon} name="terminal" />`}
     class="cli-commands"
   >
-    <p class="muted small">From the CLI</p>
+    <p class="muted small">${hint}</p>
     <ul>
       ${commands.map(
         command =>

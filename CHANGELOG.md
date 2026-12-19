@@ -583,9 +583,8 @@ Each release's notes are its section of this file (see
   Scrolling lists fetch older entries before you reach the edge and show placeholder rows
   while more are available.
 
-- Live activity keeps the latest 25 events by default. Choose 10–100 in Settings → Dashboard
-  or select View all to open Logs. History lists recover from expired cursors without losing
-  loaded rows and pause after ten requests. Select **Keep searching** to continue.
+- History lists recover from expired cursors without losing loaded rows and pause after
+  ten requests. Select **Keep searching** to continue.
 
 - Manual sign-in commands use the selected login method. The orchestrator can send literal
   text starting with a hyphen through tmux. A newline in a task name can no longer make an
@@ -625,6 +624,11 @@ Each release's notes are its section of this file (see
 
 - Project settings now show inherited merge queue and Git policy values. Override or reset
   individual fields, reorder checks and preview branch cleanup before confirming deletion.
+
+- Overview shows the eight latest events in a fixed live feed. Host cards grow with
+  their running jobs so you can scroll the page in one place. The orchestrator console
+  fits the live pane to its card. Open Scrollback for history or use the terminal icon
+  to see the read-only hint and copy the attach and watch commands.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

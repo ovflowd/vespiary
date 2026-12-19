@@ -34,6 +34,7 @@ export type ConnectionState = 'connecting' | 'open' | 'offline';
 
 /** What a timeline entry is about, which picks its icon and colour. */
 export type TimelineKind =
+  | 'merge'
   | 'queued'
   | 'started'
   | 'finished'

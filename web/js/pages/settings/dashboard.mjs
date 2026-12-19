@@ -42,7 +42,7 @@ export const DashboardSettings = () => {
       value=${value}
       onInput=${edit}
       error=${valid(Number(value)) ? null : 'Enter a whole number from 10 to 100.'}
-      hint="Show the latest 10–100 events on Overview. Saved automatically in this browser."
+      hint="Use 10–100 recent events to find missing titles for the eight visible entries on Overview."
     />
   <//>`;
 };
