@@ -73,6 +73,7 @@ describe('dashboard chat state', () => {
       message(6, { kind: 'notice' }),
       message(7, { kind: 'approval' }),
       message(8, { text: 'warning · Title · Details' }),
+      message(9, { text: 'ℹ️ **Release notes**\nPublished\n\n_14:05 UTC_' }),
     ];
     assert.equal(unreadOf(thread, 0), 3);
     assert.equal(unreadOf(thread, 3), 1);

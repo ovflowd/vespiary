@@ -65,19 +65,17 @@ describe('notifications', () => {
       start: 0,
       end: 0,
     });
+    /** @type {unknown[]} */
+    const heard = [];
+    h.events.on('webchat.message', event => heard.push(event.data));
     h.setLeader(false);
     await deliverInbox(deps);
-    const before = await services.webChat.list(owner.id);
-    assert.equal(before.length, 0);
+    assert.deepEqual(heard, []);
     h.setLeader(true);
     await deliverInbox(deps);
     await deliverInbox(deps);
-    const after = await services.webChat.list(owner.id);
-    assert.equal(after.length, 1);
-    assert.equal(after[0]?.kind, 'notice');
-    const chat = await services.webChat.list(owner.id, {
-      view: 'conversation',
-    });
+    assert.deepEqual(heard, [{ personId: owner.id }]);
+    const chat = await services.webChat.list(owner.id);
     assert.deepEqual(chat, []);
   });
   it('mentions only the named people, never everyone', async () => {

@@ -78,6 +78,34 @@ for (const driver of DRIVERS) {
       assert.deepEqual(state, { readId: 0, unread: 1 });
     });
 
+    it('retains old digests without replaying them or hiding linked replies', async () => {
+      const chat = t.services.webChat;
+      const message = /** @type {const} */ ({
+        personId,
+        direction: 'out',
+        kind: 'text',
+        text: 'critical · Private project · failed',
+      });
+      const digest = await chat.append(message);
+      await chat.append({
+        ...message,
+        kind: 'notice',
+        text: 'info · Truncated ·',
+      });
+      const reply = await chat.append({ ...message, requestId: 'r_demo' });
+      const thread = await chat.list(personId, { view: 'conversation' });
+      assert.deepEqual(thread, [reply]);
+      const notices = await chat.list(personId, { view: 'notifications' });
+      assert.deepEqual(notices, []);
+      const read = await chat.readState(personId);
+      assert.equal(read.unread, 1);
+      const stored = await t.store.get(
+        'SELECT text FROM web_chat_messages WHERE id = ?',
+        [digest.id]
+      );
+      assert.equal(stored?.text, digest.text);
+    });
+
     it('attaches an upload to one message only, in one transaction', async () => {
       const upload = await addUpload('/tmp/a.png');
       const posted = await t.services.webChat.post({

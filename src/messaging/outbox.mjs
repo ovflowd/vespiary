@@ -41,6 +41,7 @@ export const internalNotifySchema = notifySchema.extend({
   recipientIds: z.array(z.string()).optional(),
   ownerOnly: z.boolean().optional(),
   approvalId: z.string().optional(),
+  alertEventId: z.number().int().optional(),
   projectId: z.string().optional(),
   ref: z.string().min(4).max(8).nullable().default(null),
   replyTo: z.record(z.string(), z.string()).default({}),

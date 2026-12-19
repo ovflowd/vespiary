@@ -86,6 +86,7 @@ const onAlert = async (deps, event) => {
     deps.services,
     {
       kind: 'alert',
+      alertEventId: event.id,
       text: truncate(String(data.text ?? data.kind ?? 'alert'), ALERT_CHARS),
       title: data.kind ? `Alert: ${String(data.kind)}` : null,
       to: alertLevel === 0 ? ['role:owner'] : [],

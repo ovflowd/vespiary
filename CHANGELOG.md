@@ -618,6 +618,9 @@ Each release's notes are its section of this file (see
 - The orchestrator chat now counts and shows only conversation messages. Find alerts,
   reminders and job updates under the sidebar bell. Request reminders preserve token examples.
 
+- The bell hides jobs when project access ends and counts each alert or job once at its
+  original severity. Older titled notices stay out of chat.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

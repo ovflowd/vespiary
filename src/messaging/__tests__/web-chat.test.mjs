@@ -15,6 +15,7 @@ import {
 } from '../constants.mjs';
 import { createMessagingModule } from '../index.mjs';
 import { identityOn } from '../model.mjs';
+import { deliverInbox } from '../notification-delivery.mjs';
 import { validateMessagingSettings } from '../platforms/index.mjs';
 import {
   channelsWithWeb,
@@ -210,6 +211,7 @@ describe('dashboard chat', () => {
     for (const [kind, text] of /** @type {const} */ ([
       ['notice', 'Alert: job'],
       ['progress', '3 updates'],
+      ['text', 'ℹ️ **Release notes**\nPublished\n\n_14:05 UTC_'],
       [
         'text',
         'warning · Native CI assertion diffs _(token=...)_ · Waiting for a reply',
@@ -236,18 +238,73 @@ describe('dashboard chat', () => {
     });
     assert.equal(marked.body.unread, 0);
     const inbox = await send(owner.headers, 'GET', '/api/v1/notifications');
-    assert.equal(inbox.body.count, baseline.body.count + 3);
+    assert.equal(inbox.body.count, baseline.body.count + 2);
     assert.deepEqual(
       inbox.body.items
         .filter((/** @type {any} */ row) => row.kind === 'notice')
         .map((/** @type {any} */ row) => row.title)
         .toSorted(),
-      [
-        '3 updates',
-        'Alert: job',
-        'warning · Native CI assertion diffs _(token=...)_ · Waiting for a reply',
-      ]
+      ['3 updates', 'Alert: job', 'ℹ️ **Release notes**']
     );
+  });
+
+  it('counts a delivered job once and hides it when project access ends', async () => {
+    const member = await signIn('Digest', { roles: ['member'] });
+    const hub = module.hub();
+    assert.ok(hub);
+    const path = '/api/v1/notifications';
+    const baseline = await send(member.headers, 'GET', path);
+    await createProject(d.services, 'shipping');
+    const actor = { by: 'test' };
+    const job = await d.services.queue.enqueue(
+      { project: 'shipping', title: 'Project release', prompt: 'work' },
+      actor
+    );
+    await d.services.queue.park(job.id, actor);
+    const initial = await send(member.headers, 'POST', path, {
+      json: {
+        action: 'delivery',
+        kinds: ['job'],
+        channels: ['web'],
+        start: 0,
+        end: 0,
+      },
+    });
+    assert.equal(initial.body.count, baseline.body.count + 1);
+    const notice = initial.body.items.find(
+      (/** @type {any} */ row) => row.path === `/jobs/${job.id}`
+    );
+    assert.equal(notice.severity, 'warning');
+    await deliverInbox({ ...d.daemon.ctx, hub });
+    const sent = await d.services.kv.get(
+      'notification-sent',
+      `person:${member.id}:web`
+    );
+    assert.deepEqual(sent, [notice.key]);
+    const delivered = await send(member.headers, 'GET', path);
+    assert.deepEqual(delivered.body.items, initial.body.items);
+    assert.equal(delivered.body.count, initial.body.count);
+
+    for (const kind of /** @type {const} */ (['notice', 'text'])) {
+      await d.services.webChat.append({
+        personId: member.id,
+        direction: 'out',
+        kind,
+        text: 'info · Build · succeeded\nwarning · Project release · parked',
+      });
+    }
+    await d.services.people.update(member.id, {
+      permissions: { actions: ['ask'], projects: [] },
+    });
+    const hidden = await send(member.headers, 'GET', `/api/v1/jobs/${job.id}`);
+    assert.equal(hidden.status, 404);
+    const inbox = await send(member.headers, 'GET', path);
+    assert.equal(inbox.status, 200);
+    assert.deepEqual(inbox.body.items, []);
+    assert.equal(inbox.body.count, 0);
+    const chat = await send(member.headers, 'GET', '/messages');
+    assert.deepEqual(chat.body.messages, []);
+    assert.equal(chat.body.unread, 0);
   });
 
   it('removes owner and approval notices from history and unread after revocation', async () => {
@@ -541,6 +598,8 @@ describe('dashboard chat', () => {
     await send(olga.headers, 'POST', '/messages', { json: { text: '/link' } });
     const thread = await threadUntil(olga.id, messages => messages.length > 1);
     assert.match(thread.at(-1).text, /No link code needed/);
+    const chat = await send(olga.headers, 'GET', '/messages');
+    assert.equal(chat.body.messages.at(-1)?.id, thread.at(-1).id);
   });
 
   it('keeps one person out of another person thread', async () => {

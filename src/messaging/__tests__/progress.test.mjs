@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 
+import { notifications } from '#services/notifications.mjs';
 import { createProject } from '#test/services.mjs';
 
 import { briefDue, buildBrief, localTime } from '../brief.mjs';
@@ -208,6 +209,41 @@ describe('progress reporter', () => {
       alerts[0]?.mentions.map(mention => mention.name),
       ['Alice']
     );
+  });
+
+  it('keeps one original severity and action per alert event', async () => {
+    h = await createHarness();
+    const owner = await h.services.people.get('Alice');
+    const scope = {
+      owner: `person:${owner.id}`,
+      recipientId: owner.id,
+      projectIds: null,
+      admin: true,
+    };
+    const page = { cursor: 0, limit: 100 };
+    for (const level of ['error', 'info']) {
+      await emit(h, 'alert', {
+        kind: 'disk',
+        level,
+        text: 'Disk usage',
+        broadcast: true,
+      });
+    }
+    await h.settle();
+    const inbox = await notifications(h.services, scope, h.clock.now(), page);
+    assert.equal(inbox.count, 1);
+    assert.equal(inbox.critical, 1);
+    assert.deepEqual(
+      inbox.items.map(row => row.severity),
+      ['critical', 'info']
+    );
+    const remaining = await notifications(h.services, scope, h.clock.now(), {
+      ...page,
+      change: { action: 'dismiss', key: inbox.items[0]?.key ?? '' },
+    });
+    assert.equal(remaining.count, 0);
+    assert.equal(remaining.items.length, 1);
+    assert.equal(remaining.items[0]?.severity, 'info');
   });
 
   it('sends a broadcast alert at any progress level, without mentions', async () => {

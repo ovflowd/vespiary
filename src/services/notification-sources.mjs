@@ -318,6 +318,7 @@ export const webNotices = async (s, { recipientId }, rows) => {
           body.join('\n').trim(),
           notice.createdAt,
           '/',
+          title?.startsWith('ℹ️ **') ? 'info' : 'warning',
         ])
       );
     }

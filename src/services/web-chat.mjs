@@ -90,10 +90,16 @@ const append = async ({ store, clock }, input) => {
 
 /** @typedef {'all'|'conversation'|'notifications'} View */
 
-// Earlier versions stored inbox digests as ordinary, unlinked text.
+// Old digests have no per-item access metadata. Keep the rows but never
+// replay them, whether the adapter stored them as text or as notices.
+const digest = `(direction = 'out' AND (request_id IS NULL OR request_id = '')
+  AND kind IN ('text', 'notice')
+  AND (text LIKE 'warning · %' OR text LIKE 'critical · %' OR text LIKE 'info · %'))`;
+
+// The previous adapter used text for both titled info notices and command replies.
 const conversation = `(
-  (kind = 'text' AND (direction = 'in' OR request_id IS NOT NULL OR
-    NOT (text LIKE 'warning · % · %' OR text LIKE 'critical · % · %' OR text LIKE 'info · % · %')))
+  (kind = 'text' AND (direction = 'in' OR (request_id IS NOT NULL AND request_id <> '') OR
+    text NOT LIKE 'ℹ️ **%**%'))
   OR (kind = 'progress' AND request_id IS NOT NULL AND request_id <> '')
 )`;
 
@@ -107,7 +113,7 @@ const conversation = `(
 const visibility = async ({ people }, personId, view) => {
   const person = await people.get(personId, { idOnly: true });
   const { projects, actions } = effectivePermissions(person);
-  const conditions = ['person_id = ?'];
+  const conditions = ['person_id = ?', `NOT ${digest}`];
   const params = [personId];
   if (view === 'conversation') {
     conditions.push(conversation);

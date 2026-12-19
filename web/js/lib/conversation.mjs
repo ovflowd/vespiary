@@ -9,7 +9,8 @@ export const inConversation = message =>
   (message.kind === 'text' &&
     (message.direction === 'in' ||
       Boolean(message.requestId) ||
-      !/^(?:warning|critical|info) · .* · /i.test(message.text))) ||
+      (!/^(?:warning|critical|info) · /i.test(message.text) &&
+        !/^ℹ️ \*\*.*\*\*/s.test(message.text)))) ||
   (message.kind === 'progress' && Boolean(message.requestId));
 
 /**
