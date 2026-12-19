@@ -101,7 +101,7 @@ export async function deliver(runtime, item, run, version) {
       !(s.transport === 'stdio' && Object.keys(s.env).length)
   );
   const skills = Object.values(catalog.skills).filter(
-    s => s.projects[job.projectId] ?? s.global
+    s => s.approved && (s.projects[job.projectId] ?? s.global)
   );
   if (!servers.length && !skills.length) {
     return;
@@ -123,27 +123,29 @@ export async function deliver(runtime, item, run, version) {
       toolGate(services, job.id, servers)
     );
   }
-  const entries = await materialize({ servers, skills, root, home });
+  const entries = await materialize({ servers, root });
+  const delivery = await deliverSkills(skills, root, home);
   configure(
     run,
     { provider: job.provider, v1: isOpencodeV1(version ?? undefined) },
     home,
     entries
   );
-  await recordSnapshot(services, job.id, servers, skills);
+  await recordSnapshot(services, job.id, servers, delivery);
 }
 
 /** @param {import('#services/types.d.ts').Services} services - Daemon
  * @param {string} id - Job
  * @param {{server:import('#services/hub-index.mjs').Server}[]} servers - Available servers
- * @param {{skill:import('#services/hub-index.mjs').Skill}[]} skills - Installed skills */
-async function recordSnapshot(services, id, servers, skills) {
+ * @param {Awaited<ReturnType<typeof deliverSkills>>} delivery - Skill availability */
+async function recordSnapshot(services, id, servers, { available, warnings }) {
   const snapshot = {
+    warnings,
     servers: servers.map(({ server }) => ({
       name: server.name,
       tools: server.tools.map(t => t.name),
     })),
-    skills: skills.map(({ skill }) => ({
+    skills: available.map(({ skill }) => ({
       name: skill.name,
       version: skill.version,
     })),
@@ -214,8 +216,8 @@ function copilot(run, entries) {
   }
 }
 
-/** @param {{root:string,home:string,servers:{server:import('#services/hub-index.mjs').Server}[],skills:{skill:import('#services/hub-index.mjs').Skill}[]}} input - Isolated job files */
-async function materialize({ servers, skills, root, home }) {
+/** @param {{root:string,servers:{server:import('#services/hub-index.mjs').Server}[]}} input - Isolated job files */
+async function materialize({ servers, root }) {
   /** @type {Record<string,{command:string,args:string[]}>} */
   const entries = {};
   for (const { server } of servers) {
@@ -231,19 +233,57 @@ async function materialize({ servers, skills, root, home }) {
       ],
     };
   }
-  if (skills.length) {
-    const folder = join(root, 'skills');
-    await mkdir(folder, { mode: 0o750 });
-    for (const { skill } of skills) {
+  return entries;
+}
+
+/** Publish only complete skill directories, keeping partial writes out of the agent home.
+ * @param {{skill:import('#services/hub-index.mjs').Skill}[]} skills - Applicable pins
+ * @param {string} root - Private staging area
+ * @param {string} home - Agent home */
+async function deliverSkills(skills, root, home) {
+  const available = [];
+  /** @type {string[]} */
+  const warnings = [];
+  const folder = join(root, 'skills');
+  for (const pin of skills) {
+    const { skill } = pin;
+    try {
+      await mkdir(folder, { recursive: true, mode: 0o750 });
+      const stage = await mkdtemp(join(root, 'skill-'));
+      await chmod(stage, 0o750);
       for (const [path, text] of Object.entries(skill.files)) {
-        const destination = join(folder, skill.name, path);
+        const destination = join(stage, path);
         await mkdir(dirname(destination), { recursive: true, mode: 0o750 });
         await writeFile(destination, text, { flag: 'wx', mode: 0o440 });
       }
+      await rename(stage, join(folder, skill.name));
+      available.push(pin);
+    } catch (error) {
+      warnings.push(skillWarning(skill.name, error));
     }
-    await rename(folder, join(home, 'skills'));
   }
-  return entries;
+  if (available.length) {
+    try {
+      await rename(folder, join(home, 'skills'));
+    } catch (error) {
+      for (const { skill } of available) {
+        warnings.push(skillWarning(skill.name, error));
+      }
+      available.length = 0;
+    }
+  }
+  return { available, warnings };
+}
+
+/** Keep private host paths out of the job view.
+ * @param {string} name - Skill
+ * @param {unknown} error - Filesystem failure */
+function skillWarning(name, error) {
+  const reason =
+    error instanceof Error && 'code' in error
+      ? error.code
+      : 'file write failed';
+  return `skill ${name} unavailable: ${reason}`;
 }
 
 /** Claude in print mode cannot prompt for an approved tool.

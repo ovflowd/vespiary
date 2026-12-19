@@ -12,6 +12,7 @@ import {
   APPROVAL_REF_ATTEMPTS,
   APPROVAL_SHORT_REF_ATTEMPTS,
   APPROVAL_SHORT_REF_LENGTH,
+  CATALOG_APPROVAL_KINDS as catalog,
   SYSTEM_APPROVAL_KINDS,
 } from './constants.mjs';
 import { may } from './permissions.mjs';
@@ -335,8 +336,8 @@ const projectOf = async ({ store }, approval) => {
  * @returns {Promise<void>}
  */
 const assertMayDecide = async (deps, approval, decision) => {
-  if (approval.kind === 'mcp-server' && !decision.roles.includes('owner')) {
-    throw forbidden('Only owners can decide MCP server approvals');
+  if (catalog.includes(approval.kind) && !decision.roles.includes('owner')) {
+    throw forbidden('Only owners can decide catalog approvals');
   }
   if (approval.kind === 'land' && decision.approve && !EXPERIMENTAL_LAND) {
     throw forbidden('Land approval is unavailable');

@@ -54,6 +54,9 @@ export const Editor = ({ initial, apply }) => {
     ${error}<button onClick=${submit}>Apply action</button>`;
 };
 
+export const unsignedWarning =
+  'Skills are instructions agents will follow. No trusted publisher vouches for these instructions.';
+
 /** @param {{hub:any,apply:(input:any)=>void}} props - Owner-selected source */
 export const Mirror = ({ hub, apply }) => {
   const { name, url } = hub.source;
@@ -83,6 +86,17 @@ export const Mirror = ({ hub, apply }) => {
   return html`<section class="stack">
     <h3>${name}</h3>
     ${hub.signer && hub.signer !== 'unsigned' ? html`<pre>Verified ${hub.signer}</pre>` : html`<strong>${hub.source.keys || hub.source.key ? 'Awaiting signed index' : 'Unsigned hub — publisher identity is unverified.'}</strong>`}
+    ${
+      !hub.source.keys && !hub.source.key
+        ? html`<strong>${unsignedWarning}</strong>
+            <button
+              onClick=${() => apply({ action: 'hub', hub: { ...hub.source, trustUnsigned: !hub.source.trustUnsigned } })}
+            >
+              ${hub.source.trustUnsigned ? 'Stop trusting unsigned content' : 'Trust unsigned content'}
+              for ${name}
+            </button>`
+        : null
+    }
     ${url !== 'offline' ? html`<button onClick=${() => apply({ action: 'refresh', name })}>Refresh index</button>` : null}
     ${hub.index ? html`<button onClick=${() => apply({ action: 'export', name })}>Export bundle</button>` : null}
     <label
@@ -93,7 +107,11 @@ export const Mirror = ({ hub, apply }) => {
     >${error}
     <details>
       <summary>Edit trust and source</summary>
-      <${Editor} initial=${{ action: 'hub', hub: hub.source }} apply=${apply} />
+      <${Editor}
+        key=${JSON.stringify(hub.source)}
+        initial=${{ action: 'hub', hub: hub.source }}
+        apply=${apply}
+      />
     </details>
     <button onClick=${() => apply({ action: 'remove', kind: 'hubs', name })}>
       Remove hub

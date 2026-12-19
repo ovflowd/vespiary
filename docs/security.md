@@ -1242,7 +1242,9 @@ Treat [server declarations](mcp-servers.md), tool schemas, results and
 [skill files](skills.md) as untrusted prompt input. Check for instructions to
 ignore rules or disclose data even when the dashboard shows no warning.
 Only add HTTPS indexes the daemon should contact. Refresh runs from the
-daemon and rejects redirects. Prefer a trusted signing key. An admin API
+daemon and rejects redirects. Skills require a trusted signing key by default. An owner
+with a passkey session can [allow unsigned skills](skills.md#trusting-a-skill)
+per hub. This is audited and requires owner approval for each unsigned pin. An admin API
 credential can approve servers. Protect it like the owner session.
 
 The tool filter controls discovery and calls through the bridge. Sandbox

@@ -7350,6 +7350,9 @@
                           "ref": {
                             "type": "string",
                             "pattern": "^[\\w-]{1,100}$"
+                          },
+                          "trustUnsigned": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -7464,9 +7467,7 @@
                       "action",
                       "hub",
                       "name",
-                      "checksum",
-                      "global",
-                      "projects"
+                      "checksum"
                     ],
                     "additionalProperties": false
                   },

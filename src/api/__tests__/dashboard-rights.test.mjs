@@ -131,6 +131,25 @@ describe('dashboard rights', () => {
     });
   });
 
+  it('requires an owner passkey and audits unsigned hub trust', async () => {
+    const owner = await signIn('Olga', { roles: ['owner'] });
+    const member = await signIn('Max', { roles: ['member'] });
+    const url = '/api/v1/mcp-servers';
+    const body = {
+      action: 'hub',
+      hub: { name: 'manuals', url: 'offline', trustUnsigned: true },
+    };
+    const local = await d.adminFetch(url, { method: 'POST', body });
+    assert.equal(local.status, 403);
+    const denied = await send(member.headers, 'POST', url, body);
+    assert.equal(denied.status, 403);
+    const saved = await send(owner.headers, 'POST', url, body);
+    assert.equal(saved.status, 200);
+    const [audit] = await d.services.audit.list({ action: 'mcp-server.hub' });
+    assert.equal(audit.target, 'manuals');
+    assert.equal(audit.data.trustUnsigned, true);
+  });
+
   it('shows chat identities to an owner only', async () => {
     const owner = await signIn('Olga');
     const member = await signIn('Max');

@@ -505,6 +505,11 @@ Each release's notes are its section of this file (see
 - Owners can verify signed skill and MCP hubs, review installation history and move hubs offline.
 - MCP tools now ask before each call by default. Owners can set server and tool policies.
 
+- Skills require verified signatures by default. Owners signed in with a passkey can allow
+  unsigned skills per hub, with approval for each pin.
+- Skill updates keep project settings. Conflicting files are rejected and jobs warn and
+  continue if a skill cannot be written.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

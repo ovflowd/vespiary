@@ -19,7 +19,7 @@ export {
 /** @import {Server, Skill, Hub, Preview,Action} from './hub-index.mjs' */
 
 /** @typedef {{at:number,hub:string,name:string,version:string,checksum:string,kind:string,signer:string,previous:string,hash:string}} Receipt */
-/** @typedef {{history?:Receipt[],servers:Record<string,{server:Server,revision:string,approvalId:string,approved:boolean}>,hubs:Record<string,{source:Hub,items:Preview[],index?:string,signer?:string}>,skills:Record<string,{skill:Skill,hub:string,global:boolean,projects:Record<string,boolean>}>}} Catalog */
+/** @typedef {{history?:Receipt[],servers:Record<string,{server:Server,revision:string,approvalId:string,approved:boolean}>,hubs:Record<string,{source:Hub,items:Preview[],index?:string,signer?:string}>,skills:Record<string,{skill:Skill,hub:string,approvalId?:string,approved?:boolean,global:boolean,projects:Record<string,boolean>}>}} Catalog */
 
 export const namespace = 'agent-catalog';
 
@@ -50,28 +50,49 @@ const rawCatalog = services => services.kv.get(namespace, 'catalog');
 /** @param {Services} services - Shared store */
 export async function readCatalog(services) {
   const catalog = await rawCatalog(services);
-  if (catalog) {
-    verifyHistory(catalog);
+  if (!catalog) {
+    return;
   }
-  for (const entry of Object.values(catalog?.servers ?? {})) {
-    let approval;
-    try {
-      approval = await services.approvals.get(entry.approvalId);
-    } catch (error) {
-      if (!hasErrorCode(error, 'E_NOT_FOUND')) {
-        throw error;
-      }
-      entry.approved = false;
+  verifyHistory(catalog);
+  for (const entry of Object.values(catalog.skills)) {
+    if (entry.skill.status === 'verified') {
+      entry.approved = true;
       continue;
     }
+    const approval = await approvedRequest(services, entry.approvalId);
     entry.approved =
-      approval.kind === 'mcp-server' &&
+      approval?.kind === 'unsigned-skill' &&
+      approval.detail.hub === entry.hub &&
+      approval.detail.checksum === entry.skill.checksum &&
+      approval.detail.name === entry.skill.name &&
+      approval.detail.version === entry.skill.version;
+  }
+  for (const entry of Object.values(catalog.servers)) {
+    const approval = await approvedRequest(services, entry.approvalId);
+    entry.approved =
+      approval?.kind === 'mcp-server' &&
       typeof approval.detail.server === 'object' &&
       approval.detail.revision === entry.revision &&
-      approval.state === 'approved' &&
       approval.detail.revision === hash('sha256', JSON.stringify(entry.server));
   }
   return catalog;
+}
+
+/** Missing or expired decisions cannot authorize delivery.
+ * @param {Services} services - Approval queue
+ * @param {string} [id] - Request for this pin */
+async function approvedRequest(services, id) {
+  if (!id) {
+    return;
+  }
+  try {
+    const approval = await services.approvals.get(id);
+    return approval.state === 'approved' ? approval : undefined;
+  } catch (error) {
+    if (!hasErrorCode(error, 'E_NOT_FOUND')) {
+      throw error;
+    }
+  }
 }
 
 /** @param {Services} services - Shared store
@@ -191,6 +212,9 @@ async function install(services, next, input) {
   }
   const isServer = 'server' in row;
   if (isServer) {
+    if (input.global === undefined || !input.projects) {
+      throw invalid('Select global and project scope for the server');
+    }
     const server = {
       ...row.server,
       global: input.global,
@@ -199,11 +223,12 @@ async function install(services, next, input) {
     };
     next.servers[input.name] = await requestApproval(services, server);
   } else {
+    const approvalId = await skillApproval(services, entry.source, row);
     next.skills[input.name] = {
       skill: row,
       hub: input.hub,
-      projects: input.projects,
-      global: input.global,
+      ...(approvalId && { approvalId }),
+      ...mergeScope(next.skills[input.name], input),
     };
   }
   const history = (next.history ??= []);
@@ -228,6 +253,46 @@ function changeScope(next, input) {
   if (pin?.hub !== input.hub || pin.skill.checksum !== input.checksum) {
     throw conflict('Review the current pin first');
   }
-  pin.global = input.global;
-  pin.projects = input.projects;
+  Object.assign(pin, mergeScope(pin, input));
+}
+
+/** Keep unedited overrides when switching versions or editing a pin.
+ * @param {Catalog['skills'][string]|undefined} previous - Existing pin
+ * @param {Extract<Action,{checksum:string}>} input - Scope patch */
+function mergeScope(previous, input) {
+  return {
+    projects: { ...previous?.projects, ...input.projects },
+    global: input.global ?? previous?.global ?? false,
+  };
+}
+
+/** Bind each unsigned exception to the exact reviewed publication.
+ * @param {Services} services - Approval queue
+ * @param {Hub} source - Owner trust settings
+ * @param {Skill} row - Rechecked pin */
+async function skillApproval(services, source, row) {
+  if (row.status === 'verified') {
+    return;
+  }
+  if (!source.trustUnsigned) {
+    throw invalid(
+      'Skill requires a verified signature from a trusted hub key. An owner can explicitly trust unsigned content for this hub.'
+    );
+  }
+  const approval = await services.approvals.create(
+    {
+      kind: 'unsigned-skill',
+      summary: `Approve unsigned skill ${row.name} ${row.version} from ${source.name}? Agents follow these instructions and no trusted publisher vouches for them.`,
+      detail: {
+        hub: source.name,
+        name: row.name,
+        version: row.version,
+        checksum: row.checksum,
+      },
+      requestedBy: 'catalog',
+      timeoutSec: 86400,
+    },
+    { system: true }
+  );
+  return approval.id;
 }

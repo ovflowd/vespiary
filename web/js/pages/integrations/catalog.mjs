@@ -12,7 +12,7 @@ import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { location, href, jobPath } from '../../lib/router.mjs';
-import { History, download, Editor, Mirror } from './hubs.mjs';
+import { History, download, Editor, Mirror, unsignedWarning } from './hubs.mjs';
 import { Policies } from './policies.mjs';
 
 const path = '/integrations/marketplace';
@@ -65,6 +65,7 @@ export function listings(data) {
     items.push({
       ...value,
       entry,
+      scope: category === 'skills' ? data.skills?.[value.name] : undefined,
       jobs: (data.jobs ?? []).filter((/** @type {any} */ job) =>
         job[category]?.some((/** @type {any} */ row) => row.name === value.name)
       ),
@@ -118,7 +119,7 @@ export function listings(data) {
 }
 
 /** @param {any} item - Selected version */
-function actionFor(item) {
+export function actionFor(item) {
   const { entry, hub, name, checksum, category } = item;
   const server = category === 'servers';
   const initial =
@@ -132,8 +133,7 @@ function actionFor(item) {
           hub,
           name,
           checksum,
-          global: entry?.global ?? false,
-          projects: entry?.projects ?? {},
+          ...(server ? { global: false, projects: {} } : {}),
         };
   return initial;
 }
@@ -142,7 +142,6 @@ const Detail = ({ item, apply }) => {
   const { entry, hub, name, category } = item;
   const server = category === 'servers';
   const initial = actionFor(item);
-  const approve = server && entry && !entry.approved;
   return html`<a href=${catalogueHref(path, location.value.query)}
       >Back to marketplace</a
     >
@@ -159,17 +158,17 @@ const Detail = ({ item, apply }) => {
         >Untrusted content. Review instructions, access and scope before
         approval.</strong
       >
+      <${PinApproval} item=${item} apply=${apply} />
       <pre>
 ${JSON.stringify(entry?.server ?? item.server ?? item.files ?? item.tools, null, 2)}</pre>
       ${initial.server ? html`<${Policies} key=${entry?.revision} server=${initial.server} apply=${apply} />` : null}
-      ${approve ? html`<button onClick=${() => apply({ action: 'approve', ref: entry.approvalId })}>Approve server and listed tools</button>` : null}
       ${
         server || hub
           ? html`<p>
                 Set global for all projects or map project IDs to true or false
                 in projects.
               </p>
-              <${Scope} initial=${initial} apply=${apply} />
+              <${Scope} scope=${item.scope} initial=${initial} apply=${apply} />
               <details>
                 <summary>Edit declaration</summary>
                 <${Editor} initial=${initial} apply=${apply} />
@@ -177,6 +176,18 @@ ${JSON.stringify(entry?.server ?? item.server ?? item.files ?? item.tools, null,
           : null
       }
     <//>`;
+};
+
+/** @param {{item:any,apply:(input:any)=>void}} props - Owner review */
+const PinApproval = ({ item, apply }) => {
+  const { entry, hub, category } = item;
+  const server = category === 'servers';
+  const approve = entry?.approvalId && !entry.approved;
+  const unsigned = !server && hub && item.status !== 'verified';
+  return html`<div>
+    ${unsigned ? html`<strong>Unsigned or unverified skill. ${unsignedWarning} Owner approval is required for this pin.</strong>` : null}
+    ${approve ? html`<button onClick=${() => apply({ action: 'approve', ref: entry.approvalId })}>Approve ${server ? 'server and listed tools' : 'unsigned skill pin'}</button>` : null}
+  </div>`;
 };
 
 /** @param {{id?:string}} props - Optional detail */
@@ -266,13 +277,13 @@ export const SkillUpdates = () => {
     : null;
 };
 
-/** @param {{initial:any,apply:(input:any)=>void}} props - Reviewed pin or server */
-const Scope = ({ initial, apply }) => {
+/** @param {{scope?:any,initial:any,apply:(input:any)=>void}} props - Reviewed pin or server */
+const Scope = ({ scope, initial, apply }) => {
   const { data } = useResource(signal => api.get('/projects', { signal }), []);
   const [project, set] = useState('');
-  const target = initial.server ?? initial;
+  const target = initial.server ?? scope ?? initial;
   const active = project
-    ? (target.projects[project] ?? target.global)
+    ? (target.projects?.[project] ?? target.global)
     : target.global;
   const options = (data?.projects ?? []).map((/** @type {any} */ row) => ({
     value: row.id,
@@ -281,11 +292,11 @@ const Scope = ({ initial, apply }) => {
   /** Preserve overrides at every other scope. */
   const toggle = () => {
     const next = structuredClone(initial);
-    const scope = next.server ?? next;
+    const patch = next.server ?? next;
     if (project) {
-      scope.projects[project] = !active;
+      patch.projects = { ...patch.projects, [project]: !active };
     } else {
-      scope.global = !active;
+      patch.global = !active;
     }
     apply(next);
   };
@@ -295,6 +306,7 @@ const Scope = ({ initial, apply }) => {
       onChange=${set}
       options=${[{ value: '', label: 'Installation default' }, ...options]}
     />
+    ${scope && initial.action === 'install' ? html`<button onClick=${() => apply(initial)}>Install version with current settings</button>` : null}
     <button onClick=${toggle}>
       ${active ? 'Disable' : 'Enable'}${initial.server ? ' and request approval' : ' pinned version'}
     </button>`;

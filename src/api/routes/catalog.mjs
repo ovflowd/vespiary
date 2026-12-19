@@ -1,3 +1,4 @@
+import { forbidden } from '#core/errors.mjs';
 import {
   catalogBody,
   changeCatalog,
@@ -7,7 +8,7 @@ import {
 } from '#services/catalog.mjs';
 
 import { requireAdmin } from '../auth/guard.mjs';
-import { audit, mountRoutes, validate } from '../helpers.mjs';
+import { authOf, audit, mountRoutes, validate } from '../helpers.mjs';
 
 /** @import {FastifyInstance} from 'fastify' */
 /** @import {RouteContext,RouteSpec} from '../types.d.ts' */
@@ -49,6 +50,21 @@ const routes = [
        * @param request - Owner request
        */ async (ctx, request) => {
         const input = validate(catalogBody, request.body, 'body');
+        if (
+          input.action === 'hub' &&
+          input.hub.trustUnsigned !== undefined &&
+          authOf(request).via !== 'web'
+        ) {
+          throw forbidden(
+            'Changing unsigned trust requires an owner passkey session'
+          );
+        }
+        let data = {};
+        if (input.action === 'hub') {
+          data = { trustUnsigned: input.hub.trustUnsigned ?? false };
+        } else if (input.action === 'install') {
+          data = input;
+        }
         let target;
         if ('name' in input) {
           target = input.name;
@@ -64,7 +80,7 @@ const routes = [
         await audit(ctx.services, request, {
           action: `mcp-server.${input.action}`,
           target,
-          data: input.action === 'install' ? input : {},
+          data,
         });
         return { ok: true, ...result };
       },

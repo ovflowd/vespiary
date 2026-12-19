@@ -374,6 +374,11 @@ export const approvalEffect = (approval, context = {}) => {
         text: `Vespiary drains ${node}, and once no job runs there its root helper upgrades ${packageNames(detail.packages)} with apt.`,
         tone: 'warn',
       };
+    case 'unsigned-skill':
+      return {
+        text: `Agents can follow instructions from ${detail.name} ${detail.version} in enabled projects. No trusted publisher vouches for this pin. Checksum ${detail.checksum}.`,
+        tone: 'danger',
+      };
     case 'mcp-server':
       return {
         text: mcpEffect(detail),

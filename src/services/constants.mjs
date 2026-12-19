@@ -181,9 +181,13 @@ export const MCP_CONFIRM_KIND = 'mcp.confirm';
 export const SYSTEM_UPDATE_KIND = 'updates.system';
 /** Experimental Land has no registered surfaces or worker in this build. */
 export const EXPERIMENTAL_LAND = false;
+export const CATALOG_APPROVAL_KINDS = Object.freeze([
+  'mcp-server',
+  'unsigned-skill',
+]);
 /** Every approval kind only Vespiary itself may file (see approvals.mjs). */
 export const SYSTEM_APPROVAL_KINDS = Object.freeze([
-  'mcp-server',
+  ...CATALOG_APPROVAL_KINDS,
   'land',
   QUEUE_CLEAR_KIND,
   RUNNER_JOB_KIND,

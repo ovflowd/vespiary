@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { authorize } from '#mcp/tool-decision.mjs';
-import { changeCatalog, payload } from '#services/catalog.mjs';
+import { changeCatalog, payload, readCatalog } from '#services/catalog.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -61,7 +61,11 @@ it('materializes a reviewed folder read-only only in selected private homes', as
   t.mock.method(globalThis, 'fetch', async () => Response.json([skill]));
   await changeCatalog(services, {
     action: 'hub',
-    hub: { name: 'example', url: 'https://example.org/index.json' },
+    hub: {
+      trustUnsigned: true,
+      name: 'example',
+      url: 'https://example.org/index.json',
+    },
   });
   await changeCatalog(services, { action: 'refresh', name: 'example' });
   await changeCatalog(services, {
@@ -72,6 +76,7 @@ it('materializes a reviewed folder read-only only in selected private homes', as
     global: true,
     projects: { disabled: false },
   });
+  const [approval] = await services.approvals.pending();
   const id = 'j_notes';
   const item = /** @type {any} */ ({
     id,
@@ -87,12 +92,47 @@ it('materializes a reviewed folder read-only only in selected private homes', as
   await deliver(runtime, item, run, undefined);
   assert.equal(run.env.CODEX_HOME, undefined);
   item.state.job.projectId = 'enabled';
+  await deliver(runtime, item, run, undefined);
+  assert.equal(run.env.CODEX_HOME, undefined);
+  await services.approvals.decide(approval.id, {
+    approve: true,
+    by: 'owner',
+    roles: ['owner'],
+    via: 'cli',
+  });
+  const catalog = await readCatalog(services);
+  assert.ok(catalog);
+  const broken = {
+    ...skill,
+    name: 'broken',
+    status: 'verified',
+    files: {
+      'SKILL.md': 'partial',
+      data: 'file',
+      'data/notes.txt': 'conflict',
+    },
+  };
+  catalog.skills.broken = {
+    skill: broken,
+    hub: 'example',
+    global: true,
+    projects: {},
+  };
+  await services.kv.set('agent-catalog', 'catalog', catalog);
   runtime.isolated = false;
   await deliver(runtime, item, run, undefined);
   assert.equal(run.env.CODEX_HOME, undefined);
   runtime.isolated = true;
   await deliver(runtime, item, run, undefined);
   const file = join(run.env.CODEX_HOME, 'skills', 'notes', 'data', 'notes.txt');
+  const snapshot = await services.kv.get('catalog-jobs', id);
+  assert.deepEqual(snapshot.skills, [
+    { name: skill.name, version: skill.version },
+  ]);
+  assert.match(snapshot.warnings[0], /^skill broken unavailable: /);
+  await assert.rejects(stat(join(run.env.CODEX_HOME, 'skills', 'broken')), {
+    code: 'ENOENT',
+  });
   const text = await readFile(file, 'utf8');
   const info = await stat(file);
   assert.equal(text, 'reviewed');

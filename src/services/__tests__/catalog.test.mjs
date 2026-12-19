@@ -113,6 +113,7 @@ it('refresh cannot replace a reviewed installation', async t => {
   t.after(() => fixture.cleanup());
   const { services } = fixture;
   const hub = { name: 'docs', url: 'https://example.org/index.json' };
+  /** @type {Array<typeof skill & {signature?:string}>} */
   let rows = [skill];
   t.mock.method(globalThis, 'fetch', async () => Response.json(rows));
   await changeCatalog(services, { action: 'hub', hub });
@@ -129,10 +130,30 @@ it('refresh cannot replace a reviewed installation', async t => {
     changeCatalog(services, { ...install, checksum: '0'.repeat(64) }),
     /review/
   );
+  await assert.rejects(changeCatalog(services, install), /verified signature/);
+  rows = [{ ...skill, signature: 'unknown' }];
+  await changeCatalog(services, { action: 'refresh', name: hub.name });
+  await assert.rejects(changeCatalog(services, install), /verified signature/);
+  await changeCatalog(services, {
+    action: 'hub',
+    hub: { ...hub, trustUnsigned: true },
+  });
+  await changeCatalog(services, { action: 'refresh', name: hub.name });
   await changeCatalog(services, install);
+  const pending = await readCatalog(services);
+  assert.equal(pending?.skills.manual.approved, false);
+  const id = pending?.skills.manual.approvalId;
+  assert.ok(id);
+  const decision = { approve: true, by: 'owner', via: 'cli', roles: ['owner'] };
+  await assert.rejects(
+    services.approvals.decide(id, { ...decision, roles: ['approver'] }),
+    /owner/
+  );
+  await services.approvals.decide(id, decision);
   rows = [];
   await changeCatalog(services, { action: 'refresh', name: hub.name });
   const catalog = await readCatalog(services);
+  assert.equal(catalog?.skills.manual.approved, true);
   assert.equal(catalog?.skills.manual.skill.checksum, skill.checksum);
 });
 
@@ -245,7 +266,11 @@ it('checks signed publications, rotation, revocation and offline installs', asyn
 it('rechecks the publication on update and can restrict an old pin offline', async t => {
   await using fixture = await createTestServices();
   const { services } = fixture;
-  const hub = { name: 'manuals', url: 'https://example.org/index.json' };
+  const hub = {
+    trustUnsigned: true,
+    name: 'manuals',
+    url: 'https://example.org/index.json',
+  };
   const update = {
     ...skill,
     version: 'v2',
@@ -265,7 +290,7 @@ it('rechecks the publication on update and can restrict an old pin offline', asy
     projects: {},
     checksum: skill.checksum,
   });
-  await changeCatalog(services, pin);
+  await changeCatalog(services, { ...pin, projects: { A: false, B: true } });
   current = update;
   await changeCatalog(services, refresh);
   const catalog = await readCatalog(services);
@@ -275,17 +300,67 @@ it('rechecks the publication on update and can restrict an old pin offline', asy
     'Tampered'
   );
   await services.kv.set('agent-catalog', 'catalog', catalog);
-  const install = { ...pin, checksum: update.checksum };
+  const install = catalogBody.parse({
+    action: 'install',
+    hub: hub.name,
+    name: skill.name,
+    checksum: update.checksum,
+    projects: { C: true },
+  });
   await assert.rejects(changeCatalog(services, install), /checksum/);
   await changeCatalog(services, { ...pin, action: 'scope', global: false });
   const old = await readCatalog(services);
   assert.equal(old?.skills.manual.global, false);
   assert.equal(old?.skills.manual.skill.version, 'v1');
+  await changeCatalog(services, { ...pin, action: 'scope', global: true });
   await changeCatalog(services, refresh);
   await changeCatalog(services, install);
   const updated = await readCatalog(services);
+  assert.equal(updated?.skills.manual.global, true);
+  assert.deepEqual(updated?.skills.manual.projects, {
+    A: false,
+    B: true,
+    C: true,
+  });
+  assert.notEqual(
+    updated?.skills.manual.approvalId,
+    old?.skills.manual.approvalId
+  );
   assert.deepEqual(
     updated?.history?.map(row => row.version),
     ['v1', 'v2']
   );
+});
+
+it('rejects conflicting paths, links, escapes and oversized skill folders', () => {
+  const hub = { name: 'docs', url: 'offline', trustUnsigned: true };
+  assert.throws(
+    () =>
+      inspectIndex(
+        hub,
+        JSON.stringify([skill]).replace(
+          '"SKILL.md":',
+          '"SKILL.md":"shadow","SKILL.md":'
+        )
+      ),
+    /Malformed/
+  );
+  for (const files of [
+    { data: 'a', 'data/notes.txt': 'b' },
+    { 'DATA/a/b': 'b', data: 'a' },
+    { 'skill.MD': 'duplicate' },
+    { 'data/../x': 'escape' },
+    { '/root': 'absolute' },
+    { 'data//x': 'ambiguous' },
+    { link: { symlink: 'target' } },
+    Object.fromEntries(Array.from({ length: 64 }, (_, i) => [String(i), 'x'])),
+    { a: 'a'.repeat(65536), b: 'b'.repeat(65536) },
+  ]) {
+    const row = { ...skill, files: { ...skill.files, ...files } };
+    row.checksum = hash('sha256', payload(/** @type {typeof skill} */ (row)));
+    assert.throws(
+      () => inspectIndex(hub, JSON.stringify([row])),
+      /skill|Malformed/i
+    );
+  }
 });

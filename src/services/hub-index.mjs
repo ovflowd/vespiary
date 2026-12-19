@@ -15,6 +15,9 @@ const https = z
   .url({ protocol: /^https$/ })
   .max(2048)
   .refine(value => {
+    if (!URL.canParse(value)) {
+      return false;
+    }
     const url = new URL(value);
     return !url.username && !url.password && !url.search && !url.hash;
   });
@@ -92,6 +95,7 @@ const hub = z.strictObject({
   revoked: z.array(digest).max(128).optional(),
   key: z.string().min(1).max(1024).optional(),
   ref: id.optional(),
+  trustUnsigned: z.boolean().optional(),
 });
 export const catalogBody = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('save'), server: serverSchema }),
@@ -108,7 +112,8 @@ export const catalogBody = z.discriminatedUnion('action', [
     hub: name,
     name,
     checksum: digest,
-    ...scope,
+    global: scope.global.optional(),
+    projects: scope.projects.optional(),
   }),
   z.strictObject({
     action: z.literal('remove'),
@@ -148,6 +153,21 @@ export function checkSkill(skill, key) {
     hash('sha256', data) !== skill.checksum
   ) {
     throw invalid('Invalid skill folder or checksum');
+  }
+  // Only ASCII relative paths with canonical segments pass the schema.
+  const paths = Object.keys(skill.files).map(file => file.toLowerCase());
+  const files = new Set(paths);
+  if (files.size !== paths.length) {
+    throw invalid('Duplicate skill file path');
+  }
+  for (const file of paths) {
+    let slash = file.indexOf('/');
+    while (slash !== -1) {
+      if (files.has(file.slice(0, slash))) {
+        throw invalid('Skill path is both a file and a directory');
+      }
+      slash = file.indexOf('/', slash + 1);
+    }
   }
   if (key) {
     try {
@@ -292,7 +312,20 @@ export function inspectIndex(source, index) {
 /** @param {string} index - Publication text */
 function parseIndex(index) {
   try {
-    return JSON.parse(index);
+    // JSON.parse silently drops repeated keys, including escaped file names.
+    let keys = 0;
+    const parsed = JSON.parse(index, (_, value) => {
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        keys += Object.keys(value).length;
+      }
+      return value;
+    });
+    const separators =
+      index.replaceAll(/"(?:[^"\\]|\\.)*"/g, '').split(':').length - 1;
+    if (keys !== separators) {
+      throw invalid('Duplicate index key');
+    }
+    return parsed;
   } catch {
     throw invalid('Malformed hub index');
   }
@@ -300,6 +333,9 @@ function parseIndex(index) {
 
 /** @param {Hub} source - Owner-supplied location and public keys */
 export function validateHub(source) {
+  if (source.trustUnsigned && (source.keys || source.key)) {
+    throw invalid('Unsigned trust is only available for hubs without keys');
+  }
   if (source.keys && source.key) {
     throw invalid('Use key or keys');
   }

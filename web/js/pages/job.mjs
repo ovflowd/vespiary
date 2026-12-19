@@ -208,9 +208,10 @@ export const JobPage = ({ id }) => {
   />`;
 };
 
-/** @param {{catalog:{servers:{name:string,tools:string[],used?:string[]}[],skills:{name:string,version:string}[]}}} props - Attempt snapshot */
+/** @param {{catalog:{warnings?:string[],servers:{name:string,tools:string[],used?:string[]}[],skills:{name:string,version:string}[]}}} props - Attempt snapshot */
 export const JobCatalog = ({ catalog }) =>
   html`<${Card} title="Tools & skills">
+    ${catalog.warnings?.map(warning => html`<strong>${warning}</strong>`)}
     ${catalog.servers.map(
       server =>
         html`<h3>${server.name}</h3>
