@@ -43,10 +43,11 @@ for (const driver of DRIVERS) {
     });
 
     it('limits confirmed self-decisions to upgrades in an owner passkey session', async () => {
-      for (const [kind, via, role] of /** @type {const} */ ([
-        ['git.push', 'web', 'owner'],
-        ['updates.system', 'socket', 'owner'],
-        ['updates.system', 'web', 'approver'],
+      for (const [kind, via, role, approve] of /** @type {const} */ ([
+        ['git.push', 'web', 'owner', true],
+        ['updates.system', 'socket', 'owner', true],
+        ['updates.system', 'web', 'approver', true],
+        ['updates.system', 'web', 'owner', false],
       ])) {
         const approval = await t.services.approvals.create(
           { kind, summary: 'Update', requestedBy: 'requester' },
@@ -58,7 +59,7 @@ for (const driver of DRIVERS) {
             principal: 'requester',
             roles: [role],
             via,
-            approve: true,
+            approve,
             passkeyConfirmed: true,
           }),
           /requesters cannot decide/

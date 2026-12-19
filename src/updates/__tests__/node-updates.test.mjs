@@ -429,9 +429,16 @@ describe('Node.js updates', () => {
     assert.equal(deps.started.length, 0, 'the helper waits for the approval');
 
     const path = `/approvals/${approval.ref}/approve`;
-    const unconfirmed = await post(path);
+    const stale = await post(path, { confirm: approval.ref });
+    assert.equal(stale.status, 403);
+    const fresh = await ownerPost(daemon, owner.id);
+    const unconfirmed = await fresh(path);
     assert.equal(unconfirmed.status, 403);
-    const approved = await post(path, { confirm: approval.ref });
+    const denied = await fresh(`/approvals/${approval.ref}/deny`, {
+      confirm: approval.ref,
+    });
+    assert.equal(denied.status, 403);
+    const approved = await fresh(path, { confirm: approval.ref });
     assert.equal(approved.status, 200);
     assert.equal(approved.body.state, 'approved');
     const audit = await daemon.services.audit.list({

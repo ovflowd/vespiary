@@ -246,9 +246,16 @@ describe('system package updates', () => {
     assert.equal(second.status, 409, 'one update at a time per node');
 
     const path = `/approvals/${approval.ref}/approve`;
-    const unconfirmed = await post(path);
+    const stale = await post(path, { confirm: approval.ref });
+    assert.equal(stale.status, 403);
+    const fresh = await ownerPost(daemon, owner.id);
+    const unconfirmed = await fresh(path);
     assert.equal(unconfirmed.status, 403);
-    const approved = await post(path, { confirm: approval.ref });
+    const denied = await fresh(`/approvals/${approval.ref}/deny`, {
+      confirm: approval.ref,
+    });
+    assert.equal(denied.status, 403);
+    const approved = await fresh(path, { confirm: approval.ref });
     assert.equal(approved.status, 200);
     assert.equal(approved.body.state, 'approved');
     const audit = await daemon.services.audit.list({
@@ -323,6 +330,27 @@ describe('system package updates', () => {
       action: 'updates.cancel',
     });
     assert.equal(cancelled[0]?.actor, 'owner');
+  });
+
+  it('lets the requester withdraw an upgrade and audits the cancellation', async () => {
+    const owner = await daemon.services.people.create({
+      name: 'Requester',
+      roles: ['owner'],
+    });
+    const post = await ownerPost(daemon, owner.id);
+    const asked = await post('/updates/apply', {
+      target: TARGET,
+      confirm: TARGET,
+    });
+    const { ref } = asked.body.request.approval;
+    const withdrawn = await post(`/approvals/${ref}/cancel`);
+    assert.equal(withdrawn.status, 200);
+    assert.equal(withdrawn.body.state, 'cancelled');
+    const audit = await daemon.services.audit.list({
+      action: 'approval.cancel',
+    });
+    assert.equal(audit[0]?.target, ref);
+    await waitUntil(requestIs(null));
   });
 
   it('withdraws the approval when the request is cancelled', async () => {

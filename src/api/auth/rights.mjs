@@ -36,6 +36,7 @@ export const authOfSession = session => ({
   actor: `passkey:${session.userLabel ?? session.credentialId ?? 'unknown'}`,
   via: 'web',
   sessionHash: session.idHash,
+  sessionCreatedAt: session.createdAt,
   credentialId: session.credentialId,
   personId: session.personId,
   personName: session.personName,

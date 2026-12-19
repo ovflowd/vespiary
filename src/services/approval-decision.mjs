@@ -16,14 +16,19 @@ export const checkSelfDecision = (approval, requesterId, decision) => {
   const selfDecision = requesterId
     ? requesterId === (decision.principal ?? decision.by)
     : approval.requestedBy === decision.by;
-  const confirmedUpgrade =
+  const ownUpgrade =
+    decision.approve &&
     approval.kind === SYSTEM_UPDATE_KIND &&
     decision.via === 'web' &&
-    decision.passkeyConfirmed &&
     decision.roles.includes('owner') &&
     decision.principal &&
     requesterId === decision.principal;
-  if (selfDecision && !confirmedUpgrade) {
+  if (selfDecision && ownUpgrade && !decision.passkeyConfirmed) {
+    throw forbidden(
+      'Sign in again with a passkey after requesting the upgrade and confirm its reference within five minutes.'
+    );
+  }
+  if (selfDecision && !ownUpgrade) {
     throw forbidden('requesters cannot decide their own approvals');
   }
 

@@ -437,16 +437,16 @@ confirmation form in an MCP client is the client's word, not Vespiary's check: a
 token could tick it itself, so it never stands in for a person approving. The orchestrator, agents
 and runners never decide an approval.
 
-**Recorded owner decision (Claudio, 2026-12-19).** A different principal must approve or deny
-each request, with one exception. An owner may decide their own system package or Node.js
-upgrade requested from the dashboard. The same person must sign in with a passkey and confirm
-the approval reference in the dashboard. The audit log marks the self-decision and records
-whether the owner approved it.
+**Recorded owner decision (Claudio, 2026-12-19).** Owners may approve requests made by their
+own agent tokens. Each token acts under its own ID. Bearer tokens (including admin, OAuth, job
+and orchestrator tokens) and the CLI socket can never approve or deny their own requests.
+All callers on the socket share one CLI principal, even across OS users.
 
-Each bearer token, including an admin, OAuth, job or orchestrator token, acts under its own token
-ID and cannot decide its own requests. An owner may approve requests made by their own agent
-tokens with the usual permissions. All callers on the local admin socket share the CLI principal,
-so a socket request needs a different principal to decide it, even across OS users.
+The only self-approval allowed is for an owner's own dashboard request to upgrade system
+packages or Node.js. The owner must complete a fresh passkey step-up by signing in again after
+requesting the upgrade, then confirm the approval reference in that passkey session within five
+minutes of signing in. The audit log marks the request as self-approved. Requesters cannot
+deny their own requests. To withdraw a pending upgrade, use **Withdraw**.
 
 The gate denies the CLI and API commands that would let an agent decide one, and
 `vespiary mcp serve`, which would give it an MCP session on the admin socket.

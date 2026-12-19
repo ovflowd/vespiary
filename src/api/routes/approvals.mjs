@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { MINUTE_MS } from '#core/constants.mjs';
 import { createApprovalSchema } from '#services/approval-input.mjs';
 
 import {
@@ -16,6 +17,8 @@ import { audit, authOf, mountRoutes, validate } from '../helpers.mjs';
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { PersonPermissions } from '#services/types.d.ts' */
 /** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
+
+const STEP_UP_MAX_AGE_MS = 5 * MINUTE_MS;
 
 export const refParams = z.strictObject({ ref: z.string().min(1).max(100) });
 
@@ -152,10 +155,16 @@ const decide = action =>
 
     const pending = await visibleApproval(ctx.services, auth, ref);
     const { confirm } = validate(decisionBody, request.body ?? {}, 'body');
+    const now = ctx.clock.now();
     const passkey =
+      action === 'approve' &&
       auth.via === 'web' &&
       auth.credentialId &&
       auth.personId &&
+      auth.sessionCreatedAt !== undefined &&
+      auth.sessionCreatedAt > pending.createdAt &&
+      auth.sessionCreatedAt <= now &&
+      now - auth.sessionCreatedAt <= STEP_UP_MAX_AGE_MS &&
       confirm === pending.ref;
 
     const { selfDecision, ...approval } = await ctx.services.approvals.decide(
@@ -177,7 +186,7 @@ const decide = action =>
         kind: approval.kind,
         ...(selfDecision && {
           selfDecision,
-          selfApproved: action === 'approve',
+          selfApproved: true,
         }),
       },
     });

@@ -113,12 +113,15 @@ export const startTestDaemon = async (options = {}) => {
  */
 export const ownerPost = async (d, personId) => {
   const credentialId = `cred-${personId}`;
-  await d.services.webSessions.addCredential({
-    id: credentialId,
-    userLabel: 'Laptop',
-    personId,
-    publicKey: new Uint8Array([1]),
-  });
+  const existing = await d.services.webSessions.getCredential(credentialId);
+  if (!existing) {
+    await d.services.webSessions.addCredential({
+      id: credentialId,
+      userLabel: 'Laptop',
+      personId,
+      publicKey: new Uint8Array([1]),
+    });
+  }
   const session = await d.services.webSessions.create({
     credentialId,
     ttlMs: 3600000,
