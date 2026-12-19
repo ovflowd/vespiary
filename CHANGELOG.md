@@ -484,6 +484,8 @@ Each release's notes are its section of this file (see
   protected-branch landing and merge queue controls remain disabled.
 - `vespiary doctor` now checks that the orchestrator gate hook starts, even on services with
   a restricted `PATH`.
+- A push that changes a protected branch still fails the job and alerts the owner if Git
+  transport cleanup fails. A base configured as `origin/foo` protects both `origin/foo` and `foo`.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

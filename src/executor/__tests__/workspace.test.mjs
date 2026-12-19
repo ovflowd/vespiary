@@ -421,6 +421,8 @@ describe('job workspaces', () => {
     'wrong tip',
     'symbolic',
     'moved base',
+    'origin/foo',
+    'foo',
   ]) {
     it(`fails closed on a bad creation advertisement: ${scenario}`, async t => {
       const { source, manager, deps } = await setup(t);
@@ -450,6 +452,9 @@ describe('job workspaces', () => {
             return refs.replace(topic, main);
           case 'symbolic':
             return `${refs}\nref: refs/heads/other\trefs/heads/vespiary/j_verify\n`;
+          case 'origin/foo':
+          case 'foo':
+            return `${refs}\n${topic}\trefs/heads/${scenario}\n`;
           case 'moved base':
             return refs.replace(
               `${main}\trefs/heads/main`,
@@ -463,7 +468,7 @@ describe('job workspaces', () => {
         workspace,
         job: task,
         project: project(source),
-        branchRules: [],
+        branchRules: ['origin/foo'],
         push: true,
         gitUser: { name: 'Bot', email: null },
         signing: null,
@@ -471,6 +476,14 @@ describe('job workspaces', () => {
       });
       assert.equal(result.pushed, false);
       assert.equal(result.securityAlert, true);
+      if (scenario === 'origin/foo' || scenario === 'foo') {
+        assert.ok(
+          result.error?.includes(
+            `protected refs changed: refs/heads/${scenario}`
+          )
+        );
+        return;
+      }
       assert.match(
         result.error ?? '',
         scenario === 'moved base' ? /protected refs changed/ : /cannot verify/
