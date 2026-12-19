@@ -136,6 +136,8 @@ export interface GuardState {
   lastActivityAt: number;
   /** We typed without a fresh snapshot: the next change is ours. */
   selfTyped: boolean;
+  /** Last completed submission, including manual messages. */
+  lastInputAt?: number;
   lastNudgeAt: number;
   lastHeartbeatAt: number;
   lastRestartAt: number;
@@ -164,6 +166,9 @@ export interface UsageLimitEpisode extends UsageLimit {
   since: number;
   /** The reset the guard already retried after, so it nudges once per reset. */
   retriedFor: number | null;
+  /** A failed headless recovery turn waits before trying again. */
+  retryAfter?: number;
+  retryDelayMs?: number;
   /** Ticks in a row it was seen busy: one could be the retry failing again. */
   busyTicks: number;
 }

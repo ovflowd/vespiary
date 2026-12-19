@@ -910,6 +910,88 @@ for (const driver of DRIVERS) {
       });
     }
 
+    for (const reason of [
+      'has no enabled accounts',
+      'has no account outside cooldown or usage limits',
+    ]) {
+      it(`keeps Grok probes due when another satellite ${reason}`, async () => {
+        const { queue, jobs } = t.services;
+        const job = await enqueue('waiting', { provider: 'grok' });
+        /** @type {number[]} */
+        const probes = [];
+        for (let minute = 0; minute < 180; minute += 5) {
+          const unavailable = minute % 10 !== 0;
+          await queue.lease({
+            nodeId: unavailable ? 'n2' : 'n1',
+            noFileProjects: true,
+            verifiedProviders: [],
+            unavailable: { grok: unavailable ? reason : 'is unverified' },
+            verificationDue: id => {
+              assert.equal(unavailable, false);
+              assert.equal(id, 'grok');
+              probes.push(minute);
+            },
+          });
+          t.clock.advance(5 * 60000);
+        }
+        assert.equal(probes[0], 20);
+        const parked = await jobs.get(job.id);
+        assert.equal(parked.state, 'parked');
+        assert.deepEqual(
+          t.eventsOf('alert').map(e => e.data.kind),
+          ['provider.unverified']
+        );
+      });
+    }
+
+    it('recognizes verification from a satellite with its only Ollama slot occupied', async () => {
+      const { queue, jobs } = t.services;
+      const verified = {
+        nodeId: 'n1',
+        noFileProjects: true,
+        verifiedProviders: ['ollama'],
+        providerLimits: { ollama: 1 },
+      };
+      const other = {
+        nodeId: 'n2',
+        noFileProjects: true,
+        verifiedProviders: [],
+        unavailable: { ollama: 'is unverified' },
+      };
+      await enqueue('occupied', { provider: 'ollama' });
+      const first = await queue.lease(verified);
+      assert.ok(first);
+      const job = await enqueue('waiting', { provider: 'ollama' });
+      await queue.lease(other);
+      t.clock.advance(119 * 60000);
+      const full = await queue.lease(verified);
+      assert.equal(full, null);
+      t.clock.advance(60000);
+      await queue.lease(other);
+      const waiting = await jobs.get(job.id);
+      assert.equal(waiting.state, 'queued');
+      assert.equal(t.eventsOf('alert').length, 0);
+      await queue.complete(first.id, first.leaseToken, {});
+      const leased = await queue.lease(verified);
+      assert.equal(leased?.id, job.id);
+    });
+
+    it('alerts after two hours when a fallback was disabled throughout the wait', async () => {
+      const { queue, settings, jobs } = t.services;
+      await settings.update('swarm', { fallbacks: ['grok'] });
+      const job = await enqueue('waiting', { provider: 'claude' });
+      const request = {
+        nodeId: 'n1',
+        unavailable: { claude: 'is unverified', grok: 'is disabled' },
+      };
+      await queue.lease(request);
+      t.clock.advance(120 * 60000);
+      await queue.lease(request);
+      const parked = await jobs.get(job.id);
+      assert.equal(parked.state, 'parked');
+      assert.equal(t.eventsOf('alert')[0]?.data.kind, 'provider.unverified');
+    });
+
     it('keeps independent verification clocks when nodes exclude different targets', async () => {
       const { queue, jobs, settings } = t.services;
       await settings.update('swarm', { fallbacks: ['grok'] });

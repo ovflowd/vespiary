@@ -481,12 +481,20 @@ export class TmuxDriver {
   /**
    * Ends the session, counting its last usage first.
    *
-   * @returns {Promise<void>}
+   * @param {() => Promise<boolean>} [canStop] - Recheck after usage collection
+   * @returns {Promise<boolean>} Whether termination went ahead
    */
-  async kill() {
+  async kill(canStop) {
     await this.usage.collect();
+    if (canStop) {
+      const safe = await canStop();
+      if (!safe) {
+        return false;
+      }
+    }
     await this.tmux.killSession();
     this.usage.clear();
+    return true;
   }
 
   /**

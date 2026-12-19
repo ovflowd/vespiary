@@ -283,22 +283,25 @@ export async function createHarness(options = {}) {
     secrets: createSecrets(TEST_KEY),
     clock: t.clock,
   };
-  const orchestrator = createOrchestrator({
-    ctx,
-    tmux,
-    getProvider: id => (id === provider.id ? provider : { ...provider, id }),
-    sleep: async () => {},
-    tickMs: 0,
-    wakeDebounceMs: 0,
-    env: {
-      PATH: '/usr/bin:/bin',
-      HOME: '/home/test',
-      SECRET_DAEMON_TOKEN: 'must-not-leak',
-    },
-    nodePath: '/usr/bin/node',
-  });
+  const controller = () =>
+    createOrchestrator({
+      ctx,
+      tmux,
+      getProvider: id => (id === provider.id ? provider : { ...provider, id }),
+      sleep: async () => {},
+      tickMs: 0,
+      wakeDebounceMs: 0,
+      env: {
+        PATH: '/usr/bin:/bin',
+        HOME: '/home/test',
+        SECRET_DAEMON_TOKEN: 'must-not-leak',
+      },
+      nodePath: '/usr/bin/node',
+    });
+  const orchestrator = controller();
   return {
     ...t,
+    controller,
     ctx,
     tmux,
     provider,
@@ -307,7 +310,7 @@ export async function createHarness(options = {}) {
     /** @param {string} type */
     countOf: type => t.recorded.filter(event => event.type === type).length,
     async close() {
-      await orchestrator.stop();
+      await this.orchestrator.stop();
       await t.cleanup();
     },
   };

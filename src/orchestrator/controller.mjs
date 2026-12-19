@@ -129,15 +129,19 @@ export class Orchestrator {
   /**
    * Ends the running session or turn.
    *
-   * @returns {Promise<void>}
+   * @param {() => Promise<boolean>} [canStop] - Recheck after usage collection
+   * @returns {Promise<boolean>} Whether termination went ahead
    */
-  async stopCurrent() {
+  async stopCurrent(canStop) {
     if (this.runtime.session?.mode === 'headless' || this.headless.running) {
       await this.headless.abort();
     }
 
-    await this.tmuxDriver.kill();
-    this.runtime.session = null;
+    const stopped = await this.tmuxDriver.kill(canStop);
+    if (stopped) {
+      this.runtime.session = null;
+    }
+    return stopped;
   }
 
   /**

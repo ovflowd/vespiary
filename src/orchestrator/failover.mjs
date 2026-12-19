@@ -1,9 +1,8 @@
 import { PROVIDER_IDS } from '#config/constants.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
-import { verifiedLogin } from '#providers/login.mjs';
 
 import { ADOPTED, PANE_LINES } from './constants.mjs';
-import { initialGuardState } from './guard.mjs';
+import { holdsWakes, initialGuardState } from './guard.mjs';
 import { saveRoute, recoverPane } from './pane-identity.mjs';
 import { classifyPane, paneSignature } from './pane.mjs';
 
@@ -11,6 +10,18 @@ export { saveRoute };
 
 /** @import { Orchestrator } from './controller.mjs' */
 /** @typedef {import('#config/types.d.ts').Settings['orchestrator']} Primary */
+/**
+ * @param {OrchestratorRuntime} runtime - Active session
+ * @param {Primary} primary - Configured provider
+ */
+const recoveringProvider = (runtime, primary) => {
+  const episode = runtime.guard.usageLimit;
+  if (!episode || holdsWakes(episode, runtime.clock.now())) {
+    return null;
+  }
+  return runtime.alternate ?? primary.provider;
+};
+
 /**
  * Keep the selected account with its provider so launch uses the verified login.
  * @param {Orchestrator} controller - Session owner
@@ -20,6 +31,7 @@ export { saveRoute };
 const readyTargets = async (controller, chain, primary) => {
   const { runtime } = controller;
   const now = runtime.clock.now();
+  const recovering = recoveringProvider(runtime, primary);
   const providers = await runtime.services.settings.get('providers');
   const accounts = await runtime.services.accounts.list();
   const swarm = await runtime.services.settings.get('swarm');
@@ -28,6 +40,7 @@ const readyTargets = async (controller, chain, primary) => {
   for (const id of chain) {
     if (
       !providers[id].enabled ||
+      swarm.allowedProviders?.includes(id) === false ||
       (runtime.unavailableUntil.get(id) ?? 0) > now
     ) {
       continue;
@@ -41,11 +54,10 @@ const readyTargets = async (controller, chain, primary) => {
     if (!selected && (pin || accounts.some(a => a.provider === id))) {
       continue;
     }
-    const eligible = await eligibleTarget(controller, {
-      id,
+    const eligible = await controller.setup.verifiedAccount(id, selected, {
       providers,
-      selected,
       swarm,
+      recover: id === recovering,
     });
     if (!eligible) {
       continue;
@@ -55,6 +67,13 @@ const readyTargets = async (controller, chain, primary) => {
   const disallowed = prohibited(runtime, providers, swarm, accounts);
   return { ready, disallowed };
 };
+
+/** @param {OrchestratorRuntime} runtime - Active session */
+const settlingAlternate = runtime =>
+  Boolean(
+    runtime.alternate && !runtime.guard.usageLimit && runtime.state !== 'failed'
+  );
+
 /**
  * @param {Orchestrator} controller - Session owner
  * @param {boolean} settling - Require a quiet interval before leaving an alternate
@@ -77,6 +96,9 @@ const idle = async ({ runtime, tmux }, settling) => {
     }
   }
   if (runtime.session?.mode === 'tmux') {
+    if (runtime.clock.now() - (runtime.guard.lastInputAt ?? 0) < 30000) {
+      return false;
+    }
     const live = await tmux.hasSession();
     if (!live) {
       return true;
@@ -145,9 +167,7 @@ const postpone = async (controller, { removed, disallowed }) => {
   if (disallowed) {
     return false;
   }
-  const settling = Boolean(
-    runtime.alternate && !runtime.guard.usageLimit && runtime.state !== 'failed'
-  );
+  const settling = settlingAlternate(runtime);
   if (
     settling &&
     !removed &&
@@ -178,7 +198,14 @@ const move = async (
   runtime.switching = true;
   try {
     await saveWakes(runtime);
-    await controller.stopCurrent();
+    const stopped = await controller.stopCurrent(
+      disallowed
+        ? undefined
+        : () => idle(controller, settlingAlternate(runtime))
+    );
+    if (!stopped) {
+      return;
+    }
     runtime.alternate = !target || target === primary.provider ? null : target;
     runtime.alternateAccount = runtime.alternate
       ? (ready.get(runtime.alternate) ?? null)
@@ -219,29 +246,6 @@ const move = async (
 /** @import {Settings} from '#config/types.d.ts' */
 /** @import {Account} from '#services/types.d.ts' */
 /** @import {OrchestratorRuntime} from './runtime.mjs' */
-/**
- * @param {Orchestrator} controller - Session owner
- * @param {{id:Primary['provider'],selected:Account|undefined,providers:Settings['providers'],swarm:Settings['swarm']}} choice - Exact credential
- */
-const eligibleTarget = async (
-  { runtime, setup },
-  { id, selected, providers, swarm }
-) => {
-  if (swarm.allowedProviders && !swarm.allowedProviders.includes(id)) {
-    return false;
-  }
-  const { login, detected } = await setup.detector.status(id, providers, {
-    accounts: selected ? [selected] : [],
-    selectedOnly: true,
-    home: runtime.ctx.paths.home,
-  });
-  const verified = await runtime.services.accounts.verified(id, selected, {
-    hours: swarm.verificationHours,
-    allowLogin:
-      login.authenticated === true && !runtime.getProvider(id).experimental,
-  });
-  return detected.installed && verifiedLogin(login, selected, verified);
-};
 /** @param {OrchestratorRuntime} runtime - Active session */
 export const restoreRoute = async runtime => {
   const route = await runtime.kvGet(`route:${runtime.nodeId}`);

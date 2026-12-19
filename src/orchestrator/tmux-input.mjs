@@ -100,6 +100,7 @@ const typeIntoPane = async (driver, text, classify, identity) => {
     after === null ? null : paneSignature(after)
   );
 
+  driver.runtime.guard.lastInputAt = driver.runtime.clock.now();
   return true;
 };
 
@@ -131,6 +132,7 @@ export const typeNudge = async (driver, line) => {
         "a dialog is open in the orchestrator's session, or a sign-in or setup screen; answer it first (vespiary orchestrator attach)"
       );
     }
+    await runtime.saveGuard();
   });
 };
 

@@ -3,8 +3,13 @@ import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 
 import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
+import { MINUTE_MS } from '#core/constants.mjs';
 import { scrubText } from '#core/scrub.mjs';
-import { AUTH_FAILURE, usageLimitOf } from '#providers/limits.mjs';
+import {
+  AUTH_FAILURE,
+  usageLimitOf,
+  cooldownUntil,
+} from '#providers/limits.mjs';
 import {
   newestWindows,
   observed,
@@ -319,6 +324,45 @@ export const recordHeadlessTurn = async (
 };
 
 /**
+ * A failed reset turn can report another limit or fail before reaching the
+ * provider. Keep the original pause for reporting until a turn succeeds.
+ * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
+ * @param {import('#providers/types.d.ts').UsageLimit|null} limit - Latest notice
+ * @param {boolean} auth - The credential was rejected
+ */
+const recoveryFailure = async (runtime, limit, auth) => {
+  const episode = runtime.guard.usageLimit;
+  if (!episode) {
+    return limit;
+  }
+  const now = runtime.clock.now();
+  if (auth) {
+    runtime.guard.usageLimit = null;
+  } else if (limit) {
+    runtime.guard.usageLimit = {
+      ...limit,
+      since: episode.since,
+      retriedFor: null,
+      busyTicks: 0,
+      retryAfter: cooldownUntil(limit, now),
+    };
+  } else {
+    const delay = Math.min(
+      15 * MINUTE_MS,
+      (episode.retryDelayMs ?? MINUTE_MS / 2) * 2
+    );
+    runtime.guard.usageLimit = {
+      ...episode,
+      retriedFor: null,
+      retryAfter: now + delay,
+      retryDelayMs: delay,
+    };
+  }
+  await runtime.saveGuard();
+  return runtime.guard.usageLimit;
+};
+
+/**
  * Only a successful turn or an authentication failure changes verification.
  * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
  * @param {import('./types.d.ts').Prepared} prepared - Credential used
@@ -355,8 +399,9 @@ export const settleHeadlessTurn = async (
   } else if (accountId) {
     await runtime.blameAccount(accountId, error, limit);
   }
+  const pause = await recoveryFailure(runtime, limit, Boolean(auth));
   await runtime.setState('failed', { error });
-  return limit;
+  return pause;
 };
 
 /**

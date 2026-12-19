@@ -30,7 +30,7 @@ import {
   settle,
 } from './fixtures/fakes.mjs';
 
-/** @import { InteractiveSeed } from '#providers/types.d.ts' */
+/** @import { BuildOptions, InteractiveSeed } from '#providers/types.d.ts' */
 
 const MIN = 60_000;
 
@@ -129,6 +129,31 @@ describe('orchestrator controller (tmux mode)', () => {
     h.clock.advance(MIN);
     await h.orchestrator.tick();
     assert.equal(h.orchestrator.runtime.session?.provider, 'codex');
+  });
+
+  it('protects recent primary input and checks again after final usage collection', async t => {
+    await expiringPrimary(h);
+    await h.orchestrator.tick();
+    h.clock.advance(60 * MIN - 1000);
+    await h.orchestrator.nudge({ by: 'owner', text: 'keep planning' });
+    const { tmuxDriver, runtime } = h.orchestrator;
+    t.mock.method(tmuxDriver.usage, 'collect', async () => {
+      if (runtime.switching) {
+        h.tmux.state.pane = 'working (esc to interrupt)';
+      }
+      return false;
+    });
+    h.clock.advance(1000);
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.state.kills, 0);
+    assert.equal(h.tmux.state.pane, READY_PANE);
+    h.clock.advance(MIN);
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.state.pane, 'working (esc to interrupt)');
+    assert.equal(h.tmux.state.kills, 0);
+    assert.equal(runtime.session?.provider, 'claude');
+    assert.equal(runtime.switching, false);
+    assert.match(String(typedLines(h)[0]), /keep planning/);
   });
 
   it('moves a limited session and waits five minutes before returning', async () => {
@@ -1395,6 +1420,98 @@ describe('orchestrator controller (headless mode)', () => {
     const saved = await runtime.kvGet('wakes');
     assert.deepEqual(saved, []);
   });
+
+  for (const scenario of [
+    'connection reset',
+    'pinned restart',
+    'expired verification',
+  ]) {
+    it(`delivers an accepted message after quota recovery with ${scenario}`, async t => {
+      const account = await addAccount(h, 'limited');
+      const weekly = scenario === 'expired verification';
+      const restart = scenario === 'pinned restart';
+      if (restart) {
+        await h.services.settings.update('orchestrator', {
+          account: account.id,
+        });
+      }
+      const reset = weekly ? Date.UTC(2026, 0, 3) : Date.UTC(2026, 0, 1, 5);
+      const notice = weekly
+        ? 'weekly limit · resets Jan 3, 12am'
+        : 'usage limit · resets 5am';
+      nextScript(
+        h,
+        `process.stderr.write("You've hit your ${notice} (UTC)"); process.exitCode = 1;`
+      );
+      await h.orchestrator.tick();
+      await waitUntil(() => !h.orchestrator.headless.running, {
+        what: 'quota failure',
+      });
+      await h.orchestrator.tick();
+      assert.equal(h.orchestrator.runtime.guard.usageLimit?.resetsAt, reset);
+      await h.orchestrator.nudge({ by: 'owner', text: 'resume planning' });
+      if (restart) {
+        await h.orchestrator.stop();
+        h.orchestrator = h.controller();
+        await h.orchestrator.start();
+      }
+      const { runtime, headless, setup } = h.orchestrator;
+      const prepare = t.mock.method(setup, 'prepare');
+      const probes = t.mock.method(
+        h.provider,
+        'buildExec',
+        (/** @type {BuildOptions} */ options) => {
+          assert.equal(options.account?.id, account.id);
+          assert.equal(options.mcp, undefined);
+          return {
+            command: process.execPath,
+            args: [
+              '-e',
+              'console.log(JSON.stringify({type:"result",result:"OK",is_error:false}))',
+            ],
+            env: {},
+            stdin: 'ignore',
+            files: [],
+            parser: 'claude',
+          };
+        }
+      );
+      h.clock.set(reset - MIN);
+      await h.orchestrator.tick();
+      await waitUntil(() => !headless.running, { what: 'cooldown' });
+      assert.equal(prepare.mock.callCount(), 0);
+      assert.equal(probes.mock.callCount(), 0);
+      h.clock.set(reset + MIN);
+      if (scenario === 'connection reset') {
+        nextScript(
+          h,
+          'process.stderr.write("connection reset"); process.exitCode = 1;'
+        );
+      }
+      await h.orchestrator.tick();
+      await waitUntil(() => !headless.running, { what: 'reset invocation' });
+      if (scenario === 'connection reset') {
+        await h.orchestrator.tick();
+        assert.equal(headless.running, false);
+        assert.equal(h.provider.turns.length, 2);
+        assert.match(runtime.wakes.join(' '), /resume planning/);
+      }
+      for (let tick = 0; tick < 10; tick++) {
+        h.clock.advance(15 * MIN);
+        await h.orchestrator.tick();
+        await waitUntil(() => !headless.running, { what: 'recovery turn' });
+      }
+      assert.equal(probes.mock.callCount(), weekly ? 1 : 0);
+      assert.equal(runtime.guard.usageLimit, null);
+      const delivered = h.provider.turns.filter(turn =>
+        turn.initialPrompt?.includes('resume planning')
+      );
+      assert.equal(delivered.length, 1);
+      assert.equal(delivered[0].account?.id, account.id);
+      const saved = await runtime.kvGet('wakes');
+      assert.deepEqual(saved, []);
+    });
+  }
 
   for (const preparationFails of [false, true]) {
     it(`retries a verified API key after the 05:00 quota reset${preparationFails ? ' even if preparation fails once' : ''}`, async t => {

@@ -109,6 +109,34 @@ const parkUnverified = async (deps, row, now, text) => {
 };
 
 /**
+ * Only a positive check can end another node's wait.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Row} row - Waiting job
+ * @param {Parameters<typeof routeJob>[2]} options - Node report
+ * @param {{id:string, exclusion:string|undefined}} target - This node's reason
+ */
+const verificationStatus = async (deps, row, options, { id, exclusion }) => {
+  if (exclusion === 'is unverified') {
+    return 'unverified';
+  }
+  const available = !exclusion || exclusion === 'has no free slots';
+  if (
+    available ||
+    exclusion === 'is signed out' ||
+    exclusion === 'is unavailable'
+  ) {
+    const eligible = await eligibleAccount(deps, row, id, options);
+    if (!eligible) {
+      return 'unverified';
+    }
+    if (available && options.remote !== null) {
+      return 'verified';
+    }
+  }
+  return 'unknown';
+};
+
+/**
  * Collect each target's deadline across node reports and daemon restarts.
  * @param {QueueDeps} deps - Queue services
  * @param {Row} row - Waiting job
@@ -128,25 +156,21 @@ const verificationWait = async (deps, row, options, reason) => {
     ].filter(allowed)
   );
   const previous = schedulingMetadata(row).waitingForCapacity;
+  const saved = previous?.targets ?? {};
   /** @type {Record<string,{since:number,until:number}>} */
   const targets = {};
   const providers = [];
   for (const id of ids) {
     const exclusion = id === row.provider ? reason : reasons.get(id);
-    let unverified = exclusion === 'is unverified';
-    if ([undefined, 'is signed out', 'is unavailable'].includes(exclusion)) {
-      const eligible = await eligibleAccount(deps, row, id, options);
-      unverified = !eligible;
-    }
-    if (unverified) {
+    const status = await verificationStatus(deps, row, options, {
+      id,
+      exclusion,
+    });
+    if (status === 'unverified') {
       targets[id] = verificationDeadline(previous, id, now);
       providers.push(id);
-    } else if (
-      exclusion === 'is disabled' &&
-      Number.isSafeInteger(previous?.targets?.[id]?.since)
-    ) {
-      // A disabled node has no evidence that another node's login recovered.
-      targets[id] = previous.targets[id];
+    } else if (status === 'unknown' && Number.isSafeInteger(saved[id]?.since)) {
+      targets[id] = saved[id];
     }
   }
   const waiting = Object.keys(targets);
@@ -156,7 +180,19 @@ const verificationWait = async (deps, row, options, reason) => {
   const since = Math.max(...waiting.map(id => targets[id].since));
   const until = Math.min(...waiting.map(id => targets[id].until));
   const text = `waiting for verification of ${waiting.join(', ')}`;
-  if (now - since >= 2 * HOUR_MS && waiting.length === ids.size) {
+  // A fallback disabled throughout the wait never needs a probe. A recovered
+  // fallback with occupied slots must still prevent parking on another node.
+  const disabled = [...ids].filter(
+    id =>
+      id !== row.provider &&
+      reasons.get(id) === 'is disabled' &&
+      (!previous?.targets ||
+        (Array.isArray(previous.disabled) && previous.disabled.includes(id)))
+  );
+  if (
+    now - since >= 2 * HOUR_MS &&
+    waiting.length + disabled.length === ids.size
+  ) {
     await parkUnverified(deps, row, now, text);
     return null;
   }
@@ -165,6 +201,7 @@ const verificationWait = async (deps, row, options, reason) => {
     until,
     since,
     providers,
+    disabled,
     targets,
   };
 };

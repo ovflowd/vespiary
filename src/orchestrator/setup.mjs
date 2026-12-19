@@ -7,6 +7,7 @@ import { minimalEnv } from '#core/process.mjs';
 import { accountCredential } from '#providers/accounts.mjs';
 import { createDetector } from '#providers/detector.mjs';
 import { verifiedLogin } from '#providers/login.mjs';
+import { probeCredential } from '#providers/probe.mjs';
 import { adapterRoleProblem } from '#providers/roles.mjs';
 import { GATE_CONFIG_FILE } from '#security/constants.mjs';
 import { commandsOf, hookProblem } from '#security/deployed-hooks.mjs';
@@ -162,6 +163,7 @@ export class SessionSetup {
    * its settings
    */
   constructor({ ctx, getProvider, apiUrl, env, identity, settingsOf }) {
+    this.ctx = ctx;
     this.services = ctx.services;
     this.paths = ctx.paths;
     this.getProvider = getProvider;
@@ -248,6 +250,34 @@ export class SessionSetup {
   }
 
   /**
+   * Check the selected login again after a long quota pause. A probe must
+   * succeed under the normal verification policy before the turn can run.
+   * @param {string} id - Provider
+   * @param {import('#services/types.d.ts').Account|undefined} selected - Credential
+   * @param {Pick<Settings,'providers'|'swarm'> & {force?: boolean, recover?: boolean}} options - Routing or launch checks
+   */
+  async verifiedAccount(id, selected, { providers, swarm, force, recover }) {
+    const { login, detected } = await this.detector.status(id, providers, {
+      accounts: selected ? [selected] : [],
+      selectedOnly: true,
+      home: this.paths.home,
+      force,
+    });
+    const policy = {
+      hours: swarm.verificationHours,
+      allowLogin:
+        login.authenticated === true && !this.getProvider(id).experimental,
+    };
+    const { accounts } = this.services;
+    let verified = await accounts.verified(id, selected, policy);
+    if (!verified && recover) {
+      await probeCredential(this, id, selected?.id ?? null);
+      verified = await accounts.verified(id, selected, policy);
+    }
+    return detected.installed && verifiedLogin(login, selected, verified);
+  }
+
+  /**
    * The account a session runs with: the pinned one, else the one it was made
    * with, else any usable one.
    *
@@ -260,21 +290,16 @@ export class SessionSetup {
   async #account(adapter, choice) {
     const picked = await this.services.accounts.pick(adapter.id, choice);
     const { providers, swarm } = await this.services.settings.getAll();
-    const { login } = await this.detector.status(adapter.id, providers, {
-      accounts: picked ? [picked] : [],
-      home: this.paths.home,
-      selectedOnly: true,
-      force: true,
-    });
-    const verified = await this.services.accounts.verified(
+    const eligible = await this.verifiedAccount(
       adapter.id,
       picked ?? undefined,
       {
-        hours: swarm.verificationHours,
-        allowLogin: login.authenticated === true && !adapter.experimental,
+        providers,
+        swarm,
+        force: true,
       }
     );
-    if (!verifiedLogin(login, picked ?? undefined, verified)) {
+    if (!eligible) {
       throw invalid('Orchestrator account is unverified');
     }
     if (!picked) {

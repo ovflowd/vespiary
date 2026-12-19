@@ -530,6 +530,11 @@ Each release's notes are its section of this file (see
 - Jobs pinned to a verified account can run even when another account needs verification.
   Nodes checking different providers now share the two-hour verification deadline for each.
 
+- Queued jobs keep their verification deadlines across unavailable nodes and recognize a
+  verified provider even when all its slots are busy.
+- Orchestrators protect recent tmux input during failover and deliver saved headless messages
+  after quota resets, including across restarts, connection failures and expired verification.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

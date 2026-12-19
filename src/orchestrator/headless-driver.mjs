@@ -4,7 +4,7 @@ import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 
 import { RESUME_REASONS, TURN_TIMEOUT_MS } from './constants.mjs';
 import { queueWakeSave, saveWakes } from './failover.mjs';
-import { evaluateGuard, holdsWakes, retryAt } from './guard.mjs';
+import { evaluateGuard, holdsWakes } from './guard.mjs';
 import {
   runHeadlessTurn,
   recordHeadlessTurn,
@@ -147,9 +147,6 @@ export class HeadlessDriver {
     const { runtime } = this;
     await runtime.setState('working', { reason });
     this.#turnAbort?.signal.throwIfAborted();
-    if (reason === 'nudge' && runtime.guard.usageLimit) {
-      runtime.guard.usageLimit.retriedFor = retryAt(runtime.guard.usageLimit);
-    }
     const result = await runHeadlessTurn({
       invocation: { ...invocation, env: envFor(invocation) },
       adapter,
@@ -320,7 +317,7 @@ export class HeadlessDriver {
     this.#wakeTimer = undefined;
 
     // Turns fail until a usage limit resets: the lines wait for the retry.
-    const { session, manualStop, active, wakes, guard, clock } = this.runtime;
+    const { session, manualStop, active, wakes, guard } = this.runtime;
     if (
       !active ||
       manualStop ||
@@ -328,7 +325,7 @@ export class HeadlessDriver {
       this.#turn ||
       !wakes.length ||
       this.#limited ||
-      holdsWakes(guard.usageLimit, clock.now())
+      guard.usageLimit
     ) {
       return;
     }
@@ -390,6 +387,11 @@ export class HeadlessDriver {
    */
   async #begin() {
     const { runtime } = this;
+    const episode = runtime.guard.usageLimit;
+    this.#limited = episode;
+    if (holdsWakes(episode, runtime.clock.now())) {
+      return;
+    }
     const current = await runtime.orchestratorSettings();
     const security = await runtime.services.settings.get('security');
     const reason = await runtime.startReason();
@@ -397,7 +399,7 @@ export class HeadlessDriver {
       provider: current.provider,
       model: null,
       mode: 'headless',
-      accountId: null,
+      accountId: current.account,
       startedAt: runtime.clock.now(),
       reason,
       gated: security.gate.enabled,
@@ -446,7 +448,7 @@ export class HeadlessDriver {
 
     const retry = nudge && runtime.guard.usageLimit;
     if (retry) {
-      // Only a provider invocation consumes the guard's one reset retry.
+      // A failed preparation must leave the reset retry available.
       retry.retriedFor = null;
     }
     this.startTurn(action.text, action.type);

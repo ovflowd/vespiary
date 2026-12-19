@@ -15,6 +15,7 @@ import { completionOutcome, toLeasedJob } from '../job-model.mjs';
 import { getValue, setValue } from '../kv.mjs';
 import { runsProviderJobs } from '../nodes.mjs';
 import { fromJson, sqlList, toJson } from '../utils.mjs';
+import { recordWait } from './capacity.mjs';
 import { applyFailure } from './failure.mjs';
 import { routeJob, recordFallback, fallbackPolicy } from './fallbacks.mjs';
 import { schedulingMetadata } from './metadata.mjs';
@@ -220,7 +221,9 @@ const findCandidates = ({ store }, request, { skip, gpuWaits, offset }) => {
 
   let providerFilter = '';
   if (skip.length > 0) {
-    providerFilter = `AND provider NOT IN ${sqlList(skip)}`;
+    // A verified node at its slot limit can still clear a verification wait.
+    providerFilter = `AND (provider NOT IN ${sqlList(skip)}
+      OR metadata -> 'waitingForCapacity' -> 'targets' IS NOT NULL)`;
     params.push(...skip);
   }
 
@@ -260,16 +263,23 @@ const claimFirst = async (deps, request, filter) => {
     now,
     verificationDue: request.verificationDue,
   };
+  const excluded = skip.filter(id => !policy.reasons.has(id));
   const token = randomToken(LEASE_TOKEN_BYTES);
   const lease = { nodeId: request.nodeId, token, now };
 
   for (let offset = 0; ; offset += LEASE_CANDIDATES) {
     const candidates = await findCandidates(deps, request, {
       ...filter,
-      skip: skip.filter(id => !policy.reasons.has(id)),
+      skip: excluded,
       offset,
     });
     for (const candidate of candidates) {
+      if (excluded.includes(candidate.provider)) {
+        if ((request.providerLimits?.[candidate.provider] ?? 0) > 0) {
+          await recordWait(deps, candidate, routing, 'has no free slots');
+        }
+        continue;
+      }
       const decision = await routeJob(deps, candidate, routing);
       if (decision === null) {
         continue;
