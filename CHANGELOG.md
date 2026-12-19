@@ -643,6 +643,11 @@ Each release's notes are its section of this file (see
   that the new tip descends from both the candidate and the old base, preserving later
   commits. Removed entries can no longer be retried.
 
+- Follow filtered audit entries live in Security or with `vespiary audit --follow <id>`.
+  Live updates and reconnects follow commit order so they include entries that commit
+  late. Pause updates or catch up without losing your place in older records.
+  Filters in Audit, Logs and Jobs now align and wrap.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

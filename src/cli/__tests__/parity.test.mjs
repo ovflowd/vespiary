@@ -940,6 +940,7 @@ describe('CLI parity with the dashboard', () => {
       await run(['usage'], { check: true });
       await run(['usage', 'limits'], { check: true });
       await run(['audit'], { check: true });
+      await run(['audit', '--follow', '0', '--limit', '1'], { check: true });
       await run(['logs'], { check: true });
       await gitRoutes();
       await integrationRoutes();

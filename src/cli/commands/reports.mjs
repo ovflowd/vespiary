@@ -1,13 +1,15 @@
+import { invalid } from '#core/errors.mjs';
 import { USAGE_GROUPS } from '#services/constants.mjs';
 
 import { choice, intArg } from '../arguments.mjs';
 import { USAGE_COLUMNS } from '../columns.mjs';
 import { DEFAULT_LIMIT } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
+import { onInterrupt } from '../interrupt.mjs';
 import { fetchLimits, LIMIT_COLUMNS, limitRows } from '../usage-windows.mjs';
 
 /** @import { Command } from 'commander' */
-/** @import { Column, Io, Output } from '../types.d.ts' */
+/** @import { Column, CommandContext, Io, Output } from '../types.d.ts' */
 
 /** @type {Column[]} */
 const AUDIT_COLUMNS = [
@@ -35,6 +37,59 @@ const printUsage = (out, usage) => {
 
   out.line();
   out.table([{ ...usage.totals, key: 'total' }], USAGE_COLUMNS);
+};
+
+/**
+ * Read an audit page or follow the same filters from a saved cursor.
+ * @param {CommandContext} ctx - Audit options and output
+ * @returns {Promise<void>}
+ */
+const readAudit = async ctx => {
+  const client = await ctx.client();
+  const filters = {
+    action: ctx.opts.action,
+    actor: ctx.opts.actor,
+    search: ctx.opts.search,
+    since: ctx.opts.since,
+    until: ctx.opts.until,
+  };
+  if (ctx.opts.follow !== undefined) {
+    if (ctx.opts.before) {
+      throw invalid('--before cannot be used with --follow');
+    }
+    using interrupt = onInterrupt();
+    const stream = client.stream('/audit/stream', {
+      query: {
+        ...filters,
+        after: ctx.opts.follow === '0' ? undefined : ctx.opts.follow,
+      },
+      signal: interrupt.signal,
+    });
+    let seen = 0;
+    for await (const event of stream) {
+      const entry = JSON.parse(event.data);
+      if (ctx.opts.json) {
+        ctx.io.stdout.write(`${JSON.stringify(entry)}\n`);
+      } else {
+        ctx.out.table([entry], AUDIT_COLUMNS);
+      }
+      seen += 1;
+      if (seen === ctx.opts.limit) {
+        interrupt.abort();
+        break;
+      }
+    }
+    return;
+  }
+  const body = await client.get('/audit', {
+    ...filters,
+    limit: ctx.opts.limit ?? DEFAULT_LIMIT,
+    before: ctx.opts.before,
+  });
+
+  ctx.out.result(body, data =>
+    ctx.out.table(data.entries, AUDIT_COLUMNS, { empty: 'no entries' })
+  );
 };
 
 /**
@@ -103,7 +158,7 @@ export const registerReportCommands = (io, program) => {
     .command('audit')
     .option(
       '--limit <n>',
-      'how many (default 50)',
+      'how many (default 50 for history, unlimited with --follow)',
       intArg({ min: 1, max: 1000 })
     )
     .option('--action <action>', 'only this action, e.g. settings.update')
@@ -111,23 +166,12 @@ export const registerReportCommands = (io, program) => {
     .option('--since <date>', 'first UTC day (YYYY-MM-DD)')
     .option('--until <date>', 'last UTC day (YYYY-MM-DD)')
     .option('--actor <actor>', 'only this actor')
+    .option(
+      '--follow <id>',
+      'stream entries after this ID (0 for all retained), until Ctrl-C or --limit'
+    )
     .option('--before <id>', 'page: entries older than this id')
     .description('the audit log of admin actions');
 
-  bind(io, clientOptions(audit), async ctx => {
-    const client = await ctx.client();
-    const body = await client.get('/audit', {
-      limit: ctx.opts.limit ?? DEFAULT_LIMIT,
-      action: ctx.opts.action,
-      actor: ctx.opts.actor,
-      search: ctx.opts.search,
-      since: ctx.opts.since,
-      until: ctx.opts.until,
-      before: ctx.opts.before,
-    });
-
-    ctx.out.result(body, data =>
-      ctx.out.table(data.entries, AUDIT_COLUMNS, { empty: 'no entries' })
-    );
-  });
+  bind(io, clientOptions(audit), readAudit);
 };

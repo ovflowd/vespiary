@@ -62,7 +62,7 @@ for (const driver of DRIVERS) {
       }
       const review = first.indexOf('016_review_install');
       assert.ok(review >= 0);
-      assert.deepEqual(first.slice(review + 1, review + 14), [
+      assert.deepEqual(first.slice(review + 1, review + 15), [
         '017_paging',
         '018_serial_queue',
         '019_account_verification',
@@ -76,6 +76,7 @@ for (const driver of DRIVERS) {
         '027_memory_suggestions',
         '028_job_personal_context',
         '029_effort',
+        '030_audit_publication',
       ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
@@ -115,6 +116,33 @@ for (const driver of DRIVERS) {
       assert.equal(applied[0], '022_request_followups');
       await fresh.store.all('SELECT parent_request_id FROM requests');
       await fresh.store.all('SELECT platform_message_id FROM replies');
+    });
+
+    it('preserves audit history on upgrade and never reuses a pruned position', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const { store } = fresh;
+      await migrate(store, { migrations: MIGRATIONS.slice(0, 29) });
+      const insert = `INSERT INTO audit (id, at, actor, via, action)
+        VALUES (?, 1, 'tester', 'cli', 'test')`;
+      await store.run(insert, ['au_3']);
+      await store.run(insert, ['au_2']);
+      await migrate(store);
+      await store.run(insert, ['au_1']);
+      const rows = await store.all(
+        'SELECT id, publication FROM audit ORDER BY publication'
+      );
+      assert.deepEqual(
+        rows.map(row => [row.id, row.publication]),
+        [
+          ['au_2', 1],
+          ['au_3', 2],
+          ['au_1', 3],
+        ]
+      );
+      await store.run('DELETE FROM audit');
+      await store.run(insert, ['au_4']);
+      const next = await store.get('SELECT publication FROM audit');
+      assert.equal(next?.publication, 4);
     });
 
     it('commits a transaction and rolls back on error', async () => {

@@ -118,7 +118,7 @@ export const useOlderPages = (key, first, read) => {
       return page.items.length;
     }
   );
-  return { items, paging };
+  return { items, paging, hasOlder: extra !== null };
 };
 
 /**
