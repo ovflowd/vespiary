@@ -511,6 +511,9 @@ Each release's notes are its section of this file (see
 - Security shows people, devices and short browser names, with IDs in tooltips. You can copy
   credential IDs from Sessions and People.
 
+- Diagnostics now mask credentials across mixed URL, JSON and HTML escapes even when a
+  decoded line break belongs to the credential.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

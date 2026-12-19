@@ -152,6 +152,47 @@ it('decodes mixed escapes while preserving literal escape sequences', () => {
   }
 });
 
+it('keeps literal line breaks between decoding layers', () => {
+  const value = 'fake%2B\\nkey\\u0026#43;end';
+  const secret = 'fake%2B\nkey+end';
+  assert.equal(scrubText(value, Infinity, secret), '[redacted]');
+  assert.ok(containsSecret(value, secret));
+});
+
+it('maps every order of up to three escape layers to the original span', () => {
+  const secret = 'fake+key/end';
+  let variants = [secret, Buffer.from(secret).toString('hex')];
+  for (let depth = 1; depth <= 3; depth++) {
+    // Hide the leading escape marker so only the outer layer can decode first.
+    variants = variants.flatMap(value => {
+      const hex = value.charCodeAt(0).toString(16);
+      const rest = value.slice(1);
+      return [`%${hex}${rest}`, `\\u00${hex}${rest}`, `&#x${hex};${rest}`];
+    });
+    for (const value of variants) {
+      const input = `ø ${value} done`;
+      assert.equal(
+        scrubText(input, Infinity, secret),
+        'ø [redacted] done',
+        value
+      );
+      assert.ok(containsSecret(input, secret), value);
+    }
+  }
+});
+
+it('leaves unrelated mixed escapes and near matches untouched', () => {
+  const secret = 'fake%2B"key+end';
+  for (const input of [
+    'fake%2B\\"key&#43;else',
+    'price %24%35 &amp; tax\\nnext line',
+    'read %5Cu0026#43; as a plus sign',
+  ]) {
+    assert.equal(scrubText(input, Infinity, secret), input);
+    assert.ok(!containsSecret(input, secret));
+  }
+});
+
 it('scans a MiB of repeated header prefixes in under 100 ms', () => {
   const input = 'a-'.repeat(512 * 1024);
   const start = performance.now();
