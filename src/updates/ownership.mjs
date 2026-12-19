@@ -10,6 +10,7 @@ import { stateOf } from './versions.mjs';
 
 /**
  * @typedef {{ manager: PackageManager | 'brew', name: string, installed: string | null, candidate: string | null, command: string, newer?: boolean }} Owner
+ * @typedef {Owner | { manager: 'brew', name: string, unverified: true }} Ownership
  */
 
 /**
@@ -63,32 +64,37 @@ const brewInfo = z.object({
  *
  * @param {UpdatesDeps} deps - The system
  * @param {string[]} argv - The query
- * @returns {Promise<string>} The answer, empty on failure
+ * @returns {Promise<string | null>} The answer, null on failure
  */
 const query = async (deps, [binary = '', ...args]) => {
   const result = await deps.run(binary, args, {
     env: { ...minimalEnv(deps.env), LC_ALL: 'C', HOMEBREW_NO_AUTO_UPDATE: '1' },
     timeoutMs: QUERY_TIMEOUT_MS,
   });
-  return result.code === 0 ? result.stdout.trim() : '';
+  return result.code === 0 ? result.stdout.trim() : null;
 };
 
 /**
- * Check the resolved file against the formula's keg. Its listing can also
- * include global packages that npm added to Node's prefix.
+ * Check a cask's installed versions or a formula's files. A Node keg
+ * can also include global packages that npm added to its prefix.
  *
  * @param {UpdatesDeps} deps - The system
- * @param {string} name - Formula name
+ * @param {{flag: string, name: string, installed: string}} pkg - Keg or cask
  * @param {string} real - Resolved executable
- * @returns {Promise<boolean>} Whether this is a formula file
+ * @returns {Promise<boolean | undefined>} Whether it belongs to the package,
+ * or undefined if Homebrew could not answer
  */
-const formulaOwns = async (deps, name, real) => {
+const brewOwns = async (deps, { flag, name, installed }, real) => {
+  if (flag === '--cask') {
+    const list = await query(deps, ['brew', 'list', flag, '--versions', name]);
+    return list?.split(/\s+/).includes(installed);
+  }
   const node = name === 'node' || name.startsWith('node@');
   if (node && real.includes('/lib/node_modules/')) {
     return false;
   }
-  const files = await query(deps, ['brew', 'list', '--formula', name]);
-  return files.split('\n').includes(real);
+  const files = await query(deps, ['brew', 'list', flag, name]);
+  return files?.split('\n').includes(real);
 };
 
 /**
@@ -96,7 +102,7 @@ const formulaOwns = async (deps, name, real) => {
  *
  * @param {UpdatesDeps} deps - The system
  * @param {string} real - Resolved executable
- * @returns {Promise<Owner | null>} The installed package
+ * @returns {Promise<Ownership | null>} The Homebrew ownership result
  */
 const brewOwner = async (deps, real) => {
   const [, store, name, installed] =
@@ -110,25 +116,23 @@ const brewOwner = async (deps, real) => {
     return null;
   }
   const flag = store === 'Cellar' ? '--formula' : '--cask';
-  if (store === 'Cellar') {
-    const owns = await formulaOwns(deps, name, real);
-    if (!owns) {
-      return null;
-    }
-  } else {
-    const list = await query(deps, ['brew', 'list', flag, '--versions', name]);
-    if (!list.split(/\s+/).includes(installed)) {
-      return null;
-    }
+  const owns = await brewOwns(deps, { flag, name, installed }, real);
+  if (owns === undefined) {
+    return { manager: 'brew', name, unverified: true };
+  }
+  if (!owns) {
+    return null;
   }
   const info = await query(deps, ['brew', 'info', '--json=v2', flag, name]);
   let candidate = null;
-  try {
-    const data = brewInfo.parse(JSON.parse(info));
-    candidate =
-      data.formulae[0]?.versions.stable ?? data.casks[0]?.version ?? null;
-  } catch {
-    // The installed keg still identifies the owner when metadata is offline.
+  if (info) {
+    try {
+      const data = brewInfo.parse(JSON.parse(info));
+      candidate =
+        data.formulae[0]?.versions.stable ?? data.casks[0]?.version ?? null;
+    } catch {
+      // The installed keg still identifies the owner when metadata is offline.
+    }
   }
   return {
     manager: 'brew',
@@ -177,6 +181,15 @@ const newerPackage = async (deps, manager, found) => {
 };
 
 /**
+ * Extract the package name without dpkg's optional architecture suffix.
+ *
+ * @param {string | null} output - The dpkg-query answer
+ * @returns {string | undefined} The owning package, if found
+ */
+const dpkgOwner = output =>
+  /^([^:\s]+)(?::[\w-]+)?: (.+)$/.exec(output ?? '')?.[1];
+
+/**
  * Check both the launcher and its target. A distro can own even a global
  * node_modules tree, which npm must leave alone.
  *
@@ -184,7 +197,7 @@ const newerPackage = async (deps, manager, found) => {
  * @param {{manager: PackageManager | null, container:boolean}} host - System details
  * @param {string} path - Launcher
  * @param {string} real - Resolved executable
- * @returns {Promise<Owner | null>} The package owning the binary
+ * @returns {Promise<Ownership | null>} The ownership result, if any
  */
 export const packageOwner = async (
   deps,
@@ -211,10 +224,7 @@ export const packageOwner = async (
         dnf: ['rpm', '-qf', '--queryformat', '%{NAME}', file],
       }[manager]
     );
-    const name =
-      manager === 'apt'
-        ? /^([^:\s]+)(?::[\w-]+)?: (.+)$/.exec(output)?.[1]
-        : output;
+    const name = manager === 'apt' ? dpkgOwner(output) : output;
     if (!name || !packageName.test(name)) {
       continue;
     }
@@ -240,12 +250,24 @@ export const packageOwner = async (
 /**
  * Compare package revisions separately from the vendor's release.
  *
- * @param {Owner} owner - The package
+ * @param {Ownership} owner - The ownership result
  * @param {string | null} version - Binary version
  * @param {string | null} upstream - Latest vendor release
  * @returns {Pick<UpdateItem,'state'|'installed'|'latest'|'source'|'command'|'note'|'applicable'|'install'>} Package details
  */
 export const packageUpdate = (owner, version, upstream) => {
+  if ('unverified' in owner) {
+    return {
+      install: 'other',
+      applicable: false,
+      source: 'brew',
+      command: null,
+      installed: version,
+      latest: null,
+      state: 'unknown',
+      note: `Could not verify Homebrew ownership of ${owner.name}. Check brew list and retry.`,
+    };
+  }
   const { manager, name, command, candidate, installed } = owner;
   const newer =
     owner.newer ??

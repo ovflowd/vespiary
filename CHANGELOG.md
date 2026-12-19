@@ -622,6 +622,10 @@ Each release's notes are its section of this file (see
   works on npm 12. Updates also distinguishes global npm packages from the Homebrew
   Node.js formula that hosts them.
 
+- `vespiary updates check` and `updates ls` now print complete commands, including
+  the npm package and version. If Homebrew cannot list a package, Updates withholds
+  install commands until it can verify ownership.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

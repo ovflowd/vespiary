@@ -882,6 +882,60 @@ describe('agent installation ownership', () => {
     });
   }
 
+  it('withholds tarball instructions when Homebrew cannot list Node files on macOS ARM64', async t => {
+    const { platform, arch } = process;
+    t.after(() => {
+      Object.defineProperty(process, 'platform', { value: platform });
+      Object.defineProperty(process, 'arch', { value: arch });
+    });
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    Object.defineProperty(process, 'arch', { value: 'arm64' });
+    const prefix = '/opt/homebrew/Cellar/node@24/24.13.0';
+    const node = `${prefix}/bin/node`;
+    const items = await scan(
+      fakeSystem({
+        execPath: node,
+        runningNode: '24.13.0',
+        existing: [`${prefix}/include/node/node_version.h`],
+        registry: debianHost().registry,
+        commands: {
+          [`${node} --version`]: { stdout: 'v24.13.0' },
+          'brew list --formula --versions node@24': {
+            stdout: 'node@24 24.13.0',
+          },
+          'brew list --formula node@24': { code: 1 },
+          'brew info --json=v2 --formula node@24': {
+            stdout:
+              '{"formulae":[{"versions":{"stable":"24.14.0"}}],"casks":[]}',
+          },
+        },
+      })
+    );
+    const item = items.get('system:node');
+    assert.equal(item?.command, null);
+    assert.equal(item.applicable, false);
+    assert.equal(item.state, 'unknown');
+    assert.match(item.note ?? '', /Homebrew/);
+  });
+
+  it('blocks npm installs when Homebrew cannot verify an agent in a writable prefix', async () => {
+    for (const store of ['Cellar', 'Caskroom']) {
+      const prefix = `/opt/homebrew/${store}/claude-code/1.9.0/libexec`;
+      const items = await scan(
+        fakeSystem({
+          bins: { claude: path },
+          links: { [path]: CLAUDE_REAL.replace('/home/v/.local', prefix) },
+          registry: REGISTRY,
+          commands: version,
+        })
+      );
+      const cli = items.get('agent:claude');
+      assert.equal(cli?.applicable, false);
+      assert.equal(cli.command, null);
+      assert.equal(cli.state, 'unknown');
+    }
+  });
+
   it('requires the exact executable in a Homebrew formula’s file list', async () => {
     const real = CLAUDE_REAL.replace(
       '/home/v/.local',
