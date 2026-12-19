@@ -8,6 +8,7 @@ import { after, before, describe, it } from 'node:test';
 import { createCodexDriver } from '#test/codex-driver.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
+import { TERMS } from '#web/lib/terms.mjs';
 
 import { createRunnerFiles } from '../../files.mjs';
 import { createRunnersModule } from '../../index.mjs';
@@ -88,7 +89,8 @@ describe('codex runner routes', () => {
     const added = await call('', {
       method: 'POST',
       body: {
-        termsAccepted: true,
+        accepted: true,
+        termsVersion: TERMS.codex.version,
         kind: 'codex',
         node: d.daemon.ctx.nodeId,
         instances: 1,
@@ -115,7 +117,8 @@ describe('codex runner routes', () => {
     const withSecret = await call('', {
       method: 'POST',
       body: {
-        termsAccepted: true,
+        accepted: true,
+        termsVersion: TERMS.codex.version,
         kind: 'codex',
         node: d.daemon.ctx.nodeId,
         instances: 1,
@@ -129,7 +132,8 @@ describe('codex runner routes', () => {
     const added = await call('', {
       method: 'POST',
       body: {
-        termsAccepted: true,
+        accepted: true,
+        termsVersion: TERMS.codex.version,
         kind: 'codex',
         node: d.daemon.ctx.nodeId,
         instances: 1,

@@ -7448,12 +7448,13 @@
                         "minLength": 1,
                         "maxLength": 1024
                       },
-                      "termsAccepted": {
+                      "accepted": {
                         "type": "boolean",
                         "const": true
                       },
                       "termsVersion": {
-                        "type": "string"
+                        "type": "string",
+                        "minLength": 1
                       }
                     },
                     "required": [
@@ -7461,7 +7462,8 @@
                       "name",
                       "host",
                       "user",
-                      "termsAccepted"
+                      "accepted",
+                      "termsVersion"
                     ],
                     "additionalProperties": false
                   },
@@ -7524,12 +7526,13 @@
                         "minLength": 1,
                         "maxLength": 1024
                       },
-                      "termsAccepted": {
+                      "accepted": {
                         "type": "boolean",
                         "const": true
                       },
                       "termsVersion": {
-                        "type": "string"
+                        "type": "string",
+                        "minLength": 1
                       }
                     },
                     "required": [
@@ -7537,7 +7540,8 @@
                       "name",
                       "host",
                       "user",
-                      "termsAccepted"
+                      "accepted",
+                      "termsVersion"
                     ],
                     "additionalProperties": false
                   },
@@ -7626,12 +7630,13 @@
                           "sign"
                         ]
                       },
-                      "termsAccepted": {
+                      "accepted": {
                         "type": "boolean",
                         "const": true
                       },
                       "termsVersion": {
-                        "type": "string"
+                        "type": "string",
+                        "minLength": 1
                       }
                     },
                     "required": [
@@ -7640,7 +7645,8 @@
                       "host",
                       "user",
                       "share",
-                      "termsAccepted"
+                      "accepted",
+                      "termsVersion"
                     ],
                     "additionalProperties": false
                   }
@@ -8584,18 +8590,20 @@
                     "minLength": 1,
                     "maxLength": 100
                   },
-                  "termsAccepted": {
+                  "accepted": {
                     "type": "boolean",
                     "const": true
                   },
                   "termsVersion": {
-                    "type": "string"
+                    "type": "string",
+                    "minLength": 1
                   }
                 },
                 "required": [
                   "runtime",
                   "model",
-                  "termsAccepted"
+                  "accepted",
+                  "termsVersion"
                 ],
                 "additionalProperties": false
               }
@@ -8795,19 +8803,21 @@
                     },
                     "additionalProperties": {}
                   },
-                  "termsAccepted": {
+                  "accepted": {
                     "type": "boolean",
                     "const": true
                   },
                   "termsVersion": {
-                    "type": "string"
+                    "type": "string",
+                    "minLength": 1
                   }
                 },
                 "required": [
                   "provider",
                   "label",
                   "authKind",
-                  "termsAccepted"
+                  "accepted",
+                  "termsVersion"
                 ],
                 "additionalProperties": false
               }
@@ -10255,17 +10265,19 @@
                     },
                     "additionalProperties": {}
                   },
-                  "termsAccepted": {
+                  "accepted": {
                     "type": "boolean",
                     "const": true
                   },
                   "termsVersion": {
-                    "type": "string"
+                    "type": "string",
+                    "minLength": 1
                   }
                 },
                 "required": [
                   "platform",
-                  "termsAccepted"
+                  "accepted",
+                  "termsVersion"
                 ],
                 "additionalProperties": false
               }
@@ -11468,16 +11480,18 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "termsAccepted": {
+                  "accepted": {
                     "type": "boolean",
                     "const": true
                   },
                   "termsVersion": {
-                    "type": "string"
+                    "type": "string",
+                    "minLength": 1
                   }
                 },
                 "required": [
-                  "termsAccepted"
+                  "accepted",
+                  "termsVersion"
                 ]
               }
             }
@@ -11881,19 +11895,21 @@
                     "default": false,
                     "type": "boolean"
                   },
-                  "termsAccepted": {
+                  "accepted": {
                     "type": "boolean",
                     "const": true
                   },
                   "termsVersion": {
-                    "type": "string"
+                    "type": "string",
+                    "minLength": 1
                   }
                 },
                 "required": [
                   "label",
                   "host",
                   "method",
-                  "termsAccepted"
+                  "accepted",
+                  "termsVersion"
                 ],
                 "additionalProperties": false
               }
@@ -12186,18 +12202,20 @@
                     "default": false,
                     "type": "boolean"
                   },
-                  "termsAccepted": {
+                  "accepted": {
                     "type": "boolean",
                     "const": true
                   },
                   "termsVersion": {
-                    "type": "string"
+                    "type": "string",
+                    "minLength": 1
                   }
                 },
                 "required": [
                   "label",
                   "host",
-                  "termsAccepted"
+                  "accepted",
+                  "termsVersion"
                 ],
                 "additionalProperties": false
               }
@@ -16461,19 +16479,21 @@
                     },
                     "additionalProperties": {}
                   },
-                  "termsAccepted": {
+                  "accepted": {
                     "type": "boolean",
                     "const": true
                   },
                   "termsVersion": {
-                    "type": "string"
+                    "type": "string",
+                    "minLength": 1
                   }
                 },
                 "required": [
                   "node",
                   "kind",
                   "instances",
-                  "termsAccepted"
+                  "accepted",
+                  "termsVersion"
                 ],
                 "additionalProperties": false
               }

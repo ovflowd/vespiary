@@ -274,3 +274,15 @@ const localRoles = settings => {
   }
   return roles;
 };
+
+/** Keep each review tied to its service when one patch connects several kinds.
+ * @param {Map<string,{accepted:boolean,termsVersion:string}>} reviews - Acknowledgements
+ */
+export const settingsTerms = reviews => {
+  if (reviews.size === 1) {
+    return reviews.values().next().value;
+  }
+  return reviews.size
+    ? { termsByKind: Object.fromEntries(reviews) }
+    : undefined;
+};

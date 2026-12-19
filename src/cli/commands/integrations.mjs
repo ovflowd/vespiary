@@ -1,9 +1,10 @@
 import { INTEGRATION_GROUPS } from '#integrations/constants.mjs';
+import { TERMS, termsFor } from '#web/lib/terms.mjs';
 
 import { choice, enc, examples } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { CliExit } from '../prompts.mjs';
-import { askTerms } from '../terms.mjs';
+import { askTerms, termsDetails } from '../terms.mjs';
 import { registerIntegrationHandOffs } from './integrations-dispatch.mjs';
 
 /** @import { Command } from 'commander' */
@@ -218,6 +219,20 @@ const registerChecks = (io, integrations) => {
  * @returns {void}
  */
 export const registerIntegrationCommands = (io, program) => {
+  const terms = program
+    .command('terms')
+    .argument('[kind]', 'integration kind, or all if omitted')
+    .description(
+      'show the service terms and versions acknowledged by --accept-terms'
+    );
+  bind(io, clientOptions(terms), async (ctx, kind) => {
+    const policies = kind ? { [kind]: termsFor(kind) } : TERMS;
+    ctx.out.result(policies, () => {
+      for (const [id, policy] of Object.entries(policies)) {
+        ctx.out.line(`${id} ${termsDetails(policy)}`);
+      }
+    });
+  });
   const integrations = program
     .command('integrations')
     .description(

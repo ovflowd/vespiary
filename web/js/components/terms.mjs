@@ -10,7 +10,9 @@ export const reviewTerms = async kind => {
   const policy = termsFor(kind);
   const accepted = await confirmAction({
     title: `Review ${policy.name} terms`,
-    body: html`<p>Check the current terms. ${policy.notes}</p>
+    body: html`<p>
+        Check the current terms (version ${policy.version}). ${policy.notes}
+      </p>
       ${policy.terms ? html`<a href=${policy.terms} target="_blank" rel="noopener noreferrer">Terms and policies</a>` : null}
       ${policy.guidance ? html` · <a href=${policy.guidance} target="_blank" rel="noopener noreferrer">Credential rules</a>` : null}
       ${policy.usage !== policy.terms ? html` · <a href=${policy.usage} target="_blank" rel="noopener noreferrer">Usage policy</a>` : null}`,
@@ -20,7 +22,7 @@ export const reviewTerms = async kind => {
   if (!accepted) {
     throw new Error('Terms were not accepted.');
   }
-  return { termsAccepted: accepted, termsVersion: policy.version };
+  return { accepted, termsVersion: policy.version };
 };
 
 /** @param {{item:any,reload:()=>void}} props - Integration and refresh */

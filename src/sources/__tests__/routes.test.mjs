@@ -9,6 +9,7 @@ import {
   FAKE_HOST_KEY,
   FAKE_PRIVATE_KEY,
 } from '#test/remote.mjs';
+import { TERMS } from '#web/lib/terms.mjs';
 
 import { fingerprintOf } from '../credentials.mjs';
 import { createSourcesModule } from '../index.mjs';
@@ -40,7 +41,8 @@ describe('project sources API', () => {
     const created = await d.adminFetch('/api/v1/sources/remotes', {
       method: 'POST',
       body: {
-        termsAccepted: true,
+        accepted: true,
+        termsVersion: TERMS.sftp.version,
         name: 'web',
         kind: 'sftp',
         host: 'files.example',

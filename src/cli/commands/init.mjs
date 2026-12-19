@@ -223,7 +223,7 @@ const initHandler = async ctx => {
     await promptMissing(ctx, input);
   }
 
-  input.reviewedKinds = await reviewInit(ctx, input, !nonInteractive);
+  input.reviews = await reviewInit(ctx, input, !nonInteractive);
   const report = await runInit(input, {
     env: ctx.io.env,
     onStep: nonInteractive ? undefined : text => ctx.prompt.info(text),

@@ -1,5 +1,5 @@
 import { hasErrorCode } from '#core/errors.mjs';
-import { settingsConnections } from '#web/lib/terms.mjs';
+import { settingsConnections, settingsTerms } from '#web/lib/terms.mjs';
 
 import { enc } from './arguments.mjs';
 
@@ -109,10 +109,10 @@ const collectionOver = (client, collection) => ({
  * writes.
  *
  * @param {Client} client - The daemon
- * @param {string[]} [reviewed] - Kinds acknowledged by the installer
+ * @param {import('./types.d.ts').InitInput['reviews']} [reviewed] - Kinds acknowledged by the installer
  * @returns {ApiServices} The services
  */
-export const createApiServices = (client, reviewed = []) => ({
+export const createApiServices = (client, reviewed = new Map()) => ({
   settings: settingsOver({
     ...client,
     /**
@@ -124,14 +124,17 @@ export const createApiServices = (client, reviewed = []) => ({
       const entries = settingsConnections({
         [path.split('/').at(-1) ?? '']: body,
       });
-      const accepted =
-        entries.length > 0 &&
-        entries.every(item => reviewed.includes(item.kind));
+      const reviews = new Map();
+      for (const { kind } of entries) {
+        const receipt = reviewed.get(kind);
+        if (receipt) {
+          reviews.set(kind, receipt);
+        }
+      }
+      const accepted = settingsTerms(reviews);
       return client.patch(
         path,
-        accepted
-          ? { .../** @type {object} */ (body), termsAccepted: accepted }
-          : body,
+        accepted ? { .../** @type {object} */ (body), ...accepted } : body,
         options
       );
     },
@@ -174,9 +177,7 @@ export const createApiServices = (client, reviewed = []) => ({
           path,
           {
             .../** @type {object} */ (body),
-            termsAccepted: reviewed.includes(
-              /** @type {any} */ (body).provider
-            ),
+            ...reviewed.get(/** @type {any} */ (body).provider),
           },
           options
         ),

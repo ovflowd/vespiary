@@ -30,8 +30,9 @@ The CLI prompts interactively. For unattended creation, installs and init, the r
 operator must explicitly pass `--accept-terms` after reviewing the selected services.
 Never let an agent supply consent. The local administrative socket represents the local
 operator and logs the CLI actor. Keep it away from jobs and untrusted users. For named
-personal attribution, use an owner dashboard session. Send `termsAccepted: true` on creation
-and include `termsVersion` to reject a stale review. Bearer tokens cannot acknowledge.
+personal attribution, use an owner dashboard session. Send `accepted: true` and the reviewed `termsVersion` from
+`vespiary terms` together. For settings with several kinds, put each pair under its kind in
+`termsByKind`. Bearer tokens cannot acknowledge.
 Audit entries use `integration.terms`. Receipts survive audit pruning.
 
 The default image includes no provider CLIs. For custom builds, check redistribution rights

@@ -11,6 +11,7 @@ import {
   FAKE_PRIVATE_KEY,
   TEST_COMMIT,
 } from '#test/remote.mjs';
+import { TERMS } from '#web/lib/terms.mjs';
 
 import { MAX_DIFF_INPUT_BYTES, MAX_PATCH_BYTES } from '../constants.mjs';
 import { fingerprintOf } from '../credentials.mjs';
@@ -125,7 +126,8 @@ before(async () => {
   const remote = await admin('/api/v1/sources/remotes', 201, {
     method: 'POST',
     body: {
-      termsAccepted: true,
+      accepted: true,
+      termsVersion: TERMS.sftp.version,
       name: 'web',
       kind: 'sftp',
       host: 'files.example',

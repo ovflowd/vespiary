@@ -12,6 +12,14 @@
     "0BSD"
   ],
   "assets": {
+    "web/vendor/redoc/redoc.standalone.js": {
+      "source": "redoc@3.4.1 (web/vendor/redoc/vendor.json)",
+      "license": "MIT"
+    },
+    "src/updates/__tests__/fixtures/SHASUMS256.txt.sig": {
+      "source": "https://nodejs.org/dist/v26.15.1/SHASUMS256.txt.sig",
+      "license": "MIT"
+    },
     "docs/assets/logo.svg": {
       "source": "Vespiary project artwork",
       "license": "MIT"

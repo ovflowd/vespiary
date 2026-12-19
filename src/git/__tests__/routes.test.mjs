@@ -17,6 +17,7 @@ import { createGitModule } from '#git/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { waitUntil } from '#test/wait.mjs';
+import { TERMS } from '#web/lib/terms.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -294,7 +295,8 @@ describe('git routes', () => {
     const token = await call('/git/accounts', {
       method: 'POST',
       body: {
-        termsAccepted: true,
+        accepted: true,
+        termsVersion: TERMS.github.version,
         label: 'pat',
         host: 'github.com',
         method: 'token',
@@ -307,7 +309,8 @@ describe('git routes', () => {
     const deploy = await call('/git/accounts', {
       method: 'POST',
       body: {
-        termsAccepted: true,
+        accepted: true,
+        termsVersion: TERMS.git.version,
         label: 'deploy',
         host: 'git.example.com',
         hostType: 'generic',
@@ -320,7 +323,8 @@ describe('git routes', () => {
     const unknown = await call('/git/accounts', {
       method: 'POST',
       body: {
-        termsAccepted: true,
+        accepted: true,
+        termsVersion: TERMS.git.version,
         label: 'x',
         host: 'git.example.com',
         method: 'token',
@@ -366,7 +370,8 @@ describe('git routes', () => {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        termsAccepted: true,
+        accepted: true,
+        termsVersion: TERMS.gitlab.version,
         label: 'separate',
         host: 'gitlab.example.com',
         hostType: 'gitlab',
@@ -380,7 +385,8 @@ describe('git routes', () => {
     const started = await call('/git/device', {
       method: 'POST',
       body: {
-        termsAccepted: true,
+        accepted: true,
+        termsVersion: TERMS.gitlab.version,
         label: 'lab',
         host: 'gitlab.example.com',
         hostType: 'gitlab',
@@ -423,7 +429,8 @@ describe('git routes', () => {
       const device = await call('/git/device', {
         method: 'POST',
         body: {
-          termsAccepted: true,
+          accepted: true,
+          termsVersion: TERMS.github.version,
           label,
           host: on,
           hostType: 'github',
@@ -482,7 +489,8 @@ describe('git routes', () => {
     const app = await call('/git/accounts', {
       method: 'POST',
       body: {
-        termsAccepted: true,
+        accepted: true,
+        termsVersion: TERMS.github.version,
         label: 'app',
         host: 'github.com',
         method: 'github-app',
@@ -516,7 +524,8 @@ describe('git routes', () => {
     const lab = await call('/git/accounts', {
       method: 'POST',
       body: {
-        termsAccepted: true,
+        accepted: true,
+        termsVersion: TERMS.gitlab.version,
         label: 'lab',
         host: 'gitlab.com',
         method: 'token',
@@ -823,7 +832,8 @@ describe('git routes', () => {
     const started = await call('/git/device', {
       method: 'POST',
       body: {
-        termsAccepted: true,
+        accepted: true,
+        termsVersion: TERMS.github.version,
         label: 'cli-me',
         host: 'github.com',
         method: 'cli',

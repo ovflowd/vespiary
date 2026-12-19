@@ -597,6 +597,13 @@ describe('install agents', () => {
       ].join('\n'),
     });
     const env = { HOME: temp.dir, PATH: `${bin}:/usr/bin:/bin` };
+    const terms = await cli(['terms', 'codex', '--json'], { env });
+    const refused = await cli(
+      ['install', 'agents', 'codex', '--prefix', prefix, '--json'],
+      { env }
+    );
+    assert.equal(refused.code, 1);
+    assert.ok(refused.stderr.includes(terms.json().codex.version));
     const result = await cli(
       [
         'install',

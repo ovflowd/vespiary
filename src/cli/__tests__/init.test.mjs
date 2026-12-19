@@ -293,6 +293,14 @@ describe('vespiary init (non-interactive)', () => {
       const accounts = await run(['accounts', 'ls', '--json']);
       assert.doesNotMatch(accounts.stdout, /sk-init-openai/);
       assert.equal(accounts.json().accounts.length, 2);
+      const terms = await run(['terms', '--json']);
+      for (const { provider, id } of accounts.json().accounts) {
+        const receipt = await daemon.ctx.services.kv.get(
+          'integration.terms',
+          `${provider}:${id}`
+        );
+        assert.equal(receipt.version, terms.json()[provider].version);
+      }
       const orchestrator = await run([
         'config',
         'get',

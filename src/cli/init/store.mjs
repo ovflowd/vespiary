@@ -6,7 +6,7 @@ import { recordTerms } from '#integrations/terms.mjs';
 import { createServices } from '#services/index.mjs';
 import { openStore } from '#store/index.mjs';
 import { migrate } from '#store/migrate.mjs';
-import { termsFor, settingsConnections } from '#web/lib/terms.mjs';
+import { settingsConnections } from '#web/lib/terms.mjs';
 
 import { createApiServices } from '../api-services.mjs';
 import { createClient } from '../client.mjs';
@@ -80,7 +80,7 @@ export const seedThroughDaemon = async ({
   };
 
   const client = createClient({ kind: 'socket', socket: config.socket });
-  const services = createApiServices(client, input.reviewedKinds);
+  const services = createApiServices(client, input.reviews);
 
   if (satellite) {
     outcome.seed = await seedAccounts(services, input, env);
@@ -184,7 +184,8 @@ const saveReviews = async (services, input) => {
     }
   }
   for (const { kind, ref } of entries) {
-    if (input.reviewedKinds?.includes(kind)) {
+    const review = input.reviews?.get(kind);
+    if (review?.accepted) {
       await recordTerms(
         services,
         {
@@ -193,7 +194,7 @@ const saveReviews = async (services, input) => {
           person: 'local installer',
           personId: null,
           termsAccepted: true,
-          version: termsFor(kind).version,
+          version: review.termsVersion,
         },
         ref
       );

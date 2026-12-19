@@ -5,7 +5,7 @@ import { assertSection, SETTINGS_SECTIONS } from '#config/settings.mjs';
 import { invalid } from '#core/errors.mjs';
 import { writeFileAtomic } from '#core/fs.mjs';
 import { deleteAt, getAt, setAt } from '#core/value-path.mjs';
-import { settingsConnections } from '#web/lib/terms.mjs';
+import { settingsConnections, settingsTerms } from '#web/lib/terms.mjs';
 
 import { createApiServices } from '../api-services.mjs';
 import { examples } from '../arguments.mjs';
@@ -21,7 +21,7 @@ import {
   sectionSchema,
   updateSectionConfirmed,
 } from '../settings.mjs';
-import { askTerms } from '../terms.mjs';
+import { reviewKinds } from '../terms.mjs';
 import { registerListCommands } from './config-lists.mjs';
 
 /** @import { Command } from 'commander' */
@@ -354,11 +354,9 @@ const importConfig = async (ctx, file) => {
     ),
     ...settingsConnections(seed.settings).map(item => item.kind),
   ]);
-  for (const kind of kinds) {
-    await askTerms(ctx, kind);
-  }
+  const reviews = await reviewKinds(ctx, kinds);
   const report = await applySeed({
-    services: createApiServices(client, [...kinds]),
+    services: createApiServices(client, reviews),
     seed,
     force: Boolean(ctx.opts.force),
     env: ctx.io.env,
@@ -458,7 +456,7 @@ export const registerConfigCommands = (io, program) => {
  */
 const reviewChanges = async (ctx, section, current, next) => {
   const before = settingsConnections({ [section]: current });
-  let receipt = null;
+  const kinds = new Set();
   for (const { kind, ref } of settingsConnections({ [section]: next })) {
     if (
       before.some(item => item.kind === kind && item.ref === ref) &&
@@ -466,7 +464,8 @@ const reviewChanges = async (ctx, section, current, next) => {
     ) {
       continue;
     }
-    receipt = await askTerms(ctx, kind);
+    kinds.add(kind);
   }
-  return receipt;
+  const reviews = await reviewKinds(ctx, kinds);
+  return settingsTerms(reviews);
 };

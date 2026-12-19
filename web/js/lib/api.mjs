@@ -1,5 +1,9 @@
 import { API_BASE } from './constants.mjs';
-import { connectionKind, settingsConnections } from './terms.mjs';
+import {
+  connectionKind,
+  settingsConnections,
+  settingsTerms,
+} from './terms.mjs';
 
 /** @import { RequestOptions } from '../types.d.ts' */
 
@@ -232,7 +236,10 @@ export const api = {
    * @param {RequestOptions} [options] - Extra headers and an abort signal
    * @returns {Promise<any>} The decoded answer
    */
-  put: (path, body, options) => request('PUT', path, body, options),
+  async put(path, body, options) {
+    const value = await reviewedSettings(path, body);
+    return request('PUT', path, value, options);
+  },
   /**
    * Changes part of a resource.
    *
@@ -242,21 +249,8 @@ export const api = {
    * @returns {Promise<any>} The decoded answer
    */
   async patch(path, body, options) {
-    const section = path.match(/^\/settings\/([^?]+)/)?.[1];
-    const sections = path === '/settings' ? body : null;
-    const entries = settingsConnections(
-      section ? { [section]: body } : sections
-    );
-    if (entries.length) {
-      const { reviewTerms } = await import('../components/terms.mjs');
-      const patch = { .../** @type {object} */ (body) };
-      for (const { kind } of entries) {
-        const receipt = await reviewTerms(kind);
-        Object.assign(patch, { termsAccepted: receipt.termsAccepted });
-      }
-      return request('PATCH', path, patch, options);
-    }
-    return request('PATCH', path, body, options);
+    const patch = await reviewedSettings(path, body);
+    return request('PATCH', path, patch, options);
   },
   /**
    * Deletes a resource with DELETE.
@@ -274,3 +268,23 @@ export const api = {
    */
   stream: path => new EventSource(`${API_BASE}${path}`),
 };
+
+/** @param {string} path - API path
+ * @param {unknown} body - Settings or unrelated request
+ */
+async function reviewedSettings(path, body) {
+  const [route] = path.split('?');
+  const section = route.match(/^\/settings\/([^/]+)$/)?.[1];
+  const sections = route === '/settings' ? body : null;
+  const entries = settingsConnections(section ? { [section]: body } : sections);
+  if (!entries.length) {
+    return body;
+  }
+  const { reviewTerms } = await import('../components/terms.mjs');
+  const reviews = new Map();
+  for (const kind of new Set(entries.map(item => item.kind))) {
+    const receipt = await reviewTerms(kind);
+    reviews.set(kind, receipt);
+  }
+  return { .../** @type {object} */ (body), ...settingsTerms(reviews) };
+}

@@ -10,6 +10,7 @@ import {
   FAKE_HOST_KEY,
   FAKE_PRIVATE_KEY,
 } from '#test/remote.mjs';
+import { TERMS } from '#web/lib/terms.mjs';
 
 import { createIntegrationsModule } from '../index.mjs';
 
@@ -668,12 +669,12 @@ it('keeps grandfathered accounts usable and asks again after the terms version c
   const path = `/api/v1/integrations/${id}/terms`;
   const stale = await d.adminFetch(path, {
     method: 'POST',
-    body: { termsAccepted: true, termsVersion: 'old' },
+    body: { accepted: true, termsVersion: 'old' },
   });
-  assert.equal(stale.status, 400);
+  assert.equal(stale.status, 409);
   const saved = await d.adminFetch(path, {
     method: 'POST',
-    body: { termsAccepted: true },
+    body: { accepted: true, termsVersion: TERMS.codex.version },
   });
   assert.equal(saved.status, 200);
   const current = await listed('agent');

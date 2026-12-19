@@ -1,6 +1,17 @@
 import { invalid } from '#core/errors.mjs';
 import { statement, termsFor, settingsConnections } from '#web/lib/terms.mjs';
 
+/** @param {ReturnType<typeof termsFor>} policy - Terms shown by the CLI */
+export const termsDetails = policy =>
+  [
+    policy.name,
+    `Check the current terms. Version ${policy.version}.`,
+    policy.notes,
+    ...new Set([policy.terms, policy.usage, policy.guidance]),
+  ]
+    .filter(Boolean)
+    .join(' ');
+
 /** @param {import('./types.d.ts').CommandContext} ctx - Caller
  * @param {string} kind - Integration kind
  * @param {boolean} [interactive] - May ask a question
@@ -12,14 +23,7 @@ export const askTerms = async (
 ) => {
   const policy = termsFor(kind);
   let accepted = ctx.opts.acceptTerms === true;
-  const details = [
-    policy.name,
-    'Check the current terms.',
-    policy.notes,
-    ...new Set([policy.terms, policy.usage, policy.guidance]),
-  ]
-    .filter(Boolean)
-    .join(' ');
+  const details = termsDetails(policy);
   if (!accepted && interactive) {
     ctx.prompt.info(details);
     accepted = await ctx.prompt.confirm({
@@ -30,7 +34,7 @@ export const askTerms = async (
   if (!accepted) {
     throw invalid(`${details} Acknowledge with --accept-terms`);
   }
-  return { termsAccepted: accepted, termsVersion: policy.version };
+  return { accepted, termsVersion: policy.version };
 };
 
 /** @param {import('./types.d.ts').CommandContext} ctx - Caller
@@ -48,8 +52,19 @@ export const reviewInit = async (ctx, input, interactive) => {
     ...settingsConnections(seed?.settings).map(item => item.kind),
     ...(input.installAgents ?? []).map(item => item.name),
   ]);
+  return reviewKinds(ctx, kinds, interactive);
+};
+
+/** @param {import('./types.d.ts').CommandContext} ctx - Caller
+ * @param {Set<string>} kinds - Selected services
+ * @param {boolean} [interactive] - May ask questions
+ */
+export const reviewKinds = async (ctx, kinds, interactive) => {
+  /** @type {Map<string,Awaited<ReturnType<typeof askTerms>>>} */
+  const reviews = new Map();
   for (const kind of kinds) {
-    await askTerms(ctx, kind, interactive);
+    const receipt = await askTerms(ctx, kind, interactive);
+    reviews.set(kind, receipt);
   }
-  return [...kinds];
+  return reviews;
 };

@@ -1,13 +1,34 @@
 import { z } from 'zod';
 
 import { authOf, validate } from '#api/helpers.mjs';
-import { invalid, forbidden } from '#core/errors.mjs';
+import { invalid, forbidden, conflict } from '#core/errors.mjs';
 import { connectionKind, TERMS, settingsConnections } from '#web/lib/terms.mjs';
 
 export const acceptance = z.object({
-  termsAccepted: z.literal(true),
-  termsVersion: z.string().optional(),
+  accepted: z.literal(true),
+  termsVersion: z.string().min(1),
 });
+
+const settingsReviews = z.object({
+  termsByKind: z.record(z.string(), acceptance).optional(),
+});
+
+/** @param {string|null} kind - Requested integration
+ * @param {string} termsVersion - Version reviewed by the person
+ */
+const verifyVersion = (kind, termsVersion) => {
+  if (typeof kind !== 'string' || !Object.hasOwn(TERMS, kind)) {
+    throw invalid('Missing integration terms');
+  }
+  const policy = TERMS[kind];
+  if (termsVersion !== policy.version) {
+    throw conflict(
+      `Terms changed. Re-read ${policy.name} terms (version ${policy.version}). ${policy.terms ?? policy.notes}`,
+      { kind, termsVersion: policy.version, ...policy }
+    );
+  }
+  return kind;
+};
 
 /** Consume the acknowledgement before validating the remaining service fields.
  * @param {import('fastify').FastifyRequest} request - Authenticated request
@@ -16,27 +37,30 @@ export const acceptance = z.object({
  */
 export const requireTerms = (request, path, existing) => {
   const auth = termsOwner(request);
-  const { termsAccepted, termsVersion, ...body } = validate(
+  const {
+    accepted,
+    termsVersion,
+    termsAccepted: _legacy,
+    ...body
+  } = validate(
     acceptance.loose(),
-    request.body,
+    request.body &&
+      typeof request.body === 'object' &&
+      'termsAccepted' in request.body
+      ? { accepted: request.body.termsAccepted, ...request.body }
+      : request.body,
     'terms'
   );
   const kind = existing ?? connectionKind(path, body);
-  if (typeof kind !== 'string' || !Object.hasOwn(TERMS, kind)) {
-    throw invalid('Missing integration terms');
-  }
-  const { version } = TERMS[kind];
-  if (termsVersion !== undefined && termsVersion !== version) {
-    throw invalid('Terms changed. Review the current terms.');
-  }
+  const verified = verifyVersion(kind, termsVersion);
   request.body = body;
   return {
     via: auth.via,
-    kind,
-    version,
+    kind: verified,
+    version: termsVersion,
     person: auth.personName ?? auth.actor,
     personId: auth.personId ?? null,
-    termsAccepted,
+    termsAccepted: accepted,
   };
 };
 
@@ -46,6 +70,7 @@ export const requireTerms = (request, path, existing) => {
  * @param {string} ref - Integration reference
  */
 export const recordTerms = async (services, receipt, ref) => {
+  verifyVersion(receipt.kind, receipt.version);
   const data = { ...receipt, at: Date.now() };
   await services.audit.record({
     actor: receipt.personId ?? receipt.person,
@@ -68,6 +93,7 @@ export const reviewSettings = async (services, request, value, section) => {
   /** @type {{receipt:ReturnType<typeof requireTerms>,ref:string}[]} */
   const receipts = [];
   if (entries.length) {
+    const { termsByKind: byKind } = validate(settingsReviews, value, 'terms');
     const current = await services.settings.getAll();
     const previous = settingsConnections(current);
     for (const { kind, ref } of entries) {
@@ -82,10 +108,15 @@ export const reviewSettings = async (services, request, value, section) => {
       ) {
         continue;
       }
-      request.body = value;
+      if (!byKind && receipts.some(item => item.receipt.kind !== kind)) {
+        throw invalid('Provide termsByKind for each integration');
+      }
+      request.body = byKind ? byKind[kind] : value;
       receipts.push({ receipt: requireTerms(request, '', kind), ref });
     }
   }
+  delete value.termsByKind;
+  delete value.accepted;
   delete value.termsAccepted;
   delete value.termsVersion;
   return async () => {

@@ -5,6 +5,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { createProvidersModule } from '#providers/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { TERMS } from '#web/lib/terms.mjs';
 
 import { cli } from './fixtures/cli.mjs';
 
@@ -56,7 +57,11 @@ before(async () => {
   });
   const response = await d.adminFetch('/api/v1/settings/providers', {
     method: 'PATCH',
-    body: { termsAccepted: true, ollama: { model: 'qwen3-coder:30b' } },
+    body: {
+      accepted: true,
+      termsVersion: TERMS.ollama.version,
+      ollama: { model: 'qwen3-coder:30b' },
+    },
   });
   assert.equal(response.status, 200);
 });

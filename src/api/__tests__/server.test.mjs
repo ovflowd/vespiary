@@ -5,6 +5,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { waitingForMemory } from '#executor/limits.mjs';
 import { expectJson, startTestDaemon } from '#test/daemon.mjs';
+import { TERMS } from '#web/lib/terms.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -552,7 +553,8 @@ describe('API server', () => {
       method: 'PATCH',
       headers: { 'if-match': `"${entry.version}"` },
       body: {
-        termsAccepted: true,
+        accepted: true,
+        termsVersion: TERMS.telegram.version,
         channels: [
           {
             id: 'tg',
@@ -603,7 +605,8 @@ describe('API server', () => {
     const created = await d.adminFetch('/api/v1/accounts', {
       method: 'POST',
       body: {
-        termsAccepted: true,
+        accepted: true,
+        termsVersion: TERMS.codex.version,
         provider: 'codex',
         label: 'rest',
         authKind: 'api_key',
