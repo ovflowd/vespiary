@@ -94,16 +94,19 @@ export const useOlderPages = (key, first, read) => {
 
 /**
  * Re-observes after each page so short lists can fill a tall viewport.
- * @param {{up?:boolean,paging:ReturnType<typeof usePaging>}} props - Current paging state
+ * @param {{automatic?:boolean,endLabel?:string,up?:boolean,paging:ReturnType<typeof usePaging>}} props - Current paging state
  * @returns {Markup} Status and keyboard fallback
  */
 export const PagingFooter = ({
   up = false,
+  automatic = true,
+  endLabel = 'No older entries',
   paging: { busy, failed, message, next, load },
 }) => {
   const marker = useRef(/** @type {HTMLDivElement|null} */ (null));
   useLayoutEffect(() => {
     if (
+      !automatic ||
       !next ||
       busy ||
       failed ||
@@ -126,11 +129,11 @@ export const PagingFooter = ({
       active = false;
       observer.disconnect();
     };
-  }, [next, busy, failed, load]);
+  }, [automatic, next, busy, failed, load]);
   const fallback = next
     ? html`<button
         type="button"
-        class=${typeof IntersectionObserver === 'undefined' ? 'small' : 'small paging-button'}
+        class=${!automatic || typeof IntersectionObserver === 'undefined' ? 'small' : 'small paging-button'}
         aria-disabled=${busy}
         onClick=${load}
       >
@@ -142,7 +145,7 @@ export const PagingFooter = ({
         aria-disabled="true"
         tabIndex="-1"
       >
-        No older entries
+        ${endLabel}
       </button>`;
   return html`<div ref=${marker} class="paging-footer">
     ${up && busy ? html`<${Skeleton} count=${1} />` : null}

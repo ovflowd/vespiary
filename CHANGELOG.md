@@ -494,6 +494,9 @@ Each release's notes are its section of this file (see
 - Diagnostics now redact credentials beside Unicode punctuation, across folded Authorization
   headers and through layered encodings. Scanning long header prefixes takes linear time.
 
+- Overview lists now scroll within their cards. Live activity groups job bursts and keeps your
+  place while you read older events. Select the new-event count to jump back to the latest.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

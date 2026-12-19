@@ -2508,9 +2508,100 @@ button.identity-name {
   }
 }
 
+.overview-scroll {
+  position: relative;
+  max-height: 28rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-width: 0;
+}
+.activity-scroll {
+  height: 28rem;
+  overflow-anchor: none;
+  container-type: inline-size;
+}
+.activity-new {
+  border-radius: 999px;
+}
+.activity-scroll .timeline-entry {
+  grid-template-columns: var(--timeline-marker) minmax(0, 1fr) auto;
+  align-items: center;
+  padding-bottom: 0.6rem;
+}
+.activity-scroll .timeline-entry::before {
+  left: calc(var(--timeline-marker) / 2 - 1px);
+}
+.activity-scroll .timeline-time {
+  grid-area: 1 / 3;
+  white-space: nowrap;
+  padding: 0;
+}
+.activity-scroll .timeline-marker {
+  grid-area: 1 / 1;
+}
+.activity-scroll .timeline-body {
+  grid-area: 1 / 2;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  padding: 0;
+}
+.activity-scroll .timeline-label,
+.activity-scroll .timeline-steps {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.activity-scroll .timeline-label {
+  flex-shrink: 0;
+  max-width: 55%;
+}
+.activity-scroll .timeline-label:only-child {
+  max-width: 100%;
+}
+.activity-scroll .timeline-text,
+.activity-scroll .timeline-note {
+  min-width: 0;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+/* Reserve disclosure space so measuring truncation cannot resize the text. */
+.activity-scroll .timeline-details[hidden] {
+  display: block;
+  visibility: hidden;
+}
+.activity-scroll .timeline-details > summary {
+  padding: 0 0.15rem;
+}
+.activity-scroll .timeline-details {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.activity-scroll .timeline-body:has(details[open]) {
+  display: grid;
+}
+.activity-scroll .timeline-details[open] {
+  white-space: normal;
+}
+@container (max-width: 30rem) {
+  .activity-scroll .timeline-entry {
+    column-gap: 0.35rem;
+  }
+  .activity-scroll .timeline-details summary > span:first-child,
+  .activity-scroll .timeline-label:has(.timeline-steps) > span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+}
+
 /* The live indicator speaks for the feed under the title, so it sits beside
    the title rather than at the far end, where a card's actions go. */
 .activity-card > header {
+  min-height: var(--control-sm);
   justify-content: flex-start;
 }
 /* A button only so a tap and the keyboard reach its tooltip: it looks like

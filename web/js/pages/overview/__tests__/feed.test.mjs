@@ -12,8 +12,15 @@ globalThis.window = /** @type {any} */ ({
   addEventListener() {},
   history: { replaceState() {} },
 });
-const { ACTIVITY_LIMIT, ACTIVITY_TYPES, activityTimeline, mergeActivity } =
-  await import('../feed.mjs');
+const {
+  ACTIVITY_LIMIT,
+  ACTIVITY_TYPES,
+  activityTimeline,
+  mergeActivity,
+  emptyFeed,
+  receiveActivity,
+  resumeFeed,
+} = await import('../feed.mjs');
 const { describeEvent } = await import('../event-lines.mjs');
 
 /**
@@ -379,6 +386,53 @@ describe('security advisory alerts', () => {
         ['security', 'Security advisories', '#/updates'],
         ['security-resolved', 'Advisories resolved', '#/updates'],
       ]
+    );
+  });
+});
+
+describe('activity window', () => {
+  const events = Array.from({ length: 100 }, (_, i) =>
+    jobEvent(100 - i, 'job.started', String(i))
+  );
+  const full = { ...emptyFeed, events };
+
+  it('resumes history just before the oldest retained event', () => {
+    const feed = receiveActivity(full, event(101, 'alert'), false);
+    assert.equal(feed.events.length, 100);
+    assert.equal(feed.events[0]?.id, 101);
+    assert.equal(feed.next, '2');
+    assert.equal(feed.count, 0);
+  });
+
+  it('keeps the reading anchor and counts only new arrivals until returning to the top', () => {
+    let feed = full;
+    for (let id = 101; id <= 205; id++) {
+      feed = receiveActivity(feed, event(id, 'alert'), true);
+    }
+    feed = receiveActivity(feed, event(205, 'alert'), true);
+    assert.equal(feed.events, events);
+    assert.equal(feed.count, 105);
+    assert.equal(feed.pending.length, 100);
+    const latest = resumeFeed(feed);
+    assert.equal(latest.count, 0);
+    assert.equal(latest.pending.length, 0);
+    assert.equal(latest.events[0]?.id, 205);
+    assert.equal(latest.next, '106');
+  });
+
+  it('groups six distinct jobs of one kind in a minute across unrelated events', () => {
+    const jobs = events.slice(0, 6);
+    assert.equal(activityTimeline(jobs.slice(1)).length, 5);
+    const entries = activityTimeline([
+      event(102, 'alert'),
+      ...jobs.slice(0, 3),
+      jobEvent(98, 'job.failed', 'other'),
+      ...jobs.slice(3),
+      jobEvent(1, 'job.started', 'older'),
+    ]);
+    assert.deepEqual(
+      entries.slice(1).map(entry => entry.label),
+      ['6 jobs started', 'Job failed', 'Job started']
     );
   });
 });

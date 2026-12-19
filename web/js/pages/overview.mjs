@@ -66,16 +66,23 @@ const RecentAlerts = () => {
   }
 
   return html`<${Notice} tone="warn" role="status" title="Recent alerts">
-    <ul>
-      ${items.map(
-        alert =>
-          html`<li>
-            ${alert.data.text}
-            <span class="muted small">(<${Time} at=${alert.at} />)</span>
-          </li>`
-      )}
-    </ul>
-    ${paging ? html`<${PagingFooter} paging=${paging} />` : null}
+    <div
+      class="overview-scroll"
+      role="region"
+      aria-label="Recent alerts list"
+      tabindex="0"
+    >
+      <ul>
+        ${items.map(
+          alert =>
+            html`<li>
+              ${alert.data.text}
+              <span class="muted small">(<${Time} at=${alert.at} />)</span>
+            </li>`
+        )}
+      </ul>
+      ${paging ? html`<${PagingFooter} paging=${paging} />` : null}
+    </div>
     <a href=${href('/logs?category=alerts')}>See all alerts</a>
   <//>`;
 };
@@ -248,28 +255,35 @@ const RunningJobs = () => {
     title="Running jobs"
     actions=${html`<a class="button small" href=${href('/queue')}>Queue</a>`}
   >
-    <${ErrorNotice} error=${running.error} retry=${running.reload} />
-    <${Loaded}
-      loading=${running.loading}
-      skeleton=${html`<${Skeleton} />`}
-      empty=${!items.length}
-      fallback=${html`<p class="muted small">Nothing is running.</p>`}
+    <div
+      class="overview-scroll"
+      role="region"
+      aria-label="Running jobs list"
+      tabindex="0"
     >
-      <ul class="bar-list">
-        ${items.map(
-          job =>
-            html`<li class="row between small">
-              <a href=${href(jobPath(job.id))}>${job.title}</a>
-              <span class="muted"
-                >${job.provider} · <${Time} at=${job.startedAt}
-              /></span>
-            </li>`
-        )}
-      </ul>
-      ${paging.busy ? html`<${Skeleton} />` : null}<${PagingFooter}
-        paging=${paging}
-      />
-    <//>
+      <${ErrorNotice} error=${running.error} retry=${running.reload} />
+      <${Loaded}
+        loading=${running.loading}
+        skeleton=${html`<${Skeleton} />`}
+        empty=${!items.length}
+        fallback=${html`<p class="muted small">Nothing is running.</p>`}
+      >
+        <ul class="bar-list">
+          ${items.map(
+            job =>
+              html`<li class="row between small">
+                <a href=${href(jobPath(job.id))}>${job.title}</a>
+                <span class="muted"
+                  >${job.provider} · <${Time} at=${job.startedAt}
+                /></span>
+              </li>`
+          )}
+        </ul>
+        ${paging.busy ? html`<${Skeleton} />` : null}<${PagingFooter}
+          paging=${paging}
+        />
+      <//>
+    </div>
   <//>`;
 };
 
@@ -291,18 +305,25 @@ const Hosts = ({ nodes, total }) => {
       <h2 id="hosts-title">Hosts</h2>
       ${total === undefined ? null : html`<${Badge} plain=${true}>${total} ${total === 1 ? 'node' : 'nodes'}<//>`}
     </div>
-    <${ErrorNotice} error=${nodes.error} retry=${nodes.reload} />
-    <${Loaded}
-      loading=${nodes.loading}
-      skeleton=${html`<${Skeleton} grid="grid" />`}
-      empty=${list.length === 0}
-      fallback=${html`<${Empty} title="No nodes yet" />`}
+    <div
+      class="overview-scroll"
+      role="region"
+      aria-label="Hosts list"
+      tabindex="0"
     >
-      <div class="grid">
-        ${items.map(node => html`<${NodeCard} node=${node} />`)}
-      </div>
-      ${paging ? html`<${PagingFooter} paging=${paging} />` : null}
-    <//>
+      <${ErrorNotice} error=${nodes.error} retry=${nodes.reload} />
+      <${Loaded}
+        loading=${nodes.loading}
+        skeleton=${html`<${Skeleton} grid="grid" />`}
+        empty=${list.length === 0}
+        fallback=${html`<${Empty} title="No nodes yet" />`}
+      >
+        <div class="grid">
+          ${items.map(node => html`<${NodeCard} node=${node} />`)}
+        </div>
+        ${paging ? html`<${PagingFooter} paging=${paging} />` : null}
+      <//>
+    </div>
   </section>`;
 };
 

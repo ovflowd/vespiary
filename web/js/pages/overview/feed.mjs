@@ -24,31 +24,66 @@ export const ACTIVITY_TYPES = [
   'alert',
 ];
 
-/**
- * Most events loaded. A job's events fold into one entry, so this is more
- * than the entries shown.
- */
-export const ACTIVITY_LIMIT = 40;
+export const ACTIVITY_LIMIT = 30;
+const WINDOW_SIZE = 100;
+
+/** @typedef {{ events: LiveEvent[], next: string | null }} ActivityPage */
+/** @typedef {ActivityPage & { pending: LiveEvent[], count: number, fresh: Set<number> }} Feed */
+
+/** @type {Feed} */
+export const emptyFeed = {
+  events: [],
+  next: null,
+  pending: [],
+  count: 0,
+  fresh: new Set(),
+};
 
 /**
- * Entries per batch: about as tall as the orchestrator and running jobs
- * cards beside the feed.
+ * Restore the history cursor at the first discarded boundary.
+ * @param {Feed} feed - Loaded history and buffered arrivals
+ * @returns {Feed} The newest window
  */
-export const ENTRIES_SHOWN = 8;
+export const resumeFeed = feed => {
+  const all = mergeActivity(feed.events, feed.pending);
+  const events = all.slice(0, WINDOW_SIZE);
+  const fresh = new Set([
+    ...feed.fresh,
+    ...feed.pending.map(event => event.id),
+  ]);
+  return {
+    ...emptyFeed,
+    events,
+    next: all.length > WINDOW_SIZE ? String(events.at(-1)?.id) : feed.next,
+    fresh: new Set(
+      events.filter(event => fresh.has(event.id)).map(event => event.id)
+    ),
+  };
+};
 
 /**
- * The feed as timeline entries, newest first. Consecutive events of one job
- * (or one approval) fold into one entry that shows its progression, such as
- * `queued → started → finished`, at the time of the latest. An entry is keyed
- * by its latest event, so one that another event joins is a new entry: it
- * animates in at the top and screen readers announce it again.
- *
- * @param {LiveEvent[]} events - Newest first, as `mergeActivity` returns them
- * @param {Set<number>} [fresh] - Ids of events that arrived while the page was
- * open: an entry whose latest event is one of them animates in
- * @returns {TimelineEntry[]} The entries
+ * Freeze the visible rows while reading, even when a new event would
+ * change the grouping of existing rows.
+ * @param {Feed} feed - Current window
+ * @param {LiveEvent} event - Stream arrival
+ * @param {boolean} reading - Scrolled away from the head
+ * @returns {Feed} Updated window
  */
-export const activityTimeline = (events, fresh = new Set()) => {
+export const receiveActivity = (feed, event, reading) => {
+  if (event.id <= (feed.pending[0]?.id ?? feed.events[0]?.id ?? 0)) {
+    return feed;
+  }
+  const pending = [event, ...feed.pending].slice(0, WINDOW_SIZE);
+  const updated = { ...feed, pending, count: feed.count + 1 };
+  return reading ? updated : resumeFeed(updated);
+};
+
+/**
+ * Fold adjacent steps before counting distinct jobs by minute and outcome.
+ * @param {LiveEvent[]} events - Newest first
+ * @returns Runs paired with their burst, if any
+ */
+const groupActivity = events => {
   /** @type {{ group: string | null, events: LiveEvent[], lines: Line[] }[]} */
   const runs = [];
 
@@ -63,12 +98,56 @@ export const activityTimeline = (events, fresh = new Set()) => {
     }
   }
 
-  return runs.map(({ events: run, lines }) => {
+  /** @type {Map<string, { first: (typeof runs)[number], jobs: Set<string> }>} */
+  const bursts = new Map();
+  return runs.map(run => {
+    const line = run.lines[0];
+    const event = run.events[0];
+    if (!event || !line?.group?.startsWith('job:')) {
+      return { run };
+    }
+    const key = `${Math.floor(event.at / 60_000)}:${line.step}`;
+    const burst = bursts.get(key) ?? { first: run, jobs: new Set() };
+    burst.jobs.add(line.group);
+    bursts.set(key, burst);
+    return { run, burst };
+  });
+};
+
+/**
+ * The feed as timeline entries, newest first. Consecutive events of one job
+ * (or one approval) fold into one entry that shows its progression, such as
+ * `queued → started → finished`, at the time of the latest. An entry is keyed
+ * by its latest event, so one that another event joins is a new entry: it
+ * animates in at the top and screen readers announce it again.
+ *
+ * @param {LiveEvent[]} events - Newest first, as `mergeActivity` returns them
+ * @param {Set<number>} [fresh] - Ids of events that arrived while the page was
+ * open: an entry whose latest event is one of them animates in
+ * @returns {TimelineEntry[]} The entries
+ */
+export const activityTimeline = (events, fresh = new Set()) => {
+  /** @type {TimelineEntry[]} */
+  const entries = [];
+  for (const { run: row, burst } of groupActivity(events)) {
+    const { events: run, lines } = row;
     const latest = /** @type {Line} */ (lines[0]);
     const newest = /** @type {LiveEvent} */ (run[0]);
     const folded = run.length > 1;
 
-    return {
+    if (burst && burst.jobs.size > 5) {
+      if (burst.first === row) {
+        entries.push({
+          key: newest.id,
+          at: newest.at,
+          kind: latest.kind,
+          label: `${burst.jobs.size} jobs ${latest.step}`,
+          fresh: fresh.has(newest.id),
+        });
+      }
+      continue;
+    }
+    entries.push({
       key: newest.id,
       at: newest.at,
       kind: latest.kind,
@@ -86,8 +165,9 @@ export const activityTimeline = (events, fresh = new Set()) => {
         }))
         .toReversed(),
       fresh: fresh.has(newest.id),
-    };
-  });
+    });
+  }
+  return entries;
 };
 
 /**
