@@ -34,7 +34,7 @@ const itemSchema = z.strictObject({
   installed: version,
   latest: version,
   source: text(200).nullable(),
-  state: z.enum(['current', 'outdated', 'missing', 'unknown']),
+  state: z.enum(['current', 'outdated', 'waiting', 'missing', 'unknown']),
   install: z.enum([
     'npm',
     'native',
@@ -48,6 +48,10 @@ const itemSchema = z.strictObject({
   path: text(4096).nullable(),
   applicable: z.boolean(),
   command: text(2000).nullable(),
+  docsUrl: z
+    .url({ protocol: /^https$/ })
+    .max(500)
+    .optional(),
   note: text(2000).nullable(),
   restartPending: z.boolean().optional(),
   advisories: advisoriesSchema.optional(),

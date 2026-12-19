@@ -25,11 +25,16 @@ shows when it was done.
 
 | Component                          | Installed                                                                        | Latest                                                                                                                                             |
 | ---------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Code, Codex                 | `<cli> --version`, found the way the providers find it                           | The npm registry (`@anthropic-ai/claude-code`, `@openai/codex`, tag `latest`)                                                                      |
-| git, tmux, bubblewrap, ssh, Docker | The package manager (apt, pacman, rpm), else `--version`                         | The package manager's candidate: apt and pacman from their local lists, so as fresh as the last `apt-get update` or `pacman -Sy`; dnf gives none   |
+| Claude Code, Codex                 | The package manager, else `<cli> --version`                                      | The package manager’s candidate, else the npm registry (tag `latest`)                                                                              |
+| git, tmux, bubblewrap, ssh, Docker | The package manager (apt, pacman, rpm), else `--version`                         | The package manager's candidate from local lists, including upgrades available in the dnf cache                                                    |
 | Node.js                            | The package manager, else the running `node`                                     | The package manager, else the newest release of the same major on nodejs.org                                                                       |
 | Vespiary                           | The running version, and the one on disk (a restart is pending when they differ) | The latest [GitHub release](https://github.com/ovflowd/vespiary/releases) (never a draft; a pre-release only for a pre-release, below). Not on npm |
 | Ollama                             | The package manager, else `ollama --version`                                     | The package manager, else its latest [GitHub release](https://github.com/ollama/ollama/releases)                                                   |
+
+For a CLI owned by pacman, apt, dnf or Homebrew, copy the upgrade command and run it
+on the node. **Waiting for the distro package** means npm has a newer release and the
+local package lists show no upgrade yet. Check the package lists for freshness. For an
+unrecognized installation, follow the link to the update instructions.
 
 Each node checks its installed versions every 15 minutes and a minute after it starts. It looks the
 latest versions up at most every 6 hours, and keeps a failed lookup's last answer with the error, so

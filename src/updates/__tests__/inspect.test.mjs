@@ -407,6 +407,7 @@ describe('inspectNode', () => {
       commands: {
         ...host.commands,
         '/usr/bin/ollama --version': { stdout: 'ollama version is 0.13.0\n' },
+        'dpkg-query -S /usr/bin/ollama': { stdout: 'ollama: /usr/bin/ollama' },
         'apt-cache policy ollama': {
           stdout: 'ollama:\n  Installed: 0.13.0-1\n  Candidate: 0.13.4-1\n',
         },
@@ -464,6 +465,9 @@ describe('inspectNode', () => {
           ...host.commands,
           '/usr/bin/ssh -V': {
             stdout: 'OpenSSH_9.6p1 Debian-4, OpenSSL 3.0\n',
+          },
+          'dpkg-query -S /usr/bin/ssh': {
+            stdout: 'openssh-client: /usr/bin/ssh',
           },
           'apt-cache policy openssh-client': {
             stdout:
@@ -701,6 +705,7 @@ describe('system tools from pacman', () => {
       commands: {
         '/usr/bin/git --version': { stdout: 'git version 2.56.1' },
         '/usr/bin/node --version': { stdout: 'v26.13.0' },
+        'pacman -Qoq /usr/bin/git': { stdout: 'git' },
         'pacman -Q git': { stdout: 'git 2.56.1-1\n' },
         'pacman -Si git': {
           stdout:
@@ -731,5 +736,144 @@ describe('system tools from pacman', () => {
       [node?.installed, node?.latest, node?.install],
       ['26.13.0', '26.16.0', 'other']
     );
+  });
+});
+
+describe('agent installation ownership', () => {
+  const path = '/usr/bin/claude';
+  const version = { [`${path} --version`]: { stdout: '1.9.0' } };
+
+  for (const [candidate, state] of [
+    ['1.8.9-1', 'waiting'],
+    ['1.9.0-1', 'waiting'],
+    ['1.9.1-1', 'outdated'],
+    ['2.0.0-1', 'outdated'],
+  ]) {
+    it(`compares pacman's ${candidate} with its own installed version`, async () => {
+      const items = await scan(
+        fakeSystem({
+          bins: { claude: path, pacman: '/usr/bin/pacman' },
+          registry: REGISTRY,
+          commands: {
+            ...version,
+            'vercmp 1.8.9-1 1.9.0-1': { stdout: '-1' },
+            'vercmp 1.9.1-1 1.9.0-1': { stdout: '1' },
+            'pacman -Qoq /usr/bin/claude': { stdout: 'claude-code\n' },
+            'pacman -Q claude-code': { stdout: 'claude-code 1.9.0-1' },
+            'pacman -Si claude-code': { stdout: `Version : ${candidate}` },
+          },
+        })
+      );
+      const cli = items.get('agent:claude');
+      assert.deepEqual(
+        [cli?.state, cli?.latest, cli?.command, cli?.applicable],
+        [state, candidate, 'sudo pacman -Syu claude-code', false]
+      );
+      assert.match(String(cli?.note), /Latest in your package manager/);
+    });
+  }
+
+  it('prefers the Debian owner of a symlink target over a writable npm prefix', async () => {
+    const items = await scan(
+      fakeSystem({
+        bins: {
+          claude: path,
+          'apt-cache': '/usr/bin/apt-cache',
+          dpkg: '/usr/bin/dpkg',
+        },
+        links: { [path]: CLAUDE_REAL },
+        registry: REGISTRY,
+        commands: {
+          ...version,
+          [`dpkg-query -S ${CLAUDE_REAL}`]: {
+            stdout: `vendor-cli:amd64: ${CLAUDE_REAL}`,
+          },
+          '/usr/bin/dpkg --compare-versions 2.0.0-1 gt 1.9.0-1': { code: 0 },
+          'apt-cache policy vendor-cli': {
+            stdout: 'Installed: 1.9.0-1\nCandidate: 2.0.0-1',
+          },
+        },
+      })
+    );
+    const cli = items.get('agent:claude');
+    assert.deepEqual(
+      [cli?.state, cli?.command, cli?.applicable],
+      ['outdated', 'sudo apt install --only-upgrade vendor-cli', false]
+    );
+  });
+
+  it('uses the cached RPM upgrade even when npm has a newer release', async () => {
+    const items = await scan(
+      fakeSystem({
+        bins: { claude: path, dnf: '/usr/bin/dnf' },
+        registry: REGISTRY,
+        commands: {
+          ...version,
+          'rpm -q --queryformat %{VERSION}-%{RELEASE} claude-code': {
+            stdout: '1.9.0-1',
+          },
+          'dnf --cacheonly --quiet repoquery --upgrades --latest-limit=1 --queryformat %{version}-%{release} claude-code':
+            { stdout: '1.9.1-1' },
+          'rpm -qf --queryformat %{NAME} /usr/bin/claude': {
+            stdout: 'claude-code',
+          },
+        },
+      })
+    );
+    assert.equal(
+      items.get('agent:claude')?.command,
+      'sudo dnf upgrade claude-code'
+    );
+    assert.equal(items.get('agent:claude')?.latest, '1.9.1-1');
+  });
+
+  it('checks a Homebrew cask and upgrades it without sudo', async () => {
+    const items = await scan(
+      fakeSystem({
+        bins: { claude: path },
+        registry: REGISTRY,
+        links: { [path]: '/opt/homebrew/Caskroom/claude-code/1.9.0/claude' },
+        commands: {
+          ...version,
+          'brew list --cask --versions claude-code': {
+            stdout: 'claude-code 1.9.0',
+          },
+          'brew info --json=v2 --cask claude-code': {
+            stdout: '{"formulae":[],"casks":[{"version":"2.0.0"}]}',
+          },
+        },
+      })
+    );
+    assert.equal(
+      items.get('agent:claude')?.command,
+      'brew upgrade --cask claude-code'
+    );
+  });
+
+  it('only treats the native installer layout as standalone', async () => {
+    const native = await scan(
+      fakeSystem({
+        bins: { claude: path },
+        links: { [path]: '/home/v/.local/share/claude/versions/1.9.0' },
+        registry: REGISTRY,
+        commands: version,
+      })
+    );
+    assert.equal(native.get('agent:claude')?.install, 'native');
+    const unknown = await scan(
+      fakeSystem({
+        bins: { claude: path, pacman: '/usr/bin/pacman' },
+        links: { [path]: '/home/v/custom/claude' },
+        registry: REGISTRY,
+        commands: {
+          ...version,
+          'pacman -Qoq /usr/bin/claude': { stdout: 'bad;command' },
+        },
+      })
+    );
+    const cli = unknown.get('agent:claude');
+    assert.equal(cli?.applicable, false);
+    assert.equal(cli?.command, null);
+    assert.match(String(cli?.docsUrl), /^https:\/\/code.claude.com/);
   });
 });

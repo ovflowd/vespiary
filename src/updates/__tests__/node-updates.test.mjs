@@ -279,6 +279,7 @@ describe('how Node.js is installed', () => {
       commands: {
         ...host.commands,
         '/usr/bin/node --version': { stdout: 'v24.14.0\n' },
+        'dpkg-query -S /usr/bin/node': { stdout: 'nodejs: /usr/bin/node' },
         'apt-cache policy nodejs': {
           stdout:
             'nodejs:\n  Installed: 24.14.0-1nodesource1\n  Candidate: 24.14.0-1nodesource1\n',

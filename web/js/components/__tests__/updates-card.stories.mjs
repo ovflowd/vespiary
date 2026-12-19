@@ -166,3 +166,87 @@ export const Compact = {
     );
   },
 };
+
+/** @type {StoryObj<typeof NodeUpdatesCard>} */
+export const InstallMethods = {
+  args: {
+    node: row({
+      report: {
+        ...row({}).report,
+        items: [
+          ...ITEMS,
+          item({
+            id: 'agent:codex',
+            label: 'Codex',
+            install: 'package',
+            source: 'pacman codex',
+            state: 'waiting',
+            command: 'sudo pacman -Syu codex',
+            note: 'Latest in your package manager: 1.0.0.',
+          }),
+          item({
+            id: 'system:ollama',
+            label: 'Ollama',
+            kind: 'system',
+            install: 'other',
+            docsUrl: 'https://docs.ollama.com/faq',
+          }),
+          item({
+            id: 'system:tmux',
+            label: 'tmux',
+            kind: 'system',
+            install: 'none',
+            state: 'missing',
+          }),
+          item({ id: 'agent:custom', label: 'Custom CLI', install: 'other' }),
+          item({
+            id: 'agent:root',
+            label: 'Root npm',
+            install: 'npm',
+            command: 'sudo npm install --global example',
+          }),
+          item({
+            id: 'agent:native',
+            label: 'Standalone',
+            install: 'native',
+            applicable: true,
+          }),
+          item({
+            id: 'agent:image',
+            label: 'Image',
+            install: 'image',
+            command: 'docker build .',
+          }),
+          item({
+            id: 'agent:checkout',
+            label: 'Checkout',
+            install: 'checkout',
+            command: 'git pull --ff-only',
+          }),
+          item({ id: 'agent:tarball', label: 'Tarball', install: 'tarball' }),
+        ],
+      },
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const cells = canvasElement.querySelectorAll(
+      '.updates-table tbody tr > td:last-child'
+    );
+    await expect(cells).toHaveLength(13);
+    for (const cell of cells) {
+      await expect(cell.querySelector('button,a')).toBeVisible();
+    }
+    await expect(
+      canvas.getByRole('link', { name: 'Ollama update docs' })
+    ).toHaveAttribute('href', 'https://docs.ollama.com/faq');
+    await expect(
+      canvas.getByRole('button', { name: 'waiting for the distro package' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('button', {
+        name: 'Copy the command that updates Root npm',
+      })
+    ).toBeVisible();
+  },
+};

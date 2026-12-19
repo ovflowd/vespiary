@@ -219,6 +219,7 @@ export const debianHost = () => ({
     [`${CODEX_BIN} --version`]: { stdout: 'codex-cli 0.178.0\n' },
     '/usr/bin/git --version': { stdout: 'git version 2.47.2\n' },
     '/usr/bin/node --version': { stdout: 'v24.12.0\n' },
+    'dpkg-query -S /usr/bin/git': { stdout: 'git: /usr/bin/git' },
     'apt-cache policy git': {
       stdout:
         'git:\n  Installed: 1:2.47.2-0.1\n  Candidate: 1:2.47.3-0.1\n  Version table:\n',
@@ -230,6 +231,7 @@ export const debianHost = () => ({
 });
 
 export const tmuxPolicy = {
+  'dpkg-query -S /usr/bin/tmux': { stdout: 'tmux: /usr/bin/tmux' },
   'apt-cache policy tmux': {
     stdout: 'tmux:\n  Installed: 3.3a-3\n  Candidate: 3.3a-3+deb12u1\n',
   },

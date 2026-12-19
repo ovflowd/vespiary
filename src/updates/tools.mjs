@@ -3,7 +3,8 @@ import { minimalEnv } from '#core/process.mjs';
 import { QUERY_TIMEOUT_MS } from './constants.mjs';
 import { cachedLatest, githubLatest } from './latest.mjs';
 import { unmanagedNode, withRestart } from './node-install.mjs';
-import { installCommand, queryPackage, upgradeCommand } from './system.mjs';
+import { packageOwner, packageUpdate, resolved } from './ownership.mjs';
+import { installCommand, upgradeCommand } from './system.mjs';
 import { extractVersion, stateOf } from './versions.mjs';
 
 /**
@@ -66,34 +67,6 @@ const missingTool = (base, tool, host) => ({
       : null,
   note: host.container ? 'not in the image' : null,
 });
-
-/**
- * A system tool installed by the package manager: the manager's installed and
- * candidate versions, and the upgrade command.
- *
- * @param {ItemBase} base - The item's identity
- * @param {PackageManager} manager - The package manager
- * @param {{ name: string, installed: string, candidate: string | null }}
- * found - The package
- * @returns {UpdateItem} The item
- */
-const packagedTool = (base, manager, found) => {
-  const refresh =
-    manager === 'dnf' ? 'run dnf check-update' : 'refresh the package lists';
-
-  return {
-    ...base,
-    installed: found.installed,
-    latest: found.candidate,
-    source: manager,
-    state: stateOf(found.installed, found.candidate, { exact: true }),
-    install: 'package',
-    command: upgradeCommand(manager, [found.name]),
-    note: found.candidate
-      ? null
-      : `${manager} knows no candidate version: ${refresh}`,
-  };
-};
 
 /**
  * A tool installed outside a package manager that publishes GitHub releases
@@ -170,54 +143,6 @@ const toolPath = async (deps, tool) => {
 };
 
 /**
- * Whether a binary is where distribution packages install theirs: under
- * `/usr` or `/bin`, not `/usr/local`, `/opt` or a home. A Node.js from nvm must
- * not be read as the distribution's `nodejs` package.
- *
- * @param {UpdatesDeps} deps - The system
- * @param {string} path - The binary
- * @returns {Promise<boolean>} True when a package manager may own it
- */
-const packageManaged = async (deps, path) => {
-  let real = path;
-
-  try {
-    real = await deps.realpath(path);
-  } catch {
-    // A path that does not resolve is judged as it is.
-  }
-
-  return (
-    /^\/(?:usr\/)?s?bin\//.test(real) ||
-    (real.startsWith('/usr/') && !real.startsWith('/usr/local/'))
-  );
-};
-
-/**
- * The package a tool came from, when the host's package manager installed
- * it: never in a container, nor for a binary outside the system's folders.
- *
- * @param {UpdatesDeps} deps - The system
- * @param {SystemTool} tool - The tool
- * @param {{ host: Host, managed: boolean }} where - The host, and whether the
- * binary is where packages install theirs
- * @returns
- * {Promise<{ manager: PackageManager, name: string, installed: string, candidate: string | null } | null>}
- * The package and its manager, or null
- */
-const packageOf = async (deps, tool, { host, managed }) => {
-  const { manager } = host;
-
-  if (host.container || !manager || !managed) {
-    return null;
-  }
-
-  const found = await queryPackage(deps, manager, tool.packages[manager]);
-
-  return found ? { manager, ...found } : null;
-};
-
-/**
  * One system tool: its version from the package manager that installed it
  * (installed and candidate), or from the tool itself.
  *
@@ -247,11 +172,18 @@ export const systemItem = async (scan, tool, host) => {
     ...minimalEnv(deps.env),
     LC_ALL: 'C',
   });
-  const managed = await packageManaged(deps, path);
-  const found = await packageOf(deps, tool, { host, managed });
+  const real = await resolved(deps, path);
+  const found = await packageOwner(deps, host, path, real);
 
   if (found) {
-    const item = packagedTool(base, found.manager, found);
+    const item = {
+      ...base,
+      ...packageUpdate(found, version, null),
+      source: found.manager,
+    };
+    if (found.manager !== 'brew') {
+      item.command = upgradeCommand(found.manager, [found.name]);
+    }
 
     return tool.id === 'node' ? withRestart(scan, item, version) : item;
   }

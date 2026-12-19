@@ -30,6 +30,7 @@ const STATE_TONES = {
 const STATE_LABELS = {
   current: 'up to date',
   outdated: 'update available',
+  waiting: 'waiting for the distro package',
   missing: 'not installed',
   unknown: 'latest unknown',
 };
@@ -85,6 +86,9 @@ export const requestUpdate = async (node, item) => {
  * or null when there is nothing to do
  */
 const manualStep = item => {
+  if (item.state === 'waiting') {
+    return { text: STATE_LABELS.waiting, tone: 'info', detail: item.note };
+  }
   const pending = pendingFixNote(item);
   if (pending) {
     return { text: 'check again', tone: 'info', detail: pending };
@@ -103,7 +107,8 @@ const manualStep = item => {
     return null;
   }
 
-  return item.command.startsWith(INSTALL_HELPER)
+  return item.id === SYSTEM_NODE_TARGET &&
+    item.command.startsWith(INSTALL_HELPER)
     ? {
         text: 'helper needed',
         tone: 'warn',
@@ -159,14 +164,30 @@ const ItemAction = ({ node, item, busy, reload }) => {
     >`;
   }
 
+  return manualAction(item);
+};
+
+/**
+ * Render the manual instructions, including reports from older nodes.
+ *
+ * @param {any} item - The component
+ * @returns {Markup} The command or documentation
+ */
+const manualAction = item => {
   const step = manualStep(item);
-  if (!step) {
-    return null;
+  if (!step || (item.state === 'outdated' && !item.command)) {
+    const href = item.docsUrl?.startsWith('https://')
+      ? item.docsUrl
+      : 'https://github.com/ovflowd/vespiary/blob/main/docs/updates.md';
+    return html`<span class="muted small"
+      >No automatic way to update: see
+      <a href=${href}>${item.label} update docs</a></span
+    >`;
   }
 
   return html`<span class="row nowrap">
     <${Badge} tone=${step.tone} detail=${step.detail}>${step.text}<//>
-    ${item.command && !pendingFixNote(item) && !item.restartPending ? html`<${CopyCommand} command=${item.command} name=${`Copy the command that updates ${item.label}`} />` : null}
+    ${item.command && (item.state === 'outdated' || (!pendingFixNote(item) && !item.restartPending)) ? html`<${CopyCommand} command=${item.command} name=${`Copy the command that updates ${item.label}`} />` : null}
   </span>`;
 };
 
@@ -181,7 +202,9 @@ const Versions = ({ item }) => {
   const installed =
     item.state === 'missing' ? STATE_LABELS.missing : (item.installed ?? DASH);
 
-  return item.latest && item.latest !== item.installed
+  return item.state !== 'waiting' &&
+    item.latest &&
+    item.latest !== item.installed
     ? html`<span class="version">${installed}</span> →
         <span class="version">${item.latest}</span>`
     : html`<span class="version">${installed}</span>`;
@@ -252,7 +275,10 @@ export const UpdateRow = ({
         controls=${id}
         onToggle=${() => setOpen(!open)}
       />
-      <td class="version-cell"><${Versions} item=${item} /></td>
+      <td class="version-cell">
+        <${Versions} item=${item} />
+        ${item.install === 'package' && item.kind !== 'system' ? html`<div class="muted small">${item.note}</div>` : null}
+      </td>
       <td>
         <${ItemAction}
           node=${node}

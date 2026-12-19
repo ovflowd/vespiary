@@ -72,7 +72,9 @@ export const availableUpdates = node =>
 export const listedItems = node =>
   (node?.report?.items ?? []).filter(
     (/** @type {any} */ item) =>
-      listedUpdate(item) || hasFixableAdvisories(item)
+      listedUpdate(item) ||
+      item.state === 'waiting' ||
+      hasFixableAdvisories(item)
   );
 
 /**

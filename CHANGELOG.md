@@ -615,6 +615,9 @@ Each release's notes are its section of this file (see
   `--accept-terms` with the reviewed version. Acknowledgements expire after ten minutes
   and work once. Releases include third-party notices, and CI checks licenses and assets.
 
+- Updates shows the command or documentation for each outdated component and tells
+  you when the distro package of an agent CLI still trails npm.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,
