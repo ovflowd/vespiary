@@ -72,14 +72,28 @@ const reader = (driver, hints, usageRetry) => {
     runtime.active &&
     runtime.ctx.isLeader() &&
     runtime.ctx.leaderEpoch() === epoch;
-  /** Read the current display including scrollback. */
-  const capture = async () => {
-    const pane = await captureInput(tmux, hints);
+  /**
+   * @param {string} [before] - Previous display when waiting for the first echo
+   */
+  const capture = async before => {
+    let pane = await captureInput(tmux, hints);
+    // A redraw can stop at an old prompt in scrollback or repaint the old
+    // empty box. Neither shows what happened to the text we just sent.
+    if (
+      before?.startsWith(pane.trimEnd()) &&
+      runtime.guard.outstanding?.provisional
+    ) {
+      await driver.sleep(driver.typeDelayMs);
+      pane = await captureInput(tmux, hints);
+    }
     observeInput(runtime.guard, pane);
     return pane;
   };
   /** @param {string} pane - Captured terminal */
   const classify = pane => classifyPane(pane, hints, runtime.clock.now());
+  /** @param {ReturnType<typeof classify>} view - Controls after Enter */
+  const refused = view =>
+    view.dialog || view.screen || view.prompt || (!usageRetry && view.limited);
   /** @param {ReturnType<typeof classify>} view - Current controls */
   const blocked = view =>
     blocksTyping(view) || (!usageRetry && view.limited !== null);
@@ -98,6 +112,7 @@ const reader = (driver, hints, usageRetry) => {
     runtime,
     tmux,
     capture,
+    refused,
     classify,
     idle,
     unchanged,
@@ -150,7 +165,7 @@ const typeText = async (
     };
   }
   await driver.sleep(driver.typeDelayMs);
-  const pasted = await capture();
+  const pasted = await capture(before);
   const input = promptInput(pasted) ?? '';
   const chip = paste && pasteChip(input) ? input : '';
   if (blocked(classify(pasted)) || (!chip && !typedLine(pasted, text))) {
@@ -164,14 +179,43 @@ const typeText = async (
 };
 
 /**
+ * A history echo can precede a usage refusal. Check the same turn again
+ * after the provider has had time to render its response. A recalled input
+ * also ends the attempt without another Enter.
  * @param {Reader} pane - Terminal
- * @param {{before:string,text:string,chip:string}} input - Expected submission
+ * @param {(snapshot: string) => boolean} recorded - New matching history turn
+ * @param {string} input - Exact submitted composer
+ */
+const accepted = async (
+  { hints, usageRetry, driver, capture, classify, refused },
+  recorded,
+  input
+) => {
+  if (!hints.limited.length || usageRetry) {
+    return true;
+  }
+  await driver.sleep(driver.typeDelayMs);
+  const settled = await capture().catch(() => null);
+  if (settled === null) {
+    return false;
+  }
+  return (
+    !refused(classify(settled)) &&
+    (recorded(settled) || promptInput(settled) === input)
+  );
+};
+
+/**
+ * @param {Reader} pane - Terminal
+ * @param {{before:string,text:string,chip:string,input:string}} input - Expected submission
  * @returns {Promise<{sent:boolean,after:string|null}>} Evidence or latest safe snapshot
  */
-const confirmation = async (
-  { capture, classify, driver, runtime, hints, leading, usageRetry },
-  { before, text, chip }
-) => {
+const confirmation = async (pane, { before, text, chip, input }) => {
+  const { capture, classify, driver, runtime, hints, leading, refused } = pane;
+  /** @param {string} snapshot - Display after Enter */
+  const recorded = snapshot =>
+    submittedLine(before, snapshot, text, hints) ||
+    Boolean(chip && submittedLine(before, snapshot, chip, hints));
   let after = null;
   for (const delayed of [false, true]) {
     if (delayed) {
@@ -181,19 +225,14 @@ const confirmation = async (
     if (after === null) {
       continue;
     }
-    const view = classify(after);
-    if (
-      view.dialog ||
-      view.screen ||
-      view.prompt ||
-      (view.limited && !usageRetry)
-    ) {
+    if (refused(classify(after))) {
       return { sent: false, after: null };
     }
-    if (
-      submittedLine(before, after, text, hints) ||
-      (chip && submittedLine(before, after, chip, hints))
-    ) {
+    if (recorded(after)) {
+      const settled = await accepted(pane, recorded, input);
+      if (!settled) {
+        return { sent: false, after: null };
+      }
       const confirmed = await runtime.stillLeader(
         'recording orchestrator delivery'
       );

@@ -68,8 +68,9 @@ export const matchesTurn = (turn, text) => {
 export const PROMPT_PREFIX = /^[>❯›][ \t]?/u;
 
 /**
- * Codex separates transcript blocks with blank rows. A bullet inside a
- * contiguous paste cannot establish a new composer boundary.
+ * Codex leaves a space after the live marker even in an empty composer
+ * (tmux capture-pane -J preserves it). A bare › can be a pasted quote,
+ * even when a bullet and blank rows precede it.
  * @param {string[]} lines - Terminal rows
  * @param {number} last - Last apparent prompt marker
  */
@@ -82,7 +83,7 @@ const codexStart = (lines, last) => {
     }
     if (/^[•■⚠]/u.test(lines[i])) {
       answered = true;
-    } else if (answered && lines[i].startsWith('›')) {
+    } else if (answered && lines[i].startsWith('› ')) {
       first = i;
       answered = false;
     }

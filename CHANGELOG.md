@@ -637,6 +637,10 @@ Each release's notes are its section of this file (see
 - Queued messages and approvals survive incomplete or failed headless turns. Switching to
   tmux keeps queued messages when the provider hits its usage limit.
 
+- The tmux orchestrator keeps queued messages and approval decisions when a usage refusal
+  follows Enter. It protects Codex drafts that quote transcripts and resumes wakes after
+  partial redraws or Claude replies that mention permission prompts.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

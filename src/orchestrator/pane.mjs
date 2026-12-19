@@ -357,6 +357,26 @@ export const describePrompt = ({ title, options }) => {
 };
 
 /**
+ * A framed composer puts indented reply continuations in the transcript.
+ * Ignore permission questions quoted there while keeping menu controls,
+ * spinners and anything below the frame visible.
+ * @param {string[]} lines - Pane with editable content removed
+ * @param {number} start - Framed prompt marker
+ * @param {PaneHints} hints - Provider markers
+ */
+const dialogTail = (lines, start, hints) => {
+  let reply = false;
+  for (let i = 0; i < start; i++) {
+    if (reply && /^ {2,}[^\s❯│┃|]/u.test(lines[i])) {
+      lines[i] = '';
+    } else {
+      reply = matchesAny(hints.reply, lines[i]);
+    }
+  }
+  return liveTail(lines.join('\n'));
+};
+
+/**
  * What the agent's terminal shows: busy (a spinner), ready (its prompt), a
  * dialog waiting for an answer, a sign-in or first-run screen, a select
  * prompt, or a usage-limit notice as its newest reply. A select prompt is
@@ -377,7 +397,10 @@ export const classifyPane = (text, hints, now = Date.now()) => {
   }
   const tail = liveTail(lines.join('\n'));
   const ready = matchesAny(hints.ready, tail);
-  const dialog = matchesAny(hints.dialog, tail);
+  const dialog = matchesAny(
+    hints.dialog,
+    box?.framed ? dialogTail(lines, box.start, hints) : tail
+  );
   const known = namedPrompt(hints, tail, ready);
   const screen = setupScreen(hints, tail, { ready, dialog, known });
   const prompt = ready
