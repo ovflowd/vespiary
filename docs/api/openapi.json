@@ -6982,6 +6982,432 @@
         ]
       }
     },
+    "/api/v1/mcp-servers": {
+      "get": {
+        "operationId": "getAgentCatalog",
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Review MCP servers, skill hubs and pins",
+        "description": "Roles: `admin`.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "changeAgentCatalog",
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Manage MCP servers, approval and skill installation",
+        "description": "Roles: `admin`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "save"
+                      },
+                      "server": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                              },
+                              "description": {
+                                "type": "string",
+                                "maxLength": 2048
+                              },
+                              "publisher": {
+                                "type": "string",
+                                "maxLength": 128
+                              },
+                              "version": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              "tags": {
+                                "maxItems": 12,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^[\\w-]{1,100}$"
+                                }
+                              },
+                              "global": {
+                                "type": "boolean"
+                              },
+                              "projects": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string",
+                                  "pattern": "^[\\w-]{1,100}$"
+                                },
+                                "additionalProperties": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "jobs": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string",
+                                  "pattern": "^[\\w-]{1,100}$"
+                                },
+                                "additionalProperties": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "tools": {
+                                "minItems": 1,
+                                "maxItems": 64,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "name": {
+                                      "type": "string",
+                                      "pattern": "^[\\w.-]{1,128}$"
+                                    },
+                                    "description": {
+                                      "type": "string",
+                                      "maxLength": 2048
+                                    }
+                                  },
+                                  "required": [
+                                    "name",
+                                    "description"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "transport": {
+                                "type": "string",
+                                "const": "stdio"
+                              },
+                              "command": {
+                                "type": "string",
+                                "pattern": "^[\\w./-]{1,256}$"
+                              },
+                              "args": {
+                                "maxItems": 32,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "maxLength": 512
+                                }
+                              },
+                              "env": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string",
+                                  "pattern": "^[A-Z_][A-Z_0-9]*$"
+                                },
+                                "additionalProperties": {
+                                  "type": "string",
+                                  "pattern": "^secret:[\\w-]+$"
+                                }
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "description",
+                              "publisher",
+                              "version",
+                              "tags",
+                              "global",
+                              "projects",
+                              "jobs",
+                              "tools",
+                              "transport",
+                              "command",
+                              "args",
+                              "env"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                              },
+                              "description": {
+                                "type": "string",
+                                "maxLength": 2048
+                              },
+                              "publisher": {
+                                "type": "string",
+                                "maxLength": 128
+                              },
+                              "version": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              "tags": {
+                                "maxItems": 12,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^[\\w-]{1,100}$"
+                                }
+                              },
+                              "global": {
+                                "type": "boolean"
+                              },
+                              "projects": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string",
+                                  "pattern": "^[\\w-]{1,100}$"
+                                },
+                                "additionalProperties": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "jobs": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string",
+                                  "pattern": "^[\\w-]{1,100}$"
+                                },
+                                "additionalProperties": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "tools": {
+                                "minItems": 1,
+                                "maxItems": 64,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "name": {
+                                      "type": "string",
+                                      "pattern": "^[\\w.-]{1,128}$"
+                                    },
+                                    "description": {
+                                      "type": "string",
+                                      "maxLength": 2048
+                                    }
+                                  },
+                                  "required": [
+                                    "name",
+                                    "description"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "transport": {
+                                "type": "string",
+                                "const": "http"
+                              },
+                              "url": {
+                                "type": "string",
+                                "maxLength": 2048,
+                                "format": "uri"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "description",
+                              "publisher",
+                              "version",
+                              "tags",
+                              "global",
+                              "projects",
+                              "jobs",
+                              "tools",
+                              "transport",
+                              "url"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "server"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "hub"
+                      },
+                      "hub": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                          },
+                          "url": {
+                            "type": "string",
+                            "maxLength": 2048,
+                            "format": "uri"
+                          },
+                          "key": {
+                            "type": "string",
+                            "maxLength": 1024
+                          },
+                          "ref": {
+                            "type": "string",
+                            "pattern": "^[\\w-]{1,100}$"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "url"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "hub"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "refresh"
+                      },
+                      "name": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "install"
+                      },
+                      "hub": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                      },
+                      "name": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                      },
+                      "checksum": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "global": {
+                        "type": "boolean"
+                      },
+                      "projects": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^[\\w-]{1,100}$"
+                        },
+                        "additionalProperties": {
+                          "type": "boolean"
+                        }
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "hub",
+                      "name",
+                      "checksum",
+                      "global",
+                      "projects"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "remove"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "servers",
+                          "skills",
+                          "hubs"
+                        ]
+                      },
+                      "name": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "kind",
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/projects/{id}/snapshot": {
       "get": {
         "operationId": "getProjectSnapshot",

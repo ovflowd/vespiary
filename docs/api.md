@@ -236,14 +236,16 @@ Decisions people take for agents and the orchestrator: asked for here, decided b
 
 The settings a running node keeps in its store, section by section, with versions for safe updates.
 
-| Route                      | Who   | What                                  |
-| -------------------------- | ----- | ------------------------------------- |
-| `GET /settings`            | read  | Read every settings section           |
-| `GET /settings/schema`     | read  | Read the JSON Schema of every section |
-| `GET /settings/:section`   | read  | Read a settings section               |
-| `PATCH /settings`          | admin | Change several sections at once       |
-| `PATCH /settings/:section` | admin | Change a section                      |
-| `PUT /settings/:section`   | admin | Replace a section                     |
+| Route                      | Who   | What                                                |
+| -------------------------- | ----- | --------------------------------------------------- |
+| `GET /settings`            | read  | Read every settings section                         |
+| `GET /settings/schema`     | read  | Read the JSON Schema of every section               |
+| `GET /settings/:section`   | read  | Read a settings section                             |
+| `PATCH /settings`          | admin | Change several sections at once                     |
+| `PATCH /settings/:section` | admin | Change a section                                    |
+| `PUT /settings/:section`   | admin | Replace a section                                   |
+| `GET /mcp-servers`         | admin | Review MCP servers, skill hubs and pins             |
+| `POST /mcp-servers`        | admin | Manage MCP servers, approval and skill installation |
 
 ### Secrets
 

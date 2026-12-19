@@ -1,4 +1,5 @@
 import { ACCESS_OPERATIONS } from './access.mjs';
+import { CATALOG_OPERATIONS } from './catalog.mjs';
 import { CHAT_OPERATIONS } from './chat.mjs';
 import { CLUSTER_OPERATIONS } from './cluster.mjs';
 import { CONFIG_OPERATIONS } from './config.mjs';
@@ -31,6 +32,7 @@ export const OPERATIONS = [
   ...JOB_OPERATIONS,
   ...REQUEST_OPERATIONS,
   ...CONFIG_OPERATIONS,
+  ...CATALOG_OPERATIONS,
   ...SOURCE_OPERATIONS,
   ...PROVIDER_OPERATIONS,
   ...ORCHESTRATOR_OPERATIONS,

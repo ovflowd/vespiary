@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { collectCalls } from './catalog.mjs';
 import { ACCOUNT_DIR } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { bestEffort } from './runtime.mjs';
@@ -20,6 +21,11 @@ import { stateFile } from './state.mjs';
 export const cleanup = async (runtime, item) => {
   const files = runtime.paths.job(item.id);
   const jobId = item.id;
+  if (item.state.catalogRoot) {
+    await bestEffort(runtime, { what: 'record MCP calls', jobId }, () =>
+      collectCalls(runtime, item)
+    );
+  }
   for (const file of item.state.secretFiles) {
     await bestEffort(
       runtime,

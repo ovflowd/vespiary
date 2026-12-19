@@ -162,6 +162,7 @@ const JobView = ({ job, reload, tab, setTab }) =>
           : null
       }
       <${JobApprovals} jobId=${job.id} />
+      ${job.catalog ? html`<${JobCatalog} catalog=${job.catalog} />` : null}
       <${PushNotice} reason=${job.pushError} />
       <div class="grid pair top">
         <${JobDetails} job=${job} />
@@ -206,3 +207,22 @@ export const JobPage = ({ id }) => {
     setTab=${setTab}
   />`;
 };
+
+/** @param {{catalog:{servers:{name:string,tools:string[],used?:string[]}[],skills:{name:string,version:string}[]}}} props - Attempt snapshot */
+export const JobCatalog = ({ catalog }) =>
+  html`<${Card} title="Tools & skills">
+    ${catalog.servers.map(
+      server =>
+        html`<h3>${server.name}</h3>
+          <p>Available · ${server.tools.join(', ')}</p>
+          <p>Reported calls · ${server.used?.join(', ') || 'None recorded'}</p>`
+    )}
+    ${
+      catalog.skills.length
+        ? html`<h3>Installed skills</h3>
+            <ul>
+              ${catalog.skills.map(skill => html`<li>${skill.name} · ${skill.version}</li>`)}
+            </ul>`
+        : null
+    }
+  <//>`;

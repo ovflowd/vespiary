@@ -36,6 +36,8 @@ the reference lists every command, setting and route.
   node starts from, and the [settings](configuration.md#settings) you change while it runs
 - [REST API](api.md): [authentication](api.md#authentication), conventions, every
   [route](api.md#routes), and the [API reference](api.md#the-reference) generated from the code
+- [Job MCP servers](mcp-servers.md)
+- [Skills](skills.md)
 - [MCP](mcp.md): the server the agents and your own MCP clients use:
   [connecting a client](mcp.md#connecting-a-client), [roles](mcp.md#roles), [OAuth](mcp.md#oauth)
   and [tools](mcp.md#tools)
@@ -60,6 +62,7 @@ the reference lists every command, setting and route.
 - [Contributing](../CONTRIBUTING.md): the development setup, code style, tests and releases
 - [Writing the docs](contributing/documentation.md): how these pages are organized, the page
   template, what is generated from the code, and the checks
+- [Job tools and skills](design/mcp-skills.md)
 - [Several orchestrators](design/multi-orchestrator.md): design of how orchestrators share requests
   and finished jobs through leases in the store ([built](architecture.md#several-orchestrators))
 - [Unified nodes](design/unified-nodes.md): design of one kind of node with optional agents,

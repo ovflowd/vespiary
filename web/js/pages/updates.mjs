@@ -15,9 +15,11 @@ import { advisoryError } from '../lib/advisories.mjs';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { isAdmin } from '../lib/rights.mjs';
 import { href } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
 import { needsUpdate, uncheckedItems } from '../lib/updates.mjs';
+import { SkillUpdates } from './integrations/catalog.mjs';
 import { SecurityFilter, SecurityView } from './updates/advisories.mjs';
 import {
   CurrentNode,
@@ -134,6 +136,7 @@ export const UpdatesPage = () => {
           : null
       }
     <//>
+    ${isAdmin() ? html`<${SkillUpdates} />` : null}
     <${ErrorNotice} error=${updates.error} retry=${updates.reload} />
     <${Loaded}
       loading=${updates.loading}

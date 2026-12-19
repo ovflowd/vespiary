@@ -335,16 +335,15 @@ const projectOf = async ({ store }, approval) => {
  * @returns {Promise<void>}
  */
 const assertMayDecide = async (deps, approval, decision) => {
+  if (approval.kind === 'mcp-server' && !decision.roles.includes('owner')) {
+    throw forbidden('Only owners can decide MCP server approvals');
+  }
   if (approval.kind === 'land' && decision.approve && !EXPERIMENTAL_LAND) {
     throw forbidden('Land approval is unavailable');
   }
-  const decider = {
-    roles: decision.roles,
-    permissions: decision.permissions ?? null,
-  };
   const project = await projectOf(deps, approval);
 
-  if (!may(decider, 'approve', { project })) {
+  if (!may(decision, 'approve', { project })) {
     throw forbidden(
       `${decision.by} may not decide approvals ${project ? `for ${project.name}` : 'outside their projects'}`
     );

@@ -15,6 +15,7 @@ import { stopStatus, trackStatus } from './lib/status.mjs';
 import { ApprovalsPage } from './pages/approvals.mjs';
 import { InvitePage, LoginPage, UnreachablePage } from './pages/auth.mjs';
 import { IntegrationsPage } from './pages/integrations.mjs';
+import { CatalogPanel } from './pages/integrations/catalog.mjs';
 import { JobPage } from './pages/job.mjs';
 import { LogsPage } from './pages/logs.mjs';
 import { MessagingPage } from './pages/messaging.mjs';
@@ -78,6 +79,11 @@ const ROUTES = [
   ['/nodes', 'Nodes', () => html`<${NodesPage} />`],
   ['/updates', 'Updates', () => html`<${UpdatesPage} />`],
   ['/projects', 'Projects', () => html`<${ProjectsPage} />`],
+  [
+    '/integrations/marketplace/:id',
+    'Marketplace',
+    params => html`<${CatalogPanel} id=${params.id} />`,
+  ],
   ['/integrations', 'Integrations', () => html`<${IntegrationsPage} />`],
   // The CI section became Runners, which holds every kind of pool.
   [

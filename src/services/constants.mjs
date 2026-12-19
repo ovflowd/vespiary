@@ -183,6 +183,7 @@ export const SYSTEM_UPDATE_KIND = 'updates.system';
 export const EXPERIMENTAL_LAND = false;
 /** Every approval kind only Vespiary itself may file (see approvals.mjs). */
 export const SYSTEM_APPROVAL_KINDS = Object.freeze([
+  'mcp-server',
   'land',
   QUEUE_CLEAR_KIND,
   RUNNER_JOB_KIND,

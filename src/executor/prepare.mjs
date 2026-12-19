@@ -10,6 +10,7 @@ import { isFileProject } from '#services/projects.mjs';
 
 import { selectAccount } from './account-lending.mjs';
 import { agentAccess, gateCommand } from './agent-access.mjs';
+import { deliver } from './catalog.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
 import { agentGit, grantSigningConfig } from './git-access.mjs';
@@ -295,7 +296,7 @@ export const prepare = async (runtime, item) => {
   const files = runtime.paths.job(job.id);
   await prepareJobDir(runtime, item);
   const all = await runtime.ctx.services.settings.getAll();
-  const providers = all.providers;
+  const { providers } = all;
   const { account, workspace, project, detected, grant } = await resolveJob(
     runtime,
     item,
@@ -304,11 +305,11 @@ export const prepare = async (runtime, item) => {
   const adapter = getProvider(job.provider);
   const settings =
     providers[/** @type {keyof Settings['providers']} */ (job.provider)];
-  const commits = adapter.canCommit?.(settings) ?? true;
+
   const gpu = await prepareScratch(runtime, item, {
     project,
     workspace,
-    commits,
+    commits: adapter.canCommit?.(settings) ?? true,
   });
   const endpoint = await agentAccess(runtime, item, all.swarm.jobTimeoutMin);
   const gate = await gateCommand(runtime, endpoint, job.provider);
@@ -331,6 +332,7 @@ export const prepare = async (runtime, item) => {
     detected,
   });
   item.state.hookCommands = commandsOf({ gateCommand: gate });
+  await deliver(runtime, item, invocation, detected?.version);
   await writeAgentFiles(runtime, item, invocation);
   const setup = await setupSpec(runtime, { job, project, workspace });
   item.state.guard = await runtime.workspaces.snapshot(workspace.commonDir);
