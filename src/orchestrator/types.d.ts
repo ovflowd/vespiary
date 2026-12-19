@@ -117,7 +117,6 @@ export interface DecidedApproval {
   ref: string;
   state: string;
   summary: string;
-  at: number;
 }
 
 export interface PendingWork {
@@ -143,7 +142,13 @@ export interface GuardState {
   lastBatchAt: number | null;
   waitingSince: Record<string, number>;
   recoveredKeys: string[];
-  submission: { since: number; attempted: boolean; alerted: boolean } | null;
+  lastSubmitted?: string;
+  submission: {
+    since: number;
+    attempted: boolean;
+    alerted: boolean;
+    empty?: boolean;
+  } | null;
   wakeReason: string | null;
   lastNudgeAt: number;
   lastHeartbeatAt: number;
@@ -186,6 +191,8 @@ export interface UsageLimited extends UsageLimit {
 export interface PaneObservation {
   ready?: boolean;
   stuckInput?: string;
+  draft?: boolean;
+  unreadable?: boolean;
   alive: boolean;
   busy: boolean;
   dialog: boolean;

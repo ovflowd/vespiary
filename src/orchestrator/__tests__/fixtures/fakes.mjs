@@ -58,7 +58,8 @@ export function createFakeTmux() {
       /^[>❯›]/u.test(stripVTControlCharacters(line))
     );
     const prompt = lines[index] ?? '';
-    lines[index] = `${prompt.split('\x1b[2m')[0].trimEnd()} ${text}`;
+    lines[index] =
+      `${prompt.replace('› Ask Codex to do anything', '›').split('\x1b[2m')[0].trimEnd()} ${text}`;
     state.pane = lines.join('\n');
   };
 

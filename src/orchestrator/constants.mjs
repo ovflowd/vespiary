@@ -32,12 +32,6 @@ export const TYPE_DELAY_MS = 800;
  */
 export const WAKE_DEBOUNCE_MS = 3000;
 
-/**
- * How long a decided approval stays in the waiting work after the orchestrator
- * was told.
- */
-export const APPROVAL_MEMORY_MS = 60 * 60_000;
-
 /** The job events that tell a headless orchestrator a result waits. */
 export const FINISHED_JOB_EVENTS = new Set([
   'job.succeeded',

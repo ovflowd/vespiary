@@ -242,6 +242,7 @@ function turnError(turn, exitCode, inputCode) {
  * @param {number} options.timeoutMs - The longest the turn may run
  * @param {AbortSignal} [options.signal] - Aborts the turn
  * @param {(pid?: number) => void} [options.onUncertain] - Child termination is unconfirmed
+ * @param {() => Promise<void>} [options.onStarted] - Receipt after a successful spawn
  * @param {Spawner} [options.spawn] - Starts the process, for tests
  * @returns {Promise<TurnResult>} What the turn produced
  */
@@ -254,6 +255,7 @@ export const runHeadlessTurn = async ({
   timeoutMs,
   signal,
   spawn: spawner = spawn,
+  onStarted,
   onUncertain,
 }) => {
   const child = spawner(invocation.command, invocation.args, {
@@ -273,11 +275,8 @@ export const runHeadlessTurn = async ({
     windows: [],
   };
   const exit = exited(child, turn, invocation, { cwd, onUncertain });
-  const release = enforceLimits(child, turn, {
-    timeoutMs,
-    signal,
-    onUncertain,
-  });
+  const limits = { timeoutMs, signal, onUncertain };
+  const release = enforceLimits(child, turn, limits);
   collectOutput(child, turn, parseLine);
   /** @type {string | undefined} */
   let inputCode;
@@ -287,6 +286,9 @@ export const runHeadlessTurn = async ({
     }
   });
   child.stdin?.end(invocation.stdin === 'prompt' ? prompt : undefined);
+  if (child.pid) {
+    await onStarted?.();
+  }
   const exitCode = await exit;
   release();
   const written = await readWrittenWindows(adapter ?? null, invocation.env);

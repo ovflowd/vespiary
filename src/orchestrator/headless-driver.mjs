@@ -5,16 +5,20 @@ import { usageLimitOf } from '#providers/limits.mjs';
 import { maskPane } from '#web/lib/pane-lines.mjs';
 
 import { RESUME_REASONS, TURN_TIMEOUT_MS } from './constants.mjs';
-import { evaluateGuard } from './guard.mjs';
 import {
   HeadlessTermination,
   runHeadlessTurn,
   turnUsage,
-  wakePrompt,
 } from './headless.mjs';
 import { launchTarget } from './instances.mjs';
 import { buildResumePrompt } from './resume.mjs';
-import { flushEvents } from './wake-events.mjs';
+import {
+  acknowledgeDecisions,
+  evaluateHeadless,
+  flushEvents,
+  deliverQueued,
+  startWake,
+} from './wake-events.mjs';
 
 /** @import { Invocation, UsageEntry } from '#providers/types.d.ts' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
@@ -22,6 +26,7 @@ import { flushEvents } from './wake-events.mjs';
 /**
  * @import {
  *   GuardAction,
+ *   GuardState,
  *   LastTurn,
  *   Prepared,
  *   SavedSession,
@@ -37,8 +42,7 @@ import { flushEvents } from './wake-events.mjs';
  * the next one.
  */
 export class HeadlessDriver {
-  /** @type {string[]} */
-  #wakeLines = [];
+  #wakePending = false;
 
   /** @type {NodeJS.Timeout | undefined} */
   #wakeTimer;
@@ -180,14 +184,28 @@ export class HeadlessDriver {
    *
    * @param {Prepared} prepared - The prepared turn
    * @param {Invocation} invocation - The provider's invocation
-   * @param {{ text: string, reason: string }} turn - The prompt sent and why
+   * @param {{ text: string, reason: string, onStarted?: () => Promise<void> }} turn - The prompt sent and why
    * the turn runs
-   * @returns {Promise<TurnResult>} The turn's result
+   * @returns {Promise<TurnResult|null>} Null if leadership changed
    */
-  async #execute({ adapter, envFor }, invocation, { text, reason }) {
+  async #execute({ adapter, envFor }, invocation, { text, reason, onStarted }) {
     const { runtime } = this;
     await runtime.setState('working', { reason });
+    const leading = await runtime.stillLeader('starting the headless provider');
+    if (
+      !leading ||
+      runtime.manualStop ||
+      this.termination.uncertain ||
+      runtime.session?.mode !== 'headless'
+    ) {
+      return null;
+    }
     const result = await runHeadlessTurn({
+      /** A receipt write failure must not detach the running child. */
+      onStarted: () =>
+        onStarted?.().catch(err =>
+          runtime.log.error({ err }, 'headless receipt failed')
+        ) ?? Promise.resolve(),
       invocation: { ...invocation, env: envFor(invocation) },
       adapter,
       cwd: runtime.dir,
@@ -257,9 +275,10 @@ export class HeadlessDriver {
    *
    * @param {string} prompt - The turn's prompt
    * @param {string} reason - Why it runs
+   * @param {() => Promise<void>} [onStarted] - Delivery receipt
    * @returns {Promise<TurnResult | null>} The result; null when no turn ran
    */
-  async #runTurn(prompt, reason) {
+  async #runTurn(prompt, reason, onStarted) {
     const { runtime } = this;
     const current = await runtime.activeSettings();
     if (!current.enabled || runtime.manualStop) {
@@ -299,7 +318,14 @@ export class HeadlessDriver {
     }
     runtime.session.accountId = accountId;
     runtime.session.gated = build.gateCommand !== null;
-    const result = await this.#execute(prepared, invocation, { text, reason });
+    const result = await this.#execute(prepared, invocation, {
+      text,
+      reason,
+      onStarted,
+    });
+    if (!result) {
+      return null;
+    }
     await this.#recordTurn(prepared, result, { sessionId, saved });
     await this.#settle(result, {
       providerId: adapter.id,
@@ -317,16 +343,15 @@ export class HeadlessDriver {
    * @param {string} prompt - The turn's prompt
    * @param {string} reason - Why it runs
    * @param {string[]} refs - Decisions named in this prompt
+   * @param {() => Promise<void>} [onStarted] - Delivery receipt
    * @returns {Promise<TurnResult | null>} The result; null when no turn ran
    */
-  async #runGuarded(prompt, reason, refs) {
+  async #runGuarded(prompt, reason, refs, onStarted) {
     const { runtime } = this;
     try {
-      const result = await this.#runTurn(prompt, reason);
-      if (result && !result.error) {
-        for (const ref of refs) {
-          runtime.decidedApprovals.delete(ref);
-        }
+      const result = await this.#runTurn(prompt, reason, onStarted);
+      if (result && !result.error && refs.length) {
+        await acknowledgeDecisions(runtime, refs);
       }
       return result;
     } catch (error) {
@@ -349,7 +374,7 @@ export class HeadlessDriver {
       this.#turn = null;
       this.termination = new HeadlessTermination();
 
-      if (this.#wakeLines.length > 0) {
+      if (this.#wakePending) {
         this.#scheduleWake();
       }
     }
@@ -362,17 +387,15 @@ export class HeadlessDriver {
    * @param {string} prompt - The turn's prompt
    * @param {string} reason - Why it runs
    * @param {string[]} [refs] - Decisions named in this prompt
-   * @returns {boolean} True when the turn started
+   * @param {() => Promise<void>} [onStarted] - Delivery receipt
+   * @returns {boolean} True when preparation started
    */
-  startTurn(prompt, reason, refs = []) {
+  startTurn(prompt, reason, refs = [], onStarted) {
     if (this.#turn || this.runtime.session?.mode !== 'headless') {
       return false;
     }
 
-    if (reason === 'event' || reason === 'manual') {
-      this.runtime.guard.lastNudgeAt = this.runtime.clock.now();
-    }
-    this.#turn = this.#runGuarded(prompt, reason, refs);
+    this.#turn = this.#runGuarded(prompt, reason, refs, onStarted);
 
     return true;
   }
@@ -389,24 +412,18 @@ export class HeadlessDriver {
 
     this.#wakeTimer = setTimeout(() => {
       this.#wakeTimer = undefined;
-      void flushEvents(this, this.#wakeLines);
+      void flushEvents(this);
     }, this.wakeDebounceMs);
     this.#wakeTimer.unref?.();
   }
 
-  /**
-   * Queues a line for the next turn and wakes the orchestrator once events stop
-   * arriving.
-   *
-   * @param {string} [line] - Direct owner or admin message. Ordinary events only schedule a guard pass.
-   * @returns {void}
-   */
-  wake(line = '') {
+  /** Coalesce events while a turn is running. */
+  wake() {
     if (this.runtime.session?.mode === 'headless') {
-      if (line || !this.#wakeLines.length) {
-        this.#wakeLines.push(line);
+      this.#wakePending = true;
+      if (!this.running) {
+        this.#scheduleWake();
       }
-      this.#scheduleWake();
     }
   }
 
@@ -440,9 +457,10 @@ export class HeadlessDriver {
    *
    * @param {GuardAction} action - The action
    * @param {Session} session - The session
+   * @param {GuardState} planned - Guard state after delivery
    * @returns {Promise<void>}
    */
-  async #perform(action, session) {
+  async #perform(action, session, planned) {
     const { runtime } = this;
     if (action.type === 'alert') {
       await runtime.raise(action);
@@ -462,16 +480,7 @@ export class HeadlessDriver {
       return;
     }
 
-    const nudge = action.type === 'nudge';
-    const prompt = nudge ? wakePrompt([action.text]) : action.text;
-    const refs = nudge ? action.approvalRefs : [];
-    if (!this.startTurn(prompt, action.type, refs)) {
-      return;
-    }
-    await runtime.logNudge({
-      reason: nudge ? 'work' : 'heartbeat',
-      jobIds: nudge ? action.jobIds : [],
-    });
+    startWake(this, action, planned);
   }
 
   /**
@@ -491,37 +500,26 @@ export class HeadlessDriver {
       return;
     }
 
+    this.#wakePending = false;
     const session = runtime.session;
-    const settings = await runtime.orchestratorSettings();
-    const messaging = await runtime.services.settings.get('messaging');
-    const pending = await runtime.gatherPending();
-    const activity = this.#activity;
-    this.#activity = false;
-    const result = evaluateGuard({
-      now: runtime.clock.now(),
-      state: runtime.guard,
-      observation: {
-        alive: true,
-        ready: true,
-        busy: false,
-        dialog: false,
-        signature: `turn:${++this.#turns}`,
-        limited: this.#limited,
-        activity,
-      },
-      pending,
-      settings: settings.guard,
-      dialogAlertMs: messaging.approvals.timeoutSec * 1000,
-    });
-    runtime.guard = result.state;
-    await runtime.publishUsageLimit();
-    runtime.observe(result.idleMs, result.pending, {
+    if (!this.#limited) {
+      const queued = await deliverQueued(this);
+      if (queued) {
+        return;
+      }
+    }
+    const result = await evaluateHeadless(runtime, {
+      alive: true,
+      ready: true,
       busy: false,
       dialog: false,
+      signature: `turn:${this.#turns}`,
+      limited: this.#limited,
+      activity: this.#activity,
     });
-
+    this.#activity = false;
     for (const action of result.actions) {
-      await this.#perform(action, session);
+      await this.#perform(action, session, result.state);
     }
 
     if (!this.#turn) {
@@ -541,7 +539,7 @@ export class HeadlessDriver {
    * @returns {Promise<boolean>} Whether the turn ended before the deadline
    */
   abort() {
-    this.#wakeLines = [];
+    this.#wakePending = false;
     this.halt();
     return this.termination.wait(this.#turn, this.runtime);
   }

@@ -28,6 +28,8 @@ import { OrchestratorRuntime } from './runtime.mjs';
 import { SessionProbe } from './session-probe.mjs';
 import { SessionSetup } from './setup.mjs';
 import { TmuxDriver } from './tmux-driver.mjs';
+import { typeNudge } from './tmux-input.mjs';
+import { queueMessage } from './wake-events.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { ObservedWindow } from '#providers/types.d.ts' */
@@ -446,27 +448,6 @@ export class Orchestrator {
   }
 
   /**
-   * Types a line into the tmux session.
-   *
-   * @param {string} line - The line
-   * @returns {Promise<void>}
-   */
-  async #typeNudge(line) {
-    const alive = await this.tmux.hasSession();
-    if (!alive) {
-      throw conflict('the orchestrator session is not running');
-    }
-    const typed = await this.tmuxDriver.typeLine(line);
-    if (typed !== 'sent') {
-      throw conflict(
-        typed === 'uncertain'
-          ? 'Delivery uncertain. Check the orchestrator pane before retrying.'
-          : 'the prompt is busy or nonempty, a dialog is open, or a sign-in or setup screen is visible (vespiary orchestrator attach)'
-      );
-    }
-  }
-
-  /**
    * Wakes the orchestrator now: with `text`, that line (marked as from this
    * admin); without, the standard nudge for the waiting work, or a heartbeat
    * when nothing waits. Refused while it is disabled or stopped, so a nudge
@@ -484,15 +465,16 @@ export class Orchestrator {
       }
       const pending = await this.runtime.gatherPending();
       const line = nudgeLine({ by, text }, pending);
-      if (this.runtime.session?.mode !== 'headless') {
-        await this.#typeNudge(line);
+      const reason = text ? 'message' : 'manual';
+      if (this.runtime.session?.mode === 'headless') {
+        await queueMessage(this.runtime, { line, by, reason });
+        this.headless.wake();
+      } else {
+        await typeNudge(this.tmuxDriver, line);
         this.runtime.guard.lastNudgeAt = this.runtime.clock.now();
-      } else if (!this.headless.startTurn(line, 'manual')) {
-        this.headless.wake(line);
+        await this.runtime.logNudge({ reason, by });
       }
     });
-
-    await this.runtime.logNudge({ reason: text ? 'message' : 'manual', by });
 
     return { ok: true };
   }

@@ -5,13 +5,15 @@ import { parseResetsAt } from '#providers/limits.mjs';
 import { maskPane } from '#web/lib/pane-lines.mjs';
 import { terminalRows } from '#web/lib/terminal.mjs';
 
+import { boxText, inputBox, matchesTurn, PROMPT_PREFIX } from './composer.mjs';
 import {
   LIVE_LINES,
   MAX_LINE,
   NOTICE_LINES,
-  NO_PANE_HINTS,
   PANE_LINES,
 } from './constants.mjs';
+
+export { submittedLine } from './composer.mjs';
 
 /**
  * @import {
@@ -467,69 +469,6 @@ export const maskedCapture = async (tmux, lines, ansi) => {
   return maskPane(text);
 };
 
-/** Standalone decorations next to the live prompt, never arbitrary output. */
-const INPUT_DECORATIONS = [
-  /^$/u,
-  /^[─━═╌]{3,}$/u,
-  /^\? for shortcuts(?:\s+\d+% context left)?$/iu,
-  /^\d+% context left$/iu,
-  /^(?:5h \d+% · )?week \d+%$/u,
-  /^⏵⏵ (?:auto mode on|accept edits on|bypass permissions on)(?: \(shift\+tab to cycle\))?$/iu,
-  /^(?:tab agents\s+)?ctrl\+p commands$|^tab agents$/iu,
-];
-
-/**
- * @param {string} turn - Between two prompt markers
- * @param {string} text - Expected submission
- * @returns {boolean} Whether only the expected text precedes the input frame
- */
-const matchesTurn = (turn, text) => {
-  const lines = turn.trimEnd().split('\n');
-  const expectedLines = text.split('\n').length;
-  while (
-    lines.length > expectedLines &&
-    matchesAny(INPUT_DECORATIONS, lines.at(-1)?.trim() ?? '')
-  ) {
-    lines.pop();
-  }
-  const body = lines.join('\n').trimEnd();
-  if (expectedLines > 1) {
-    return body === text;
-  }
-
-  // A soft wrap can replace a space or split a word. Only restore a space
-  // where the submitted text has one.
-  let joined = '';
-  for (const part of body.split(/\n[ \t]*/u)) {
-    if (joined && text[joined.length] === ' ') {
-      joined += ' ';
-    }
-    joined += part.trimEnd();
-  }
-  return joined === text;
-};
-
-const PROMPT_PREFIX = /^[ \t]*[>❯›][ \t]?/u;
-
-/**
- * Locate the last prompt and its continuations, excluding the status rows.
- * @param {string[]} lines - Plain terminal rows
- */
-const inputBox = lines => {
-  const start = lines.findLastIndex(line => PROMPT_PREFIX.test(line));
-  if (start < 0) {
-    return null;
-  }
-  let end = lines.length;
-  while (
-    end > start + 1 &&
-    matchesAny(INPUT_DECORATIONS, lines[end - 1].trim())
-  ) {
-    end -= 1;
-  }
-  return { start, end };
-};
-
 /**
  * The terminal decoder maps bright black to #999999 and indexed and true
  * colour greys to RGB. Keep light foregrounds used for ordinary text.
@@ -599,13 +538,7 @@ export const captureInput = async (tmux, hints) => {
 export const promptInput = pane => {
   const lines = inputPane(pane).split('\n');
   const box = inputBox(lines);
-  return box
-    ? lines
-        .slice(box.start, box.end)
-        .join('\n')
-        .replace(PROMPT_PREFIX, '')
-        .trimEnd()
-    : null;
+  return box ? boxText(lines, box) : null;
 };
 
 /** @param {string} pane - Snapshot including the input box */
@@ -619,39 +552,10 @@ export const typedLine = (pane, text) =>
   matchesTurn(promptInput(pane) ?? '', text);
 
 /**
- * A draft or an old copy in scrollback is insufficient. Require a new user
- * line followed by another prompt or by provider activity.
- *
- * @param {string} before - Last idle snapshot
- * @param {string} after - Snapshot following Enter
- * @param {string} text - Submitted message or wake
- * @param {PaneHints} [hints] - Provider activity and reply markers
- * @returns {boolean} Whether the pane shows a new submitted turn
+ * A bracketed paste may be collapsed to a single provider chip.
+ * @param {string} input - Complete composer contents
  */
-export const submittedLine = (before, after, text, hints = NO_PANE_HINTS) => {
-  const activity = [...hints.busy, ...hints.reply];
-  const expectedLines = text.split('\n').length;
-  /** @param {string} pane - Captured turns */
-  const turns = pane => {
-    const parts = pane.split(/^[ \t]*[>❯›][ \t]?/mu).slice(1);
-    const last = parts.length - 1;
-    if (emptyPrompt(pane)) {
-      parts.pop();
-    }
-    return parts.map((turn, index) => {
-      const lines = turn.split('\n');
-      const reply = lines.findIndex(
-        (line, i) => i >= expectedLines && matchesAny(activity, line)
-      );
-      if (reply !== -1) {
-        return matchesTurn(lines.slice(0, reply).join('\n'), text);
-      }
-      return index < last && matchesTurn(turn, text);
-    });
-  };
-  const submitted = turns(after);
-  return (
-    submitted.at(-1) === true &&
-    submitted.filter(Boolean).length > turns(before).filter(Boolean).length
+export const pasteChip = input =>
+  /^\[Pasted (?:text(?: #\d+)?(?: \+?\d+ lines?)?|Content \d+ chars)\]$/u.test(
+    input
   );
-};

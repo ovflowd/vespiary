@@ -21,7 +21,8 @@ import {
   startTmuxSession,
 } from './tmux-launch.mjs';
 import { TranscriptUsage } from './transcript-usage.mjs';
-import { sendWake } from './wake.mjs';
+import { deliverQueuedToPane } from './wake-events.mjs';
+import { beforeDelivery, sendWake } from './wake.mjs';
 
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
 /** @import { SessionSetup } from './setup.mjs' */
@@ -113,6 +114,7 @@ export class TmuxDriver {
       ...initialGuardState(runtime.clock.now()),
       lastRestartAt: runtime.guard.lastRestartAt,
       alerts: runtime.guard.alerts,
+      recoveredKeys: runtime.guard.recoveredKeys,
       // A new session on a limited account is limited too; busy or spending
       // tokens ends the pause, with one restored alert.
       usageLimit: runtime.guard.usageLimit,
@@ -201,7 +203,7 @@ export class TmuxDriver {
 
   /**
    * @param {string} text - Message or automatic wake
-   * @param {string} [recover] - Stuck input fingerprint
+   * @param {string} [recover] - Exact stuck input
    */
   async typeLine(text, recover) {
     const { session } = this.runtime;
@@ -236,10 +238,10 @@ export class TmuxDriver {
    * Carries out one guard action.
    *
    * @param {GuardAction} action - The action
-   * @param {GuardState} previous - Before the guard scheduled a wake
+   * @param {GuardState} planned - Guard state after delivery
    * @returns {Promise<void>}
    */
-  async #perform(action, previous) {
+  async #perform(action, planned) {
     if (action.type === 'alert') {
       await this.runtime.raise(action);
 
@@ -256,7 +258,7 @@ export class TmuxDriver {
       return;
     }
 
-    await sendWake(this, action, previous);
+    await sendWake(this, action, planned);
   }
 
   /**
@@ -373,6 +375,10 @@ export class TmuxDriver {
     const now = runtime.clock.now();
     const input = panes.promptInput(text);
     const view = panes.classifyPane(text, provider.paneHints, now);
+    const stuck =
+      input &&
+      pendingNudge(input) &&
+      panes.paneSignature(input) !== runtime.guard.lastSubmitted;
     const pending = await runtime.gatherPending();
     const accountReady = await runtime.accountReady(session, view.screen);
     const result = evaluateGuard({
@@ -381,8 +387,9 @@ export class TmuxDriver {
       observation: {
         alive: true,
         ready: view.ready,
-        stuckInput:
-          input && pendingNudge(input) ? panes.paneSignature(input) : undefined,
+        stuckInput: stuck ? input : undefined,
+        draft: Boolean(input && !stuck),
+        unreadable: input === null,
         busy: view.busy,
         dialog: view.dialog,
         signature: panes.paneSignature(text),
@@ -400,7 +407,7 @@ export class TmuxDriver {
       settings: settings.guard,
       dialogAlertMs: messaging.approvals.timeoutSec * 1000,
     });
-    runtime.guard = result.state;
+    runtime.guard = beforeDelivery(runtime.guard, result);
     await runtime.publishUsageLimit();
     runtime.observe(result.idleMs, pending, {
       busy: view.busy,
@@ -460,10 +467,13 @@ export class TmuxDriver {
     }
 
     const activity = await this.usage.collect();
-    const previous = runtime.guard;
+    const sent = await deliverQueuedToPane(this);
+    if (sent) {
+      return;
+    }
     const { result, view } = await this.#watch(session, activity);
     for (const action of result.actions) {
-      await this.#perform(action, previous);
+      await this.#perform(action, result.state);
     }
 
     if (result.actions.some(action => action.type === 'restart')) {

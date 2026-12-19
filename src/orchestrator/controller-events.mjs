@@ -5,6 +5,7 @@ import {
   teamChangedText,
   validDecision,
 } from './messages.mjs';
+import { queueMessage } from './wake-events.mjs';
 import { requestKey } from './wake.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
@@ -44,7 +45,8 @@ const deliverOwnerLine = async (
     }
 
     if (runtime.session.mode === 'headless') {
-      headless.wake(line);
+      await queueMessage(runtime, { line, request: requestKey(request) });
+      headless.wake();
       return;
     }
     const alive = await tmux.hasSession();
@@ -146,7 +148,6 @@ const onApproval = async ({ runtime, headless }, event) => {
     ref: approval.ref,
     state: approval.state,
     summary: approval.summary,
-    at: runtime.clock.now(),
   });
   headless.wake();
 };

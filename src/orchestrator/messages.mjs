@@ -6,6 +6,7 @@
 
 import { FINISHED_STATES } from '#services/constants.mjs';
 
+import { matchesTurn } from './composer.mjs';
 import { MAX_LISTED, MAX_TYPED_LINE } from './constants.mjs';
 import { pasteableText, typeableLine } from './pane.mjs';
 
@@ -194,37 +195,53 @@ const compactEnd = NUDGE_END.replaceAll(/\s+/gu, '');
 const legacyEnd = compactEnd.replace(',thenack_jobs,', '');
 
 /**
+ * Rebuild the generated spacing after parsing through soft wraps. A human
+ * edit within a row must survive even if it only changed a space.
  * @param {string} part - One category of work without whitespace
- * @returns {boolean} Whether every item has the generated form
+ * @returns {string|null} The canonical category, or null for a draft
  */
 const generatedPart = part => {
-  const requests = /^\d+openrequest\(s\)withoutareply\((.+)\)$/u.exec(part);
-  if (requests?.[1]) {
-    return requests[1]
-      .split(',')
-      .every(id => /^r_(?:[0-9a-hjkmnp-tv-z]{22}|…)$/u.test(id));
+  const requests = /^(\d+)openrequest\(s\)withoutareply\((.+)\)$/u.exec(part);
+  const jobs = /^(\d+)finishedjob\(s\)notacknowledged\((.+)\)$/u.exec(part);
+  const approvals = /^approvalsdecided:(.+)$/u.exec(part);
+  const list = requests?.[2] ?? jobs?.[2] ?? approvals?.[1];
+  if (!list) {
+    return null;
   }
-  const jobs = /^\d+finishedjob\(s\)notacknowledged\((.+)\)$/u.exec(part);
-  if (jobs?.[1]) {
-    return jobs[1]
-      .split(',')
-      .every(job =>
-        /^j_[0-9a-hjkmnp-tv-z]{22}(?:succeeded|failed|cancelled|parked)$/u.test(
-          job
-        )
-      );
+  return formatItems(list, Boolean(requests), Boolean(jobs));
+};
+
+/**
+ * @param {string} list - Compact generated list
+ * @param {boolean} requests - Contains request ids
+ * @param {boolean} jobs - Contains jobs with states
+ */
+const formatItems = (list, requests, jobs) => {
+  const suffix = /and([1-9]\d*)more$/u.exec(list);
+  const items = list.slice(0, suffix?.index).split(',');
+  const count = items.length + Number(suffix?.[1] ?? 0);
+  if (items.length !== Math.min(MAX_LISTED, count)) {
+    return null;
   }
-  return (
-    part.startsWith('approvalsdecided:') &&
-    part
-      .slice('approvalsdecided:'.length)
-      .split(',')
-      .every(item =>
-        /^[A-HJKMNP-TV-Z2-9]{4}(?:[A-HJKMNP-TV-Z2-9]{2})?(?:approved|denied|expired|cancelled)$/u.test(
-          item
-        )
-      )
-  );
+  const extra = suffix ? ` and ${suffix[1]} more` : '';
+  if (
+    requests &&
+    items.every(id => /^r_(?:[0-9a-hjkmnp-tv-z]{22}|…)$/u.test(id))
+  ) {
+    return `${count} open request(s) without a reply (${items.join(', ')}${extra})`;
+  }
+  const pattern = jobs
+    ? /^(j_[0-9a-hjkmnp-tv-z]{22})(succeeded|failed|cancelled|parked)$/u
+    : /^([A-HJKMNP-TV-Z2-9]{4}(?:[A-HJKMNP-TV-Z2-9]{2})?)(approved|denied|expired|cancelled)$/u;
+  if (!items.every(item => pattern.test(item))) {
+    return null;
+  }
+  const formatted = items
+    .map(item => item.replace(pattern, '$1 $2'))
+    .join(', ');
+  return jobs
+    ? `${count} finished job(s) not acknowledged (${formatted}${extra})`
+    : `approvals decided: ${formatted}${extra}`;
 };
 
 /**
@@ -235,17 +252,24 @@ const generatedPart = part => {
 export const pendingNudge = input => {
   const prefix = 'Resumeyourloop:';
   const compact = input?.replaceAll(/\s+/gu, '');
-  if (!compact?.startsWith(prefix)) {
+  if (!input || !compact?.startsWith(prefix)) {
     return false;
   }
-  return compact
-    .slice(prefix.length)
-    .split(prefix)
-    .every(copy => {
-      const end = copy.endsWith(compactEnd) ? compactEnd : legacyEnd;
-      return (
-        copy.endsWith(end) &&
-        copy.slice(0, -end.length).split(';').every(generatedPart)
-      );
-    });
+  let expected = '';
+  for (const copy of compact.slice(prefix.length).split(prefix)) {
+    const end = copy.endsWith(compactEnd) ? compactEnd : legacyEnd;
+    if (!copy.endsWith(end)) {
+      return false;
+    }
+    const parts = copy.slice(0, -end.length).split(';').map(generatedPart);
+    if (parts.includes(null)) {
+      return false;
+    }
+    const tail =
+      end === compactEnd
+        ? NUDGE_END
+        : NUDGE_END.replace(', then ack_jobs,', '');
+    expected += `Resume your loop: ${parts.join('; ')}${tail}`;
+  }
+  return matchesTurn(input, expected);
 };

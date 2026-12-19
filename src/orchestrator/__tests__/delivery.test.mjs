@@ -1,0 +1,412 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+
+import { createClaudeAdapter } from '#providers/claude/index.mjs';
+import { createCodexAdapter } from '#providers/codex/index.mjs';
+import { createProject } from '#test/services.mjs';
+import { waitUntil } from '#test/wait.mjs';
+
+import { nudgeText, pendingNudge } from '../messages.mjs';
+import {
+  emptyPrompt,
+  promptInput,
+  submittedLine,
+  typedLine,
+} from '../pane.mjs';
+import { queuedMessages } from '../wake-events.mjs';
+import { requestKey } from '../wake.mjs';
+import { createHarness, READY_PANE } from './fixtures/fakes.mjs';
+
+/** @typedef {Awaited<ReturnType<typeof createHarness>>} Harness */
+
+const MIN = 60_000;
+/** @param {string} name - Provider snapshot */
+const fixture = name =>
+  readFileSync(new URL(`fixtures/panes/${name}.txt`, import.meta.url), 'utf8');
+const claude = fixture('claude-idle-status-line').replace(
+  '5h 5% · week 26%',
+  '5h 7% · week 1%'
+);
+const nudge = nudgeText({
+  jobs: [],
+  requests: [],
+  approvals: [{ ref: 'A777', state: 'approved', summary: '' }],
+});
+
+/** @param {Harness} h - Test controller */
+const request = h =>
+  h.services.requests.post({
+    source: 'cli',
+    text: 'status?',
+    fromLabel: 'owner',
+  });
+
+/** @param {Harness} h - Test controller */
+const finishTurn = h =>
+  waitUntil(() => !h.orchestrator.headless.running, {
+    what: 'turn completion',
+  });
+
+/** @param {Harness} h - Test controller */
+const enters = h =>
+  h.tmux.typed.filter(key => Array.isArray(key) && key[0] === 'Enter').length;
+
+/** @param {Harness} h - Test controller @param {string} kind - Alert kind */
+const alerts = (h, kind) =>
+  h.recorded.filter(event => event.type === 'alert' && event.data.kind === kind)
+    .length;
+
+it('recognizes complete overflow lists through wraps and rejects edits', () => {
+  const items = Array.from({ length: 7 }, (_, i) => String(i + 2));
+  const line = nudgeText({
+    requests: items.map(id => ({ id: `r_${id.padStart(22, '0')}`, title: '' })),
+    jobs: items.map(id => ({
+      id: `j_${id.padStart(22, '0')}`,
+      title: '',
+      state: 'failed',
+    })),
+    approvals: items.map(id => ({
+      ref: `AAA${id}`,
+      state: 'approved',
+      summary: '',
+    })),
+  });
+  assert.equal(line.match(/and 2 more/gu)?.length, 3);
+  assert.ok(pendingNudge(line.replaceAll('and 2 more', 'and 2\n  more')));
+  assert.ok(!pendingNudge(line.replace('your loop', 'your  loop')));
+  assert.ok(!pendingNudge(line.replace('and 2 more', 'and my draft')));
+});
+
+describe('pane delivery', () => {
+  /** @type {Harness} */
+  let h;
+  beforeEach(async () => {
+    h = await createHarness();
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+  });
+  afterEach(async () => {
+    await h.close();
+  });
+
+  it('keeps every quoted continuation inside a draft and alerts without typing', async () => {
+    h.provider.paneHints = createClaudeAdapter().paneHints;
+    await request(h);
+    for (const quote of [`> ${nudge}`, '> ', `❯ ${nudge}`, '› ']) {
+      const draft = `Explain this quote:\n  ${quote}`;
+      const pane = claude.replace('❯ ', `❯ ${draft}`);
+      assert.equal(promptInput(pane), draft.trimEnd());
+      h.tmux.state.pane = pane;
+      await h.orchestrator.tick();
+      h.clock.advance(4 * MIN);
+      await h.orchestrator.tick();
+      assert.equal(h.tmux.state.pane, pane);
+    }
+    assert.equal(alerts(h, 'orchestrator.stale'), 1);
+    assert.deepEqual(h.tmux.typed, []);
+  });
+
+  for (const name of ['codex-idle-composer', 'codex-reply-login-options']) {
+    it(`wakes ${name} within 360 ticks`, async () => {
+      h.provider.paneHints = createCodexAdapter().paneHints;
+      h.tmux.state.pane = fixture(name);
+      assert.ok(emptyPrompt(h.tmux.state.pane));
+      await request(h);
+      for (let tick = 0; tick < 360; tick++) {
+        h.clock.advance(1000);
+        await h.orchestrator.tick();
+      }
+      assert.ok(enters(h) > 0);
+      assert.ok(h.countOf('orchestrator.nudged') > 0);
+    });
+  }
+
+  it('retains the approval through bounded retries when Enter only clears the input', async () => {
+    const { runtime } = h.orchestrator;
+    runtime.decidedApprovals.set('A777', {
+      ref: 'A777',
+      state: 'approved',
+      summary: '',
+    });
+    const send = h.tmux.sendKeys;
+    h.tmux.sendKeys = async (...keys) => {
+      assert.deepEqual(runtime.guard.deliveredAt, {});
+      await send(...keys);
+      h.tmux.state.pane = READY_PANE;
+    };
+    await h.orchestrator.tick();
+    assert.equal(enters(h), 3);
+    assert.deepEqual(runtime.guard.deliveredAt, {});
+    assert.equal(h.countOf('orchestrator.nudged'), 0);
+    assert.ok(runtime.decidedApprovals.has('A777'));
+    h.tmux.sendKeys = send;
+    h.clock.advance(61 * MIN);
+    await h.orchestrator.tick();
+    assert.equal(enters(h), 4);
+    assert.equal(runtime.decidedApprovals.size, 0);
+    assert.equal(h.countOf('orchestrator.nudged'), 1);
+  });
+
+  for (const delayed of [false, true]) {
+    it(`stops on ${delayed ? 'delayed' : 'immediate'} turn evidence despite recalled input`, async () => {
+      await request(h);
+      const send = h.tmux.sendKeys;
+      h.tmux.sendKeys = async (...keys) => {
+        const recall = h.tmux.state.pane;
+        await send(...keys);
+        if (delayed) {
+          h.tmux.captures.push('redrawing');
+        }
+        h.tmux.captures.push(h.tmux.state.pane);
+        h.tmux.state.pane = recall;
+      };
+      for (let i = 0; i < 4; i++) {
+        await h.orchestrator.tick();
+        h.clock.advance(MIN);
+      }
+      assert.equal(enters(h), 1);
+      assert.equal(h.countOf('orchestrator.nudged'), 1);
+    });
+  }
+
+  for (const stage of ['typing', 'retry', 'record', 'clear', 'retype']) {
+    it(`rechecks leadership at ${stage}`, async () => {
+      await request(h);
+      const send = h.tmux.sendKeys;
+      const type = h.tmux.sendLine;
+      if (stage === 'clear' || stage === 'retype') {
+        h.tmux.state.pane = `> ${nudge}`;
+        await h.orchestrator.tick();
+        h.clock.advance(MIN);
+      }
+      h.tmux.sendLine = async text => {
+        await type(text);
+        if (stage === 'typing') {
+          h.leader.value = false;
+        }
+      };
+      h.tmux.sendKeys = async (...keys) => {
+        if (stage === 'retry') {
+          h.tmux.typed.push(keys);
+        } else {
+          await send(...keys);
+        }
+        h.leader.value = false;
+      };
+      if (stage === 'clear') {
+        h.leader.value = false;
+      }
+      await h.orchestrator.tick();
+      assert.equal(enters(h), ['retry', 'record'].includes(stage) ? 1 : 0);
+      if (stage === 'clear' || stage === 'retype') {
+        assert.deepEqual(h.tmux.typed, stage === 'clear' ? [] : [['C-u']]);
+      }
+      assert.deepEqual(h.orchestrator.runtime.guard.deliveredAt, {});
+      assert.equal(h.countOf('orchestrator.nudged'), 0);
+    });
+  }
+
+  it('accepts a literal bracketed paste only when the complete framed body matches', () => {
+    const message = 'one\n> quote\n  two';
+    const pane = claude.replace('❯ ', `❯ \x1b[200~${message}\x1b[201~`);
+    assert.ok(typedLine(pane, message));
+    assert.ok(!typedLine(pane.replace('two', 'two extra'), message));
+    assert.ok(!typedLine(pane.replace('one\n', 'one extra\n'), message));
+    assert.equal(submittedLine(claude, pane, message), false);
+    assert.ok(emptyPrompt(`${claude}  account status\n`));
+  });
+
+  it('confirms one bracketed owner paste including quoted markers and an indented continuation', async () => {
+    h.provider.paneHints = createClaudeAdapter().paneHints;
+    h.tmux.state.pane = claude;
+    const owner = await h.services.people.create({
+      name: 'Alice',
+      roles: ['owner'],
+    });
+    const text = 'First line\n> quote\n  next line';
+    const paste = h.tmux.pasteText;
+    h.tmux.pasteText = async line => {
+      await paste(line);
+      h.tmux.state.pane = h.tmux.state.pane.replace(
+        '[Pasted text]',
+        '[Pasted text #1 +4 lines]'
+      );
+    };
+    const posted = await h.services.requests.post({
+      source: 'chat',
+      personId: owner.id,
+      fromLabel: 'Alice',
+      text,
+    });
+    await waitUntil(() => enters(h) > 0, { what: 'owner paste' });
+    await h.orchestrator.tick();
+    assert.equal(enters(h), 1);
+    assert.equal(h.tmux.typed.length, 2);
+    assert.ok(h.orchestrator.runtime.guard.deliveredAt[requestKey(posted)]);
+    assert.ok(
+      submittedLine(
+        claude,
+        `❯ First line\n  > quote\n    next line\n${claude.slice(claude.indexOf('──'))}`,
+        text
+      )
+    );
+  });
+
+  it('preserves the recovery and alert across unreadable redraws', async () => {
+    await request(h);
+    h.tmux.sendKeys = async (...keys) => {
+      h.tmux.typed.push(keys);
+    };
+    for (let i = 0; i < 5; i++) {
+      h.tmux.state.pane = `> ${nudge}`;
+      await h.orchestrator.tick();
+      h.tmux.state.pane = 'redrawing';
+      await h.orchestrator.tick();
+      h.clock.advance(MIN);
+    }
+    assert.deepEqual(h.tmux.typed, [['C-u']]);
+    assert.equal(alerts(h, 'orchestrator.nudge_pending'), 1);
+  });
+
+  it('suppresses stale alerts across automatic restarts until the request revision changes', async () => {
+    const item = await request(h);
+    h.tmux.state.pane = `> ${nudge}`;
+    await h.orchestrator.tick();
+    h.clock.advance(MIN);
+    await h.orchestrator.tick();
+    assert.equal(enters(h), 1);
+    h.tmux.state.alive = false;
+    await h.orchestrator.tick();
+    await h.orchestrator.tick();
+    h.clock.advance(4 * MIN);
+    await h.orchestrator.tick();
+    assert.equal(alerts(h, 'orchestrator.stale'), 0);
+    await h.services.requests.reply(item.id, 'done', {
+      by: 'orch',
+      close: true,
+    });
+    await h.services.requests.reopen(item.id, { by: 'owner' });
+    await h.orchestrator.tick();
+    h.clock.advance(4 * MIN);
+    await h.orchestrator.tick();
+    assert.equal(alerts(h, 'orchestrator.stale'), 1);
+  });
+});
+
+describe('durable headless delivery', () => {
+  /** @type {Harness} */
+  let h;
+  beforeEach(async () => {
+    h = await createHarness();
+    await h.services.settings.update('orchestrator', { mode: 'headless' });
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    await finishTurn(h);
+  });
+  afterEach(async () => {
+    await h.close();
+  });
+
+  it('does not acknowledge a failed durable write', async t => {
+    t.mock.method(h.services.kv, 'set', async () => {
+      throw new Error('store unavailable');
+    });
+    await assert.rejects(
+      h.orchestrator.nudge({ by: 'admin', text: 'keep me' }),
+      /store unavailable/
+    );
+    t.mock.restoreAll();
+    assert.equal(h.provider.turns.length, 1);
+  });
+
+  it('delivers a queued line after switching to tmux before debounce', async () => {
+    h.orchestrator.headless.wakeDebounceMs = MIN;
+    await h.orchestrator.nudge({ by: 'admin', text: 'keep me' });
+    await h.services.settings.update('orchestrator', { mode: 'tmux' });
+    await h.orchestrator.restart({ by: 'admin' });
+    await h.orchestrator.tick();
+    assert.match(String(h.tmux.typed[0]), /keep me/);
+    assert.equal(enters(h), 1);
+    const messages = await queuedMessages(h.orchestrator.runtime);
+    assert.deepEqual(messages, []);
+  });
+
+  it('keeps accepted lines when leadership changes during preparation', async () => {
+    const build = h.provider.buildHeadlessTurn;
+    assert.ok(build);
+    h.provider.buildHeadlessTurn = opts => {
+      h.leader.value = false;
+      return build(opts);
+    };
+    await h.orchestrator.nudge({ by: 'admin', text: 'keep me' });
+    await waitUntil(() => !h.leader.value, { what: 'leadership loss' });
+    await finishTurn(h);
+    const messages = await queuedMessages(h.orchestrator.runtime);
+    assert.equal(messages.length, 1);
+    assert.equal(h.countOf('orchestrator.nudged'), 0);
+    await h.orchestrator.stop();
+    h.leader.value = true;
+    h.provider.buildHeadlessTurn = build;
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    await finishTurn(h);
+    await h.orchestrator.tick();
+    await finishTurn(h);
+    assert.match(String(h.provider.turns.at(-1)?.initialPrompt), /keep me/);
+    const remaining = await queuedMessages(h.orchestrator.runtime);
+    assert.deepEqual(remaining, []);
+    assert.equal(h.countOf('orchestrator.nudged'), 1);
+  });
+
+  it('retries the durable batch after a failed provider start', async () => {
+    const { headless, runtime } = h.orchestrator;
+    headless.wakeDebounceMs = MIN;
+    headless.spawn = () => {
+      throw new Error('spawn failed');
+    };
+    for (const text of ['first queued message', 'second queued message']) {
+      await h.orchestrator.nudge({ by: 'admin', text });
+    }
+    await h.orchestrator.tick();
+    await finishTurn(h);
+    const queued = await queuedMessages(runtime);
+    assert.equal(queued.length, 2);
+    assert.equal(h.countOf('orchestrator.nudged'), 0);
+    headless.spawn = undefined;
+    await h.orchestrator.tick();
+    await finishTurn(h);
+    const prompt = String(h.provider.turns.at(-1)?.initialPrompt);
+    assert.match(prompt, /first queued message[\s\S]*second queued message/u);
+    const remaining = await queuedMessages(runtime);
+    assert.deepEqual(remaining, []);
+    assert.equal(h.countOf('orchestrator.nudged'), 2);
+  });
+
+  it('charges a finished job only after the provider starts', async () => {
+    h.orchestrator.headless.wakeDebounceMs = MIN;
+    const project = await createProject(h.services);
+    const job = await h.services.queue.enqueue(
+      { project: project.name, title: 'work', prompt: 'work' },
+      { by: 'orch' }
+    );
+    const leased = await h.services.queue.lease({ nodeId: 'n1' });
+    await h.services.queue.complete(job.id, String(leased?.leaseToken), {});
+    const build = h.provider.buildHeadlessTurn;
+    h.provider.buildHeadlessTurn = () => {
+      throw new Error('preparation failed');
+    };
+    for (let i = 0; i < 3; i++) {
+      h.clock.advance(20 * MIN);
+      await h.orchestrator.tick();
+      await finishTurn(h);
+      assert.equal(h.orchestrator.runtime.guard.jobNudges[job.id], undefined);
+    }
+    assert.equal(h.countOf('orchestrator.nudged'), 0);
+    h.provider.buildHeadlessTurn = build;
+    await h.orchestrator.tick();
+    await finishTurn(h);
+    assert.ok(String(h.provider.turns.at(-1)?.initialPrompt).includes(job.id));
+    assert.equal(h.orchestrator.runtime.guard.jobNudges[job.id], 1);
+  });
+});

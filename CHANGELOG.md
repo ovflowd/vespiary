@@ -621,6 +621,11 @@ Each release's notes are its section of this file (see
 - Claude Code's grey prompt suggestions no longer block orchestrator nudges. Vespiary
   checks that the nudge replaced the suggestion before pressing Enter.
 
+- Orchestrator wakes respect multiline drafts and Codex placeholders, and retry when
+  Enter clears a reminder without starting a turn.
+- Headless orchestrator messages survive a leadership or mode change while waiting
+  for the provider to start.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,
