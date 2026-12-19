@@ -220,8 +220,12 @@ const ProjectDialogs = ({ adding, editing, iconOf, git, close, saved }) => {
  * @returns {Markup} The panel
  */
 const ProjectsPanel = () => {
-  const projects = useResource(signal => api.get('/projects', { signal }), []);
-  const git = useProjectGit();
+  const [revision, setRevision] = useState(0);
+  const projects = useResource(
+    signal => api.get('/projects', { signal }),
+    [revision]
+  );
+  const git = useProjectGit(revision);
   /** @param {any} project - A project */
   const iconOf = project => sourceIcon(project, git.accounts);
   // At `?import=1`, so a link from elsewhere can open it.
@@ -245,7 +249,7 @@ const ProjectsPanel = () => {
   /** Closes the dialogs and reloads. */
   const saved = () => {
     close();
-    void projects.reload();
+    setRevision(value => value + 1);
   };
 
   return html`<div class="stack">

@@ -13,7 +13,7 @@ import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { ProjectPolicy } from '../settings/merge-project.mjs';
 import { SnapshotSummary, SyncFields } from './file-settings.mjs';
-import { AccountField, accountOnHost, saveAccount } from './project-git.mjs';
+import { AccountField, accountOnHost } from './project-git.mjs';
 import {
   gitHostOf,
   isFileProject,
@@ -138,31 +138,28 @@ const gitSource = (project, source) =>
   project.sourceKind === 'git' ? source : null;
 
 /**
- * Saves the Git account a project uses when the form picked another one, or
- * its source moved off the host of the one it had.
+ * Include a changed account in the same patch as its repository URL.
  *
  * @param {any} project - The project
  * @param {ProjectGit} git - The accounts and what each project resolves to
  * @param {Record<string, any>} draft - The form values
  * @param {string} account - The account it had, '' for the default
- * @returns {Promise<void>}
+ * @returns {{ gitAccount?: string | null }} The mapping change, if any
  */
-const saveIfMoved = async (project, git, draft, account) => {
+const accountPatch = (project, git, draft, account) => {
   if (
     project.sourceKind !== 'git' ||
     (draft.account === null &&
       gitHostOf(project.source) === gitHostOf(draft.source.trim()))
   ) {
-    return;
+    return {};
   }
   const picked = accountOnHost(
     draft.source,
     git.accounts,
     draft.account ?? account
   );
-  if (picked !== account) {
-    await saveAccount(project, git.rows.get(project.id), picked);
-  }
+  return picked === account ? {} : { gitAccount: picked || null };
 };
 
 /**
@@ -222,11 +219,10 @@ export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
     setError(null);
 
     try {
-      await api.patch(
-        `/projects/${encodeURIComponent(project.id)}`,
-        patchBody(project, draft, { pushBranches, labels, policy })
-      );
-      await saveIfMoved(project, git, draft, account);
+      await api.patch(`/projects/${encodeURIComponent(project.id)}`, {
+        ...patchBody(project, draft, { pushBranches, labels, policy }),
+        ...accountPatch(project, git, draft, account),
+      });
 
       toast('Project saved.', 'ok');
       onDone();

@@ -47,7 +47,8 @@ export const kindLabel = kind =>
   KIND_LABELS[/** @type {keyof typeof KIND_LABELS} */ (kind)] ?? kind;
 
 /**
- * The host name of a git URL, port left out: `https://host/…`,
+ * The Git endpoint including the port, as the daemon's parseRemote sees it:
+ * `https://host/…`,
  * `ssh://user@host:port/…` or scp-like `user@host:path`.
  *
  * @param {string} url - A git project's source
@@ -61,7 +62,10 @@ export const gitHostOf = url => {
   }
 
   try {
-    return new URL(url).hostname.toLowerCase() || null;
+    const remote = new URL(url);
+    return remote.protocol === 'file:'
+      ? null
+      : remote.host.toLowerCase() || null;
   } catch {
     return null;
   }
@@ -89,7 +93,11 @@ export const repoOf = source => {
     .replace(/\/+$/u, '')
     .replace(/\.git$/u, '');
 
-  return path ? { host, path, web: `https://${host}/${path}` } : null;
+  // An SSH port is not the web server's port.
+  const webHost = source.startsWith('ssh://')
+    ? host.replace(/:\d+$/u, '')
+    : host;
+  return path ? { host, path, web: `https://${webHost}/${path}` } : null;
 };
 
 /**
@@ -115,10 +123,9 @@ export const sourceIcon = (project, accounts = []) => {
     return project.sourceKind;
   }
 
-  const host = gitHostOf(project.source);
+  const host = gitHostOf(project.source)?.replace(/:\d+$/u, '');
   const account = accounts.find(
-    item =>
-      host !== null && item.host.toLowerCase().replace(/:\d+$/u, '') === host
+    item => item.host.toLowerCase().replace(/:\d+$/u, '') === host
   );
 
   if (account) {

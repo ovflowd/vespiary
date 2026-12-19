@@ -621,6 +621,8 @@ Each release's notes are its section of this file (see
 
 - Saving branch settings now keeps the project's Git account even when mappings load
   slowly. Merge queue setup opens the project selected in the queue.
+- Moving a repository to another host or port now updates its Git account in the
+  same save. If the new account cannot provide job tools, the project stays unchanged.
 
 ## 0.3.0-rc.3 (2026-12-18)
 

@@ -25,16 +25,17 @@ import { isFileProject, kindLabel, repoOf } from './sources.mjs';
  * the projects table. A person limited to some projects reads no mappings
  * and no remotes, and sees those cells empty.
  *
+ * @param {number} revision - Reload mappings after each save
  * @returns {ProjectGit} What it loaded so far
  */
-export const useProjectGit = () => {
+export const useProjectGit = revision => {
   const accounts = useResource(
     signal => api.get('/git/accounts', { signal }),
     []
   );
   const mappings = useResource(
     signal => api.get('/git/mappings', { signal }),
-    []
+    [revision]
   );
   const remotes = useResource(
     signal => api.get('/sources/remotes', { signal }),

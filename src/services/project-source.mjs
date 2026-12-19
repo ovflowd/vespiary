@@ -1,8 +1,13 @@
 import { z } from 'zod';
 
+import { invalid } from '#core/errors.mjs';
 import { redactUrl } from '#core/url.mjs';
-import { safeRemote } from '#git/remote.mjs';
-/** @import { ServiceDeps } from './types.d.ts' */
+import { resolveAccount } from '#git/grant.mjs';
+import { assertJobTools } from '#git/job-tools.mjs';
+import { parseRemote, safeRemote } from '#git/remote.mjs';
+
+/** @import { GitService, Project, ServiceDeps } from './types.d.ts' */
+
 // Plain URLs, scp-style (git@host:org/repo.git) and file:// sources.
 // Anything starting with '-' could be read as an option by git, so it is
 // refused outright.
@@ -36,6 +41,62 @@ export const gitSource = z
       return false;
     }
   }, 'git source must be a valid URL without credentials, query or fragment');
+
+/**
+ * Decide whether to revisit a mapping without revalidating legacy job
+ * tools on unrelated edits.
+ *
+ * @param {Project} current - Project before the edit
+ * @param {string} source - New source
+ * @param {string | null | undefined} choice - Account override, if supplied
+ * @returns {boolean} Whether the account or endpoint changed
+ */
+const accountChanged = (current, source, choice) => {
+  if (choice !== undefined) {
+    if (current.sourceKind !== 'git') {
+      throw invalid('only Git projects have a Git account');
+    }
+    return true;
+  }
+  return (
+    current.sourceKind === 'git' &&
+    current.source !== source &&
+    parseRemote(current.source)?.host !== parseRemote(source)?.host
+  );
+};
+
+/**
+ * Apply the account choice in the project transaction. A move without a
+ * choice falls back to the new endpoint's default, even for API clients
+ * that only send the URL.
+ *
+ * @param {GitService} git - Accounts and mappings
+ * @param {Project} current - Project before the edit
+ * @param {{source?: string, gitAccount?: string | null}} patch - Project changes
+ */
+export const remapGit = async (git, current, patch) => {
+  const source = patch.source ?? current.source;
+  if (!accountChanged(current, source, patch.gitAccount)) {
+    return;
+  }
+  const repo = parseRemote(source);
+  const mapping = await git.getMapping(current.id);
+  const accountId = patch.gitAccount ?? null;
+  const { account } = await resolveAccount({ git }, { accountId }, repo);
+  if (account && account.host !== repo?.host) {
+    throw invalid('Git account must match the repository host and port');
+  }
+  if (mapping?.tools) {
+    assertJobTools({ account, repo });
+  }
+  if (accountId !== (mapping?.accountId ?? null)) {
+    await git.setMapping(current.id, {
+      accountId,
+      profileId: mapping?.profileId,
+      tools: mapping?.tools,
+    });
+  }
+};
 
 /**
  * Preserve the SSH login used by git, but remove legacy embedded credentials.

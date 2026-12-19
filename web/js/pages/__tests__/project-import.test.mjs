@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { KNOWN_HOSTS as SERVER_HOSTS } from '#git/constants.mjs';
+import { parseRemote } from '#git/remote.mjs';
 
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { activeIndex, moveActive } from '../../components/search-picker.mjs';
@@ -32,6 +33,7 @@ globalThis.window = /** @type {any} */ ({
   history: { replaceState() {} },
 });
 const { ResultOption } = await import('../projects/import-search.mjs');
+const { accountOnHost } = await import('../projects/project-git.mjs');
 const { Listings, largeAccounts } =
   await import('../projects/use-listings.mjs');
 
@@ -590,5 +592,22 @@ describe('a project’s source icon', () => {
     assert.equal(gitHostOf('deploy@host.example:a/b.git'), 'host.example');
     assert.equal(gitHostOf('file:///srv/x.git'), null);
     assert.equal(gitHostOf('relative/path'), null);
+  });
+
+  it('matches accounts to the same endpoints as the daemon, including ports', () => {
+    const mapped = [{ id: 'one', host: 'one.example:8443' }];
+    const source = 'https://one.example:8443/team/worker.git';
+    const moved = 'https://one.example:8444/team/worker.git';
+    for (const url of [
+      source,
+      moved,
+      'https://ONE.example:443/a/b',
+      'ssh://git@ONE.example:2222/a/b',
+      'git@ONE.example:a/b',
+    ]) {
+      assert.equal(gitHostOf(url), parseRemote(url)?.host);
+    }
+    assert.equal(accountOnHost(source, mapped, 'one'), 'one');
+    assert.equal(accountOnHost(moved, mapped, 'one'), '');
   });
 });

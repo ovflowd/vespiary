@@ -217,7 +217,7 @@ const PROJECTS = [
     tag: 'Projects',
     summary: 'Change a project',
     description:
-      "A file project's `sync` is replaced whole, and it has no `defaultBranch`.",
+      "Set `gitAccount` to an account on the repository host and port, or null for its default. Changing the host or port uses the new default unless you select an account. The source and account change together and keep the profile and job tools settings. A file project's `sync` is replaced whole, and it has no `defaultBranch`.",
     roles: ADMIN,
     params: idParams,
     body: projectUpdate,

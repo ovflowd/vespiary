@@ -137,8 +137,11 @@ const SetupRoute = () =>
 /**
  * Serve the project immediately and let the story release its Git mapping.
  * @param {string} routePath - Initial dashboard route
+ * @param {string | null} [initial] - Initially mapped account
  */
-const setupProject = routePath => {
+const setupProject = (routePath, initial = account.id) => {
+  let accountId = initial;
+  const saved = { ...project };
   const previous = window.location.href;
   const route = location.value;
   const real = globalThis.fetch;
@@ -147,7 +150,7 @@ const setupProject = routePath => {
   write.mockClear();
   /** @type {Record<string, unknown>} */
   const responses = {
-    '/projects': { projects: [project] },
+    '/projects': { projects: [saved] },
     '/git/accounts': { accounts: [account] },
     '/settings/schema': { sections: { mergeQueue: { properties: {} } } },
   };
@@ -157,7 +160,12 @@ const setupProject = routePath => {
     }
     const path = String(input).slice('/api/v1'.length);
     if (init?.method !== 'GET') {
-      write(init?.method, path, JSON.parse(String(init?.body)));
+      const body = JSON.parse(String(init?.body));
+      write(init?.method, path, body);
+      if (path === '/projects/p2' && 'gitAccount' in body) {
+        saved.source = body.source;
+        accountId = body.gitAccount;
+      }
       return Response.json({});
     }
     if (path === '/git/mappings') {
@@ -166,9 +174,9 @@ const setupProject = routePath => {
         projects: [
           {
             projectId: project.id,
-            repo: project.source,
-            accountFrom: 'mapping',
-            accountId: account.id,
+            repo: saved.source,
+            accountFrom: accountId ? 'mapping' : null,
+            accountId,
           },
         ],
       });
@@ -209,6 +217,7 @@ export const DelayedMappings = {
         expect.objectContaining({ pushBranches: true }),
       ],
     ]);
+    await expect(write.mock.calls[0][2]).not.toHaveProperty('gitAccount');
     await expect(earlySave).toBeNull();
     await expect(selection).toHaveValue(account.id);
   },
@@ -241,13 +250,56 @@ const useDefault = move => ({
     }
     await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull());
-    await expect(write).toHaveBeenCalledWith('PUT', '/git/mappings/p2', {
-      account: null,
-      profile: null,
-      tools: false,
-    });
+    await expect(write.mock.calls).toEqual([
+      [
+        'PATCH',
+        '/projects/p2',
+        expect.objectContaining({
+          source: move ? 'https://gitlab.com/team/worker.git' : project.source,
+          gitAccount: null,
+        }),
+      ],
+    ]);
   },
 });
 
 export const UseHostDefault = useDefault(false);
 export const MoveRepository = useDefault(true);
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof ProjectsPage>} */
+export const AssignThenMove = {
+  render: () => html`<${ProjectsPage} />`,
+  beforeEach: () => {
+    const cleanup = setupProject('/projects?edit=p2', null);
+    mappings.resolve(undefined);
+    return cleanup;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const field = { name: 'Git account' };
+    const selection = await canvas.findByRole('combobox', field);
+    await expect(selection).toHaveValue('');
+    await userEvent.selectOptions(selection, account.id);
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull());
+    await canvas.findByText('chosen');
+    await userEvent.click(canvas.getByRole('button', { name: 'Edit Worker' }));
+    const reopened = await canvas.findByRole('combobox', field);
+    await expect(reopened).toHaveValue(account.id);
+    const url = canvas.getByRole('textbox', { name: 'Repository URL' });
+    await userEvent.clear(url);
+    await userEvent.type(url, 'https://gitlab.com/team/worker.git');
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull());
+    await expect(write).toHaveBeenLastCalledWith(
+      'PATCH',
+      '/projects/p2',
+      expect.objectContaining({
+        source: 'https://gitlab.com/team/worker.git',
+        gitAccount: null,
+      })
+    );
+    await canvas.findByText('none');
+    await expect(canvas.queryByText('chosen')).toBeNull();
+  },
+};

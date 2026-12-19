@@ -876,4 +876,105 @@ describe('git routes', () => {
     const afterRemoval = await readdir(root);
     assert.deepEqual(afterRemoval, []);
   });
+
+  it('clears only the mapped account when the repository changes ports', async () => {
+    const { projects, git } = d.services;
+    const account = await git.createAccount({
+      label: 'port-8443',
+      host: 'one.example:8443',
+      hostType: 'generic',
+      method: 'token',
+      secret: 'test',
+    });
+    const profile = await git.createProfile({
+      name: 'portable',
+      userName: 'Bot',
+      userEmail: 'bot@example.com',
+    });
+    const project = await projects.create({
+      name: 'ports',
+      sourceKind: 'git',
+      source: 'https://one.example:8443/team/worker.git',
+    });
+    await git.setMapping(project.id, {
+      accountId: account.id,
+      profileId: profile.id,
+    });
+    const source = 'https://one.example:8444/team/worker.git';
+    const wrongPort = await call(`/projects/${project.id}`, {
+      method: 'PATCH',
+      body: { source, gitAccount: account.id },
+    });
+    assert.equal(wrongPort.status, 400);
+    assert.match(wrongPort.body.error.message, /host and port/);
+    const original = await projects.get(project.id);
+    assert.equal(original.source, project.source);
+    const moved = await call(`/projects/${project.id}`, {
+      method: 'PATCH',
+      body: { source },
+    });
+    assert.equal(moved.status, 200);
+    assert.equal(moved.body.source, source);
+    const mapping = await git.getMapping(project.id);
+    assert.equal(mapping?.accountId, null);
+    assert.equal(mapping?.profileId, profile.id);
+    assert.equal(mapping?.tools, false);
+  });
+
+  it('keeps the original source and legacy mapping when a move cannot support job tools', async () => {
+    const { projects, git } = d.services;
+    const account = await git.createAccount({
+      label: 'legacy',
+      host: 'old.example',
+      hostType: 'github',
+      method: 'token',
+      secret: 'test',
+    });
+    const project = await projects.create({
+      name: 'legacy',
+      sourceKind: 'git',
+      source: 'https://old.example/team/worker.git',
+    });
+    const mapping = await git.setMapping(project.id, {
+      accountId: account.id,
+      tools: true,
+    });
+    const branch = await call(`/projects/${project.id}`, {
+      method: 'PATCH',
+      body: { source: project.source, defaultBranch: 'main' },
+    });
+    assert.equal(branch.status, 200);
+    const source = 'https://new.example/team/worker.git';
+    const moved = await call(`/projects/${project.id}`, {
+      method: 'PATCH',
+      body: { source, defaultBranch: 'next' },
+    });
+    const stored = await projects.get(project.id);
+    const unchanged = await git.getMapping(project.id);
+    assert.equal(stored.source, project.source);
+    assert.equal(stored.defaultBranch, 'main');
+    assert.deepEqual(unchanged, mapping);
+    assert.equal(moved.status, 400);
+    assert.match(
+      moved.body.error.message,
+      /new\.example has no default account/
+    );
+
+    const replacement = await git.createAccount({
+      label: 'replacement',
+      host: 'new.example',
+      hostType: 'gitlab',
+      method: 'token',
+      secret: 'test',
+    });
+    const retry = await call(`/projects/${project.id}`, {
+      method: 'PATCH',
+      body: { source, gitAccount: replacement.id },
+    });
+    assert.equal(retry.status, 200);
+    assert.equal(retry.body.source, source);
+    const updated = await git.getMapping(project.id);
+    assert.equal(updated?.accountId, replacement.id);
+    assert.equal(updated?.tools, true);
+  });
 });

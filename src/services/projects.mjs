@@ -17,7 +17,7 @@ import {
   validSettings,
   invalidSettings,
 } from './merge-policy.mjs';
-import { credentialProjects, gitSource } from './project-source.mjs';
+import { credentialProjects, gitSource, remapGit } from './project-source.mjs';
 import { pushDefault } from './push-default.mjs';
 import {
   bindOperations,
@@ -111,6 +111,7 @@ export const createSchema = z.discriminatedUnion('sourceKind', [
 
 export const updateSchema = z.strictObject({
   source: z.string().min(1).max(4000).optional(),
+  gitAccount: z.string().min(1).max(100).nullable().optional(),
   sync: syncSchema.optional(),
   ...fields,
 });
@@ -340,53 +341,55 @@ const create = async (deps, input) => {
 /**
  * Changes a project's fields; a new source must suit its source kind.
  *
- * @param {ServiceDeps} deps - The store
+ * @param {import('./push-default.mjs').ProjectDeps} deps - Project and Git services
  * @param {string} idOrName - The project id or name
  * @param {z.input<typeof updateSchema>} patch - The fields to change
  * @returns {Promise<Project>} The updated project
  */
-const update = async (deps, idOrName, patch) => {
-  const data = parseInput(updateSchema, patch, 'project update');
-  const current = await get(deps, idOrName);
+const update = (deps, idOrName, patch) =>
+  deps.tx.run(async () => {
+    const data = parseInput(updateSchema, patch, 'project update');
+    const current = await get(deps, idOrName);
 
-  const file = isFileProject(current);
+    const file = isFileProject(current);
 
-  if (data.source !== undefined) {
-    parseInput(
-      createSchema,
-      {
-        name: current.name,
-        sourceKind: current.sourceKind,
-        source: data.source,
-        ...(file ? { remote: current.remoteId } : {}),
-      },
-      'project'
-    );
-  }
+    if (data.source !== undefined) {
+      parseInput(
+        createSchema,
+        {
+          name: current.name,
+          sourceKind: current.sourceKind,
+          source: data.source,
+          ...(file ? { remote: current.remoteId } : {}),
+        },
+        'project'
+      );
+    }
 
-  if (file && data.pushBranches) {
-    throw invalid('a file project does not push branches');
-  }
+    if (file && data.pushBranches) {
+      throw invalid('a file project does not push branches');
+    }
 
-  if (file && data.defaultBranch) {
-    throw invalid(NO_BRANCH);
-  }
+    if (file && data.defaultBranch) {
+      throw invalid(NO_BRANCH);
+    }
 
-  if (!file && data.sync !== undefined) {
-    throw invalid('only file projects have sync options');
-  }
+    if (!file && data.sync !== undefined) {
+      throw invalid('only file projects have sync options');
+    }
 
-  const changes = changedColumns(data);
+    const changes = changedColumns(data);
 
-  if (changes.length > 0) {
-    await deps.store.run(
-      `UPDATE projects SET ${changes.map(([column]) => `${column} = ?`).join(', ')} WHERE id = ?`,
-      [...changes.map(([, value]) => value), current.id]
-    );
-  }
+    if (changes.length > 0) {
+      await deps.store.run(
+        `UPDATE projects SET ${changes.map(([column]) => `${column} = ?`).join(', ')} WHERE id = ?`,
+        [...changes.map(([, value]) => value), current.id]
+      );
+    }
 
-  return get(deps, current.id);
-};
+    await remapGit(deps.git, current, data);
+    return get(deps, current.id);
+  });
 
 /**
  * Closes the writes back a removed project still waits on: each is denied
