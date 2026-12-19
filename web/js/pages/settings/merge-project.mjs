@@ -1,62 +1,112 @@
-import { useState } from 'preact/hooks';
+import { useLayoutEffect, useState } from 'preact/hooks';
 
 import { ActionButton } from '../../components/buttons.mjs';
 import { SelectField } from '../../components/fields.mjs';
-import { SchemaForm } from '../../components/schema-form.mjs';
+import { GitPolicy } from '../../components/git-policy.mjs';
+import { PolicyField, PolicyGroups } from '../../components/policy-fields.mjs';
+import { SettingsCard } from '../../components/settings-card.mjs';
 import { Card, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { policyIssues } from '../../lib/policy-draft.mjs';
 import { toast } from '../../lib/toast.mjs';
 
-/** @param {{project:any,patch:any,edit:(value:any)=>void}} props - Sparse overrides */
-export function ProjectPolicy({ project, patch, edit }) {
+/** @import {Patch} from '../../lib/policy-draft.mjs' */
+
+const queueGroups = {
+  Enrollment: ['baseBranches', 'queueReviewedWork'],
+  Approval: ['approvalMode', 'approvalHours'],
+  Safety: [
+    'requireSignature',
+    'allowBaselineFailures',
+    'waitForRequiredCI',
+    'pauseOnRedBase',
+  ],
+  Landing: [
+    'mergeMethod',
+    'speculativeGroupSize',
+    'requeueOnMovedBase',
+    'maxRetries',
+    'queueFixOnFailure',
+  ],
+  Checks: ['checks'],
+};
+
+/** @typedef {{project:any,patch:Patch,edit:(patch:Patch)=>void,onInvalid:(invalid:boolean)=>void}} QueueProps */
+
+/**
+ * Resolve the queue in the same order as the server, including legacy projects.
+ * @param {QueueProps & {schema:any,defaults:Patch}} props - Project queue and global settings
+ */
+export const ProjectPolicy = ({
+  project,
+  patch,
+  edit,
+  onInvalid,
+  schema,
+  defaults,
+}) => {
+  const land = project.providerOverrides?.land;
+  const legacy = land ? { queueReviewedWork: true, ...land } : undefined;
+  const inherited = { ...defaults, ...legacy };
+  const issues = policyIssues(schema, patch);
+  const invalid = issues.length > 0;
+  useLayoutEffect(() => onInvalid(invalid), [invalid]);
+  const policy = {
+    section: 'mergeQueue',
+    schema,
+    defaults: inherited,
+    patch,
+    edit,
+    issues,
+    legacy,
+  };
+  const enabled = patch.enabled ?? inherited.enabled;
+  return html`<${SettingsCard}
+    title="Merge queue"
+    count=${Object.keys(patch).length}
+    clear=${() => edit({})}
+    dimmed=${!enabled}
+    description=${enabled ? `Review and land changes for ${project.name}.` : 'Queue off. You can still prepare settings before enabling it.'}
+    master=${html`<${PolicyField} ...${policy} path="enabled" />`}
+  >
+    <${PolicyGroups} ...${policy} groups=${queueGroups} />
+  <//>`;
+};
+
+/**
+ * Share a schema request between both cards in the project editor.
+ * @param {QueueProps & {git?:{value:string,onInput:(text:string)=>void,onInvalid:(invalid:boolean)=>void}}} props - Optional Git editor and queue
+ */
+export function ProjectPolicies({ git, ...queue }) {
+  const showQueue = queue.project.sourceKind === 'git';
   const settings = useResource(async signal => {
-    const schema = await api.get('/settings/schema', { signal });
-    const defaults = await api.get('/settings/mergeQueue', { signal });
-    return { schema: schema.sections.mergeQueue, defaults: defaults.value };
+    const [schema, merge, policy] = await Promise.all([
+      api.get('/settings/schema', { signal }),
+      showQueue && api.get('/settings/mergeQueue', { signal }),
+      git && api.get('/settings/gitPolicy', { signal }),
+    ]);
+    return { schema: schema.sections, merge, policy };
   }, []);
   if (!settings.data) {
-    return html`<${ErrorNotice} error=${settings.error} />`;
-  }
-  const legacy = project.providerOverrides?.land;
-  const inherited = {
-    ...settings.data.defaults,
-    ...(legacy ? { queueReviewedWork: true, ...legacy } : {}),
-  };
-  const value = { ...inherited, ...patch };
-  /** @param {any} next - Effective values after editing one field */
-  const change = next => {
-    const result = { ...patch };
-    for (const key of Object.keys(next)) {
-      if (next[key] === value[key]) {
-        continue;
-      }
-      if (JSON.stringify(next[key]) === JSON.stringify(inherited[key])) {
-        delete result[key];
-      } else {
-        result[key] = next[key];
-      }
-    }
-    edit(result);
-  };
-  return html`<p>
-      Overrides for ${project.name} ·
-      ${Object.keys(patch).join(', ') || 'All settings inherited'}
-    </p>
-    <button type="button" onClick=${() => edit({})}>Clear overrides</button>
-    <${SchemaForm}
-      section="mergeQueue"
-      schema=${settings.data.schema}
-      value=${value}
-      onChange=${change}
+    return html`<${ErrorNotice}
+      error=${settings.error}
+      retry=${settings.reload}
     />`;
+  }
+  const { schema, merge, policy } = settings.data;
+  return html`
+    ${showQueue && html`<${ProjectPolicy} ...${queue} schema=${schema.mergeQueue} defaults=${merge.value} />`}
+    ${git && html`<${GitPolicy} ...${git} project=${queue.project.id} schema=${schema.gitPolicy} defaults=${policy.value} />`}
+  `;
 }
 
 /** Select a Git project without editing the global draft. */
 export function MergeProjects() {
   const projects = useResource(signal => api.get('/projects', { signal }), []);
   const [id, select] = useState('');
+  const [invalid, setInvalid] = useState(false);
   const [patch, edit] = useState({});
   const options = /** @type {any[]} */ (projects.data?.projects ?? []).filter(
     p => p.sourceKind === 'git'
@@ -65,6 +115,7 @@ export function MergeProjects() {
   /** @param {string} next - Selected project */
   const choose = next => {
     select(next);
+    setInvalid(false);
     edit(options.find(p => p.id === next)?.providerOverrides?.mergeQueue ?? {});
   };
   /** Save just the project policy. */
@@ -84,6 +135,6 @@ export function MergeProjects() {
       onChange=${choose}
       options=${[{ value: '', label: 'Choose a project' }, ...options.map(p => ({ value: p.id, label: p.name }))]}
     />
-    ${project && html`<${ProjectPolicy} key=${id} project=${project} patch=${patch} edit=${edit} /><${ActionButton} onClick=${save}>Save project overrides<//>`}
+    ${project && html`<${ProjectPolicies} onInvalid=${setInvalid} key=${id} project=${project} patch=${patch} edit=${edit} /><${ActionButton} disabled=${invalid} onClick=${save}>Save project overrides<//>`}
   <//> `;
 }

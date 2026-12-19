@@ -2,7 +2,6 @@ import { useState } from 'preact/hooks';
 
 import { DialogActions } from '../../components/dialog.mjs';
 import { CheckField, ChipsField, TextField } from '../../components/fields.mjs';
-import { GitPolicy } from '../../components/git-policy.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { ModelPreferences } from '../../components/model-picker.mjs';
 import { FormError, Time } from '../../components/ui.mjs';
@@ -11,7 +10,7 @@ import { clusterPush, CLUSTER_PUSH_NOTE } from '../../lib/branch-push.mjs';
 import { useDraft } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
-import { ProjectPolicy } from '../settings/merge-project.mjs';
+import { ProjectPolicies } from '../settings/merge-project.mjs';
 import { SnapshotSummary, SyncFields } from './file-settings.mjs';
 import { AccountField, accountOnHost, saveAccount } from './project-git.mjs';
 import { isFileProject, kindLabel, syncBody, syncDraft } from './sources.mjs';
@@ -182,6 +181,27 @@ const projectDraft = (project, account) => ({
 });
 
 /**
+ * Show the source and the account that applies to its current host.
+ * @param {{project:any, icon:string, git:ProjectGit, draft:ReturnType<typeof projectDraft>, set:(key:any)=>(text:string)=>void}} props - Project form
+ */
+const SourceFields = ({ project, icon, git, draft, set }) => html`
+  <${SourceHeading} project=${project} icon=${icon} />
+  <${TextField}
+    label=${SOURCE_LABELS[/** @type {'git' | 'path'} */ (project.sourceKind)] ?? 'Folder on the remote'}
+    value=${draft.source}
+    onInput=${set('source')}
+    mono=${true}
+  />
+  <${AccountField}
+    source=${gitSource(project, draft.source)}
+    accounts=${git.accounts}
+    value=${draft.account}
+    onChange=${set('account')}
+  />
+  <${BranchAndSync} project=${project} draft=${draft} set=${set} />
+`;
+
+/**
  * Edits the source, Git account, branch, setup command, labels and push option of a
  * project; a file project has sync options instead of a branch. Its source's
  * icon and kind head the form.
@@ -193,7 +213,6 @@ const projectDraft = (project, account) => ({
  * @returns {Markup} The form
  */
 export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
-  const [policy, edit] = useState(project.providerOverrides?.mergeQueue);
   const row = git.rows.get(project.id);
   const account = row?.accountFrom === 'mapping' ? row.accountId : '';
   const [draft, set] = useDraft(projectDraft(project, account));
@@ -203,9 +222,18 @@ export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
   );
   const [error, setError] = useState(/** @type {string | null} */ (null));
 
+  const { policy, invalid, panes } = useProjectPolicies(
+    project,
+    draft.policy,
+    set('policy')
+  );
+
   /** @param {SubmitEvent} event - The form's submit */
   const submit = async event => {
     event.preventDefault();
+    if (invalid) {
+      return;
+    }
     setError(null);
 
     try {
@@ -222,21 +250,9 @@ export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
     }
   };
 
+  const source = { project, icon, git, draft, set };
   return html`<form class="form" onSubmit=${submit}>
-    <${SourceHeading} project=${project} icon=${icon} />
-    <${TextField}
-      label=${SOURCE_LABELS[/** @type {'git' | 'path'} */ (project.sourceKind)] ?? 'Folder on the remote'}
-      value=${draft.source}
-      onInput=${set('source')}
-      mono=${true}
-    />
-    <${AccountField}
-      source=${gitSource(project, draft.source)}
-      accounts=${git.accounts}
-      value=${draft.account}
-      onChange=${set('account')}
-    />
-    <${BranchAndSync} project=${project} draft=${draft} set=${set} />
+    <${SourceFields} ...${source} />
     <${ChipsField} label="Labels" values=${labels} onChange=${setLabels} />
     <${ModelPreferences}
       values=${draft.preferences}
@@ -247,26 +263,33 @@ export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
       checked=${pushBranches}
       onChange=${setPushBranches}
     />
-    <${PolicyDetails} project=${project} policy=${policy} edit=${edit} />
-    ${!isFileProject(project) && html`<${GitPolicy} project=${project.id} value=${draft.policy} onInput=${set('policy')} />`}
-    <${FormError} message=${error} />
-    <${DialogActions} onCancel=${onCancel} label="Save" />
+    ${panes}
+    <${FormError}
+      message=${invalid ? 'Correct the project settings above before saving.' : error}
+    />
+    <${DialogActions} onCancel=${onCancel} label="Save" disabled=${invalid} />
   </form>`;
 };
 
-/** @param {{project:any,policy:any,edit:(value:any)=>void}} props - Project queue draft */
-function PolicyDetails({ project, policy, edit }) {
-  return html`
-    ${
-      project.sourceKind === 'git' &&
-      html`<details>
-        <summary>Merge queue</summary>
-        <${ProjectPolicy}
-          project=${project}
-          patch=${policy ?? {}}
-          edit=${edit}
-        />
-      </details>`
-    }
-  `;
+/**
+ * Keep project overrides separate from model preferences and block invalid drafts.
+ * @param {any} project - Saved project
+ * @param {string} value - Git policy draft
+ * @param {(text:string)=>void} onInput - Git policy setter
+ */
+function useProjectPolicies(project, value, onInput) {
+  const [queueError, setQueueError] = useState(false);
+  const [gitError, setGitError] = useState(false);
+  const invalid = queueError || gitError;
+  const [policy, edit] = useState(project.providerOverrides?.mergeQueue);
+  const panes =
+    !isFileProject(project) &&
+    html`<${ProjectPolicies}
+      project=${project}
+      patch=${policy ?? {}}
+      edit=${edit}
+      onInvalid=${setQueueError}
+      git=${{ value, onInput, onInvalid: setGitError }}
+    />`;
+  return { policy, invalid, panes };
 }
