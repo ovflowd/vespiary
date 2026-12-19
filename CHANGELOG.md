@@ -508,6 +508,9 @@ Each release's notes are its section of this file (see
 - Git checks now appear above the tabs with links and individual retries. Git and runner checks
   expand automatically when they need attention.
 
+- Security shows people, devices and short browser names, with IDs in tooltips. You can copy
+  credential IDs from Sessions and People.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

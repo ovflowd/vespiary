@@ -18,7 +18,14 @@ import { dateTime } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { location, setQuery } from '../../lib/router.mjs';
-import { actorId, targetId, dataId, Reference, useNames } from './names.mjs';
+import {
+  actorId,
+  targetId,
+  dataId,
+  Reference,
+  referenceName,
+  useNames,
+} from './names.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -36,6 +43,7 @@ const EntryFacts = ({ entry, names }) =>
   html`<${KeyValues} small=${true}>
     <${Entry} term="Actor">
       <${Reference}
+        evidence
         id=${actorId(entry.actor)}
         value=${entry.actor}
         names=${names}
@@ -44,7 +52,11 @@ const EntryFacts = ({ entry, names }) =>
     <//>
     <${Entry} term="When">${dateTime(entry.at)} (<${Time} at=${entry.at} />)<//>
     <${Entry} term="Target"
-      ><${Reference} id=${targetId(entry)} value=${entry.target} names=${names}
+      ><${Reference}
+        evidence
+        id=${targetId(entry)}
+        value=${entry.target}
+        names=${names}
     /><//>
   <//>`;
 
@@ -79,7 +91,7 @@ const AuditRow = ({ entry, names }) =>
     </td>
     <td data-label="Data" class="small">
       <${DataCell}
-        summaryLabel=${(/** @type {string} */ key, /** @type {string} */ value) => names.get(dataId(key, value) ?? '')}
+        summaryLabel=${(/** @type {string} */ key, /** @type {string} */ value) => referenceName(dataId(key, value), names)}
         record=${{ actor: entry.actor, target: entry.target, action: entry.action, via: entry.via, at: entry.at }}
         data=${entry.data}
         title=${entry.action}

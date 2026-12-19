@@ -1467,6 +1467,69 @@ dialog header h2 {
 .security-table tbody :is(td, th) {
   overflow-wrap: anywhere;
 }
+.security-table:is(.sessions-table, .tokens-table) tbody :is(td, th),
+.access-passkey {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.security-table .reference {
+  display: block;
+}
+.security-name {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.security-name > :is(svg, .badge) {
+  flex: none;
+}
+.security-name > .badge {
+  margin-inline-end: 0;
+}
+@container (54rem <= width < 68rem) {
+  .sessions-table :is(th, td) {
+    padding-inline: 0.4rem;
+  }
+  .sessions-table .security-name > .badge {
+    width: 0.65rem;
+    height: 0.65rem;
+    padding: 0;
+    overflow: hidden;
+    background: var(--info);
+    text-indent: 1rem;
+    order: -1;
+  }
+  .sessions-table thead th:nth-child(4) {
+    width: 8rem;
+  }
+}
+.sessions-table thead th:first-child {
+  width: 26%;
+}
+.sessions-table thead th:nth-child(2) {
+  width: 21%;
+}
+.tokens-table thead th:first-child {
+  width: 35%;
+}
+:is(.sessions-table, .tokens-table) thead th:last-child {
+  width: 4rem;
+}
+.tokens-table .token-name {
+  max-width: 100%;
+}
+.access-passkey {
+  grid-column: span 2;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+.passkey-details {
+  min-width: 0;
+}
 .audit-table thead th:first-child {
   width: 7rem;
 }
