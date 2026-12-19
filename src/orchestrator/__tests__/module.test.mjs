@@ -93,8 +93,12 @@ describe('orchestrator module routes', () => {
     /** @type {any} */
     const paneBody = await pane.json();
     assert.equal(paneBody.mode, 'tmux');
-    assert.equal(tmux.state.pane, 'Claude\n\n> \n');
-    assert.equal(paneBody.text, 'Claude\n\n>', 'trailing whitespace trimmed');
+    assert.match(tmux.state.pane, /check the release branch/);
+    assert.equal(
+      paneBody.text,
+      tmux.state.pane.trimEnd(),
+      'trailing whitespace trimmed'
+    );
 
     const rule = '─'.repeat(40);
     tmux.state.pane = `⏺ Hi.\n\n${rule}\n❯ \n${rule}\n  ? for shortcuts\n`;

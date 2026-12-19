@@ -90,6 +90,8 @@ const StateHistory = ({ data }) => {
         <//>`
       : null
   }
+  ${data.wakeReason ? html`<${Entry} term="Wake">waiting to wake: ${data.wakeReason}<//>` : null}
+  ${data.lastHeartbeatAt ? html`<${Entry} term="Last heartbeat"><${Time} at=${data.lastHeartbeatAt} /><//>` : null}
   ${data.lastNudgeAt ? html`<${Entry} term="Last nudge"><${Time} at=${data.lastNudgeAt} /><//>` : null}
   ${data.lastRestartAt ? html`<${Entry} term="Last restart"><${Time} at=${data.lastRestartAt} /><//>` : null}
   ${data.stoppedManually ? html`<${Entry} term="Stopped">by hand; it stays stopped until you start it<//>` : null}

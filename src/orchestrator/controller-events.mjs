@@ -4,7 +4,12 @@ import {
   WATCHED_SECTIONS,
 } from './constants.mjs';
 import { orchestratorOfActor } from './instances.mjs';
-import { ownerChatMessage, teamChangedText } from './messages.mjs';
+import {
+  ownerChatMessage,
+  teamChangedText,
+  validDecision,
+} from './messages.mjs';
+import { requestKey } from './wake.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { HeadlessDriver } from './headless-driver.mjs' */
@@ -29,15 +34,11 @@ import { ownerChatMessage, teamChangedText } from './messages.mjs';
  * there.
  *
  * @param {Wiring} wiring - The controller's parts
- * @param {string} requestId - The request the message became
+ * @param {{id:string, revision?:number}} request - The request the message became
  * @param {string} line - The line to type
  * @returns {Promise<void>}
  */
-const typeOwnerLine = async (
-  { runtime, tmux, tmuxDriver },
-  requestId,
-  line
-) => {
+const typeOwnerLine = async ({ runtime, tmux, tmuxDriver }, request, line) => {
   await runtime.serial(async () => {
     if (!runtime.active || !runtime.session) {
       return;
@@ -48,9 +49,13 @@ const typeOwnerLine = async (
       return;
     }
 
-    const typed = await tmuxDriver.typeLine(line);
+    const delivery = await tmuxDriver.typeLine(line);
+    const typed = delivery === 'sent';
+    if (typed) {
+      runtime.guard.deliveredAt[requestKey(request)] = runtime.clock.now();
+    }
     runtime.log.info(
-      { requestId, typed },
+      { requestId: request.id, typed },
       typed
         ? 'owner message typed in'
         : 'dialog open: owner message left as a request'
@@ -60,7 +65,7 @@ const typeOwnerLine = async (
 
 /**
  * A new request: the owner's chat messages are typed into a tmux session (or
- * wake a headless one); anything else only wakes a headless orchestrator.
+ * wake a headless one). The tmux guard picks up other requests on its tick.
  *
  * @param {Wiring} wiring - The controller's parts
  * @param {VespiaryEvent} event - The `request.posted` event
@@ -85,7 +90,7 @@ const onRequestPosted = async (wiring, event) => {
   }
 
   if (data.source !== 'chat' || typeof data.personId !== 'string') {
-    headless.wake(`new request ${data.requestId} from ${String(data.from)}`);
+    headless.wake();
 
     return;
   }
@@ -93,7 +98,7 @@ const onRequestPosted = async (wiring, event) => {
   const person = await services.people.get(data.personId).catch(() => null);
   const request = await services.requests.get(data.requestId);
   if (!person?.roles.includes('owner')) {
-    headless.wake(`new request ${request.id} from ${request.fromLabel}`);
+    headless.wake();
 
     return;
   }
@@ -116,7 +121,7 @@ const onRequestPosted = async (wiring, event) => {
     return;
   }
 
-  await typeOwnerLine(wiring, request.id, line);
+  await typeOwnerLine(wiring, request, line);
 };
 
 /**
@@ -134,7 +139,10 @@ const onApproval = async ({ runtime, headless }, event) => {
   }
 
   const approval = await runtime.services.approvals.get(event.data.ref);
-  if (approval.requestedBy !== runtime.identity.actor) {
+  if (
+    !validDecision(approval) ||
+    approval.requestedBy !== runtime.identity.actor
+  ) {
     return;
   }
 
@@ -144,9 +152,7 @@ const onApproval = async ({ runtime, headless }, event) => {
     summary: approval.summary,
     at: runtime.clock.now(),
   });
-  headless.wake(
-    `approval ${approval.ref} ${approval.state}: ${approval.summary}`
-  );
+  headless.wake();
 };
 
 /**
@@ -176,7 +182,7 @@ const onJobFinished = async ({ runtime, headless }, event) => {
     }
   }
 
-  headless.wake(`job ${id} ${event.type.slice(4)}`);
+  headless.wake();
 };
 
 /**
@@ -194,7 +200,8 @@ const tellTeamChanged = async ({ runtime, tmux, tmuxDriver }, team) => {
     return;
   }
 
-  const typed = await tmuxDriver.typeLine(teamChangedText(team));
+  const delivery = await tmuxDriver.typeLine(teamChangedText(team));
+  const typed = delivery === 'sent';
   runtime.log.info(
     { peers: team.peers, typed },
     typed
@@ -318,14 +325,14 @@ const handle = async (wiring, handler, event) => {
  */
 const onRequestReopened = async (wiring, event) => {
   const { runtime, headless } = wiring;
-  const { requestId, by } = event.data;
+  const { requestId } = event.data;
   if (typeof requestId !== 'string') {
     return;
   }
 
   const mine = await runtime.coordinator.owns(runtime.id, 'request', requestId);
   if (mine) {
-    headless.wake(`request ${requestId} reopened by ${String(by)}`);
+    headless.wake();
   }
 };
 

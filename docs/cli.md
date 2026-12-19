@@ -442,6 +442,10 @@ Write-backs tab show each write and its outcome; approve or deny with `vespiary 
 
 ## Orchestrators
 
+`orchestrator nudge` and `orchestrators nudge` require an admin token. The same control can
+type arbitrary text into a session as an administrator, including another orchestrator's
+session. Orchestrator tokens rely on automatic wakes and cannot use this control.
+
 `main` is the orchestrator the `orchestrator` section configures; `vespiary orchestrator …` acts on
 it. Add more, each with its own provider, model and account, to share the work and the usage limits
 ([how they share it](architecture.md#several-orchestrators)):

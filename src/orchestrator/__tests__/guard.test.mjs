@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import {
-  JOB_NUDGE_CAP,
-  STALE_ALERT_MS,
-  STALE_PENDING_MS,
-} from '../constants.mjs';
+import { JOB_NUDGE_CAP, STALE_PENDING_MS } from '../constants.mjs';
 import {
   evaluateGuard,
   holdsWakes,
@@ -32,7 +28,9 @@ const SETTINGS = {
 const NOTHING = { requests: [], jobs: [], approvals: [] };
 /** @type {PendingWork} */
 const REQUEST = {
-  requests: [{ id: 'r_1', from: 'Alice', title: 'status?' }],
+  requests: [
+    { id: 'r_0000000000000000000001', from: 'Alice', title: 'status?' },
+  ],
   jobs: [],
   approvals: [],
 };
@@ -62,10 +60,11 @@ function harness(overrides = {}) {
     },
     /**
      * @param
-     * {{ busy?: boolean, dialog?: boolean, signature?: string, alive?: boolean, pending?: PendingWork, limited?: UsageLimit | null, activity?: boolean, screen?: SetupScreen | null, accountReady?: boolean }}
+     * {{ ready?:boolean, busy?: boolean, dialog?: boolean, signature?: string, alive?: boolean, pending?: PendingWork, limited?: UsageLimit | null, activity?: boolean, screen?: SetupScreen | null, accountReady?: boolean }}
      * [observation]
      */
     observe({
+      ready = false,
       busy = false,
       dialog = false,
       signature = 'pane-a',
@@ -80,6 +79,7 @@ function harness(overrides = {}) {
         now,
         state,
         observation: {
+          ready,
           alive,
           busy,
           dialog,
@@ -114,6 +114,63 @@ const alertsOf = (actions, kind) =>
   actions.filter(action => action.type === 'alert' && action.kind === kind);
 
 describe('orchestrator guard policy', () => {
+  it('batches a stream of arrivals without spending an old job allowance', () => {
+    const guard = harness();
+    const pending = {
+      ...NOTHING,
+      requests: [...REQUEST.requests],
+      jobs: [
+        { id: 'j_0000000000000000000001', state: 'failed', title: 'build' },
+      ],
+    };
+    let count = 0;
+    for (let tick = 0; tick < 20; tick++) {
+      const result = guard.observe({ ready: true, pending });
+      count += ofType(result.actions, 'nudge').length;
+      guard.advance(5000);
+      pending.requests.push({
+        id: `r_${String(tick + 2).padStart(22, '0')}`,
+        title: 'new',
+      });
+    }
+    assert.equal(count, 2);
+    assert.deepEqual(Object.values(guard.state.jobNudges), [1]);
+    assert.equal(Object.keys(guard.state.deliveredAt).length, 7);
+  });
+
+  it('does not restart for two fresh arrivals ten seconds apart', () => {
+    const guard = harness({ restartAfterIdleSec: 1 });
+    guard.advance(MIN);
+    guard.observe({ ready: true, pending: REQUEST });
+    guard.advance(10000);
+    const pending = {
+      ...REQUEST,
+      jobs: [
+        { id: 'j_0000000000000000000001', state: 'failed', title: 'build' },
+      ],
+    };
+    // Isolate restart accounting even if the burst limit permits a second delivery.
+    guard.update(state => ({ ...state, lastBatchAt: null }));
+    const second = guard.observe({ ready: true, pending });
+    assert.equal(ofType(second.actions, 'nudge').length, 1);
+    guard.advance(10000);
+    assert.deepEqual(
+      ofType(guard.observe({ ready: true, pending }).actions, 'restart'),
+      []
+    );
+    assert.equal(guard.state.nudgesInRow, 0);
+  });
+
+  it('starts the idle alert clock again on confirmed activity', () => {
+    const guard = harness();
+    guard.observe({ pending: REQUEST });
+    guard.advance(STALE_PENDING_MS);
+    assert.deepEqual(
+      guard.observe({ pending: REQUEST, activity: true }).actions,
+      []
+    );
+  });
+
   it('treats a fresh session as active and nudges only after the idle threshold', () => {
     const guard = harness();
     const first = guard.observe({ pending: REQUEST });
@@ -121,16 +178,17 @@ describe('orchestrator guard policy', () => {
     assert.equal(first.status, 'idle');
     guard.advance(4 * MIN);
     const early = guard.observe({ pending: REQUEST });
-    assert.deepEqual(early.actions, []);
+    assert.equal(alertsOf(early.actions, 'orchestrator.stale').length, 1);
+    assert.equal(early.state.wakeReason, 'idle threshold');
     guard.advance(MIN);
     const due = guard.observe({ pending: REQUEST });
     const nudges = ofType(due.actions, 'nudge');
     assert.equal(nudges.length, 1);
     assert.match(
       /** @type {{ text: string }} */ (nudges[0]).text,
-      /r_1 from Alice/
+      /r_0000000000000000000001/
     );
-    assert.equal(due.state.nudgesInRow, 1);
+    assert.equal(due.state.nudgesInRow, 0);
   });
 
   it('never nudges a busy agent or while a dialog is open', () => {
@@ -201,7 +259,7 @@ describe('orchestrator guard policy', () => {
     guard.update(state => markTyped(state, 'pane-a'));
     guard.advance(10 * MIN);
     assert.deepEqual(
-      guard.observe({ pending: REQUEST }).actions,
+      ofType(guard.observe({ pending: REQUEST }).actions, 'nudge'),
       [],
       'within the 15 min cooldown'
     );
@@ -210,19 +268,34 @@ describe('orchestrator guard policy', () => {
       ofType(guard.observe({ pending: REQUEST }).actions, 'nudge').length,
       1
     );
-    assert.equal(guard.state.nudgesInRow, 2);
+    assert.equal(guard.state.nudgesInRow, 1);
     guard.advance(10 * MIN);
     const below = guard.observe({ pending: REQUEST });
     assert.deepEqual(
       below.actions.map(action => action.type),
-      ['alert'],
-      'idle 30 min: stale alert, but below the restart threshold'
+      [],
+      'below the restart threshold and already alerted'
     );
     guard.advance(5 * MIN);
     const restart = guard.observe({ pending: REQUEST });
     assert.equal(ofType(restart.actions, 'restart').length, 1);
     assert.equal(restart.state.nudgesInRow, 0);
     assert.equal(restart.state.lastRestartAt, guard.now);
+  });
+
+  it('waits a full idle response interval after the latest clean nudge', () => {
+    const guard = harness({ restartAfterIdleSec: 1, nudgeCooldownSec: 60 });
+    for (let minute = 0; minute <= 10; minute++) {
+      const result = guard.observe({ ready: true, pending: REQUEST });
+      assert.deepEqual(ofType(result.actions, 'restart'), []);
+      guard.advance(MIN);
+    }
+    assert.ok(guard.state.nudgesInRow >= 2);
+    guard.observe({ busy: true, pending: REQUEST });
+    guard.advance(6 * MIN);
+    const next = guard.observe({ ready: true, pending: REQUEST });
+    assert.deepEqual(ofType(next.actions, 'restart'), []);
+    assert.equal(next.state.nudgesInRow, 0);
   });
 
   it('does not restart again within the minimum restart interval', () => {
@@ -251,14 +324,18 @@ describe('orchestrator guard policy', () => {
     guard.observe({ pending: REQUEST });
     guard.advance(5 * MIN);
     guard.observe({ pending: REQUEST });
-    assert.equal(guard.state.nudgesInRow, 1);
+    assert.equal(guard.state.awaitingSince, guard.now);
     guard.update(state => markTyped(state, null));
     guard.advance(MIN);
     const echo = guard.observe({
       signature: 'pane-with-our-line',
       pending: REQUEST,
     });
-    assert.equal(echo.state.nudgesInRow, 1, 'the typed line is not activity');
+    assert.equal(
+      echo.state.awaitingSince,
+      guard.now - MIN,
+      'the typed line is not activity'
+    );
     assert.equal(echo.idleMs, 6 * MIN);
     guard.advance(MIN);
     const reply = guard.observe({
@@ -331,7 +408,7 @@ describe('orchestrator guard policy', () => {
     assert.deepEqual(action, { type: 'heartbeat', text: HEARTBEAT_TEXT });
   });
 
-  it('marks the orchestrator stale and alerts after half an hour, once per hour', () => {
+  it('marks the orchestrator stale and alerts after three minutes, once per hour', () => {
     const guard = harness({
       nudgeAfterIdleSec: 86_400,
       restartAfterIdleSec: 86_400,
@@ -342,10 +419,7 @@ describe('orchestrator guard policy', () => {
     guard.advance(MIN);
     const stale = guard.observe({ pending: REQUEST });
     assert.equal(stale.status, 'stale');
-    assert.equal(stale.actions.length, 0);
-    guard.advance(STALE_ALERT_MS - STALE_PENDING_MS);
-    const alert = guard.observe({ pending: REQUEST });
-    assert.equal(ofType(alert.actions, 'alert').length, 1);
+    assert.equal(ofType(stale.actions, 'alert').length, 1);
     guard.advance(30 * MIN);
     assert.equal(
       ofType(guard.observe({ pending: REQUEST }).actions, 'alert').length,

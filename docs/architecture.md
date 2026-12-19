@@ -179,8 +179,21 @@ are skipped, divergent tips and occupied fix branches fail. A review defaults to
 and checks out its parent's recorded commit detached. A missing commit fails the review.
 [Review dependency installation](design/project-sources.md#security) requires project opt-in.
 
-A guard watches the pane. When the pane sits idle while work is waiting, the guard types a
-one-line nudge, never while a dialog is open. If it stays idle, the guard restarts the agent with
+A guard watches the pane every 10 seconds. At a ready prompt, new or reopened requests,
+finished jobs (including reviews) and its own decided approvals wake the orchestrator on
+the next pass. The idle threshold and cooldown govern repeat nudges. After three minutes
+of idle waiting on the same work, the guard raises `orchestrator.stale` at most once an hour.
+The status reports `wakeReason` when a wake has to wait.
+
+The guard requires two idle observations 500 ms apart with an empty input prompt. It sends
+the literal nudge and Enter in one tmux invocation without clearing input. Capture and send
+cannot be atomic. A pane that changes after the last capture can still receive the keys.
+If the next capture is busy, unavailable or lacks a new submitted user turn, the guard reports
+`delivery uncertain` in `wakeReason`. A fast response can also look busy. The guard keeps
+the cooldown to limit duplicates, retains approval decisions and excludes uncertain attempts
+from ignored-nudge escalation.
+
+If the agent stays idle after confirmed nudges, the guard restarts it with
 its session continued. An idle orchestrator with nothing to do gets periodic heartbeats. The
 timings are under [`orchestrator.guard`](configuration.md#orchestrator). Messages from an owner are
 typed in right away, marked `[chat from <name> via <platform>]`.

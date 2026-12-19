@@ -394,6 +394,7 @@ export interface UndeliveredReply extends Reply {
 
 export interface HumanRequest {
   parentRequestId: string | null;
+  revision?: number;
   id: string;
   title: string;
   text: string;

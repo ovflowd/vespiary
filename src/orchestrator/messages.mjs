@@ -4,10 +4,25 @@
  * for a human.
  */
 
+import { FINISHED_STATES } from '#services/constants.mjs';
+
 import { MAX_LISTED, MAX_TYPED_LINE } from './constants.mjs';
 import { pasteableText, typeableLine } from './pane.mjs';
 
 /** @import { PendingWork } from './types.d.ts' */
+
+/** @param {string} id - Generated request or job identifier */
+export const wakeId = id =>
+  /^[rj]_[0-9a-hjkmnp-tv-z]{22}$/u.test(id) ? id : '(unknown id)';
+
+/** @param {string} ref - Generated approval reference */
+export const validRef = ref =>
+  /^(?:[A-HJKMNP-TV-Z2-9]{4}|[A-HJKMNP-TV-Z2-9]{6})$/u.test(ref);
+
+/** @param {{ref:string,state:string}} approval - Decision to announce */
+export const validDecision = approval =>
+  validRef(approval.ref) &&
+  ['approved', 'denied', 'expired', 'cancelled'].includes(approval.state);
 
 /**
  * Lists items, naming the first few and counting the rest.
@@ -41,18 +56,18 @@ export const nudgeText = pending => {
   const { requests, jobs, approvals } = pending;
   const parts = [
     requests.length > 0
-      ? `${requests.length} open request(s) without a reply (${listed(requests.map(request => `${request.id} from ${request.from}`))})`
+      ? `${requests.length} open request(s) without a reply (${listed(requests.map(request => wakeId(request.id)))})`
       : null,
     jobs.length > 0
-      ? `${jobs.length} finished job(s) not acknowledged (${listed(jobs.map(job => `${job.id} ${job.state}`))})`
+      ? `${jobs.length} finished job(s) not acknowledged (${listed(jobs.map(job => `${wakeId(job.id)} ${FINISHED_STATES.find(state => state === job.state) ?? 'finished'}`))})`
       : null,
     approvals.length > 0
-      ? `approvals decided: ${listed(approvals.map(approval => `${approval.ref} ${approval.state}`))}`
+      ? `approvals decided: ${listed(approvals.filter(validDecision).map(approval => `${approval.ref} ${approval.state}`))}`
       : null,
   ].filter(part => part !== null);
 
   return typeableLine(
-    `Resume your loop: ${parts.join('; ')}. Answer every open request with reply, read each finished job's ` +
+    `Resume your loop: ${parts.join('; ')}. Use list_requests and answer every open request with reply, read each finished job's ` +
       'result (job_result) and act on it, then ack_jobs, act on the decided approvals, queue the next work and ' +
       'set_status. (automatic nudge from Vespiary: you were idle with work waiting)'
   );

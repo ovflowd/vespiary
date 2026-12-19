@@ -219,6 +219,7 @@ export class OrchestratorRuntime {
       this.guard = {
         ...initialGuardState(this.clock.now()),
         ...saved,
+        nudgesInRow: saved.awaitingSince === undefined ? 0 : saved.nudgesInRow,
         signature: null,
         selfTyped: false,
         lastActivityAt: this.clock.now(),
@@ -607,7 +608,7 @@ export class OrchestratorRuntime {
     const all = {
       requests: requests.map(request => ({
         id: request.id,
-        from: request.fromLabel,
+        revision: request.revision,
         title: request.title,
       })),
       jobs: jobs.map(job => ({
@@ -643,22 +644,6 @@ export class OrchestratorRuntime {
         approvals: pending.approvals.length,
       },
     };
-  }
-
-  /**
-   * This node's name, for the resume prompt.
-   *
-   * @returns {Promise<string>} The registered name, else the configured one,
-   * else the id
-   */
-  async nodeName() {
-    try {
-      const node = await this.services.nodes.get(this.nodeId);
-
-      return node.name;
-    } catch {
-      return this.ctx.config.cluster.nodeName || this.nodeId;
-    }
   }
 
   /**

@@ -110,8 +110,7 @@ const pasteThrough = async (run, { pane, buffer }, text) => {
  * @returns {Tmux} The session's operations
  */
 export const createTmux = (options = {}) => {
-  const socket = options.socket ?? TMUX_SOCKET;
-  const session = options.session ?? TMUX_SESSION;
+  const { socket = TMUX_SOCKET, session = TMUX_SESSION } = options;
   const run = options.run ?? createTmuxRunner({ socket });
   // `=` makes tmux match the session name exactly instead of as a prefix.
   const target = `=${session}`;
@@ -201,13 +200,14 @@ export const createTmux = (options = {}) => {
       ]),
 
     /**
-     * Types text as is, without pressing Enter.
+     * Submits a literal line in one tmux invocation.
      *
      * @param {string} text - The text
      * @returns {Promise<void>}
      */
-    async sendLiteral(text) {
-      await run(['send-keys', '-t', pane, '-l', text]);
+    async sendLine(text) {
+      const send = ['send-keys', '-t', pane];
+      await run([...send, '-l', '--', literalArg(text), ';', ...send, 'Enter']);
     },
 
     /**
@@ -219,7 +219,7 @@ export const createTmux = (options = {}) => {
     pasteText: text => pasteThrough(run, { pane, buffer }, text),
 
     /**
-     * Presses keys by name (`Enter`, `C-u`).
+     * Presses keys by name (`Enter`).
      *
      * @param {...string} keys - The keys
      * @returns {Promise<void>}

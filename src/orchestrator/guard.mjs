@@ -34,18 +34,17 @@ import {
   ALERT_COOLDOWN_MS,
   JOB_NUDGE_CAP,
   MAX_ALERT_KEYS,
-  NUDGES_BEFORE_RESTART,
-  STALE_ALERT_MS,
   STALE_PENDING_MS,
   USAGE_RESTORED_BUSY_TICKS,
 } from './constants.mjs';
-import {
-  hasPendingWork,
-  HEARTBEAT_TEXT,
-  nudgeText,
-  usageRetryText,
-} from './messages.mjs';
+import { hasPendingWork, HEARTBEAT_TEXT, usageRetryText } from './messages.mjs';
 import { screenPass, watchPrompt } from './screens.mjs';
+import {
+  checkBlockers,
+  ignoredRestart,
+  planBatch,
+  trackWaiting,
+} from './wake.mjs';
 
 /**
  * @import {
@@ -72,7 +71,12 @@ export const initialGuardState = now => ({
   signature: null,
   lastActivityAt: now,
   selfTyped: false,
+  deliveredAt: {},
+  awaitingSince: null,
+  waitingSince: {},
+  wakeReason: null,
   lastNudgeAt: 0,
+  lastBatchAt: null,
   lastHeartbeatAt: 0,
   lastRestartAt: 0,
   nudgesInRow: 0,
@@ -110,7 +114,7 @@ export const markTyped = (state, signature) =>
  * @returns {boolean} True when it is not in its cooldown
  */
 const alertDue = (state, key, now) => {
-  if (now - (state.alerts[key] ?? 0) < ALERT_COOLDOWN_MS) {
+  if (now - (state.alerts[key] ?? -Infinity) < ALERT_COOLDOWN_MS) {
     return false;
   }
 
@@ -138,9 +142,12 @@ const alertDue = (state, key, now) => {
  * @returns {void}
  */
 const trackActivity = (state, observation, now) => {
-  if (observation.busy) {
+  if (observation.busy || observation.activity) {
     state.lastActivityAt = now;
     state.nudgesInRow = 0;
+    state.awaitingSince = null;
+    state.lastBatchAt = null;
+    state.waitingSince = {};
     state.selfTyped = false;
     state.signature = observation.signature;
 
@@ -158,6 +165,7 @@ const trackActivity = (state, observation, now) => {
   if (!ours) {
     state.lastActivityAt = now;
     state.nudgesInRow = 0;
+    state.awaitingSince = null;
   }
 };
 
@@ -234,44 +242,42 @@ const heartbeatAction = (state, { now, settings }) => {
  * @param {GuardState} state - The guard state, updated in place
  * @param {object} input - The tick's inputs
  * @param {number} input.now - The current time
+ * @param {boolean} input.fresh - New work at a ready tmux prompt
  * @param {number} input.idleMs - How long the agent has been idle
  * @param {PendingWork} input.pending - The waiting work
  * @param {GuardSettings} input.settings - The guard settings
  * @returns {GuardAction | null} The action, if one is due
  */
-const wakeAction = (state, { now, idleMs, pending, settings }) => {
+const wakeAction = (state, { now, idleMs, pending, settings, fresh }) => {
   if (!hasPendingWork(pending)) {
     return heartbeatAction(state, { now, settings });
   }
 
-  const restartDue =
-    state.nudgesInRow >= NUDGES_BEFORE_RESTART &&
-    idleMs >= settings.restartAfterIdleSec * 1000 &&
-    now - state.lastRestartAt >= settings.restartMinIntervalSec * 1000;
-  if (restartDue) {
-    const reason = `idle ${Math.round(idleMs / 60_000)} min after ${state.nudgesInRow} nudges`;
-    state.lastRestartAt = now;
-    state.nudgesInRow = 0;
-
-    return { type: 'restart', reason };
+  const restart = ignoredRestart(state, now, idleMs, settings);
+  if (restart) {
+    return restart;
   }
 
-  if (
-    idleMs < settings.nudgeAfterIdleSec * 1000 ||
-    now - state.lastNudgeAt < settings.nudgeCooldownSec * 1000
-  ) {
+  if (!fresh && idleMs < settings.nudgeAfterIdleSec * 1000) {
+    state.wakeReason = 'idle threshold';
+
     return null;
   }
 
-  const jobIds = pending.jobs.map(job => job.id);
-  for (const id of jobIds) {
-    state.jobNudges[id] = (state.jobNudges[id] ?? 0) + 1;
+  if (state.lastBatchAt !== null && now - state.lastBatchAt < 60_000) {
+    state.wakeReason = 'nudge cooldown';
+
+    return null;
   }
 
-  state.lastNudgeAt = now;
-  state.nudgesInRow += 1;
-
-  return { type: 'nudge', text: nudgeText(pending), jobIds };
+  return planBatch(
+    state,
+    pending,
+    now,
+    idleMs < settings.nudgeAfterIdleSec * 1000
+      ? Infinity
+      : settings.nudgeCooldownSec * 1000
+  );
 };
 
 /**
@@ -307,7 +313,7 @@ const nudgeableWork = (state, pending) => {
  * @returns {GuardAction | null} The alert, if one is due
  */
 const staleAlert = (state, { now, idleMs, dialog }) => {
-  if (idleMs < STALE_ALERT_MS || !alertDue(state, 'stale', now)) {
+  if (!alertDue(state, 'stale', now)) {
     return null;
   }
 
@@ -374,6 +380,7 @@ const trackUsageLimit = (state, observation, { now, settings }) => {
     state.usageLimit = null;
     state.lastActivityAt = now;
     state.nudgesInRow = 0;
+    state.awaitingSince = null;
 
     return settings.usageLimitAlert
       ? {
@@ -446,7 +453,8 @@ const usageRetry = (state, { now, observation, pending }) => {
   return {
     type: 'nudge',
     text: usageRetryText(pending),
-    jobIds: pending.jobs.map(job => job.id),
+    jobIds: [],
+    approvalRefs: [],
   };
 };
 
@@ -491,6 +499,8 @@ const statusOf = ({ busy, stale }) => {
  */
 const pausedResult = (state, input, earlier) => {
   const { now, observation, pending, dialogAlertMs } = input;
+  state.waitingSince = {};
+  state.wakeReason = hasPendingWork(pending) ? 'usage limit' : null;
 
   return {
     state,
@@ -547,6 +557,7 @@ export const evaluateGuard = ({
     alerts: { ...previous.alerts },
   };
   const pending = nudgeableWork(state, allPending);
+  checkBlockers(state, observation, allPending, pending);
   if (!observation.alive) {
     return stoppedResult(state, pending);
   }
@@ -565,11 +576,8 @@ export const evaluateGuard = ({
   }
 
   const idleMs = now - state.lastActivityAt;
-  const waiting = hasPendingWork(pending);
-  const stale = !observation.busy && waiting && idleMs >= STALE_PENDING_MS;
-  if (waiting) {
-    state.heartbeatsInRow = 0;
-  }
+  const { fresh, waitMs } = trackWaiting(state, observation, pending, now);
+  const stale = waitMs >= STALE_PENDING_MS;
 
   const quiet = !observation.busy && !observation.dialog && !observation.prompt;
   const actions = [
@@ -577,9 +585,9 @@ export const evaluateGuard = ({
     watchDialog(state, observation, { now, dialogAlertMs }),
     watchPrompt(state, observation, now),
     stale && !observation.prompt
-      ? staleAlert(state, { now, idleMs, dialog: observation.dialog })
+      ? staleAlert(state, { now, idleMs: waitMs, dialog: observation.dialog })
       : null,
-    quiet ? wakeAction(state, { now, idleMs, pending, settings }) : null,
+    quiet ? wakeAction(state, { now, idleMs, pending, settings, fresh }) : null,
   ].filter(action => action !== null);
 
   return {

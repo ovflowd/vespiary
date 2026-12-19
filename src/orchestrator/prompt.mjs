@@ -61,7 +61,7 @@ export const templateVars = settings => {
   const rounds = settings.swarm.review.maxRounds;
 
   return {
-    instance: settings.instance.name,
+    instance: 'Vespiary',
     swarmProvider: settings.swarm.provider,
     maxJobs: settings.swarm.maxConcurrentJobs,
     heartbeats: heartbeatSchedule(
@@ -80,31 +80,6 @@ export const templateVars = settings => {
 };
 
 /**
- * One project's line: its name, where it comes from, and how its branches work.
- *
- * @param {Project} project - The project
- * @returns {string} The line
- */
-const projectLine = project => {
-  const sources = {
-    git: project.source,
-    path: `local folder ${project.source}`,
-  };
-  const source =
-    sources[/** @type {'git' | 'path'} */ (project.sourceKind)] ??
-    `${project.sourceKind} folder ${project.source}, a snapshot; changes are written back only after a human approves them`;
-  const details = [
-    project.defaultBranch
-      ? `default branch \`${project.defaultBranch}\``
-      : null,
-    project.pushBranches ? 'branches are pushed' : null,
-  ].filter(Boolean);
-  const suffix = details.length > 0 ? ` (${details.join(', ')})` : '';
-
-  return `- \`${project.name}\`: ${source}${suffix}`;
-};
-
-/**
  * The projects section of the instructions.
  *
  * @param {Project[]} projects - The registered projects
@@ -115,7 +90,10 @@ const projectSection = projects => {
     return '## Projects\nNo project is registered yet. A human adds one with `vespiary projects add` or the dashboard.\n';
   }
 
-  return `## Projects\n${projects.map(projectLine).join('\n')}\n`;
+  const ids = projects
+    .map(({ id }) => id)
+    .filter(id => /^p_[0-9a-hjkmnp-tv-z]{22}$/u.test(id));
+  return `## Projects\nUse \`list_projects\` for names and repository details.\n${ids.join('\n')}\n`;
 };
 
 /**
