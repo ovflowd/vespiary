@@ -24,6 +24,7 @@ import { html } from '../lib/html.mjs';
 import { cpuScale, loadCluster } from '../lib/node-stats.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href } from '../lib/router.mjs';
+import { loadSection } from '../lib/settings.mjs';
 import { status } from '../lib/status.mjs';
 import { TunnelContext, tunnelState } from '../lib/tunnel.mjs';
 import { availableUpdates } from '../lib/updates.mjs';
@@ -239,6 +240,11 @@ const useUpdateCounts = () => {
  */
 const NodeGrid = ({ nodes, selfId, open, reload }) => {
   const counts = useUpdateCounts();
+  const admin = isAdmin();
+  const defaults = useResource(
+    async () => (admin ? loadSection('swarm') : null),
+    [admin]
+  );
 
   return html`<div class="grid node-grid">
     ${nodes.map(
@@ -250,7 +256,7 @@ const NodeGrid = ({ nodes, selfId, open, reload }) => {
         >
           <${CpuHistory} nodeId=${node.id} />
           <${NodeCapabilities} node=${node} reload=${reload} />
-          ${isAdmin() ? html`<${NodeModels} node=${node} />` : null}
+          ${isAdmin() ? html`<${NodeModels} node=${node} initial=${defaults.data} />` : null}
           <${NodeActions}
             node=${node}
             selfId=${selfId}

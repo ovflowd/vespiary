@@ -5639,3 +5639,130 @@ body:has(.console-full) {
 .inbox details + .stack {
   margin-top: 1rem;
 }
+
+.model-trigger {
+  justify-self: start;
+  align-self: center;
+}
+.model-panel {
+  position: fixed;
+  inset: var(--tooltip-top, 0) auto auto var(--tooltip-left, 0);
+  margin: 0;
+  width: min(19rem, 100vw - 20px);
+  max-height: calc(100dvh - 20px);
+  overflow: auto;
+  padding: 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  text-align: left;
+  white-space: normal;
+  font: 0.9rem var(--font);
+  z-index: 100;
+}
+.model-panel:popover-open,
+.model-target,
+.model-menu {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.45rem;
+}
+.model-heading,
+.model-scope,
+.model-scale {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.model-heading {
+  color: var(--accent);
+  display: grid;
+  grid-template-columns: var(--control-sm) minmax(0, 1fr) var(--control-sm);
+  justify-items: center;
+  font-size: 1.05rem;
+}
+.model-name span,
+.model-menu span {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  min-width: 0;
+}
+.model-menu {
+  position: relative;
+  max-height: min(16rem, 42dvh);
+  overflow: auto;
+  padding: 0.2rem;
+}
+.model-menu button {
+  justify-content: space-between;
+  text-align: left;
+}
+.model-menu button,
+.model-heading button,
+.model-name {
+  background: transparent;
+  border-color: transparent;
+}
+.model-panel button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.model-scope button {
+  flex: 1;
+  padding-inline: 0.15rem;
+}
+.model-scale {
+  position: relative;
+  height: 2rem;
+  margin: 0 0.4rem;
+  padding: 0 8px;
+}
+.model-scale span {
+  flex: 1;
+  position: relative;
+  height: 4px;
+  background: var(--border);
+}
+.model-scale span:last-of-type {
+  flex: 0;
+}
+.model-scale [data-filled='true'] {
+  background: var(--accent);
+}
+.model-scale span::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--muted);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.model-scale [data-filled='true']::before,
+.model-scale .current::before {
+  background: var(--accent);
+  z-index: 1;
+}
+.model-scale .current::before {
+  width: 16px;
+  height: 16px;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.model-scale input[type='range'] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  z-index: 2;
+}
+.model-scale:focus-within {
+  outline: 2px solid var(--focus);
+  border-radius: var(--radius-sm);
+}

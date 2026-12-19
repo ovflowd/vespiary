@@ -3,233 +3,167 @@ import { useState } from 'preact/hooks';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { choices } from '../lib/model-choices.mjs';
 import { providerOptions, useNodes } from '../lib/provider-hosts.mjs';
+import { isAdmin } from '../lib/rights.mjs';
 import { loadSection, patchSection } from '../lib/settings.mjs';
 import { toast, toastError } from '../lib/toast.mjs';
 import { ActionButton } from './buttons.mjs';
 import { DialogActions, Modal } from './dialog.mjs';
-import { Field, SelectField, ChipsField, TextField } from './fields.mjs';
-import { Badge } from './ui.mjs';
+import { SelectField, ChipsField } from './fields.mjs';
+import { ModelPicker } from './model-popover.mjs';
 
-/** @import {Markup} from '../types.d.ts' */
-/** @import {Choice,Catalogue} from '../lib/model-choices.mjs' */
+export { ModelPicker };
 
-/**
- * @param {{selected?:Choice,levels:string[],loading:boolean,refresh:()=>void}} props - Current capabilities
- * @returns {Markup} Discovery controls
- */
-const Capabilities = ({ selected, levels, loading, refresh }) =>
-  html` <div class="actions">
-      <button
-        type="button"
-        class="small"
-        disabled=${loading}
-        onClick=${refresh}
-      >
-        Refresh models
-      </button>
-      ${selected?.context ? html`<${Badge} plain=${true}>${Math.round(selected.context / 1000)}k context<//>` : null}
-      ${levels.length ? html`<${Badge} plain=${true}>${levels.join(' · ')}<//>` : null}
-    </div>
-    ${selected?.disabledReason ? html`<span class="error">${selected.disabledReason}</span>` : null}`;
+/** @import {Selection} from './model-popover.mjs' */
+/** @import {Markup,SettingsEntry} from '../types.d.ts' */
 
 /**
- * @param {Choice} m - One available or restricted model
- * @returns {string} Model label and capabilities
+ * @param {any} entry - Legacy string or provider override
+ * @returns {Selection} Current model and effort
  */
-const optionText = m =>
-  [
-    m.label || m.name,
-    m.context && `${Math.round(m.context / 1000)}k`,
-    m.efforts?.join('/'),
-    m.disabledReason,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+const selection = entry => ({
+  model: typeof entry === 'string' ? entry : (entry?.model ?? null),
+  effort: entry?.effort ?? null,
+});
 
 /**
- * @param {{models:Choice[],list?:Catalogue,value:string,query:string,custom:boolean}} state - Picker state
- * @returns {{selected?:Choice,levels:string[],other:boolean,visible:Choice[]}} Matching options
+ * Preserve unrelated policies and other providers when changing one default.
+ * @param {string} project - Project id
+ * @param {string} provider - Provider id
+ * @param {Selection} next - New preference
+ * @returns {Promise<any>} Updated project
  */
-const filtered = ({ models, list, value, query, custom }) => {
-  const selected = models.find(m => m.name === value);
-  const levels = selected?.efforts ?? list?.efforts ?? [];
-  const other = custom || Boolean(value && !selected && list);
-  const visible = models.filter(
-    m =>
-      m === selected ||
-      [m.label, m.name]
-        .join(' ')
-        .toLowerCase()
-        .includes(query.trim().toLowerCase())
-  );
-  return { selected, levels, other, visible };
-};
-
-const marker = '\u0001';
-/**
- * @param {{error?:string,other:boolean,value:string,list?:Catalogue,visible:Choice[],select:(id:string)=>void}} props - Select state
- * @returns {Markup} Native combobox
- */
-const ModelSelect = ({ error, other, value, list, visible, select }) => html`
-  <${Field} label="Model" error=${error}>
-    ${(/** @type {Record<string,any>} */ wiring) =>
-      html`<select
-        ...${wiring}
-        value=${other ? marker : value}
-        onChange=${(/** @type {any} */ event) => {
-          const id = event.currentTarget.value;
-          select(id);
-        }}
-      >
-        <option value="">Provider default</option>
-        ${!list && value ? html`<option value=${value}>${value}</option>` : null}
-        ${visible.map(
-          m =>
-            html`<option
-              key=${m.name}
-              value=${m.name}
-              disabled=${Boolean(m.disabledReason)}
-            >
-              ${list?.preferredModels?.includes(m.name) ? '★ ' : ''}${optionText(m)}
-            </option>`
-        )}
-        <option value=${marker}>Other…</option>
-      </select>`}
-  <//>
-`;
-
-/**
- * Keep the stored id separate from search text and friendly names.
- * @param {{provider:string,value:string,onInput:(v:string)=>void,error?:string,node?:string,effort?:string,onEffort?:(v:string)=>void,catalogue?:Catalogue}} props - Model field
- * @returns {Markup} Model picker
- */
-export const ModelPicker = ({
-  provider,
-  value,
-  onInput,
-  error,
-  node = '',
-  effort = '',
-  onEffort,
-  catalogue,
-}) => {
-  const [query, search] = useState('');
-  const [custom, setCustom] = useState(false);
-  const [refresh, setRefresh] = useState(0);
-  const { data, loading } = useResource(
-    async () => catalogue ?? choices(provider, node, refresh > 0),
-    [provider, node, refresh, catalogue]
-  );
-  const list = catalogue ?? data;
-  const models = list?.models ?? [];
-  const { selected, levels, other, visible } = filtered({
-    models,
-    list,
-    value,
-    query,
-    custom,
+const saveProjectModel = async (project, provider, next) => {
+  const current = await api.get(`/projects/${encodeURIComponent(project)}`);
+  const overrides = current.providerOverrides ?? {};
+  const previous = overrides[provider];
+  return api.patch(`/projects/${encodeURIComponent(project)}`, {
+    providerOverrides: {
+      ...overrides,
+      [provider]: {
+        ...(typeof previous === 'object' ? previous : {}),
+        ...next,
+      },
+    },
   });
-
-  return html`<div class="form">
-      <${ModelSelect}
-        error=${error}
-        other=${other}
-        value=${value}
-        list=${list}
-        visible=${visible}
-        select=${(/** @type {string} */ id) => {
-          setCustom(id === marker);
-          search('');
-          onInput(id === marker ? '' : id);
-        }}
-      />
-      ${other && html`<${TextField} label="Custom model ID" required value=${value} onInput=${onInput} />`}
-      ${!other && models.length > 0 && html`<${TextField} label="Search models" type="search" value=${query} onInput=${search} />`}
-      <${Capabilities}
-        selected=${selected}
-        levels=${levels}
-        loading=${loading}
-        refresh=${() => setRefresh(refresh + 1)}
-      />
-    </div>
-    ${
-      onEffort && levels.length
-        ? html`<${SelectField}
-            label="Effort"
-            value=${effort || ''}
-            onChange=${onEffort}
-            options=${[{ value: '', label: 'Provider default' }, ...levels]}
-          />`
-        : null
-    }`;
 };
 
 /**
- * Edit the selected queued job without submitting a stale provider's model.
- * @param {{job:any,reload:()=>void,denied?:string|null}} props - Queue control
- * @returns {Markup} Button and dialog
+ * @param {{job:any,provider:string,project:boolean,scope:(active:boolean)=>void,select:(id:string)=>void,update:(value:null)=>void,save:(next:Selection,agent:string)=>Promise<void>}} props - Scope and provider
+ * @returns {Markup} Available queue controls
  */
-export const JobModelButton = ({ job, reload, denied }) => {
-  const [open, setOpen] = useState(false);
-  const [provider, setProvider] = useState(job.provider);
-  const [target, setTarget] = useState(job);
-  const { model, effort } = target;
-  const nodes = useNodes(open);
-  /** Reset the draft on every open. */
-  const show = () => {
-    setProvider(job.provider);
-    setTarget(job);
-    setOpen(true);
-  };
-  /** Save under the queue's state guard. */
-  const save = async () => {
-    try {
-      await api.post(`/jobs/${encodeURIComponent(job.id)}/model`, {
-        provider,
-        model: model?.trim() || null,
-        effort: effort || null,
-      });
-      setOpen(false);
-      reload();
-    } catch (error) {
-      toastError(error);
-    }
-  };
-  return html`<${ActionButton}
-      class="small"
-      label=${`Model of ${job.title}`}
-      denied=${denied}
-      onClick=${show}
-      >Model<//
-    >
-    <${Modal}
-      open=${open}
-      title="Job provider and model"
-      onClose=${() => setOpen(false)}
-      onSubmit=${save}
-    >
-      <${SelectField}
+const JobScope = ({ job, provider, project, scope, select, update, save }) => {
+  const nodes = useNodes();
+  return html`
+    ${
+      !job.accountId &&
+      html`<${SelectField}
         label="Provider"
         value=${provider}
-        options=${providerOptions(nodes, provider).filter(option => !job.accountId || option.value === job.provider)}
-        onChange=${(/** @type {string} */ id) => {
-          setProvider(id);
-          setTarget({ model: '', effort: '' });
+        options=${providerOptions(nodes, provider)}
+        onChange=${async (/** @type {string} */ id) => {
+          if (project) {
+            select(id);
+            update(null);
+          } else {
+            try {
+              await save({ model: null, effort: null }, id);
+            } catch (err) {
+              toastError(err);
+            }
+          }
         }}
+      />`
+    }
+    ${
+      job.projectId &&
+      isAdmin() &&
+      html`<div class="model-scope" role="group" aria-label="Apply to">
+        ${['This job only', 'Project default'].map(
+          (title, i) =>
+            html`<button
+              type="button"
+              class="small"
+              aria-pressed=${project === Boolean(i)}
+              onClick=${() => {
+                scope(Boolean(i));
+                select(job.provider);
+                update(null);
+              }}
+            >
+              ${title}
+            </button>`
+        )}
+      </div>`
+    }
+  `;
+};
+
+/**
+ * @param {{job:any,reload:()=>void,denied?:string|null}} props - Queue control
+ * @returns {Markup} Queued job and optional project preference
+ */
+export const JobModelButton = ({ job, reload, denied }) => {
+  const [project, scope] = useState(false);
+  const [provider, select] = useState(job.provider);
+  const [switching, setSwitching] = useState(false);
+  const [saved, update] = useState(/** @type {Selection|null} */ (null));
+
+  const defaults = useResource(
+    async () =>
+      project
+        ? api.get(`/projects/${encodeURIComponent(job.projectId)}`)
+        : null,
+    [project, job.projectId]
+  );
+  const target =
+    saved ??
+    selection(project ? defaults.data?.providerOverrides?.[provider] : job);
+  /**
+   * @param {Selection} next - Model and effort
+   * @param {string} [agent] - New provider for an unpinned job
+   */
+  const save = async (next, agent = provider) => {
+    if (project) {
+      await saveProjectModel(job.projectId, agent, next);
+      void defaults.reload();
+    } else {
+      setSwitching(agent !== provider);
+      try {
+        await api.post(`/jobs/${encodeURIComponent(job.id)}/model`, {
+          provider: agent,
+          ...next,
+        });
+        reload();
+      } finally {
+        setSwitching(false);
+      }
+    }
+    select(agent);
+    update(next);
+  };
+  return html`<${ModelPicker}
+    label=${`Model of ${job.title}`}
+    denied=${denied}
+    provider=${provider}
+    node=${project ? '' : job.nodeAffinity}
+    value=${target.model ?? ''}
+    effort=${target.effort}
+    apply=${save}
+    pending=${switching || (project && !defaults.data)}
+    onOpen=${() => {
+      scope(false);
+      update(null);
+      select(job.provider);
+    }}
+  >
+    <div inert=${switching}>
+      <${JobScope}
+        ...${{ job, provider, project, scope, select, update, save }}
       />
-      <${ModelPicker}
-        key=${provider}
-        provider=${provider}
-        node=${job.nodeAffinity}
-        value=${model ?? ''}
-        onInput=${(/** @type {string} */ id) => setTarget({ model: id, effort: '' })}
-        effort=${effort}
-        onEffort=${(/** @type {string} */ level) => setTarget({ model, effort: level })}
-      />
-      <${DialogActions} label="Set model" onCancel=${() => setOpen(false)} />
-    <//>`;
+    </div>
+    ${defaults.error && html`<span class="error">${defaults.error.message}</span>`}
+  <//>`;
 };
 
 /**
@@ -288,10 +222,10 @@ export const PreferredModels = ({ provider }) => {
 
 /**
  * Edit a single provider target, clearing incompatible choices together.
- * @param {{target:any,onChange:(next:any)=>void,node?:string,fixed?:boolean}} props - Target and edit handler
+ * @param {{target:any,onChange:(next:any)=>void,node?:string,fixed?:boolean,apply?:(next:Selection)=>Promise<void>}} props - Target and edit handler
  * @returns {Markup} Target fields
  */
-export const TargetFields = ({ target, onChange, node, fixed }) => {
+export const TargetFields = ({ target, onChange, node, fixed, apply }) => {
   const nodes = useNodes(!fixed);
   return html`<div class="form-grid">
     ${
@@ -306,6 +240,7 @@ export const TargetFields = ({ target, onChange, node, fixed }) => {
     }
     <${ModelPicker}
       key=${target.provider}
+      apply=${apply}
       node=${node}
       provider=${target.provider}
       value=${target.model ?? ''}
@@ -318,10 +253,10 @@ export const TargetFields = ({ target, onChange, node, fixed }) => {
 
 /**
  * Edit one provider's defaults while retaining the other providers.
- * @param {{values:any,onChange:(next:any)=>void,node?:string}} props - Preferences by provider
+ * @param {{values:any,onChange:(next:any)=>void,node?:string,project?:string}} props - Preferences by provider
  * @returns {Markup} Provider-specific preferences
  */
-export const ModelPreferences = ({ values, onChange, node }) => {
+export const ModelPreferences = ({ values, onChange, node, project }) => {
   const [provider, select] = useState('claude');
   const nodes = useNodes();
   const entry = values[provider];
@@ -338,70 +273,76 @@ export const ModelPreferences = ({ values, onChange, node }) => {
       target=${{ ...target, provider }}
       node=${node}
       fixed=${true}
+      apply=${
+        project
+          ? async (/** @type {Selection} */ next) => {
+              const updated = await saveProjectModel(project, provider, next);
+              onChange(updated.providerOverrides);
+            }
+          : undefined
+      }
       onChange=${(/** @type {any} */ next) => onChange({ ...values, [provider]: { ...target, model: next.model, effort: next.effort } })}
     />
   </fieldset>`;
 };
 
 /**
- * Save one node's preferences without overwriting concurrent swarm edits.
- * @param {{node:any}} props - Node row
- * @returns {Markup} Node settings
+ * @param {{node:any,initial?:SettingsEntry|null}} props - Node row and initial tooltip data
+ * @returns {Markup} Versioned provider preferences
  */
-export const NodeModels = ({ node }) => {
-  const [entry, setEntry] = useState(/** @type {any} */ (null));
-  const [values, setValues] = useState(/** @type {any} */ ({}));
-  /** Load on open to keep the node list cheap. */
-  const open = async () => {
-    try {
-      const swarm = await loadSection('swarm');
-      const rows = swarm.value.nodeModels ?? [];
-      setValues(
-        Object.fromEntries(
-          rows
-            .filter((/** @type {any} */ r) => r.nodeId === node.id)
-            .map((/** @type {any} */ r) => [r.provider, r])
-        )
-      );
-      setEntry(swarm);
-    } catch (error) {
-      toastError(error);
+export const NodeModels = ({ node, initial }) => {
+  const [provider, select] = useState('claude');
+  const [open, toggle] = useState(false);
+  const nodes = useNodes(open);
+  const [saved, update] = useState(/** @type {SettingsEntry|null} */ (null));
+  const swarm = useResource(
+    async () => (open ? loadSection('swarm') : null),
+    [open, node.id]
+  );
+  const entry = saved ?? swarm.data ?? (open ? null : initial);
+  const rows = entry?.value.nodeModels ?? [];
+  /** @param {any} row - Node preference
+   * @returns {boolean} Whether this row is selected
+   */
+  const matches = row => row.nodeId === node.id && row.provider === provider;
+  const target = rows.find(matches);
+  /** @param {Selection} next - New node preference */
+  const save = async next => {
+    if (!entry) {
+      return;
     }
+    const other = rows.filter((/** @type {any} */ row) => !matches(row));
+    if (next.model || next.effort) {
+      other.push({ nodeId: node.id, provider, ...next });
+    }
+    const result = await patchSection(
+      'swarm',
+      { nodeModels: other },
+      entry.version
+    );
+    update(result);
   };
-  /** Replace the edited node's rows. */
-  const save = async () => {
-    try {
-      const rows = (entry.value.nodeModels ?? []).filter(
-        (/** @type {any} */ r) => r.nodeId !== node.id
-      );
-      for (const [provider, pref] of Object.entries(
-        /** @type {Record<string,any>} */ (values)
-      )) {
-        if (pref.model || pref.effort) {
-          rows.push({ ...pref, provider, nodeId: node.id });
-        }
+  return html`<${ModelPicker}
+    label=${`Models on ${node.name}`}
+    provider=${provider}
+    value=${target?.model ?? ''}
+    effort=${target?.effort}
+    node=${node.id}
+    apply=${save}
+    pending=${!entry}
+    onOpen=${(/** @type {boolean} */ active) => {
+      toggle(active);
+      if (active) {
+        update(null);
       }
-      await patchSection('swarm', { nodeModels: rows }, entry.version);
-      setEntry(null);
-      toast('Node preferences saved.', 'ok');
-    } catch (error) {
-      toastError(error);
-    }
-  };
-  return html`<button type="button" class="small" onClick=${open}>
-      Model settings
-    </button>
-    <${Modal}
-      open=${Boolean(entry)}
-      title=${`Models on ${node.name}`}
-      onClose=${() => setEntry(null)}
-      onSubmit=${save}
-    >
-      <${ModelPreferences}
-        values=${values}
-        onChange=${setValues}
-        node=${node.id}
-      />
-      <${DialogActions} label="Save" onCancel=${() => setEntry(null)} />
-    <//> `;
+    }}
+  >
+    <${SelectField}
+      label="Provider"
+      value=${provider}
+      options=${providerOptions(nodes, provider)}
+      onChange=${select}
+    />
+    ${swarm.error && html`<span class="error">${swarm.error.message}</span>`}
+  <//>`;
 };

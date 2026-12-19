@@ -49,13 +49,13 @@ export const offerRestart = async id => {
 /**
  * The provider, model, mode and enabled fields.
  *
- * @param {{ draft: any,setDraft:(draft:any)=>void, set: (key: string, value: unknown) => void }} props
+ * @param {{ apply:(next:any)=>Promise<void>,draft: any,setDraft:(draft:any)=>void, set: (key: string, value: unknown) => void }} props
  * - The edited section and its setter
  * @returns {Markup} The fields
  */
-const SwitchFields = ({ draft, set, setDraft }) => {
+const SwitchFields = ({ draft, set, setDraft, apply }) => {
   return html`<div class="form-grid">
-      <${TargetFields} target=${draft} onChange=${setDraft} />
+      <${TargetFields} target=${draft} apply=${apply} onChange=${setDraft} />
       <${SelectField}
         label="Mode"
         value=${draft.mode}
@@ -72,14 +72,11 @@ const SwitchFields = ({ draft, set, setDraft }) => {
 };
 
 /**
- * Provider, model, mode and switch of one orchestrator; a change takes effect
- * on restart.
- *
- * @param {{ id: string, status: any, onSaved: () => void }} props - The
- * orchestrator, its status (for the current values) and a save handler
- * @returns {Markup} The form
+ * @param {string} id - Orchestrator id
+ * @param {any} status - Configured target
+ * @returns {ReturnType<typeof useState<any>>} Editable configuration
  */
-export const SwitchForm = ({ id, status, onSaved }) => {
+const useDraft = (id, status) => {
   const [draft, setDraft] = useState(/** @type {any} */ (null));
 
   const current = status?.configured ?? status;
@@ -102,18 +99,40 @@ export const SwitchForm = ({ id, status, onSaved }) => {
     status?.enabled,
   ]);
 
+  return [draft, setDraft];
+};
+
+/**
+ * Provider, model, mode and switch of one orchestrator; a change takes effect
+ * on restart.
+ *
+ * @param {{ id: string, status: any, onSaved: () => void }} props - The
+ * orchestrator, its status (for the current values) and a save handler
+ * @returns {Markup} The form
+ */
+export const SwitchForm = ({ id, status, onSaved }) => {
+  const [draft, setDraft] = useDraft(id, status);
+  /** @param {any} patch - Only fields being applied */
+  const persist = async patch => {
+    await api.patch(`/orchestrators/${encodeURIComponent(id)}`, patch);
+    if (patch.enabled ?? status.enabled) {
+      await offerRestart(id);
+    }
+    onSaved();
+  };
+  /** @param {any} next - Selected model and effort */
+  const apply = async next => {
+    await persist({ provider: draft.provider, ...next });
+    setDraft({ ...draft, ...next });
+  };
   const form = useSubmit(async () => {
-    await api.patch(`/orchestrators/${encodeURIComponent(id)}`, {
+    await persist({
       provider: draft.provider,
       effort: draft.effort || null,
       model: draft.model || null,
       mode: draft.mode,
       enabled: draft.enabled,
     });
-    if (draft.enabled) {
-      await offerRestart(id);
-    }
-    onSaved();
   });
 
   if (!draft) {
@@ -128,7 +147,12 @@ export const SwitchForm = ({ id, status, onSaved }) => {
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
     <p class="muted">Each change takes effect on restart.</p>
-    <${SwitchFields} setDraft=${setDraft} draft=${draft} set=${set} />
+    <${SwitchFields}
+      apply=${apply}
+      setDraft=${setDraft}
+      draft=${draft}
+      set=${set}
+    />
     <${FormError} message=${form.error} />
     <${FormActions}>
       <a class="button" href=${href('/settings/orchestrator')}

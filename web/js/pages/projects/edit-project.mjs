@@ -239,6 +239,7 @@ export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
     <${BranchAndSync} project=${project} draft=${draft} set=${set} />
     <${ChipsField} label="Labels" values=${labels} onChange=${setLabels} />
     <${ModelPreferences}
+      project=${project.id}
       values=${draft.preferences}
       onChange=${set('preferences')}
     />

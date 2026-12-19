@@ -83,7 +83,7 @@ export const placeTooltip = (anchor, size, viewport) => {
  * @param {RefObject<HTMLElement | null>} anchor - The trigger
  * @param {RefObject<HTMLElement | null>} tip - The tooltip
  */
-const usePlacement = (open, close, anchor, tip) => {
+export const usePlacement = (open, close, anchor, tip) => {
   useLayoutEffect(() => {
     const element = tip.current;
     if (!open || !element) {
