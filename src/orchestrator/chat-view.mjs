@@ -47,7 +47,7 @@ const ROUNDED_PROMPT = /^│\s*[❯>›](?:\s|$)/u;
  * @param {PaneHints} hints - Claude Code's patterns
  * @returns {number} The box's first line, or -1
  */
-const claudeBox = (lines, hints) => {
+export const claudeBox = (lines, hints) => {
   const footerFrom = Math.max(0, lines.length - 1 - MAX_FOOTER_LINES);
   for (let bottom = lines.length - 1; bottom >= footerFrom; bottom -= 1) {
     const line = lines[bottom] ?? '';

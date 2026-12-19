@@ -2,6 +2,7 @@ import { hash } from 'node:crypto';
 
 import { maskPane } from '#web/lib/pane-lines.mjs';
 
+import { claudeBox } from './chat-view.mjs';
 import { PANE_LINES } from './constants.mjs';
 import { pendingNudge } from './messages.mjs';
 import {
@@ -43,6 +44,32 @@ const contextFull = (text, hints) => {
 };
 
 /**
+ * Menu selections also use prompt markers, but never inside a composer.
+ * @param {string} text - Plain frame
+ * @param {PaneHints} hints - Provider markers
+ * @param {import('./types.d.ts').PaneView} view - Screen markers to reconcile with live input
+ */
+const composer = (text, hints, view) => {
+  const lines = text.trimEnd().split('\n');
+  const box = claudeBox(lines, hints);
+  // Older Claude frames have side borders. We cannot safely compare their
+  // contents with an automatic wake, even when the box looks empty.
+  const framed = box >= 0;
+  const rounded = framed && lines[box].startsWith('╭');
+  const input = rounded ? null : promptInput(text);
+  // An unframed marker can belong to a numbered menu or an earlier turn
+  // above a live dialog.
+  const draft = input && (framed || !/^\d+\.\s|\n/u.test(input));
+  // The controller also acts on screen and prompt markers in this view.
+  if (draft || rounded) {
+    view.screen = null;
+    view.prompt = null;
+    view.dialog = false;
+  }
+  return { rounded, input };
+};
+
+/**
  * @param {string} capture - Styled snapshot
  * @param {PaneHints} hints - Provider markers
  * @param {number} now - Capture time
@@ -51,24 +78,26 @@ const contextFull = (text, hints) => {
 export const classifyCapture = (capture, hints, now, lastSubmitted) => {
   const { text, ghost } = decodeInput(capture, hints);
   const view = classifyPane(text, hints, now);
-  const input = promptInput(text);
+  const { rounded, input } = composer(text, hints, view);
   const safe =
     view.screen === 'setup' &&
     !view.dialog &&
     !view.prompt &&
     SECURITY_NOTES.test(text.trim().replaceAll(/\s+/gu, ' '));
+  const dialog = view.dialog || view.prompt || safe;
   const prompt = !view.ready && CONTINUE_PROMPT.test(text.trimEnd());
+  const limited = view.limited && !view.busy;
   const stuck =
     pendingNudge(input) && input && paneSignature(input) !== lastSubmitted;
   /** @returns {State} One live condition, with user input ahead of recovery. */
   const stateOf = () => {
-    if (safe) {
-      return 'dialog';
+    if (rounded) {
+      return 'unreadable';
     }
-    if (view.screen) {
+    if (view.screen && !safe) {
       return 'login/setup';
     }
-    if (view.dialog || view.prompt) {
+    if (dialog) {
       return 'dialog';
     }
     if (input) {
@@ -77,7 +106,7 @@ export const classifyCapture = (capture, hints, now, lastSubmitted) => {
     if (prompt) {
       return 'dialog';
     }
-    if (view.limited && !view.busy) {
+    if (limited) {
       return 'usage-limit';
     }
     if (contextFull(text, hints)) {
@@ -119,7 +148,7 @@ export const readCapture = async ({ tmux, runtime }, provider) => {
   };
 };
 
-/** @typedef {{state:State,hash:string,safe:boolean,detail:string,input?:string}} Snapshot */
+/** @typedef {{state:State,hash:string,safe:boolean,restartable:boolean,detail:string,input?:string}} Snapshot */
 
 /**
  * @param {State} state - Terminal condition
@@ -128,17 +157,53 @@ const snapshot = (state, capture = state) => ({
   state,
   hash: hash('sha256', capture, 'hex'),
   safe: false,
+  restartable: state === 'crashed' || state === 'tmux-missing',
   detail: '',
 });
 
-/** Mask the entire frame before truncating across quoted credentials.
+/**
+ * A live pane needs a confirmed empty composer, a blank capture or a
+ * recognizable sign-in screen. Replies can quote individual login steps.
+ * @param {ReturnType<typeof classifyCapture>} read - Live pane
+ */
+const canRestart = ({ text, view, input, state }) => {
+  if (state === 'unreadable') {
+    return text.trim() === '';
+  }
+  if (state !== 'login/setup') {
+    return input === '';
+  }
+  if (view.screen !== 'login') {
+    return false;
+  }
+  if (/^\s*>_ Welcome to Codex,/u.test(text)) {
+    return (
+      /^\d+\. (?:Sign in with ChatGPT|Provide your own API key)/u.test(
+        input ?? ''
+      ) && /Press Enter to continue\s*$/iu.test(text)
+    );
+  }
+  return (
+    input === null &&
+    /^\s*╭─+╮\s*│ ✻ Welcome to Claude Code\s*│/u.test(text) &&
+    ((/^ +❯ \d+\. /mu.test(text) &&
+      / 3\. 3rd-party platform[^\n]*\s*$/u.test(text)) ||
+      /Paste code here if prompted >\s*$/u.test(text))
+  );
+};
+
+/**
+ * Only dialogs need an excerpt. Cut off possible input even when a menu
+ * marker and a composer look alike, and mask before truncating.
  * @param {string} text - Plain frame
  */
-const excerpt = text =>
-  typeableLine(
-    maskPane(text).trimEnd().split('\n').slice(-8).join('\n').slice(-450),
+const excerpt = text => {
+  const output = maskPane(text).split(/^[ \t]*(?:│[ \t]*)?[>❯›]/mu, 1)[0];
+  return typeableLine(
+    output.trimEnd().split('\n').slice(-8).join('\n').slice(-450),
     450
   );
+};
 
 /**
  * @param {TmuxDriver} driver - Independent access to the terminal
@@ -155,22 +220,18 @@ export const diagnose = async (driver, provider) => {
   }
   const read = await readCapture(driver, provider).catch(() => null);
   if (probe.state === 'present' && probe.pane.dead) {
-    const detail = read ? excerpt(read.text) : `exit ${probe.pane.exitStatus}`;
+    const detail = `exit ${probe.pane.exitStatus}`;
     return { ...snapshot('crashed', read?.capture), detail };
   }
   if (!read) {
     return snapshot('unreadable');
   }
   const { state, capture, safe, text, stuckInput } = read;
-  const privateInput = [
-    'human-draft',
-    'own-nudge-unsent',
-    'login/setup',
-  ].includes(state);
   return {
     ...snapshot(state, capture),
     safe: safe && provider === 'claude',
     input: stuckInput,
-    detail: privateInput ? '' : excerpt(text),
+    restartable: canRestart(read),
+    detail: state === 'dialog' ? excerpt(text) : '',
   };
 };

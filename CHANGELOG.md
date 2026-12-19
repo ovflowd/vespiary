@@ -630,6 +630,9 @@ Each release's notes are its section of this file (see
   recovers stuck sessions and reports when it needs help. Preview with
   `vespiary orchestrator doctor` or run it from the dashboard.
 
+- The orchestrator doctor preserves drafts during recovery and keeps terminal text
+  out of alerts. Admins can inspect masked dialog excerpts with `vespiary orchestrator doctor --json`.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,

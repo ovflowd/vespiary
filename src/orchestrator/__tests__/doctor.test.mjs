@@ -58,6 +58,9 @@ it('gives each styled pane one diagnosis', () => {
   );
   assert.equal(prompt.state, 'dialog');
   assert.equal(prompt.safe, false);
+  const history =
+    '> prior request\n⏺ Reply\nDo you want to proceed?\n ❯ 1. Yes\n   2. No';
+  assert.equal(classifyCapture(history, claude, 0).state, 'dialog');
   for (const { lines } of Object.values(ADVERSARIAL_PANES)) {
     assert.equal(classifyCapture(lines.join('\n'), claude, 0).safe, false);
   }
@@ -212,11 +215,11 @@ it('reports a draft after five minutes and never touches it', async () => {
 
 it('quotes the permission dialog and only continues the exact security notes', async () => {
   h.tmux.state.pane = DIALOG_PANE;
-  await fix();
-  assert.match(
-    String(h.recorded.find(e => e.type === 'alert')?.data.text),
-    /Do you want to proceed/
-  );
+  const report = await fix();
+  const alert = h.recorded.find(e => e.type === 'alert');
+  assert.match(String(alert?.data.text), /stuck: dialog/);
+  assert.doesNotMatch(String(alert?.data.text), /Do you want to proceed/);
+  assert.match(report.captures.join(' '), /Do you want to proceed/);
   assert.deepEqual(h.tmux.typed, []);
   h.tmux.state.pane = pane('claude-security-notes');
   await fix();
@@ -275,7 +278,10 @@ it('latches after three attempts even across a daemon restart and an hour', asyn
   await fix();
   assert.equal(h.countOf('alert'), 1);
   const cap = h.recorded.find(e => e.data.kind === 'orchestrator.doctor.cap');
-  assert.match(String(cap?.data.text), /Press Enter to continue/);
+  assert.match(String(cap?.data.text), /Recovery paused/);
+  assert.doesNotMatch(String(cap?.data.text), /Press Enter to continue/);
+  const report = await h.orchestrator.doctor.run();
+  assert.match(report.captures.join(' '), /Press Enter to continue/);
   assert.equal(h.tmux.typed.length, 3);
   await fix(true);
   assert.equal(h.tmux.typed.length, 4);
@@ -359,4 +365,102 @@ it('skips accounts in cooldown and picks the highest healthy weight on login', a
   const exhausted = await fix();
   assert.equal(exhausted.action, 'alert');
   assert.equal(h.orchestrator.runtime.session?.accountId, accounts[0]);
+});
+
+it('preserves a draft under quoted login instructions with a fallback available', async () => {
+  await h.services.accounts.create({
+    provider: 'claude',
+    authKind: 'api_key',
+    label: 'fallback',
+    secret: 'test',
+  });
+  const draft = pane('claude-reply-login-method')
+    .replace('❯ ', '❯ my draft')
+    .replace('? for shortcuts', '5h 5% · week 26%');
+  h.tmux.state.pane = draft;
+  const pass = await fix();
+  assert.equal(h.tmux.state.kills, 0);
+  assert.equal(pass.state, 'human-draft');
+  assert.equal(pass.action, null);
+  assert.equal(h.tmux.state.pane, draft);
+  await h.orchestrator.tick();
+  assert.equal(h.orchestrator.runtime.guard.screen, null);
+  assert.equal(h.tmux.state.kills, 0);
+});
+
+it('reads the recovered pane when the first five probes are inconclusive', async () => {
+  h.tmux.state.pane = pane('claude-draft');
+  const probe = h.tmux.probe;
+  let calls = 0;
+  h.tmux.probe = async () => (++calls <= 5 ? { state: 'unknown' } : probe());
+  await fix();
+  await fix();
+  await fix();
+  assert.equal(h.tmux.state.kills, 0);
+  for (let i = 0; i < 3; i++) {
+    h.clock.advance(MIN);
+    await fix();
+  }
+  assert.ok(calls >= 6);
+  assert.equal(h.orchestrator.doctor.status?.state, 'human-draft');
+  assert.equal(h.orchestrator.doctor.status?.lastAction, null);
+  assert.equal(h.tmux.state.pane, pane('claude-draft'));
+});
+
+it('preserves a draft in the older rounded Claude composer', async () => {
+  h.tmux.state.pane = [
+    '⏺ Done.',
+    '',
+    `╭${'─'.repeat(40)}╮`,
+    '│ > my draft                             │',
+    `╰${'─'.repeat(40)}╯`,
+    '  ? for shortcuts',
+  ].join('\n');
+  await fix();
+  await fix();
+  await fix();
+  assert.equal(h.tmux.state.kills, 0);
+  assert.deepEqual(h.tmux.typed, []);
+  const memory = await h.orchestrator.runtime.kvGet('doctor');
+  assert.doesNotMatch(JSON.stringify(memory), /my draft/);
+});
+
+it('leaves a nonempty unrecognized pane alone after three observations', async () => {
+  h.tmux.state.pane = 'unknown composer with private text';
+  await fix();
+  await fix();
+  await fix();
+  assert.equal(h.tmux.state.kills, 0);
+});
+
+it('excludes composer contents from crash diagnostics too', async () => {
+  h.tmux.state.pane = pane('claude-draft');
+  h.tmux.state.dead = true;
+  await fix();
+  const memory = await h.orchestrator.runtime.kvGet('doctor');
+  assert.doesNotMatch(JSON.stringify(memory), /refused legal/);
+});
+
+it('rechecks the composer on the last probe before killing a blank pane', async () => {
+  h.tmux.captures.push('', '', '', '', '');
+  h.tmux.state.pane = pane('claude-draft');
+  await fix();
+  await fix();
+  const pass = await fix();
+  assert.equal(h.tmux.state.kills, 0);
+  assert.equal(pass.lastAction?.outcome, 'changed');
+});
+
+it('requires a live login screen before switching accounts', async () => {
+  await h.services.accounts.create({
+    provider: 'claude',
+    authKind: 'api_key',
+    label: 'fallback',
+    secret: 'test',
+  });
+  h.tmux.state.pane =
+    '⏺ The sign-in screen says:\n  Paste code here if prompted >';
+  const pass = await fix();
+  assert.equal(pass.action, 'alert');
+  assert.equal(h.tmux.state.kills, 0);
 });

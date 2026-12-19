@@ -143,8 +143,15 @@ const choose = (memory, pane, { sample, due, attempted }) => {
  * @param {Remedy|null} proposal - Intended recovery
  * @param {ParametersForPass} input - Latest controller evidence
  */
-const prepareWake = (proposal, { guard, pending, settings, now, pane }) => {
+const prepareRemedy = (proposal, { guard, pending, settings, now, pane }) => {
   let remedy = proposal;
+  if (!pane.restartable) {
+    if (remedy === 'failover') {
+      remedy = 'alert';
+    } else if (remedy === 'restart') {
+      remedy = null;
+    }
+  }
   const planned = structuredClone(guard);
   const eligible = {
     ...pending,
@@ -197,7 +204,7 @@ export const assess = (memory, input) => {
   const remedy = choose(memory, pane, { sample, due, attempted });
   return {
     sample,
-    ...prepareWake(remedy, input),
+    ...prepareRemedy(remedy, input),
     waiting: Number.isFinite(since),
   };
 };

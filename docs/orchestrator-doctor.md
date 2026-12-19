@@ -25,18 +25,18 @@ Each enabled tmux orchestrator has its own check every 30 seconds, backing off t
 when healthy with no waiting work. The leader checks the terminal independently of the
 controller's guard. It leaves manually stopped, disabled and headless sessions alone.
 
-| Classification                   | Response                                                                                                                                                      |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `working`                        | Wait for the agent to finish.                                                                                                                                 |
-| `idle-empty`, `ghost-suggestion` | Wake it when work has waited for the nudge interval. A dim suggestion counts as empty. Check that the CLI took the wake.                                      |
-| `own-nudge-unsent`               | After a minute, recheck the complete input, clear only the generated line and submit one fresh wake for work still waiting.                                   |
-| `human-draft`                    | Leave the input alone. Alert after five minutes.                                                                                                              |
-| `dialog`                         | Press Enter only on Claude Code's complete introductory security notes page. Report other dialogs with their masked text. Answer permission prompts yourself. |
-| `login/setup`                    | Alert and switch to a healthy fallback if available.                                                                                                          |
-| `usage-limit`                    | Switch to a healthy fallback or alert if none is available.                                                                                                   |
-| `context-full`                   | Restart with continuation on a full context or a compaction screen.                                                                                           |
-| `crashed`, `tmux-missing`        | Start the session again.                                                                                                                                      |
-| `unreadable`                     | After three consecutive checks, restart once tmux can establish whether a session exists.                                                                     |
+| Classification                   | Response                                                                                                                                 |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `working`                        | Wait for the agent to finish.                                                                                                            |
+| `idle-empty`, `ghost-suggestion` | Wake it when work has waited for the nudge interval. A dim suggestion counts as empty. Check that the CLI took the wake.                 |
+| `own-nudge-unsent`               | After a minute, recheck the complete input, clear only the generated line and submit one fresh wake for work still waiting.              |
+| `human-draft`                    | Leave the input alone. Alert after five minutes.                                                                                         |
+| `dialog`                         | Press Enter only on Claude Code's complete introductory security notes page. Alert on other dialogs. Answer permission prompts yourself. |
+| `login/setup`                    | Alert. Switch to a healthy fallback only on a confirmed sign-in screen.                                                                  |
+| `usage-limit`                    | Switch to a healthy fallback or alert if none is available.                                                                              |
+| `context-full`                   | Restart with continuation on a full context or a compaction screen.                                                                      |
+| `crashed`, `tmux-missing`        | Start the session again.                                                                                                                 |
+| `unreadable`                     | Restart only after three consecutive unreadable checks and a confirmed blank pane. Leave unknown formats alone.                          |
 
 While delivered work still waits, the doctor also checks when this orchestrator last called
 an MCP tool, including `set_status`. If two nudge intervals pass after delivery or the last
@@ -62,13 +62,13 @@ account stay unchanged.
 ## When recovery pauses
 
 Each remedy has a minute of cooldown and up to three attempts in a rolling hour. If another
-attempt would exceed the cap, the doctor sends one notification with the recent capture records
-and pauses. The pause survives a daemon restart and the end of the hour. A change of diagnosis
-ends the pause. To retry sooner, choose **Retry recovery** or run
-`vespiary orchestrator doctor --retry`.
+attempt would exceed the cap, the doctor sends one notification and pauses. The pause survives
+a daemon restart and the end of the hour. A change of diagnosis ends the pause. To retry
+sooner, choose **Retry recovery** or run `vespiary orchestrator doctor --retry`.
 
-The doctor keeps the last three masked terminal excerpts encrypted for the cap notification.
-Drafts, unsent nudges and login screens are omitted from those excerpts.
+Alerts omit terminal text. The doctor keeps masked dialog excerpts from the last three checks
+encrypted and returns them in the admin-only doctor report (`--json`, under `captures`).
+Composer contents and login screens are omitted.
 
 The audit log records `orchestrator.doctor` with the actor, state, action, result and SHA-256
 hashes before and after each attempt. A missing capture uses the condition name as the hash

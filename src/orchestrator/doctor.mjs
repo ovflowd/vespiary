@@ -30,6 +30,7 @@ const report = ({ plan, action, memory, lastToolAt }, applied) => ({
   lastToolAt,
   waiting: plan.waiting,
   history: memory.history,
+  captures: memory.captures,
   lastAction: memory.lastAction,
   paused: memory.paused,
   applied,

@@ -85,18 +85,16 @@ export const fallback = async ({ runtime, setup }, settings, blocked) => {
 const restart = async (driver, target, plan, failover) => {
   const { runtime, tmux } = driver;
   const reason = plan.sample.stuck ?? plan.sample.state;
-  const probe = await tmux.probe();
-  if (
-    probe.state === 'unknown' ||
-    (probe.state === 'present' && plan.sample.state === 'tmux-missing')
-  ) {
-    return 'probe unknown';
+  const current = await runtime.activeSettings();
+  const fresh = await diagnose(driver, current.provider);
+  if (fresh.state !== plan.sample.state || !fresh.restartable) {
+    return 'changed';
   }
   const leading = await runtime.stillLeader('doctor restart');
-  if (!leading || runtime.manualStop) {
+  if (!leading || runtime.manualStop || !current.enabled) {
     return 'skipped';
   }
-  if (probe.state === 'present') {
+  if (fresh.state !== 'tmux-missing') {
     await tmux.killSession();
     const stopped = await tmux.probe();
     if (stopped.state !== 'absent') {
@@ -169,14 +167,10 @@ export const recover = async (
   const { runtime } = driver;
   const label = `Orchestrator ${runtime.id} stuck: ${plan.sample.stuck ?? pane.state}.`;
   if (action === 'notify-cap') {
-    const recent = memory.history
-      .slice(-3)
-      .map((s, i) => `${s.at} ${s.state} ${s.hash} ${memory.captures[i]}`)
-      .join(', ');
     await runtime.alert(
       'orchestrator.doctor.cap',
       'error',
-      `${label} Recovery paused. Retry recovery in the dashboard. Last captures: ${recent}`
+      `${label} Recovery paused. Retry recovery in the dashboard.`
     );
     return 'paused';
   }
@@ -184,11 +178,7 @@ export const recover = async (
     action === 'alert' ||
     (action === 'failover' && pane.state === 'login/setup')
   ) {
-    await runtime.alert(
-      'orchestrator.doctor',
-      'error',
-      `${label} ${pane.detail}`.trim()
-    );
+    await runtime.alert('orchestrator.doctor', 'error', label);
     if (action === 'alert') {
       return 'alerted';
     }
