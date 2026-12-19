@@ -80,7 +80,7 @@ describe('executor resilience', () => {
     const h = await createExecutorHarness();
     // Leave room for both leases even on a memory-limited test host.
     await h.services.settings.update('executor', {
-      limits: { memoryMax: '128M' },
+      limits: { memoryMax: '64M' },
     });
     const job = await enqueueJob(h, { FAKE_AGENT_SLEEP_MS: '1500' });
     const executor = h.executor({ heartbeatMs: 60_000 });

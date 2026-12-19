@@ -462,7 +462,7 @@ describe('tmux control', () => {
     const text = await tmux.capture({ lines: 30 });
     assert.equal(text, 'pane text');
     await tmux.capture({ lines: 2000, ansi: true });
-    await tmux.sendLine('hello; Enter');
+    await tmux.sendLine('-hello; Enter');
     await tmux.pasteText('line one\nline two');
     pane = 'dead';
     const exited = await tmux.paneState();
@@ -517,7 +517,7 @@ describe('tmux control', () => {
         '=orch:',
         '-l',
         '--',
-        'hello; Enter',
+        '-hello; Enter',
         ';',
         'send-keys',
         '-t',

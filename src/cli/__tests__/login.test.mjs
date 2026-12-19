@@ -91,6 +91,28 @@ const linksIn = text =>
   });
 
 describe('vespiary accounts login', () => {
+  it('offers the manual command for each guided sign-in method', async () => {
+    const admin = await d.services.tokens.create({
+      label: 'login',
+      role: 'admin',
+    });
+    for (const provider of ['codex', 'claude']) {
+      const id = await addAccount(provider, {});
+      const response = await d.httpFetch(`/api/v1/accounts/${id}/login`, {
+        token: admin.token,
+      });
+      const { flows } = await response.json();
+      const flags =
+        provider === 'codex'
+          ? ['login --device-auth']
+          : ['auth login --claudeai', 'auth login --console'];
+      assert.equal(flows.length, flags.length);
+      for (const [index, args] of flags.entries()) {
+        assert.ok(flows[index].command.endsWith(`${FAKE_LOGIN} ${args}`));
+      }
+    }
+  });
+
   it('prints the link and device code, then waits for the sign-in', async () => {
     const id = await addAccount('codex', { autoApproveMs: 2500 });
     const result = await run(['accounts', 'login', id]);

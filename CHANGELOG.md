@@ -587,6 +587,10 @@ Each release's notes are its section of this file (see
   or select View all to open Logs. History lists recover from expired cursors without losing
   loaded rows and pause after ten requests. Select **Keep searching** to continue.
 
+- Manual sign-in commands use the selected login method. The orchestrator can send literal
+  text starting with a hyphen through tmux. A newline in a task name can no longer make an
+  out-of-memory kill look like the wrapper died.
+
 ## 0.3.0-rc.3 (2026-12-18)
 
 The third pre-release of 0.3.0. It adds dashboard rights per person role, project-limited reads,
