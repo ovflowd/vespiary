@@ -39,6 +39,8 @@ import { ROOT } from '#test/repo.mjs';
 import { createTestSchema, PG_URL } from '#test/stores.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import { trackJobProcesses } from './upgrade-processes.mjs';
+
 /** @import { Services } from '#services/types.d.ts' */
 
 const tag = 'v0.3.0-rc.3';
@@ -280,6 +282,10 @@ for (const driver of ['sqlite', 'postgres']) {
         resources.use(schema);
       }
       await using home = await tempDaemonHome('up-');
+      const jobProcesses = trackJobProcesses(t, home.path);
+      // Declared after the home, so detached jobs stop before it is removed.
+      await using processes = new AsyncDisposableStack();
+      processes.defer(() => jobProcesses.stop());
       await using release = await mkdtempDisposable(join(tmpdir(), 'rc-'));
       const src = await extractRelease(release.path);
       const { startDaemon: startPrevious } =
@@ -296,6 +302,7 @@ for (const driver of ['sqlite', 'postgres']) {
       const env = {
         PATH: process.env.PATH,
         HOME: home.path,
+        TMPDIR: tmpdir(),
         ...ISOLATED_GIT_ENV,
         VESPIARY_HOME: home.path,
         VESPIARY_SOCKET: home.socket,
@@ -368,6 +375,7 @@ for (const driver of ['sqlite', 'postgres']) {
         ]);
       } finally {
         await old.stop();
+        await jobProcesses.remember();
       }
       await rm(config);
       const reviewPath = await fakeReviewPath(home.path, setupCommand);
