@@ -1,4 +1,4 @@
-import { useMemo } from 'preact/hooks';
+import { useMemo, useState } from 'preact/hooks';
 
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
@@ -7,8 +7,9 @@ import { CopyButton } from './buttons.mjs';
 import { Markdown } from './markdown.mjs';
 import { PagingFooter, useWindowedList } from './paging.mjs';
 import { Skeleton } from './skeleton.mjs';
+import { Tabs, TabPanel } from './tabs.mjs';
 import { StatusMark } from './tree-view.mjs';
-import { ErrorNotice, Loading } from './ui.mjs';
+import { ErrorNotice, Loading, usePrefixedId } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import { TreeFile } from '../lib/file-tree.mjs' */
@@ -93,19 +94,41 @@ const DiffContent = ({ diff, path }) => {
     return html`<p class="muted">Too large to show here.</p>`;
   }
 
-  return html`${
-      diff.markdown
-        ? html`<details class="diff-markdown">
-            <summary>Preview Markdown</summary>
-            <${Markdown} key=${path} source=${diff.markdown.source} lazy />
-            ${diff.markdown.truncated ? html`<p class="muted small">Markdown preview limit reached.</p>` : null}
-          </details>`
-        : null
-    }${
+  const patch = html`${
       diff.truncated
         ? html`<p class="muted small">Cut short: only the start is shown.</p>`
         : null
     } <${PatchTable} key=${path} patch=${diff.patch} path=${path} />`;
+  return diff.markdown
+    ? html`<${MarkdownDiff}
+        key=${path}
+        patch=${patch}
+        markdown=${diff.markdown}
+      />`
+    : patch;
+};
+
+/** @param {{patch:Markup,markdown:{source:string,truncated:boolean}}} props - Patch and rendered file */
+const MarkdownDiff = ({ patch, markdown }) => {
+  const id = usePrefixedId('diff');
+  const [active, setActive] = useState(id);
+  return html`<${Tabs}
+      tabs=${[
+        { id, label: 'Patch' },
+        { id: `${id}-preview`, label: 'Preview' },
+      ]}
+      value=${active}
+      onChange=${setActive}
+      label="File view"
+    />
+    <${TabPanel} id=${active}>
+      ${
+        active === id
+          ? patch
+          : html`<${Markdown} source=${markdown.source} />
+              ${markdown.truncated ? html`<p class="muted small">Markdown preview limit reached.</p>` : null}`
+      }
+    <//>`;
 };
 
 /**

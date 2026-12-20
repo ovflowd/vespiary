@@ -249,7 +249,7 @@ export const EditPersonal = {
     await fireEvent.input(body, {
       target: { value: `${note.body} Edited\n\n[Queue](#/queue)` },
     });
-    await userEvent.click(canvas.getByText('Preview Markdown'));
+    await userEvent.click(canvas.getByRole('tab', { name: 'Preview' }));
     const queue = await canvas.findByRole('link', { name: 'Queue' });
     await expect(queue).toHaveAttribute('target', '_blank');
     await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
@@ -275,7 +275,7 @@ export const EditTasksWhileParsing = {
     const padding = `\n\n${'More context. '.repeat(1000)}`;
     const source = tasks + padding;
     await fireEvent.input(body, { target: { value: source } });
-    await userEvent.click(canvas.getByText('Preview Markdown'));
+    await userEvent.click(canvas.getByRole('tab', { name: 'Preview' }));
     const second = await canvas.findByRole('checkbox', { name: 'Second' });
     await expect(second).toBeEnabled();
 

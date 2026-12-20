@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { ActionButton } from '../../components/buttons.mjs';
 import { TextField } from '../../components/fields.mjs';
+import { MarkdownField } from '../../components/markdown-field.mjs';
 import { Card, Empty, ErrorNotice, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -120,12 +121,11 @@ const AnswerForm = ({ save, rules, disabled }) => {
       onInput=${setQuestion}
       required
     />
-    <${TextField}
+    <${MarkdownField}
       label="Answer with"
       value=${answer}
       onInput=${setAnswer}
       required
-      multiline
       rows=${3}
     />
     <button

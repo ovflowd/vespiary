@@ -1,6 +1,7 @@
 import { html } from '../lib/html.mjs';
 import { changeSetting, commandText } from '../lib/policy-draft.mjs';
 import { HINTS, humanize } from '../lib/settings-labels.mjs';
+import { MarkdownField } from './markdown-field.mjs';
 import { PolicyList } from './policy-list.mjs';
 import { InheritedField, SettingRow } from './settings-card.mjs';
 
@@ -134,8 +135,15 @@ const Editor = props => {
   if (schema.type === 'integer') {
     return html`<${Quantity} ...${props} />`;
   }
-  const Tag = name === 'template' ? 'textarea' : 'input';
-  return html`<${Tag}
+  if (name === 'template') {
+    return html`<${MarkdownField}
+      label=${html`<span class="sr-only">${label}</span>`}
+      value=${value}
+      limit=${schema.maxLength}
+      onInput=${onChange}
+    />`;
+  }
+  return html`<input
     aria-label=${label}
     value=${value}
     onInput=${(/** @type {Event} */ event) => onChange(/** @type {HTMLInputElement} */ (event.currentTarget).value)}

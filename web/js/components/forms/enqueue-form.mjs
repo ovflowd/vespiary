@@ -15,6 +15,7 @@ import {
   SelectField,
   TextField,
 } from '../fields.mjs';
+import { MarkdownField } from '../markdown-field.mjs';
 import { StartFailure } from '../terms.mjs';
 import { FormFooter } from './form-footer.mjs';
 
@@ -132,9 +133,8 @@ const JobBasics = ({ projects, draft, set, errors }) =>
         error=${errors.title}
       />
     </div>
-    <${TextField}
+    <${MarkdownField}
       label="Prompt"
-      multiline=${true}
       rows=${8}
       value=${draft.prompt}
       onInput=${set('prompt')}

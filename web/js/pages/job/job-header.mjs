@@ -1,6 +1,7 @@
 import { AgentLabel } from '../../components/agent-label.mjs';
 import { CopyButton } from '../../components/buttons.mjs';
 import { Disclosure } from '../../components/disclosure.mjs';
+import { Markdown } from '../../components/markdown.mjs';
 import { MergeBadge } from '../../components/merge-badge.mjs';
 import { StateBadge } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
@@ -56,5 +57,6 @@ export const firstLine = prompt =>
  */
 export const PromptCard = ({ prompt }) =>
   html`<${Disclosure} card label="Prompt" preview=${firstLine(prompt)}>
-    <pre class="prose small">${prompt}</pre>
+    <${Markdown} source=${prompt} lazy />
+    <${CopyButton} text=${prompt} label="Copy prompt" />
   <//>`;

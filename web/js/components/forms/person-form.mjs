@@ -11,6 +11,7 @@ import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { CheckField, ChipsField, Fieldset, TextField } from '../fields.mjs';
+import { MarkdownField } from '../markdown-field.mjs';
 import { FormFooter } from './form-footer.mjs';
 import { IdentitiesField } from './identities-field.mjs';
 
@@ -187,11 +188,10 @@ const AboutFields = ({ draft, set, error }) =>
       placeholder="Bobby"
       hint="Other names chat commands and the orchestrator know them by."
     />
-    <${TextField}
+    <${MarkdownField}
       label="Description"
       value=${draft.description}
       onInput=${set('description')}
-      multiline=${true}
       rows=${3}
       spellcheck=${true}
       error=${error}

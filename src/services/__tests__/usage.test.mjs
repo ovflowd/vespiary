@@ -80,6 +80,35 @@ for (const driver of DRIVERS) {
       });
     }
 
+    for (const change of ['reassigned', 'completed']) {
+      it(`rejects satellite usage after the job is ${change}`, async () => {
+        const { queue, usage } = t.services;
+        const project = await createProject(t.services);
+        await queue.enqueue(
+          { project: project.id, title: 'Work', prompt: 'Build' },
+          { by: 'test' }
+        );
+        const job = await queue.lease({ nodeId: 'first' });
+        assert.ok(job);
+        if (change === 'reassigned') {
+          await t.store.run("UPDATE jobs SET lease_node='second' WHERE id=?", [
+            job.id,
+          ]);
+        } else {
+          await queue.complete(job.id, job.leaseToken);
+        }
+        await assert.rejects(
+          usage.recordFromSatellite(
+            { jobId: job.id, provider: 'codex', role: 'swarm', inputTokens: 7 },
+            'first'
+          ),
+          /not leased by this node/
+        );
+        const rows = await usage.summary({ by: 'node' });
+        assert.deepEqual(rows, []);
+      });
+    }
+
     it('records and summarizes by provider, model and UTC day', async () => {
       const day0 = Date.UTC(2026, 5, 1, 23, 0);
       await t.services.usage.record({

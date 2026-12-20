@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 
 import {
   chatPaste,
   chatGeneration,
   coarsePointer,
   deleteChatUpload,
-  fitHeight,
   matchCommands,
   failureText,
   snippetLines,
@@ -14,6 +13,7 @@ import {
 import { plural } from '../../lib/format.mjs';
 import { classes, html } from '../../lib/html.mjs';
 import { Icon } from '../icons.mjs';
+import { MarkdownField } from '../markdown-field.mjs';
 import { usePrefixedId } from '../ui.mjs';
 import { FileChip } from './file-chip.mjs';
 import { uploadUrl } from './message.mjs';
@@ -418,13 +418,10 @@ const handlersOf = (sending, attachments, picker, { canAttach, inputRef }) => ({
     attachments.add([...(input?.files ?? [])]);
     input.value = '';
   },
-  /** @param {Event} event - Typing */
-  onInput: event => {
-    const box = /** @type {HTMLTextAreaElement} */ (event.currentTarget);
-
-    sending.setText(box.value);
+  /** @param {string} value - Message draft */
+  onInput: value => {
+    sending.setText(value);
     picker.reset();
-    fitHeight(box);
   },
   /** @param {Event} event - The form's submit */
   onSubmit: event => {
@@ -443,15 +440,8 @@ const handlersOf = (sending, attachments, picker, { canAttach, inputRef }) => ({
  * are taken
  * @returns {Markup} The row
  */
-const InputRow = ({
-  on,
-  sending,
-  inputRef,
-  hintId,
-  listId,
-  active,
-  canAttach,
-}) => {
+const InputRow = props => {
+  const { on, sending, inputRef, hintId, listId, active, canAttach } = props;
   const fileInput = useRef(/** @type {HTMLInputElement | null} */ (null));
 
   return html`<div class="chat-input">
@@ -474,20 +464,25 @@ const InputRow = ({
             />`
         : null
     }
-    <textarea
-      ref=${inputRef}
-      rows="1"
+    <${MarkdownField}
+      label=${html`<span class="sr-only">Message</span>`}
+      inputRef=${inputRef}
+      rows=${1}
+      compact
+      softBreaks
+      toolbar=${false}
       value=${sending.text}
       placeholder="Message the orchestrator"
-      aria-label="Message"
-      aria-describedby=${hintId}
-      aria-autocomplete="list"
-      aria-controls=${listId ?? undefined}
-      aria-activedescendant=${listId ? `${listId}-${active}` : undefined}
       onInput=${on.onInput}
-      onKeyDown=${on.onKeyDown}
-      onPaste=${on.onPaste}
-    ></textarea>
+      textarea=${{
+        'aria-describedby': hintId,
+        'aria-autocomplete': 'list',
+        'aria-controls': listId ?? undefined,
+        'aria-activedescendant': listId ? `${listId}-${active}` : undefined,
+        onKeyDown: on.onKeyDown,
+        onPaste: on.onPaste,
+      }}
+    />
     <button
       type="submit"
       class="primary icon"
@@ -538,8 +533,6 @@ export const Composer = props => {
   if (props.adderRef) {
     props.adderRef.current = canAttach ? attachments.add : null;
   }
-
-  useEffect(() => fitHeight(inputRef?.current), [sending.text]);
 
   return html`<form class="chat-composer" onSubmit=${on.onSubmit}>
     ${sending.error ? html`<p class="chat-error" role="alert">${sending.error}</p>` : null}

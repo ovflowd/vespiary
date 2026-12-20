@@ -3,6 +3,7 @@ import {
   SelectField,
   TextField,
 } from '../../components/fields.mjs';
+import { MarkdownField } from '../../components/markdown-field.mjs';
 import { ModelPicker } from '../../components/model-picker.mjs';
 import { PROVIDERS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
@@ -92,10 +93,9 @@ const Guidance = ({ review, set }) =>
     ['checks', 'Checks to run after fixes'],
   ].map(
     ([key, label]) =>
-      html`<${TextField}
+      html`<${MarkdownField}
         key=${key}
         label=${label}
-        multiline
         value=${review[key] ?? ''}
         onInput=${(/** @type {string} */ v) => set(key)(v || undefined)}
         placeholder="Use default"

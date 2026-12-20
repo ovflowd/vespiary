@@ -278,26 +278,6 @@ export const sameDay = (a, b) =>
 export const coarsePointer = () =>
   typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
-/** Whether the browser sizes the text box to its text (`field-sizing`). */
-const SIZES_ITSELF =
-  typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content');
-
-/**
- * Fits the text box's height to its text, up to its CSS max-height, where
- * the browser does not.
- *
- * @param {HTMLTextAreaElement | null | undefined} box - The text box
- * @returns {void}
- */
-export const fitHeight = box => {
-  if (SIZES_ITSELF || !box) {
-    return;
-  }
-
-  box.style.height = 'auto';
-  box.style.height = `${box.scrollHeight}px`;
-};
-
 /**
  * The shortcut that opens the chat, as this computer's keyboard says it.
  *

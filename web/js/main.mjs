@@ -75,7 +75,7 @@ const ROUTES = [
     'Orchestrator',
     params => html`<${OrchestratorPage} id=${params.id} />`,
   ],
-  ['/help/markdown', 'Markdown help', () => html`<${MarkdownHelpPage} />`],
+  ['/help/markdown', 'Markdown guide', () => html`<${MarkdownHelpPage} />`],
   ['/memory', 'Memory', () => html`<${MemoryPage} />`],
   ['/requests', 'Requests', () => html`<${RequestsPage} />`],
   [

@@ -1,8 +1,9 @@
 import { useState } from 'preact/hooks';
 
 import { ActionButton } from '../../components/buttons.mjs';
-import { CheckField, TextField } from '../../components/fields.mjs';
+import { CheckField } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { MarkdownField } from '../../components/markdown-field.mjs';
 import { Markdown } from '../../components/markdown.mjs';
 import { PagingFooter, useWindowedList } from '../../components/paging.mjs';
 import { RequestState } from '../../components/request-state.mjs';
@@ -105,11 +106,11 @@ export const ReplyForm = ({ id, onSent, readOnly }) => {
   };
 
   return html`<form class="form" onSubmit=${reply}>
-    <${TextField}
+    <${MarkdownField}
+      softBreaks
       label="Reply"
       value=${text}
       onInput=${setText}
-      multiline=${true}
       rows=${4}
       hint="Delivered to where the request came from (same chat, DM stays DM)."
     />

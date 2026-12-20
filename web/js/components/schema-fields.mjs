@@ -4,6 +4,7 @@ import { html } from '../lib/html.mjs';
 import { mebibytes } from '../lib/settings-labels.mjs';
 import { isSecretRef } from '../lib/settings.mjs';
 import { CheckField, ChipsField, SelectField, TextField } from './fields.mjs';
+import { MarkdownField } from './markdown-field.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -232,6 +233,7 @@ export const SecretField = ({ label, value, onChange, hint }) => {
  * @returns {Markup} The input
  */
 export const StringField = ({
+  name,
   label,
   schema,
   nullable,
@@ -239,9 +241,10 @@ export const StringField = ({
   onChange,
   hint,
 }) => {
+  const Control = name === 'promptAppend' ? MarkdownField : TextField;
   const long = (schema.maxLength ?? 0) > SHORT_TEXT;
 
-  return html`<${TextField}
+  return html`<${Control}
     label=${label}
     value=${value ?? ''}
     onInput=${(/** @type {string} */ next) => onChange(next === '' && nullable ? null : next)}

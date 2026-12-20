@@ -7,7 +7,7 @@ import {
   SelectField,
   TextField,
 } from '../components/fields.mjs';
-import { Markdown } from '../components/markdown.mjs';
+import { MarkdownField } from '../components/markdown-field.mjs';
 import { MemoryList } from '../components/memory-list.mjs';
 import { api } from '../lib/api.mjs';
 import { useSubmit } from '../lib/hooks.mjs';
@@ -110,29 +110,20 @@ const Destination = ({ editor, item, projects }) => {
       `;
 };
 
-/** @param {{body:string,setBody:(body:string)=>void,busy:boolean}} props - Draft text and save state */
+/** @param {{body:string,setBody:ReturnType<typeof useEditor>['setBody'],busy:boolean}} props - Draft text and save state */
 const ReferenceField = ({ body, setBody, busy }) => {
-  const bytes = new TextEncoder().encode(body).length;
-  return html`<${TextField}
-      label="Reference text"
-      multiline=${true}
-      rows=${7}
-      value=${body}
-      onInput=${setBody}
-      required=${true}
-      hint=${`${body.length} / 8000 characters · up to ${bytes} tokens`}
-      error=${body.length > 8000 ? 'Use at most 8000 characters.' : null}
-    />
-    <details>
-      <summary>Preview Markdown</summary>
-      <${Markdown}
-        source=${body}
-        variant="compact"
-        lazy
-        openRouteLinksInNewTab
-        onTaskToggle=${busy ? undefined : setBody}
-      />
-    </details>`;
+  return html`<${MarkdownField}
+    label="Reference text"
+    rows=${7}
+    value=${body}
+    onInput=${setBody}
+    required
+    compact
+    softBreaks
+    limit=${8000}
+    onTaskToggle=${busy ? undefined : setBody}
+    error=${body.length > 8000 ? 'Use at most 8000 characters.' : null}
+  />`;
 };
 
 /** @param {Parameters<typeof useEditor>[0]} props - Memory editor */
@@ -221,9 +212,8 @@ export const Retrieval = ({ projects, project, close }) => {
       onChange=${setProject}
     />
     ${!projects.length ? html`<p>Add a project to preview job context.</p>` : null}
-    <${TextField}
+    <${MarkdownField}
       label="Task description"
-      multiline=${true}
       rows=${3}
       value=${body}
       onInput=${setBody}

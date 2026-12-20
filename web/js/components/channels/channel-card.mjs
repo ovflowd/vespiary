@@ -7,10 +7,10 @@ import { html } from '../../lib/html.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import { ActionButton } from '../buttons.mjs';
 import { confirmAction, DialogActions, Modal } from '../dialog.mjs';
-import { TextField } from '../fields.mjs';
 import { Icon } from '../icons.mjs';
 import { ItemCard } from '../item-card.mjs';
 import { Entry, KeyValues } from '../key-values.mjs';
+import { MarkdownField } from '../markdown-field.mjs';
 import { Badge, StateBadge, Time } from '../ui.mjs';
 import { ChannelForm } from './channel-form.mjs';
 import { GroupPicker } from './group-picker.mjs';
@@ -265,11 +265,10 @@ const TestMessageDialog = ({ channel, open, onClose }) => {
     onClose=${onClose}
     onSubmit=${send}
   >
-    <${TextField}
+    <${MarkdownField}
       label="Message"
       value=${text}
       onInput=${setText}
-      multiline=${true}
       rows=${3}
     />
     <p class="muted small">

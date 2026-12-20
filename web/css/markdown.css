@@ -375,3 +375,104 @@
     white-space: pre-wrap;
   }
 }
+
+.md-editor {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.md-editor-head,
+.md-editor-foot,
+.md-tools,
+a.md-help {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.md-editor-head,
+.md-editor-foot {
+  justify-content: space-between;
+  background: var(--bg);
+  padding: 0.2rem 0.4rem;
+  border-radius: inherit;
+}
+.md-editor-head {
+  border-bottom: 1px solid var(--border);
+}
+.md-editor .tabs {
+  margin: 0;
+  border: 0;
+}
+.md-editor .tabs button[role='tab'],
+.md-tools button {
+  min-height: 1.9rem;
+  padding: 0.25rem 0.45rem;
+  font-size: 0.85rem;
+}
+.md-tools button {
+  background: transparent;
+  border: 0;
+  min-width: 1.9rem;
+  color: var(--muted);
+}
+.md-tools button:first-child {
+  font-weight: bold;
+}
+.md-tools button:nth-child(2) {
+  font-style: italic;
+}
+.md-tools button:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.md-editor textarea {
+  display: block;
+  line-height: 1.5;
+  field-sizing: content;
+  resize: none;
+  min-height: 6rem;
+  max-height: min(45vh, 28rem);
+  border-color: transparent;
+}
+.md-editor textarea[rows='7'],
+.md-editor textarea[rows='8'] {
+  min-height: 10rem;
+}
+.md-editor .md-preview {
+  position: relative;
+  overflow: auto;
+  padding: 0.65rem;
+  min-height: 6rem;
+  max-height: min(45vh, 28rem);
+  overflow-wrap: anywhere;
+}
+.md-editor-foot {
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+a.md-help {
+  color: var(--muted);
+  text-decoration: none;
+  margin-inline-start: auto;
+}
+a.md-help:hover {
+  text-decoration: underline;
+}
+.md-help svg {
+  width: 0.9em;
+  height: 0.9em;
+}
+.chat-input > .field {
+  flex: 1;
+  gap: 0;
+}
+.chat-input .md-editor textarea {
+  min-height: 2.4rem;
+  max-height: 12rem;
+}
+.chat-input .md-preview {
+  max-height: 12rem;
+}

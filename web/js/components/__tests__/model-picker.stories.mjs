@@ -3,6 +3,7 @@ import { expect, within, userEvent } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { ReviewSettings } from '../../pages/projects/review-settings.mjs';
+import { AgentsStep } from '../../pages/setup/agents-step.mjs';
 import { JobActions } from '../job-actions.mjs';
 import {
   ModelPicker,
@@ -180,6 +181,45 @@ export const ReviewTargetsKeepSupportedEffort = {
       await expect(target.queryByLabelText('Effort')).toBeNull();
       await userEvent.selectOptions(model, 'gpt-5.5');
       await expect(target.getByLabelText('Effort')).toHaveValue('');
+    }
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const SetupKeepsSelections = {
+  beforeEach: () => {
+    const fetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      if (
+        input === '/api/v1/settings/orchestrator' ||
+        input === '/api/v1/settings/swarm'
+      ) {
+        return Response.json({
+          value: { provider: 'claude', mode: 'headless', maxConcurrentJobs: 2 },
+        });
+      }
+      if (input === '/api/v1/providers/codex/models') {
+        return Response.json(catalogue);
+      }
+      return fetch(input, init);
+    };
+    return () => {
+      globalThis.fetch = fetch;
+    };
+  },
+  render: () => html`<${AgentsStep} />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const name of ['Orchestrator', 'Swarm']) {
+      const fieldset = await canvas.findByRole('group', { name });
+      const group = within(fieldset);
+      const provider = group.getByLabelText('Provider');
+      await userEvent.selectOptions(provider, 'codex');
+      await expect(provider).toHaveValue('codex');
+      const option = await group.findByRole('option', { name: /GPT 5\.5/ });
+      const model = group.getByLabelText('Model');
+      await userEvent.selectOptions(model, option);
+      await expect(model).toHaveValue('gpt-5.5');
     }
   },
 };
