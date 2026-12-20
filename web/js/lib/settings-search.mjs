@@ -1,4 +1,9 @@
-import { HINTS, humanize, SECTION_DESCRIPTIONS } from './settings-labels.mjs';
+import {
+  HINTS,
+  humanize,
+  MANAGED_ELSEWHERE,
+  SECTION_DESCRIPTIONS,
+} from './settings-labels.mjs';
 
 /**
  * @typedef {object} SettingItem
@@ -40,19 +45,23 @@ const isGroup = schema =>
   typeof schema.properties === 'object';
 
 /**
- * Give each top-level group a tab when there are at least two or a direct Tunnel link. Keep
- * standalone settings together under General at their original paths.
+ * Give each top-level group a tab when there are at least two editable groups
+ * or a direct Tunnel link. Keep standalone settings together under General.
  *
  * @param {any} schema - The section's JSON Schema
+ * @param {string} [section] - The settings section
  * @returns {string[] | null} Tab keys, or null for a single form
  */
-export const entryKeys = schema => {
+export const entryKeys = (schema, section) => {
   const children = Object.entries(schema?.properties ?? {});
   const groups = children
     .filter(([, child]) => isGroup(child))
     .map(([key]) => key);
+  const editable = groups.filter(
+    key => !MANAGED_ELSEWHERE[`${section}.${key}`]
+  );
   if (
-    (groups.length < 2 && !groups.includes('tunnel')) ||
+    (editable.length < 2 && !groups.includes('tunnel')) ||
     (groups.includes('general') && groups.length < children.length)
   ) {
     return null;
@@ -130,7 +139,7 @@ export const settingsIndex = sections => {
   /** @type {SettingItem[]} */
   const items = [];
   for (const [section, schema] of Object.entries(sections)) {
-    const entries = entryKeys(schema);
+    const entries = entryKeys(schema, section);
     if (!entries) {
       collect(schema, [], { section, entry: null }, items);
       continue;

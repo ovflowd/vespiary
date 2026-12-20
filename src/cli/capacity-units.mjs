@@ -1,0 +1,120 @@
+import { swarmSchema } from '#config/sections/agents.mjs';
+import { executorSchema } from '#config/sections/system.mjs';
+import { systemdQuote } from '#core/shell.mjs';
+import { POOL_SLICE, SYSTEM_POOL } from '#executor/pool-cgroup.mjs';
+
+export const MEMORY_SOCKET_UNIT = 'vespiary-memory.socket';
+export const MEMORY_SERVICE_UNIT = 'vespiary-memory@.service';
+
+/*
+ * The daemon gets write access to five specific operations under the installed
+ * job slice. Run only builtins against fixed controller names. Never run the
+ * application's Node binary or load files from the daemon's home as root.
+ */
+const controller = String.raw`
+set -eu
+read -r -t 4 -n 512 op unit first second extra
+[[ -z $extra ]]
+pool=${SYSTEM_POOL}
+bytes='^[1-9][0-9]{0,15}$'
+if [[ $op == pool ]]; then
+  [[ $unit == - && $first =~ $bytes && $second == - ]]
+  read -r used < "$pool/memory.current"
+  if [[ $first -ge $used ]]; then
+    printf '%s\n' "$first" > "$pool/memory.max"
+  fi
+else
+  [[ $unit =~ ^vespiary-agent@[a-zA-Z0-9_.@:-]+[.]service$ ]]
+  dir="$pool/$unit"
+  [[ -d $dir ]]
+  case "$op" in
+    limits)
+      [[ $first =~ $bytes && $second =~ $bytes && $second -le $first ]]
+      printf '%s\n' "$first" > "$dir/memory.max"
+      printf '%s\n' "$second" > "$dir/memory.high"
+      ;;
+    high)
+      [[ $first =~ $bytes && $second == - ]]
+      printf '%s\n' "$first" > "$dir/memory.high"
+      ;;
+    freeze|thaw)
+      [[ $first == - && $second == - ]]
+      value=0
+      if [[ $op == freeze ]]; then value=1; fi
+      printf '%s\n' "$value" > "$dir/cgroup.freeze"
+      ;;
+    *) exit 1 ;;
+  esac
+fi
+printf 'ok\n'
+`;
+
+/**
+ * Render the socket and its narrowly scoped system cgroup controller.
+ * @param {string} user - The daemon user allowed to connect
+ */
+export const renderCapacityUnits = user => ({
+  [MEMORY_SOCKET_UNIT]: [
+    '[Unit]',
+    'Description=Vespiary memory pool control',
+    `Requires=${POOL_SLICE}`,
+    `After=${POOL_SLICE}`,
+    '',
+    '[Socket]',
+    'ListenStream=/run/vespiary-agent/memory.sock',
+    `SocketUser=${user}`,
+    'SocketMode=0600',
+    'DirectoryMode=0755',
+    'Accept=yes',
+    'MaxConnections=16',
+    '',
+    '[Install]',
+    'WantedBy=sockets.target',
+    '',
+  ].join('\n'),
+  [MEMORY_SERVICE_UNIT]: [
+    '[Unit]',
+    'Description=Vespiary memory controller request',
+    'CollectMode=inactive-or-failed',
+    '',
+    '[Service]',
+    'Type=exec',
+    `ExecStart=/bin/bash -c ${systemdQuote(controller.trim()).replaceAll('\n', '\\n')}`,
+    'StandardInput=socket',
+    'StandardOutput=socket',
+    'StandardError=journal',
+    'RuntimeMaxSec=8',
+    'NoNewPrivileges=yes',
+    'CapabilityBoundingSet=',
+    'PrivateTmp=yes',
+    'PrivateDevices=yes',
+    'ProtectSystem=strict',
+    'ProtectHome=yes',
+    `ReadWritePaths=${SYSTEM_POOL}`,
+    'RestrictAddressFamilies=AF_UNIX',
+    'RestrictNamespaces=yes',
+    '',
+  ].join('\n'),
+});
+
+/**
+ * Read the live settings as root at install time, falling back to bootstrap seed.
+ * @param {import('./types.d.ts').Client} client - Local daemon client
+ * @param {import('./types.d.ts').ServiceOptions['settingsSeed']} seed - Bootstrap settings
+ */
+export const readInstalledCapacity = async (client, seed) => {
+  const current = await client
+    .request('GET', '/settings/executor', { signal: AbortSignal.timeout(3000) })
+    .catch(() => null);
+  const swarm = await client
+    .request('GET', '/settings/swarm', {
+      signal: AbortSignal.timeout(3000),
+    })
+    .catch(() => null);
+  const { limits } = executorSchema.parse(current?.value ?? seed?.executor);
+  const { memory } = swarmSchema.parse(swarm?.value ?? seed?.swarm);
+  const poolJobMax = memory.maxTotal.endsWith('%')
+    ? `${Math.max(1, Math.floor(Number.parseFloat(memory.maxTotal) / 2))}%`
+    : `${Number.parseFloat(memory.maxTotal) * (memory.maxTotal.endsWith('G') ? 2 ** 29 : 2 ** 19)}`;
+  return { current, limits, poolMax: memory.maxTotal, poolJobMax };
+};

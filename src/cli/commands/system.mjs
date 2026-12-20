@@ -3,7 +3,7 @@ import { VERSION } from '#core/version.mjs';
 import { CHECK_MARKS, STATUS_LABEL_WIDTH } from '../constants.mjs';
 import { bind, clientOptions, optionPath } from '../context.mjs';
 import { runDoctor } from '../doctor/index.mjs';
-import { formatTime } from '../format.mjs';
+import { formatBytes, formatTime } from '../format.mjs';
 import { requestSetupCode } from '../init/daemon.mjs';
 import { CliExit } from '../prompts.mjs';
 import { registerInstallCommands } from './install.mjs';
@@ -187,6 +187,58 @@ const registerStatus = (io, program) => {
 };
 
 /**
+ * Register capacity reporting and estimate reset.
+ * @param {Io} io - Process streams and environment
+ * @param {Command} program - Root command
+ */
+const registerCapacity = (io, program) => {
+  const capacity = clientOptions(
+    program
+      .command('capacity')
+      .description('show the local memory pool and admission decision')
+      .option('--reset', 'reset learned memory estimates')
+  );
+  bind(io, capacity, async ctx => {
+    const client = await ctx.client();
+    if (ctx.opts.reset) {
+      const result = await client.post('/capacity/reset', {});
+      ctx.out.result(result, data =>
+        ctx.out.line(`Removed ${data.removed} memory samples`)
+      );
+      return;
+    }
+    const result = await client.get('/capacity');
+    ctx.out.result(result, ({ pool, history }) => {
+      if (!pool) {
+        ctx.out.line('Capacity measurements are not available yet.');
+        return;
+      }
+      ctx.out.line(
+        `Pool ${formatBytes(pool.used)} / ${formatBytes(pool.max)} (${formatBytes(pool.reserved)} reserved for starting jobs)`
+      );
+      ctx.out.line(
+        `Pool free ${formatBytes(pool.poolFree)} · Host free ${formatBytes(pool.hostFree)} · Host reserve ${formatBytes(pool.reserve)}`
+      );
+      ctx.out.line(
+        `Slots by memory ${pool.slots.memory}, CPU ${pool.slots.cpu}, limit ${pool.slots.limit}`
+      );
+      ctx.out.line(
+        `${history.profiles} learned profiles, ${history.stale} stale · ${pool.reason ?? 'Ready to admit'}`
+      );
+      if (pool.nextEstimate) {
+        ctx.out.line(`Next job estimate ${formatBytes(pool.nextEstimate)}`);
+      }
+      for (const job of pool.jobs) {
+        const paused = job.paused ? ' · Paused for memory' : '';
+        ctx.out.line(
+          `${job.id} · ${formatBytes(job.current)} current · ${formatBytes(job.estimate)} estimated · ${formatBytes(job.peak)} peak${paused}`
+        );
+      }
+    });
+  });
+};
+
+/**
  * Registers `vespiary doctor`, which exits 1 when a check fails.
  *
  * @param {Io} io - The process streams and environment
@@ -285,6 +337,7 @@ const registerSetupAndVersion = (io, program) => {
 export const registerSystemCommands = (io, program) => {
   registerDaemon(io, program);
   registerStatus(io, program);
+  registerCapacity(io, program);
   registerDoctor(io, program);
   registerSetupAndVersion(io, program);
   registerInstallCommands(io, program);

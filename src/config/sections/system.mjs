@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { httpUrl, origin, positiveInt, timezone } from '../fields.mjs';
+import { memorySize } from './capacity.mjs';
 
 export const instanceSchema = z
   .strictObject({
@@ -63,10 +64,7 @@ const signingSchema = z
   .prefault({});
 
 export const limitsSchema = z.strictObject({
-  memoryMax: z
-    .string()
-    .regex(/^[1-9]\d{0,5}[MG]$/)
-    .default('6G'),
+  memoryMax: memorySize.nullable().default(null),
   tasksMax: positiveInt.max(4_194_304).default(2048),
   cpuQuota: z
     .string()

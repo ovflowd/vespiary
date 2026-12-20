@@ -5,6 +5,7 @@ import { jobFileSource } from '#cluster/job-files.mjs';
 import { notFound } from '#core/errors.mjs';
 import { launchLimits } from '#executor/controls.mjs';
 import { waitingForMemory } from '#executor/limits.mjs';
+import { liveCapacity } from '#executor/pool.mjs';
 import { JOB_STATES } from '#services/constants.mjs';
 import { removeSchema } from '#services/jobs.mjs';
 import { idCursor } from '#services/utils.mjs';
@@ -217,6 +218,30 @@ const usageFields = (last, limits) => ({
 });
 
 /**
+ * Prefer live cgroup memory, falling back to the executing node's sample.
+ * @param {RouteContext} ctx - Services
+ * @param {import('#services/types.d.ts').Job} job - Requested job
+ * @param {import('#services/types.d.ts').Sample|null} last - Executing node sample
+ * @param {ReturnType<typeof usageFields>} fields - Resource limits and sample
+ */
+const resourceMemory = (ctx, job, last, fields) => {
+  const live = liveCapacity
+    .get(ctx.services)
+    ?.jobs.find(item => item.id === job.id);
+  const sample = last?.data ?? {};
+  const peaks = [live?.peak, job.memoryPeak, sample.memoryPeak]
+    .map(Number)
+    .filter(Number.isFinite);
+  return {
+    ...fields,
+    memoryBytes: live?.current ?? fields.memoryBytes,
+    memoryPeak: Math.max(0, ...peaks) || null,
+    memoryEstimate: live?.estimate ?? sample.memoryEstimate ?? null,
+    pausedForMemory: live?.paused ?? sample.pausedForMemory === true,
+  };
+};
+
+/**
  * @param {RouteContext} ctx - Services
  * @param {import('#services/types.d.ts').Job} job - Requested job
  */
@@ -247,7 +272,10 @@ const jobResources = async (ctx, job) => {
     }
   }
   const waiting = await memoryWait(ctx, job);
-  return { ...usageFields(last, limits), waitingForMemory: waiting };
+  return {
+    ...resourceMemory(ctx, job, last, usageFields(last, limits)),
+    waitingForMemory: waiting,
+  };
 };
 
 /**

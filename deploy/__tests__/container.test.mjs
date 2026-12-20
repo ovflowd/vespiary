@@ -475,7 +475,9 @@ describe('systemd units', () => {
           `${dir} is not on the CLI unit's PATH`
         );
       }
-      if (shipped.has('ExecStart')) {
+      if (name === 'vespiary-memory@.service') {
+        assert.deepEqual(cli.get('ExecStart'), shipped.get('ExecStart'));
+      } else if (shipped.has('ExecStart')) {
         assert.match(
           cli.get('ExecStart')?.[0] ?? '',
           /\bexec-wrapper --socket$/

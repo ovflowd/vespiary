@@ -671,6 +671,11 @@ Beyond the gate:
 
 ## Agent user
 
+The system job pool controller listens on `/run/vespiary-agent/memory.sock`. Only the daemon's user
+may connect. Its root-owned systemd unit writes memory limits and freezer state only within
+`vespiary-agents.slice`. It accepts fixed controller operations and never runs a job or loads the
+daemon's code as root.
+
 The socket service and transient systemd user units bound each job's process tree with
 `MemoryMax`, `TasksMax` and optionally `CPUQuota` ([configuration](configuration.md#executor)).
 The defaults are 6 GiB and 2,048 tasks including threads. Reinstall the socket service on upgrade

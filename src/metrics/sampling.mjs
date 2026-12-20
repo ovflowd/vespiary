@@ -1,10 +1,6 @@
 import { getSamples } from '#cluster/queue.mjs';
-import { installed, isolatedBudget } from '#executor/controls.mjs';
-import {
-  hostMemory,
-  budgetWarning,
-  waitingForMemory,
-} from '#executor/limits.mjs';
+import { waitingForMemory } from '#executor/limits.mjs';
+import { liveCapacity } from '#executor/pool.mjs';
 
 import { collectHostStats, diskFor } from './host.mjs';
 import { createProcessSampler } from './processes.mjs';
@@ -34,18 +30,15 @@ import { tmuxPanePid } from './tmux.mjs';
 const recordHost = async (ctx, log, host) => {
   const dataDisk = diskFor(host.disks, ctx.paths.home);
   try {
-    const { limits } = await ctx.services.settings.get('executor');
-    const memory = await hostMemory(host.memory);
-    let budget;
-    if (ctx.config.executor.agentUser) {
-      const actual = await installed();
-      budget = isolatedBudget(limits, actual);
-    }
+    const capacity = liveCapacity.get(ctx.services);
     await ctx.services.nodes.heartbeat(ctx.nodeId, {
       stats: {
         ...host,
         dataDisk,
-        memoryWarning: budgetWarning(memory.total, limits, budget),
+        memoryWarning:
+          capacity && capacity.requested > capacity.hostTotal
+            ? 'The configured memory pool exceeds host RAM.'
+            : null,
         waitingForMemory: waitingForMemory.has(ctx.services),
       },
     });
@@ -76,7 +69,9 @@ const recordHost = async (ctx, log, host) => {
  */
 const recordProcesses = async (ctx, result) => {
   const samples = getSamples(ctx);
+  const pool = liveCapacity.get(ctx.services);
   for (const job of result.jobs) {
+    const memory = pool?.jobs.find(item => item.id === job.id);
     await samples.record({
       subjectKind: 'job',
       subjectId: job.id,
@@ -89,6 +84,9 @@ const recordProcesses = async (ctx, result) => {
         tasks: job.tasks,
         tasksMax: job.tasksMax,
         memoryMax: job.memoryMax,
+        memoryPeak: memory?.peak ?? null,
+        memoryEstimate: memory?.estimate ?? null,
+        pausedForMemory: memory?.paused ?? false,
       },
     });
   }

@@ -1,0 +1,5 @@
+[Unit]
+Description=Vespiary job memory pool
+
+[Slice]
+MemoryMax=75%

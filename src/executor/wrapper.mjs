@@ -433,7 +433,7 @@ export const runExecWrapper = async options => {
   const run = await startRun(options);
   const { files, mode } = run;
   const { ended, output } = await collectJobOutput(run, runChildren);
-  const resourceError = await wrapperFailure(run.spec);
+  const resource = await wrapperFailure(run.spec);
   // Run as the agent user, whatever the agent left in scratch may be closed to
   // the daemon that removes it later.
   if (run.spec.shared && !run.spec.review) {
@@ -453,7 +453,7 @@ export const runExecWrapper = async options => {
   const status = {
     ...describeExit(run, ended, output),
     ...(run.mergeReport && { mergeReport: run.mergeReport }),
-    ...(resourceError && { resourceError }),
+    ...resource,
     resultText: (resultFile.trim() || output.finalText).slice(
       0,
       RESULT_TEXT_MAX

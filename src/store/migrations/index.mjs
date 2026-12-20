@@ -35,6 +35,7 @@ import * as requestPrincipal from './034_request_principal.mjs';
 import * as requestWaiting from './035_request_waiting.mjs';
 import * as legacyRequestApprovals from './036_legacy_request_approvals.mjs';
 import * as reviewReportPrivacy from './037_review_report_privacy.mjs';
+import * as jobMemory from './038_job_memory.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -77,4 +78,5 @@ export const MIGRATIONS = [
   requestWaiting,
   legacyRequestApprovals,
   reviewReportPrivacy,
+  jobMemory,
 ];

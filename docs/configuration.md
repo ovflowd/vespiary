@@ -223,6 +223,11 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | `swarm.provider`               | `codex`                 | Default provider for jobs; a job may name another                                                                 |
 | `swarm.fallbacks`              | `[]`                    | Ordered targets for unpinned jobs when accounts are unavailable, each a provider or `provider:model`              |
 | `swarm.model`                  | `null`                  | Default model for jobs                                                                                            |
+| `swarm.memory.maxTotal`        | `75%`                   | Node's job pool, as a percentage of RAM or an absolute size in `M` or `G`                                         |
+| `swarm.memory.reserveForHost`  | `10%`                   | RAM left available for the host, in percent, `M` or `G`                                                           |
+| `swarm.memory.auto`            | `true`                  | Use recent job memory peaks for admission                                                                         |
+| `swarm.memory.pressureAvg10`   | `5`                     | Stop admitting at this memory PSI some avg10 percentage                                                           |
+| `swarm.memory.loadPerCpu`      | `1.5`                   | Stop admitting above this one-minute load per available logical CPU                                               |
 | `swarm.maxConcurrentJobs`      | `3`                     | Jobs at once per node; `cluster.capacity` overrides it on one node                                                |
 | `swarm.memoryTokens`           | `1500`                  | Context budget per job or direct message, zero disables injection                                                 |
 | `swarm.memoryEmbeddingModel`   | `nomic-embed-text:v1.5` | Pulled Ollama model for local ranking, or `null` for lexical ranking                                              |
@@ -330,7 +335,7 @@ need HTTPS or `localhost` ([dashboard.md](dashboard.md#reaching-it)).
 | Key                          | Default                          | Meaning                                                                                                                                       |
 | ---------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `executor.launcher`          | `auto`                           | `systemd` (a transient user unit per job, with cgroup accounting), `detached` (a process group) or `auto` (systemd if a user manager answers) |
-| `executor.limits.memoryMax`  | `6G`                             | Memory per job, a positive integer in MiB (`M`) or GiB (`G`)                                                                                  |
+| `executor.limits.memoryMax`  | `null`                           | Optional hard ceiling per job in MiB (`M`) or GiB (`G`)                                                                                       |
 | `executor.limits.tasksMax`   | `2048`                           | Maximum tasks per job, including threads                                                                                                      |
 | `executor.limits.cpuQuota`   | `null`                           | Optional CPU time cap, such as `150%` for one and a half cores                                                                                |
 | `executor.gitUser.name`      | `Vespiary`                       | Author of the commit the executor makes from a job's leftover changes, when no [git profile](cli.md#git) applies                              |
@@ -339,23 +344,7 @@ need HTTPS or `localhost` ([dashboard.md](dashboard.md#reaching-it)).
 | `executor.signing.socket`    | `/run/vespiary-signer/sign.sock` | The signer's unix socket. Jobs never see the key.                                                                                             |
 | `executor.signing.publicKey` | `null`                           | The signer's public key, printed by `vespiary signer setup`; required when signing is on                                                      |
 
-An idle node always admits one eligible job. If the configured budget exceeds usable memory,
-doctor and the dashboard warn that the node can run only one job at a time.
-For additional jobs the node sets aside 15% of RAM and reserves the full memory budget of each
-running or deferred job, regardless of current usage. If the remaining memory cannot cover another
-job, it stays queued and its page and `vespiary jobs show` say **waiting for memory**.
-To run more jobs at once, lower `executor.limits.memoryMax`, for example with
-`vespiary config set executor.limits.memoryMax 2G`. The same views show the latest memory and task
-sample against the executing node's launch limits. Detached jobs show configured budgets.
-A short job can finish between samples. Older jobs may have unknown limits.
-
-Transient systemd units pick up changes on the next launch. For the [agent user](security.md#agent-user),
-rerun `vespiary install service --systemd-system --user vespiary --home /var/lib/vespiary` as root
-with the daemon running, using your installation's user and home. This writes the limits into
-`vespiary-agent@.service` for new jobs. If the daemon is unavailable, the installer uses
-`seed.settings.executor.limits` or the defaults. Until reinstall, isolated jobs reserve the
-larger of the installed and configured memory limits. If the installed limit is unknown or
-unlimited, the node admits one job at a time.
+See [Job capacity](capacity.md) for admission, memory pressure handling and systemd setup.
 
 ### gitPolicy
 

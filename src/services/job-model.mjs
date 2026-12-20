@@ -41,6 +41,19 @@ export const branchOutcome = metadata => {
 };
 
 /**
+ * Include memory outcomes when an executor supplied evidence.
+ * @param {Row} row - Job data
+ */
+const memoryOutcome = row => ({
+  ...(typeof row.memory_peak === 'string' || typeof row.memory_peak === 'number'
+    ? { memoryPeak: Number(row.memory_peak) }
+    : {}),
+  ...(row.failure_kind === 'memory' && {
+    failureKind: /** @type {const} */ ('memory'),
+  }),
+});
+
+/**
  * Maps a `jobs` row. The lease token is a fencing capability: it is left out
  * here and only handed to the leasing node.
  *
@@ -81,6 +94,7 @@ export const toJob = row => ({
   error: row.error ? scrubText(row.error, Infinity) : (row.error ?? null),
   resultSummary: row.result_summary ?? null,
   pid: num(row.pid),
+  ...memoryOutcome(row),
   ...branchOutcome(fromJson(row.metadata, {})),
 });
 
@@ -93,6 +107,11 @@ export const toJob = row => ({
 export const toLeasedJob = row => ({
   ...toJob(row),
   leaseToken: row.lease_token,
+  ...(row.memory_estimate !== null &&
+    row.memory_estimate !== undefined && {
+      memoryEstimate: Number(row.memory_estimate),
+      memoryCeiling: Number(row.memory_ceiling),
+    }),
 });
 /** Never accept evidence supplied as enqueue metadata.
  * @param {Row} row - Leased job

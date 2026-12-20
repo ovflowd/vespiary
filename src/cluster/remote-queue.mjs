@@ -4,6 +4,7 @@ import { unavailable } from '#core/errors.mjs';
 
 import {
   LEASE_HEARTBEAT_TIMEOUT_MS,
+  MEMORY_POOL_FEATURE,
   USAGE_SETTLEMENT_FEATURE,
 } from './constants.mjs';
 import { createPrimaryClient } from './primary.mjs';
@@ -69,11 +70,12 @@ const remoteRecorder = (primary, path) => ({
  *
  * @param {PrimaryClient} primary - The primary's client
  * @param {() => boolean} bindsUsage - Whether the primary accepts an attempt on settlement
+ * @param {() => boolean} memorySupported - Whether the primary accepts memory reports
  * @returns
  * {Pick<RemoteQueueClient, 'heartbeat' | 'markRunning' | 'complete' | 'fail'>}
  * The calls
  */
-const leaseCalls = (primary, bindsUsage) => ({
+const leaseCalls = (primary, bindsUsage, memorySupported) => ({
   /**
    * Extends a lease on the primary, with the heartbeat's short timeout.
    *
@@ -114,7 +116,11 @@ const leaseCalls = (primary, bindsUsage) => ({
     primary.request(
       'POST',
       '/cluster/complete',
-      leaseBody(id, leaseToken, { ...result, ...(bindsUsage() && { attempt }) })
+      leaseBody(id, leaseToken, {
+        ...result,
+        memory: memorySupported() ? result.memory : undefined,
+        ...(bindsUsage() && { attempt }),
+      })
     ),
 
   /**
@@ -132,6 +138,7 @@ const leaseCalls = (primary, bindsUsage) => ({
       '/cluster/fail',
       leaseBody(id, leaseToken, {
         ...failure,
+        memory: memorySupported() ? failure.memory : undefined,
         ...(bindsUsage() && { attempt }),
       })
     ),
@@ -158,9 +165,10 @@ const noteFeatures = (primary, seen) => async (method, path, body, pick) => {
  *
  * @param {ReturnType<typeof noteFeatures>} call - The primary request
  * @param {{ features: string[] | null }} seen - The last advertised features
+ * @param {() => boolean} memorySupported - Whether the primary accepts memory offers
  * @returns {Pick<RemoteQueueClient, 'lease' | 'leasedBy'>} The lease requests
  */
-const leaseRequests = (call, seen) => {
+const leaseRequests = (call, seen, memorySupported) => {
   // A lease call whose response never arrived may still have leased a job:
   // its retry carries the same id.
   /** @type {string | null} */
@@ -185,7 +193,17 @@ const leaseRequests = (call, seen) => {
     async lease(request) {
       pendingLease ??= randomUUID();
 
+      if (
+        request.memory &&
+        !memorySupported() &&
+        request.memory.free < request.memory.ceiling
+      ) {
+        request.memoryBlocked?.(request.memory.ceiling);
+        return null;
+      }
+
       const body = {
+        memory: memorySupported() ? request.memory : undefined,
         requestId: pendingLease,
         capacity: request.capacity ?? null,
         gpuCapacity: request.gpuCapacity ?? null,
@@ -200,6 +218,9 @@ const leaseRequests = (call, seen) => {
       pendingLease = null;
 
       if (!result?.job) {
+        if (result?.memoryBlocked) {
+          request.memoryBlocked?.(result.memoryBlocked);
+        }
         return null;
       }
 
@@ -243,6 +264,9 @@ export const createRemoteQueueClient = options => {
   /** @type {{ features: string[] | null }} */
   const seen = { features: null };
   const call = noteFeatures(primary, seen);
+  /** Whether the primary accepts memory reports. */
+  const memorySupported = () =>
+    seen.features?.includes(MEMORY_POOL_FEATURE) ?? false;
 
   return {
     remote: true,
@@ -297,10 +321,11 @@ export const createRemoteQueueClient = options => {
      */
     syncUpdates: body => primary.request('POST', '/cluster/updates', body),
 
-    ...leaseRequests(call, seen),
+    ...leaseRequests(call, seen, memorySupported),
     ...leaseCalls(
       primary,
-      () => seen.features?.includes(USAGE_SETTLEMENT_FEATURE) === true
+      () => seen.features?.includes(USAGE_SETTLEMENT_FEATURE) === true,
+      memorySupported
     ),
 
     /**

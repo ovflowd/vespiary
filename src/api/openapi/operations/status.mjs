@@ -30,6 +30,26 @@ const DOCS_CLOCK = {
 /** @type {Operation[]} */
 export const STATUS_OPERATIONS = [
   {
+    method: 'GET',
+    path: `${V1}/capacity`,
+    id: 'getCapacity',
+    tag: 'Status',
+    summary: 'Show the local memory pool and admission decision',
+    description:
+      'Returns the node pool snapshot with byte counts, PSI, slots, admission reason and project-scoped job segments, plus counts of learned and stale profiles. The pool is null before the first scheduler reading.',
+    roles: READ,
+    projects: 'scoped',
+  },
+  {
+    method: 'POST',
+    path: `${V1}/capacity/reset`,
+    id: 'resetCapacityHistory',
+    tag: 'Status',
+    summary: 'Reset learned peak memory estimates',
+    body: 'none',
+    roles: ADMIN,
+  },
+  {
     method: 'POST',
     path: `${V1}/memories`,
     id: 'memoryCommand',

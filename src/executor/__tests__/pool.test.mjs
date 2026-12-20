@@ -1,0 +1,279 @@
+import assert from 'node:assert/strict';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { it } from 'node:test';
+
+import { writeJsonAtomic } from '#core/fs.mjs';
+import { createExecutorHarness } from '#test/executor.mjs';
+import { createProject } from '#test/services.mjs';
+
+import { STOP_FILE } from '../constants.mjs';
+import { newTrackedJob } from '../job-files.mjs';
+import { heartbeat, monitor } from '../monitor.mjs';
+import { jobCeiling, poolHeadroom, resolveMemory } from '../pool-model.mjs';
+import { pressureOrder, relievePressure } from '../pool-pressure.mjs';
+import { createRuntime } from '../runtime.mjs';
+import { freshState } from '../state.mjs';
+
+const gib = 2 ** 30;
+const host = { total: 16 * gib, available: 12 * gib };
+const pool = 12 * gib;
+const reserve = 1.6 * gib;
+
+it('admits more light jobs under the same pool cap', () => {
+  const light = {
+    current: gib,
+    anonymous: gib,
+    estimate: 2 * gib,
+    ceiling: 6 * gib,
+    ramping: false,
+  };
+  const heavy = { ...light, current: 5 * gib };
+  const roomyHost = { total: 28 * gib, available: 26 * gib };
+  const lightHeadroom = poolHeadroom(
+    roomyHost,
+    { max: pool, reserve, sliceUsage: 3 * gib },
+    [light, light, light]
+  );
+  const heavyHeadroom = poolHeadroom(
+    roomyHost,
+    { max: pool, reserve, sliceUsage: 10 * gib },
+    [heavy, heavy]
+  );
+  assert.equal(Math.floor(lightHeadroom.free / light.estimate), 4);
+  assert.equal(Math.floor(heavyHeadroom.free / light.estimate), 1);
+});
+
+it('charges launch reservations and unknown cgroups while preserving host headroom', () => {
+  const starting = {
+    current: gib,
+    anonymous: gib,
+    estimate: 2 * gib,
+    ceiling: 6 * gib,
+    ramping: true,
+  };
+  const unknown = { ...starting, current: null, ramping: false };
+  const reading = poolHeadroom(
+    { ...host, available: 9 * gib },
+    { max: pool, reserve: 2 * gib, sliceUsage: 2 * gib },
+    [starting, unknown]
+  );
+  assert.deepEqual(reading, {
+    used: 2 * gib,
+    reserved: 7 * gib,
+    poolFree: 3 * gib,
+    free: 0,
+  });
+});
+
+it('does not credit reclaimable cache against host memory reservations', () => {
+  const reading = { total: 10 * gib, available: 8 * gib };
+  const limits = { max: 12 * gib, reserve: gib, sliceUsage: 6 * gib };
+  const job = {
+    current: 6 * gib,
+    anonymous: 0,
+    estimate: 6 * gib,
+    ceiling: 6 * gib,
+    ramping: false,
+  };
+  assert.ok(poolHeadroom(reading, limits, [job]).free < job.estimate);
+  assert.ok(
+    poolHeadroom(reading, limits, [{ ...job, anonymous: null }]).free <
+      job.estimate
+  );
+  assert.equal(
+    poolHeadroom({ ...reading, available: 4 * gib }, limits, [
+      { ...job, anonymous: 6 * gib },
+    ]).free,
+    3 * gib
+  );
+});
+
+it('resolves absolute and percent limits and keeps old configured ceilings', () => {
+  assert.equal(resolveMemory('75%', host.total), pool);
+  assert.equal(resolveMemory('8G', host.total), 8 * gib);
+  assert.equal(jobCeiling('6G', 10 * gib), 6 * gib);
+  assert.equal(jobCeiling(null, 10 * gib), 5 * gib);
+});
+
+it('throttles the largest low priority unit before pausing the one with least progress', () => {
+  const base = {
+    projectId: 'p',
+    title: 'Build',
+    current: gib,
+    peak: gib,
+    estimate: gib,
+    ceiling: 4 * gib,
+    ramping: false,
+    paused: false,
+  };
+  const jobs = [
+    { ...base, id: 'large', priority: 1, progress: 5, current: 3 * gib },
+    { ...base, id: 'new', priority: 1, progress: 0 },
+    { ...base, id: 'important', priority: 2, progress: 0, current: 4 * gib },
+  ];
+  assert.equal(pressureOrder(jobs, false)[0]?.id, 'large');
+  assert.equal(pressureOrder(jobs, true)[0]?.id, 'new');
+});
+
+it('holds admission while throttling, freezes once and thaws after recovery', async () => {
+  await using harness = await createExecutorHarness();
+  const project = await createProject(harness.services);
+  const bin = join(harness.paths.home, 'bin');
+  const log = join(bin, 'memory-controls');
+  await writeFile(
+    join(bin, 'systemctl'),
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\n`,
+    { mode: 0o700 }
+  );
+  const runtime = createRuntime(
+    harness.ctx,
+    { env: { PATH: bin } },
+    { /** No external lease to release. */ release() {} }
+  );
+  const jobs = [];
+  for (const [title, current, progress, priority] of [
+    /** @type {const} */ (['Heavy', 3 * gib, 55, 1]),
+    /** @type {const} */ (['Short', gib, 2, 1]),
+    /** @type {const} */ (['Finalizing', 4 * gib, 0, 0]),
+  ]) {
+    await harness.services.queue.enqueue(
+      { title, project: project.id, prompt: title },
+      { by: 'test' }
+    );
+    const job = await harness.services.queue.lease({
+      nodeId: 'n1',
+      memory: { free: 8 * gib, ceiling: 4 * gib, auto: false },
+    });
+    assert.ok(job);
+    const item = newTrackedJob(harness.clock, job, freshState(job));
+    item.state.launcher = 'systemd';
+    item.finishing = title === 'Finalizing';
+    runtime.tracked.set(job.id, item);
+    jobs.push({
+      id: job.id,
+      title,
+      projectId: project.id,
+      current,
+      peak: current,
+      progress,
+      priority,
+      estimate: gib,
+      ceiling: 4 * gib,
+      ramping: false,
+      paused: false,
+    });
+  }
+  const snapshot = /** @type {import('../pool.mjs').PoolSnapshot} */ ({
+    jobs,
+    at: harness.clock.now(),
+    pressure: true,
+    reason: 'Memory pressure',
+  });
+  await relievePressure(runtime, snapshot);
+  await relievePressure(runtime, snapshot);
+  assert.equal(
+    jobs.some(job => job.paused),
+    false
+  );
+  harness.clock.advance(15_000);
+  snapshot.at = harness.clock.now();
+  await relievePressure(runtime, snapshot);
+  assert.equal(jobs.find(job => job.paused)?.title, 'Short');
+  snapshot.pressure = false;
+  snapshot.reason = null;
+  await relievePressure(runtime, snapshot);
+  assert.equal(snapshot.reason, 'Paused for memory');
+  harness.clock.advance(20_000);
+  snapshot.at = harness.clock.now();
+  await relievePressure(runtime, snapshot);
+  assert.equal(
+    jobs.some(job => job.paused),
+    false
+  );
+  const commands = await readFile(log, 'utf8');
+  assert.match(commands, /--user freeze vespiary-job-/);
+  assert.match(commands, /--user thaw vespiary-job-/);
+  assert.ok(commands.indexOf('set-property') < commands.indexOf('freeze'));
+});
+
+for (const timeout of [true, false]) {
+  it(`thaws and stops a frozen job after its ${timeout ? 'deadline' : 'pause limit'} under sustained pressure`, async () => {
+    await using harness = await createExecutorHarness();
+    const project = await createProject(harness.services);
+    await harness.services.queue.enqueue(
+      { title: 'Build', project: project.id, prompt: 'Build' },
+      { by: 'test' }
+    );
+    const job = await harness.services.queue.lease({ nodeId: 'n1' });
+    assert.ok(job);
+    const files = harness.paths.job(job.id);
+    await mkdir(files.dir, { recursive: true });
+    const bin = join(harness.paths.home, 'bin');
+    const log = join(bin, 'memory-controls');
+    await writeFile(
+      join(bin, 'systemctl'),
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\n`,
+      { mode: 0o700 }
+    );
+    const runtime = createRuntime(
+      harness.ctx,
+      { env: { PATH: bin } },
+      { /** No external lease to release. */ release() {} }
+    );
+    const now = harness.clock.now();
+    const stopAfter = timeout ? 10_000 : 60_000;
+    const state = freshState(job);
+    Object.assign(state, {
+      phase: 'launched',
+      launcher: 'systemd',
+      timeoutAt: now + (timeout ? 10_000 : 600_000),
+      memoryPausedAt: now,
+    });
+    const item = newTrackedJob(harness.clock, job, state);
+    item.pid = { pid: process.pid, startTime: null, agentPid: process.pid };
+    runtime.tracked.set(job.id, item);
+    runtime.memoryPressureSince = now;
+    await harness.services.queue.markRunning(job.id, job.leaseToken, {});
+    harness.clock.advance(5_000);
+    await monitor(runtime);
+    assert.equal(item.stopping, null);
+    assert.equal(state.memoryPausedAt, now);
+
+    await heartbeat(runtime);
+    harness.clock.advance(stopAfter - 5_000);
+    await heartbeat(runtime);
+    await monitor(runtime);
+    const reason = timeout ? 'timeout' : 'memory-pause';
+    assert.equal(item.stopping, reason);
+    assert.equal(state.memoryPausedAt, undefined);
+    const commands = await readFile(log, 'utf8');
+    assert.match(commands, /--user thaw vespiary-job-/);
+    await Promise.all(runtime.inflight);
+    const request = await readFile(join(files.dir, STOP_FILE), 'utf8');
+    assert.equal(request.trim(), reason);
+
+    await writeJsonAtomic(files.status, {
+      attempt: state.attempt,
+      exitCode: 1,
+      signal: null,
+      reason: 'timeout',
+      error: null,
+      isError: true,
+      sessionId: null,
+      resultText: '',
+      usage: [],
+      startedAt: now,
+      finishedAt: harness.clock.now(),
+    });
+    runtime.flags.running = true;
+    await monitor(runtime);
+    await Promise.all(runtime.inflight);
+    const finished = await harness.services.jobs.get(job.id);
+    assert.ok(!['leased', 'running'].includes(finished.state));
+    assert.match(
+      finished.error ?? '',
+      timeout ? /timed out/ : /memory pressure persisted/
+    );
+  });
+}

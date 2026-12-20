@@ -81,12 +81,18 @@ export const NodeName = ({ id, name, pid }) => {
  * @returns {Markup} Resource entries
  */
 const JobResources = ({ job }) => html`
+  ${job.resources?.pausedForMemory ? html`<${Entry} term="State">Paused for memory<//>` : null}
+  ${job.failureKind === 'memory' ? html`<${Entry} term="Failure">Memory<//>` : null}
   ${job.resources?.waitingForMemory ? html`<${Entry} term="Queue">waiting for memory<//>` : null}
   ${
     job.resources
       ? html`<${Entry} term="Memory"
             >${bytes(job.resources.memoryBytes)} /
             ${bytes(job.resources.memoryMax)}<//
+          >
+          <${Entry} term="Peak memory">${bytes(job.resources.memoryPeak)}<//>
+          <${Entry} term="Memory estimate"
+            >${bytes(job.resources.memoryEstimate)}<//
           >
           <${Entry} term="Tasks"
             >${job.resources.tasks ?? DASH} /

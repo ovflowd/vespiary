@@ -36,15 +36,16 @@ const SECRET_NAME = /apiKey|token|secret|password/i;
 const emptyValue = nullable => (nullable ? null : undefined);
 
 /**
- * A field whose value is edited on another page.
+ * A field whose value has a dedicated editor.
  *
- * @param {{ label: Markup, managed: { label: string, href: string } }} props
+ * @param {{ label: Markup, managed: { label: string, href?: string } }} props
  * - The label and where it is edited
- * @returns {Markup} A link to that page
+ * @returns {Markup} Where to edit the field
  */
 export const ManagedField = ({ label, managed }) =>
   html`<p class="small">
-    ${label}: managed on the <a href=${managed.href}>${managed.label}</a>.
+    ${label}: managed in
+    ${managed.href ? html`<a href=${managed.href}>${managed.label}</a>` : managed.label}.
   </p>`;
 
 /**

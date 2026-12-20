@@ -8,7 +8,7 @@ import { TabPanel } from '../../components/tabs.mjs';
 import { ErrorNotice, FormError, Loading, Time } from '../../components/ui.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
 import { plural } from '../../lib/format.mjs';
-import { useResource, useSubmit } from '../../lib/hooks.mjs';
+import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import {
   hostsSuffix,
@@ -22,7 +22,7 @@ import {
   entryKeys,
   settingsPath,
 } from '../../lib/settings-search.mjs';
-import { loadSection, needsForce, patchSection } from '../../lib/settings.mjs';
+import { needsForce, patchSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { offerRestart } from '../orchestrator/switch-form.mjs';
 
@@ -218,16 +218,9 @@ const SectionActions = ({ section, dirty, busy, onReset, onDiscard }) =>
  * The stored values of a section and the edited copy, which follows the stored
  * one while unchanged.
  *
- * @param {string} section - The settings section
- * @returns
- * {{ entry: Resource<SettingsEntry>, draft: any, dirty: boolean, edit: (next: any) => void, discard: () => void, saved: () => Promise<void> }}
- * The stored entry, the edited values, whether they differ, and the edit,
- * discard and after-save actions
+ * @param {Resource<SettingsEntry | undefined>} entry - The shared stored entry
  */
-const useSectionDraft = section => {
-  const entry = useResource(() => loadSection(section), [section], {
-    events: ['settings.changed'],
-  });
+const useSectionDraft = entry => {
   const [draft, setDraft] = useState(/** @type {any} */ (null));
   const [dirty, setDirty] = useState(false);
 
@@ -255,7 +248,7 @@ const useSectionDraft = section => {
     await entry.reload();
   };
 
-  return { entry, draft, dirty, edit, discard, saved };
+  return { draft, dirty, edit, discard, saved };
 };
 
 /**
@@ -321,7 +314,7 @@ const useOpenTab = ({ section, entries, tab, query, matches }) => {
 export const useSectionTabs = ({ section, schema, tab, query, matches }) => {
   const nodes = useNodes(section === 'providers');
   const entries =
-    entryKeys(schema)?.filter(
+    entryKeys(schema, section)?.filter(
       key =>
         key === tab || matches?.entries.has(key) || providerShown(key, nodes)
     ) ?? null;
@@ -415,13 +408,12 @@ const restartChanges = async (previous, draft) => {
  * section with several groups shows one tab per group and saves as a whole.
  *
  * @param
- * {{ section: string, tabs: ReturnType<typeof useSectionTabs>, matches?: SectionMatches }}
- * props - The section, its tab state and its search matches
+ * {{ section: string, tabs: ReturnType<typeof useSectionTabs>, matches?: SectionMatches, entry: Resource<SettingsEntry | undefined> }}
+ * props - Section, tabs, search matches and shared stored entry
  * @returns {Markup} The form
  */
-export const SectionEditor = ({ section, tabs, matches }) => {
-  const { entry, draft, dirty, edit, discard, saved } =
-    useSectionDraft(section);
+export const SectionEditor = ({ section, tabs, matches, entry }) => {
+  const { draft, dirty, edit, discard, saved } = useSectionDraft(entry);
   const form = useSubmit(
     async () => {
       await saveSection(section, withoutManaged(section, draft), entry.data);

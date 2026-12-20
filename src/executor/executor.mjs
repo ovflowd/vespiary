@@ -7,6 +7,7 @@ import { watchExhaustion } from './exhaustion.mjs';
 import { retryUsage } from './job-usage.mjs';
 import { fill, release, tick } from './leasing.mjs';
 import { heartbeat, monitor } from './monitor.mjs';
+import { resumeMemoryJob } from './pool-pressure.mjs';
 import { tryReady } from './readiness.mjs';
 import { createRuntime, hold } from './runtime.mjs';
 import { stopJob } from './stop.mjs';
@@ -212,6 +213,9 @@ export const createExecutor = (ctx, options = {}) => {
       await withTimeout(drain(inflight), STOP_DRAIN_MS);
 
       for (const item of tracked.values()) {
+        if (item.state.memoryPausedAt !== undefined) {
+          await resumeMemoryJob(runtime, item);
+        }
         item.resourceWatch?.abort();
         clearTimeout(item.killTimer ?? undefined);
       }

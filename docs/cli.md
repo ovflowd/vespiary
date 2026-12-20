@@ -198,6 +198,12 @@ The rest are groups of subcommands:
 `gate`, `exec-wrapper`, `sign`, `git-sign` and `signer serve` are internal: the gate hook, the job
 launcher, the commit signer and the signing program of [git profiles](#git).
 
+## Capacity
+
+`vespiary capacity` shows the connected node's memory pool, job estimates and the next
+admission constraint. Use `--json` for the full reading or `--reset` to clear learned peaks
+as an admin. See [Job capacity](capacity.md).
+
 ## The dashboard, in commands
 
 Open **CLI commands** with the terminal button in a dashboard header to copy a command.

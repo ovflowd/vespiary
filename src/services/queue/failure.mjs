@@ -20,6 +20,8 @@ import { jobSubject } from './rows.mjs';
  * @typedef {object} Failure
  * @property {string} error - What went wrong
  * @property {boolean} [modelRejected] - Confirmed by the agent
+ * @property {boolean} [memoryRetry] - A free retry after OOM
+ * @property {boolean} [memoryFailure] - A confirmed OOM
  * @property {boolean} retryable - Whether another attempt may succeed
  * @property {number | null} [exitCode] - The agent's exit code
  * @property {JobFailure['usageLimited']} [usageLimited] - Its account hit a
@@ -47,8 +49,12 @@ import { jobSubject } from './rows.mjs';
  * @param {number} attempts - The attempts made, this one included
  * @returns {FailureOutcome} The outcome
  */
-const failureOutcome = (row, { retryable, usageLimited }, attempts) => {
-  if (usageLimited) {
+const failureOutcome = (
+  row,
+  { retryable, usageLimited, memoryRetry },
+  attempts
+) => {
+  if (usageLimited || memoryRetry) {
     return 'requeued';
   }
 
@@ -60,12 +66,26 @@ const failureOutcome = (row, { retryable, usageLimited }, attempts) => {
 };
 
 /**
+ * Classify why a job went back to the queue.
+ * @param {{usageLimited?: JobFailure['usageLimited'],modelRejected:boolean,memoryRetry?:boolean}} reason - Failure flags
+ */
+const requeueReason = reason => {
+  if (reason.usageLimited) {
+    return 'usage_limit';
+  }
+  if (reason.modelRejected) {
+    return 'model_rejected';
+  }
+  return reason.memoryRetry ? 'memory' : 'retry';
+};
+
+/**
  * The update and event for a failure's outcome.
  *
  * @param {QueueDeps} deps - The clock and backoff
  * @param {Row} row - The job's row
  * @param
- * {{ outcome: FailureOutcome, common: SqlValue[], modelRejected:boolean, incompatible:boolean, attempts: number, usageLimited?: JobFailure['usageLimited'] }}
+ * {{ outcome: FailureOutcome, common: SqlValue[], modelRejected:boolean, incompatible:boolean, attempts: number, memoryRetry?: boolean, usageLimited?: JobFailure['usageLimited'] }}
  * failure - The outcome, the leading parameters every outcome sets
  * (attempts, error, exit code), the attempt count and the usage limit, if any
  * @returns {FailureChange} The change
@@ -101,12 +121,12 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
 
   const availableAt =
     usageLimited?.availableAt ??
-    (failure.modelRejected ? now : now + backoffMs(attempts));
-  let reason = failure.modelRejected ? 'model_rejected' : 'retry';
+    (failure.modelRejected || failure.memoryRetry
+      ? now
+      : now + backoffMs(attempts));
   const metadata = schedulingMetadata(row);
   delete metadata.usageLimitUntil;
   if (usageLimited) {
-    reason = 'usage_limit';
     if (availableAt > now) {
       metadata.providerCooldowns = {
         ...metadata.providerCooldowns,
@@ -127,7 +147,7 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
     params: [...common, availableAt, now, toJson(metadata)],
     event: 'job.requeued',
     extra: {
-      reason,
+      reason: requeueReason(failure),
       availableAt,
     },
   };
@@ -182,7 +202,8 @@ export const applyFailure = async (deps, row, failure) => {
   const requeues = schedulingMetadata(row).usageLimitRequeues ?? 0;
   const usageLimited =
     requeues < MAX_USAGE_LIMIT_REQUEUES ? failure.usageLimited : undefined;
-  const attempts = Number(row.attempts) + (usageLimited ? 0 : 1);
+  const spentAttempt = !usageLimited && !failure.memoryRetry;
+  const attempts = Number(row.attempts) + Number(spentAttempt);
   let error = scrubText(failure.error, JOB_ERROR_MAX, failure.guardToken);
   const modelRejected = rejectedModel(failure, usageLimited);
   let outcome = failureOutcome(row, { ...failure, usageLimited }, attempts);
@@ -201,6 +222,7 @@ export const applyFailure = async (deps, row, failure) => {
     outcome,
     modelRejected,
     incompatible,
+    memoryRetry: failure.memoryRetry,
     common: [attempts, error, failure.exitCode ?? null],
     attempts,
     usageLimited,
@@ -227,6 +249,7 @@ export const applyFailure = async (deps, row, failure) => {
     attempts,
     error,
     ...change.extra,
+    ...(failure.memoryFailure && { failureKind: 'memory' }),
   });
 
   return outcome;

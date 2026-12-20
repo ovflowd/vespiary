@@ -13,6 +13,7 @@ the reference lists every command, setting and route.
 ## Guides
 
 - [Git policy](git.md) for delivery, cleanup and hooks
+- [Job capacity](capacity.md) for memory admission, pressure handling and settings
 - [Merge queue](merge-queue.md) status and protected branch safeguards
 - [Dashboard](dashboard.md): the pages, the first sign-in with a passkey, and reaching it remotely
 - [Memories](memories.md) for shared, project and personal job context

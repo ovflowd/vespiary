@@ -419,6 +419,16 @@ describe('node tunnel', () => {
     );
     const secondCode = await closeCode(second.ws);
     assert.equal(secondCode, 4002, 'no generic forwarding');
+    await waitUntil(
+      async () => {
+        const events = await primary.services.eventsLog.list({
+          types: ['node.tunnel'],
+          subjectId: 'n_strict',
+        });
+        return events.some(event => event.data.state === 'down');
+      },
+      { what: 'the server to record the second tunnel closing' }
+    );
 
     const third = /** @type {{ ws: WebSocket }} */ (
       await rawTunnel(url, headers)

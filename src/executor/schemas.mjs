@@ -69,6 +69,7 @@ const tokenCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 export const jobStatusSchema = z.object({
   mergeReport: z.array(z.string().max(100)).max(64).optional(),
   resourceError: z.string().max(120).optional(),
+  memoryPeak: z.number().int().nonnegative().optional(),
   attempt: z.string().optional(),
   exitCode: z.number().int().nullable(),
   signal: z.string().max(32).nullable(),
@@ -120,6 +121,7 @@ export const agentRequestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('gpu') }),
   z.strictObject({
     op: z.literal('launch'),
+    holdForMemory: z.literal(true).optional(),
     jobId: z.string().min(1).max(128),
     env: z.record(z.string(), z.string()),
   }),

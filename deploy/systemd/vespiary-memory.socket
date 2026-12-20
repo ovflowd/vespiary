@@ -1,0 +1,15 @@
+[Unit]
+Description=Vespiary memory pool control
+Requires=vespiary-agents.slice
+After=vespiary-agents.slice
+
+[Socket]
+ListenStream=/run/vespiary-agent/memory.sock
+SocketUser=vespiary
+SocketMode=0600
+DirectoryMode=0755
+Accept=yes
+MaxConnections=16
+
+[Install]
+WantedBy=sockets.target

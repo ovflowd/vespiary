@@ -1,8 +1,9 @@
-import { readdir, rename, rm } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { link, readdir, rm, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
-  pathExists,
+  isNotFound,
   readJsonFile,
   readTextFile,
   writeFileAtomic,
@@ -112,12 +113,18 @@ export const resetAttempt = async (paths, job) => {
     await rm(file, { force: true });
   }
 
-  const previous = Math.max(1, job.attempts);
+  const archive = randomUUID();
   for (const file of [files.output, files.stderr, files.setup]) {
-    const exists = await pathExists(file);
-    if (exists) {
-      await rename(file, `${file}.${previous}`);
+    try {
+      // rename would replace an earlier archive at the same path.
+      await link(file, `${file}.${archive}`);
+    } catch (error) {
+      if (isNotFound(error)) {
+        continue;
+      }
+      throw error;
     }
+    await unlink(file);
   }
 };
 

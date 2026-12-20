@@ -4,14 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { limitsSchema } from '#config/sections/system.mjs';
-
-import {
-  budgetWarning,
-  hostMemory,
-  jobReservation,
-  memorySlots,
-} from '../limits.mjs';
+import { hostMemory } from '../limits.mjs';
+import { anonymousMemory } from '../pool-cgroup.mjs';
 
 const gib = 2 ** 30;
 
@@ -25,6 +19,7 @@ const hierarchy = async (t, groups = '0::/parent/job') => {
   const membership = join(root, 'cgroup');
   await writeFile(membership, groups);
   return {
+    root,
     /** @param {string} name - Relative path
      * @param {Record<string,number|string>} files - Controller values
      */
@@ -44,13 +39,17 @@ const hierarchy = async (t, groups = '0::/parent/job') => {
 };
 
 describe('cgroup memory admission', () => {
-  for (const { kind, stat, legacy } of [
-    { kind: 'cache-heavy', stat: `anon 0\nfile ${5 * gib}\n` },
-    { kind: 'anonymous-heavy', stat: `anon ${5 * gib}\nfile 0\n` },
+  for (const { kind, stat, legacy, anonymous } of [
+    { kind: 'cache-heavy', anonymous: 0, stat: `anon 0\nfile ${5 * gib}\n` },
+    {
+      kind: 'anonymous-heavy',
+      anonymous: 5 * gib,
+      stat: `anon ${5 * gib}\nfile 0\n`,
+    },
     { kind: 'v1 RSS', stat: `total_rss ${5 * gib}\n`, legacy: true },
     { kind: 'unreadable' },
   ]) {
-    it(`reserves the full budget with ${kind} stats`, async t => {
+    it(`accounts for total cgroup usage with ${kind} stats`, async t => {
       const tree = await hierarchy(
         t,
         legacy ? '3:memory:/parent/job' : '0::/parent/job'
@@ -66,41 +65,11 @@ describe('cgroup memory admission', () => {
         await tree.level(dir, { stat });
       }
       const memory = await tree.read(16 * gib);
-      const budget = 6 * gib;
-      const reserved = jobReservation(
-        budget,
-        [{ limits: { memoryMax: budget } }],
-        0
-      );
       assert.equal(memory.available, 11 * gib);
-      assert.equal(reserved, budget);
-      assert.equal(memorySlots(memory, budget, reserved), 0);
+      const anon = await anonymousMemory(join(tree.root, dir));
+      assert.equal(anon, anonymous ?? null);
     });
   }
-
-  it('keeps the full reservation when processes share pages and counters are unavailable', () => {
-    const memory = { total: 10 * gib, available: 7 * gib };
-    const budget = 4 * gib;
-    const shared = 2 * gib;
-    const summedRss = shared * 2;
-    assert.equal(memorySlots(memory, budget, budget - summedRss), 1);
-    const reserved = jobReservation(budget, [{}], 0);
-    assert.equal(reserved, budget);
-    assert.equal(memorySlots(memory, budget, reserved), 0);
-  });
-
-  it('admits an oversized job only when idle even with all memory available', () => {
-    const memory = { total: 6 * gib, available: 6 * gib };
-    const budget = 6 * gib;
-    assert.equal(memorySlots(memory, budget, 0, true), 1);
-    assert.equal(memorySlots(memory, budget, 0, false), 0);
-  });
-
-  it('warns when the installed reservation exceeds usable memory', () => {
-    const limits = limitsSchema.parse({ memoryMax: '2G' });
-    assert.equal(budgetWarning(4 * gib, limits), null);
-    assert.ok(budgetWarning(4 * gib, limits, 6 * gib));
-  });
 
   for (const [host, leaf] of [
     [64, 16],
@@ -116,11 +85,6 @@ describe('cgroup memory admission', () => {
       await tree.level('parent', { max: 4 * gib, current: gib });
       const memory = await tree.read(host * gib);
       assert.deepEqual(memory, { total: 4 * gib, available: 3 * gib });
-      assert.equal(memorySlots(memory, 6 * gib, 0, true), 1);
-      assert.equal(memorySlots(memory, 6 * gib, 6 * gib), 0);
-      assert.ok(
-        budgetWarning(memory.total, limitsSchema.parse({ memoryMax: '6G' }))
-      );
     });
   }
 
@@ -177,8 +141,6 @@ describe('cgroup memory admission', () => {
     });
     const memory = await tree.read(64 * gib);
     assert.deepEqual(memory, { total: 4 * gib, available: 3 * gib });
-    assert.equal(memorySlots(memory, 6 * gib, 0, true), 1);
-    assert.equal(memorySlots(memory, 6 * gib, 6 * gib), 0);
   });
 
   it('follows the v1 memory controller on hybrid hosts', async t => {

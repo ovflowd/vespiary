@@ -407,7 +407,7 @@ const installUnit = async ctx => {
     return;
   }
   const result = await installService({
-    seedExecutor: config.seed.settings.executor,
+    settingsSeed: config.seed.settings,
     scope: system ? 'system' : 'user',
     print: Boolean(opts.print),
     start: opts.start,

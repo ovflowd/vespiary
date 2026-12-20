@@ -107,6 +107,11 @@ const launchUnit = async (request, argv) => {
       SYSTEMD_RUN_FLAGS.collect,
       SYSTEMD_RUN_FLAGS.quiet,
       `${SYSTEMD_RUN_FLAGS.workingDirectory}=${request.cwd}`,
+      ...(request.slice ? [`--slice=${request.slice}`] : []),
+      ...(request.memoryHigh &&
+      properties.some(property => property.startsWith('MemoryMax='))
+        ? [`--property=MemoryHigh=${request.memoryHigh}`]
+        : []),
       ...properties
         .filter(property => unitLimits(request.limits).includes(property))
         .map(property => `--property=${property}`),

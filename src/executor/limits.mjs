@@ -13,7 +13,7 @@ import { limitsSchema } from '#config/sections/system.mjs';
  * @returns {string[]} Service directives
  */
 export const unitLimits = (limits = limitsSchema.parse({})) => [
-  `MemoryMax=${limits.memoryMax}`,
+  ...(limits.memoryMax ? [`MemoryMax=${limits.memoryMax}`] : []),
   `TasksMax=${limits.tasksMax}`,
   ...(limits.cpuQuota ? [`CPUQuota=${limits.cpuQuota}`] : []),
   'OOMPolicy=continue',
@@ -26,23 +26,9 @@ export const unitLimits = (limits = limitsSchema.parse({})) => [
  * @returns {number} Bytes
  */
 export const memoryBytes = size =>
-  Number(size.slice(0, -1)) * (size.endsWith('G') ? 2 ** 30 : 2 ** 20);
-
-/**
- * Leaves 15% for the OS and other work, including the daemon.
- *
- * @param {{available:number,total:number}} memory - Host reading
- * @param {number} budget - Bytes per new job
- * @param {number} reserved - Full budgets of running and deferred jobs
- * @param {boolean} [idle] - No tracked or deferred leases on this node
- * @returns {number} Additional jobs that fit
- */
-export const memorySlots = (memory, budget, reserved, idle = false) => {
-  return Math.max(
-    idle ? 1 : 0,
-    Math.floor((memory.available - memory.total * 0.15 - reserved) / budget)
-  );
-};
+  /[MG]$/.test(size)
+    ? Number(size.slice(0, -1)) * (size.endsWith('G') ? 2 ** 30 : 2 ** 20)
+    : Number(size);
 
 /**
  * @param {string} path - Controller file
@@ -66,21 +52,6 @@ const memoryGroup = async (root, membership) => {
   const path = legacy?.[1] ?? groups.match(/^0::(\/.*)$/m)?.[1];
   const mount = legacy ? join(root, 'memory') : root;
   return path ? { legacy, mount, path: normalize(path) } : null;
-};
-
-/**
- * A job can release memory before the host sample, so crediting its usage
- * could count the same bytes twice. Keep larger launch limits on reload.
- * @param {number} budget - Bytes per new job
- * @param {Iterable<{limits?: {memoryMax:number|null}}>} tracked - Running leases
- * @param {number} deferred - Leases waiting to start
- */
-export const jobReservation = (budget, tracked, deferred) => {
-  let reserved = deferred * budget;
-  for (const job of tracked) {
-    reserved += Math.max(budget, job.limits?.memoryMax ?? 0);
-  }
-  return reserved;
 };
 
 /** @typedef {{total:number,available:number}} HostMemory */
@@ -144,22 +115,3 @@ export const hostMemory = async (
 
 /** @type {WeakSet<Services>} */
 export const waitingForMemory = new WeakSet();
-
-/** @param {number} total - Host memory
- * @param {JobLimits} limits - Local settings
- * @param {number} [budget] - Reservation including installed isolated limits
- */
-export const budgetWarning = (
-  total,
-  limits,
-  budget = memoryBytes(limits.memoryMax)
-) => {
-  if (total <= 0 || budget <= total * 0.85) {
-    return null;
-  }
-  const label =
-    budget === memoryBytes(limits.memoryMax)
-      ? `Job memory budget ${limits.memoryMax}`
-      : 'Isolated job memory reservation';
-  return `${label} exceeds usable host memory. Only one job can run at a time.`;
-};

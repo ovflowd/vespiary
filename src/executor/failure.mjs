@@ -68,6 +68,9 @@ export const describeFailure = (item, status, rawTail) => {
   const stderrTail = scrubText(rawTail, Infinity, item.token);
   const tail = shortTail(stderrTail);
   const withTail = tail ? `: ${tail}` : '';
+  if (item.stopping === 'memory-pause') {
+    return 'memory pressure persisted for one minute while the job was paused';
+  }
   if (item.stopping === 'timeout') {
     return `timed out after ${item.state.timeoutMin} min (swarm.jobTimeoutMin)`;
   }

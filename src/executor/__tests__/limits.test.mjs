@@ -12,9 +12,9 @@ import {
   waitForState,
 } from '#test/executor.mjs';
 
-import { delegated, installedLimits, isolatedBudget } from '../controls.mjs';
+import { delegated, installedLimits } from '../controls.mjs';
 import { launchWrapper } from '../launcher.mjs';
-import { memoryBytes, memorySlots, unitLimits } from '../limits.mjs';
+import { memoryBytes, unitLimits } from '../limits.mjs';
 import { readCgroupStats } from '../proc.mjs';
 import {
   causedExit,
@@ -26,15 +26,12 @@ import {
 const journal = message => JSON.stringify({ MESSAGE: message });
 
 describe('job limits', () => {
-  it('reserves the installed isolated ceiling until reinstall', () => {
+  it('reads the installed isolated ceiling and CPU quota', () => {
     const actual = installedLimits(
       'MemoryMax=6442450944\nTasksMax=1024\nCPUQuotaPerSecUSec=750ms'
     );
     assert.equal(actual.cpuQuota, '75%');
-    assert.equal(
-      isolatedBudget(limitsSchema.parse({ memoryMax: '2G' }), actual),
-      memoryBytes('6G')
-    );
+    assert.equal(actual.memoryMax, memoryBytes('6G'));
   });
   it('omits unsupported controllers on partial and legacy hierarchies', () => {
     const limits = limitsSchema.parse({ cpuQuota: '50%' });
@@ -102,7 +99,7 @@ describe('job limits', () => {
       tasksMax: 100,
       cpuQuota: '150%',
     });
-    assert.equal(memoryBytes(limits.memoryMax), 512 * 2 ** 20);
+    assert.equal(memoryBytes(limits.memoryMax ?? '0M'), 512 * 2 ** 20);
     assert.deepEqual(unitLimits(limits), [
       'MemoryMax=512M',
       'TasksMax=100',
@@ -139,39 +136,31 @@ describe('job limits', () => {
     );
     await launchWrapper({
       jobId: 'sample',
-      properties: unitLimits(limitsSchema.parse({ cpuQuota: '75%' })),
+      slice: 'vespiary-agents.slice',
+      memoryHigh: 1.5 * 2 ** 30,
+      properties: unitLimits(
+        limitsSchema.parse({ memoryMax: '6G', cpuQuota: '75%' })
+      ),
       argv: ['wrapper'],
       cwd: dir,
       logFile: join(dir, 'log'),
       launcher: 'systemd',
       env: { PATH: dir, ARGS: argv },
-      limits: limitsSchema.parse({ cpuQuota: '75%' }),
+      limits: limitsSchema.parse({ memoryMax: '6G', cpuQuota: '75%' }),
     });
     const args = await readFile(argv, 'utf8');
     assert.match(
       args,
       /--property=MemoryMax=6G\n--property=TasksMax=2048\n--property=CPUQuota=75%/
     );
+    assert.match(
+      args,
+      /--slice=vespiary-agents.slice\n--property=MemoryHigh=1610612736/
+    );
     assert.ok(args.endsWith('--\nwrapper\n'));
   });
 
-  it('holds back the reserve and budgets for leases that have yet to use their memory', () => {
-    const budget = memoryBytes('6G');
-    const total = memoryBytes('40G');
-    const small = { total: memoryBytes('4G'), available: memoryBytes('4G') };
-    assert.equal(memorySlots(small, budget, 0, true), 1);
-    assert.equal(memorySlots(small, budget, 0, false), 0);
-    assert.equal(
-      memorySlots({ total, available: 2 * budget - 1 }, budget, 0),
-      0
-    );
-    assert.equal(memorySlots({ total, available: 2 * budget }, budget, 0), 1);
-    assert.equal(
-      memorySlots({ total, available: 3 * budget }, budget, budget),
-      1
-    );
-  });
-  it('admits one job even when the configured budget exceeds the host', async () => {
+  it('admits an estimated job even when its configured ceiling exceeds the pool', async () => {
     await using h = await createExecutorHarness();
     const source = await createSourceRepo();
     h.track(source);

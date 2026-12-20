@@ -66,6 +66,7 @@ const ACTIONS = new Map([
   ['job.recover-push.failed', 'could not recover the push for @'],
   ['job.rerun', 'ran another copy of @'],
   ['job.resume', 'resumed @'],
+  ['capacity.reset', 'reset learned job memory estimates'],
   ['job.retry', 'retried @'],
   ['jobs.delete', 'deleted jobs'],
   ['login-tool.install', 'requested a login tool installation on @'],

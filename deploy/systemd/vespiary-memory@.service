@@ -1,0 +1,20 @@
+[Unit]
+Description=Vespiary memory controller request
+CollectMode=inactive-or-failed
+
+[Service]
+Type=exec
+ExecStart=/bin/bash -c "set -eu\nread -r -t 4 -n 512 op unit first second extra\n[[ -z $$extra ]]\npool=/sys/fs/cgroup/vespiary.slice/vespiary-agents.slice\nbytes='^[1-9][0-9]{0,15}$$'\nif [[ $$op == pool ]]; then\n  [[ $$unit == - && $$first =~ $$bytes && $$second == - ]]\n  read -r used < \"$$pool/memory.current\"\n  if [[ $$first -ge $$used ]]; then\n    printf '%%s\\n' \"$$first\" > \"$$pool/memory.max\"\n  fi\nelse\n  [[ $$unit =~ ^vespiary-agent@[a-zA-Z0-9_.@:-]+[.]service$$ ]]\n  dir=\"$$pool/$$unit\"\n  [[ -d $$dir ]]\n  case \"$$op\" in\n    limits)\n      [[ $$first =~ $$bytes && $$second =~ $$bytes && $$second -le $$first ]]\n      printf '%%s\\n' \"$$first\" > \"$$dir/memory.max\"\n      printf '%%s\\n' \"$$second\" > \"$$dir/memory.high\"\n      ;;\n    high)\n      [[ $$first =~ $$bytes && $$second == - ]]\n      printf '%%s\\n' \"$$first\" > \"$$dir/memory.high\"\n      ;;\n    freeze|thaw)\n      [[ $$first == - && $$second == - ]]\n      value=0\n      if [[ $$op == freeze ]]; then value=1; fi\n      printf '%%s\\n' \"$$value\" > \"$$dir/cgroup.freeze\"\n      ;;\n    *) exit 1 ;;\n  esac\nfi\nprintf 'ok\\n'"
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=8
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/sys/fs/cgroup/vespiary.slice/vespiary-agents.slice
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes

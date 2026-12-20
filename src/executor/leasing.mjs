@@ -1,5 +1,3 @@
-import { mem } from 'systeminformation';
-
 import { LOCAL_PROVIDER_IDS, PROVIDER_IDS } from '#config/constants.mjs';
 import { runtimeSupported } from '#providers/local/detect.mjs';
 import { LOCAL_RUNTIMES } from '#providers/local/runtimes.mjs';
@@ -7,15 +5,8 @@ import { runsProviderJobs } from '#services/nodes.mjs';
 import { accountReasons } from '#services/queue/fallbacks.mjs';
 
 import { ownJobCapacity } from './capacity.mjs';
-import { installed, isolatedBudget } from './controls.mjs';
 import { launch } from './launch.mjs';
-import {
-  hostMemory,
-  jobReservation,
-  memoryBytes,
-  memorySlots,
-  waitingForMemory,
-} from './limits.mjs';
+import { setPoolReason, updatePool } from './pool.mjs';
 import { tryReady } from './readiness.mjs';
 import { hold, track } from './runtime.mjs';
 
@@ -92,23 +83,6 @@ const startLeased = (runtime, job) => {
 };
 
 /**
- * Count leases even before the wrapper has a pid.
- *
- * @param {ExecutorRuntime} runtime - The local leases
- * @param {number} budget - Bytes per job
- * @returns {Promise<number>} Extra leases this host can accept
- */
-const availableSlots = async (runtime, budget) => {
-  const memory = await hostMemory(mem);
-  const reserved = jobReservation(
-    budget,
-    runtime.tracked.values(),
-    runtime.deferred.size
-  );
-  return memorySlots(memory, budget, reserved, reserved === 0);
-};
-
-/**
  * A satellite cannot see the primary's policy. Send exclusions for all
  * providers, without credentials or raw detector diagnostics.
  * @param {ExecutorRuntime} runtime - The executor
@@ -140,14 +114,13 @@ export const nodeAvailability = async runtime => {
 };
 
 /**
- * Leases jobs until this node is full or the queue has nothing it may run. One
- * pass at a time.
+ * Leases one job per ramp-up window.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @returns {Promise<void>}
  */
 export const fill = async runtime => {
-  const { flags, tracked, deferred } = runtime;
+  const { flags } = runtime;
   if (flags.filling || !flags.running || !flags.ready) {
     return;
   }
@@ -156,40 +129,35 @@ export const fill = async runtime => {
 
   try {
     const limit = await capacity(runtime);
-    const { services } = runtime.ctx;
-    if (tracked.size + deferred.size >= limit) {
-      waitingForMemory.delete(services);
+    const pool = await updatePool(runtime, limit);
+    if (pool.reason) {
       return;
     }
-    const executor = await services.settings.get('executor');
-    let budget = memoryBytes(executor.limits.memoryMax);
-    if (runtime.isolated) {
-      const actual = await installed();
-      budget = isolatedBudget(executor.limits, actual);
-    }
-    let slots = await availableSlots(runtime, budget);
     const limits = await providerLimits(runtime);
-    waitingForMemory.delete(services);
     const unavailable = await nodeAvailability(runtime);
-    while (flags.running && tracked.size + deferred.size < limit) {
-      if (slots <= 0) {
-        waitingForMemory.add(services);
-        break;
-      }
-      const job = await runtime.queue.lease({
-        nodeId: runtime.ctx.nodeId,
-        capacity: limit,
-        gpuCapacity: runtime.ctx.config.cluster.gpuCapacity,
-        labels: runtime.ctx.config.cluster.labels,
-        unavailable,
-        providerLimits: limits,
-      });
-      if (!job) {
-        break;
-      }
-
-      slots -= 1;
+    let blocked = 0;
+    if (!flags.running) {
+      return;
+    }
+    const job = await runtime.queue.lease({
+      nodeId: runtime.ctx.nodeId,
+      capacity: limit,
+      gpuCapacity: runtime.ctx.config.cluster.gpuCapacity,
+      labels: runtime.ctx.config.cluster.labels,
+      unavailable,
+      providerLimits: limits,
+      memory: { free: pool.free, ceiling: pool.ceiling, auto: pool.auto },
+      /** @param {number} estimate - Reservation blocked by available memory */
+      memoryBlocked: estimate => {
+        blocked = estimate;
+      },
+    });
+    if (job) {
       startLeased(runtime, job);
+    } else if (blocked) {
+      pool.nextEstimate = blocked;
+      pool.slots.memory = 0;
+      setPoolReason(runtime, 'Insufficient memory');
     }
   } catch (error) {
     runtime.log.warn({ err: error }, 'leasing failed');

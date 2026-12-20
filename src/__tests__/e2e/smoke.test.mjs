@@ -234,9 +234,18 @@ describe(
           seed: {
             settings: {
               orchestrator: { enabled: false },
-              swarm: { provider: 'claude', maxConcurrentJobs: 1 },
+              swarm: {
+                provider: 'claude',
+                maxConcurrentJobs: 1,
+                memory: {
+                  reserveForHost: '0%',
+                  pressureAvg10: 100,
+                  loadPerCpu: 100,
+                },
+              },
               executor: {
                 launcher: 'detached',
+                limits: { memoryMax: '64M' },
                 gitUser: { name: 'Vespiary E2E' },
               },
               providers: {

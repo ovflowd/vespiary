@@ -11,6 +11,7 @@ import { configured, installed, supportedProperties } from './controls.mjs';
 import { requestAgent } from './isolation.mjs';
 import { newTrackedJob, readPid } from './job-files.mjs';
 import { launchWrapper, systemdAvailable } from './launcher.mjs';
+import { POOL_SLICE, startIsolatedLimits } from './pool-cgroup.mjs';
 import { prepare } from './prepare.mjs';
 import { watchResources } from './resource-events.mjs';
 import { freshState, saveState } from './state.mjs';
@@ -99,13 +100,47 @@ const waitForPid = async (runtime, item, pid) => {
 const startIsolated = async (runtime, item, env) => {
   const { isolation, flags } = runtime;
   const stopFile = join(runtime.paths.job(item.id).dir, STOP_FILE);
+  const { memoryCeiling, memoryEstimate } = item.state.job;
+  const hold = runtime.poolGroup?.broker && memoryCeiling && memoryEstimate;
+  /**
+   * Finish installing limits before the agent launches.
+   * @param {import('./types.d.ts').AgentReply} agent - Waiting wrapper
+   */
+  const beforeStart = async agent => {
+    if (agent.uid !== flags.agentUid || !memoryCeiling || !memoryEstimate) {
+      throw new VespiaryError(
+        'E_UNAVAILABLE',
+        'invalid isolated agent memory launch'
+      );
+    }
+    const enforced = await startIsolatedLimits(
+      runtime,
+      agent.pid,
+      memoryCeiling,
+      memoryEstimate
+    );
+    if (!enforced || item.stopping) {
+      throw new VespiaryError(
+        'E_UNAVAILABLE',
+        'isolated job stopped before its memory controls were installed'
+      );
+    }
+    if (item.limits) {
+      item.limits.memoryMax = memoryCeiling;
+    }
+  };
   let reply;
   try {
-    reply = await requestAgent(/** @type {string} */ (isolation?.socket), {
-      op: 'launch',
-      jobId: item.id,
-      env,
-    });
+    reply = await requestAgent(
+      /** @type {string} */ (isolation?.socket),
+      {
+        op: 'launch',
+        jobId: item.id,
+        env,
+        ...(hold && { holdForMemory: true }),
+      },
+      hold ? { beforeStart } : undefined
+    );
   } catch (error) {
     await writeFileAtomic(stopFile, 'no reply\n');
     throw error;
@@ -137,7 +172,11 @@ const startIsolated = async (runtime, item, env) => {
  * @returns {Promise<PidInfo | null>} The wrapper's pid, or null when it never
  * reported one
  */
-const startWrapper = async (runtime, item, { launcher, limits, env }) => {
+const startWrapper = async (
+  runtime,
+  item,
+  { launcher, limits: settings, env }
+) => {
   if (launcher === 'isolated') {
     const actual = await installed();
     item.limits = {
@@ -148,6 +187,10 @@ const startWrapper = async (runtime, item, { launcher, limits, env }) => {
     return startIsolated(runtime, item, env);
   }
 
+  const { memoryCeiling, memoryEstimate } = item.state.job;
+  const limits = memoryCeiling
+    ? { ...settings, memoryMax: String(memoryCeiling) }
+    : settings;
   const files = runtime.paths.job(item.id);
   /** @type {string[]} */
   let properties = [];
@@ -174,6 +217,8 @@ const startWrapper = async (runtime, item, { launcher, limits, env }) => {
         };
   const started = await launchWrapper({
     properties,
+    slice: runtime.poolGroup?.path ? POOL_SLICE : undefined,
+    memoryHigh: memoryEstimate,
     attempt: item.state.attempt,
     limits,
     jobId: item.id,

@@ -139,18 +139,20 @@ export const unparkedMetadata = row => {
  * Reject a stale candidate if another node claimed it or its provider changed.
  * @param {QueueDeps} deps - Services
  * @param {Row} row - Candidate
- * @param {{nodeId:string,token:string,now:number}} lease - Lease details
+ * @param {{nodeId:string,token:string,now:number,memoryEstimate?:number,memoryCeiling?:number}} lease - Lease details
  * @returns {Promise<boolean>} True when claimed
  */
 export const claim = async (
   { store, leaseTtlMs },
   row,
-  { nodeId, token, now }
+  { nodeId, token, now, memoryEstimate, memoryCeiling }
 ) => {
   const result = await store.run(
-    `UPDATE jobs SET state = 'leased', model = ?, effort = ?, lease_node = ?, lease_token = ?, lease_expires_at = ?, updated_at = ?
+    `UPDATE jobs SET state = 'leased', memory_estimate = ?, memory_ceiling = ?, failure_kind = NULL, model = ?, effort = ?, lease_node = ?, lease_token = ?, lease_expires_at = ?, updated_at = ?
      WHERE id = ? AND state = 'queued' AND provider = ? AND updated_at = ?`,
     [
+      memoryEstimate ?? null,
+      memoryCeiling ?? null,
       row.model,
       row.effort,
       nodeId,

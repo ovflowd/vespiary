@@ -138,6 +138,8 @@ export interface PrimaryInfo {
 }
 
 export interface LeaseRequest {
+  memory?: import('#services/types.d.ts').LeaseRequest['memory'];
+  memoryBlocked?: import('#services/types.d.ts').LeaseRequest['memoryBlocked'];
   /** Ignored: the primary uses the node the token is bound to. */
   nodeId?: string;
   capacity?: number | null;

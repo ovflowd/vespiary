@@ -5,6 +5,7 @@ import { NO_PID_GRACE_MS } from './constants.mjs';
 import { finish } from './finish.mjs';
 import { readPid, readStatus } from './job-files.mjs';
 import { syncUsage } from './job-usage.mjs';
+import { resumeMemoryJob } from './pool-pressure.mjs';
 import { isProcessAlive } from './proc.mjs';
 import { track } from './runtime.mjs';
 import { saveState } from './state.mjs';
@@ -56,6 +57,41 @@ const finishEnded = (runtime, item) => {
 };
 
 /**
+ * Let a stopped wrapper process the cancellation even if it was frozen.
+ * @param {ExecutorRuntime} runtime - Local executor
+ * @param {TrackedJob} item - Job being monitored
+ */
+const continueStop = async (runtime, item) => {
+  if (item.state.memoryPausedAt !== undefined && item.stopping) {
+    await resumeMemoryJob(runtime, item);
+  }
+  if (item.stopping) {
+    signalStop(runtime, item);
+  }
+};
+
+/**
+ * Keep the job deadline and bound pauses even while pressure persists.
+ * @param {ExecutorRuntime} runtime - Local executor
+ * @param {TrackedJob} item - Job being monitored
+ * @param {number} now - Current time
+ */
+const enforceTimeout = (runtime, item, now) => {
+  const { timeoutAt, memoryPausedAt } = item.state;
+  const deadlineExpired = timeoutAt !== null && now >= timeoutAt;
+  const pauseExpired =
+    memoryPausedAt !== undefined && now - memoryPausedAt >= MINUTE_MS;
+  if (item.stopping) {
+    return;
+  }
+  if (deadlineExpired) {
+    stopJob(runtime, item, 'timeout');
+  } else if (pauseExpired) {
+    stopJob(runtime, item, 'memory-pause');
+  }
+};
+
+/**
  * Checks a launched job: picks up the agent's pid, starts its timeout once the
  * agent runs, finishes it once it exited, and stops it once the timeout passed.
  *
@@ -78,10 +114,6 @@ const checkLaunched = async (runtime, item, now) => {
     return;
   }
 
-  if (item.stopping) {
-    signalStop(runtime, item);
-  }
-
   if (item.state.timeoutAt === null && item.pid.agentPid) {
     item.state.timeoutAt = now + item.state.timeoutMin * MINUTE_MS;
     await saveState(runtime.paths, item);
@@ -102,11 +134,8 @@ const checkLaunched = async (runtime, item, now) => {
   }
 
   syncUsage(runtime, item, now);
-
-  const { timeoutAt } = item.state;
-  if (!item.stopping && timeoutAt !== null && now > timeoutAt) {
-    stopJob(runtime, item, 'timeout');
-  }
+  enforceTimeout(runtime, item, now);
+  await continueStop(runtime, item);
 };
 
 /**

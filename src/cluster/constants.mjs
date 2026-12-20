@@ -123,9 +123,12 @@ export const USAGE_SETTLEMENT_FEATURE = 'usage-settlement';
  * satellite skips what an older primary lacks instead of calling a route it
  * does not have (over the tunnel, an unknown route closes the tunnel).
  */
+export const MEMORY_POOL_FEATURE = 'memory-pool';
+
 export const PRIMARY_FEATURES = Object.freeze([
   GIT_GRANTS_FEATURE,
   TUNNEL_OPS_FEATURE,
   NODE_NAME_FEATURE,
   USAGE_SETTLEMENT_FEATURE,
+  MEMORY_POOL_FEATURE,
 ]);

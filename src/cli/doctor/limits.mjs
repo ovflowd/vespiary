@@ -1,14 +1,11 @@
-import { mem } from 'systeminformation';
-
 import { minimalEnv } from '#core/process.mjs';
 import {
   configured,
   installed,
-  isolatedBudget,
   supportedProperties,
 } from '#executor/controls.mjs';
 import { withUserRuntimeDir } from '#executor/launcher.mjs';
-import { hostMemory, budgetWarning, unitLimits } from '#executor/limits.mjs';
+import { unitLimits } from '#executor/limits.mjs';
 
 /** @import {Settings} from '#config/types.d.ts' */
 /** @import {Check} from '../types.d.ts' */
@@ -22,18 +19,12 @@ import { hostMemory, budgetWarning, unitLimits } from '#executor/limits.mjs';
  */
 export const limitsCheck = async (executor, isolated, env) => {
   const { limits } = executor;
-  const memory = await mem()
-    .then(reading => hostMemory(reading))
-    .catch(() => null);
   const warnings = [];
-  let budget;
   if (isolated) {
     const actual = await installed();
-    budget = isolatedBudget(limits, actual);
     const requested = configured(limits);
     if (
       !actual ||
-      actual.memoryMax !== requested.memoryMax ||
       actual.tasksMax !== requested.tasksMax ||
       actual.cpuQuota !== requested.cpuQuota
     ) {
@@ -55,15 +46,11 @@ export const limitsCheck = async (executor, isolated, env) => {
       );
     }
   }
-  const warning = budgetWarning(memory?.total ?? 0, limits, budget);
-  if (warning) {
-    warnings.unshift(warning);
-  }
   const detail = warnings.join(' ');
   return {
     id: 'job-limits',
     label: 'Job limits',
     status: detail ? 'warn' : 'ok',
-    detail: detail || 'Job memory budget fits this host',
+    detail: detail || 'Configured unit controls are available',
   };
 };

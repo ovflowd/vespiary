@@ -563,6 +563,8 @@ describe('CLI parity with the dashboard', () => {
     { timeout: 120_000 },
     async () => {
       await run(['status'], { check: true });
+      await run(['capacity'], { check: true });
+      await run(['capacity', '--reset'], { check: true });
       await run(['notifications'], { check: true });
       await run(['notifications', '--action', 'readAll'], { check: true });
       await run(['events', '--since', '0', '--limit', '1'], { check: true });

@@ -163,20 +163,22 @@ outside the reference.
 
 The instance at a glance, the orchestrator board, usage, the audit log and backups.
 
-| Route                 | Who          | What                                                  |
-| --------------------- | ------------ | ----------------------------------------------------- |
-| `POST /memories`      | read, agent  | Search, export, import or manage memories             |
-| `GET /notifications`  | read         | List personal notifications and action counts         |
-| `POST /notifications` | read         | Read, dismiss or snooze personal notifications        |
-| `GET /status`         | read         | Show the instance at a glance                         |
-| `GET /board`          | read         | Read the status board and each orchestrator's section |
-| `PUT /board`          | orchestrator | Replace the board's text                              |
-| `GET /usage`          | read         | Report tokens and cost                                |
-| `GET /usage/limits`   | read         | List the usage windows last seen                      |
-| `GET /audit`          | admin        | Read the audit log                                    |
-| `GET /audit/stream`   | admin        | Follow the audit log                                  |
-| `GET /logs`           | read         | Read the log                                          |
-| `GET /backup`         | admin        | Download a backup of this node's SQLite store         |
+| Route                  | Who          | What                                                  |
+| ---------------------- | ------------ | ----------------------------------------------------- |
+| `GET /capacity`        | read         | Show the local memory pool and admission decision     |
+| `POST /capacity/reset` | admin        | Reset learned peak memory estimates                   |
+| `POST /memories`       | read, agent  | Search, export, import or manage memories             |
+| `GET /notifications`   | read         | List personal notifications and action counts         |
+| `POST /notifications`  | read         | Read, dismiss or snooze personal notifications        |
+| `GET /status`          | read         | Show the instance at a glance                         |
+| `GET /board`           | read         | Read the status board and each orchestrator's section |
+| `PUT /board`           | orchestrator | Replace the board's text                              |
+| `GET /usage`           | read         | Report tokens and cost                                |
+| `GET /usage/limits`    | read         | List the usage windows last seen                      |
+| `GET /audit`           | admin        | Read the audit log                                    |
+| `GET /audit/stream`    | admin        | Follow the audit log                                  |
+| `GET /logs`            | read         | Read the log                                          |
+| `GET /backup`          | admin        | Download a backup of this node's SQLite store         |
 
 ### Events
 

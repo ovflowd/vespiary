@@ -17,6 +17,7 @@ import {
   resume,
   retry,
 } from './queue/manage.mjs';
+import { memoryHistoryStatus, resetMemoryHistory } from './queue/memory.mjs';
 import { setModel } from './queue/model.mjs';
 import { move, setPriority } from './queue/order.mjs';
 import { rerun, rerunInput } from './queue/rerun.mjs';
@@ -80,6 +81,8 @@ export const createQueueService = (
       complete,
       fail,
       reclaimExpired,
+      memoryHistoryStatus,
+      resetMemoryHistory,
       leasedBy,
       cancel,
       park,

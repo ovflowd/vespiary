@@ -80,6 +80,13 @@ describe('settings schema', () => {
       model: null,
       maxConcurrentJobs: 3,
       memoryTokens: 1500,
+      memory: {
+        maxTotal: '75%',
+        reserveForHost: '10%',
+        auto: true,
+        pressureAvg10: 5,
+        loadPerCpu: 1.5,
+      },
       memoryEmbeddingModel: 'nomic-embed-text:v1.5',
       memorySuggestionModels: {},
       maxAttempts: 3,
@@ -121,7 +128,7 @@ describe('settings schema', () => {
       sessionTtlHours: 168,
     });
     assert.deepEqual(settings.executor, {
-      limits: { memoryMax: '6G', tasksMax: 2048, cpuQuota: null },
+      limits: { memoryMax: null, tasksMax: 2048, cpuQuota: null },
       launcher: 'auto',
       gitUser: { name: 'Vespiary', email: null },
       signing: {

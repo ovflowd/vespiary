@@ -135,10 +135,16 @@ const leaseJob = async (ctx, request) => {
   const nodeId = await nodeOf(services, request);
   const node = await services.nodes.get(nodeId);
   const capacity = await leaseCapacity(ctx, node, body.capacity);
+  const wait = { memoryBlocked: 0 };
   const job = await services.queue.lease({
     nodeId,
     capacity,
     gpuCapacity: body.gpuCapacity,
+    memory: body.memory,
+    /** @param {number} estimate - Reservation blocked by node headroom */
+    memoryBlocked: estimate => {
+      wait.memoryBlocked = estimate;
+    },
     labels: node.labels,
     projects: body.projects,
     unavailable: body.unavailable,
@@ -149,7 +155,7 @@ const leaseJob = async (ctx, request) => {
   });
 
   if (!job) {
-    return { job: null };
+    return wait.memoryBlocked ? { job: null, ...wait } : { job: null };
   }
 
   const project = await services.projects.get(job.projectId);

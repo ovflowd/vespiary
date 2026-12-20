@@ -24,7 +24,7 @@ export const launchLimits = z.strictObject({
 
 /** @param {JobLimits} limits - Requested settings */
 export const configured = limits => ({
-  memoryMax: memoryBytes(limits.memoryMax),
+  memoryMax: limits.memoryMax ? memoryBytes(limits.memoryMax) : null,
   tasksMax: limits.tasksMax,
   cpuQuota: limits.cpuQuota,
 });
@@ -87,15 +87,6 @@ export const installed = async (unit = 'vespiary-agent@probe.service') => {
   }
   return installedLimits(result.stdout);
 };
-
-/** @param {JobLimits} limits - Settings
- * @param {{memoryMax:number|null}|null} actual - Installed ceiling, unknown or unlimited means one job
- */
-export const isolatedBudget = (limits, actual) =>
-  Math.max(
-    memoryBytes(limits.memoryMax),
-    actual?.memoryMax ?? Number.MAX_SAFE_INTEGER
-  );
 
 /** @param {JobLimits} limits - Settings
  * @param {string} controllers - User manager delegation

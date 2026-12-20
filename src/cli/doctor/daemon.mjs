@@ -193,6 +193,41 @@ const directStoreCheck = async config => {
 };
 
 /**
+ * Check for configuration beyond physical capacity and expired history.
+ * @param {Client} client - Daemon client
+ * @returns {Promise<Check[]>} Capacity warnings
+ */
+const capacityChecks = async client => {
+  const body = await optional(client.get('/capacity'), value => value);
+  const warnings = [];
+  if (body?.pool?.requested > body?.pool?.hostTotal) {
+    warnings.push('Pool max exceeds available host RAM.');
+  }
+  if (
+    body?.pool &&
+    (body.pool.enforcedMax === null ||
+      Math.abs(body.pool.enforcedMax - body.pool.requested) >= 65536)
+  ) {
+    warnings.push(
+      'The configured pool maximum could not be verified in the job slice.'
+    );
+  }
+  if (body?.history?.stale) {
+    warnings.push(`${body.history.stale} learned memory profiles are stale.`);
+  }
+  return warnings.length
+    ? [
+        {
+          id: 'memory-capacity',
+          label: 'Memory capacity',
+          status: 'warn',
+          detail: warnings.join(' '),
+        },
+      ]
+    : [];
+};
+
+/**
  * Fills `state` from a running daemon: its status, settings and runtime.
  * Throws at the first request that fails, keeping what was read before.
  *
@@ -208,6 +243,8 @@ const readDaemon = async (client, config, state) => {
   state.up = healthy;
   state.checks.push(daemonCheck(client, state.status));
   state.settings = await readSettings(client);
+  const capacity = await capacityChecks(client);
+  state.checks.push(...capacity);
 
   const accounts = await client.get('/accounts');
 

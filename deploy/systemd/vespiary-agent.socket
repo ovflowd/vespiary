@@ -3,8 +3,8 @@
 # connection. Only vespiary may connect: the agent user is in its group, and a launch it requested itself would run
 # outside its job's unit. See docs/security.md#agent-user.
 #   sudo useradd --system --no-create-home --home-dir /nonexistent --gid vespiary --shell /usr/sbin/nologin vespiary-agent
-#   sudo install -m 0644 vespiary-agent.socket vespiary-agent@.service /etc/systemd/system/
-#   sudo systemctl daemon-reload && sudo systemctl enable --now vespiary-agent.socket
+#   sudo install -m 0644 vespiary-agents.slice vespiary-agent.socket vespiary-agent@.service vespiary-memory.socket vespiary-memory@.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now vespiary-agent.socket vespiary-memory.socket
 # vespiary.service sets VESPIARY_AGENT_USER=vespiary-agent: until this socket answers as that user, the daemon leases
 # no jobs.
 

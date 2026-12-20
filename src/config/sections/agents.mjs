@@ -11,6 +11,7 @@ import {
   positiveInt,
   providerId,
 } from '../fields.mjs';
+import { memoryPoolSchema } from './capacity.mjs';
 
 /** The id of the orchestrator configured by the section's own fields. */
 export const MAIN_ORCHESTRATOR = 'main';
@@ -84,6 +85,7 @@ export const orchestratorSchema = z
 
 export const swarmSchema = z
   .strictObject({
+    memory: memoryPoolSchema,
     memoryTokens: z.number().int().min(0).max(16000).default(1500),
     memoryEmbeddingModel: modelId.nullable().default('nomic-embed-text:v1.5'),
     memorySuggestionModels: z

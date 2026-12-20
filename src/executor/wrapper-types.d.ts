@@ -39,6 +39,7 @@ export type StatusReason =
 export interface JobStatus {
   mergeReport?: string[];
   resourceError?: string;
+  memoryPeak?: number;
   /** The launch this status belongs to. */
   attempt?: string;
   exitCode: number | null;
@@ -84,6 +85,8 @@ export interface ProcStat {
 export type JobLimits = Settings['executor']['limits'];
 
 export interface LaunchRequest {
+  slice?: string;
+  memoryHigh?: number;
   attempt?: string;
   properties?: string[];
   limits?: JobLimits;

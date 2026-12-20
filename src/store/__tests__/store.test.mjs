@@ -62,7 +62,7 @@ for (const driver of DRIVERS) {
       }
       const review = first.indexOf('016_review_install');
       assert.ok(review >= 0);
-      assert.deepEqual(first.slice(review + 1, review + 17), [
+      assert.deepEqual(first.slice(review + 1, review + 23), [
         '017_paging',
         '018_serial_queue',
         '019_account_verification',
@@ -79,6 +79,12 @@ for (const driver of DRIVERS) {
         '030_audit_publication',
         '031_chat_projects',
         '032_actor_people',
+        '033_typed_requests',
+        '034_request_principal',
+        '035_request_waiting',
+        '036_legacy_request_approvals',
+        '037_review_report_privacy',
+        '038_job_memory',
       ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
@@ -99,7 +105,15 @@ for (const driver of DRIVERS) {
         '031_chat_projects',
       ]);
       const applied = await migrate(store);
-      assert.equal(applied[0], '032_actor_people');
+      assert.deepEqual(applied, [
+        '032_actor_people',
+        '033_typed_requests',
+        '034_request_principal',
+        '035_request_waiting',
+        '036_legacy_request_approvals',
+        '037_review_report_privacy',
+        '038_job_memory',
+      ]);
       await store.all('SELECT publication, actor_person_id FROM audit');
       await store.all('SELECT decider_person_id FROM approvals');
     });

@@ -27,7 +27,7 @@ export type * from './workspace-types.d.ts';
 export type * from './wrapper-types.d.ts';
 
 export type LauncherKind = 'systemd' | 'detached' | 'isolated';
-export type StopReason = 'cancelled' | 'timeout' | 'lost';
+export type StopReason = 'cancelled' | 'timeout' | 'lost' | 'memory-pause';
 export type JobPhase = 'preparing' | 'launched';
 
 /** Agent access a primary minted for a job one of its satellites runs (C: `RemoteLeasedJob`). */
@@ -80,6 +80,8 @@ export interface JobState {
   launchedAt: number | null;
   launcher: LauncherKind | null;
   usageRecorded: boolean;
+  memoryPausedAt?: number;
+  memoryThrottled?: boolean;
 }
 
 /** A job this node runs, with what only lives in memory. */
@@ -89,6 +91,8 @@ export interface TrackedJob {
   lastUsage?: string;
   limits?: import('zod').output<typeof import('./controls.mjs').launchLimits>;
   resourceError?: string;
+  memoryPeak?: number;
+  memoryControl?: boolean;
   oomGroup?: string;
   resourceWatch?: AbortController;
   id: string;
@@ -114,6 +118,7 @@ export interface Isolation {
 }
 
 export interface ExecutorOptions {
+  sampleCapacityHost?: typeof import('./pool.mjs').sampleCapacityHost;
   /** How often to look for work (also on queue events). */
   pollMs?: number;
   heartbeatMs?: number;
@@ -176,6 +181,7 @@ export interface ExecutorRuntime {
   git: GitGrants;
   usage: ReturnType<typeof getUsage>;
   baseEnv: NodeJS.ProcessEnv;
+  sampleCapacityHost: typeof import('./pool.mjs').sampleCapacityHost;
   gitEnvironment: Record<string, string>;
   /** sftp, scp and smbclient for file projects' snapshots and writes. */
   sourceTools: SourceTools;
@@ -189,6 +195,14 @@ export interface ExecutorRuntime {
   tracked: Map<string, TrackedJob>;
   /** Leases of a job whose previous attempt on this node is still stopping: launched once it is gone. */
   deferred: Map<string, ExecJob>;
+  poolGroup?: {
+    broker: boolean;
+    path: string | null;
+    max: number;
+    until: number;
+  };
+  memoryPressureSince?: number;
+  memoryHealthySince?: number;
   inflight: Set<Promise<unknown>>;
   flags: ExecutorFlags;
   /** Frees the job's slot and starts a lease of the same job that waited for it. */

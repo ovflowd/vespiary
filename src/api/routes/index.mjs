@@ -5,6 +5,7 @@ import { registerApprovalRoutes } from './approvals.mjs';
 import { registerAuditRoutes } from './audit.mjs';
 import { registerBackupRoutes } from './backup.mjs';
 import { registerBoardRoutes } from './board.mjs';
+import { registerCapacityRoutes } from './capacity.mjs';
 import { registerCatalogRoutes } from './catalog.mjs';
 import { registerEnvironmentRoutes } from './environment.mjs';
 import { registerEventRoutes } from './events.mjs';
@@ -28,6 +29,7 @@ import { registerUsageRoutes } from './usage.mjs';
 
 const REGISTRARS = [
   registerStatusRoutes,
+  registerCapacityRoutes,
   registerEventRoutes,
   registerSettingsRoutes,
   registerSecretRoutes,

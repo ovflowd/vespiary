@@ -1,0 +1,56 @@
+export interface LeaseRequest {
+  nodeId: string;
+  capacity?: number | null;
+  memory?: import('zod').output<
+    typeof import('#config/sections/capacity.mjs').memoryOfferSchema
+  >;
+  memoryBlocked?: (estimate: number) => void;
+  /** GPU jobs at once; unset means no limit. */
+  gpuCapacity?: number | null;
+  labels?: string[];
+  projects?: string[];
+  signedOut?: string[];
+  unavailable?: Record<string, string>;
+  /**
+   * Most jobs of a provider the node runs at once, such as one per GPU for a
+   * local model; a provider at its limit is skipped, not the whole node.
+   */
+  providerLimits?: Record<string, number>;
+  /** Repeating a request whose response was lost returns the job it leased. */
+  requestId?: string;
+  /**
+   * Set for a satellite, which holds no secrets: jobs of file projects, whose
+   * snapshots need the remote's credentials, stay for nodes with the store.
+   */
+  noFileProjects?: boolean;
+}
+
+export interface JobFailure {
+  /** The satellite wrapper whose final usage may still be in flight. */
+  attempt?: string;
+  memory?: JobResult['memory'];
+  modelRejected?: boolean;
+  error: string;
+  retryable?: boolean;
+  exitCode?: number | null;
+  /**
+   * Its account hit a usage limit: requeued from `availableAt` without using
+   * up an attempt.
+   */
+  usageLimited?: { availableAt: number };
+}
+
+export interface JobResult {
+  /** The satellite wrapper whose final usage may still be in flight. */
+  attempt?: string;
+  memory?: import('zod').output<
+    typeof import('#config/sections/capacity.mjs').memoryOutcomeSchema
+  >;
+  exitCode?: number | null;
+  resultSummary?: string | null;
+  /** The job's result.md. */
+  resultText?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export type FailureOutcome = 'requeued' | 'parked' | 'failed';

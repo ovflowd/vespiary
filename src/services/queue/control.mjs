@@ -199,7 +199,7 @@ export const retry = async (deps, id, actor, options = {}) => {
     const rank = await endRank(deps, Number(row.priority));
 
     await store.run(
-      `UPDATE jobs SET state = 'queued', attempts = 0, rank = ?, available_at = NULL, error = NULL, exit_code = NULL,
+      `UPDATE jobs SET state = 'queued', attempts = 0, rank = ?, available_at = NULL, error = NULL, exit_code = NULL, failure_kind = NULL,
          result_summary = NULL, started_at = NULL, finished_at = NULL, lease_node = NULL, lease_token = NULL,
          lease_expires_at = NULL, pid = NULL, updated_at = ?, metadata = ?
        WHERE id = ? AND state = ?`,

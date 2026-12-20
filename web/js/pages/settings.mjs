@@ -21,6 +21,8 @@ import {
   settingsIndex,
   settingsPath,
 } from '../lib/settings-search.mjs';
+import { loadSection } from '../lib/settings.mjs';
+import { CapacitySettings } from './settings/capacity.mjs';
 import { DashboardSettings } from './settings/dashboard.mjs';
 import { MergeProjects } from './settings/merge-project.mjs';
 import { SectionEditor, useSectionTabs } from './settings/section-editor.mjs';
@@ -42,6 +44,12 @@ const NO_MATCHES = new Set();
  * @returns {Markup} The card
  */
 const SectionCard = ({ sections, current, tab, query, matches }) => {
+  const exists = Object.hasOwn(sections, current);
+  const entry = useResource(
+    () => (exists ? loadSection(current) : Promise.resolve(undefined)),
+    [current, exists],
+    { events: ['settings.changed'] }
+  );
   const here = matches?.sections.get(current);
   const schema = sections[current];
   const tabs = useSectionTabs({
@@ -51,7 +59,7 @@ const SectionCard = ({ sections, current, tab, query, matches }) => {
     query,
     matches: here,
   });
-  if (!Object.hasOwn(sections, current)) {
+  if (!exists) {
     return html`<${Card}>
       <${Empty} title=${`There is no settings section named “${current}”`}>
         <p>Pick a section from the list.</p>
@@ -80,9 +88,15 @@ const SectionCard = ({ sections, current, tab, query, matches }) => {
           : null
       }
       <${SettingsMatches.Provider} value=${matches?.paths ?? NO_MATCHES}>
-        <${SectionEditor} section=${current} tabs=${tabs} matches=${here} />
+        <${SectionEditor}
+          section=${current}
+          tabs=${tabs}
+          matches=${here}
+          entry=${entry}
+        />
       <//>
     <//>
+    ${current === 'swarm' && html`<${CapacitySettings} entry=${entry} />`}
     ${current === 'mergeQueue' && html`<${MergeProjects} />`}`;
 };
 

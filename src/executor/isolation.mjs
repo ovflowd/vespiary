@@ -65,7 +65,7 @@ const readLine = async socket => {
  *
  * @param {string} socketPath - The agent launcher's socket
  * @param {AgentRequest} request - What to ask
- * @param {{ timeoutMs?: number }} [options] - How long to wait for the reply,
+ * @param {{ timeoutMs?: number, beforeStart?: (reply: AgentReply) => Promise<void> }} [options] - How long to wait for the reply,
  * longer for a probe that runs a container
  * @returns {Promise<AgentReply>} Who the launcher runs as, and the wrapper's
  * pid
@@ -81,7 +81,13 @@ export const requestAgent = async (socketPath, request, options = {}) => {
     socket.write(`${JSON.stringify(request)}\n`);
     const line = await readLine(socket);
 
-    return agentReplySchema.parse(JSON.parse(line));
+    const reply = agentReplySchema.parse(JSON.parse(line));
+    if (options.beforeStart) {
+      await options.beforeStart(reply);
+      socket.end('start\n');
+      await once(socket, 'finish');
+    }
+    return reply;
   } catch (error) {
     throw unavailable(
       `agent launcher at ${socketPath}: ${/** @type {Error} */ (error).message}`,
@@ -148,6 +154,28 @@ export const launcherEnv = (requestEnv, unitEnv) => {
  */
 
 /**
+ * Hold provider startup until the daemon confirms the isolated cgroup limits.
+ * @param {Socket} socket - Launcher connection
+ * @param {AgentRequest} request - Requested operation
+ * @param {AgentReply} reply - Wrapper identity
+ */
+const grantLaunch = async (socket, request, reply) => {
+  if (request.op === 'launch' && request.holdForMemory) {
+    socket.setTimeout(AGENT_REQUEST_TIMEOUT_MS, () => socket.destroy());
+    socket.write(`${JSON.stringify(reply)}\n`);
+    const answer = await readLine(socket);
+    socket.end();
+    if (answer !== 'start') {
+      return false;
+    }
+  } else {
+    await sendReply(socket, reply);
+  }
+
+  return true;
+};
+
+/**
  * Agent side: the instance systemd started for one connection (passed as `fd`).
  * Replies with this process's pid, then runs the job's wrapper, or exits after
  * a probe. A sandbox probe also runs bubblewrap first and a GPU probe a GPU
@@ -187,16 +215,19 @@ export const serveAgentRequest = async options => {
     gpu = await gpuProbe(env);
   }
 
-  await sendReply(socket, {
+  const reply = {
     pid: process.pid,
     startTime,
     uid: typeof process.getuid === 'function' ? process.getuid() : null,
     ...(sandbox ? { sandbox } : {}),
     ...(gpu ? { gpu } : {}),
-  });
-
+  };
+  const start = await grantLaunch(socket, request, reply);
   if (request.op !== 'launch') {
     return 0;
+  }
+  if (!start) {
+    return 1;
   }
 
   return run({

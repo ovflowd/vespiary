@@ -2,12 +2,15 @@ import { mkdir, readFile, stat } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { executorSchema } from '#config/sections/system.mjs';
 import { invalid } from '#core/errors.mjs';
 import { isNotFound, writeFileAtomic } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
 import { commandFailure, runCommand } from '#core/process.mjs';
 
+import {
+  MEMORY_SOCKET_UNIT,
+  readInstalledCapacity,
+} from './capacity-units.mjs';
 import { createClient } from './client.mjs';
 import {
   AGENT_SOCKET_UNIT,
@@ -164,7 +167,7 @@ const runSystemctl = async (steps, env) => {
  * admin: the hint has the command.
  *
  * @param
- * {{ home: string, user: string, userHome: string, env: NodeJS.ProcessEnv, nodePath: string, seedExecutor?: unknown, print?: boolean }}
+ * {{ home: string, user: string, userHome: string, env: NodeJS.ProcessEnv, nodePath: string, settingsSeed?: ServiceOptions['settingsSeed'], print?: boolean }}
  * options - The daemon's home, its account and that account's home, the
  * Node.js binary the units start; `print` skips the install
  * @returns {Promise<string[]>} Hints for the admin
@@ -175,7 +178,7 @@ const installAgentLauncher = async ({
   userHome,
   env,
   nodePath,
-  seedExecutor,
+  settingsSeed,
   print,
 }) => {
   if (print) {
@@ -186,10 +189,10 @@ const installAgentLauncher = async ({
     kind: 'socket',
     socket: createPaths(home).socket,
   });
-  const current = await client
-    .request('GET', '/settings/executor', { signal: AbortSignal.timeout(3000) })
-    .catch(() => null);
-  const { limits } = executorSchema.parse(current?.value ?? seedExecutor);
+  const { current, limits, poolMax, poolJobMax } = await readInstalledCapacity(
+    client,
+    settingsSeed
+  );
   const hints = current
     ? []
     : [
@@ -198,6 +201,8 @@ const installAgentLauncher = async ({
   const group = user;
   const units = renderAgentUnits({
     limits,
+    poolMax,
+    poolJobMax,
     home,
     user,
     group,
@@ -210,7 +215,10 @@ const installAgentLauncher = async ({
   }
 
   const enabled = await runSystemctl(
-    [['daemon-reload'], ['enable', '--now', AGENT_SOCKET_UNIT]],
+    [
+      ['daemon-reload'],
+      ['enable', '--now', AGENT_SOCKET_UNIT, MEMORY_SOCKET_UNIT],
+    ],
     env
   );
 
@@ -340,7 +348,7 @@ const prepareSystemUnit = async (options, { user, userHome }, socket) => {
     userHome,
     env,
     nodePath,
-    seedExecutor: options.seedExecutor,
+    settingsSeed: options.settingsSeed,
     print: options.print,
   });
   const agentUser = await installedAgentUser(env);

@@ -15,6 +15,7 @@ import { withPreviousReview } from '../review-context.mjs';
 import { fromJson, sqlList, toJson } from '../utils.mjs';
 import { parkTarget } from './failure.mjs';
 import { routeJob, recordFallback, fallbackPolicy } from './fallbacks.mjs';
+import { estimateMemory } from './memory.mjs';
 import { claim, jobSubject } from './rows.mjs';
 
 /** @import { Row, SqlValue, StoreDriver } from '#store/types.d.ts' */
@@ -263,6 +264,31 @@ const findCandidates = (
 };
 
 /**
+ * Estimate only when the node sent a memory offer.
+ * @param {QueueDeps} deps - Queue storage
+ * @param {Row} row - Routed job
+ * @param {LeaseRequest['memory']} offer - Node headroom
+ */
+const candidateEstimate = (deps, row, offer) =>
+  offer ? estimateMemory(deps, row, offer) : undefined;
+
+/**
+ * Stop at the next eligible job when the node lacks headroom.
+ * @param {LeaseRequest} request - Lease offer and diagnostic observer
+ * @param {number|undefined} estimate - Candidate's memory reservation
+ */
+const exceedsMemory = (request, estimate) => {
+  if (
+    estimate === undefined ||
+    estimate <= (request.memory?.free ?? Infinity)
+  ) {
+    return false;
+  }
+  request.memoryBlocked?.(estimate);
+  return true;
+};
+
+/**
  * Claim in queue order, paging past unavailable targets without starving later jobs.
  * @param {QueueDeps} deps - Services
  * @param {LeaseRequest} request - Node
@@ -293,7 +319,20 @@ const claimFirst = async (deps, request, filter) => {
         offset -= removed;
         continue;
       }
-      const claimed = await claim(deps, candidate, lease);
+      const memory = request.memory;
+      const estimate = await candidateEstimate(
+        deps,
+        decision ? { ...candidate, provider: decision.provider } : candidate,
+        memory
+      );
+      if (exceedsMemory(request, estimate)) {
+        return undefined;
+      }
+      const claimed = await claim(deps, candidate, {
+        ...lease,
+        memoryEstimate: estimate,
+        memoryCeiling: memory?.ceiling,
+      });
       if (!claimed) {
         continue;
       }

@@ -12,7 +12,7 @@ import { subscribe } from './live.mjs';
  *
  * @param {string[] | undefined} events - Live event patterns, or none
  * @param {number} debounceMs - Quiet time before reloading
- * @param {() => Promise<void>} reload - Stable reload function
+ * @param {() => Promise<void>} reload - Refresh function
  * @returns {void}
  */
 const useLiveReload = (events, debounceMs, reload) => {
@@ -40,7 +40,7 @@ const useLiveReload = (events, debounceMs, reload) => {
  * Calls `reload` every `intervalMs` while the page is visible.
  *
  * @param {number | undefined} intervalMs - Polling period, or none
- * @param {() => Promise<void>} reload - Stable reload function
+ * @param {() => Promise<void>} reload - Refresh function
  * @returns {void}
  */
 const usePolling = (intervalMs, reload) => {
@@ -61,8 +61,8 @@ const usePolling = (intervalMs, reload) => {
 
 /**
  * Loads data and keeps it fresh: reloads when `deps` change, when a matching
- * live event arrives (debounced), and optionally on an interval. A newer load
- * aborts the one still running.
+ * live event arrives (debounced), and optionally on an interval. Background
+ * refreshes let the current load finish. Explicit reloads can supersede it.
  *
  * @template T
  * @param {(signal: AbortSignal) => Promise<T>} loader - Fetches the data; must
@@ -78,11 +78,13 @@ export const useResource = (loader, deps, options = {}) => {
   const [error, setError] = useState(/** @type {Error | null} */ (null));
   const [loading, setLoading] = useState(true);
   const controller = useRef(/** @type {AbortController | null} */ (null));
+  const refreshPending = useRef(false);
   const loaderRef = useRef(loader);
   loaderRef.current = loader;
 
   const reload = useCallback(async () => {
     controller.current?.abort();
+    refreshPending.current = false;
     const current = new AbortController();
     controller.current = current;
 
@@ -98,7 +100,11 @@ export const useResource = (loader, deps, options = {}) => {
       }
     } finally {
       if (!current.signal.aborted) {
+        controller.current = null;
         setLoading(false);
+        if (refreshPending.current) {
+          void reload();
+        }
       }
     }
   }, []);
@@ -111,12 +117,24 @@ export const useResource = (loader, deps, options = {}) => {
     return () => controller.current?.abort();
   }, deps);
 
+  /** Keep an event that arrived after a load started for the next refresh. */
+  const refresh = async () => {
+    if (controller.current) {
+      refreshPending.current = true;
+      return;
+    }
+    await reload();
+  };
   useLiveReload(
     options.events,
     options.debounceMs ?? LIVE_RELOAD_DEBOUNCE_MS,
-    reload
+    refresh
   );
-  usePolling(options.intervalMs, reload);
+  usePolling(options.intervalMs, async () => {
+    if (!controller.current) {
+      await reload();
+    }
+  });
 
   return { data, error, loading, reload };
 };

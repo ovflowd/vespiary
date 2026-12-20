@@ -1,4 +1,5 @@
 import { AgentLabel } from '../components/agent-label.mjs';
+import { CapacityPanel } from '../components/capacity-panel.mjs';
 import { Entry, KeyValues } from '../components/key-values.mjs';
 import { ActiveJobList, NodeCard } from '../components/node-card.mjs';
 import { Notice } from '../components/notice.mjs';
@@ -306,6 +307,10 @@ export const OverviewPage = () => {
     events: CLUSTER_EVENTS,
     intervalMs: CLUSTER_REFRESH_MS,
   });
+  const capacity = useResource(signal => api.get('/capacity', { signal }), [], {
+    events: ['job.*'],
+    intervalMs: CLUSTER_REFRESH_MS,
+  });
   const current = status.value;
   const leader = nodes.data?.nodes.find(node => node.leader);
 
@@ -324,6 +329,7 @@ export const OverviewPage = () => {
         <${RunningJobs} />
         <${Activity} />
       </div>
+      <${CapacityPanel} pool=${capacity.data?.pool ?? null} />
       <${Hosts} nodes=${nodes} total=${current?.nodes.total} />
     </div>`;
 };

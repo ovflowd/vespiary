@@ -12,9 +12,23 @@ import { closeObsolete } from '../request-maintenance.mjs';
 import { retainUsageLease, startUsage } from '../usage-lease.mjs';
 import { toJson } from '../utils.mjs';
 import { applyFailure } from './failure.mjs';
+import { recordMemory } from './memory.mjs';
 import { assertHolder, jobSubject, lockJob, reload } from './rows.mjs';
 
+/** @import { Row } from '#store/types.d.ts' */
 /** @import { Job, JobFailure, JobResult, QueueDeps } from '../types.d.ts' */
+
+/**
+ * Keep the diagnosis and the once-per-job retry even across daemon restarts.
+ * @param {QueueDeps} deps - Queue storage
+ * @param {Row} row - Held job
+ * @param {number|undefined} retry - Next estimate, when retry remains
+ */
+const storeMemoryFailure = ({ store }, row, retry) =>
+  store.run(
+    "UPDATE jobs SET failure_kind = 'memory', memory_retry = COALESCE(memory_retry, ?) WHERE id = ?",
+    [retry ?? null, row.id]
+  );
 
 /**
  * Extends a lease. The caller must stop the work on `E_CONFLICT`: its token
@@ -104,6 +118,7 @@ export const complete = async (deps, id, token, result = {}) => {
 
     const now = clock.now();
     const { metadata, pushError, pushSkipped } = completionOutcome(row, result);
+    await recordMemory(deps, row, result.memory);
     await enrollReview(deps, row, result, now);
     await store.run(
       `UPDATE jobs SET state = 'succeeded', exit_code = ?, result_summary = ?, error = NULL, finished_at = ?,
@@ -161,8 +176,14 @@ export const fail = async (deps, id, token, failure) => {
 
     assertHolder(row, token);
     await startUsage(deps, row, failure.attempt);
+    const retry = await recordMemory(deps, row, failure.memory);
+    if (failure.memory?.oom) {
+      await storeMemoryFailure(deps, row, retry);
+    }
     await applyFailure(deps, row, {
       error: failure.error,
+      memoryRetry: retry !== undefined,
+      memoryFailure: failure.memory?.oom,
       retryable: failure.retryable ?? true,
       exitCode: failure.exitCode,
       modelRejected: failure.modelRejected,

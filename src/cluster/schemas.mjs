@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
 import { NODE_CAPABILITIES, PROVIDER_IDS } from '#config/constants.mjs';
+import {
+  memoryOfferSchema,
+  memoryOutcomeSchema,
+} from '#config/sections/capacity.mjs';
 import { NODE_NAME_MAX } from '#core/node-name.mjs';
 import { launchLimits } from '#executor/controls.mjs';
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
@@ -28,6 +32,7 @@ export const joinBody = z.strictObject({
 });
 
 export const leaseBody = z.strictObject({
+  memory: memoryOfferSchema.optional(),
   // The same id on a retry returns the lease the lost response carried
   // instead of leasing another job.
   requestId: z.string().min(8).max(100).optional(),
@@ -70,6 +75,7 @@ export const runningBody = z.strictObject({
 });
 
 export const completeBody = z.strictObject({
+  memory: memoryOutcomeSchema.optional(),
   ...leaseRef,
   attempt: runningBody.shape.attempt,
   exitCode: z.number().int().nullable().optional(),
@@ -79,6 +85,7 @@ export const completeBody = z.strictObject({
 });
 
 export const failBody = z.strictObject({
+  memory: memoryOutcomeSchema.optional(),
   ...leaseRef,
   attempt: runningBody.shape.attempt,
   error: z.string().min(1).max(4000),

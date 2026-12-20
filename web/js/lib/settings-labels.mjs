@@ -130,9 +130,11 @@ export const SECTION_DESCRIPTIONS = /** @type {Record<string, string>} */ ({
     'Set satellite tunnel timings for pings, call timeouts and reconnects. Members use the primary’s settings. Each satellite uses its own.',
 });
 
-/** Fields edited on their own pages rather than in the generic form. */
+/** Fields with their own dedicated editor. */
 export const MANAGED_ELSEWHERE =
-  /** @type {Record<string, { label: string, href: string }>} */ ({
+  /** @type {Record<string, { label: string, href?: string }>} */ ({
+    'swarm.memory': { label: 'Capacity' },
+    'swarm.maxConcurrentJobs': { label: 'Capacity' },
     'messaging.channels': {
       label: 'Integrations → Chat',
       href: '#/integrations/chat',

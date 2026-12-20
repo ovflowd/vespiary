@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { describe, it, mock } from 'node:test';
 
 import { unavailable, VespiaryError } from '#core/errors.mjs';
@@ -78,12 +78,12 @@ async function agentOf(h, jobId, notPid) {
 describe('executor resilience', () => {
   it('starts a job leased again while its previous attempt still stops only once that attempt is gone', async t => {
     const h = await createExecutorHarness();
-    // Leave room for both leases even on a memory-limited test host.
-    await h.services.settings.update('executor', {
-      limits: { memoryMax: '64M' },
+    const job = await enqueueJob(h, { FAKE_AGENT_SLEEP_MS: '3000' });
+    // Isolate deferred launch from the independent local lease fence.
+    const executor = h.executor({
+      heartbeatMs: 60_000,
+      leaseTtlMs: 3 * LEASE_TTL_MS,
     });
-    const job = await enqueueJob(h, { FAKE_AGENT_SLEEP_MS: '1500' });
-    const executor = h.executor({ heartbeatMs: 60_000 });
     t.after(async () => {
       await executor.stop();
       await h.cleanup();
@@ -401,10 +401,24 @@ describe('executor resilience', () => {
       setup,
       /\[vespiary\] setup exited with code 0 after \d+\.\d s\n$/
     );
-    const failed = await readFile(`${files.setup}.1`, 'utf8');
+    const names = await readdir(files.dir);
+    const setupArchives = names.filter(name =>
+      name.startsWith(`${basename(files.setup)}.`)
+    );
+    assert.equal(setupArchives.length, 1);
+    const failed = await readFile(
+      join(files.dir, String(setupArchives[0])),
+      'utf8'
+    );
     assert.match(failed, /lockfile is stale/);
     assert.match(failed, /setup exited with code 3/);
-    for (const stderr of [files.stderr, `${files.stderr}.1`]) {
+    const archivedStderr = names.filter(name =>
+      name.startsWith(`${basename(files.stderr)}.`)
+    );
+    for (const stderr of [
+      files.stderr,
+      ...archivedStderr.map(name => join(files.dir, name)),
+    ]) {
       const text = await readFile(stderr, 'utf8').catch(() => '');
       assert.doesNotMatch(text, /\[vespiary\] setup|installing|resolving/);
     }

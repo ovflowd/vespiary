@@ -11,6 +11,7 @@ import { requestSettingsSchema } from '../../../../src/config/sections/requests.
 import { runnersSchema } from '../../../../src/config/sections/runners.mjs';
 import { html } from '../../lib/html.mjs';
 import { location, navigate } from '../../lib/router.mjs';
+import { humanize } from '../../lib/settings-labels.mjs';
 import { SettingsPage } from '../../pages/settings.mjs';
 import { activityLimit } from '../../pages/settings/dashboard.mjs';
 import { ConfirmHost } from '../dialog.mjs';
@@ -83,6 +84,9 @@ export default {
       }
       if (url.pathname.endsWith('/nodes')) {
         return Response.json({ nodes: [] });
+      }
+      if (url.pathname.endsWith('/settings/executor')) {
+        return Response.json({ value: { limits: { memoryMax: null } } });
       }
       if (url.pathname.endsWith(`/settings/${section}`)) {
         if (init?.method === 'PATCH') {
@@ -281,7 +285,9 @@ const resetPending = (section, label, edit, defaultValue) => {
       const resetButton = canvas.getByRole('button', {
         name: 'Reset to defaults',
       });
-      const saveButton = canvas.getByRole('button', { name: /^Save / });
+      const saveButton = canvas.getByRole('button', {
+        name: `Save ${humanize(section)}`,
+      });
       const discard = canvas.getByRole('button', { name: 'Discard changes' });
       await userEvent.clear(field);
       await userEvent.type(field, edit);

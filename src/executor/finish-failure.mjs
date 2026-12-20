@@ -1,0 +1,151 @@
+import { scrubText } from '#core/scrub.mjs';
+import {
+  MODEL_REJECTION,
+  cooldownUntil,
+  SHORT_RATE_LIMIT_PATTERN,
+  usageLimitOf,
+} from '#providers/limits.mjs';
+
+import { RATE_LIMIT_NOTE_CHARS } from './constants.mjs';
+import { describeFailure, failureLog } from './failure.mjs';
+import { causedExit, wrapperOom } from './resource-events.mjs';
+import { bestEffort } from './runtime.mjs';
+import { settle } from './settle.mjs';
+
+/** @import { UsageLimit } from '#providers/types.d.ts' */
+/** @import { ExecutorRuntime, JobStatus, TrackedJob } from './types.d.ts' */
+
+/**
+ * Rules the job's account out after a limit: until the reset on a usage limit,
+ * for the short cooldown on a rate limit.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {{ failure: string, output: string, limit: UsageLimit | null, now: number }}
+ * failed - Why it failed, the output that said so, the usage limit if it was
+ * one, and the time
+ * @returns {Promise<void>}
+ */
+const coolAccount = async (runtime, item, { failure, output, limit, now }) => {
+  const { accountId } = item.state;
+  if (!accountId) {
+    return;
+  }
+
+  const { accounts } = runtime.ctx.services;
+  if (limit) {
+    await bestEffort(
+      runtime,
+      { what: 'mark the account usage limited', jobId: item.id },
+      () =>
+        accounts.setCooldown(accountId, {
+          until: cooldownUntil(limit, now),
+          error: `usage limit: ${scrubText(limit.text, RATE_LIMIT_NOTE_CHARS, item.token)}`,
+        })
+    );
+  } else if (SHORT_RATE_LIMIT_PATTERN.test(output)) {
+    await bestEffort(
+      runtime,
+      { what: 'mark the account rate limited', jobId: item.id },
+      () =>
+        accounts.setError(
+          accountId,
+          `rate limited: ${scrubText(failure, RATE_LIMIT_NOTE_CHARS)}`
+        )
+    );
+  }
+};
+
+/**
+ * Attribute a failed command to a verified unit resource event.
+ * @param {TrackedJob} item - Local attempt
+ * @param {JobStatus|null} status - Wrapper exit record
+ * @param {Set<string>} events - Resource counters observed during this run
+ * @param {string} stderrTail - Last agent output
+ */
+const diagnoseResource = async (item, status, events, stderrTail) => {
+  if (!item.stopping && !status) {
+    const killed = await wrapperOom(item);
+    if (killed) {
+      return 'ran out of memory';
+    }
+  }
+  return item.stopping
+    ? null
+    : [...events].find(
+        event =>
+          causedExit(event, status, stderrTail) ||
+          (event.startsWith('ran out of memory') &&
+            status &&
+            status.reason === 'exit' &&
+            (status.exitCode !== 0 || status.isError))
+      );
+};
+
+/**
+ * Fails the job (retryable unless it timed out or its agent could not start),
+ * cooling its account down after a rate or usage limit. A usage limit is the
+ * account's, not the job's: the job goes back to the queue without using up an
+ * attempt, and waits there while no account of its provider is free.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {JobStatus | null} status - Its status, or null when the wrapper died
+ * without one
+ * @returns {Promise<boolean>} Whether the failure was recorded (false: the next
+ * start does it)
+ */
+export const fail = async (runtime, item, status) => {
+  const { text: stderrTail } = await failureLog(
+    runtime.paths.job(item.id),
+    status
+  );
+  const events = new Set(
+    [status?.resourceError, item.resourceError].flatMap(
+      value => value?.split(', ') ?? []
+    )
+  );
+  const resource = await diagnoseResource(item, status, events, stderrTail);
+  const oom = resource?.startsWith('ran out of memory') ?? false;
+  const context = events.size ? ` (unit event: ${[...events].join(', ')})` : '';
+  const diagnosis = describeFailure(item, status, stderrTail);
+  const message = resource ?? diagnosis + context;
+  const failure = scrubText(message, Infinity, item.token);
+  const output = `${diagnosis}\n${stderrTail}`;
+  const now = runtime.ctx.clock.now();
+  const agentFailed = !resource && status && item.stopping === null;
+  const limit = agentFailed ? usageLimitOf(output, now) : null;
+  if (!resource) {
+    await coolAccount(runtime, item, { failure, output, limit, now });
+  }
+
+  const done = await settle(runtime, item, usage =>
+    runtime.queue.fail(item.id, item.token, {
+      ...usage,
+      error: failure,
+      modelRejected: Boolean(
+        agentFailed &&
+        status.reason !== 'setup-error' &&
+        MODEL_REJECTION.test(output)
+      ),
+      retryable:
+        !resource &&
+        item.stopping !== 'timeout' &&
+        status?.reason !== 'spawn-error',
+      exitCode: status?.exitCode ?? null,
+      memory: {
+        peak: Math.max(item.memoryPeak ?? 0, status?.memoryPeak ?? 0),
+        oom,
+      },
+      // Without an account to cool down, the job itself waits for the reset.
+      ...(limit && {
+        usageLimited: {
+          availableAt: item.state.accountId ? now : cooldownUntil(limit, now),
+        },
+      }),
+    })
+  );
+  runtime.log.warn({ jobId: item.id, error: failure }, 'job failed');
+
+  return done;
+};

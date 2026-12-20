@@ -6,22 +6,9 @@ import { runCommand } from '#core/process.mjs';
 
 import { COMMAND_PROBE_TIMEOUT_MS } from './constants.mjs';
 import { unitName } from './launcher.mjs';
-import { readCgroupPath } from './proc.mjs';
+import { jobGroup, memoryCounter } from './pool-cgroup.mjs';
 
 /** @import {TrackedJob} from './types.d.ts' */
-
-/**
- * Only a dedicated job unit has counters belonging to this attempt.
- *
- * @param {number} pid - Wrapper pid
- * @returns {Promise<string|null>} Unit directory
- */
-const jobGroup = async pid => {
-  const path = await readCgroupPath(pid);
-  return path && /^vespiary-(agent@|job-).+\.service$/.test(basename(path))
-    ? join('/sys/fs/cgroup', path)
-    : null;
-};
 
 /**
  * The kernel counts refused forks separately from OOM kills. Merely
@@ -84,6 +71,7 @@ export const watchResources = async item => {
   }
   const controller = new AbortController();
   item.resourceWatch = controller;
+  item.oomGroup = dir.slice('/sys/fs/cgroup'.length);
   let reading = false;
   let changed = false;
   /** Coalesce bursts of reclaim notifications without losing a final kill. */
@@ -95,12 +83,13 @@ export const watchResources = async item => {
     reading = true;
     do {
       changed = false;
-      const failure = await resourceFailure(dir);
+      const [failure, peak] = await Promise.all([
+        resourceFailure(dir),
+        memoryCounter(dir, 'memory.peak'),
+      ]);
+      item.memoryPeak = Math.max(item.memoryPeak ?? 0, peak ?? 0);
       if (failure) {
         item.resourceError = failure;
-        if (failure.startsWith('ran out of memory')) {
-          item.oomGroup = dir.slice('/sys/fs/cgroup'.length);
-        }
       }
     } while (changed && !controller.signal.aborted);
     reading = false;
@@ -124,7 +113,7 @@ export const watchResources = async item => {
  * Preserve an immediate failure even if monitoring has not started yet.
  *
  * @param {{jobId:string,shared:boolean,attempt:string}} spec - This attempt's launch
- * @returns {Promise<string|null>} This wrapper's resource failure
+ * @returns {Promise<{resourceError?:string,memoryPeak?:number}>} Final counters
  */
 export const wrapperFailure = async ({ jobId, shared, attempt }) => {
   const dir = await jobGroup(process.pid);
@@ -132,9 +121,16 @@ export const wrapperFailure = async ({ jobId, shared, attempt }) => {
     !dir ||
     (!shared && basename(dir) !== `${unitName(`${jobId}-${attempt}`)}.service`)
   ) {
-    return null;
+    return {};
   }
-  return resourceFailure(dir);
+  const [resourceError, memoryPeak] = await Promise.all([
+    resourceFailure(dir),
+    memoryCounter(dir, 'memory.peak'),
+  ]);
+  return {
+    resourceError: resourceError ?? undefined,
+    memoryPeak: memoryPeak ?? undefined,
+  };
 };
 
 /**

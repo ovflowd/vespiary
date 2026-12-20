@@ -7,6 +7,7 @@ import { CLI_ENTRY, systemdQuote } from '#core/shell.mjs';
 import { DEFAULT_AGENT_SOCKET } from '#executor/constants.mjs';
 import { unitLimits } from '#executor/limits.mjs';
 
+import { renderCapacityUnits } from './capacity-units.mjs';
 import {
   AGENT_HIDDEN,
   AGENT_HIDDEN_DOTFILES,
@@ -253,7 +254,11 @@ const agentServiceLines = options => [
   '',
   '[Service]',
   'Type=simple',
+  'Slice=vespiary-agents.slice',
   ...unitLimits(options.limits),
+  ...(!options.limits?.memoryMax
+    ? [`MemoryMax=${options.poolJobMax ?? '37%'}`]
+    : []),
   `User=${AGENT_USER}`,
   `Group=${options.group}`,
   environmentLine('VESPIARY_HOME', options.home),
@@ -289,6 +294,8 @@ const agentServiceLines = options => [
  * @returns {Record<string, string>} Unit file name → text
  */
 export const renderAgentUnits = options => ({
+  ...renderCapacityUnits(options.user),
+  'vespiary-agents.slice': `[Unit]\nDescription=Vespiary job memory pool\n\n[Slice]\nMemoryMax=${options.poolMax ?? '75%'}\n`,
   [AGENT_SOCKET_UNIT]: agentSocketLines(options).join('\n'),
   [AGENT_SERVICE_UNIT]: agentServiceLines(options).join('\n'),
 });

@@ -165,7 +165,6 @@ const configureSwarm = async (services, { linesFile, options }) => {
       env: { FAKE_AGENT_LINES_FILE: linesFile, ...options.agentEnv },
     },
   });
-  // A small budget keeps memory admission from depending on the test host.
   await services.settings.update('executor', {
     launcher: 'detached',
     gitUser: { name: 'Vespiary Test' },
@@ -218,6 +217,13 @@ export const createExecutorHarness = async (options = {}) => {
     ctx,
     executor: (overrides = {}) =>
       createExecutor(ctx, {
+        sampleCapacityHost: () =>
+          Promise.resolve({
+            memory: { total: 32 * 2 ** 30, available: 24 * 2 ** 30 },
+            psi: 0,
+            cpus: 8,
+            load: 0,
+          }),
         pollMs: 50,
         heartbeatMs: 200,
         monitorMs: 50,

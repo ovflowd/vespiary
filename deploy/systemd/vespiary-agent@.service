@@ -9,7 +9,8 @@ CollectMode=inactive-or-failed
 
 [Service]
 Type=simple
-MemoryMax=6G
+Slice=vespiary-agents.slice
+MemoryMax=37%
 TasksMax=2048
 OOMPolicy=continue
 User=vespiary-agent

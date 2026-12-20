@@ -193,7 +193,7 @@ describe('Coder template for Azure VMs', async () => {
     }
     assert.match(
       script,
-      /systemctl enable --now vespiary-agent\.socket\nsystemctl enable --now vespiary\.socket\nsystemctl enable --now vespiary$/m
+      /systemctl enable --now vespiary-agent\.socket vespiary-memory\.socket\nsystemctl enable --now vespiary\.socket\nsystemctl enable --now vespiary$/m
     );
   });
 
@@ -270,6 +270,9 @@ describe('Coder template for Azure VMs', async () => {
     'vespiary.socket',
     'vespiary-agent.socket',
     'vespiary-agent@.service',
+    'vespiary-agents.slice',
+    'vespiary-memory.socket',
+    'vespiary-memory@.service',
   ]) {
     it(`writes deploy/systemd/${name} with the VM's paths`, async () => {
       const text = await readText(`deploy/systemd/${name}`);
