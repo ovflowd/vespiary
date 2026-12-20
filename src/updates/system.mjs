@@ -117,8 +117,7 @@ const pacmanQuery = async (deps, name) => {
 };
 
 /**
- * The installed version of an RPM package; dnf needs the network to know the
- * candidate, so it stays unknown.
+ * Read available RPM upgrades only from the local dnf cache.
  *
  * @param {UpdatesDeps} deps - The system
  * @param {string} name - The package
@@ -132,9 +131,30 @@ const rpmQuery = async (deps, name) => {
     { env: queryEnv(deps), timeoutMs: QUERY_TIMEOUT_MS }
   );
 
+  if (result.code !== 0) {
+    return { installed: null, candidate: null };
+  }
+  const upgrades = await deps.run(
+    'dnf',
+    [
+      '--cacheonly',
+      '--quiet',
+      'repoquery',
+      '--upgrades',
+      '--latest-limit=1',
+      '--queryformat',
+      '%{version}-%{release}',
+      name,
+    ],
+    { env: queryEnv(deps), timeoutMs: QUERY_TIMEOUT_MS }
+  );
+  const candidate = upgrades.stdout.trim();
   return {
-    installed: result.code === 0 ? result.stdout.trim() : null,
-    candidate: null,
+    installed: result.stdout.trim(),
+    candidate:
+      upgrades.code === 0 && /^[a-zA-Z0-9._+~^-]{1,128}$/.test(candidate)
+        ? candidate
+        : null,
   };
 };
 

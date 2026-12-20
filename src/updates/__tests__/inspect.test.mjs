@@ -165,7 +165,7 @@ describe('inspectNode', () => {
     assert.equal(codex?.applicable, false);
     assert.equal(
       codex?.command,
-      'sudo npm install --global --prefix /usr/local @openai/codex@0.178.0'
+      'sudo npm install --global --prefix /usr/local --no-fund --no-audit --allow-scripts=@openai/codex @openai/codex@0.178.0'
     );
   });
 
@@ -407,6 +407,7 @@ describe('inspectNode', () => {
       commands: {
         ...host.commands,
         '/usr/bin/ollama --version': { stdout: 'ollama version is 0.13.0\n' },
+        'dpkg-query -S /usr/bin/ollama': { stdout: 'ollama: /usr/bin/ollama' },
         'apt-cache policy ollama': {
           stdout: 'ollama:\n  Installed: 0.13.0-1\n  Candidate: 0.13.4-1\n',
         },
@@ -442,10 +443,16 @@ describe('inspectNode', () => {
     const root = "/home/v/my apps/vespi'ary";
     const deps = fakeSystem({
       ...debianHost(),
+      links: { [CLAUDE_BIN]: CLAUDE_REAL.replace('/home/v/.local', root) },
+      readOnly: [root],
       packageRoot: root,
       existing: [`${root}/.git`],
     });
     const items = await scan(deps);
+    assert.equal(
+      items.get('agent:claude')?.command,
+      String.raw`sudo npm install --global --prefix '/home/v/my apps/vespi'\''ary' --no-fund --no-audit --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.0.0`
+    );
     assert.equal(
       items.get('vespiary')?.command,
       String.raw`git -C '/home/v/my apps/vespi'\''ary' pull --ff-only && npm --prefix '/home/v/my apps/vespi'\''ary' ci --omit=dev && systemctl --user restart vespiary`
@@ -464,6 +471,9 @@ describe('inspectNode', () => {
           ...host.commands,
           '/usr/bin/ssh -V': {
             stdout: 'OpenSSH_9.6p1 Debian-4, OpenSSL 3.0\n',
+          },
+          'dpkg-query -S /usr/bin/ssh': {
+            stdout: 'openssh-client: /usr/bin/ssh',
           },
           'apt-cache policy openssh-client': {
             stdout:
@@ -693,6 +703,7 @@ describe('the latest Vespiary release on GitHub', () => {
 
 describe('system tools from pacman', () => {
   it('reads padded pacman fields, and ignores the nodejs package for a Node.js from nvm', async () => {
+    const node = '/home/v/.nvm/versions/node/v26.13.0/bin/node';
     const deps = fakeSystem({
       bins: { git: '/usr/bin/git', pacman: '/usr/bin/pacman' },
       registry: {
@@ -701,6 +712,11 @@ describe('system tools from pacman', () => {
       commands: {
         '/usr/bin/git --version': { stdout: 'git version 2.56.1' },
         '/usr/bin/node --version': { stdout: 'v26.13.0' },
+        [`pacman -Qoq ${node}`]: {
+          code: 1,
+          stderr: `error: No package owns ${node}\n`,
+        },
+        'pacman -Qoq /usr/bin/git': { stdout: 'git' },
         'pacman -Q git': { stdout: 'git 2.56.1-1\n' },
         'pacman -Si git': {
           stdout:
@@ -712,7 +728,7 @@ describe('system tools from pacman', () => {
     });
     const nvm = {
       ...deps,
-      execPath: '/home/v/.nvm/versions/node/v26.13.0/bin/node',
+      execPath: node,
     };
     nvm.run = async (command, args, options) =>
       deps.run(
@@ -726,10 +742,365 @@ describe('system tools from pacman', () => {
       [git?.installed, git?.latest, git?.state, git?.command],
       ['2.56.1-1', '2.56.1-2', 'outdated', 'sudo pacman -Syu']
     );
-    const node = items.get('system:node');
+    const nodeItem = items.get('system:node');
     assert.deepEqual(
-      [node?.installed, node?.latest, node?.install],
+      [nodeItem?.installed, nodeItem?.latest, nodeItem?.install],
       ['26.13.0', '26.16.0', 'other']
     );
   });
+});
+
+describe('agent installation ownership', () => {
+  const path = '/usr/bin/claude';
+  const version = { [`${path} --version`]: { stdout: '1.9.0' } };
+
+  for (const [candidate, state] of [
+    ['1.8.9-1', 'waiting'],
+    ['1.9.0-1', 'waiting'],
+    ['1.9.1-1', 'outdated'],
+    ['2.0.0-1', 'outdated'],
+  ]) {
+    it(`compares pacman's ${candidate} with its own installed version`, async () => {
+      const items = await scan(
+        fakeSystem({
+          bins: { claude: path, pacman: '/usr/bin/pacman' },
+          registry: REGISTRY,
+          commands: {
+            ...version,
+            'vercmp 1.8.9-1 1.9.0-1': { stdout: '-1' },
+            'vercmp 1.9.1-1 1.9.0-1': { stdout: '1' },
+            'pacman -Qoq /usr/bin/claude': { stdout: 'claude-code\n' },
+            'pacman -Q claude-code': { stdout: 'claude-code 1.9.0-1' },
+            'pacman -Si claude-code': { stdout: `Version : ${candidate}` },
+          },
+        })
+      );
+      const cli = items.get('agent:claude');
+      assert.deepEqual(
+        [cli?.state, cli?.latest, cli?.command, cli?.applicable],
+        [state, candidate, 'sudo pacman -Syu claude-code', false]
+      );
+      assert.match(String(cli?.note), /Latest in your package manager/);
+    });
+  }
+
+  it('prefers the Debian owner of a symlink target over a writable npm prefix', async () => {
+    const items = await scan(
+      fakeSystem({
+        bins: {
+          claude: path,
+          'apt-cache': '/usr/bin/apt-cache',
+          dpkg: '/usr/bin/dpkg',
+        },
+        links: { [path]: CLAUDE_REAL },
+        registry: REGISTRY,
+        commands: {
+          ...version,
+          [`dpkg-query -S ${CLAUDE_REAL}`]: {
+            stdout: `vendor-cli:amd64: ${CLAUDE_REAL}`,
+          },
+          '/usr/bin/dpkg --compare-versions 2.0.0-1 gt 1.9.0-1': { code: 0 },
+          'apt-cache policy vendor-cli': {
+            stdout: 'Installed: 1.9.0-1\nCandidate: 2.0.0-1',
+          },
+        },
+      })
+    );
+    const cli = items.get('agent:claude');
+    assert.deepEqual(
+      [cli?.state, cli?.command, cli?.applicable],
+      ['outdated', 'sudo apt install --only-upgrade vendor-cli', false]
+    );
+  });
+
+  it('uses the cached RPM upgrade even when npm has a newer release', async () => {
+    const items = await scan(
+      fakeSystem({
+        bins: { claude: path, dnf: '/usr/bin/dnf' },
+        registry: REGISTRY,
+        commands: {
+          ...version,
+          'rpm -q --queryformat %{VERSION}-%{RELEASE} claude-code': {
+            stdout: '1.9.0-1',
+          },
+          'dnf --cacheonly --quiet repoquery --upgrades --latest-limit=1 --queryformat %{version}-%{release} claude-code':
+            { stdout: '1.9.1-1' },
+          'rpm -qf --queryformat %{NAME} /usr/bin/claude': {
+            stdout: 'claude-code',
+          },
+        },
+      })
+    );
+    assert.equal(
+      items.get('agent:claude')?.command,
+      'sudo dnf upgrade claude-code'
+    );
+    assert.equal(items.get('agent:claude')?.latest, '1.9.1-1');
+  });
+
+  for (const formula of ['node', 'node@24']) {
+    it(`keeps global npm packages separate from Homebrew's ${formula} formula`, async () => {
+      const prefix = `/opt/homebrew/Cellar/${formula}/24.13.0`;
+      const node = `${prefix}/bin/node`;
+      const real = CLAUDE_REAL.replace('/home/v/.local', prefix);
+      const items = await scan(
+        fakeSystem({
+          bins: { claude: path },
+          execPath: node,
+          registry: REGISTRY,
+          links: { [path]: real },
+          commands: {
+            ...version,
+            [`${node} --version`]: { stdout: 'v24.13.0' },
+            [`brew list --formula --versions ${formula}`]: {
+              stdout: `${formula} 24.13.0`,
+            },
+            [`brew list --formula ${formula}`]: {
+              stdout: `${node}\n${real}\n`,
+            },
+            [`brew info --json=v2 --formula ${formula}`]: {
+              stdout:
+                '{"formulae":[{"versions":{"stable":"24.14.0"}}],"casks":[]}',
+            },
+          },
+        })
+      );
+      const cli = items.get('agent:claude');
+      assert.deepEqual(
+        [
+          cli?.install,
+          cli?.installed,
+          cli?.latest,
+          cli?.state,
+          cli?.applicable,
+        ],
+        ['npm', '1.9.0', '2.0.0', 'outdated', true]
+      );
+      assert.equal(
+        cli?.command,
+        `npm install --global --prefix ${prefix} --no-fund --no-audit --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.0.0`
+      );
+      assert.equal(
+        items.get('system:node')?.command,
+        `brew upgrade --formula ${formula}`
+      );
+    });
+  }
+
+  it('withholds tarball instructions when Homebrew cannot list Node files on macOS ARM64', async t => {
+    const { platform, arch } = process;
+    t.after(() => {
+      Object.defineProperty(process, 'platform', { value: platform });
+      Object.defineProperty(process, 'arch', { value: arch });
+    });
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    Object.defineProperty(process, 'arch', { value: 'arm64' });
+    const prefix = '/opt/homebrew/Cellar/node@24/24.13.0';
+    const node = `${prefix}/bin/node`;
+    const items = await scan(
+      fakeSystem({
+        execPath: node,
+        runningNode: '24.13.0',
+        existing: [`${prefix}/include/node/node_version.h`],
+        registry: debianHost().registry,
+        commands: {
+          [`${node} --version`]: { stdout: 'v24.13.0' },
+          'brew list --formula --versions node@24': {
+            stdout: 'node@24 24.13.0',
+          },
+          'brew list --formula node@24': { code: 1 },
+          'brew info --json=v2 --formula node@24': {
+            stdout:
+              '{"formulae":[{"versions":{"stable":"24.14.0"}}],"casks":[]}',
+          },
+        },
+      })
+    );
+    const item = items.get('system:node');
+    assert.equal(item?.command, null);
+    assert.equal(item.applicable, false);
+    assert.equal(item.state, 'unknown');
+    assert.match(item.note ?? '', /Homebrew/);
+  });
+
+  it('blocks npm installs when Homebrew cannot verify an agent in a writable prefix', async () => {
+    for (const store of ['Cellar', 'Caskroom']) {
+      const prefix = `/opt/homebrew/${store}/claude-code/1.9.0/libexec`;
+      const items = await scan(
+        fakeSystem({
+          bins: { claude: path },
+          links: { [path]: CLAUDE_REAL.replace('/home/v/.local', prefix) },
+          registry: REGISTRY,
+          commands: version,
+        })
+      );
+      const cli = items.get('agent:claude');
+      assert.equal(cli?.applicable, false);
+      assert.equal(cli.command, null);
+      assert.equal(cli.state, 'unknown');
+    }
+  });
+
+  it('requires the exact executable in a Homebrew formula’s file list', async () => {
+    const real = CLAUDE_REAL.replace(
+      '/home/v/.local',
+      '/opt/homebrew/Cellar/claude-code/1.9.0/libexec'
+    );
+    for (const listed of [false, true]) {
+      const items = await scan(
+        fakeSystem({
+          bins: { claude: path },
+          links: { [path]: real },
+          registry: REGISTRY,
+          commands: {
+            ...version,
+            'brew list --formula --versions claude-code': {
+              stdout: 'claude-code 1.9.0',
+            },
+            'brew list --formula claude-code': {
+              stdout: listed ? real : `${real}-helper`,
+            },
+          },
+        })
+      );
+      const cli = items.get('agent:claude');
+      assert.equal(cli?.install, listed ? 'package' : 'npm');
+      assert.equal(
+        cli?.command,
+        listed
+          ? 'brew upgrade --formula claude-code'
+          : 'npm install --global --prefix /opt/homebrew/Cellar/claude-code/1.9.0/libexec --no-fund --no-audit --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.0.0'
+      );
+    }
+  });
+
+  it('checks a Homebrew cask and upgrades it without sudo', async () => {
+    const items = await scan(
+      fakeSystem({
+        bins: { claude: path },
+        registry: REGISTRY,
+        links: { [path]: '/opt/homebrew/Caskroom/claude-code/1.9.0/claude' },
+        commands: {
+          ...version,
+          'brew list --cask --versions claude-code': {
+            stdout: 'claude-code 1.9.0',
+          },
+          'brew info --json=v2 --cask claude-code': {
+            stdout: '{"formulae":[],"casks":[{"version":"2.0.0"}]}',
+          },
+        },
+      })
+    );
+    assert.equal(
+      items.get('agent:claude')?.command,
+      'brew upgrade --cask claude-code'
+    );
+  });
+
+  it('only treats the native installer layout as standalone', async () => {
+    const native = await scan(
+      fakeSystem({
+        bins: { claude: path },
+        links: { [path]: '/home/v/.local/share/claude/versions/1.9.0' },
+        registry: REGISTRY,
+        commands: version,
+      })
+    );
+    assert.equal(native.get('agent:claude')?.install, 'native');
+    const unknown = await scan(
+      fakeSystem({
+        bins: { claude: path, pacman: '/usr/bin/pacman' },
+        links: { [path]: '/home/v/custom/claude' },
+        registry: REGISTRY,
+        commands: {
+          ...version,
+          'pacman -Qoq /usr/bin/claude': { stdout: 'bad;command' },
+        },
+      })
+    );
+    const cli = unknown.get('agent:claude');
+    assert.equal(cli?.applicable, false);
+    assert.equal(cli?.command, null);
+    assert.match(String(cli?.docsUrl), /^https:\/\/code.claude.com/);
+  });
+});
+
+describe('pacman and RPM file ownership', () => {
+  const packageRoot = '/home/v/.local/lib/node_modules/vespiary';
+  const node = '/usr/bin/node';
+  const manifest = `${packageRoot}/package.json`;
+
+  for (const { manager, query, unowned } of [
+    {
+      manager: 'pacman',
+      query: 'pacman -Qoq',
+      unowned: (/** @type {string} */ file) => ({
+        code: 1,
+        stderr: `error: No package owns ${file}\n`,
+      }),
+    },
+    {
+      manager: 'dnf',
+      query: 'rpm -qf --queryformat %{NAME}',
+      unowned: (/** @type {string} */ file) => ({
+        code: 1,
+        stdout: `file ${file} is not owned by any package\n`,
+      }),
+    },
+  ]) {
+    for (const { scenario, result } of [
+      { scenario: 'times out', result: { code: null, errorCode: 'ETIMEDOUT' } },
+      { scenario: 'exits with code 2', result: { code: 2 } },
+      {
+        scenario: 'reports a database error',
+        result: { code: 1, stderr: 'error: could not open package database' },
+      },
+      { scenario: 'returns no owner on success', result: { code: 0 } },
+      {
+        scenario: 'returns ambiguous owners',
+        result: { code: 0, stdout: 'vendor-one\nvendor-two\n' },
+      },
+      { scenario: 'confirms no owner', result: null },
+    ]) {
+      it(`only offers compatible updates when ${query} ${scenario}`, async () => {
+        const items = await scan(
+          fakeSystem({
+            bins: {
+              [manager]: `/usr/bin/${manager}`,
+              claude: CLAUDE_BIN,
+            },
+            links: { [CLAUDE_BIN]: CLAUDE_REAL },
+            packageRoot,
+            existing: ['/usr/include/node/node_version.h'],
+            registry: debianHost().registry,
+            commands: {
+              [`${node} --version`]: { stdout: 'v24.12.0' },
+              [`${CLAUDE_BIN} --version`]: { stdout: '1.9.0' },
+              [`${query} ${node}`]: result ?? unowned(node),
+              [`${query} ${CLAUDE_BIN}`]: unowned(CLAUDE_BIN),
+              [`${query} ${CLAUDE_REAL}`]: result ?? unowned(CLAUDE_REAL),
+              [`${query} ${manifest}`]: result ?? unowned(manifest),
+            },
+          })
+        );
+        if (result === null) {
+          assert.equal(items.get('system:node')?.install, 'tarball');
+          assert.equal(items.get('agent:claude')?.applicable, true);
+          if (process.platform === 'linux') {
+            assert.match(items.get('vespiary')?.command ?? '', /npm install/);
+          }
+          return;
+        }
+        for (const id of ['system:node', 'agent:claude', 'vespiary']) {
+          const item = items.get(id);
+          assert.ok(item, id);
+          assert.equal(item.command, null, id);
+          assert.equal(item.applicable, false, id);
+          assert.equal(item.state, 'unknown', id);
+          assert.equal(item.source, manager, id);
+          assert.match(item.note ?? '', /Check (pacman -Qoq|rpm -qf)/, id);
+        }
+      });
+    }
+  }
 });

@@ -8,8 +8,13 @@ export type PackageManager = (typeof PACKAGE_MANAGERS)[number];
 
 export type UpdateKind = 'agent' | 'system' | 'vespiary';
 
-/** `current`, `outdated`, `missing`, or `unknown` when no latest is known. */
-export type UpdateState = 'current' | 'outdated' | 'missing' | 'unknown';
+/** `current`, `outdated`, `missing`, `waiting` for packaging, or `unknown`. */
+export type UpdateState =
+  | 'current'
+  | 'outdated'
+  | 'waiting'
+  | 'missing'
+  | 'unknown';
 
 /**
  * How it was installed: an npm prefix, a vendor's native installer, a system
@@ -46,6 +51,7 @@ export interface UpdateItem {
   applicable: boolean;
   /** What to run by hand instead, when the daemon may not. */
   command: string | null;
+  docsUrl?: string;
   note: string | null;
   /**
    * Vespiary and Node.js only: a newer version is on disk than the one

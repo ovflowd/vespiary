@@ -146,7 +146,7 @@ const otherTarget = item => {
       source: 'osv',
       ecosystem: 'npm',
       name,
-      version,
+      version: item.install === 'package' ? upstreamVersion(version) : version,
     });
   }
 

@@ -88,7 +88,7 @@ const itemColumns = node => {
     { key: 'state', get: stateCell },
     { key: 'security', get: advisoryCount },
     { key: 'install', label: 'how' },
-    { key: 'action', get: action, max: 90 },
+    { key: 'action', get: action },
   ];
 };
 

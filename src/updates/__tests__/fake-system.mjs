@@ -1,4 +1,5 @@
 /** @import { InstallStep } from '#cli/types.d.ts' */
+/** @import { CommandResult } from '#core/types.d.ts' */
 /** @import { JsonResponse, UpdatesDeps } from '../types.d.ts' */
 /** @typedef {{ url: string, body: any }} Posted */
 
@@ -6,7 +7,7 @@
  * @typedef {object} FakeSystem
  * @property {Record<string, string>} [bins] - Command name → path on PATH
  * @property {Record<string, string>} [links] - Path → resolved path
- * @property {Record<string, { code?: number, stdout?: string }>} [commands]
+ * @property {Record<string, Partial<CommandResult>>} [commands]
  * - `command arg arg` → its result
  * @property {Record<string, unknown>} [registry] - URL → JSON body
  * @property {Record<string, JsonResponse>} [responses] - URL → a whole
@@ -114,7 +115,7 @@ export const fakeSystem = (fake = {}) => {
       const result = fake.commands?.[[command, ...args].join(' ')];
 
       return result
-        ? { code: result.code ?? 0, stdout: result.stdout ?? '', stderr: '' }
+        ? { code: 0, stdout: '', stderr: '', ...result }
         : { code: 1, stdout: '', stderr: 'not found' };
     },
     which: async name => fake.bins?.[name] ?? null,
@@ -219,6 +220,7 @@ export const debianHost = () => ({
     [`${CODEX_BIN} --version`]: { stdout: 'codex-cli 0.178.0\n' },
     '/usr/bin/git --version': { stdout: 'git version 2.47.2\n' },
     '/usr/bin/node --version': { stdout: 'v24.12.0\n' },
+    'dpkg-query -S /usr/bin/git': { stdout: 'git: /usr/bin/git' },
     'apt-cache policy git': {
       stdout:
         'git:\n  Installed: 1:2.47.2-0.1\n  Candidate: 1:2.47.3-0.1\n  Version table:\n',
@@ -230,6 +232,7 @@ export const debianHost = () => ({
 });
 
 export const tmuxPolicy = {
+  'dpkg-query -S /usr/bin/tmux': { stdout: 'tmux: /usr/bin/tmux' },
   'apt-cache policy tmux': {
     stdout: 'tmux:\n  Installed: 3.3a-3\n  Candidate: 3.3a-3+deb12u1\n',
   },

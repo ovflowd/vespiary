@@ -18053,6 +18053,7 @@
                                   "enum": [
                                     "current",
                                     "outdated",
+                                    "waiting",
                                     "missing",
                                     "unknown"
                                   ]
@@ -18094,6 +18095,11 @@
                                       "type": "null"
                                     }
                                   ]
+                                },
+                                "docsUrl": {
+                                  "type": "string",
+                                  "maxLength": 500,
+                                  "format": "uri"
                                 },
                                 "note": {
                                   "anyOf": [

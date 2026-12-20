@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import { cli as runCli } from '#cli/__tests__/fixtures/cli.mjs';
 import { createClusterModule } from '#cluster/index.mjs';
 import { ownerPost, startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
@@ -102,6 +103,23 @@ describe('how Node.js is installed', () => {
     assert.equal(node?.source, 'nodejs.org v24');
   });
 
+  it('keeps the helper disabled if either Debian ownership lookup fails', async () => {
+    const host = releaseHost(helperFiles(HOME));
+    for (const file of [LINK, `${OLD}/bin/node`]) {
+      const node = await nodeItem({
+        ...host,
+        execPath: LINK,
+        commands: {
+          ...host.commands,
+          [`dpkg-query -S ${file}`]: { code: 2 },
+        },
+      });
+      assert.equal(node?.applicable, false);
+      assert.equal(node.command, null);
+      assert.equal(node.state, 'unknown');
+    }
+  });
+
   it('shows the helper’s install while root has not run it', async () => {
     const node = await nodeItem(releaseHost());
 
@@ -114,9 +132,18 @@ describe('how Node.js is installed', () => {
   });
 
   it('updates nothing off apt, nor a release folder no link leads to', async () => {
+    const node = `${OLD}/bin/node`;
     const pacman = releaseHost({
       ...helperFiles(HOME),
       bins: { node: LINK, pacman: '/usr/bin/pacman' },
+      commands: {
+        [`${node} --version`]: { stdout: 'v24.13.0\n' },
+        [`${LINK} --version`]: { stdout: 'v24.13.0\n' },
+        [`pacman -Qoq ${node}`]: {
+          code: 1,
+          stderr: `error: No package owns ${node}\n`,
+        },
+      },
     });
     const offApt = await nodeItem(pacman);
     assert.equal(offApt?.applicable, false);
@@ -235,6 +262,7 @@ describe('how Node.js is installed', () => {
       existing: ['/usr/local/include/node/node_version.h'],
       commands: {
         ...host.commands,
+        [`dpkg-query -S ${LINK}`]: { code: 1 },
         [`${LINK} --version`]: { stdout: 'v24.13.0\n' },
       },
     });
@@ -271,6 +299,58 @@ describe('how Node.js is installed', () => {
     assert.equal(node?.note, 'installed with fnm: update it with fnm');
   });
 
+  const diversion =
+    'local diversion from: /usr/bin/node\nlocal diversion to: /usr/bin/node.distrib\n';
+  for (const { scenario, result, expected } of [
+    {
+      scenario: 'dpkg-query fails',
+      result: { code: 2 },
+      expected: /unknown.*dpkg-query/,
+    },
+    {
+      scenario: 'a diversion lists no owner',
+      result: { stdout: diversion },
+      expected: /unknown.*dpkg-query/,
+    },
+    {
+      scenario: 'two packages claim the same path',
+      result: { stdout: 'nodejs: /usr/bin/node\nother: /usr/bin/node\n' },
+      expected: /unknown.*dpkg-query/,
+    },
+    {
+      scenario: 'a diversion also lists the nodejs owner',
+      result: { stdout: `${diversion}nodejs:amd64: /usr/bin/node\n` },
+      expected: /outdated.*apt-get install --only-upgrade -y nodejs/,
+    },
+  ]) {
+    it(`updates check avoids extracting Node.js over /usr when ${scenario}`, async () => {
+      const host = debianHost();
+      const deps = fakeSystem({
+        ...host,
+        existing: ['/usr/include/node/node_version.h'],
+        commands: {
+          ...host.commands,
+          'dpkg-query -S /usr/bin/node': result,
+          'apt-cache policy nodejs': {
+            stdout:
+              'nodejs:\n  Installed: 24.12.0-1nodesource1\n  Candidate: 24.14.0-1nodesource1\n',
+          },
+        },
+      });
+      await using daemon = await startTestDaemon({
+        modules: [createUpdatesModule({ deps, scanIntervalMs: 0 })],
+      });
+      const check = await runCli(['updates', 'check'], {
+        env: { VESPIARY_SOCKET: daemon.socket },
+      });
+      assert.equal(check.code, 0, check.stderr);
+      const row = check.stdout.match(/^system:node\s.*$/m)?.[0];
+      assert.ok(row, check.stdout);
+      assert.doesNotMatch(row, /tarball|sudo tar/);
+      assert.match(row, expected);
+    });
+  }
+
   it('waits for a restart after apt upgraded the nodejs package', async () => {
     const host = debianHost();
     const node = await nodeItem({
@@ -279,6 +359,7 @@ describe('how Node.js is installed', () => {
       commands: {
         ...host.commands,
         '/usr/bin/node --version': { stdout: 'v24.14.0\n' },
+        'dpkg-query -S /usr/bin/node': { stdout: 'nodejs: /usr/bin/node' },
         'apt-cache policy nodejs': {
           stdout:
             'nodejs:\n  Installed: 24.14.0-1nodesource1\n  Candidate: 24.14.0-1nodesource1\n',

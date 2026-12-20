@@ -2,7 +2,7 @@ import { dirname, join, sep } from 'node:path';
 
 import { z } from 'zod';
 
-import { AGENTS } from '#cli/installers.mjs';
+import { AGENTS, planAgentInstall } from '#cli/installers.mjs';
 import { minimalEnv } from '#core/process.mjs';
 import { shellJoin, shellQuote } from '#core/shell.mjs';
 
@@ -22,6 +22,12 @@ import {
   vespiaryLatest,
   vespiaryLineLatest,
 } from './latest.mjs';
+import {
+  packageOwner,
+  packageUpdate,
+  resolved,
+  updateDocs,
+} from './ownership.mjs';
 import { findPackageManager, inContainer, restartCommand } from './system.mjs';
 import { binaryVersion, systemItem } from './tools.mjs';
 import { isPrerelease, lineOf, stateOf } from './versions.mjs';
@@ -30,6 +36,7 @@ import { isPrerelease, lineOf, stateOf } from './versions.mjs';
  * @import {
  *   InstallKind,
  *   LatestVersion,
+ *   PackageManager,
  *   ScanContext,
  *   UpdateItem,
  *   UpdatesDeps,
@@ -45,23 +52,6 @@ import { isPrerelease, lineOf, stateOf } from './versions.mjs';
  */
 
 const packageJson = z.object({ version: z.string().min(1).max(64) });
-
-/**
- * Where a binary really lives, or the path itself when it cannot be resolved.
- *
- * @param {UpdatesDeps} deps - The system
- * @param {string} path - The binary
- * @returns {Promise<string>} The resolved path
- */
-const resolved = async (deps, path) => {
-  try {
-    const real = await deps.realpath(path);
-
-    return real;
-  } catch {
-    return path;
-  }
-};
 
 /**
  * Whether every path is writable by the daemon.
@@ -101,25 +91,23 @@ export const npmPrefixOf = (real, name) => {
  * prefix, else by hand (with sudo when root owns it).
  *
  * @param {UpdatesDeps} deps - The system
- * @param {{ prefix: string, name: string, version: string }} target - The
- * prefix, the package and the version to install
+ * @param {{ prefix: string, name: 'claude' | 'codex', version: string }}
+ * target - The prefix, the agent and the version to install
  * @returns {Promise<HowInstalled>} How
  */
 const npmInstall = async (deps, { prefix, name, version }) => {
+  const [step] = planAgentInstall([{ name, version }], {
+    method: 'npm',
+    prefix,
+    env: minimalEnv(deps.env),
+  });
   const modules = join(prefix, 'lib', 'node_modules');
   const owned = await allWritable(deps, [
-    join(modules, name),
+    join(modules, AGENTS[name].npm),
     modules,
-    join(prefix, 'bin'),
+    step.binDir,
   ]);
-  const command = shellJoin([
-    'npm',
-    'install',
-    '--global',
-    '--prefix',
-    prefix,
-    `${name}@${version}`,
-  ]);
+  const command = shellJoin([step.command, ...step.args]);
 
   return {
     install: 'npm',
@@ -161,7 +149,7 @@ const agentInstall = async (scan, { name, real, version, container }) => {
   }
 
   if (prefix) {
-    return npmInstall(deps, { prefix, name: agent.npm, version });
+    return npmInstall(deps, { prefix, name, version });
   }
 
   const home = deps.env.HOME;
@@ -170,7 +158,7 @@ const agentInstall = async (scan, { name, real, version, container }) => {
     agent.native &&
     agent.nativeBin &&
     home &&
-    real.startsWith(`${home}${sep}`)
+    real.startsWith(join(home, '.local/share/claude/versions') + sep)
   ) {
     const owned = await allWritable(deps, [
       dirname(real),
@@ -222,9 +210,10 @@ const providerEnv = (env, settings) => {
  * @param {ScanContext} scan - The scan
  * @param {'claude' | 'codex'} name - The CLI
  * @param {boolean} container - Whether this is a container
+ * @param {PackageManager | null} manager - Host package manager
  * @returns {Promise<UpdateItem>} The item
  */
-const agentItem = async (scan, name, container) => {
+const agentItem = async (scan, name, container, manager) => {
   const { deps } = scan;
   const agent = AGENTS[name];
   const settings = scan.providers[name] ?? {};
@@ -262,6 +251,11 @@ const agentItem = async (scan, name, container) => {
 
   const installed = await binaryVersion(deps, path, ['--version'], env);
   const real = await resolved(deps, path);
+  const owner = await packageOwner(deps, { container, manager }, path, real);
+  if (owner) {
+    const details = packageUpdate(owner, installed, latest.version);
+    return { ...base, path: real, ...details };
+  }
   const how = await agentInstall(scan, {
     name,
     real,
@@ -410,6 +404,19 @@ const vespiaryLatestFor = (scan, installed) => {
 };
 
 /**
+ * Why a release lookup has no fresh version.
+ *
+ * @param {LatestVersion} latest - The lookup
+ * @returns {string | null} The issue, if any
+ */
+const releaseIssue = latest => {
+  if (latest.error) {
+    return `latest unknown: ${latest.error}`;
+  }
+  return latest.version ? null : 'no release published yet';
+};
+
+/**
  * What a prerelease newer than every release is next to the releases.
  *
  * @param {string | null | undefined} stable - The latest release
@@ -425,16 +432,34 @@ const prereleaseNote = stable =>
  * when they differ) and the latest release.
  *
  * @param {ScanContext} scan - The scan
- * @param {boolean} container - Whether this is a container
+ * @param {{container:boolean, manager: PackageManager | null}} host - System details
  * @returns {Promise<UpdateItem>} The item
  */
-const vespiaryItem = async (scan, container) => {
+const vespiaryItem = async (scan, host) => {
   const { deps } = scan;
-  const text = await deps.readText(join(deps.packageRoot, 'package.json'));
+  const { container } = host;
+  const manifest = join(deps.packageRoot, 'package.json');
+  const text = await deps.readText(manifest);
   const onDisk = packageJson.parse(JSON.parse(text)).version;
   const running = deps.runningVersion;
   const restartPending = onDisk !== running;
   const latest = await vespiaryLatestFor(scan, onDisk);
+  const owner = await packageOwner(deps, host, manifest, manifest);
+  const base = {
+    id: 'vespiary',
+    kind: /** @type {const} */ ('vespiary'),
+    label: 'Vespiary',
+    path: deps.packageRoot,
+    restartPending,
+  };
+  if (owner) {
+    const details = packageUpdate(owner, onDisk, latest.version);
+    if (restartPending) {
+      details.command = restartCommand(scan.home);
+      details.note = `${onDisk} is installed. Restart the daemon before upgrading again.`;
+    }
+    return { ...base, ...details };
+  }
   const desktop = ['win32', 'darwin'].includes(process.platform);
   const how = await vespiaryInstall(scan, {
     container,
@@ -448,8 +473,7 @@ const vespiaryItem = async (scan, container) => {
     restartPending
       ? `${onDisk} is installed: restart the daemon to run it`
       : null,
-    latest.error ? `latest unknown: ${latest.error}` : null,
-    !latest.version && !latest.error ? 'no release published yet' : null,
+    releaseIssue(latest),
     state === 'current' && !restartPending && isPrerelease(onDisk)
       ? prereleaseNote(latest.stable)
       : null,
@@ -460,19 +484,15 @@ const vespiaryItem = async (scan, container) => {
     !desktop && restartPending && state === 'current' && !container;
 
   return {
-    id: 'vespiary',
-    kind: 'vespiary',
-    label: 'Vespiary',
+    ...base,
     installed: running,
     latest: latest.version,
     source: `GitHub releases ${VESPIARY_REPO}`,
     state,
-    path: deps.packageRoot,
     applicable: false,
     install: how.install,
     command: onlyRestart ? restartCommand(scan.home) : how.command,
     note: notes.length ? notes.join('; ') : null,
-    restartPending,
   };
 };
 
@@ -492,7 +512,7 @@ export const inspectNode = async scan => {
   const items = [];
 
   for (const name of AGENT_TARGETS) {
-    const item = await agentItem(scan, name, container);
+    const item = await agentItem(scan, name, container, manager);
 
     items.push(item);
   }
@@ -505,9 +525,15 @@ export const inspectNode = async scan => {
     }
   }
 
-  const self = await vespiaryItem(scan, container);
+  const self = await vespiaryItem(scan, { container, manager });
 
   items.push(self);
 
+  for (const item of items) {
+    if (!item.applicable && !item.command) {
+      item.docsUrl = updateDocs(item.id);
+      item.note ??= 'Vespiary could not identify the installation method.';
+    }
+  }
   return items;
 };
