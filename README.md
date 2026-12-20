@@ -228,12 +228,18 @@ attestations of the tarball's build provenance and SBOM
 
 ```sh
 version=0.1.0
-curl -fsSLO "https://github.com/ovflowd/vespiary/releases/download/v$version/vespiary-$version.tgz"
-curl -fsSLO "https://github.com/ovflowd/vespiary/releases/download/v$version/SHA256SUMS"
-sha256sum --check --ignore-missing SHA256SUMS
-gh attestation verify "vespiary-$version.tgz" --repo ovflowd/vespiary   # optional, with the GitHub CLI
-npm install --global "./vespiary-$version.tgz"
+tarball="vespiary-$version.tgz"
+release="https://github.com/ovflowd/vespiary/releases/download/v$version"
+work=$(mktemp -d) &&
+  cd "$work" &&
+  curl -fsSLO "$release/$tarball" &&
+  curl -fsSLO "$release/SHA256SUMS" &&
+  awk -v file="$tarball" 'substr($0, 67) == file' SHA256SUMS | sha256sum --check --strict &&
+  npm install --global "./$tarball"
 ```
+
+In the download directory, you can also check provenance with the GitHub CLI using
+`gh attestation verify "vespiary-$version.tgz" --repo ovflowd/vespiary`.
 
 Or from a clone, to run `main`. Install the packed tarball, not the folder:
 `npm install --global .` only links to the clone.

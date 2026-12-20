@@ -4,16 +4,15 @@ The image `ghcr.io/ovflowd/vespiary` runs the daemon as user 10001, with its dat
 `/var/lib/vespiary`. It works on Docker Engine, Docker Desktop, Rancher Desktop (dockerd or
 nerdctl) and OrbStack, on amd64 and arm64.
 
-No image is published before the first release. Until then, build one in the root of a clone with
-`docker build -t vespiary:local .` and use `vespiary:local` wherever this page says
-`ghcr.io/ovflowd/vespiary`. With Compose, set `VESPIARY_IMAGE=vespiary:local` in `.env`.
+To build from a clone, run `docker build -t vespiary:local .` in its root and set
+`VESPIARY_IMAGE=vespiary:local`.
 
 ## Compose
 
 ```sh
 git clone https://github.com/ovflowd/vespiary.git
 cd vespiary/deploy/compose
-cp .env.example .env
+sed 's|^VESPIARY_IMAGE=.*|VESPIARY_IMAGE=ghcr.io/ovflowd/vespiary:0.1.0|' .env.example > .env
 docker compose up -d
 docker compose exec vespiary vespiary setup-code
 ```
@@ -78,6 +77,16 @@ link and code ([providers.md](../providers.md#signing-in-on-a-headless-server)).
 docker compose exec -it vespiary sh -c 'CODEX_HOME=/var/lib/vespiary/accounts/ac_... codex login --device-auth'
 ```
 
+## Review isolation
+
+The image includes Bubblewrap. Read-only reviews of completed Git jobs use it to create a private
+writable export of the reviewed commit regardless of the agent provider. The Linux host must
+allow unprivileged user namespaces and UID/GID mappings, and the container's seccomp and AppArmor
+or SELinux profiles must permit Bubblewrap's nested namespaces and mounts. Docker's default
+[seccomp profile](https://docs.docker.com/engine/security/seccomp/) can block these calls. Use a
+runtime with compatible profiles for these reviews. Run `docker compose exec vespiary vespiary
+doctor` to check Bubblewrap inside the container.
+
 ## Things to know
 
 - **Jobs end with the container.** Stopping or recreating it stops running jobs, and the queue
@@ -97,7 +106,7 @@ docker compose exec -it vespiary sh -c 'CODEX_HOME=/var/lib/vespiary/accounts/ac
   `docker run`) only while the container is stopped, and keep a separate copy of the `master.key`
   in it. While it runs, nothing else may open or copy `vespiary.db`: run
   `docker exec vespiary vespiary backup /var/lib/vespiary/backup.db`, `docker cp` the copy out and
-  delete it ([bare-metal.md](bare-metal.md#backups)).
+  delete it. For PostgreSQL use `pg_dump` as in the [backup guide](bare-metal.md#backups).
 - **Upgrade** with `docker compose pull && docker compose up -d`. Migrations run on start. With an
   image built from the checkout, run `git pull`, build again (`docker build` as above, or
   `docker compose build --pull` with the CLIs built in), then `docker compose up -d`.
@@ -109,7 +118,7 @@ docker volume create vespiary-data
 docker run -d --name vespiary --restart unless-stopped \
   -p 127.0.0.1:7700:7700 -v vespiary-data:/var/lib/vespiary \
   --read-only --tmpfs /tmp:size=1g --cap-drop ALL --security-opt no-new-privileges \
-  ghcr.io/ovflowd/vespiary:latest
+  ghcr.io/ovflowd/vespiary:0.1.0
 docker exec vespiary vespiary config add dashboard.origins http://localhost:7700
 docker exec vespiary vespiary setup-code
 ```

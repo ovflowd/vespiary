@@ -272,10 +272,11 @@ describe('how Node.js is installed', () => {
     assert.equal(
       node?.command,
       [
-        'cd "$(mktemp -d)"',
+        'work=$(mktemp -d)',
+        'cd "$work"',
         `curl -fsSLO https://nodejs.org/dist/v24.14.0/node-v24.14.0-linux-${ARCH}.tar.xz`,
         'curl -fsSLO https://nodejs.org/dist/v24.14.0/SHASUMS256.txt',
-        'sha256sum --check --ignore-missing SHASUMS256.txt',
+        `awk -v file=node-v24.14.0-linux-${ARCH}.tar.xz 'substr($0, 67) == file' SHASUMS256.txt | sha256sum --check --strict`,
         `sudo tar -xJf node-v24.14.0-linux-${ARCH}.tar.xz -C /usr/local --strip-components=1 --no-same-owner`,
         'systemctl --user restart vespiary',
       ].join(' && ')

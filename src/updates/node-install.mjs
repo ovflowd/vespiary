@@ -12,7 +12,7 @@ import {
   helperState,
   installCommand,
 } from './system-updates.mjs';
-import { restartCommand } from './system.mjs';
+import { restartCommand, tarballDownloadSteps } from './system.mjs';
 import { extractVersion, stateOf } from './versions.mjs';
 
 /**
@@ -125,10 +125,7 @@ const flatCommand = (scan, { prefix, version }) => {
   const base = `${NODE_DIST}/v${version}`;
 
   return [
-    'cd "$(mktemp -d)"',
-    shellJoin(['curl', '-fsSLO', `${base}/${tarball}`]),
-    shellJoin(['curl', '-fsSLO', `${base}/SHASUMS256.txt`]),
-    'sha256sum --check --ignore-missing SHASUMS256.txt',
+    ...tarballDownloadSteps(base, tarball, 'SHASUMS256.txt'),
     shellJoin([
       'sudo',
       'tar',

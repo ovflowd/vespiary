@@ -18,10 +18,12 @@ import { createClient } from '#cli/client.mjs';
 import { runDoctor } from '#cli/doctor/index.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
+import { createExecutorModule } from '#executor/index.mjs';
 import { pushJob } from '#executor/push-job.mjs';
 import { loadState } from '#executor/state.mjs';
 import { createServices } from '#services/index.mjs';
 import { startDaemon } from '#src/daemon.mjs';
+import { createDefaultModules } from '#src/modules.mjs';
 import { migrate } from '#store/migrate.mjs';
 import { ISOLATED_GIT_ENV, TEST_KEY } from '#test/constants.mjs';
 import { tempDaemonHome } from '#test/daemon-home.mjs';
@@ -310,7 +312,12 @@ for (const driver of ['sqlite', 'postgres']) {
           seed: {
             settings: {
               orchestrator: { enabled: false },
-              swarm: { provider: 'claude', maxConcurrentJobs: 2 },
+              swarm: {
+                provider: 'claude',
+                maxConcurrentJobs: 2,
+                // Detached automatic reviews can outlive the test home.
+                review: { enabled: false },
+              },
               executor: {
                 launcher: 'detached',
                 gitUser: { name: 'Upgrade test' },
@@ -361,7 +368,22 @@ for (const driver of ['sqlite', 'postgres']) {
         await old.stop();
       }
       await rm(config);
-      const current = await startDaemon(options);
+      const current = await startDaemon({
+        ...options,
+        modules: createDefaultModules().map(module =>
+          module.name === 'executor'
+            ? createExecutorModule({
+                sampleCapacityHost: () =>
+                  Promise.resolve({
+                    memory: { total: 32 * 2 ** 30, available: 24 * 2 ** 30 },
+                    psi: 0,
+                    cpus: 2,
+                    load: 0,
+                  }),
+              })
+            : module
+        ),
+      });
       try {
         assert.equal(current.config.store.driver, driver);
         const services = current.ctx.services;
@@ -462,6 +484,7 @@ for (const driver of ['sqlite', 'postgres']) {
         const fixed = await succeeded(services, fix.id);
         assert.equal(fixed.branch, `${parent.branch}-r1`);
         assert.ok(fixed.metadata.pushed === true, 'Fix push failed');
+        assert.equal(fixed.autopilot, undefined);
         assert.equal(
           git(origin, ['rev-parse', `${fixed.branch}^`]),
           parent.metadata.commit

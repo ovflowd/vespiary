@@ -219,10 +219,11 @@ describe('inspectNode', () => {
     // One step per element: the release's tarball and SHA256SUMS, the
     // check, then npm installs the checked file, never a registry name.
     assert.deepEqual(String(behind.get('vespiary')?.command).split(' && '), [
-      'cd "$(mktemp -d)"',
+      'work=$(mktemp -d)',
+      'cd "$work"',
       'curl -fsSLO https://github.com/ovflowd/vespiary/releases/download/v0.2.0/vespiary-0.2.0.tgz',
       'curl -fsSLO https://github.com/ovflowd/vespiary/releases/download/v0.2.0/SHA256SUMS',
-      'sha256sum --check --ignore-missing SHA256SUMS',
+      "awk -v file=vespiary-0.2.0.tgz 'substr($0, 67) == file' SHA256SUMS | sha256sum --check --strict",
       'sudo npm install --global --prefix /usr ./vespiary-0.2.0.tgz',
       'sudo systemctl restart vespiary',
     ]);
@@ -238,11 +239,11 @@ describe('inspectNode', () => {
     );
     const steps = String(owned.get('vespiary')?.command).split(' && ');
     assert.equal(
-      steps[4],
+      steps.at(-2),
       'npm install --global --prefix /home/v/.local ./vespiary-0.2.0.tgz',
       'no sudo for a prefix the daemon owns'
     );
-    assert.equal(steps[5], 'systemctl --user restart vespiary');
+    assert.equal(steps.at(-1), 'systemctl --user restart vespiary');
   });
 
   it('asks GitHub, never npm, for the latest Vespiary', async () => {

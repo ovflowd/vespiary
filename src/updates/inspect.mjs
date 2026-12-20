@@ -28,7 +28,12 @@ import {
   resolved,
   updateDocs,
 } from './ownership.mjs';
-import { findPackageManager, inContainer, restartCommand } from './system.mjs';
+import {
+  findPackageManager,
+  inContainer,
+  restartCommand,
+  tarballDownloadSteps,
+} from './system.mjs';
 import { binaryVersion, systemItem } from './tools.mjs';
 import { isPrerelease, lineOf, stateOf } from './versions.mjs';
 
@@ -321,10 +326,7 @@ const releaseCommand = async (scan, { prefix, version }) => {
   ]);
 
   return [
-    'cd "$(mktemp -d)"',
-    shellJoin(['curl', '-fsSLO', `${base}/${tarball}`]),
-    shellJoin(['curl', '-fsSLO', `${base}/SHA256SUMS`]),
-    'sha256sum --check --ignore-missing SHA256SUMS',
+    ...tarballDownloadSteps(base, tarball, 'SHA256SUMS'),
     install,
     restartCommand(scan.home),
   ].join(' && ');

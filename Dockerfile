@@ -39,7 +39,7 @@ RUN set -eu; \
 
 FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl git openssh-client tini tmux \
+  && apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git openssh-client tini tmux \
   && rm -rf /var/lib/apt/lists/* \
   && groupadd --gid 10001 vespiary \
   && useradd --uid 10001 --gid 10001 --home-dir /var/lib/vespiary --no-create-home --shell /bin/bash vespiary \

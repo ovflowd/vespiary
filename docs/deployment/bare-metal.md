@@ -15,12 +15,22 @@ As root:
 
 ```sh
 # Node.js 24.12 or later from your distribution or nodejs.org, then:
-apt-get install -y git tmux bubblewrap       # bubblewrap is Codex's sandbox
+apt-get install -y git tmux bubblewrap       # for parent reviews and Codex's sandbox
 apt-get install -y libatomic1                # Node.js 26 from nodejs.org needs it
-version=0.1.0 && cd "$(mktemp -d)"
-curl -fsSLO "https://github.com/ovflowd/vespiary/releases/download/v$version/vespiary-$version.tgz"
-curl -fsSLO "https://github.com/ovflowd/vespiary/releases/download/v$version/SHA256SUMS"
-sha256sum --check --ignore-missing SHA256SUMS && npm install --global "./vespiary-$version.tgz"
+version=0.1.0
+tarball="vespiary-$version.tgz"
+release="https://github.com/ovflowd/vespiary/releases/download/v$version"
+work=$(mktemp -d) &&
+  cd "$work" &&
+  curl -fsSLO "$release/$tarball" &&
+  curl -fsSLO "$release/SHA256SUMS" &&
+  awk -v file="$tarball" 'substr($0, 67) == file' SHA256SUMS | sha256sum --check --strict &&
+  npm install --global "./$tarball"
+```
+
+After Vespiary installs, create the service users.
+
+```sh
 useradd --system --home-dir /var/lib/vespiary --create-home --shell /bin/bash vespiary
 useradd --system --no-create-home --home-dir /nonexistent --gid vespiary --shell /usr/sbin/nologin vespiary-agent
 ```
@@ -337,7 +347,7 @@ agent copying the file while the daemon runs: a copy of the file misses what is 
 that lost its locks (up to 0.3.0-rc.1, every node with an agent user), crashes it or deletes the
 write-ahead log under it.
 
-`vespiary backup` asks the daemon for a copy made through its own connection (`VACUUM INTO`, a
+For SQLite, `vespiary backup` asks the daemon for a copy made through its own connection (`VACUUM INTO`, a
 consistent snapshot) and checked with `PRAGMA quick_check`, and writes it atomically, owner-only
 (mode 0600). It refuses to replace a file unless you pass `--force`, and each backup is audited as
 `store.backup`. The daemon makes the copy on its main thread, so its other work waits until it is
@@ -349,17 +359,46 @@ install -d -o vespiary -g vespiary -m 0700 /var/backups/vespiary
 sudo -iu vespiary vespiary backup /var/backups/vespiary/vespiary-$(date +%F).db
 ```
 
-From another machine, it works over `--url` with an admin token (`GET /api/v1/backup`). With
-PostgreSQL it refuses: back the database up with `pg_dump`.
+From another machine, it works over `--url` with an admin token (`GET /api/v1/backup`).
+
+### Publishing a backup file
+
+Define this function in the shell that will run the backup. It captures the backup in a private
+staging directory and publishes the completed file with a hard link in the current directory.
+Use a private backup directory on a filesystem that supports hard links. If the day's backup
+already exists, the command fails and preserves it.
+
+```sh
+backup_once() (
+  umask 077
+  backup=$1
+  shift
+  staging=$(mktemp -d .vespiary-backup.XXXXXXXXXX) || exit 1
+  trap 'rm -f -- "$staging/$backup"; rmdir -- "$staging"' EXIT
+  trap 'exit 1' HUP INT TERM
+  "$@" > "$staging/$backup" && ln -- "$staging/$backup" .
+)
+```
+
+For PostgreSQL, configure a libpq connection service called `vespiary` for the database Vespiary
+uses. See the [`pg_dump` documentation](https://www.postgresql.org/docs/current/app-pgdump.html).
+
+```sh
+(
+  export PGSERVICE=vespiary
+  backup_once "vespiary-$(date +%F).dump" pg_dump --format=custom
+)
+```
 
 Back up as well:
 
-- `master.key`, stored apart from the database's copies: it decrypts the secrets in them.
+- `master.key`, or the configured key source. Keep a copy of the key apart from the database
+  backups because it decrypts the secrets in them.
 - `config.yaml`.
 
 Clones and worktrees can be fetched again.
 
-To restore a copy, stop the daemon first, and remove the `-wal` and `-shm` of the database it
+To restore a SQLite copy, stop the daemon first, and remove the `-wal` and `-shm` of the database it
 replaces, which SQLite would otherwise apply to the copy:
 
 ```sh
@@ -374,27 +413,37 @@ their results ([configuration.md](../configuration.md#janitor)).
 
 ## Upgrades
 
-Back up first, with `vespiary backup` as in [Backups](#backups), never with `sqlite3` or a copy of
-the live file. A daemon of 0.3.0-rc.1 or earlier has no backup route (`vespiary backup` gets a 404
+Back up the database, key and configuration first as in [Backups](#backups). Use `pg_dump` for
+PostgreSQL. For SQLite use `vespiary backup`, since the running daemon owns the database files.
+A daemon of 0.3.0-rc.1 or earlier has no SQLite backup route (`vespiary backup` gets a 404
 from it) and may have lost its locks, so stop it cleanly instead and copy the file only then: the
 clean stop writes the write-ahead log back into `vespiary.db`, even one deleted under the daemon.
-As root:
+Stop the service and prepare the backup directory as root.
 
 ```sh
 systemctl stop vespiary.socket vespiary
 install -d -o vespiary -g vespiary -m 0700 /var/backups/vespiary
-install -o vespiary -g vespiary -m 0600 /var/lib/vespiary/vespiary.db /var/backups/vespiary/vespiary-$(date +%F).db
 ```
 
 If a `vespiary.db-wal` is still there after the stop, the daemon did not stop cleanly: start it and
-stop it again before you copy. Then go on below, but start the daemon with
+stop it again before you copy. Open a shell as the service user (`sudo -iu vespiary`), define
+[`backup_once`](#publishing-a-backup-file), and run the backup command.
+
+```sh
+cd /var/backups/vespiary &&
+  backup_once "vespiary-$(date +%F).db" cat /var/lib/vespiary/vespiary.db
+```
+
+After the copy succeeds, return to the root shell for the upgrade. Start the daemon with
 `systemctl start vespiary.socket vespiary` where it restarts it.
 
 As root, install the new release's tarball as in [Install](#install), checked against its
-`SHA256SUMS` (from a clone of `main`: `git pull`, then pack and install it again), and then:
+`SHA256SUMS` (from a clone of `main`: `git pull`, then pack and install it again). When the release
+changes the units, refresh them with your existing service options before restarting. These commands
+refresh and restart a default system install.
 
 ```sh
-vespiary install service --systemd-system --user vespiary --home /var/lib/vespiary  # if the units changed
+vespiary install service --systemd-system --user vespiary --home /var/lib/vespiary
 systemctl restart vespiary
 ```
 

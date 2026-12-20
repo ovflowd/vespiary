@@ -227,7 +227,7 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | `swarm.memory.reserveForHost`  | `10%`                   | RAM left available for the host, in percent, `M` or `G`                                                           |
 | `swarm.memory.auto`            | `true`                  | Use recent job memory peaks for admission                                                                         |
 | `swarm.memory.pressureAvg10`   | `5`                     | Stop admitting at this memory PSI some avg10 percentage                                                           |
-| `swarm.memory.loadPerCpu`      | `1.5`                   | Stop admitting above this one-minute load per available logical CPU                                               |
+| `swarm.memory.loadPerCpu`      | `1.5`                   | Stop admitting above this one-minute host load per host logical CPU                                               |
 | `swarm.maxConcurrentJobs`      | `3`                     | Jobs at once per node; `cluster.capacity` overrides it on one node                                                |
 | `swarm.memoryTokens`           | `1500`                  | Context budget per job or direct message, zero disables injection                                                 |
 | `swarm.memoryEmbeddingModel`   | `nomic-embed-text:v1.5` | Pulled Ollama model for local ranking, or `null` for lexical ranking                                              |

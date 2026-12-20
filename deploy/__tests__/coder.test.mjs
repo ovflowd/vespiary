@@ -173,7 +173,7 @@ describe('Coder template for Azure VMs', async () => {
   it('checks Node against SHASUMS256.txt, runs init with the bootstrap config and starts the service', () => {
     const script = config.runcmd.join('\n');
     assert.match(script, /SHASUMS256\.txt/);
-    assert.match(script, /sha256sum -c/);
+    assert.match(script, /sha256sum --check --strict/);
     assert.match(
       script,
       /\[ -e \/home\/vespiary\/config\.yaml \] \|\| set -- sample-first_start_args\n/
@@ -364,7 +364,7 @@ describe('Coder template for Azure VMs', async () => {
     assert.match(block, /"\$releases\/download\/v\$version\/SHA256SUMS"/);
     assert.match(
       block,
-      /"\$releases\/download\/v\$release\/\$tarball"\n\s*\(cd "\$work" && grep " {2}\$tarball\\\$" SHA256SUMS \| sha256sum -c -\)/
+      /"\$releases\/download\/v\$release\/\$tarball"\n\s*\(cd "\$work" && awk -v file="\$tarball" 'substr\(\$0, 67\) == file' SHA256SUMS \| sha256sum --check --strict\)/
     );
     assert.match(
       block,

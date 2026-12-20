@@ -14,20 +14,24 @@ on:
       - src/**
       - web/**
       - scripts/healthcheck.mjs
+      - scripts/__tests__/image-parent-review.mjs
       - .github/workflows/docker.yml
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: container-image-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     name: Build and start
-    runs-on: ubuntu-latest
+    # The export smoke test needs nested user namespaces on the Docker host.
+    # Ubuntu 22.04 permits these without changing the runner's AppArmor policy.
+    runs-on: ubuntu-22.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -74,3 +78,13 @@ jobs:
             exit 1
           fi
           docker exec vespiary vespiary version
+      # Only synthetic Git data goes into this offline container. Let Bubblewrap
+      # create nested namespaces and mounts while keeping the image's non-root user.
+      - name: Export a parent review in the runtime image
+        run: |
+          docker run --rm --interactive --network none --read-only --tmpfs /tmp \
+            --env TMPDIR=/var/lib/vespiary \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+            --entrypoint node vespiary:ci --input-type=module - \
+            < scripts/__tests__/image-parent-review.mjs

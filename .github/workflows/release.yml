@@ -26,11 +26,17 @@ jobs:
     permissions:
       contents: read
 
+  container-smoke:
+    name: Container smoke tests
+    uses: ./.github/workflows/docker.yml # zizmor: ignore[self-repository]
+    permissions:
+      contents: read
+
   # Each platform builds on a runner of its own architecture: under QEMU on an amd64 runner, `npm ci` in the arm64
   # image once died with SIGILL. Each pushes its image by digest only; the image job joins and tags them.
   build:
     name: Build the linux/${{ matrix.arch }} image
-    needs: ci
+    needs: [ci, container-smoke]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:

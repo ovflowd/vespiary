@@ -304,13 +304,18 @@ describe('GitHub workflows', () => {
     assert.deepEqual(Object.keys(release.on), ['push']);
     assert.deepEqual(release.on.push.tags, ['v*']);
     assert.equal(release.jobs.ci.uses, './.github/workflows/ci.yml');
+    assert.equal(
+      release.jobs['container-smoke'].uses,
+      './.github/workflows/docker.yml'
+    );
     assert.deepEqual(Object.keys(release.jobs), [
       'ci',
+      'container-smoke',
       'build',
       'image',
       'github-release',
     ]);
-    assert.equal(release.jobs.build.needs, 'ci');
+    assert.deepEqual(release.jobs.build.needs, ['ci', 'container-smoke']);
     assert.equal(release.jobs.image.needs, 'build');
     assert.equal(release.jobs['github-release'].needs, 'image');
     const notes = release.jobs['github-release'].steps

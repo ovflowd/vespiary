@@ -162,7 +162,7 @@ slot starts and hands the slot user as `/run/vespiary-runners/slot-<n>.order`, d
 after the session. The value never appears in API responses, the audit log or alerts.
 
 Units installed before `runner-credential` existed still have systemd read these files as root;
-`vespiary runners doctor` says so. Run `sudo vespiary install runners` again to replace them.
+`vespiary runners doctor` says so. Run the installer again with your existing settings to replace them.
 
 Replace it with `vespiary runners set <pool> --secret @file`. The orchestrator reads root's copy,
 which root refreshes only when the orchestrator starts, so the new secret takes effect once you
@@ -750,7 +750,7 @@ the daemon (never following a link), and writes the token line alone to
 `/run/vespiary-codex/<n>.env`, which only root reads and systemd loads into the server's
 environment. The flags reach Codex through `codex-run`, as the instance's user, word by word. Units
 installed before these scripts still have systemd read the daemon's files as root: `vespiary runners
-doctor` says so, and `sudo vespiary install runners --kind codex` replaces them. Sessions get the
+doctor` says so. Run the installer again for Codex to replace them. Sessions get the
 same `runner` role as Claude's: their requests are untrusted, and **every job that follows from one
 is held for a human** (the Approvals page, `vespiary approvals approve`, or chat).
 

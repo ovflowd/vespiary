@@ -1,4 +1,5 @@
 import { minimalEnv } from '#core/process.mjs';
+import { shellJoin } from '#core/shell.mjs';
 
 import {
   MANAGER_BINARIES,
@@ -7,6 +8,20 @@ import {
 } from './constants.mjs';
 
 /** @import { PackageManager, UpdatesDeps } from './types.d.ts' */
+
+/**
+ * Stage a tarball in a fresh directory and verify its exact manifest entry.
+ * @param {string} base - The release download URL
+ * @param {string} tarball - The expected release asset name
+ * @param {string} sums - The downloaded checksum manifest
+ */
+export const tarballDownloadSteps = (base, tarball, sums) => [
+  'work=$(mktemp -d)',
+  'cd "$work"',
+  shellJoin(['curl', '-fsSLO', `${base}/${tarball}`]),
+  shellJoin(['curl', '-fsSLO', `${base}/${sums}`]),
+  `${shellJoin(['awk', '-v', `file=${tarball}`, 'substr($0, 67) == file', sums])} | sha256sum --check --strict`,
+];
 
 /**
  * The first package manager found on PATH.

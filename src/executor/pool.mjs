@@ -1,4 +1,4 @@
-import { availableParallelism, loadavg } from 'node:os';
+import os from 'node:os';
 
 import { mem } from 'systeminformation';
 
@@ -85,14 +85,16 @@ const observeJob = async (item, ceiling, now) => {
 export const sampleCapacityHost = async () => {
   const [physical, psi] = await Promise.all([mem(), memoryPressure()]);
   const memory = await hostMemory(physical);
+  // The host load average includes work outside the daemon's CPU affinity.
+  const cpus = os.cpus().length;
   return {
     memory: {
       ...memory,
       creditAnonymous: memory.available === physical.available,
     },
     psi,
-    cpus: availableParallelism(),
-    load: loadavg()[0],
+    cpus: cpus || 1,
+    load: cpus ? os.loadavg()[0] : 0,
   };
 };
 

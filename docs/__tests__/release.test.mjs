@@ -1,0 +1,244 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  copyFile,
+  mkdtempDisposable,
+  readFile,
+  readdir,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { it } from 'node:test';
+
+import { codeBlocksOf } from '#scripts/docs/markdown.mjs';
+import { ROOT, readText } from '#test/repo.mjs';
+import { tarballDownloadSteps } from '#updates/system.mjs';
+
+const version = '0.1.0';
+
+it('publishes only completed backups without replacing earlier copies', async t => {
+  if (process.platform !== 'linux') {
+    t.skip('these deployment examples target Linux');
+    return;
+  }
+  const bareMetal = await readText('docs/deployment/bare-metal.md');
+  const coder = await readText('docs/deployment/coder.md');
+  const helper = codeBlocksOf(bareMetal).find(block =>
+    block.code.startsWith('backup_once()')
+  )?.code;
+  assert.ok(helper);
+
+  const stubs = `
+date() { printf '%s\\n' 2026-12-20; }
+cd() { :; }
+write_backup() {
+  printf '%s' 'new backup'
+  if [ "$BACKUP_SCENARIO" = concurrent ]; then
+    backup_once "$BACKUP_NAME" printf '%s' 'existing backup' || return 2
+  fi
+  if [ "$BACKUP_SCENARIO" = failure ]; then return 42; fi
+}
+pg_dump() {
+  [ "$PGSERVICE" = vespiary ] && [ "$1" = --format=custom ] || return 3
+  write_backup
+}
+cat() { write_backup; }
+`;
+
+  for (const [site, page, command, extension] of [
+    ['PostgreSQL', bareMetal, 'pg_dump --format=custom', 'dump'],
+    ['legacy bare metal', bareMetal, 'cat /var/lib/vespiary/vespiary.db', 'db'],
+    ['legacy Coder', coder, 'cat /home/vespiary/vespiary.db', 'db'],
+  ]) {
+    const example = codeBlocksOf(page).find(
+      block => block.lang === 'sh' && block.code.includes(command)
+    )?.code;
+    assert.ok(example, site);
+    for (const [scenario, existing, status, outcome] of /** @type {const} */ ([
+      ['success', false, 0, 'new backup'],
+      ['failure', false, 42, ''],
+      ['failure', true, 42, 'existing backup'],
+      ['success', true, 1, 'existing backup'],
+      ['concurrent', false, 1, 'existing backup'],
+    ])) {
+      await t.test(
+        `${site}: ${scenario}${existing ? ' on retry' : ''}`,
+        async () => {
+          await using temp = await mkdtempDisposable(
+            join(tmpdir(), 'backup-doc-')
+          );
+          const name = `vespiary-2026-12-20.${extension}`;
+          const path = join(temp.path, name);
+          if (existing) {
+            await writeFile(path, 'existing backup', { mode: 0o600 });
+          }
+          const result = spawnSync(
+            'sh',
+            ['-c', [helper, stubs, example].join('\n')],
+            {
+              cwd: temp.path,
+              env: {
+                PATH: process.env.PATH,
+                BACKUP_NAME: name,
+                BACKUP_SCENARIO: scenario,
+              },
+              encoding: 'utf8',
+              timeout: 5000,
+            }
+          );
+          assert.ifError(result.error);
+          assert.equal(result.status, status, result.stderr);
+          const files = await readdir(temp.path);
+          assert.deepEqual(files, outcome ? [name] : []);
+          if (outcome) {
+            const contents = await readFile(path, 'utf8');
+            const info = await stat(path);
+            assert.equal(contents, outcome);
+            assert.equal(info.mode & 0o777, 0o600);
+          }
+        }
+      );
+    }
+  }
+});
+
+it('installs only after successful downloads and verification of the exact tarball', async t => {
+  if (process.platform !== 'linux') {
+    t.skip('the examples use GNU sha256sum');
+    return;
+  }
+  const tarball = `vespiary-${version}.tgz`;
+  const content = 'release asset';
+  const sum = createHash('sha256').update(content).digest('hex');
+  const manifest = `${sum}  ${tarball}\n`;
+  const decoy = `${sum}  another.tgz\n`;
+  for (const source of [
+    'README.md',
+    'docs/getting-started.md',
+    'docs/deployment/bare-metal.md',
+    'update command',
+  ]) {
+    const page = await readText(
+      source === 'update command' ? 'README.md' : source
+    );
+    const script =
+      source === 'update command'
+        ? [
+            ...tarballDownloadSteps(
+              'https://example.invalid/release',
+              tarball,
+              'SHA256SUMS'
+            ),
+            `npm install --global ./${tarball}`,
+          ].join(' && ')
+        : codeBlocksOf(page).find(
+            block =>
+              block.lang === 'sh' && block.code.includes(`version=${version}`)
+          )?.code;
+    assert.ok(script, source);
+    for (const [scenario, sums, failedDownload] of [
+      ['matching checksum', manifest, ''],
+      ['mismatched checksum', `${'0'.repeat(64)}  ${tarball}\n`, ''],
+      ['checksum for another asset', decoy, ''],
+      ['tarball download failed', manifest, tarball],
+      ['manifest download failed', manifest, 'SHA256SUMS'],
+    ]) {
+      await t.test(`${source}: ${scenario}`, async () => {
+        await using temp = await mkdtempDisposable(
+          join(tmpdir(), 'release-doc-')
+        );
+        const env = {
+          PATH: process.env.PATH,
+          TMPDIR: temp.path,
+          RELEASE_CONTENT: content,
+          RELEASE_SUMS: sums,
+          RELEASE_FAILED_DOWNLOAD: failedDownload,
+        };
+        const stubs = `
+curl() {
+  asset=\${2##*/}
+  [ "$asset" != "$RELEASE_FAILED_DOWNLOAD" ] || return 1
+  if [ "$asset" = SHA256SUMS ]; then
+    printf '%s' "$RELEASE_SUMS" > SHA256SUMS
+    printf '%s' "$RELEASE_CONTENT" > another.tgz
+  else
+    printf '%s' "$RELEASE_CONTENT" > "$asset"
+  fi
+}
+npm() { printf '%s\\n' "$*"; }
+apt-get() { :; }
+`;
+        const result = spawnSync('sh', ['-c', stubs + script], {
+          cwd: temp.path,
+          env,
+          encoding: 'utf8',
+          timeout: 5000,
+        });
+        assert.ifError(result.error);
+        if (scenario === 'matching checksum') {
+          assert.equal(result.status, 0, result.stderr);
+          assert.match(result.stdout, /^install --global \.\/vespiary-/m);
+        } else {
+          assert.notEqual(result.status, 0, result.stdout);
+          assert.doesNotMatch(result.stdout, /^install --global/m);
+        }
+      });
+    }
+  }
+});
+
+it('pins the Compose quickstart to the documented release', async t => {
+  const env = { PATH: process.env.PATH, TMPDIR: tmpdir() };
+  const options = {
+    env,
+    encoding: /** @type {const} */ ('utf8'),
+    timeout: 5000,
+  };
+  if (spawnSync('docker', ['compose', 'version'], options).status !== 0) {
+    t.skip('Docker Compose CLI is unavailable');
+    return;
+  }
+  const page = await readText('docs/deployment/docker.md');
+  const block = codeBlocksOf(page).find(candidate =>
+    candidate.code.includes('docker compose up -d')
+  );
+  const setup = block?.code
+    .split('\n')
+    .find(line => line.endsWith('.env.example > .env'));
+  assert.ok(setup);
+  await using temp = await mkdtempDisposable(join(tmpdir(), 'compose-doc-'));
+  const cwd = temp.path;
+  for (const file of ['.env.example', 'compose.yaml', 'compose.cluster.yaml']) {
+    await copyFile(join(ROOT, 'deploy/compose', file), join(cwd, file));
+  }
+  for (const command of [setup, 'cp .env.example .env']) {
+    const copied = spawnSync('sh', ['-c', command], { ...options, cwd });
+    assert.equal(copied.status, 0, copied.stderr);
+    await writeFile(
+      join(cwd, '.env'),
+      'POSTGRES_PASSWORD=fixture\nVESPIARY_MASTER_KEY=fixture\n',
+      { flag: 'a' }
+    );
+    for (const [file, ...services] of [
+      ['compose.yaml', 'vespiary'],
+      ['compose.cluster.yaml', 'node-a', 'node-b'],
+    ]) {
+      const resolved = spawnSync(
+        'docker',
+        ['compose', '-f', file, 'config', '--format', 'json'],
+        { ...options, cwd }
+      );
+      assert.equal(resolved.status, 0, resolved.stderr);
+      const config = JSON.parse(resolved.stdout);
+      for (const service of services) {
+        assert.equal(
+          config.services[service].image,
+          `ghcr.io/ovflowd/vespiary:${version}`
+        );
+      }
+    }
+  }
+});

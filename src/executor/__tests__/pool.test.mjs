@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
@@ -12,6 +13,7 @@ import { newTrackedJob } from '../job-files.mjs';
 import { heartbeat, monitor } from '../monitor.mjs';
 import { jobCeiling, poolHeadroom, resolveMemory } from '../pool-model.mjs';
 import { pressureOrder, relievePressure } from '../pool-pressure.mjs';
+import { updatePool } from '../pool.mjs';
 import { createRuntime } from '../runtime.mjs';
 import { freshState } from '../state.mjs';
 
@@ -19,6 +21,34 @@ const gib = 2 ** 30;
 const host = { total: 16 * gib, available: 12 * gib };
 const pool = 12 * gib;
 const reserve = 1.6 * gib;
+
+it('compares CPU admission inputs at host scope', async t => {
+  await using harness = await createExecutorHarness();
+  const runtime = createRuntime(
+    harness.ctx,
+    {},
+    {
+      /** No external lease to release. */
+      release() {},
+    }
+  );
+  t.mock.method(os, 'availableParallelism', () => 1);
+  const cpus = os.cpus()[0];
+  assert.ok(cpus);
+  const hostCpus = t.mock.method(os, 'cpus', () => [cpus]);
+  const loadavg = t.mock.method(os, 'loadavg', () => [0, 0, 0]);
+  for (const [count, load, slots] of [
+    [32, 22.13, 26],
+    [32, 49, 0],
+    [1, 2, 0],
+    [0, 22.13, 2],
+  ]) {
+    hostCpus.mock.mockImplementation(() => Array(count).fill(cpus));
+    loadavg.mock.mockImplementation(() => [load, 0, 0]);
+    const snapshot = await updatePool(runtime, 2);
+    assert.equal(snapshot.slots.cpu, slots, `${count} host CPUs, load ${load}`);
+  }
+});
 
 it('admits more light jobs under the same pool cap', () => {
   const light = {
