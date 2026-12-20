@@ -31,7 +31,9 @@ const files = await webFiles();
  * @returns {Promise<typeof WebConstants>} The exports of lib/constants.mjs
  */
 const webConstants = () => import('../lib/constants.mjs');
-const scripts = files.filter(entry => entry.file.endsWith('.mjs'));
+const scripts = files.filter(
+  entry => entry.file.endsWith('.mjs') && !entry.file.startsWith('vendor/')
+);
 const markup = files.filter(
   entry => entry.file.endsWith('.html') || entry.file.endsWith('.svg')
 );

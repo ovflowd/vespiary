@@ -1,0 +1,25 @@
+{
+  "package": "@highlightjs/cdn-assets",
+  "version": "11.11.1",
+  "license": "BSD-3-Clause",
+  "source": "es/core.min.js and selected es/languages/*.min.js, with .mjs filenames",
+  "sha256": {
+    "LICENSE": "6c081431591d9df696c82dc598fe1423765b8a299b200ed00b281afd0f64c490",
+    "bash.mjs": "d2290ecb0b7d522df0d91d54ee216c673e0c504decd48ef15197b3cab5cb7474",
+    "core.d.mts": "cf59f693d88ffeb1b2a35024d38c3e1c44552ab0b4a62b6f1f62ac69ccbbbb5a",
+    "core.mjs": "bfcca5550cb9d62482162e1d1fb90c822d2d35036b556544817441b795b7103c",
+    "css.mjs": "8024c97edb80335f7aded04543de058770eab34939b9b2db8334fb8aa16f0e45",
+    "diff.mjs": "259e0a75cbaa5ce6769259ac647cec904a4c6b5cdc6e8d66f7820b01213a4492",
+    "go.mjs": "364487e8fca398a6548efbeae11a6d4e28f35ae908c5324c0efd628e5359ddc5",
+    "ini.mjs": "a309557ec2ffe81630e3fbe94237d870b3db28275513303ea8d9e3a6863ad04e",
+    "javascript.mjs": "d893654be08f10fe656739ec83cf2cdeb7ea82a26b332b9fea88d4d215c00d89",
+    "json.mjs": "7dd0922802ac593d34da3466175377c9efb4612ee2ea97ddafa1fce618a510d9",
+    "markdown.mjs": "e8f544abc25490c51ff4bea5687a02ef4a65f1edc83dd208b6664d2672b3e3d5",
+    "python.mjs": "4112a5c44dc7a4c56a772347bd318f246aa1ea51e0d6cb6aba78b25c3e60d524",
+    "rust.mjs": "9985e07ffd86b7172ce1499fadb1ae76677875b823fbc966009f324bffbb386e",
+    "sql.mjs": "eadde8cadf1c469031abc0c6afd9767dfa8aacf9a7f9ab739ee6edfe635e300e",
+    "typescript.mjs": "60f542a05921072df100b34ea9a20a765617c518f8ac11d1c2c238ae11d83fcc",
+    "xml.mjs": "2d843265c0bdd3e50f107e6473196b5f525c0ea68de83c40f9f30ffbbea6896f",
+    "yaml.mjs": "3d227e0d347021b99da5c7b8de86ec8ce647f2f15d3b97100b34f9d2507ec2e7"
+  }
+}

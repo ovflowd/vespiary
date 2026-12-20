@@ -4,6 +4,7 @@ import { dirname, extname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ETAG_LENGTH } from '../constants.mjs';
+import { isMarkdownVendor } from './markdown-assets.mjs';
 
 /** @typedef {{ body: Buffer, type: string, etag: string }} Asset */
 /** @typedef {{ specifier: string | null, resolve: string, path: string, dir?: boolean }} VendorEntry */
@@ -15,6 +16,7 @@ export const IMPORT_MAP_MARKER = '<!--vespiary:importmap-->';
 
 /** @type {Record<string, string>} */
 const CONTENT_TYPES = {
+  '.md': 'text/plain; charset=utf-8',
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
@@ -200,7 +202,7 @@ export const loadUi = async () => {
     const served =
       rel !== 'index.html' &&
       !isTestPath(rel) &&
-      !isVendoredPath(rel) &&
+      (!isVendoredPath(rel) || isMarkdownVendor(rel)) &&
       CONTENT_TYPES[extname(path)];
 
     if (served) {
@@ -210,6 +212,8 @@ export const loadUi = async () => {
     }
   }
 
+  const guide = await readFile(join(WEB_DIR, '../docs/markdown.md'));
+  assets.set('/ui/help/markdown.md', toAsset(guide, 'markdown.md'));
   return assets;
 };
 

@@ -14,6 +14,7 @@ import { requestUpdate } from '../pages/updates/update-rows.mjs';
 import { needsSignIn } from './account-status.mjs';
 import { ActionButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
+import { Markdown } from './markdown.mjs';
 import { ProjectLink } from './project-link.mjs';
 import { Skeleton } from './skeleton.mjs';
 import { pendingReviews, reviewExisting } from './terms.mjs';
@@ -97,7 +98,11 @@ const timing = row =>
  */
 const details = (row, project) =>
   html`<p class="small muted">
-    ${row.projectId && html`<${ProjectLink} project=${project} fallback=${row.projectId} onClick=${toggle} /> · `}${row.detail}${row.requestedBy ? html` · Asked by <${UserLink} personId=${row.requesterPersonId} actor=${row.requestedBy} onClick=${toggle} />` : null}${timing(row)}
+    ${row.projectId && html`<${ProjectLink} project=${project} fallback=${row.projectId} onClick=${toggle} /> · `}<${Markdown}
+      source=${row.detail}
+      mode="inline"
+      variant="compact"
+    />${row.requestedBy ? html` · Asked by <${UserLink} personId=${row.requesterPersonId} actor=${row.requestedBy} onClick=${toggle} />` : null}${timing(row)}
   </p>`;
 
 /**

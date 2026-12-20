@@ -1,9 +1,8 @@
+import { textOfMarkdown } from '../components/markdown/parse.mjs';
 import { SYSTEM_APPROVAL_KINDS } from './constants.mjs';
 import { plural, platformLabel } from './format.mjs';
-import { parseInline } from './markdown/inline.mjs';
 
 /** @import { NoticeTone } from '../types.d.ts' */
-/** @import { MdInline } from './markdown/types.d.ts' */
 
 /**
  * @typedef {object} ApprovalContext
@@ -236,27 +235,6 @@ export const decisionText = approval => {
 };
 
 /**
- * The text of inline Markdown nodes, formatting dropped.
- *
- * @param {MdInline[]} nodes - The nodes
- * @returns {string} Their text
- */
-const inlineText = nodes =>
-  nodes
-    .map(node => {
-      if (typeof node === 'string') {
-        return node;
-      }
-
-      if (node.type === 'break') {
-        return ' ';
-      }
-
-      return node.type === 'code' ? node.text : inlineText(node.children);
-    })
-    .join('');
-
-/**
  * The first line of a summary as plain text, for one-line lists and
  * tooltips.
  *
@@ -266,7 +244,7 @@ const inlineText = nodes =>
 export const headline = summary => {
   const line = summary.split('\n').find(text => text.trim() !== '') ?? '';
 
-  return inlineText(parseInline(line.trim(), 0)).trim();
+  return textOfMarkdown(line);
 };
 
 /**

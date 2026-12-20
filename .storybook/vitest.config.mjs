@@ -3,6 +3,7 @@ import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
 
 import { VENDOR } from '../src/api/routes/web-assets.mjs';
+import { markdownAssets } from './markdown-assets.mjs';
 
 /** @import { TestProjectInlineConfiguration } from 'vitest/config' */
 
@@ -18,6 +19,7 @@ import { VENDOR } from '../src/api/routes/web-assets.mjs';
 const project = (theme, viewport) => ({
   extends: true,
   plugins: [
+    markdownAssets(),
     storybookTest({
       configDir: import.meta.dirname,
       initialGlobals: {

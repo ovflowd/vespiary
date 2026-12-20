@@ -1,4 +1,4 @@
-# Only what the image needs. Everything else (tests, docs, .git, local data folders, secrets) stays out.
+# Only what the image needs. Everything else (tests, .git, local data folders, secrets) stays out.
 *
 !package.json
 !package-lock.json
@@ -9,5 +9,8 @@
 !bin/
 !src/
 !web/
+!docs/
+docs/*
+!docs/markdown.md
 !scripts/healthcheck.mjs
 **/__tests__

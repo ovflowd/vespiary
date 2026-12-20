@@ -116,6 +116,7 @@ before(async () => {
   await writeFile(join(www, 'styles', 'old.css'), STYLE);
   await writeFile(join(www, 'logo.png'), Buffer.from([0x89, 0x50, 0, 1, 2]));
   await writeFile(join(www, 'remove.txt'), 'bye\n');
+  await writeFile(join(www, 'removed.md'), '# Removed\n');
   await writeFile(join(www, 'big.txt'), 'small\n');
   d = await startTestDaemon({
     modules: [
@@ -170,6 +171,8 @@ before(async () => {
   );
   await writeFile(join(worktree, 'logo.png'), Buffer.from([0x89, 0x50, 0, 9]));
   await rm(join(worktree, 'remove.txt'));
+  await rm(join(worktree, 'removed.md'));
+  await writeFile(join(worktree, 'guide.md'), '# New guide\n\n- [ ] Review\n');
   await writeFile(
     join(worktree, 'big.txt'),
     `${'x'.repeat(99)}\n`.repeat(MAX_PATCH_BYTES / 50)
@@ -241,10 +244,12 @@ describe('a write back’s files and diffs', () => {
         ['*.txt', 'add', undefined],
         ['big.txt', 'modify', undefined],
         ['blank.txt', 'add', undefined],
+        ['guide.md', 'add', undefined],
         ['huge.txt', 'add', undefined],
         ['index.html', 'modify', undefined],
         ['logo.png', 'modify', undefined],
         ['remove.txt', 'delete', undefined],
+        ['removed.md', 'delete', undefined],
         ['styles/new.css', 'rename', 'styles/old.css'],
       ]
     );
@@ -272,6 +277,21 @@ describe('a write back’s files and diffs', () => {
     assert.match(body.patch, /^@@ -1,2 \+1,2 @@$/mu);
     assert.match(body.patch, /^-<p>old<\/p>$/mu);
     assert.match(body.patch, /^\+<p>new<\/p>$/mu);
+  });
+
+  it('previews the complete Markdown revision alongside the patch', async () => {
+    const added = await diffOf('guide.md');
+    assert.deepEqual(added.markdown, {
+      source: '# New guide\n\n- [ ] Review\n',
+      truncated: false,
+    });
+    const removed = await diffOf('removed.md');
+    assert.deepEqual(removed.markdown, {
+      source: '# Removed\n',
+      truncated: false,
+    });
+    const html = await diffOf('index.html');
+    assert.equal(html.markdown, undefined);
   });
 
   it('takes a path literally, never as a pattern', async () => {

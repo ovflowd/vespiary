@@ -1,3 +1,4 @@
+export { textOfMarkdown as plainText } from '../components/markdown/parse.mjs';
 import { computed, effect, signal } from '@preact/signals';
 
 import { api, ApiError } from './api.mjs';
@@ -236,21 +237,6 @@ export const sentence = text => {
 
   return /[.!?…]$/.test(capital) ? capital : `${capital}.`;
 };
-
-/**
- * Markdown as a screen reader should hear it: the text without the marks.
- *
- * @param {string} markdown - The Markdown
- * @returns {string} The plain text
- */
-export const plainText = markdown =>
-  markdown
-    .replaceAll(/```[^\n]*\n?/g, '')
-    .replaceAll(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replaceAll(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+)/gm, '')
-    .replaceAll(/(\*\*|__|~~|`|\*)(?=\S)([^]*?\S)\1/g, '$2')
-    .replaceAll(/\s+/g, ' ')
-    .trim();
 
 /**
  * The day a message was sent, as the separator above it says it.

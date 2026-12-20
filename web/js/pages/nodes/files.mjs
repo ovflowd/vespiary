@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { ActionButton } from '../../components/buttons.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { Markdown } from '../../components/markdown.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import { SetupSteps } from '../../components/setup-steps.mjs';
@@ -306,7 +307,13 @@ const PendingFiles = ({ node }) => {
       ${waiting.map(
         approval =>
           html`<tr>
-            <td class="small">${approval.summary}</td>
+            <td class="small">
+              <${Markdown}
+                source=${approval.summary}
+                mode="inline"
+                variant="compact"
+              />
+            </td>
             <td class="small"><${AskedBy} approval=${approval} /></td>
             <${ActionsCell}>
               <${ActionButton}

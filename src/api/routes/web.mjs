@@ -6,6 +6,7 @@ import { notFound } from '#core/errors.mjs';
 
 import { allowSource } from '../csp.mjs';
 import { registerApiReferenceRoutes } from '../openapi/routes.mjs';
+import { markdownAssetHeaders, MERMAID_ASSET } from './markdown-assets.mjs';
 import {
   IMPORT_MAP_MARKER,
   importMapJson,
@@ -78,8 +79,38 @@ const serve = (assets, cacheControl) =>
       throw notFound(`no file ${path}`);
     }
 
+    reply.headers(markdownAssetHeaders(path));
     return sendAsset(request, reply, { asset, cacheControl });
   };
+
+/**
+ * Loads the optional Mermaid bundle on its first diagram request.
+ * @returns {Promise<Asset>} The pinned renderer module
+ */
+const loadMermaid = async () => {
+  const body = await readFile(join(WEB_DIR, 'vendor/mermaid/mermaid.mjs'));
+  return toAsset(body, 'mermaid.mjs');
+};
+
+/**
+ * Serves dashboard assets, keeping Mermaid off the dashboard startup path.
+ * @param {Map<string, Asset>} assets - The dashboard's loaded assets
+ * @returns {(request: FastifyRequest, reply: FastifyReply) => Promise<FastifyReply>} UI handler
+ */
+const serveUi = assets => {
+  const ordinary = serve(assets, 'no-cache');
+  /** @type {Promise<Asset> | undefined} */
+  let mermaid;
+  return async (request, reply) => {
+    if (request.url.split('?')[0] !== MERMAID_ASSET) {
+      return ordinary(request, reply);
+    }
+    mermaid ??= loadMermaid();
+    const asset = await mermaid;
+    reply.headers(markdownAssetHeaders(MERMAID_ASSET));
+    return sendAsset(request, reply, { asset, cacheControl: 'no-cache' });
+  };
+};
 
 /**
  * The dashboard: `/` (the single page, with the import map inlined and
@@ -119,7 +150,7 @@ export const registerWebRoutes = async app => {
     return sendAsset(request, reply, { asset: page, cacheControl: 'no-cache' });
   });
 
-  app.get('/ui/*', STATIC_ROUTE, serve(ui, 'no-cache'));
+  app.get('/ui/*', STATIC_ROUTE, serveUi(ui));
   app.get('/vendor/*', STATIC_ROUTE, serve(vendor, 'no-cache'));
   await registerApiReferenceRoutes(app);
 };

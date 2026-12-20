@@ -62,6 +62,7 @@
     "docs/review-prompt.md",
     "src/",
     "web/",
+    "docs/markdown.md",
     "!**/__tests__",
     "LICENSE",
     "README.md"

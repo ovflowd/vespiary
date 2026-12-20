@@ -64,7 +64,7 @@ const fetchResult = async (jobId, signal) => {
  */
 export const ResultBody = ({ text }) =>
   text
-    ? html`<${Markdown} text=${text} />`
+    ? html`<${Markdown} anchorPrefix="result" source=${text} />`
     : html`<p class="muted log-empty">
         No result yet. The agent writes it when it finishes.
       </p>`;
@@ -202,7 +202,13 @@ export const JobPage = ({ id }) => {
     [id],
     { events: ['job.*'], intervalMs: 15_000 }
   );
-  const [tab, setTab] = useState('output');
+  const [tab, setTab] = useState(() =>
+    new URLSearchParams(window.location.hash.split('?')[1])
+      .get('md')
+      ?.startsWith('md-result-')
+      ? 'result'
+      : 'output'
+  );
   if (job.loading) {
     return html`<${PageHeader} title="Job" /><${Loading} />`;
   }

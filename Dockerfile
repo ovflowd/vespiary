@@ -54,6 +54,7 @@ COPY bin ./bin
 COPY src ./src
 COPY docs/review-prompt.md ./docs/review-prompt.md
 COPY web ./web
+COPY docs/markdown.md ./docs/markdown.md
 COPY scripts/healthcheck.mjs ./scripts/healthcheck.mjs
 RUN chmod 0755 bin/vespiary.mjs scripts/healthcheck.mjs \
   && ln -s /opt/vespiary/bin/vespiary.mjs /usr/local/bin/vespiary

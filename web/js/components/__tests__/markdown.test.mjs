@@ -1,214 +1,256 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { nodes as elements } from '../../__tests__/nodes.mjs';
-import { MAX_MARKDOWN_CHARS } from '../../lib/markdown/parse.mjs';
-import { InlineCode, Markdown } from '../markdown.mjs';
+import { InlineCode } from '../markdown.mjs';
+import { toggleTask } from '../markdown/extensions.mjs';
+import { boundMarkdown, MARKDOWN_LIMITS } from '../markdown/limits.mjs';
+import { parseMarkdown, textOfMarkdown } from '../markdown/parse.mjs';
+import { renderNodes } from '../markdown/render.mjs';
+import { imageTarget, safeHref } from '../markdown/urls.mjs';
 
-/** Props the renderer may set; anything else would be a way in. */
-const ALLOWED_PROPS = new Set([
-  'children',
-  'class',
-  'href',
-  'rel',
-  'start',
-  'tabindex',
-  'target',
-  'title',
-]);
+/** @import { MarkdownProps, Node } from '../markdown/types.d.ts' */
 
+const origin = 'https://vespiary.example';
+
+/** @param {Node[]} nodes - Markdown AST
+ * @returns {Node[]} Flattened tree */
+const walk = nodes => nodes.flatMap(node => [node, ...walk(node.children)]);
+/** @param {string} source - Markdown document */
+const kinds = source => walk(parseMarkdown(source)).map(node => node.kind);
 /**
- * Serializes Preact nodes to HTML the way the DOM would see them, escaping
- * text, so a test reads like the page.
- *
- * @param {any} node - A Preact node, string or array
- * @returns {string} The HTML
+ * Renders a Markdown sample with the specified surface settings.
+ * @param {string} source - Markdown document
+ * @param {MarkdownProps} [props] - Surface settings
  */
-const toHtml = node => {
-  if (node === null || node === undefined || typeof node === 'boolean') {
-    return '';
-  }
+const rendered = (source, props = {}) =>
+  renderNodes(parseMarkdown(source), {
+    props: { source, ...props },
+    prefix: 'preview',
+    headings: new Map(),
+    firstHeading: 3,
+  });
 
-  if (Array.isArray(node)) {
-    return node.map(toHtml).join('');
-  }
-
-  if (typeof node !== 'object') {
-    return String(node)
-      .replaceAll('&', '&amp;')
-      .replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;');
-  }
-
-  const { children, ...props } = node.props;
-  const attributes = Object.entries(props)
-    .filter(([, value]) => value !== undefined && value !== null)
-    .map(([name, value]) => ` ${name}="${String(value)}"`)
-    .join('');
-  if (node.type === 'br' || node.type === 'hr') {
-    return `<${node.type}${attributes}>`;
-  }
-
-  return `<${node.type}${attributes}>${toHtml(children)}</${node.type}>`;
-};
-
-/**
- * Renders Markdown to HTML.
- *
- * @param {string} text - Markdown
- * @returns {string} The HTML
- */
-const render = text => toHtml(Markdown({ text }));
-
-describe('Markdown', () => {
-  it('renders the board as paragraphs and lists instead of raw marks', () => {
+describe('CommonMark and GFM', () => {
+  it('handles reference links, loose and tight lists, and nested emphasis', () => {
+    const source =
+      '[commonmark][spec]\n\n[spec]: https://spec.commonmark.org/\n\n3. ***one***\n\n4. two';
+    const nodes = walk(parseMarkdown(source));
     assert.equal(
-      render('**Infrastructure: ready**\n- One `elementra`\n- Two'),
-      '<div class="markdown"><p><strong>Infrastructure: ready</strong></p>' +
-        '<ul><li>One <code>elementra</code></li><li>Two</li></ul></div>'
+      nodes.find(node => node.kind === 'a')?.href,
+      'https://spec.commonmark.org/'
     );
+    assert.equal(nodes.find(node => node.kind === 'ol')?.start, 3);
+    assert.deepEqual(kinds('- ***one***\n- two'), [
+      'ul',
+      'li',
+      'group',
+      'em',
+      'strong',
+      'text',
+      'li',
+      'group',
+      'text',
+    ]);
   });
 
-  it('wraps loose list items in paragraphs and keeps ordered starts', () => {
+  it('parses GFM tables, autolinks, strikethrough, tasks and footnotes', () => {
+    const source =
+      '| Left | Center | Right |\n| :-- | :-: | --: |\n| a | b | c |\n\n- [x] ship ~~today~~\n- [ ] test\n\nwww.example.com [^spec]\n\n[^spec]: A footnote.';
+    const nodes = walk(parseMarkdown(source));
+    assert.deepEqual(
+      nodes.filter(node => node.kind === 'th').map(node => node.align),
+      ['left', 'center', 'right']
+    );
+    assert.deepEqual(
+      nodes.filter(node => node.kind === 'li').map(node => node.checked),
+      [true, false]
+    );
+    assert.ok(nodes.some(node => node.kind === 's'));
     assert.equal(
-      render('3. a\n\n4. b'),
-      '<div class="markdown"><ol start="3"><li><p>a</p></li>' +
-        '<li><p>b</p></li></ol></div>'
+      nodes.find(node => node.kind === 'a')?.href,
+      'http://www.example.com'
     );
+    assert.equal(nodes.find(node => node.kind === 'footnote_ref')?.start, 1);
+    assert.equal(nodes.find(node => node.kind === 'footnote_open')?.id, '1');
   });
 
-  it('shifts headings below the card title', () => {
+  it('recognizes safe details, alerts and hard breaks', () => {
+    const source =
+      '<details>\n<summary>**Read on**</summary>\n\nMore  \ntext\nsoft\n\n</details>\n\n> [!TIP]\n> Try it.';
+    const tree = parseMarkdown(source);
+    assert.deepEqual(
+      tree.map(node => node.kind),
+      ['details', 'blockquote']
+    );
+    assert.equal(tree[1]?.info, 'tip');
+    const nodes = walk(tree);
+    assert.ok(nodes.some(node => node.kind === 'hardbreak'));
+    assert.ok(nodes.some(node => node.kind === 'softbreak'));
     assert.equal(
-      render('# One\n###### Six'),
-      '<div class="markdown"><h3>One</h3><h6>Six</h6></div>'
+      nodes.find(node => node.kind === 'summary')?.children[0]?.kind,
+      'strong'
     );
   });
 
-  it('renders code, quotes, rules and line breaks', () => {
+  it('leaves unfinished fences readable and recognizes a table once its delimiter arrives', () => {
     assert.equal(
-      render('```\n<b>x</b>\n```\n> q\n\n---\na\nb'),
-      '<div class="markdown"><pre tabindex="0"><code>&lt;b&gt;x&lt;/b&gt;</code></pre>' +
-        '<blockquote><p>q</p></blockquote><hr><p>a<br>b</p></div>'
+      parseMarkdown('```mermaid\nflowchart LR\n')?.[0]?.incomplete,
+      true
     );
-  });
-
-  it('renders tables with alignment classes', () => {
     assert.equal(
-      render('| a | b |\n|---|--:|\n| 1 | 2 |'),
-      '<div class="markdown"><div class="table-wrap" tabindex="0"><table>' +
-        '<thead><tr><th>a</th><th class="align-right">b</th></tr></thead>' +
-        '<tbody><tr><td>1</td><td class="align-right">2</td></tr></tbody>' +
-        '</table></div></div>'
+      parseMarkdown('```mermaid\nflowchart LR\n```')?.[0]?.incomplete,
+      false
     );
+    assert.equal(parseMarkdown('| A | B |\n| ---')?.[0]?.kind, 'p');
+    assert.equal(parseMarkdown('| A | B |\n| --- | --- |')?.[0]?.kind, 'table');
   });
 
-  it('opens external links apart from the dashboard and in-app links in place', () => {
-    assert.equal(
-      render('[docs](https://example.com) [job](#/jobs/j_1)'),
-      '<div class="markdown"><p><a href="https://example.com/" ' +
-        'title="https://example.com/" target="_blank" ' +
-        'rel="noopener noreferrer">docs</a> ' +
-        '<a href="#/jobs/j_1">job</a></p></div>'
-    );
-  });
-
-  it('escapes HTML and drops unsafe links', () => {
-    const html = render(
-      '<img src=x onerror=alert(1)> [x](javascript:alert(1)) ' +
-        '![y](data:image/svg+xml,<svg>) <script>alert(1)</script>'
-    );
-    assert.doesNotMatch(html, /<(?:img|script|svg)/i);
-    assert.doesNotMatch(html, /href="(?:javascript|data):/i);
-    assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
-  });
-
-  it('never sets props other than a few known-safe ones', () => {
-    const tree = Markdown({
-      text: [
-        '# h',
-        '**b** *i* ~~s~~ `c` [l](https://example.com) ![i](https://example.com/i.png)',
-        '1. a',
-        '   - b',
-        '> q',
-        '| a |',
-        '|:-:|',
-        '| 1 |',
-        '```',
-        'code',
-        '```',
-        '<div onclick="x" style="y">',
-      ].join('\n'),
+  it('keeps content cached and limits show-more prefixes without splitting surrogate pairs', () => {
+    assert.equal(parseMarkdown('**cached**'), parseMarkdown('**cached**'));
+    assert.deepEqual(boundMarkdown('A🎉B', 2), {
+      source: 'A�',
+      truncated: true,
     });
-    for (const element of elements(tree)) {
-      for (const prop of Object.keys(element.props)) {
-        assert.ok(ALLOWED_PROPS.has(prop), `${element.type} got ${prop}`);
-      }
-
-      assert.notEqual(element.type, 'img');
-    }
-  });
-
-  it('adds extra classes and treats a missing text as empty', () => {
     assert.equal(
-      toHtml(Markdown({ text: null, class: 'small' })),
-      '<div class="markdown small"></div>'
+      boundMarkdown('a'.repeat(MARKDOWN_LIMITS.maxChars + 1)).source.length,
+      MARKDOWN_LIMITS.maxChars
     );
   });
 
-  it('shows a text too long to parse as plain text', () => {
-    const text = `**${'a'.repeat(MAX_MARKDOWN_CHARS)}**`;
-    const node = /** @type {any} */ (Markdown({ text }));
-    assert.equal(node.type, 'pre');
-    assert.equal(node.props.class, 'prose');
-    assert.equal(node.props.children, text);
+  it('updates the task marker on its source line and preserves line endings', () => {
+    assert.equal(
+      toggleTask('- [ ] first\r\n  - [X] child\r\nText [ ]', 1, false),
+      '- [ ] first\r\n  - [ ] child\r\nText [ ]'
+    );
+    assert.equal(toggleTask('> - [ ] quoted', 0, true), '> - [x] quoted');
+  });
+
+  it('only applies a task change to the revision that produced the checkbox', () => {
+    const source = '- [ ] First\n- [ ] Second';
+    const newer = `- [ ] Inserted\n${source}`;
+    /** @type {((current: string) => string) | undefined} */
+    let updateSource;
+    const [list] = rendered(source, {
+      /** Captures the edit for the editor to apply to its current draft. */
+      onTaskToggle: update => {
+        updateSource = update;
+      },
+    });
+    const second = list.props.children[1].props.children[0];
+    second.props.onChange();
+    assert.ok(updateSource);
+    assert.equal(updateSource(newer), newer);
+    assert.equal(updateSource(source), '- [ ] First\n- [x] Second');
+  });
+
+  it('uses the same parser for plain-text announcements and code-only hints', () => {
+    assert.equal(
+      textOfMarkdown('# Title\n\nSome **text** and [a link](#/jobs/1).'),
+      'Title Some text and a link.'
+    );
+    const hint = InlineCode({ text: '**literal** `inline`' });
+    assert.ok(Array.isArray(hint));
+    assert.equal(hint[0], '**literal** ');
+    assert.equal(/** @type {any} */ (hint[1]).type, 'code');
   });
 });
 
-/**
- * Renders one line of server text to HTML.
- *
- * @param {string | null} text - The line
- * @returns {string} The HTML
- */
-const line = text => toHtml(InlineCode({ text }));
-
-describe('InlineCode', () => {
-  it('shows code spans as code instead of backticks', () => {
-    assert.equal(
-      line('host key not pinned yet: `vespiary integrations pin file:web`'),
-      'host key not pinned yet: <code>vespiary integrations pin file:web</code>'
-    );
-    assert.equal(line('a ``b ` c`` d'), 'a <code>b ` c</code> d');
-  });
-
-  it('keeps every other character as written', () => {
-    const text =
-      'see https://example.com/x_y *not* [a](javascript:alert(1)) C:\\tmp\\ __b__ ~~c~~ an `open';
-    assert.equal(
-      line(text),
-      text
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;')
-    );
-  });
-
-  it('never makes HTML or links of server text', () => {
-    const tree = InlineCode({
-      text: '<img src=x onerror=alert(1)> `<script>alert(1)</script>` [x](https://evil.example)',
+describe('Markdown trust boundaries', () => {
+  for (const [href, target, defaultTarget] of [
+    ['#/queue', '_blank', undefined],
+    ['/#/queue', '_blank', '_blank'],
+    ['/help', '_blank', '_blank'],
+    ['#section', undefined, undefined],
+  ]) {
+    it(`sets the draft-friendly link target for ${href}`, () => {
+      const source = `[Read more](${href})`;
+      /** @param {boolean} openRouteLinksInNewTab - Whether the surface has a draft */
+      const getLink = openRouteLinksInNewTab =>
+        rendered(source, { openRouteLinksInNewTab })[0].props.children[0].props;
+      assert.equal(getLink(true).target, target);
+      assert.equal(getLink(false).target, defaultTarget);
+      assert.equal(getLink(true).rel, 'noopener noreferrer nofollow');
     });
-    const found = elements(tree);
-    assert.deepEqual(
-      found.map(element => element.type),
-      ['code']
-    );
-    assert.deepEqual(Object.keys(found[0].props), ['children']);
-    assert.equal(found[0].props.children, '<script>alert(1)</script>');
+  }
+
+  it('renders markup-shaped input exclusively as text', () => {
+    const corpus = [
+      '<script>example</script>',
+      '<svg><title>placeholder</title><foreignObject><p>nested</p></foreignObject></svg>',
+      '<math><mtext><table><tr><td>nested</td></tr></table></mtext></math>',
+      '<p onclick="example">attributes</p>',
+      '<details open><summary>raw attributes</summary></details>',
+      '&lt;img alt="encoded"&gt;',
+      '＜iframe＞unicode＜/iframe＞',
+      '<form><input name="attributes"></form>',
+      '<template><style>body { color: red }</style></template>',
+    ];
+    for (const sample of corpus) {
+      const nodes = walk(parseMarkdown(sample));
+      assert.ok(
+        nodes.every(node => ['p', 'text'].includes(node.kind)),
+        sample
+      );
+      const output = rendered(sample);
+      assert.equal(output[0]?.type, 'p');
+    }
   });
 
-  it('treats a missing line as empty and a huge one as plain text', () => {
-    assert.equal(line(null), '');
-    const text = `\`${'a'.repeat(MAX_MARKDOWN_CHARS)}\``;
-    assert.equal(InlineCode({ text }), text);
+  it('forces safe destinations and fixed external link attributes', () => {
+    const [
+      {
+        props: {
+          children: [link],
+        },
+      },
+    ] = rendered('[site](https://example.org)');
+    assert.deepEqual(
+      { href: link.props.href, rel: link.props.rel, target: link.props.target },
+      {
+        href: 'https://example.org/',
+        rel: 'noopener noreferrer nofollow',
+        target: '_blank',
+      }
+    );
+    assert.equal(safeHref('#/jobs/job'), '#/jobs/job');
+    assert.equal(
+      safeHref('mailto:docs@example.com'),
+      'mailto:docs@example.com'
+    );
+    for (const value of [
+      'javascript:',
+      'data:text/plain,test',
+      'file:///path',
+      'https://user@example.com',
+      '//example.com',
+      '/\\example.com',
+      'https://a.example/\u202etest',
+    ]) {
+      assert.equal(safeHref(value), null, value);
+    }
+  });
+
+  it('permits only supported data images and the local artifact prefix', () => {
+    assert.equal(
+      imageTarget('data:image/png;base64,AAAA', origin)?.kind,
+      'local'
+    );
+    assert.equal(imageTarget('data:image/svg+xml;base64,AAAA', origin), null);
+    assert.equal(
+      imageTarget(
+        `data:image/png;base64,${'A'.repeat(MARKDOWN_LIMITS.dataImageChars)}`,
+        origin
+      ),
+      null
+    );
+    assert.equal(
+      imageTarget('/api/v1/jobs/j_123/artifacts/plot.png', origin)?.kind,
+      'local'
+    );
+    assert.equal(imageTarget('/api/v1/jobs/j_123/settings', origin), null);
+    assert.equal(
+      imageTarget('https://images.example.com/plot.png', origin)?.kind,
+      'remote'
+    );
   });
 });

@@ -1,7 +1,13 @@
 import { isUtf8 } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
 import { hash } from 'node:crypto';
-import { readFileSync, readdirSync, lstatSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  readFileSync,
+  readdirSync,
+  lstatSync,
+  writeFileSync,
+} from 'node:fs';
 
 /** The grant that goes with a reviewed credit when a package ships none. */
 const MIT_GRANT = `Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -82,12 +88,16 @@ export const checkFiles = files => {
 };
 const vendors = [
   'web/vendor/redoc',
+  'web/vendor/markdown-it',
+  'web/vendor/markdown-it-footnote',
+  'web/vendor/highlight',
+  'web/vendor/mermaid',
   'web/js/vendor/simple-icons',
   'web/js/vendor/libphonenumber',
 ];
 
 const supplemental =
-  /^(?:notice|attribution|authors|patents|copyright|third_party_licenses)(?:[.-]|$)/i;
+  /^(?:notice|attribution|authors|patents|copyright|third_party_licenses|third_party_notices)(?:[.-]|$)/i;
 const standard =
   /^(?:licen[cs]e|copying|unlicense)(?:-[\w.-]+|\.(?:md|txt|apache))?$/i;
 
@@ -195,8 +205,15 @@ const generate = () => {
       parts.push(['Redoc embedded notices', ...new Set(embedded)].join('\n'));
     }
     checkLicense(dir, info.license);
+    const checksums =
+      dir.startsWith('web/vendor/') && dir !== 'web/vendor/redoc'
+        ? `\n${Object.entries(info.sha256)
+            .filter(([file]) => file.endsWith('.mjs'))
+            .map(([file, digest]) => `  ${file} — SHA-256 ${digest}`)
+            .join('\n')}`
+        : '';
     parts.push(
-      `${dir} — ${info.package}@${info.version} (${info.license})\n${notices(dir)}`
+      `${dir} — ${info.package}@${info.version} (${info.license})${checksums}\n${notices(dir)}`
     );
   }
   return formatNotices(parts);
@@ -219,9 +236,13 @@ export const formatNotices = parts => {
 };
 if (import.meta.main) {
   checkFiles(
-    execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' })
+    execFileSync(
+      'git',
+      ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+      { encoding: 'utf8' }
+    )
       .split('\0')
-      .filter(Boolean)
+      .filter(file => file && existsSync(file))
   );
   const output = generate();
   const path = 'THIRD_PARTY_NOTICES';

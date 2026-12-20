@@ -2,9 +2,9 @@ import { useState } from 'preact/hooks';
 
 import { COPIED_MS } from '../lib/constants.mjs';
 import { html } from '../lib/html.mjs';
-import { safeHref } from '../lib/markdown/inline.mjs';
 import { toastError } from '../lib/toast.mjs';
 import { Icon } from './icons.mjs';
+import { safeHref } from './markdown/urls.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { Spinner } from './ui.mjs';
 

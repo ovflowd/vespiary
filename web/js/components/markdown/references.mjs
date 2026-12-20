@@ -1,0 +1,103 @@
+import { h } from 'preact';
+
+import { safeHref } from './urls.mjs';
+
+/** @import { Reference, MarkdownProps } from './types.d.ts' */
+
+const EMOJI = new Map(
+  Object.entries({
+    '+1': '👍',
+    '-1': '👎',
+    check: '✔️',
+    white_check_mark: '✅',
+    warning: '⚠️',
+    heart: '❤️',
+    tada: '🎉',
+    rocket: '🚀',
+    sparkles: '✨',
+    bug: '🐛',
+    eyes: '👀',
+  })
+);
+
+const WORD =
+  /(?<![\w@/])(?:[\w.-]+\/[\w.-]+#\d+|@[\w-]+|[0-9a-f]{7,40})(?![\w@/])|:[\w+-]+:/gi;
+
+/**
+ * Builds an anchor with the dashboard's fixed navigation policy.
+ * @param {string} href - Validated destination
+ * @param {any} children - Its visible label
+ * @param {MarkdownProps} props - Surface navigation settings
+ * @param {{chip?: boolean, title?: string}} [options] - Presentation
+ * @returns {import('preact').VNode} The link
+ */
+export const anchor = (href, children, props, { chip, title } = {}) =>
+  h(
+    'a',
+    {
+      href,
+      title,
+      class: chip ? 'md-reference' : undefined,
+      rel: 'noopener noreferrer nofollow',
+      target:
+        /^(?:https?:|\/)/.test(href) ||
+        (props.openRouteLinksInNewTab && href.startsWith('#/'))
+          ? '_blank'
+          : undefined,
+      /** @param {MouseEvent} event - Link activation */
+      onClick: event => props.onLinkClick?.(href, event),
+    },
+    children
+  );
+
+/**
+ * Lets the surface opt into reference chips without accepting markup.
+ * @param {Reference} reference - A source reference
+ * @param {MarkdownProps} props - The resolving surface
+ * @returns {import('preact').VNode | null} The resolved chip
+ */
+export const resolved = (reference, props) => {
+  const match = props.resolveReference?.(reference);
+  const href = match && safeHref(match.href);
+  return href
+    ? anchor(href, match.label ?? reference.value, props, { chip: true })
+    : null;
+};
+
+/**
+ * Identifies the candidate's reference family.
+ * @param {string} value - Matched text
+ * @returns {import('./types.d.ts').ReferenceKind} Reference family
+ */
+const referenceKind = value => {
+  if (value.startsWith('@')) {
+    return 'mention';
+  }
+  return value.includes('#') ? 'issue' : 'commit';
+};
+
+/**
+ * Scans visible text for shortcodes and reference candidates outside links.
+ * @param {string} text - Plain text tokens
+ * @param {MarkdownProps} props - The resolving surface
+ * @param {boolean} linked - Whether the text is already inside an anchor
+ * @returns {any[]} Text and chip nodes
+ */
+export const words = (text, props, linked) => {
+  const parts = [];
+  let from = 0;
+  for (const match of text.matchAll(WORD)) {
+    const value = match[0];
+    const index = match.index ?? 0;
+    parts.push(text.slice(from, index));
+    if (value.startsWith(':')) {
+      parts.push(EMOJI.get(value.slice(1, -1)) ?? value);
+    } else {
+      const kind = referenceKind(value);
+      parts.push((linked ? null : resolved({ kind, value }, props)) ?? value);
+    }
+    from = index + value.length;
+  }
+  parts.push(text.slice(from));
+  return parts;
+};

@@ -283,6 +283,7 @@ export const MemoryPage = () => {
       title="Memory"
       description="Keep reference notes for future jobs."
     >
+      <a href=${href('/help/markdown')}>Markdown help</a>
       ${admin ? html`<${ActionButton} class="memory-preview" label="Preview retrieval" tooltip=${true} opensDialog=${true} onClick=${() => page.setPreview(true)}><${Icon} name="sparkles" /><span>Preview retrieval</span><//>` : null}
       <${CreateActions} page=${page} />
     <//>

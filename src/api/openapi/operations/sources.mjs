@@ -240,7 +240,7 @@ const REMOTES = [
     tag: 'File remotes',
     summary: 'Read the diff of one file of a write back',
     description:
-      '`path` must be one the write changes, exactly; any other is a 404. Returns `{ path, status, oldPath?, binary, truncated, patch }`: `patch` is the unified diff, empty for a binary file, cut at 512 KiB with `truncated`, and empty with `truncated` for a file too large to compare.',
+      '`path` must be one the write changes, exactly; any other is a 404. Returns `{ path, status, oldPath?, binary, truncated, patch }`: `patch` is the unified diff, empty for a binary file, cut at 512 KiB with `truncated`, and empty with `truncated` for a file too large to compare. Text Markdown files within the preview budget also return `markdown: { source, truncated }` for the resulting revision (or the base revision for a deletion).',
     roles: READ,
     projects: 'scoped',
     params: remoteParams,

@@ -1,0 +1,12 @@
+{
+  "package": "mermaid",
+  "version": "13.0.0",
+  "license": "MIT",
+  "source": "dist/mermaid.min.js with an appended ESM export",
+  "sha256": {
+    "LICENSE": "15df3015b013b1cf80d70fcc108c59d5acb281dac7571379dc45c4e4e5be4aaf",
+    "THIRD_PARTY_NOTICES": "8cdcbe70c9eff247bebb673f13dd0042c7e4fc8e299b9ec34315bd9f3f201b86",
+    "mermaid.d.mts": "3760ec48d58a6a1e6d0e88bd1ad02f70ccf60cb71a42f0f8b803b20749877e96",
+    "mermaid.mjs": "fa80f55b38f52df803823b090b717e809510eeb8cac442907d69b354ab14c0bf"
+  }
+}

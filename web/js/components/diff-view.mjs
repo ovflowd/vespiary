@@ -4,6 +4,7 @@ import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { noLinesReason, parsePatch } from '../lib/patch.mjs';
 import { CopyButton } from './buttons.mjs';
+import { Markdown } from './markdown.mjs';
 import { PagingFooter, useWindowedList } from './paging.mjs';
 import { Skeleton } from './skeleton.mjs';
 import { StatusMark } from './tree-view.mjs';
@@ -93,6 +94,14 @@ const DiffContent = ({ diff, path }) => {
   }
 
   return html`${
+      diff.markdown
+        ? html`<details class="diff-markdown">
+            <summary>Preview Markdown</summary>
+            <${Markdown} key=${path} source=${diff.markdown.source} lazy />
+            ${diff.markdown.truncated ? html`<p class="muted small">Markdown preview limit reached.</p>` : null}
+          </details>`
+        : null
+    }${
       diff.truncated
         ? html`<p class="muted small">Cut short: only the start is shown.</p>`
         : null

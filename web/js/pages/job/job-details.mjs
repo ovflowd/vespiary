@@ -309,7 +309,7 @@ export const JobTimeline = ({ job }) => {
     ${
       job.resultSummary
         ? html`<hr />
-            <${Markdown} class="small" text=${job.resultSummary} />`
+            <${Markdown} class="small" source=${job.resultSummary} />`
         : null
     }
   <//>`;

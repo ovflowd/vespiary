@@ -12,6 +12,7 @@ import { Disclosure } from '../disclosure.mjs';
 import { Icon } from '../icons.mjs';
 import { Markdown } from '../markdown.mjs';
 import { Loading } from '../ui.mjs';
+import { chatReference } from './references.mjs';
 
 /** @import { ChatMessage, ChatPart, Markup } from '../../types.d.ts' */
 
@@ -163,11 +164,21 @@ const Body = ({ message }) => {
     return html`<${Disclosure}
       label=${lines === 1 ? '1 update' : `${lines} updates`}
     >
-      <${Markdown} text=${message.text} />
+      <${Markdown}
+        variant="compact"
+        softBreaks
+        source=${message.text}
+        resolveReference=${chatReference}
+        anchorPrefix=${`chat-${message.id}`}
+      />
     <//>`;
   }
 
-  return html`<${Markdown} text=${message.text} />`;
+  return html`<${Markdown}
+    variant="compact"
+    softBreaks
+    source=${message.text}
+  />`;
 };
 
 /**

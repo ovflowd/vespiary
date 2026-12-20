@@ -101,6 +101,30 @@ describe('dashboard serving', () => {
     assert.equal(response.headers.get('x-frame-options'), 'SAMEORIGIN');
   });
 
+  it('serves Mermaid in an opaque sandbox with a frame-only style exception', async () => {
+    const frame = await daemon.httpFetch(
+      '/ui/js/components/markdown/diagram-frame.html'
+    );
+    assert.equal(frame.status, 200);
+    const policy = frame.headers.get('content-security-policy') ?? '';
+    assert.match(policy, /sandbox allow-scripts/);
+    assert.match(policy, /frame-ancestors 'self'/);
+    assert.match(policy, /default-src 'none'/);
+    assert.doesNotMatch(
+      policy,
+      /allow-same-origin|unsafe-eval|script-src[^;]*unsafe-inline/
+    );
+    const bundle = await daemon.httpFetch('/ui/vendor/mermaid/mermaid.mjs');
+    assert.equal(bundle.status, 200);
+    assert.equal(bundle.headers.get('access-control-allow-origin'), '*');
+    const page = await daemon.httpFetch('/');
+    assert.equal(page.headers.get('access-control-allow-origin'), null);
+    assert.doesNotMatch(
+      page.headers.get('content-security-policy') ?? '',
+      /unsafe-inline/
+    );
+  });
+
   it('every asset the page and the import map reference is served', async () => {
     const index = await daemon.httpFetch('/');
     const page = await index.text();

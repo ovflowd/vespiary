@@ -144,14 +144,8 @@
 .memory-card > header h2 {
   flex: 1 1 9rem;
 }
-.memory-text {
-  white-space: pre-wrap;
-  margin: 0;
-}
 .memory-text.clamped {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
+  max-block-size: 3lh;
   overflow: hidden;
 }
 .memory-card > .row {

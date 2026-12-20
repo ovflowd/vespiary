@@ -1,0 +1,11 @@
+{
+  "package": "markdown-it-footnote",
+  "version": "4.0.0",
+  "license": "MIT",
+  "source": "index.mjs",
+  "sha256": {
+    "LICENSE": "81d61236a5f25294b2dad0c866d4ad6a40b865148b28df9a71f49ba771a6c54b",
+    "index.d.mts": "d64d0f04d25710200619a73d255603b121cf4363e2504c015c0bd6b2a560f2d4",
+    "index.mjs": "4f03211eb8af47a4d572e34abab1bf7a6bf7b9c00a4fe4f4c3225d9edde1237a"
+  }
+}

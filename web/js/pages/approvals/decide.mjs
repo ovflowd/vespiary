@@ -1,5 +1,6 @@
 import { ApprovalKind } from '../../components/approval-card.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
+import { Markdown } from '../../components/markdown.mjs';
 import { api } from '../../lib/api.mjs';
 import { approvalEffect } from '../../lib/approvals.mjs';
 import { html } from '../../lib/html.mjs';
@@ -77,7 +78,10 @@ const confirmed = (approval, decision, facts) => {
     ? confirmWithdraw(approval)
     : confirmAction({
         title: `Deny ${approval.ref}?`,
-        body: approval.summary,
+        body: html`<${Markdown}
+          source=${approval.summary}
+          variant="compact"
+        />`,
         confirmLabel: 'Deny',
       });
 };

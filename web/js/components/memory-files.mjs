@@ -6,6 +6,7 @@ import { toastError } from '../lib/toast.mjs';
 import { ActionButton } from './buttons.mjs';
 import { Modal, DialogActions } from './dialog.mjs';
 import { Icon } from './icons.mjs';
+import { Markdown } from './markdown.mjs';
 
 /** @typedef {{name:string,text:string}} NoteFile */
 /** @typedef {{files:NoteFile[],sections:{title:string,body:string}[],duplicates:number}} Plan */
@@ -171,7 +172,7 @@ const ImportDialog = props => {
             ${plan.sections.map(
               section =>
                 html`<strong>${section.title}</strong>
-                  <pre>${section.body}</pre>`
+                  <${Markdown} source=${section.body} variant="compact" />`
             )}`
         : null
     }

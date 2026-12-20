@@ -22,6 +22,7 @@ import { ModelsPanel } from './pages/integrations/models.mjs';
 import { IntegrationCatalogue } from './pages/integrations/picker.mjs';
 import { JobPage } from './pages/job.mjs';
 import { LogsPage } from './pages/logs.mjs';
+import { MarkdownHelpPage } from './pages/markdown-help.mjs';
 import { MemoryPage } from './pages/memory.mjs';
 import { MessagingPage } from './pages/messaging.mjs';
 import { NodesPage } from './pages/nodes.mjs';
@@ -73,6 +74,7 @@ const ROUTES = [
     'Orchestrator',
     params => html`<${OrchestratorPage} id=${params.id} />`,
   ],
+  ['/help/markdown', 'Markdown help', () => html`<${MarkdownHelpPage} />`],
   ['/memory', 'Memory', () => html`<${MemoryPage} />`],
   ['/requests', 'Requests', () => html`<${RequestsPage} />`],
   [

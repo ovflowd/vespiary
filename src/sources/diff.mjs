@@ -10,6 +10,7 @@ import {
   MAX_DIFF_INPUT_BYTES,
   MAX_PATCH_BYTES,
 } from './constants.mjs';
+import { markdownPreview } from './markdown-preview.mjs';
 
 /** @import { FileChange, SourcesDeps, SourceWrite } from './types.d.ts' */
 
@@ -41,6 +42,7 @@ import {
  * @property {boolean} truncated - Whether the patch was cut, or left out
  * for a file too large to compare
  * @property {string} patch - The unified diff, empty for a binary file
+ * @property {{source: string, truncated: boolean}} [markdown] - A bounded Markdown file preview
  */
 
 // The snapshot repository's `info/attributes` unsets `diff` for every path,
@@ -512,5 +514,15 @@ export const fileDiff = async (deps, project, write, path) => {
     return { ...described, binary: true, truncated: false, patch: '' };
   }
 
-  return { ...described, binary: false, ...capPatch(raw) };
+  const markdown = await markdownPreview(args => runPlain(deps, plain, args), {
+    path,
+    commit: status === 'delete' ? write.baseCommit : write.headCommit,
+    size: sizes[Number(status !== 'delete')],
+  });
+  return {
+    ...described,
+    binary: false,
+    ...capPatch(raw),
+    markdown,
+  };
 };

@@ -1,3 +1,5 @@
+import { markdownAssets } from './markdown-assets.mjs';
+
 /** @import { StorybookConfig } from '@storybook/preact-vite' */
 
 /**
@@ -53,3 +55,13 @@ export const staticDirs = [
 export const previewHead = head => `${head}
 <link rel="stylesheet" href="./vendor/uPlot.min.css" />
 <link rel="stylesheet" href="./ui/css/app.css" />`;
+
+/**
+ * Serves the diagram iframe under the dashboard's policy in interactive stories.
+ * @param {import('vite').InlineConfig} config - Storybook's Vite configuration
+ * @returns {import('vite').InlineConfig} Configuration with the sandbox assets
+ */
+export const viteFinal = config => ({
+  ...config,
+  plugins: [...(config.plugins ?? []), markdownAssets()],
+});

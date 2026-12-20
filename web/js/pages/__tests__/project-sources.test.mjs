@@ -5,7 +5,7 @@ import { describeChanges } from '#sources/summary.mjs';
 import { approvalHeading } from '#sources/write-back.mjs';
 
 import { writeLines } from '../../components/change-list.mjs';
-import { parseMarkdown } from '../../lib/markdown/parse.mjs';
+import { parseMarkdown } from '../../components/markdown/parse.mjs';
 import {
   childPath,
   fileProjectBody,
@@ -203,19 +203,20 @@ describe('write-back approvals in the dashboard', () => {
 
     assert.equal(blocks.length, 1, 'one paragraph, no list');
     const [paragraph] = blocks;
-    assert.equal(paragraph?.type, 'paragraph');
-    const inline = paragraph?.type === 'paragraph' ? paragraph.children : [];
-    const words = inline.filter(node => typeof node === 'string').join('');
+    assert.equal(paragraph?.kind, 'p');
+    const inline = paragraph?.kind === 'p' ? paragraph.children : [];
+    const words = inline
+      .filter(node => node.kind === 'text')
+      .map(node => node.text)
+      .join('');
     const code = inline.flatMap(node =>
-      typeof node === 'object' && node.type === 'code' ? [node.text] : []
+      node.kind === 'code_inline' ? [node.text] : []
     );
 
     assert.ok(
       !inline.some(
         node =>
-          typeof node === 'object' &&
-          node.type !== 'code' &&
-          node.type !== 'break'
+          !['text', 'code_inline', 'softbreak', 'hardbreak'].includes(node.kind)
       ),
       'no link, emphasis or strikethrough'
     );
@@ -228,8 +229,9 @@ describe('write-back approvals in the dashboard', () => {
     ]);
     assert.match(words, /delete: .*delete: .*add: .*change: .*not written: /su);
     assert.equal(
-      inline.filter(node => typeof node === 'object' && node.type === 'break')
-        .length,
+      inline.filter(
+        node => node.kind === 'softbreak' || node.kind === 'hardbreak'
+      ).length,
       5,
       'each change on its own line'
     );
@@ -261,18 +263,19 @@ describe('write-back approvals in the dashboard', () => {
       2000 - heading.length - 1
     );
     const [paragraph] = parseMarkdown(`${heading}\n${text}`);
-    const inline = paragraph?.type === 'paragraph' ? paragraph.children : [];
+    const inline = paragraph?.kind === 'p' ? paragraph.children : [];
     const code = inline.flatMap(node =>
-      typeof node === 'object' && node.type === 'code' ? [node.text] : []
+      node.kind === 'code_inline' ? [node.text] : []
     );
-    const words = inline.filter(node => typeof node === 'string').join('');
+    const words = inline
+      .filter(node => node.kind === 'text')
+      .map(node => node.text)
+      .join('');
 
     assert.ok(
       !inline.some(
         node =>
-          typeof node === 'object' &&
-          node.type !== 'code' &&
-          node.type !== 'break'
+          !['text', 'code_inline', 'softbreak', 'hardbreak'].includes(node.kind)
       ),
       'no link or emphasis'
     );

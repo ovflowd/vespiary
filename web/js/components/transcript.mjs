@@ -106,7 +106,11 @@ const Command = ({ row }) => {
 const Row = ({ row }) => {
   switch (row.kind) {
     case 'message':
-      return html`<${Markdown} text=${row.text} />`;
+      return html`<${Markdown}
+        variant="compact"
+        softBreaks
+        source=${row.text}
+      />`;
     case 'command':
       return html`<${Command} row=${row} />`;
     case 'reasoning':

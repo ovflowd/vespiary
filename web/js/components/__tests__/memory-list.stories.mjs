@@ -1,4 +1,4 @@
-import { expect, spyOn, userEvent, waitFor } from 'storybook/test';
+import { expect, fireEvent, spyOn, userEvent, waitFor } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -202,10 +202,78 @@ export const EditPersonal = {
     await userEvent.click(edit);
     const body = canvas.getByDisplayValue(note.body);
     await userEvent.type(body, ' Edited');
+    await fireEvent.input(body, {
+      target: { value: `${note.body} Edited\n\n[Queue](#/queue)` },
+    });
+    await userEvent.click(canvas.getByText('Preview Markdown'));
+    const queue = await canvas.findByRole('link', { name: 'Queue' });
+    await expect(queue).toHaveAttribute('target', '_blank');
     await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
     const edited = await canvas.findByText(`${note.body} Edited`);
     await expect(edited).toBeVisible();
     await expect(canvas.getByText('sales, EU')).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof MemoryPage>} */
+export const EditTasksWhileParsing = {
+  render: EditPersonal.render,
+  beforeEach: EditPersonal.beforeEach,
+  play: async ({ canvas }) => {
+    const mine = await canvas.findByRole('button', { name: /Mine 1/ });
+    await userEvent.click(mine);
+    const edit = await canvas.findByRole('button', {
+      name: 'Edit Running tests',
+    });
+    await userEvent.click(edit);
+    const body = canvas.getByDisplayValue(note.body);
+    const tasks = '- [ ] First\n- [ ] Second';
+    const padding = `\n\n${'More context. '.repeat(1000)}`;
+    const source = tasks + padding;
+    await fireEvent.input(body, { target: { value: source } });
+    await userEvent.click(canvas.getByText('Preview Markdown'));
+    const second = await canvas.findByRole('checkbox', { name: 'Second' });
+    await expect(second).toBeEnabled();
+
+    const revised = `- [ ] Inserted\n${source}`;
+    const post = Worker.prototype.postMessage;
+    /** @type {(() => void) | undefined} */
+    let resume;
+    Worker.prototype.postMessage = new Proxy(post, {
+      apply(target, receiver, args) {
+        resume = () => Reflect.apply(target, receiver, args);
+      },
+    });
+    try {
+      await fireEvent.input(body, { target: { value: revised } });
+      await waitFor(() => expect(resume).toBeDefined());
+      await expect(second).toBeVisible();
+      await expect(second).toBeDisabled();
+      await userEvent.click(second);
+      await expect(body).toHaveValue(revised);
+    } finally {
+      Worker.prototype.postMessage = post;
+      resume?.();
+    }
+
+    const inserted = await canvas.findByRole('checkbox', { name: 'Inserted' });
+    await expect(inserted).toBeEnabled();
+    await userEvent.click(canvas.getByRole('checkbox', { name: 'Second' }));
+    const expected = revised.replace('[ ] Second', '[x] Second');
+    await expect(body).toHaveValue(expected);
+    // Keep the worker assertions on a large draft and save within the memory limit.
+    const saved = expected.slice(0, -padding.length);
+    await fireEvent.input(body, { target: { value: saved } });
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(body).not.toBeInTheDocument());
+    await canvas.findByText('Second');
+    const reopen = await canvas.findByRole('button', {
+      name: 'Edit Running tests',
+    });
+    await userEvent.click(reopen);
+    await expect(
+      canvas.getByRole('textbox', { name: 'Reference text' })
+    ).toHaveValue(saved);
   },
 };
 

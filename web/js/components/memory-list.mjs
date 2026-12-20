@@ -5,6 +5,7 @@ import { scopes } from '../lib/memory-filters.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { authState } from '../lib/session.mjs';
 import { ActionButton } from './buttons.mjs';
+import { Markdown } from './markdown.mjs';
 import { ProjectLink } from './project-link.mjs';
 import { RowAction, RowActions } from './row-actions.mjs';
 import { Badge, Card, Time } from './ui.mjs';
@@ -12,30 +13,33 @@ import { UserLink } from './user-link.mjs';
 
 /** @typedef {{projects?:import('./project-link.mjs').Project[],items:any[],admin?:boolean,personal?:boolean,edit?:(item:any)=>void,change?:(action:string,item:any)=>unknown}} ListProps */
 
-/** Measure actual line overflow, including after a viewport resize.
- * @param {{body:string}} props - Literal reference text
+/** Measure the rendered reference after it loads and when its size changes.
+ * @param {{body:string}} props - Markdown reference text
  */
 const Reference = ({ body }) => {
   const [expanded, setExpanded] = useState(false);
   const [clipped, setClipped] = useState(false);
-  const ref = useRef(/** @type {HTMLParagraphElement|null} */ (null));
+  const ref = useRef(/** @type {HTMLDivElement|null} */ (null));
   useLayoutEffect(() => {
     const node = ref.current;
-    if (!node || expanded) {
+    const content = node?.firstElementChild;
+    if (!node || !content || expanded) {
       return undefined;
     }
     const observer = new ResizeObserver(() =>
       setClipped(node.scrollHeight > node.clientHeight + 1)
     );
     observer.observe(node);
+    observer.observe(content);
     return () => observer.disconnect();
   }, [body, expanded]);
-  return html`<p
+  return html`<div
       ref=${ref}
       class=${expanded ? 'memory-text' : 'memory-text clamped'}
+      inert=${!expanded && clipped}
     >
-      ${body}
-    </p>
+      <${Markdown} source=${body} lazy softBreaks variant="compact" />
+    </div>
     ${expanded || clipped ? html`<button type="button" class="ghost small" aria-expanded=${expanded} onClick=${() => setExpanded(!expanded)}>${expanded ? 'Show less' : 'Show more'}</button>` : null}`;
 };
 
@@ -92,7 +96,7 @@ const MemoryAuthor = ({ author, source }) => {
   /></span>`;
 };
 
-/** Render untrusted reference text literally, including Markdown and links.
+/** Show references and their review state.
  * @param {ListProps} props - Visible records and allowed actions
  */
 export const MemoryList = ({

@@ -7,6 +7,7 @@ import {
   SelectField,
   TextField,
 } from '../components/fields.mjs';
+import { Markdown } from '../components/markdown.mjs';
 import { MemoryList } from '../components/memory-list.mjs';
 import { api } from '../lib/api.mjs';
 import { useSubmit } from '../lib/hooks.mjs';
@@ -109,6 +110,31 @@ const Destination = ({ editor, item, projects }) => {
       `;
 };
 
+/** @param {{body:string,setBody:(body:string)=>void,busy:boolean}} props - Draft text and save state */
+const ReferenceField = ({ body, setBody, busy }) => {
+  const bytes = new TextEncoder().encode(body).length;
+  return html`<${TextField}
+      label="Reference text"
+      multiline=${true}
+      rows=${7}
+      value=${body}
+      onInput=${setBody}
+      required=${true}
+      hint=${`${body.length} / 8000 characters · up to ${bytes} tokens`}
+      error=${body.length > 8000 ? 'Use at most 8000 characters.' : null}
+    />
+    <details>
+      <summary>Preview Markdown</summary>
+      <${Markdown}
+        source=${body}
+        variant="compact"
+        lazy
+        openRouteLinksInNewTab
+        onTaskToggle=${busy ? undefined : setBody}
+      />
+    </details>`;
+};
+
 /** @param {Parameters<typeof useEditor>[0]} props - Memory editor */
 export const Editor = props => {
   const { projects, close, item, suggestions } = props;
@@ -124,7 +150,6 @@ export const Editor = props => {
     submit,
     invalid,
   } = editor;
-  const bytes = new TextEncoder().encode(body).length;
   return html`<${Modal}
     open=${true}
     title=${item.id ? 'Edit memory' : 'New memory'}
@@ -140,16 +165,7 @@ export const Editor = props => {
         required=${true}
         error=${title.length > 160 ? 'Use at most 160 characters.' : null}
       />
-      <${TextField}
-        label="Reference text"
-        multiline=${true}
-        rows=${7}
-        value=${body}
-        onInput=${setBody}
-        required=${true}
-        hint=${`${body.length} / 8000 characters · up to ${bytes} tokens`}
-        error=${body.length > 8000 ? 'Use at most 8000 characters.' : null}
-      />
+      <${ReferenceField} body=${body} setBody=${setBody} busy=${submit.busy} />
       <${ChipsField}
         label="Tags"
         compact=${true}

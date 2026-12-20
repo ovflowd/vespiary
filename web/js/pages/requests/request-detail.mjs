@@ -28,10 +28,10 @@ import { SingleView } from '../approvals/single.mjs';
 /**
  * The replies to a request, oldest first.
  *
- * @param {{ replies: any[] | undefined }} props - The replies
+ * @param {{ replies: any[] | undefined, openRouteLinksInNewTab: boolean }} props - Replies and navigation policy
  * @returns {Markup} The list, or a note when there is none
  */
-const Replies = ({ replies }) => {
+const Replies = ({ replies, openRouteLinksInNewTab }) => {
   const { items, paging } = useWindowedList(replies ?? []);
   if (!replies?.length) {
     return html`<p class="muted small">No replies yet.</p>`;
@@ -45,7 +45,11 @@ const Replies = ({ replies }) => {
               <${UserLink} actor=${item.by} /> ·
               <${Time} at=${item.at} />${item.deliveredAt ? ' · delivered' : ''}
             </div>
-            <${Markdown} text=${item.text} />
+            <${Markdown}
+              softBreaks
+              source=${item.text}
+              openRouteLinksInNewTab=${openRouteLinksInNewTab}
+            />
           </li>`
       )}
     </ol>
@@ -146,9 +150,9 @@ const canEdit = data =>
 export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
   const closed = data.status === 'closed';
   const editable = canEdit(data);
+  const canReply = !closed && editable;
   const actions =
-    !closed &&
-    editable &&
+    canReply &&
     html`<${ActionButton} class="small" onClick=${onClose}>Close<//>`;
 
   return html`<${Card} title=${data.title} actions=${actions}>
@@ -164,12 +168,20 @@ export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
       ${data.priority > 0 ? html` · <${Badge} tone="warn" plain=${true}>priority ${data.priority}<//>` : null}
     </p>
     <p><${RequestState} request=${data} forYou=${isAdmin()} /></p>
-    <${Markdown} text=${data.text} />
+    <${Markdown}
+      softBreaks
+      source=${data.text}
+      openRouteLinksInNewTab=${canReply}
+    />
     ${data.escalationReason && html`<p><strong>Escalation reason</strong> · ${data.escalationReason}</p>`}
     ${data.approvalRef && html`<${SingleView} key=${data.approvalRef} reference=${data.approvalRef} />`}
     <hr />
     <h3>Replies</h3>
-    <${Replies} key=${data.id} replies=${data.replies} />
+    <${Replies}
+      key=${data.id}
+      replies=${data.replies}
+      openRouteLinksInNewTab=${canReply}
+    />
     ${
       closed
         ? html`<div class="row between">
@@ -190,7 +202,7 @@ export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
       html`<${ReplyForm}
         key=${data.id}
         id=${data.id}
-        readOnly=${closed || !editable}
+        readOnly=${!canReply}
         onSent=${onReplied}
       />`
     }

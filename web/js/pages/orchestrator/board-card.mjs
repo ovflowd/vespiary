@@ -1,6 +1,7 @@
 import { Markdown } from '../../components/markdown.mjs';
 import { Card, ErrorNotice, Loading, Time } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
 
 /** @import { Markup, Resource } from '../../types.d.ts' */
 
@@ -71,7 +72,10 @@ export const BoardCard = ({ id, board }) => {
   /** @type {Markup} */
   let body = html`<${Loading} />`;
   if (view?.text) {
-    body = html`<${Markdown} text=${view.text} />`;
+    body = html`<${Markdown}
+      source=${view.text}
+      openRouteLinksInNewTab=${isAdmin()}
+    />`;
   } else if (view) {
     body = html`<p class="muted">${id} has not published a status yet.</p>`;
   } else if (board.error) {

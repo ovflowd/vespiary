@@ -46,6 +46,13 @@ export default {
 
 /** @type {StoryObj<typeof RequestView>} */
 export const Open = {
+  args: {
+    data: {
+      ...OPEN,
+      text: `${OPEN.text} [Queue](/#/queue)`,
+      replies: [{ ...OPEN.replies[0], text: '[Jobs](#/jobs)' }],
+    },
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole('textbox', { name: 'Reply' })).toBeVisible();
@@ -56,6 +63,12 @@ export const Open = {
       canvas.getByRole('checkbox', { name: 'Close the request' })
     ).toBeInTheDocument();
     await expect(canvas.getByRole('button', { name: 'Close' })).toBeVisible();
+    for (const name of ['Queue', 'Jobs']) {
+      await expect(canvas.getByRole('link', { name })).toHaveAttribute(
+        'target',
+        '_blank'
+      );
+    }
   },
 };
 
