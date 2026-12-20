@@ -560,6 +560,81 @@ describe('Markdown trust boundaries', () => {
     assert.equal(image.props.src, undefined);
   });
 
+  it('lets images and references supply links when the outer destination is rejected', () => {
+    const image = 'https://example.org/chart.png';
+    const profile = 'https://example.org/guide';
+    const outer = 'https://example.org/docs';
+    for (const [label, text, destination] of [
+      [`![Chart](${image})`, 'Chart', image],
+      ['@guide', '@guide', profile],
+    ]) {
+      for (const [href, expected] of [
+        ['/help', destination],
+        [outer, outer],
+      ]) {
+        const source = `[${label}](${href})`;
+        /** @type {any[]} */
+        const children = rendered(source, {
+          resolveReference: () => ({ href: profile, label: text }),
+        })[0].props.children;
+        const content = children.flat(Infinity).filter(node => node !== '');
+        assert.equal(content.length, 1, source);
+        const [link] = content;
+        assert.equal(link?.type, 'a', source);
+        assert.equal(link.props.href, expected, source);
+        assert.equal(
+          [link.props.children].flat(Infinity).join(''),
+          text,
+          source
+        );
+      }
+    }
+  });
+
+  it('renders only the permitted link for autolinks and footnotes in link labels', () => {
+    const outer = 'https://example.net/';
+    /**
+     * Flattens rendered phrasing content so nested anchors are counted too.
+     * @param {any} content - Rendered children
+     * @returns {any[]} Element and text descendants
+     */
+    const descendants = content =>
+      [content]
+        .flat(Infinity)
+        .flatMap(node =>
+          typeof node === 'string'
+            ? [node]
+            : [node, ...descendants(node.props.children)]
+        );
+
+    for (const [label, text, inner] of [
+      ['<https://example.org>', 'https://example.org', 'https://example.org/'],
+      ['copy ^[note]', 'copy [1]', '#preview-footnote-1'],
+    ]) {
+      for (const [href, expected] of [
+        [outer, outer],
+        ['/help', inner],
+      ]) {
+        const source = `[${label}](${href})`;
+        const [paragraph] = rendered(source);
+        const content = descendants(paragraph.props.children);
+        const links = content.filter(node => node?.type === 'a');
+        assert.deepEqual(
+          links.map(link => link.props.href),
+          [expected],
+          source
+        );
+        const labelContent =
+          href === outer ? descendants(links[0].props.children) : content;
+        assert.equal(
+          labelContent.filter(node => typeof node === 'string').join(''),
+          text,
+          source
+        );
+      }
+    }
+  });
+
   it('leaves unavailable job artifact images as text without a request destination', () => {
     for (const path of [
       '/api/v1/jobs/j_123/artifacts/plot.png',

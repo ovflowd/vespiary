@@ -145,22 +145,21 @@ const jump = (id, children, props) =>
   });
 
 /**
- * Renders a namespaced footnote reference or back link.
+ * Renders a namespaced footnote marker or back link, without nesting anchors.
  * @param {Node} node - A footnote token
  * @param {Context} context - Document state
- * @returns {any} The local link
+ * @param {boolean} linked - Whether inside a link
+ * @returns {any} The rendered footnote control or marker
  */
-const footnote = (node, { prefix, props }) => {
+const footnote = (node, { prefix, props }, linked) => {
   const target = `${prefix}-footnote-${node.start}`;
   const back = `${prefix}-footnote-ref-${node.start}-${node.line}`;
-  if (node.kind === 'footnote_anchor') {
-    return h(
-      'span',
-      { class: 'md-footnote-back' },
-      jump(back, `Back to reference ${node.start}`, props)
-    );
-  }
-  return h('sup', { id: back }, jump(target, `[${node.start}]`, props));
+  const backlink = node.kind === 'footnote_anchor';
+  const text = backlink ? `Back to reference ${node.start}` : `[${node.start}]`;
+  const content = linked ? text : jump(backlink ? back : target, text, props);
+  return backlink
+    ? h('span', { class: 'md-footnote-back' }, content)
+    : h('sup', { id: back }, content);
 };
 
 /**
@@ -271,11 +270,12 @@ const element = (node, prefix, children) => {
  * Handles approved links and offers autolinks to the reference resolver.
  * @param {Node} node - A parsed link
  * @param {Context} context - Document state
- * @param {any[]} children - Rendered label
+ * @param {boolean} linked - Whether inside a link
  * @returns {any} The resulting link or text
  */
-const link = (node, context, children) => {
-  const href = safeHref(node.href ?? '');
+const link = (node, context, linked) => {
+  const href = linked ? null : safeHref(node.href ?? '');
+  const children = renderNodes(node.children, context, linked || href !== null);
   if (!href) {
     return children;
   }
@@ -331,9 +331,9 @@ export const renderNodes = (nodes, context, linked = false) =>
         return code(node, props);
       case 'footnote_ref':
       case 'footnote_anchor':
-        return footnote(node, context);
+        return footnote(node, context, linked);
       case 'a':
-        return link(node, context, renderNodes(node.children, context, true));
+        return link(node, context, linked);
       default:
         return structure(
           node,
