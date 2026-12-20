@@ -43,7 +43,7 @@ describe('janitor on another node', () => {
   before(async () => {
     primary = await startTestDaemon({
       modules: [
-        createClusterModule({ tunnel: { pingMs: 50, graceMs: 5_000 } }),
+        createClusterModule({ tunnel: { graceMs: 5_000 } }),
         janitorAt(40),
       ],
     });

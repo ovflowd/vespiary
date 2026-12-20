@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import { createClaudeAdapter } from '#providers/claude/index.mjs';
@@ -7,6 +7,7 @@ import { createCodexAdapter } from '#providers/codex/index.mjs';
 
 import { chatView, chatViewOf } from '../chat-view.mjs';
 import { viewableCapture } from '../pane.mjs';
+import { paneFixture } from './fixtures/pane-fixture.mjs';
 
 const CLAUDE = { provider: 'claude', hints: createClaudeAdapter().paneHints };
 const CODEX = { provider: 'codex', hints: createCodexAdapter().paneHints };
@@ -18,8 +19,7 @@ const RULE = '─'.repeat(80);
  * A pane snapshot from the fixtures, as the pane route reads it.
  * @param {string} name
  */
-const pane = name =>
-  viewableCapture(readFileSync(new URL(`${name}.txt`, FIXTURES), 'utf8'));
+const pane = name => viewableCapture(paneFixture(name));
 
 /**
  * The chat view of a fixture, with the CLI its name starts with.

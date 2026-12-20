@@ -76,7 +76,8 @@ describe('usage-limit notices in the pane', () => {
       '',
       "■ You've hit your usage limit. Upgrade to Pro or try again in 3 hours 20 minutes.",
       '',
-      '› ',
+      '› \x1b[2mAsk Codex to do anything\x1b[0m',
+      '  ⏎ send   ⇧⏎ newline   ⌃T transcript   ⌃C quit',
       '  100% context left',
     ].join('\n');
     const view = classifyPane(text, CODEX, NOW);

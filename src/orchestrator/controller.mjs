@@ -464,8 +464,6 @@ export class Orchestrator {
       await manualWake(this.tmuxDriver, this.headless, { by, text });
     });
 
-    await this.runtime.logNudge({ reason: text ? 'message' : 'manual', by });
-
     return { ok: true };
   }
 

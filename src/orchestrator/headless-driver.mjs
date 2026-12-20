@@ -4,17 +4,23 @@ import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 import { usageLimitOf } from '#providers/limits.mjs';
 import { maskPane } from '#web/lib/pane-lines.mjs';
 
-import { RESUME_REASONS, TURN_TIMEOUT_MS } from './constants.mjs';
-import { evaluateGuard } from './guard.mjs';
+import { TURN_TIMEOUT_MS } from './constants.mjs';
 import {
   HeadlessTermination,
   runHeadlessTurn,
   turnUsage,
-  wakePrompt,
 } from './headless.mjs';
 import { launchTarget } from './instances.mjs';
-import { resumePromptFor } from './resume.mjs';
-import { flushEvents } from './wake-events.mjs';
+import {
+  acknowledgeDecisions,
+  headlessSessionKey,
+  resumeHeadlessTurn,
+  evaluateHeadless,
+  flushEvents,
+  deliverQueued,
+  startResume,
+  startWake,
+} from './wake-events.mjs';
 
 /** @import { Invocation, UsageEntry } from '#providers/types.d.ts' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
@@ -22,6 +28,7 @@ import { flushEvents } from './wake-events.mjs';
 /**
  * @import {
  *   GuardAction,
+ *   GuardState,
  *   LastTurn,
  *   PendingWork,
  *   Prepared,
@@ -32,14 +39,20 @@ import { flushEvents } from './wake-events.mjs';
  * } from './types.d.ts'
  */
 
+/** @typedef {{refs?:string[], requests?:PendingWork['requests'], onSubmit?:() => void, onSuccess?:() => Promise<void>, onFailure?:() => void}} TurnReceipt */
+
 /**
  * Runs the orchestrator as headless turns: one provider run per wake, resuming
  * the session it saved, batching the events that arrive while a turn runs into
  * the next one.
  */
 export class HeadlessDriver {
-  /** @type {string[]} */
-  #wakeLines = [];
+  #wakePending = false;
+
+  #guardFirst = false;
+
+  /** @type {Map<string, number>} */
+  queuedRetryAt = new Map();
 
   /** @type {NodeJS.Timeout | undefined} */
   #wakeTimer;
@@ -78,49 +91,6 @@ export class HeadlessDriver {
   }
 
   /**
-   * The key a provider's session is saved under.
-   *
-   * @param {string} providerId - The provider
-   * @returns {string} The key
-   */
-  #sessionKey(providerId) {
-    return `session:${this.runtime.nodeId}:${providerId}`;
-  }
-
-  /**
-   * The session a turn resumes, if any. Sessions live in the account's home, so
-   * one saved under another account is dropped; a turn that cannot resume and
-   * is not a resume prompt already gets one in front.
-   *
-   * @param {object} turn - The turn
-   * @param {SavedSession | undefined} turn.saved - The provider's saved session
-   * @param {string} turn.providerId - The provider
-   * @param {string | null} turn.accountId - The account the turn runs with
-   * @param {string} turn.prompt - The turn's prompt
-   * @param {string} turn.reason - Why the turn runs
-   * @returns {Promise<{ sessionId: string | undefined, text: string }>} The
-   * session to resume and the prompt to send
-   */
-  async #resumeOrRestart({ saved, providerId, accountId, prompt, reason }) {
-    const sessionId =
-      saved && saved.accountId === accountId ? saved.id : undefined;
-    if (saved && !sessionId) {
-      await this.runtime.kvDelete(this.#sessionKey(providerId));
-    }
-
-    if (sessionId || RESUME_REASONS.has(reason)) {
-      return { sessionId, text: prompt };
-    }
-
-    const preamble = await resumePromptFor(this.runtime, {
-      reason: 'its previous session could not be resumed',
-      continued: false,
-    });
-
-    return { sessionId, text: `${preamble}\n\n${prompt}` };
-  }
-
-  /**
    * Records how a turn ended: idle on success; on failure, the error, and
    * either the session or the account blamed.
    *
@@ -151,7 +121,7 @@ export class HeadlessDriver {
     if (resumed && !result.sessionId) {
       // The CLI could not open the saved session, which says nothing about the
       // account: the next turn starts afresh.
-      await runtime.kvDelete(this.#sessionKey(providerId));
+      await runtime.kvDelete(headlessSessionKey(runtime, providerId));
     } else if (account) {
       await runtime.blameAccount(account.id, result.error, this.#limited);
     }
@@ -164,13 +134,26 @@ export class HeadlessDriver {
    *
    * @param {Prepared} prepared - The prepared turn
    * @param {Invocation} invocation - The provider's invocation
-   * @param {{ text: string, reason: string }} turn - The prompt sent and why
+   * @param {{ text: string, reason: string, onSuccess?: () => Promise<void>, onSubmit?: () => void }} turn - The prompt sent and why
    * the turn runs
-   * @returns {Promise<TurnResult>} The turn's result
+   * @returns {Promise<TurnResult|null>} Null if leadership changed
    */
-  async #execute({ adapter, envFor }, invocation, { text, reason }) {
+  async #execute(
+    { adapter, envFor },
+    invocation,
+    { text, reason, onSuccess, onSubmit }
+  ) {
     const { runtime } = this;
     await runtime.setState('working', { reason });
+    const leading = await runtime.stillLeader('starting the headless provider');
+    if (
+      !leading ||
+      runtime.manualStop ||
+      this.termination.uncertain ||
+      runtime.session?.mode !== 'headless'
+    ) {
+      return null;
+    }
     const result = await runHeadlessTurn({
       invocation: { ...invocation, env: envFor(invocation) },
       adapter,
@@ -180,8 +163,16 @@ export class HeadlessDriver {
       signal: this.termination.controller.signal,
       spawn: this.spawn,
       onUncertain: this.termination.mark,
+      onSubmit,
     });
 
+    if (!result.completed) {
+      result.error ??= 'provider exited without confirming turn completion';
+    } else if (onSuccess) {
+      await onSuccess().catch(err =>
+        runtime.log.error({ err }, 'headless receipt failed')
+      );
+    }
     runtime.guard = {
       ...runtime.guard,
       signature: `turn:${++this.#turns}`,
@@ -216,19 +207,20 @@ export class HeadlessDriver {
     result,
     { sessionId, saved }
   ) {
+    const { runtime } = this;
     const accountId = account?.id ?? null;
     const usage = adapter.sessionUsage
       ? turnUsage(result, sessionId, saved)
       : { spent: result.usage, baseline: undefined };
     if (result.sessionId) {
-      await this.runtime.kvSet(this.#sessionKey(adapter.id), {
+      await runtime.kvSet(headlessSessionKey(runtime, adapter.id), {
         id: result.sessionId,
         accountId,
         ...(usage.baseline && { usage: usage.baseline }),
       });
     }
 
-    await this.runtime.recordTurn(usage.spent, result.windows, {
+    await runtime.recordTurn(usage.spent, result.windows, {
       adapter,
       accountId,
       model: settings.model,
@@ -241,9 +233,10 @@ export class HeadlessDriver {
    *
    * @param {string} prompt - The turn's prompt
    * @param {string} reason - Why it runs
+   * @param {TurnReceipt} receipt - Submission and delivery callbacks
    * @returns {Promise<TurnResult | null>} The result; null when no turn ran
    */
-  async #runTurn(prompt, reason) {
+  async #runTurn(prompt, reason, { onSuccess, onSubmit }) {
     const { runtime } = this;
     const current = await runtime.activeSettings();
     if (!current.enabled || runtime.manualStop) {
@@ -255,7 +248,9 @@ export class HeadlessDriver {
       return null;
     }
 
-    const saved = await runtime.kvGet(this.#sessionKey(current.provider));
+    const saved = await runtime.kvGet(
+      headlessSessionKey(runtime, current.provider)
+    );
     const prepared = await this.setup.prepare('headless', {
       preferAccount: saved?.accountId,
     });
@@ -265,7 +260,7 @@ export class HeadlessDriver {
     }
 
     const accountId = account?.id ?? null;
-    const { sessionId, text } = await this.#resumeOrRestart({
+    const { sessionId, text } = await resumeHeadlessTurn(runtime, {
       saved,
       providerId: adapter.id,
       accountId,
@@ -283,7 +278,11 @@ export class HeadlessDriver {
     }
     runtime.session.accountId = accountId;
     runtime.session.gated = build.gateCommand !== null;
-    const result = await this.#execute(prepared, invocation, { text, reason });
+    const turn = { text, reason, onSuccess, onSubmit };
+    const result = await this.#execute(prepared, invocation, turn);
+    if (!result) {
+      return null;
+    }
     await this.#recordTurn(prepared, result, { sessionId, saved });
     await this.#settle(result, {
       providerId: adapter.id,
@@ -300,19 +299,24 @@ export class HeadlessDriver {
    *
    * @param {string} prompt - The turn's prompt
    * @param {string} reason - Why it runs
-   * @param {string[]} refs - Decisions named in this prompt
-   * @param {PendingWork['requests']} requests - Queue included in this wake
+   * @param {TurnReceipt} receipt - What to settle after delivery
    * @returns {Promise<TurnResult | null>} The result; null when no turn ran
    */
-  async #runGuarded(prompt, reason, refs, requests) {
+  async #runGuarded(
+    prompt,
+    reason,
+    { refs = [], requests = [], onSuccess, onSubmit, onFailure }
+  ) {
     const { runtime } = this;
+    let rejected = true;
     try {
-      const result = await this.#runTurn(prompt, reason);
-      if (result && !result.error) {
-        await runtime.services.requests.recordWake(requests);
-        for (const ref of refs) {
-          runtime.decidedApprovals.delete(ref);
-        }
+      const result = await this.#runTurn(prompt, reason, {
+        onSuccess,
+        onSubmit,
+      });
+      rejected = result?.completed === false;
+      if (result?.completed) {
+        await acknowledgeDecisions(runtime, refs, requests);
       }
       return result;
     } catch (error) {
@@ -332,10 +336,14 @@ export class HeadlessDriver {
 
       return null;
     } finally {
+      if (rejected && onFailure) {
+        this.#guardFirst = true;
+        onFailure();
+      }
       this.#turn = null;
       this.termination = new HeadlessTermination();
 
-      if (this.#wakeLines.length > 0) {
+      if (this.#wakePending) {
         this.#scheduleWake();
       }
     }
@@ -347,19 +355,15 @@ export class HeadlessDriver {
    *
    * @param {string} prompt - The turn's prompt
    * @param {string} reason - Why it runs
-   * @param {string[]} [refs] - Decisions named in this prompt
-   * @param {PendingWork['requests']} [requests] - Queue included in this wake
-   * @returns {boolean} True when the turn started
+   * @param {TurnReceipt} [receipt] - What to settle after delivery
+   * @returns {boolean} True when preparation started
    */
-  startTurn(prompt, reason, refs = [], requests = []) {
+  startTurn(prompt, reason, receipt = {}) {
     if (this.#turn || this.runtime.session?.mode !== 'headless') {
       return false;
     }
 
-    if (reason === 'event' || reason === 'manual') {
-      this.runtime.guard.lastNudgeAt = this.runtime.clock.now();
-    }
-    this.#turn = this.#runGuarded(prompt, reason, refs, requests);
+    this.#turn = this.#runGuarded(prompt, reason, receipt);
 
     return true;
   }
@@ -376,24 +380,18 @@ export class HeadlessDriver {
 
     this.#wakeTimer = setTimeout(() => {
       this.#wakeTimer = undefined;
-      void flushEvents(this, this.#wakeLines);
+      void flushEvents(this);
     }, this.wakeDebounceMs);
     this.#wakeTimer.unref?.();
   }
 
-  /**
-   * Queues a line for the next turn and wakes the orchestrator once events stop
-   * arriving.
-   *
-   * @param {string} [line] - Direct owner or admin message. Ordinary events only schedule a guard pass.
-   * @returns {void}
-   */
-  wake(line = '') {
+  /** Coalesce events while a turn is running. */
+  wake() {
     if (this.runtime.session?.mode === 'headless') {
-      if (line || !this.#wakeLines.length) {
-        this.#wakeLines.push(line);
+      this.#wakePending = true;
+      if (!this.running) {
+        this.#scheduleWake();
       }
-      this.#scheduleWake();
     }
   }
 
@@ -414,22 +412,10 @@ export class HeadlessDriver {
     };
     runtime.launches += 1;
     await runtime.kvSet('node', runtime.nodeId);
-    const previous = await runtime.kvGet(this.#sessionKey(current.provider));
-    await this.#startResume(reason, 'start', Boolean(previous));
-  }
-
-  /** @param {string} reason - Why the session starts
-   * @param {'start'|'restart'} wake - Turn trigger
-   * @param {boolean} continued - Whether the session resumes
-   */
-  async #startResume(reason, wake, continued) {
-    const { requests } = await this.runtime.gatherPending();
-    const prompt = await resumePromptFor(this.runtime, {
-      reason,
-      continued,
-      requests,
-    });
-    this.startTurn(prompt, wake, [], requests);
+    const previous = await runtime.kvGet(
+      headlessSessionKey(runtime, current.provider)
+    );
+    await startResume(this, reason, 'start', Boolean(previous));
   }
 
   /**
@@ -437,40 +423,25 @@ export class HeadlessDriver {
    *
    * @param {GuardAction} action - The action
    * @param {Session} session - The session
+   * @param {GuardState} planned - Guard state after delivery
    * @returns {Promise<void>}
    */
-  async #perform(action, session) {
+  async #perform(action, session, planned) {
     const { runtime } = this;
     if (action.type === 'alert') {
       await runtime.raise(action);
-
-      return;
-    }
-
-    if (action.type === 'restart') {
-      await runtime.kvDelete(this.#sessionKey(session.provider));
+    } else if (action.type === 'restart') {
+      await runtime.kvDelete(headlessSessionKey(runtime, session.provider));
       await runtime.logRestart(action.reason, 'guard');
-      await this.#startResume(
+      await startResume(
+        this,
         `the guard started a fresh session (${action.reason})`,
         'restart',
         false
       );
-
-      return;
+    } else if (action.type !== 'queued') {
+      startWake(this, action, planned);
     }
-
-    const nudge = action.type === 'nudge';
-    const prompt = nudge ? wakePrompt([action.text]) : action.text;
-    const refs = nudge ? action.approvalRefs : [];
-    if (
-      !this.startTurn(prompt, action.type, refs, nudge ? action.requests : [])
-    ) {
-      return;
-    }
-    await runtime.logNudge({
-      reason: nudge ? 'work' : 'heartbeat',
-      jobIds: nudge ? action.jobIds : [],
-    });
   }
 
   /**
@@ -490,39 +461,33 @@ export class HeadlessDriver {
       return;
     }
 
+    this.#wakePending = false;
     const session = runtime.session;
-    const settings = await runtime.orchestratorSettings();
-    const messaging = await runtime.services.settings.get('messaging');
-    const pending = await runtime.gatherPending();
-    const activity = this.#activity;
-    this.#activity = false;
-    const result = evaluateGuard({
-      now: runtime.clock.now(),
-      state: runtime.guard,
-      observation: {
-        alive: true,
-        ready: true,
-        busy: false,
-        dialog: false,
-        signature: `turn:${++this.#turns}`,
-        limited: this.#limited,
-        activity,
-      },
-      pending,
-      settings: settings.guard,
-      dialogAlertMs: messaging.approvals.timeoutSec * 1000,
-    });
-    runtime.guard = result.state;
-    await runtime.publishUsageLimit();
-    runtime.observe(result.idleMs, result.pending, {
+    const queueFirst = !this.#guardFirst && !this.#limited;
+    this.#guardFirst = false;
+    if (queueFirst) {
+      const queued = await deliverQueued(this);
+      if (queued) {
+        return;
+      }
+    }
+    const result = await evaluateHeadless(runtime, {
+      alive: true,
+      ready: true,
       busy: false,
       dialog: false,
+      signature: `turn:${this.#turns}`,
+      limited: this.#limited,
+      activity: this.#activity,
     });
-
+    this.#activity = false;
     for (const action of result.actions) {
-      await this.#perform(action, session);
+      await this.#perform(action, session, result.state);
     }
 
+    if (!this.#turn && !queueFirst && !this.#limited) {
+      await deliverQueued(this);
+    }
     if (!this.#turn) {
       await runtime.setState(
         result.status === 'working' ? 'idle' : result.status
@@ -540,7 +505,7 @@ export class HeadlessDriver {
    * @returns {Promise<boolean>} Whether the turn ended before the deadline
    */
   abort() {
-    this.#wakeLines = [];
+    this.#wakePending = false;
     this.halt();
     return this.termination.wait(this.#turn, this.runtime);
   }

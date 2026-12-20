@@ -1,6 +1,6 @@
-import { conflict } from '#core/errors.mjs';
-
 import { adminLine, nudgeLine } from './messages.mjs';
+import { typeNudge } from './tmux-input.mjs';
+import { queueMessage } from './wake-events.mjs';
 
 /** @import { HeadlessDriver } from './headless-driver.mjs' */
 /** @import { TmuxDriver } from './tmux-driver.mjs' */
@@ -14,27 +14,18 @@ export const manualWake = async (tmux, headless, { by, text }) => {
   const { runtime } = tmux;
   const pending = await runtime.gatherPending();
   const line = nudgeLine({ by, text }, pending);
+  const reason = text ? 'message' : 'manual';
   if (runtime.session?.mode === 'headless') {
-    if (!headless.startTurn(line, 'manual', [], pending.requests)) {
-      headless.wake(
-        text
-          ? adminLine(by, text)
-          : 'Manual nudge from Vespiary. Check your pending work, then update the board.'
-      );
-    }
+    await queueMessage(runtime, {
+      line: text ? adminLine(by, text) : line,
+      by,
+      reason,
+    });
+    headless.wake();
     return;
   }
-  const alive = await tmux.tmux.hasSession();
-  if (!alive) {
-    throw conflict('the orchestrator session is not running');
-  }
-  const typed = await tmux.typeLine(line, pending.requests);
-  if (typed !== 'sent') {
-    throw conflict(
-      typed === 'uncertain'
-        ? 'Delivery uncertain. Check the orchestrator pane before retrying.'
-        : 'the prompt is busy or nonempty, a dialog is open, or a sign-in or setup screen is visible (vespiary orchestrator attach)'
-    );
-  }
-  runtime.guard.lastNudgeAt = runtime.clock.now();
+  await typeNudge(tmux, line, pending.requests, async () => {
+    runtime.guard.lastNudgeAt = runtime.clock.now();
+    await runtime.logNudge({ reason, by });
+  });
 };

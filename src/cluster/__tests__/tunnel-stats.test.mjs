@@ -6,6 +6,7 @@ import { WebSocket } from 'ws';
 
 import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
+import { TEST_TUNNEL_PING_MS } from '#test/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -373,7 +374,9 @@ describe('tunnel status', () => {
 
   before(async () => {
     primary = await startTestDaemon({
-      modules: [createClusterModule({ tunnel: { pingMs: 50 } })],
+      modules: [
+        createClusterModule({ tunnel: { pingMs: TEST_TUNNEL_PING_MS } }),
+      ],
     });
     hub = /** @type {TunnelHub} */ (getTunnelHub(primary.daemon.ctx));
 
@@ -451,7 +454,11 @@ describe('tunnel status', () => {
     assert.ok(view.remoteAddress);
     assert.ok(view.heartbeat.lastPongAt);
     assert.equal(view.timings.callTimeoutMs, 20_000, 'from the settings');
-    assert.equal(view.timings.pingMs, 50, 'the hub’s own wins');
+    assert.equal(
+      view.timings.pingMs,
+      TEST_TUNNEL_PING_MS,
+      'the hub’s own wins'
+    );
     assert.deepEqual(view.calls.health, { total: 1, failed: 0, timedOut: 0 });
     assert.equal(view.requests['GET /cluster/info'].total, 1);
     assert.ok(view.traffic.bytesIn > 0 && view.traffic.bytesOut > 0);
@@ -470,7 +477,7 @@ describe('tunnel status', () => {
 
     assert.equal(own.state, 'connected');
     assert.equal(own.primary.startsWith('ws://'), true);
-    assert.equal(own.heartbeat.pingMs, 50);
+    assert.equal(own.heartbeat.pingMs, TEST_TUNNEL_PING_MS);
     assert.ok(own.heartbeat.lastPingAt);
     assert.equal(own.calls.health.total, 1);
     assert.equal(own.requests['GET /cluster/info'].total, 1);

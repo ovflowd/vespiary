@@ -1,47 +1,340 @@
-import { holdsWakes } from './guard.mjs';
+import { newId } from '#core/ids.mjs';
+
+import { RESUME_REASONS } from './constants.mjs';
+import { evaluateGuard, holdsWakes } from './guard.mjs';
 import { wakePrompt } from './headless.mjs';
-import { withRequestWake } from './messages.mjs';
+import { nudgeLine, withRequestWake } from './messages.mjs';
+import { resumePromptFor } from './resume.mjs';
+import { beforeDelivery, usageProbe } from './wake.mjs';
 
 /** @import { HeadlessDriver } from './headless-driver.mjs' */
+/** @import { OrchestratorRuntime } from './runtime.mjs' */
+/** @import { SavedSession } from './types.d.ts' */
+
+const QUEUED_RETRY_MS = 60_000;
 
 /**
- * A guard tick can submit decisions while events are being debounced.
- * @param {HeadlessDriver} driver - Active session
- * @param {string[]} queue - Events awaiting delivery
- * @returns {Promise<void>}
+ * @typedef {{line:string, by?:string, reason?:string, request?:string}} WakeMessage
  */
-export const flushEvents = async (driver, queue) => {
+
+/**
+ * Give each accepted line its own sealed entry. A departing leader can
+ * never overwrite messages queued by its successor when removing a batch.
+ * @param {OrchestratorRuntime} runtime - Session owner
+ * @param {WakeMessage} message - Direct message and receipt details
+ */
+export const queueMessage = async (runtime, message) => {
+  await runtime.services.kv.set(runtime.kv, newId('wake'), message, {
+    encrypt: true,
+  });
+};
+
+/**
+ * @param {OrchestratorRuntime} runtime - Session owner
+ * @returns {Promise<(WakeMessage & {key:string})[]>} Messages in arrival order
+ */
+export const queuedMessages = async runtime => {
+  const keys = await runtime.services.kv.keys(runtime.kv);
+  const messages = [];
+  for (const key of keys) {
+    if (key.startsWith('wake_')) {
+      const message = await runtime.kvGet(key);
+      if (message) {
+        messages.push({ key, ...message });
+      }
+    }
+  }
+  return messages;
+};
+
+/**
+ * @param {OrchestratorRuntime} runtime - Session owner
+ * @param {WakeMessage & {key:string}} message - One delivered message
+ */
+export const acknowledgeMessage = async (
+  runtime,
+  { key, request, by, reason }
+) => {
+  const leading = await runtime.stillLeader('acknowledging a queued message');
+  if (!leading) {
+    return;
+  }
+  runtime.guard.lastNudgeAt = runtime.clock.now();
+  if (request) {
+    runtime.guard.deliveredAt[request] = runtime.clock.now();
+  }
+  if (by) {
+    await runtime.logNudge({ by, reason });
+  }
+  await runtime.kvDelete(key);
+};
+
+/**
+ * Ordinary events carry no caller data. Re-read pending work under the
+ * session lock, including messages that predate this controller.
+ * @param {HeadlessDriver} driver - Active session
+ */
+export const flushEvents = async driver => {
   const { runtime } = driver;
   try {
     await runtime.serial(async () => {
-      if (runtime.session?.mode !== 'headless' || runtime.manualStop) {
-        queue.length = 0;
-        return;
-      }
       if (
-        !runtime.active ||
-        driver.running ||
-        holdsWakes(runtime.guard.usageLimit, runtime.clock.now())
+        runtime.active &&
+        !runtime.manualStop &&
+        !driver.running &&
+        !holdsWakes(runtime.guard.usageLimit, runtime.clock.now())
       ) {
-        return;
-      }
-
-      // Ordinary events carry no caller data. Re-read pending work so both drivers
-      // use the same batching, eligibility, and exact delivery receipts.
-      const messages = queue.splice(0).filter(Boolean);
-      if (messages.length) {
-        const { requests } = await runtime.gatherPending();
-        driver.startTurn(
-          wakePrompt([withRequestWake(requests, messages.join('\n\n'))]),
-          'event',
-          [],
-          requests
-        );
-      } else {
         await driver.tick();
       }
     });
   } catch (err) {
     runtime.log.error({ err }, 'headless wake failed');
+  }
+};
+
+/**
+ * @param {OrchestratorRuntime} runtime - Active session
+ * @param {string} providerId - Provider that owns the session
+ */
+export const headlessSessionKey = (runtime, providerId) =>
+  `session:${runtime.nodeId}:${providerId}`;
+
+/**
+ * The session a turn resumes, if any. Sessions live in the account's home, so
+ * one saved under another account is dropped; a turn that cannot resume and
+ * is not a resume prompt already gets one in front.
+ *
+ * @param {OrchestratorRuntime} runtime - Active session
+ * @param {object} turn - The turn
+ * @param {SavedSession | undefined} turn.saved - The provider's saved session
+ * @param {string} turn.providerId - The provider
+ * @param {string | null} turn.accountId - The account the turn runs with
+ * @param {string} turn.prompt - The turn's prompt
+ * @param {string} turn.reason - Why the turn runs
+ * @returns {Promise<{ sessionId: string | undefined, text: string }>} The
+ * session to resume and the prompt to send
+ */
+export const resumeHeadlessTurn = async (
+  runtime,
+  { saved, providerId, accountId, prompt, reason }
+) => {
+  const sessionId =
+    saved && saved.accountId === accountId ? saved.id : undefined;
+  if (saved && !sessionId) {
+    await runtime.kvDelete(headlessSessionKey(runtime, providerId));
+  }
+
+  if (sessionId || RESUME_REASONS.has(reason)) {
+    return { sessionId, text: prompt };
+  }
+
+  const preamble = await resumePromptFor(runtime, {
+    reason: 'its previous session could not be resumed',
+    continued: false,
+  });
+
+  return { sessionId, text: `${preamble}\n\n${prompt}` };
+};
+
+/**
+ * @param {HeadlessDriver} driver - Active session
+ * @param {string} reason - Why the session starts
+ * @param {'start'|'restart'} wake - Turn trigger
+ * @param {boolean} continued - Whether the session resumes
+ */
+export const startResume = async (driver, reason, wake, continued) => {
+  const { requests } = await driver.runtime.gatherPending();
+  const prompt = await resumePromptFor(driver.runtime, {
+    reason,
+    continued,
+    requests,
+  });
+  driver.startTurn(prompt, wake, { requests });
+};
+
+/**
+ * @param {HeadlessDriver} driver - Active session
+ * @param {Extract<import('./types.d.ts').GuardAction,{type:'nudge'|'heartbeat'}>} action - Wake to deliver
+ * @param {import('./types.d.ts').GuardState} planned - Guard state after delivery
+ */
+export const startWake = (driver, action, planned) => {
+  const { runtime } = driver;
+  const nudge = action.type === 'nudge';
+  const prompt = nudge ? wakePrompt([action.text]) : action.text;
+  const refs = nudge ? action.approvalRefs : [];
+  /** Settle the guard only after confirmed completion. */
+  const onSuccess = async () => {
+    const leading = await runtime.stillLeader('recording a headless wake');
+    if (!leading) {
+      return;
+    }
+    runtime.guard = { ...planned, usageLimit: runtime.guard.usageLimit };
+    await runtime.logNudge({
+      reason: nudge ? 'work' : 'heartbeat',
+      jobIds: nudge ? action.jobIds : [],
+    });
+  };
+  driver.startTurn(prompt, action.type, {
+    refs,
+    requests: nudge ? action.requests : undefined,
+    onSubmit: usageProbe(runtime, nudge ? action.usageRetry : undefined),
+    onSuccess,
+  });
+};
+
+/**
+ * Rebuild a queued no-text wake against the revisions actually delivered.
+ * @param {WakeMessage} message - Stored message
+ * @param {import('./types.d.ts').PendingWork} pending - Current queue
+ */
+const queuedLine = (message, pending) =>
+  message.reason === 'manual' && message.by
+    ? nudgeLine({ by: message.by }, pending)
+    : message.line;
+
+/**
+ * @param {HeadlessDriver} driver - Active session
+ * @returns {Promise<boolean>} Whether a queued turn started preparation
+ */
+export const deliverQueued = async driver => {
+  const { runtime, queuedRetryAt } = driver;
+  if (holdsWakes(runtime.guard.usageLimit, runtime.clock.now())) {
+    return false;
+  }
+  const queued = await queuedMessages(runtime);
+  const now = runtime.clock.now();
+  const keys = new Set(queued.map(({ key }) => key));
+  for (const key of queuedRetryAt.keys()) {
+    if (!keys.has(key)) {
+      queuedRetryAt.delete(key);
+    }
+  }
+  const messages = queued.filter(({ key }) => !queuedRetryAt.has(key));
+  if (!messages.length) {
+    const retry = queued.find(
+      ({ key }) => (queuedRetryAt.get(key) ?? Infinity) <= now
+    );
+    if (retry) {
+      messages.push(retry);
+    }
+  }
+  if (!messages.length) {
+    return false;
+  }
+  const manual = messages.length === 1 && messages[0].by;
+  const pending = await runtime.gatherPending();
+  const { requests } = pending;
+  const body = messages.map(item => queuedLine(item, pending)).join('\n\n');
+  const text =
+    manual && messages[0].reason === 'manual'
+      ? body
+      : withRequestWake(requests, body);
+  const prompt = manual ? text : wakePrompt([text]);
+  /** A failed batch is retried one entry at a time after a pause. */
+  const onFailure = () => {
+    for (const { key } of messages) {
+      queuedRetryAt.set(key, runtime.clock.now() + QUEUED_RETRY_MS);
+    }
+  };
+  /** Remove each accepted entry independently. */
+  const onSuccess = async () => {
+    for (const message of messages) {
+      await acknowledgeMessage(runtime, message);
+    }
+  };
+  return driver.startTurn(prompt, manual ? 'manual' : 'event', {
+    requests,
+    onSuccess,
+    onFailure,
+  });
+};
+
+/**
+ * A manual restart can switch modes before the headless debounce expires.
+ * @param {import('./tmux-driver.mjs').TmuxDriver} driver - Active session
+ * @param {Extract<import('./types.d.ts').GuardAction,{type:'queued'}>} [retry] - Guard-approved recovery
+ */
+export const deliverQueuedToPane = async (driver, retry) => {
+  const { runtime } = driver;
+  if (
+    runtime.guard.usageLimit ||
+    (!retry && (runtime.guard.submission || runtime.guard.outstanding))
+  ) {
+    return false;
+  }
+  const messages = await queuedMessages(runtime);
+  const message = retry
+    ? messages.find(item => item.key === retry.messageKey)
+    : messages.find(item => !driver.unconfirmed.has(item.key));
+  if (!message) {
+    return false;
+  }
+  /** Settle only this durable entry, even when more work arrived meanwhile. */
+  const onReply = async () => {
+    runtime.guard.submission = null;
+    runtime.guard.wakeReason = null;
+    await acknowledgeMessage(runtime, message);
+  };
+  const pending = await runtime.gatherPending();
+  const { requests } = pending;
+  const text =
+    message.reason === 'manual'
+      ? queuedLine(message, pending)
+      : withRequestWake(requests, message.line);
+  const delivery = await driver.typeLine(text, {
+    kind: 'queued',
+    requests,
+    messageKey: message.key,
+    recover: retry?.recover,
+    onReply,
+  });
+  if (delivery === 'sent') {
+    await onReply();
+  }
+  return delivery !== 'deferred';
+};
+
+/**
+ * Leave delivery receipts provisional until the turn succeeds.
+ * @param {OrchestratorRuntime} runtime - Active session
+ * @param {import('./types.d.ts').PaneObservation} observation - Last turn
+ */
+export const evaluateHeadless = async (runtime, observation) => {
+  const settings = await runtime.orchestratorSettings();
+  const messaging = await runtime.services.settings.get('messaging');
+  const pending = await runtime.gatherPending();
+  const result = evaluateGuard({
+    now: runtime.clock.now(),
+    state: runtime.guard,
+    observation,
+    pending,
+    settings: settings.guard,
+    dialogAlertMs: messaging.approvals.timeoutSec * 1000,
+  });
+  runtime.guard = beforeDelivery(runtime.guard, result);
+  await runtime.publishUsageLimit();
+  runtime.observe(result.idleMs, result.pending, {
+    busy: false,
+    dialog: false,
+  });
+
+  return result;
+};
+
+/**
+ * @param {OrchestratorRuntime} runtime - Active session
+ * @param {string[]} refs - Decisions named in a completed turn
+ * @param {import('./types.d.ts').PendingWork['requests']} requests - Delivered requests
+ */
+export const acknowledgeDecisions = async (runtime, refs, requests) => {
+  if (!refs.length && !requests.length) {
+    return;
+  }
+  const leading = await runtime.stillLeader('recording headless approvals');
+  if (leading) {
+    await runtime.services.requests.recordWake(requests);
+    for (const ref of refs) {
+      runtime.decidedApprovals.delete(ref);
+    }
   }
 };

@@ -8,6 +8,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { invalid } from '#core/errors.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
+import { TEST_TUNNEL_PING_MS } from '#test/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
@@ -152,7 +153,9 @@ describe('node tunnel', () => {
   before(async () => {
     primary = await startTestDaemon({
       modules: [
-        createClusterModule({ tunnel: { pingMs: 50, graceMs: 5_000 } }),
+        createClusterModule({
+          tunnel: { pingMs: TEST_TUNNEL_PING_MS, graceMs: 5_000 },
+        }),
       ],
     });
     await createProject(primary.services, 'demo');

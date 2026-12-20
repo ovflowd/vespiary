@@ -5,7 +5,6 @@ import {
   readWrittenWindows,
 } from '#providers/usage-windows.mjs';
 
-import { APPROVAL_MEMORY_MS } from './constants.mjs';
 import { initialGuardState, usageLimitedOf } from './guard.mjs';
 import { settingsFor } from './instances.mjs';
 import { loginStamp } from './login-stamp.mjs';
@@ -271,11 +270,11 @@ export class OrchestratorRuntime {
    */
   async stillLeader(action) {
     const leading = await this.ctx.verifyLeader();
-    if (!leading) {
+    if (!leading || !this.active) {
       this.log.warn({ action }, 'not the cluster leader any more; skipped');
     }
 
-    return leading;
+    return leading && this.active;
   }
 
   /**
@@ -604,28 +603,24 @@ export class OrchestratorRuntime {
       return;
     }
 
+    // Both direct and queued delivery can retain exact composer contents.
+    await this.services.kv.set(this.kv, 'guard', this.guard, {
+      encrypt: Boolean(this.guard.outstanding),
+    });
     this.#guardSaved = json;
-    await this.kvSet('guard', this.guard);
   }
 
   /**
    * The work waiting for the orchestrator: unanswered requests, unacknowledged
-   * jobs and the approvals it asked for that were decided (forgotten after a
-   * while).
+   * jobs and the approvals it asked for that were decided but not yet delivered.
    *
    * @returns {Promise<PendingWork>} The waiting work
    */
   async gatherPending() {
+    const now = this.clock.now();
     const requests = await this.services.requests.unanswered(0);
     const jobs = await this.services.jobs.unacked({ limit: 50 });
     const creators = new Map(jobs.map(job => [job.id, job.createdBy]));
-    const now = this.clock.now();
-    for (const [ref, approval] of this.decidedApprovals) {
-      if (now - approval.at > APPROVAL_MEMORY_MS) {
-        this.decidedApprovals.delete(ref);
-      }
-    }
-
     const all = {
       requests: requests.map(request => ({
         id: request.id,

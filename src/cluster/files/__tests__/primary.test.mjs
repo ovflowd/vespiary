@@ -492,7 +492,7 @@ describe('node files over the tunnel', () => {
   it('fetches from and drops on a satellite through its tunnel', async () => {
     await using dir = await tempDirectory('vsp-sat-');
     await using primary = await startTestDaemon({
-      modules: [createClusterModule({ tunnel: { pingMs: 50 } })],
+      modules: [createClusterModule()],
     });
     const created = await primary.services.tokens.create({
       label: 'files-sat',

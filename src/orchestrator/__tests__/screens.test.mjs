@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import { createClaudeAdapter } from '#providers/claude/index.mjs';
@@ -10,16 +9,10 @@ import { initialGuardState } from '../guard.mjs';
 import { blocksTyping, classifyPane } from '../pane.mjs';
 import { watchPrompt } from '../screens.mjs';
 import { ADVERSARIAL_PANES } from './fixtures/adversarial-panes.mjs';
+import { paneFixture as pane } from './fixtures/pane-fixture.mjs';
 
 const CLAUDE = createClaudeAdapter().paneHints;
 const CODEX = createCodexAdapter().paneHints;
-
-/**
- * A pane snapshot from the fixtures.
- * @param {string} name
- */
-const pane = name =>
-  readFileSync(new URL(`fixtures/panes/${name}.txt`, import.meta.url), 'utf8');
 
 /**
  * The screen a fixture shows, as a provider's hints read it.

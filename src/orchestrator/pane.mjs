@@ -3,13 +3,28 @@ import { hash } from 'node:crypto';
 import { collapseWhitespace, truncate } from '#core/text.mjs';
 import { parseResetsAt } from '#providers/limits.mjs';
 import { maskPane } from '#web/lib/pane-lines.mjs';
+import { terminalRows } from '#web/lib/terminal.mjs';
 
+import {
+  boxText,
+  CODEX_FRAME,
+  bareCodexStart,
+  frameCodexInput,
+  inputBox,
+  paneHistory,
+  matchesAny,
+  matchesTurn,
+  PROMPT_PREFIX,
+  withoutCode,
+} from './composer.mjs';
 import {
   LIVE_LINES,
   MAX_LINE,
   NOTICE_LINES,
-  NO_PANE_HINTS,
+  PANE_LINES,
 } from './constants.mjs';
+
+export { submittedLine } from './composer.mjs';
 
 /**
  * @import {
@@ -31,55 +46,12 @@ const liveTail = text =>
   text.trimEnd().split('\n').slice(-LIVE_LINES).join('\n');
 
 /**
- * Whether any of the patterns matches.
- *
- * @param {RegExp[]} patterns - A provider's pane hints of one kind
- * @param {string} text - The live tail
- * @returns {boolean} True on a match
- */
-const matchesAny = (patterns, text) =>
-  patterns.some(pattern => {
-    pattern.lastIndex = 0;
-
-    return pattern.test(text);
-  });
-
-/**
- * The lines of the reply to the newest prompt the CLI answered, to the end of
- * the pane. A prompt with no reply after it is text in the input box, not one
- * it took. Without any answered prompt in sight, from the first reply.
- *
- * @param {string[]} lines - The pane's lines
- * @param {PaneHints} hints - The provider's patterns
- * @returns {string[]} The reply's lines, or none
+ * @param {string[]} lines - Transcript above the composer
+ * @param {PaneHints} hints - Provider markers
  */
 const newestReply = (lines, hints) => {
-  /**
-   * The first reply line after a line.
-   *
-   * @param {number} after - The line's index
-   * @returns {number} The reply's index, or -1
-   */
-  const replyAfter = after =>
-    lines.findIndex(
-      (line, index) => index > after && matchesAny(hints.reply, line)
-    );
-
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const line = lines[index] ?? '';
-    if (!matchesAny(hints.prompt, line)) {
-      continue;
-    }
-
-    const reply = replyAfter(index);
-    if (reply !== -1) {
-      return lines.slice(reply);
-    }
-  }
-
-  const first = replyAfter(-1);
-
-  return first === -1 ? [] : lines.slice(first);
+  const turn = lines.findLastIndex(line => matchesAny(hints.prompt, line));
+  return turn < 0 ? [] : lines.slice(turn + 1);
 };
 
 /**
@@ -87,18 +59,27 @@ const newestReply = (lines, hints) => {
  * prompt it took. One left in the scrollback above a newer prompt, one the
  * agent went on past, and a prompt that only quotes the words do not count.
  *
- * @param {string} text - A `capture-pane` snapshot
+ * @param {string[]} lines - Transcript above the composer
  * @param {PaneHints} hints - The provider's patterns
  * @param {number} now - The current time, to read a reset without a date
  * @returns {UsageLimit | null} The notice and its reset, or null
  */
-const limitNotice = (text, hints, now) => {
+const limitNotice = (lines, hints, now) => {
   if (hints.limited.length === 0) {
     return null;
   }
 
-  const reply = newestReply(text.trimEnd().split('\n'), hints);
-  const at = reply.findLastIndex(line => matchesAny(hints.limited, line));
+  const reply = newestReply(withoutCode(lines), hints);
+  // Claude's indented refusal can be the first response to a prompt.
+  // Inside an assistant reply, the same row can be a quoted continuation.
+  const at = reply.findLastIndex(
+    (line, index) =>
+      matchesAny(hints.limited, line) &&
+      (/^\S/u.test(line) ||
+        !reply
+          .slice(0, index)
+          .some(row => /^\S/u.test(row) && matchesAny(hints.reply, row)))
+  );
   if (at === -1) {
     return null;
   }
@@ -353,6 +334,52 @@ export const describePrompt = ({ title, options }) => {
 };
 
 /**
+ * A live composer puts indented reply continuations in the transcript.
+ * Ignore permission questions quoted there while keeping menu controls,
+ * spinners and anything below the frame visible.
+ * @param {string[]} lines - Pane with editable content removed
+ * @param {number} start - Live prompt marker
+ * @param {PaneHints} hints - Provider markers
+ */
+const dialogTail = (lines, start, hints) => {
+  let reply = false;
+  for (let i = 0; i < start; i++) {
+    if (reply && !lines[i].trim()) {
+      continue;
+    }
+    if (reply && /^ {2,}[^\s❯│┃|]/u.test(lines[i])) {
+      lines[i] = '';
+    } else {
+      reply = matchesAny(hints.reply, lines[i]);
+    }
+  }
+  return liveTail(lines.join('\n'));
+};
+
+/**
+ * Busy status can appear above a composer or in the footer. The reply's
+ * indented continuations and fenced code cannot supply terminal controls.
+ * @param {string[]} lines - Pane with editable content removed
+ * @param {number | undefined} start - Live composer marker, when visible
+ * @param {PaneHints} hints - Provider markers
+ */
+const busyTail = (lines, start, hints) => {
+  const controls = withoutCode(lines);
+  return start === undefined
+    ? liveTail(controls.join('\n'))
+    : dialogTail(controls, start, hints);
+};
+
+/**
+ * @param {PaneHints} hints - Provider markers
+ * @param {string} tail - Visible controls
+ * @param {ReturnType<typeof inputBox>} box - Apparent composer bounds
+ */
+const readyComposer = (hints, tail, box) =>
+  matchesAny(hints.ready, tail) &&
+  (hints.composer !== 'codex' || Boolean(box && !box.ambiguous));
+
+/**
  * What the agent's terminal shows: busy (a spinner), ready (its prompt), a
  * dialog waiting for an answer, a sign-in or first-run screen, a select
  * prompt, or a usage-limit notice as its newest reply. A select prompt is
@@ -364,18 +391,32 @@ export const describePrompt = ({ title, options }) => {
  * @returns {PaneView} What the pane shows
  */
 export const classifyPane = (text, hints, now = Date.now()) => {
-  const tail = liveTail(text);
-  const ready = matchesAny(hints.ready, tail);
-  const dialog = matchesAny(hints.dialog, tail);
+  const lines = inputPane(text).split('\n');
+  const box = inputBox(lines, hints.composer);
+  const history = paneHistory(lines, box);
+  // A framed prompt separates the transcript from editable content.
+  // Keep the marker and status rows so live controls still block typing.
+  if (box?.framed) {
+    lines.splice(box.start, box.end - box.start, lines[box.start][0]);
+  }
+  const tail = liveTail(lines.join('\n'));
+  const ready = readyComposer(hints, tail, box);
+  const transcript =
+    box && (box.framed || (ready && lines[box.start].startsWith('›')));
+  const dialog = matchesAny(
+    hints.dialog,
+    transcript ? dialogTail([...lines], box.start, hints) : tail
+  );
   const known = namedPrompt(hints, tail, ready);
   const screen = setupScreen(hints, tail, { ready, dialog, known });
   const prompt = ready
     ? null
     : selectPrompt(hints, tail, { dialog, screen, known });
   // The cancel hint on a quoted select menu above a live prompt is not a spinner.
+  const controls = busyTail(lines, transcript ? box.start : undefined, hints);
   const activityTail = ready
-    ? tail.replaceAll(/enter to confirm · esc to cancel/giu, '')
-    : tail;
+    ? controls.replaceAll(/enter to confirm · esc to cancel/giu, '')
+    : controls;
   // A named offer's own options can read as a dialog (the renderer offer's
   // "❯ 1. Yes, try it"); it is the prompt, not a confirmation dialog.
   const offer = known !== null && known.screen === undefined;
@@ -385,7 +426,7 @@ export const classifyPane = (text, hints, now = Date.now()) => {
     ready,
     dialog: dialog && !offer,
     screen,
-    limited: limitNotice(text, hints, now),
+    limited: limitNotice(history, hints, now),
     prompt,
   };
 };
@@ -465,90 +506,159 @@ export const maskedCapture = async (tmux, lines, ansi) => {
   return maskPane(text);
 };
 
-/** @param {string} pane - Snapshot including the input box */
-export const emptyPrompt = pane => {
-  const prompt = liveTail(pane)
-    .split('\n')
-    .findLast(line => /^\s*[>❯›]/u.test(line));
-  return prompt !== undefined && /^[>❯›]$/u.test(prompt.trim());
-};
-
-/** Standalone decorations next to the live prompt, never arbitrary output. */
-const INPUT_DECORATIONS = [
-  /^$/u,
-  /^[─━═╌]{3,}$/u,
-  /^\? for shortcuts(?:\s+\d+% context left)?$/iu,
-  /^\d+% context left$/iu,
-  /^5h \d+% · week \d+%$/u,
-  /^⏵⏵ (?:auto mode on|accept edits on|bypass permissions on) \(shift\+tab to cycle\)$/iu,
-  /^(?:tab agents\s+)?ctrl\+p commands$|^tab agents$/iu,
-];
-
 /**
- * @param {string} turn - Between two prompt markers
- * @param {string} text - Expected submission
- * @returns {boolean} Whether only the expected text precedes the input frame
+ * The terminal decoder maps bright black to #999999 and indexed and true
+ * colour greys to RGB. Keep light foregrounds used for ordinary text.
+ * @param {string | undefined} fg - Decoded foreground
  */
-const matchesTurn = (turn, text) => {
-  const lines = turn.trimEnd().split('\n');
-  const expectedLines = text.split('\n').length;
-  while (
-    lines.length > expectedLines &&
-    matchesAny(INPUT_DECORATIONS, lines.at(-1)?.trim() ?? '')
-  ) {
-    lines.pop();
+const mutedGrey = fg => {
+  if (fg === '#999999') {
+    return true;
   }
-  const body = lines.join('\n').trimEnd();
-  if (expectedLines > 1) {
-    return body === text;
-  }
-
-  // A soft wrap can replace a space or split a word. Only restore a space
-  // where the submitted text has one.
-  let joined = '';
-  for (const part of body.split(/\n[ \t]*/u)) {
-    if (joined && text[joined.length] === ' ') {
-      joined += ' ';
-    }
-    joined += part.trimEnd();
-  }
-  return joined === text;
+  const grey = /^rgb\((\d+) \1 \1\)$/u.exec(fg ?? '');
+  return grey !== null && Number(grey[1]) > 0 && Number(grey[1]) <= 188;
 };
 
 /**
- * A draft or an old copy in scrollback is insufficient. Require a new user
- * line followed by another prompt or by provider activity.
- *
- * @param {string} before - Last idle snapshot
- * @param {string} after - Snapshot following Enter
- * @param {string} text - Submitted message or wake
- * @param {PaneHints} [hints] - Provider activity and reply markers
- * @returns {boolean} Whether the pane shows a new submitted turn
+ * @param {ReturnType<typeof terminalRows>} rows - Candidate prompt rows
+ * @param {number} width - Width of the prompt marker
  */
-export const submittedLine = (before, after, text, hints = NO_PANE_HINTS) => {
-  const activity = [...hints.busy, ...hints.reply];
-  const expectedLines = text.split('\n').length;
-  /** @param {string} pane - Captured turns */
-  const turns = pane => {
-    const parts = pane.split(/^[ \t]*[>❯›][ \t]?/mu).slice(1);
-    const last = parts.length - 1;
-    if (emptyPrompt(pane)) {
-      parts.pop();
-    }
-    return parts.map((turn, index) => {
-      const lines = turn.split('\n');
-      const reply = lines.findIndex(
-        (line, i) => i >= expectedLines && matchesAny(activity, line)
-      );
-      if (reply !== -1) {
-        return matchesTurn(lines.slice(0, reply).join('\n'), text);
+const suggestion = (rows, width) => {
+  let skip = width;
+  let visible = false;
+  for (const { runs } of rows) {
+    for (const { text, ink } of runs) {
+      const content = text.slice(skip);
+      skip = Math.max(0, skip - text.length);
+      if (content.trim()) {
+        if (!ink.dim && !mutedGrey(ink.fg)) {
+          return false;
+        }
+        visible = true;
       }
-      return index < last && matchesTurn(turn, text);
-    });
-  };
-  const submitted = turns(after);
-  return (
-    submitted.at(-1) === true &&
-    submitted.filter(Boolean).length > turns(before).filter(Boolean).length
-  );
+    }
+  }
+  return visible;
 };
+
+/**
+ * Claude renders a suggestion inside an empty prompt. Ignore it only if
+ * every visible character after the marker is dim, keeping mixed drafts
+ * intact for exact comparison before Enter or Ctrl-U.
+ * @param {string} capture - Styled tmux snapshot
+ * @param {PaneHints} [hints] - Provider patterns for screens that block typing
+ * @returns {string} Plain pane for the guard and input checks
+ */
+const inputPane = (capture, hints) => {
+  if (!capture.includes('\x1b')) {
+    return capture;
+  }
+  const rows = terminalRows(capture.split('\n'));
+  const lines = rows.map(row => row.runs.map(run => run.text).join(''));
+  const box = inputBox(lines, hints?.composer);
+  const plain = lines.join('\n');
+  if (!box || (box.framed && box.ambiguous)) {
+    return plain;
+  }
+  const { end } = box;
+  const codex = !box.framed && lines[box.start].startsWith('›');
+  const start = codex
+    ? lines.findLastIndex(line => line.startsWith('›'))
+    : box.start;
+  const prefix = lines[start].match(PROMPT_PREFIX)?.[0] ?? '';
+  if (!suggestion(rows.slice(start, end), prefix.length)) {
+    return plain;
+  }
+  // The placeholder's styling identifies this row even when a draft
+  // could contain the same prompt and reply characters.
+  if (codex) {
+    lines.splice(start, end - start, CODEX_FRAME, prefix, CODEX_FRAME);
+  } else {
+    // A dim Claude menu selection can use the same marker as the input box.
+    if (!box.framed && hints && blocksTyping(classifyPane(plain, hints))) {
+      return plain;
+    }
+    lines.splice(start, end - start, prefix);
+  }
+  return lines.join('\n');
+};
+
+/**
+ * @param {import('./types.d.ts').Tmux} tmux - Live terminal
+ * @param {PaneHints} hints - Provider patterns
+ */
+const captureForInput = async (tmux, hints) => {
+  if (hints.composer === 'codex' && tmux.captureWithCursor) {
+    return tmux.captureWithCursor();
+  }
+  const text = await tmux.capture({ lines: PANE_LINES, ansi: true });
+  return { text, cursorRow: -1, cursorColumn: -1 };
+};
+
+/**
+ * When typing replaces a verified blank Codex prompt, its row stays the
+ * composer only while the transcript above that exact marker is intact.
+ * A pasted second marker must never move this boundary.
+ * @param {import('./types.d.ts').Tmux} tmux - Live terminal
+ */
+export const inputReader = tmux => {
+  /** @type {string[] | null} */
+  let transcript = null;
+  /** @param {PaneHints} hints - Provider patterns */
+  return async hints => {
+    const positioned = await captureForInput(tmux, hints);
+    const pane = inputPane(positioned.text, hints);
+    const lines = pane.split('\n');
+    const box = inputBox(lines, hints.composer);
+    if (!box || !lines[box.start].startsWith('›')) {
+      return pane;
+    }
+    if (box.framed) {
+      transcript = lines.slice(0, box.start - 1);
+      return pane;
+    }
+    const start = bareCodexStart(lines, box, positioned);
+    if (start !== null) {
+      transcript = lines.slice(0, start);
+    }
+    const framed = transcript && frameCodexInput(lines, box, transcript);
+    if (!framed) {
+      transcript = null;
+    }
+    return framed ?? pane;
+  };
+};
+
+/**
+ * @param {string} pane - Captured terminal
+ * @param {PaneHints} [hints] - Active provider
+ * @returns {string | null} Live input, or null during a redraw
+ */
+export const promptInput = (pane, hints) => {
+  const lines = inputPane(pane, hints).split('\n');
+  const box = inputBox(lines, hints?.composer);
+  return box && !box.ambiguous ? boxText(lines, box) : null;
+};
+
+/**
+ * @param {string} pane - Snapshot including the input box
+ * @param {PaneHints} [hints] - Active provider
+ */
+export const emptyPrompt = (pane, hints) => promptInput(pane, hints) === '';
+
+/**
+ * @param {string} pane - Captured terminal
+ * @param {string} text - Literal line just typed
+ * @param {PaneHints} [hints] - Active provider
+ */
+export const typedLine = (pane, text, hints) =>
+  matchesTurn(promptInput(pane, hints) ?? '', text);
+
+/**
+ * A bracketed paste may be collapsed to a single provider chip.
+ * @param {string} input - Complete composer contents
+ */
+export const pasteChip = input =>
+  /^\[Pasted (?:text(?: #\d+)?(?: \+?\d+ lines?)?|Content \d+ chars)\]$/u.test(
+    input
+  );

@@ -160,11 +160,73 @@ const probe = async (run, target) => {
  * @param {{ pane: string, buffer: string }} target - The pane, and the
  * session's buffer
  * @param {string} text - The text
+ * @param {() => boolean} [leading] - Check the term after loading the buffer
  * @returns {Promise<void>}
  */
-const pasteThrough = async (run, { pane, buffer }, text) => {
+const pasteThrough = async (run, { pane, buffer }, text, leading) => {
   await run(['load-buffer', '-b', buffer, '-'], text);
+  if (leading && !leading()) {
+    await run(['delete-buffer', '-b', buffer]);
+    return;
+  }
   await run(['paste-buffer', '-p', '-d', '-b', buffer, '-t', pane]);
+};
+
+/**
+ * The pane's text.
+ * @param {TmuxRunner} run - Terminal runner
+ * @param {string} pane - Pane target
+ *
+ * @param {{ lines?: number, ansi?: boolean }} [options] - How many lines of history
+ * @returns {Promise<string>} The snapshot
+ */
+const capturePane = (run, pane, { lines = PANE_LINES, ansi = false } = {}) =>
+  run([
+    'capture-pane',
+    '-p',
+    '-J',
+    ...(ansi ? ['-e'] : []),
+    '-t',
+    pane,
+    '-S',
+    `-${lines}`,
+  ]);
+
+/**
+ * Keep physical rows and read the cursor in the same tmux command list
+ * so soft wraps and history do not shift its row in the capture.
+ * @param {TmuxRunner} run - Terminal runner
+ * @param {string} pane - Pane target
+ * @returns {Promise<import('./tmux-types.d.ts').CursorCapture>} Capture and cursor
+ */
+const captureWithCursor = async (run, pane) => {
+  const result = await run([
+    'display-message',
+    '-p',
+    '-t',
+    pane,
+    '#{cursor_x} #{cursor_y} #{pane_height}',
+    ';',
+    'capture-pane',
+    '-pe',
+    '-t',
+    pane,
+    '-S',
+    `-${PANE_LINES}`,
+  ]);
+  const separator = result.indexOf('\n');
+  const header = /^(\d+) (\d+) (\d+)$/u.exec(result.slice(0, separator));
+  if (!header) {
+    throw new Error('tmux did not return the pane cursor');
+  }
+  const [, column, row, height] = header;
+  const text = result.slice(separator + 1);
+  const lineCount = text.split('\n').length - 1;
+  return {
+    text,
+    cursorRow: lineCount - Number(height) + Number(row),
+    cursorColumn: Number(column),
+  };
 };
 
 /**
@@ -248,42 +310,29 @@ export const createTmux = (options = {}) => {
       await run(['kill-session', '-t', `=${session}`]).catch(() => '');
     },
 
-    /**
-     * The pane's text.
-     *
-     * @param {{ lines?: number, ansi?: boolean }} [options] - How many lines of history
-     * @returns {Promise<string>} The snapshot
-     */
-    capture: ({ lines = PANE_LINES, ansi = false } = {}) =>
-      run([
-        'capture-pane',
-        '-p',
-        '-J',
-        ...(ansi ? ['-e'] : []),
-        '-t',
-        pane,
-        '-S',
-        `-${lines}`,
-      ]),
+    capture: capturePane.bind(null, run, pane),
+
+    captureWithCursor: captureWithCursor.bind(null, run, pane),
 
     /**
-     * Submits a literal line in one tmux invocation.
+     * Types literal text without submitting it.
      *
      * @param {string} text - The text
      * @returns {Promise<void>}
      */
     async sendLine(text) {
       const send = ['send-keys', '-t', pane];
-      await run([...send, '-l', '--', literalArg(text), ';', ...send, 'Enter']);
+      await run([...send, '-l', '--', literalArg(text)]);
     },
 
     /**
      * Pastes text of any length as one paste (see `pasteThrough`).
      *
      * @param {string} text - The text
+     * @param {() => boolean} [leading] - Whether this session still leads
      * @returns {Promise<void>}
      */
-    pasteText: text => pasteThrough(run, { pane, buffer }, text),
+    pasteText: pasteThrough.bind(null, run, { pane, buffer }),
 
     /**
      * Presses keys by name (`Enter`).

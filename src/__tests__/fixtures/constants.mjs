@@ -7,6 +7,9 @@ export const WAIT_TIMEOUT_MS = 15_000;
 /** Pause between two `waitUntil` polls. */
 export const WAIT_INTERVAL_MS = 10;
 
+/** Leave time for a pong under test load while keeping heartbeat tests fast. */
+export const TEST_TUNNEL_PING_MS = 1_000;
+
 /** The master key every test seals secrets with. */
 export const TEST_KEY = Buffer.alloc(32, 7);
 

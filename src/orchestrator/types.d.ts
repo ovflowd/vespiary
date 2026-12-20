@@ -1,3 +1,11 @@
+import type { Tmux } from './tmux-types.d.ts';
+export type {
+  PaneState,
+  Presence,
+  Tmux,
+  TmuxProbe,
+  TmuxRunner,
+} from './tmux-types.d.ts';
 import type { ChildProcess } from 'node:child_process';
 
 import type { Settings } from '#config/types.d.ts';
@@ -82,6 +90,7 @@ export type OrchestratorState =
   | 'working'
   | 'idle'
   | 'stale'
+  | 'nudge pending submit'
   | 'needs_login'
   | 'needs_setup'
   | 'stopped'
@@ -116,7 +125,6 @@ export interface DecidedApproval {
   ref: string;
   state: string;
   summary: string;
-  at: number;
 }
 
 export interface PendingWork {
@@ -136,6 +144,16 @@ export interface PendingWork {
 
 export type GuardSettings = Settings['orchestrator']['guard'];
 
+export interface Wake {
+  requests?: PendingWork['requests'];
+  onReply?: () => Promise<void>;
+  onSubmit?: () => void;
+  kind: 'nudge' | 'heartbeat' | 'usage' | 'queued' | 'direct';
+  approvalRefs?: string[];
+  messageKey?: string;
+  recover?: string;
+}
+
 export interface GuardState {
   /** Pane fingerprint at the last snapshot. */
   signature: string | null;
@@ -147,6 +165,21 @@ export interface GuardState {
   awaitingSince: number | null;
   lastBatchAt: number | null;
   waitingSince: Record<string, number>;
+  recoveredKeys: string[];
+  outstanding?: {
+    kind: Wake['kind'];
+    messageKey?: string;
+    input: string;
+    /** Waiting for the first readable echo, which can include soft wraps. */
+    provisional?: boolean;
+  };
+  submission: {
+    since: number;
+    attempted: boolean;
+    alerted: boolean;
+    empty?: boolean;
+    messageKey?: string;
+  } | null;
   wakeReason: string | null;
   lastNudgeAt: number;
   lastHeartbeatAt: number;
@@ -188,6 +221,9 @@ export interface UsageLimited extends UsageLimit {
 /** What the guard sees of the session at one tick. */
 export interface PaneObservation {
   ready?: boolean;
+  stuckInput?: string;
+  draft?: boolean;
+  unreadable?: boolean;
   alive: boolean;
   busy: boolean;
   dialog: boolean;
@@ -211,8 +247,11 @@ export interface PaneObservation {
 }
 
 export type GuardAction =
+  | { type: 'queued'; messageKey: string; recover: string }
   | {
       type: 'nudge';
+      usageRetry?: number;
+      recover?: string;
       text: string;
       jobIds: string[];
       approvalRefs: string[];
@@ -233,6 +272,7 @@ export type GuardStatus =
   | 'working'
   | 'idle'
   | 'stale'
+  | 'nudge pending submit'
   | 'needs_login'
   | 'needs_setup'
   | 'stopped';
@@ -275,47 +315,8 @@ export interface PanePrompt {
   options: string[];
 }
 
-/** Runs one tmux command (arguments after `-L <socket>`); rejects on a non-zero exit. */
-/** `input` is written to the client's stdin (`load-buffer -`). */
-export type TmuxRunner = (args: string[], input?: string) => Promise<string>;
-
-export interface PaneState {
-  columns?: number;
-  height?: number;
-  /** The program exited; the pane stays (remain-on-exit) so its output can be read. */
-  dead: boolean;
-  exitStatus: number | null;
-}
-
-export type Presence = 'present' | 'absent' | 'unknown';
-
-export type TmuxProbe =
-  | { state: 'present'; pane: PaneState }
-  | { state: 'absent' | 'unknown' };
-
-export interface Tmux {
-  probe: () => Promise<TmuxProbe>;
-  socket: string;
-  session: string;
-  /** The session exists and its program still runs. */
-  hasSession: () => Promise<boolean>;
-  /** Null: no session. */
-  paneState: () => Promise<PaneState | null>;
-  newSession: (options: {
-    cwd: string;
-    argv: string[];
-    width?: number;
-    height?: number;
-  }) => Promise<void>;
-  killSession: () => Promise<void>;
-  capture: (options?: { lines?: number; ansi?: boolean }) => Promise<string>;
-  sendLine: (text: string) => Promise<void>;
-  /** Pastes text of any length, newlines included, as one bracketed paste. */
-  pasteText: (text: string) => Promise<void>;
-  sendKeys: (...keys: string[]) => Promise<void>;
-}
-
 export interface TurnResult {
+  completed: boolean;
   exitCode: number | null;
   sessionId: string | null;
   usage: UsageEntry[];

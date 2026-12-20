@@ -582,7 +582,7 @@ describe('drops queued for a node that is asleep', () => {
   it('sends a queued drop over the tunnel once the node is back', async () => {
     await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-wake-'));
     await using primary = await startTestDaemon({
-      modules: [createClusterModule({ tunnel: { pingMs: 50 } })],
+      modules: [createClusterModule()],
     });
     const created = await primary.services.tokens.create({
       label: 'files-wake',

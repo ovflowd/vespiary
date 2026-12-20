@@ -1,0 +1,47 @@
+/** Runs one tmux command (arguments after `-L <socket>`); rejects on a non-zero exit. */
+/** `input` is written to the client's stdin (`load-buffer -`). */
+export type TmuxRunner = (args: string[], input?: string) => Promise<string>;
+
+export interface PaneState {
+  columns?: number;
+  height?: number;
+  /** The program exited; the pane stays (remain-on-exit) so its output can be read. */
+  dead: boolean;
+  exitStatus: number | null;
+}
+
+export type Presence = 'present' | 'absent' | 'unknown';
+
+export type TmuxProbe =
+  | { state: 'present'; pane: PaneState }
+  | { state: 'absent' | 'unknown' };
+
+export interface Tmux {
+  probe: () => Promise<TmuxProbe>;
+  socket: string;
+  session: string;
+  /** The session exists and its program still runs. */
+  hasSession: () => Promise<boolean>;
+  /** Null: no session. */
+  paneState: () => Promise<PaneState | null>;
+  newSession: (options: {
+    cwd: string;
+    argv: string[];
+    width?: number;
+    height?: number;
+  }) => Promise<void>;
+  killSession: () => Promise<void>;
+  captureWithCursor?: () => Promise<CursorCapture>;
+  capture: (options?: { lines?: number; ansi?: boolean }) => Promise<string>;
+  sendLine: (text: string) => Promise<void>;
+  /** Pastes text of any length, newlines included, as one bracketed paste. */
+  pasteText: (text: string, leading?: () => boolean) => Promise<void>;
+  sendKeys: (...keys: string[]) => Promise<void>;
+}
+
+/** The cursor's zero-based row and column within the physical capture. */
+export interface CursorCapture {
+  text: string;
+  cursorRow: number;
+  cursorColumn: number;
+}

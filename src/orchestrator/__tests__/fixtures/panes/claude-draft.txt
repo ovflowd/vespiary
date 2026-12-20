@@ -1,0 +1,6 @@
+\x1b[1m⏺ Done.
+\x1b[0m\x1b[90m────────────────────────────────────────────────────────────────
+\x1b[1m\x1b[39m❯\x1b[0m push the refused legal and packaging commits
+\x1b[90m────────────────────────────────────────────────────────────────
+\x1b[38;5;244m  5h 5% · week 26%
+  ⏵⏵ auto mode on (shift+tab to cycle)

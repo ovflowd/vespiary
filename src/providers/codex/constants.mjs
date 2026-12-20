@@ -1,4 +1,3 @@
-import { COMMON_BUSY } from '../constants.mjs';
 import { capabilities } from '../utils.mjs';
 
 /**
@@ -64,22 +63,27 @@ export const CODEX_CREDENTIAL_ENV = Object.freeze([
 ]);
 
 export const CODEX_PANE_HINTS = Object.freeze({
-  busy: [...COMMON_BUSY, /\bWorking \(\d+/],
+  composer: /** @type {const} */ ('codex'),
+  busy: [
+    /^\s*• [^()\n]+\(\d+[smh]\b[^()\n]*\besc to (?:interrupt|cancel)\)\s*$/imu,
+    /^\s*(?:esc to (?:interrupt|cancel)|(?:• )?Working \(\d+[smh][^\n]*\))\s*$/imu,
+  ],
   ready: [/\d+% context left/i, /^\s*›\s*$/m],
   dialog: [
-    /Would you like to (run|make|grant|send input)/,
-    /Do you want to approve network access/,
-    /No, and tell Codex what to do differently/,
-    /No, continue without (running it|permissions)/,
+    /^\s*Would you like to (run|make|grant|send input)\b/m,
+    /^\s*Do you want to approve network access/m,
+    /^\s*(?:›\s*)?\d+\. No, and tell Codex what to do differently/m,
+    /^\s*(?:›\s*)?\d+\. No, continue without (running it|permissions)/m,
   ],
   // "■ You've hit your usage limit. Upgrade to Pro (…) or try again in 2 days
   // 3 hours 5 minutes."
   limited: [
-    /^\s*■\s+(?:You've|You have) (?:hit|reached) your\b.*\blimit\b/i,
-    /^\s*■\s+.*\b(?:usage limit|quota exceeded|exceeded your (?:current )?quota)\b/i,
+    /^■\s+(?:You've|You have) (?:hit|reached) your\b.*\blimit\b/i,
+    /^■\s+.*\b(?:usage limit|quota exceeded|exceeded your (?:current )?quota)\b/i,
   ],
   prompt: [/^› \S/],
   reply: [/^\s*[•■⚠]/],
+  failed: [/^■/, /^(?:[•■⚠]\s*)?stream disconnected\b/i],
   // Its onboarding: how to sign in, the browser step, and whether to trust
   // the working directory. Each pattern pairs a title with the screen's own
   // numbered options or step, so a reply that quotes it does not match.

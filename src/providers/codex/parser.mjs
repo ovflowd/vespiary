@@ -40,6 +40,7 @@ export const parseCodexLine = line => {
     case 'turn.completed':
       return {
         type: 'usage',
+        turnCompleted: true,
         usage: { scope: 'partial', entries: [codexUsage(event.usage ?? {})] },
       };
     case 'turn.failed':

@@ -8,17 +8,20 @@ import { defaultSettings } from '#config/settings.mjs';
 import { parseClaudeLine } from '#providers/claude/parser.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 
+import { CODEX_FRAME } from '../composer.mjs';
 import {
   adminLine,
   HEARTBEAT_TEXT,
   nudgeText,
   ownerChatMessage,
+  pendingNudge,
 } from '../messages.mjs';
 import {
   classifyPane,
   submittedLine,
   typeableLine,
   paneSignature,
+  promptInput,
   viewableCapture,
 } from '../pane.mjs';
 import {
@@ -69,21 +72,43 @@ describe('pane classification', () => {
     assert.equal(classifyPane('done\n> \n', HINTS).ready, true);
   });
 
+  it('ignores only entirely faint or grey input, including wrapped suggestions', () => {
+    for (const style of ['2', '90', '38;5;244', '38;2;153;153;153']) {
+      const pane = `❯ \x1b[${style}mmaybe\n  later\x1b[m\n────\n? for shortcuts`;
+      assert.equal(promptInput(pane), '');
+    }
+    assert.equal(promptInput('❯ \x1b[2mgrey\x1b[22m draft'), 'grey draft');
+    assert.equal(promptInput('❯ draft\x1b[90m suffix'), 'draft suffix');
+    assert.equal(promptInput('❯ \x1b[2mgrey\n\x1b[mreal'), 'grey\nreal');
+    for (const style of ['90;39', '38;2;255;255;255', '48;5;244', '38;5;2']) {
+      assert.equal(promptInput(`❯ \x1b[${style}mdraft`), 'draft');
+    }
+  });
+
   it('distinguishes a new submitted turn from scrollback and an unsent draft', () => {
-    const snapshot = '› same nudge\n• Done\n› ';
+    const history = '› same nudge\n• Done\n';
+    const snapshot = `${history}${CODEX_FRAME}\n› \n${CODEX_FRAME}`;
     assert.equal(submittedLine(snapshot, snapshot, 'same nudge'), false);
     assert.equal(
-      submittedLine(snapshot, `${snapshot}same nudge`, 'same nudge'),
+      submittedLine(
+        snapshot,
+        `${history}${CODEX_FRAME}\n› same nudge\n${CODEX_FRAME}`,
+        'same nudge'
+      ),
       false
     );
     assert.equal(
-      submittedLine(snapshot, `${snapshot}same\n  nudge\n› `, 'same nudge'),
+      submittedLine(
+        snapshot,
+        `${history}› same\n  nudge\n${CODEX_FRAME}\n› \n${CODEX_FRAME}`,
+        'same nudge'
+      ),
       true
     );
   });
 
   it('allows mixed wraps but keeps draft text before the input frame', () => {
-    const frame = '\n? for shortcuts   98% context left\n› ';
+    const frame = `\n${CODEX_FRAME}\n› \n${CODEX_FRAME}\n? for shortcuts   98% context left`;
     const wrapped = '› same\n  nud\n  ge';
     assert.equal(submittedLine(frame, wrapped + frame, 'same nudge'), true);
     assert.equal(
@@ -143,6 +168,21 @@ describe('typed messages', () => {
     assert.doesNotMatch(text, /ignore/);
     assert.match(text, /list_requests/);
   });
+  it('recognizes complete wrapped automatic input and rejects edits and scrollback', () => {
+    const text =
+      'Resume your loop: 1 open request(s) without a reply (r_0000000000000000000001); ' +
+      '1 finished job(s) not acknowledged (j_0000000000000000000001 failed); approvals decided: A777 approved' +
+      ". Use list_requests and answer every open request with reply, read each finished job's " +
+      'result (job_result) and act on it, then ack_jobs, act on the decided approvals, queue the next work and ' +
+      'set_status. (automatic nudge from Vespiary: you were idle with work waiting)';
+    const pane = `❯ ${text.replace('request(s)', 'requ\n  est(s)')}\n────\n  5h 5% · week 94%\n  ⏵⏵ auto mode on (shift+tab to cycle)`;
+    assert.equal(pendingNudge(promptInput(pane)), true);
+    assert.equal(pendingNudge(promptInput(`${pane}\n❯ `)), false);
+    assert.equal(pendingNudge(promptInput(`❯ ${text}\n  keep this`)), false);
+    assert.equal(pendingNudge(text.replace('A777', 'my draft')), false);
+    assert.equal(pendingNudge(`please check ${text}`), false);
+  });
+
   it('lists the waiting work in a nudge, capped', () => {
     const text = nudgeText({
       requests: Array.from({ length: 7 }, (_, index) => ({
@@ -563,19 +603,7 @@ describe('tmux control', () => {
       ],
       ['capture-pane', '-p', '-J', '-t', '=orch:', '-S', '-30'],
       ['capture-pane', '-p', '-J', '-e', '-t', '=orch:', '-S', '-2000'],
-      [
-        'send-keys',
-        '-t',
-        '=orch:',
-        '-l',
-        '--',
-        '-hello; Enter',
-        ';',
-        'send-keys',
-        '-t',
-        '=orch:',
-        'Enter',
-      ],
+      ['send-keys', '-t', '=orch:', '-l', '--', '-hello; Enter'],
       ['load-buffer', '-b', 'vespiary-message-orch', '-'],
       [
         'paste-buffer',

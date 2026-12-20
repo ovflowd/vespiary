@@ -53,7 +53,7 @@ describe('vespiary nodes tunnel', () => {
 
   before(async () => {
     d = await startTestDaemon({
-      modules: [createClusterModule({ tunnel: { pingMs: 50 } })],
+      modules: [createClusterModule()],
     });
 
     const { token } = await d.services.tokens.create({

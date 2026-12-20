@@ -15,6 +15,7 @@ const parseStepUsage = part => {
 
   return {
     type: 'usage',
+    turnCompleted: part.reason === 'stop',
     usage: {
       scope: 'partial',
       id: part.messageID ?? part.id,

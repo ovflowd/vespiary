@@ -6,6 +6,7 @@ import {
   validDecision,
   withRequestWake,
 } from './messages.mjs';
+import { queueMessage } from './wake-events.mjs';
 import { requestKey } from './wake.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
@@ -45,7 +46,8 @@ const deliverOwnerLine = async (
     }
 
     if (runtime.session.mode === 'headless') {
-      headless.wake(line);
+      await queueMessage(runtime, { line, request: requestKey(request) });
+      headless.wake();
       return;
     }
     const alive = await tmux.hasSession();
@@ -53,14 +55,22 @@ const deliverOwnerLine = async (
       return;
     }
 
+    /** Record the request revision that actually reached the provider. */
+    const onReply = async () => {
+      runtime.guard.deliveredAt[requestKey(request)] = runtime.clock.now();
+    };
     const { requests } = await runtime.gatherPending();
     const delivery = await tmuxDriver.typeLine(
       withRequestWake(requests, line),
-      requests
+      {
+        kind: 'direct',
+        requests,
+        onReply,
+      }
     );
     const typed = delivery === 'sent';
     if (typed) {
-      runtime.guard.deliveredAt[requestKey(request)] = runtime.clock.now();
+      await onReply();
     }
     runtime.log.info(
       { requestId: request.id, typed },
@@ -151,7 +161,6 @@ const onApproval = async ({ runtime, headless }, event) => {
     ref: approval.ref,
     state: approval.state,
     summary: approval.summary,
-    at: runtime.clock.now(),
   });
   headless.wake();
 };
@@ -204,7 +213,7 @@ const tellTeamChanged = async ({ runtime, tmux, tmuxDriver }, team) => {
   const { requests } = await runtime.gatherPending();
   const delivery = await tmuxDriver.typeLine(
     withRequestWake(requests, teamChangedText(team)),
-    requests
+    { kind: 'direct', requests }
   );
   const typed = delivery === 'sent';
   runtime.log.info(

@@ -595,6 +595,10 @@ describe('orchestrator guard policy', () => {
       );
       assert.equal(holdsWakes(guard.state.usageLimit, guard.now), false);
 
+      assert.equal(guard.state.usageLimit?.retriedFor, null);
+      assert.ok(guard.state.usageLimit);
+      guard.state.usageLimit.retriedFor = RESET;
+
       for (let step = 0; step < 20; step += 1) {
         guard.advance(10 * MIN);
         const after = guard.observe({

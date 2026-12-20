@@ -193,12 +193,14 @@ export const accountEnv = (credentialEnvFor, account) =>
  * @returns {PaneHints} Fresh arrays with the same patterns
  */
 export const copyPaneHints = hints => ({
+  ...(hints.composer && { composer: hints.composer }),
   busy: [...hints.busy],
   ready: [...hints.ready],
   dialog: [...hints.dialog],
   limited: [...hints.limited],
   prompt: [...hints.prompt],
   reply: [...hints.reply],
+  ...(hints.failed && { failed: [...hints.failed] }),
   login: [...hints.login],
   setup: [...hints.setup],
   ...(hints.select && { select: [...hints.select] }),

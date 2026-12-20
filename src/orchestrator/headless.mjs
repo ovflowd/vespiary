@@ -37,6 +37,7 @@ import {
  * each
  * @property {string | null} sessionId - The session the provider reported
  * @property {string | null} error - Why the turn failed, once known
+ * @property {boolean} completed - Saw the provider's final success event
  * @property {string | null} providerError - An error from the output stream
  * @property {NodeJS.Signals | null} signal - Signal that ended the child
  * @property {string} stderr - The end of the provider's stderr
@@ -74,12 +75,11 @@ const applyEvent = (turn, event) => {
     turn.text.push(`[tool ${event.name}]`);
   }
 
-  if (event.type === 'error' && event.message) {
-    turn.providerError = event.message;
-  }
-
-  if (event.type === 'result' && event.isError) {
-    turn.providerError = event.text ?? 'the turn ended in an error';
+  if (event.type === 'error' || event.isError) {
+    const message = event.type === 'error' ? event.message : event.text;
+    turn.providerError = message?.trim() || 'the turn ended in an error';
+  } else if (event.type === 'result' || event.turnCompleted) {
+    turn.completed = true;
   }
 };
 
@@ -224,6 +224,25 @@ function turnError(turn, exitCode, inputCode) {
 }
 
 /**
+ * Record dispatch only once the invocation has a child process.
+ * @param {Spawner} spawner - Starts the provider
+ * @param {{command: string, args: string[], env: Record<string, string>}} invocation - Provider command
+ * @param {string} cwd - Provider working directory
+ * @param {() => void} [onSubmit] - Records provider dispatch
+ */
+const spawnTurn = (spawner, invocation, cwd, onSubmit) => {
+  const child = spawner(invocation.command, invocation.args, {
+    cwd,
+    env: invocation.env,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  if (child.pid !== undefined) {
+    onSubmit?.();
+  }
+  return child;
+};
+
+/**
  * Runs one headless orchestrator turn: the provider's `buildHeadlessTurn`
  * command with the prompt on stdin, its JSON stream parsed with the adapter's
  * `parseOutputLine`.
@@ -243,6 +262,7 @@ function turnError(turn, exitCode, inputCode) {
  * @param {AbortSignal} [options.signal] - Aborts the turn
  * @param {(pid?: number) => void} [options.onUncertain] - Child termination is unconfirmed
  * @param {Spawner} [options.spawn] - Starts the process, for tests
+ * @param {() => void} [options.onSubmit] - Records provider dispatch
  * @returns {Promise<TurnResult>} What the turn produced
  */
 export const runHeadlessTurn = async ({
@@ -255,29 +275,24 @@ export const runHeadlessTurn = async ({
   signal,
   spawn: spawner = spawn,
   onUncertain,
+  onSubmit,
 }) => {
-  const child = spawner(invocation.command, invocation.args, {
-    cwd,
-    env: invocation.env,
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
+  const child = spawnTurn(spawner, invocation, cwd, onSubmit);
   /** @type {TurnState} */
   const turn = {
     usage: createUsageAccumulator(),
     text: [],
     sessionId: null,
     error: null,
+    completed: false,
     providerError: null,
     signal: null,
     stderr: '',
     windows: [],
   };
   const exit = exited(child, turn, invocation, { cwd, onUncertain });
-  const release = enforceLimits(child, turn, {
-    timeoutMs,
-    signal,
-    onUncertain,
-  });
+  const limits = { timeoutMs, signal, onUncertain };
+  const release = enforceLimits(child, turn, limits);
   collectOutput(child, turn, parseLine);
   /** @type {string | undefined} */
   let inputCode;
@@ -297,6 +312,7 @@ export const runHeadlessTurn = async ({
   const error = turnError(turn, exitCode, inputCode);
   return {
     exitCode,
+    completed: turn.completed && error === null,
     sessionId: turn.sessionId,
     usage: turn.usage.result(),
     text: turn.text.slice(-OUTPUT_TAIL_LINES).join('\n'),

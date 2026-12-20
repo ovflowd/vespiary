@@ -37,13 +37,15 @@ import {
   STALE_PENDING_MS,
   USAGE_RESTORED_BUSY_TICKS,
 } from './constants.mjs';
-import { hasPendingWork, HEARTBEAT_TEXT, usageRetryText } from './messages.mjs';
+import { hasPendingWork, usageRetryText } from './messages.mjs';
 import { screenPass, watchPrompt } from './screens.mjs';
 import {
   checkBlockers,
-  ignoredRestart,
-  planBatch,
+  wakeAction,
+  watchSubmission,
+  submissionPass,
   trackWaiting,
+  isRedraw,
 } from './wake.mjs';
 
 /**
@@ -68,6 +70,8 @@ import {
  * @returns {GuardState} A fresh state
  */
 export const initialGuardState = now => ({
+  recoveredKeys: [],
+  submission: null,
   signature: null,
   lastActivityAt: now,
   selfTyped: false,
@@ -203,81 +207,6 @@ const watchDialog = (state, observation, { now, dialogAlertMs }) => {
     level: 'warn',
     text: `The orchestrator has shown a confirmation dialog for ${Math.round(openMs / 60_000)} min. Vespiary never answers dialogs: attach to its session (vespiary orchestrator attach) to answer it.`,
   };
-};
-
-/**
- * A heartbeat with back-off when nothing waits: each one in a row waits for the
- * next step of the schedule.
- *
- * @param {GuardState} state - The guard state, updated in place
- * @param {{ now: number, settings: GuardSettings }} input - The current time
- * and the guard settings
- * @returns {GuardAction | null} The heartbeat, if one is due
- */
-const heartbeatAction = (state, { now, settings }) => {
-  const schedule = settings.heartbeatAfterMin;
-  if (schedule.length === 0) {
-    return null;
-  }
-
-  const step =
-    schedule[Math.min(state.heartbeatsInRow, schedule.length - 1)] ?? 0;
-  const since =
-    now -
-    Math.max(state.lastActivityAt, state.lastHeartbeatAt, state.lastNudgeAt);
-  if (since < step * 60_000) {
-    return null;
-  }
-
-  state.lastHeartbeatAt = now;
-  state.heartbeatsInRow += 1;
-
-  return { type: 'heartbeat', text: HEARTBEAT_TEXT };
-};
-
-/**
- * What wakes a quiet orchestrator, if anything: a restart after ignored nudges,
- * a nudge for waiting work, or a heartbeat with back-off when nothing waits.
- *
- * @param {GuardState} state - The guard state, updated in place
- * @param {object} input - The tick's inputs
- * @param {number} input.now - The current time
- * @param {boolean} input.fresh - New work at a ready tmux prompt
- * @param {number} input.idleMs - How long the agent has been idle
- * @param {PendingWork} input.pending - The waiting work
- * @param {GuardSettings} input.settings - The guard settings
- * @returns {GuardAction | null} The action, if one is due
- */
-const wakeAction = (state, { now, idleMs, pending, settings, fresh }) => {
-  if (!hasPendingWork(pending)) {
-    return heartbeatAction(state, { now, settings });
-  }
-
-  const restart = ignoredRestart(state, now, idleMs, settings);
-  if (restart) {
-    return restart;
-  }
-
-  if (!fresh && idleMs < settings.nudgeAfterIdleSec * 1000) {
-    state.wakeReason = 'idle threshold';
-
-    return null;
-  }
-
-  if (state.lastBatchAt !== null && now - state.lastBatchAt < 60_000) {
-    state.wakeReason = 'nudge cooldown';
-
-    return null;
-  }
-
-  return planBatch(
-    state,
-    pending,
-    now,
-    idleMs < settings.nudgeAfterIdleSec * 1000
-      ? Infinity
-      : settings.nudgeCooldownSec * 1000
-  );
 };
 
 /**
@@ -420,6 +349,10 @@ const retryAt = episode =>
 export const holdsWakes = (episode, now) =>
   episode !== null && now < retryAt(episode);
 
+/** @param {PaneObservation} observation - Live input and controls */
+const blockedUsageProbe = ({ busy, dialog, prompt, draft }) =>
+  busy || dialog || prompt || draft;
+
 /**
  * One nudge once the reset has passed and the notice still shows: the CLI only
  * tries again on a new prompt.
@@ -433,30 +366,39 @@ export const holdsWakes = (episode, now) =>
  */
 const usageRetry = (state, { now, observation, pending }) => {
   const episode = state.usageLimit;
-  if (
-    !episode ||
-    !observation.limited ||
-    observation.busy ||
-    observation.dialog
-  ) {
+  if (!episode || !observation.limited || blockedUsageProbe(observation)) {
     return null;
   }
 
   const due = retryAt(episode);
-  if (now < due || episode.retriedFor === due) {
+  const recovering =
+    observation.stuckInput && state.outstanding?.kind === 'usage';
+  if (now < due || (episode.retriedFor === due && !recovering)) {
     return null;
   }
 
-  state.usageLimit = { ...episode, retriedFor: due };
-  state.lastNudgeAt = now;
-
-  return {
-    type: 'nudge',
-    text: usageRetryText(pending),
-    requests: pending.requests,
-    jobIds: [],
-    approvalRefs: [],
+  /** @returns {GuardAction} Retry only after the current reset. */
+  const plan = () => {
+    state.lastNudgeAt = now;
+    return {
+      type: 'nudge',
+      usageRetry: due,
+      text: usageRetryText(pending),
+      requests: pending.requests,
+      jobIds: [],
+      approvalRefs: [],
+    };
   };
+  if (observation.stuckInput || state.submission?.empty) {
+    const [action] = watchSubmission(
+      state,
+      observation.stuckInput ?? '',
+      now,
+      plan
+    );
+    return action ?? null;
+  }
+  return plan();
 };
 
 /**
@@ -526,6 +468,7 @@ const pausedResult = (state, input, earlier) => {
 const stoppedResult = (state, pending) => ({
   state: {
     ...state,
+    submission: null,
     signature: null,
     dialog: null,
     screen: null,
@@ -563,6 +506,17 @@ export const evaluateGuard = ({
     return stoppedResult(state, pending);
   }
 
+  if (isRedraw(observation)) {
+    const waiting = state.submission !== null;
+    state.wakeReason = waiting ? 'nudge pending submit' : previous.wakeReason;
+    return {
+      state,
+      status: waiting ? 'nudge pending submit' : 'idle',
+      idleMs: now - state.lastActivityAt,
+      pending,
+      actions: [],
+    };
+  }
   trackActivity(state, observation, now);
   const screened = screenPass(state, observation, { now, pending });
   if (screened) {
@@ -576,11 +530,35 @@ export const evaluateGuard = ({
     ]);
   }
 
+  return activeResult(
+    { now, state, observation, pending, settings, dialogAlertMs },
+    limitAlert
+  );
+};
+
+/**
+ * @param {GuardInput} input - Guard after activity and limit checks
+ * @param {GuardAction|null} limitAlert - Usage restoration notice
+ * @returns {GuardResult} Actions for an active session
+ */
+const activeResult = (
+  { now, state, observation, pending, settings, dialogAlertMs },
+  limitAlert
+) => {
   const idleMs = now - state.lastActivityAt;
   const { fresh, waitMs } = trackWaiting(state, observation, pending, now);
-  const stale = waitMs >= STALE_PENDING_MS;
-
   const quiet = !observation.busy && !observation.dialog && !observation.prompt;
+  const submission = submissionPass(state, observation, pending, now);
+  if (submission) {
+    return {
+      state,
+      status: 'nudge pending submit',
+      idleMs,
+      pending,
+      actions: submission,
+    };
+  }
+  const stale = waitMs >= STALE_PENDING_MS;
   const actions = [
     limitAlert,
     watchDialog(state, observation, { now, dialogAlertMs }),
@@ -588,7 +566,9 @@ export const evaluateGuard = ({
     stale && !observation.prompt
       ? staleAlert(state, { now, idleMs: waitMs, dialog: observation.dialog })
       : null,
-    quiet ? wakeAction(state, { now, idleMs, pending, settings, fresh }) : null,
+    quiet && !observation.draft
+      ? wakeAction(state, { now, idleMs, pending, settings, fresh })
+      : null,
   ].filter(action => action !== null);
 
   return {

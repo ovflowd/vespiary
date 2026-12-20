@@ -92,6 +92,8 @@ export interface ProviderEvent {
   message?: string;
   /** Result: the run ended in an error */
   isError?: boolean;
+  /** The provider reports successful completion through a usage event. */
+  turnCompleted?: boolean;
   sessionId?: string;
   model?: string;
   usage?: UsageReport;
@@ -291,6 +293,7 @@ export type ProvidersRoleQuery = Omit<RoleQuery, 'settings'> & {
 };
 
 export interface PaneHints {
+  composer?: 'codex' | 'claude';
   busy: RegExp[];
   ready: RegExp[];
   dialog: RegExp[];
@@ -300,6 +303,8 @@ export interface PaneHints {
   prompt: RegExp[];
   /** The first line of the CLI's reply to a prompt. */
   reply: RegExp[];
+  /** A provider error that cannot confirm delivery. */
+  failed?: RegExp[];
   /** A sign-in screen: the CLI has no usable login. */
   login: RegExp[];
   /** A first-run screen: theme, security notes, folder trust, API key. */
