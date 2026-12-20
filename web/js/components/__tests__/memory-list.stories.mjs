@@ -88,7 +88,7 @@ export const Author = {
   },
   play: async ({ canvas }) => {
     const author = await canvas.findByRole('link', { name: 'Rae' });
-    await expect(author).toHaveAccessibleDescription('Rae · member · Passkey');
+    await expect(author).toHaveAccessibleDescription('member · via dashboard');
   },
 };
 export const Reader = { args: { admin: false, personal: false } };

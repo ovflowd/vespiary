@@ -247,14 +247,17 @@ async function notify(ctx, p, lane, entry) {
       true
     );
   }
-  if (['landed', 'failed', 'unknown: verify'].includes(entry.state)) {
+  if (['failed', 'unknown: verify'].includes(entry.state)) {
     await ctx.services.eventsLog.append('alert', {
       subject: { kind: 'job', id: entry.id },
       data: {
-        level: entry.state === 'landed' ? 'info' : 'warn',
+        level: 'warn',
         kind: 'job',
         jobId: entry.id,
         text: `${p.name} ${entry.id} ${entry.state} ${entry.reason ?? entry.candidate}`,
+        alertTitle: `Merge ${entry.state}`,
+        sha: entry.candidate,
+        details: { message: entry.reason },
       },
     });
   }

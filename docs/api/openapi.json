@@ -368,6 +368,9 @@
                     "type": "string",
                     "const": "markdown"
                   },
+                  "perFile": {
+                    "type": "boolean"
+                  },
                   "files": {
                     "minItems": 1,
                     "maxItems": 500,
@@ -3621,6 +3624,11 @@
                   },
                   "close": {
                     "type": "boolean"
+                  },
+                  "projectId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
                   }
                 },
                 "required": [

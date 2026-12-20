@@ -14,13 +14,13 @@ import { Badge, DataTable, Time } from './ui.mjs';
 const REASONS = {
   closed: {
     tone: 'neutral',
-    detail: 'Closed cleanly by one end, as on a restart.',
+    detail: 'One end finished cleanly, as on a restart.',
   },
   'going-away': {
     tone: 'neutral',
     detail: 'The other end said it was shutting down.',
   },
-  stopped: { tone: 'neutral', detail: 'This node stopped.' },
+  stopped: { tone: 'neutral', detail: 'This node shut down.' },
   shutdown: { tone: 'neutral', detail: 'The primary shut down.' },
   replaced: {
     tone: 'neutral',
@@ -40,7 +40,7 @@ const REASONS = {
   },
   revoked: {
     tone: 'danger',
-    detail: 'The node token was revoked or the node removed.',
+    detail: 'The token lost access or the node was removed.',
   },
   'bad-frame': {
     tone: 'danger',
@@ -82,7 +82,7 @@ export const TunnelBadge = ({ tunnel, health }) => {
 
     return html`<${Badge}
       tone="ok"
-      detail=${html`Up since <${Time} at=${tunnel.since} />.${ms === null ? null : ` ${ms} ms is the last ping's round trip.`}`}
+      detail=${html`Up since <${Time} at=${tunnel.since} />.${ms === null ? null : ` Latency is the last ping's round trip.`}`}
       >connected${
         ms === null
           ? null

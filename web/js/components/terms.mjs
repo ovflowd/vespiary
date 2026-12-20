@@ -233,7 +233,12 @@ export const TermsStatus = ({ item, reload }) => {
     const utc = new Date(at).toISOString().slice(0, 16).replace('T', ' ');
     return html`<p class="small muted">
       Terms accepted by
-      <${UserLink} personId=${personId} name=${person} via="web" />${' '}
+      <${UserLink}
+        at=${at}
+        personId=${personId}
+        name=${person}
+        via=${!personId && person === 'cli' ? 'socket' : 'web'}
+      />${' '}
       <${Time} at=${at} title=${`${utc} UTC, terms version ${version}`} />
     </p>`;
   }

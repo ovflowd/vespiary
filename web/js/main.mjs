@@ -14,6 +14,7 @@ import { href, location, match, navigate } from './lib/router.mjs';
 import { authError, authState, refreshAuth } from './lib/session.mjs';
 import { stopStatus, trackStatus } from './lib/status.mjs';
 import { TunnelContext, useTunnel } from './lib/tunnel.mjs';
+import { AlertsPage } from './pages/alerts.mjs';
 import { ApprovalsPage } from './pages/approvals.mjs';
 import { InvitePage, LoginPage, UnreachablePage } from './pages/auth.mjs';
 import { IntegrationsPage } from './pages/integrations.mjs';
@@ -84,6 +85,7 @@ const ROUTES = [
   ],
   ['/approvals', 'Approvals', () => html`<${ApprovalsPage} />`],
   ['/usage', 'Usage', () => html`<${UsagePage} />`],
+  ['/alerts', 'Alerts', () => html`<${AlertsPage} />`],
   ['/logs', 'Logs', () => html`<${LogsPage} />`],
   ['/nodes', 'Nodes', () => html`<${NodesPage} />`],
   ['/tunnel', 'Tunnel', () => html`<${TunnelPage} />`],

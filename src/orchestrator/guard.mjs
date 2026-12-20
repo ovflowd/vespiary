@@ -250,7 +250,8 @@ const staleAlert = (state, { now, idleMs, dialog }) => {
     type: 'alert',
     kind: 'orchestrator.stale',
     level: 'warn',
-    text: `The orchestrator has been idle for ${Math.round(idleMs / 60_000)} min with work waiting (dialog open: ${dialog ? 'yes' : 'no'}).`,
+    text: `Orchestrator idle for ${Math.round(idleMs / 60_000)} min with work waiting`,
+    details: { idleMs, dialog },
   };
 };
 
@@ -297,6 +298,7 @@ const trackUsageLimit = (state, observation, { now, settings }) => {
       ? {
           type: 'alert',
           kind: 'orchestrator.usage_limited',
+          details: { resetsAt: limited.resetsAt },
           level: 'warn',
           broadcast: true,
           text: `The orchestrator is paused: its provider's usage limit was reached ("${limited.text}"). It resets ${describeReset(limited.resetsAt)}. Running jobs keep going, and messages are saved for when it resumes.`,

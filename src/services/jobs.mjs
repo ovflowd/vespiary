@@ -53,6 +53,29 @@ import {
  * } from './types.d.ts'
  */
 
+/** Batch the display fields for queue polls, tolerating deleted jobs.
+ * @param {ServiceDeps} deps - Job store
+ * @param {string[]} ids - Work and review ids */
+async function mergeLabels({ store }, ids) {
+  const labels = new Map();
+  for (let i = 0; i < ids.length; i += DELETE_CHUNK) {
+    const chunk = ids.slice(i, i + DELETE_CHUNK);
+    const rows = await store.all(
+      `SELECT id,title,parent_id,metadata FROM jobs WHERE id IN ${sqlList(chunk)}`,
+      chunk
+    );
+    for (const row of rows) {
+      const verdict = fromJson(row.metadata, {}).verdict;
+      labels.set(row.id, {
+        title: row.title,
+        parentId: row.parent_id,
+        verdict: typeof verdict === 'string' ? verdict : undefined,
+      });
+    }
+  }
+  return labels;
+}
+
 /**
  * Publishes a worker's progress line (MCP report_progress) as an event;
  * nothing is stored on the job row.
@@ -332,6 +355,7 @@ export const createJobsService = (deps, { projects }) =>
     { ...deps, projects },
     {
       get,
+      mergeLabels,
       reviewContext,
       latestReview,
       latestRound,

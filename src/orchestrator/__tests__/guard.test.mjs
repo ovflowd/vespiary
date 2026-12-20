@@ -507,6 +507,7 @@ describe('orchestrator guard policy', () => {
       assert.deepEqual(alerts[0], {
         type: 'alert',
         kind: 'orchestrator.usage_limited',
+        details: { resetsAt: WEEKLY.resetsAt },
         level: 'warn',
         broadcast: true,
         text:

@@ -113,7 +113,7 @@ export const LongName = {
     await expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
     await expect(
       canvas.getByRole('link', { name: longName })
-    ).toHaveAccessibleDescription(`${longName} · owner · Passkey: story`);
+    ).toHaveAccessibleDescription(`owner · Passkey: story · ${longName}`);
     const actions = canvasElement.querySelectorAll('.footer-actions button');
     await expect(actions).toHaveLength(4);
     for (const action of actions) {
@@ -168,9 +168,7 @@ export const PasskeyTooltip = {
       await userEvent.tab();
     }
     await expect(who).toHaveFocus();
-    await expect(who).toHaveAccessibleDescription(
-      'Claudio Wunder · owner · Passkey: story'
-    );
+    await expect(who).toHaveAccessibleDescription('owner · Passkey: story');
   },
 };
 

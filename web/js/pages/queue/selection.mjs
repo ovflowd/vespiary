@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { toast } from '../../lib/toast.mjs';
 import { matchingIds } from './jobs.mjs';
@@ -43,7 +43,7 @@ export const toggled = (ids, changed, on) => {
  */
 export const useSelection = deps => {
   const [ids, setIds] = useState(() => new Set(/** @type {string[]} */ ([])));
-  useEffect(() => setIds(new Set()), deps);
+  useLayoutEffect(() => setIds(new Set()), deps);
 
   return {
     ids,

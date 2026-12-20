@@ -47,9 +47,10 @@ const openRow = (event, link) => {
 /**
  * Render only structured references as links.
  * @param {Part} part - Message fragment
+ * @param {number} at - Event timestamp
  * @returns {Markup} Text or a link
  */
-const renderPart = part => {
+const renderPart = (part, at) => {
   if (typeof part === 'string') {
     return part;
   }
@@ -58,6 +59,7 @@ const renderPart = part => {
   }
   if ('personId' in part) {
     return html`<${UserLink}
+      at=${at}
       personId=${part.personId}
       actor=${part.actor}
       via=${part.via}
@@ -88,7 +90,7 @@ const LogLine = ({ row }) =>
     <td class="log-description">
       <${TruncatedText} text=${row.description} detail=${row.tooltip}
         ><span class="log-text" aria-description=${row.tooltip}
-          >${row.parts?.map(renderPart) ?? row.description}</span
+          >${row.parts?.map(part => renderPart(part, row.at)) ?? row.description}</span
         ><//
       >
     </td>

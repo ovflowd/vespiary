@@ -250,7 +250,9 @@ const RootsTable = ({ roots, open, onOpen }) =>
  */
 const AskedBy = ({ approval }) =>
   html`<${UserLink}
+      at=${approval.createdAt}
       actor=${approval.requestedBy}
+      displayOnly=${approval.kind === 'request'}
       personId=${approval.requesterPersonId}
     />
     ${approval.jobId ? html` for <a href=${href(jobPath(approval.jobId))}>${approval.jobId}</a>` : null}

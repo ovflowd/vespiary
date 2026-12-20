@@ -1,4 +1,6 @@
+@import './alerts.css';
 @import './job-actions.css';
+@import './file-drop-zone.css';
 @import './memory.css';
 @import './settings-card.css';
 @import './overview.css';
@@ -242,7 +244,7 @@ hr {
   color: var(--muted);
   padding: 0.75rem 0.5rem 0.25rem;
 }
-.nav a {
+.nav a:not(.user-link) {
   display: flex;
   align-items: center;
   gap: 0.6rem;
@@ -389,11 +391,24 @@ hr {
   }
 }
 .user-link {
+  white-space: nowrap;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 0.3em;
   max-width: 100%;
   vertical-align: middle;
+}
+.user-link:not(.footer-who) {
+  max-width: min(100%, 16em);
+}
+.user-link > .icon,
+.user-link > .avatar {
+  flex: none;
+}
+.user-link > .icon {
+  width: 1em;
+  height: 1em;
 }
 .user-link:not(.footer-who) .avatar {
   width: 1.65em;
@@ -5601,15 +5616,72 @@ button.chat-thumb {
   overflow: auto;
 }
 
-.merge-entry {
-  border-top: 1px solid var(--border);
-  padding-block: 0.75rem;
+.merge-toolbar,
+.merge-lane > details > summary {
+  padding: 0.6rem 0.8rem;
+}
+.merge-toolbar h2 {
+  margin: 0;
+  font-size: 1rem;
   overflow-wrap: anywhere;
 }
-.merge-links {
+.merge-lane :is(td, th) {
+  padding: 0.25rem 0.4rem;
+  white-space: nowrap;
+}
+.merge-lane .row-actions > .compact-actions {
+  flex-wrap: nowrap;
+}
+.merge-lane .row-actions {
+  gap: 0.1rem;
+}
+.merge-lane .row-actions a.button {
+  padding-inline: 0.35rem;
+}
+.merge-active {
+  background: var(--accent-soft);
+}
+.merge-work {
+  min-width: 10rem;
+  width: 100%;
+  max-width: 0;
+}
+.merge-work > div {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 0.75rem;
+  align-items: center;
+  gap: 0.35rem;
+}
+.merge-work a {
+  color: inherit;
+  text-decoration: none;
+}
+.merge-work a:hover {
+  text-decoration: underline;
+}
+.merge-grip {
+  cursor: grab;
+  color: var(--muted);
+}
+.merge-lane .merge-details {
+  display: none;
+}
+@media (width < 720px) {
+  .merge-lane .merge-extra,
+  .merge-work .merge-grip {
+    display: none;
+  }
+  .merge-work {
+    min-width: 4rem;
+  }
+  .merge-lane button.merge-details {
+    display: inline-flex;
+  }
+  .merge-lane tr.merge-details {
+    display: table-row;
+  }
+  .merge-lane tr.merge-details td {
+    white-space: normal;
+  }
 }
 
 .console {

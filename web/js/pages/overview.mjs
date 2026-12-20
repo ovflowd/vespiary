@@ -3,7 +3,6 @@ import { CapacityPanel } from '../components/capacity-panel.mjs';
 import { Entry, KeyValues } from '../components/key-values.mjs';
 import { ActiveJobList, NodeCard } from '../components/node-card.mjs';
 import { Notice } from '../components/notice.mjs';
-import { PagingFooter, useWindowedList } from '../components/paging.mjs';
 import { Skeleton } from '../components/skeleton.mjs';
 import { StatGrid } from '../components/stat-grid.mjs';
 import { TermsBanner, pendingReviews } from '../components/terms.mjs';
@@ -27,11 +26,11 @@ import { CLUSTER_EVENTS } from '../lib/constants.mjs';
 import { ago, compact, DASH, dateTime, totalTokens } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { alerts } from '../lib/live.mjs';
 import { loadCluster } from '../lib/node-stats.mjs';
 import { isAdmin, pageAllowed } from '../lib/rights.mjs';
 import { href } from '../lib/router.mjs';
 import { status } from '../lib/status.mjs';
+import { AlertFeed } from './alerts.mjs';
 import { MAIN, orchestratorPath } from './orchestrator/fleet.mjs';
 import { Activity } from './overview/activity.mjs';
 import { GettingStarted } from './overview/getting-started.mjs';
@@ -42,42 +41,6 @@ import { RequestBacklog } from './requests/request-backlog.mjs';
 
 /** How often the cluster reloads besides live events. */
 const CLUSTER_REFRESH_MS = 15_000;
-
-/** Most alerts listed. */
-const ALERTS_SHOWN = 5;
-
-/**
- * The latest alerts, if any.
- *
- * @returns {Markup} The notice, or nothing
- */
-const RecentAlerts = () => {
-  const { items, paging } = useWindowedList(alerts.value, '', ALERTS_SHOWN);
-  if (alerts.value.length === 0) {
-    return null;
-  }
-
-  return html`<${Notice} tone="warn" role="status" title="Recent alerts">
-    <div
-      class="overview-scroll"
-      role="region"
-      aria-label="Recent alerts list"
-      tabindex="0"
-    >
-      <ul>
-        ${items.map(
-          alert =>
-            html`<li>
-              ${alert.data.text}
-              <span class="muted small">(<${Time} at=${alert.at} />)</span>
-            </li>`
-        )}
-      </ul>
-      ${paging ? html`<${PagingFooter} paging=${paging} />` : null}
-    </div>
-    <a href=${href('/logs?category=alerts')}>See all alerts</a>
-  <//>`;
-};
 
 /**
  * A banner while the orchestrator waits for its provider's usage limit to
@@ -322,7 +285,7 @@ export const OverviewPage = () => {
       ${isAdmin() ? html`<${TermsBanner} reviews=${pendingReviews.value} /><${GettingStarted} />` : null}
       <${UsageLimitBanner} current=${current} />
       <${RequestBacklog} count=${current?.requests.behind} />
-      <${RecentAlerts} />
+      <${AlertFeed} />
       ${current ? html`<${Stats} current=${current} />` : html`<${Loading} />`}
       <div class="overview-panels">
         <${OrchestratorCard} current=${current} leader=${leader} />

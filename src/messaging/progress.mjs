@@ -73,6 +73,9 @@ const levelOf = ({ hub }) =>
  */
 const onAlert = async (deps, event) => {
   const data = /** @type {Record<string, any>} */ (publicEventData(event.data));
+  if (data.notifyChat === false) {
+    return;
+  }
   const name = String(data.level ?? 'warn');
   const alertLevel = Object.hasOwn(ALERT_LEVELS, name)
     ? ALERT_LEVELS[/** @type {keyof typeof ALERT_LEVELS} */ (name)]
@@ -87,7 +90,16 @@ const onAlert = async (deps, event) => {
     {
       kind: 'alert',
       alertEventId: event.id,
-      text: truncate(String(data.text ?? data.kind ?? 'alert'), ALERT_CHARS),
+      text: truncate(
+        String(
+          data.alertTitle &&
+            data.kind !== 'security' &&
+            !(data.broadcast && data.text)
+            ? [data.subjectTitle, data.alertTitle].filter(Boolean).join(' · ')
+            : (data.text ?? data.kind ?? 'alert')
+        ),
+        ALERT_CHARS
+      ),
       title: data.kind ? `Alert: ${String(data.kind)}` : null,
       to: alertLevel === 0 ? ['role:owner'] : [],
       ownerOnly: true,

@@ -27,7 +27,7 @@ const isClient = (scope, label) =>
  * @returns {Markup} The label and any extra scope or purpose
  */
 export const TokenLabel = ({ token: { id, label, scope, job } }) => {
-  const title = id ? `${label} (${id})` : label;
+  const title = id;
   const jobLabel = scope?.startsWith('job:') ? scope.replace(':', ' ') : null;
   const commit = jobLabel !== null && label === `${jobLabel} commit`;
   if (job) {
@@ -62,5 +62,5 @@ export const TokenLabel = ({ token: { id, label, scope, job } }) => {
 
   const extra = scope && !commit && ![scope, jobLabel].includes(label);
   return html`<div class="token-name truncate" title=${title}>${label}</div>
-    ${extra ? html`<div class="token-name truncate muted small" title=${scope}>${scope}</div>` : null}`;
+    ${extra ? html`<div class="token-name truncate muted small">${scope}</div>` : null}`;
 };

@@ -300,6 +300,58 @@ describe('CommonMark and GFM', () => {
     });
   }
 
+  it('protects disclosure tags in lazy list and quote code spans', () => {
+    for (const [prefix, continuation] of [
+      ['- ', ''],
+      ['1. ', ''],
+      ['> ', ''],
+      ['> Intro\n>\n> ', '> '],
+    ]) {
+      for (const tag of ['</details>', '<details>']) {
+        const source = `<details>\n<summary>Example</summary>\n${prefix}\`start\n${tag}\n${continuation}end\`\n\nBody\n</details>\nOutside`;
+        const nodes = parseMarkdown(source);
+        assert.deepEqual(
+          nodes.map(node => node.kind),
+          ['details', 'p'],
+          source
+        );
+        const body = walk(nodes[0].children);
+        assert.equal(
+          body.find(node => node.kind === 'code_inline')?.text,
+          `start ${tag} end`,
+          source
+        );
+        assert.ok(
+          body.some(node => node.text === 'Body'),
+          source
+        );
+        assert.equal(nodes[1].children[0].text, 'Outside');
+      }
+    }
+  });
+
+  it('protects disclosure tags in inline footnote code spans', () => {
+    for (const tag of ['</details>', '<details>']) {
+      const source = `<details>\n<summary>Example</summary>\nSee ^[note \`start\n${tag}\nend\`].\n\nBody\n</details>\nOutside`;
+      const nodes = parseMarkdown(source);
+      assert.deepEqual(
+        nodes.map(node => node.kind),
+        ['details', 'p', 'footnote_block_open'],
+        source
+      );
+      const body = walk(nodes[0].children);
+      assert.ok(
+        body.some(node => node.text === 'Body'),
+        source
+      );
+      assert.equal(body.find(node => node.kind === 'footnote_ref')?.start, 1);
+      assert.equal(
+        walk(nodes[2].children).find(node => node.kind === 'code_inline')?.text,
+        `start ${tag} end`
+      );
+    }
+  });
+
   it('keeps complete disclosure markup literal in multiline code spans', () => {
     const tags = ['<details>', '<summary>Example</summary>', '</details>'];
     for (const [first, rest] of [

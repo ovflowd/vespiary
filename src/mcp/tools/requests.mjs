@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { callerRef, isScopedRole } from '#api/auth/guard.mjs';
+import { readScope } from '#api/auth/scope.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { ago } from '#core/time.mjs';
 import { CLAIM_PREFIX } from '#orchestrator/constants.mjs';
@@ -132,7 +133,8 @@ export const requestTools = [
               status,
               limit: args.limit,
             };
-      const requests = await call.services.requests.mine(query);
+      const scope = await readScope(call.services, call.auth);
+      const requests = await call.services.requests.mine(query, scope);
       const summaries = requests.map(requestSummary);
       const now = call.ctx.clock.now();
       const lines = summaries.map(item => {
@@ -170,7 +172,8 @@ export const requestTools = [
      * @returns The text and structured result
      */
     async run(args, call) {
-      const request = await call.services.requests.get(args.id);
+      const scope = await readScope(call.services, call.auth);
+      const request = await call.services.requests.get(args.id, scope);
       if (
         isScopedRole(call.auth) &&
         request.accountRef !== callerRef(call.auth)
@@ -241,21 +244,18 @@ export const requestTools = [
      */
     async run(args, call) {
       const self = orchestratorOfScope(call.auth.scope);
+      const scope = await readScope(call.services, call.auth);
+      const { requests: service } = call.services;
+      const { waiting_on: waitingOn, offset, before, limit } = args;
       let requests;
       let total;
       if (args.open_only) {
-        requests = await call.services.requests.listOpen(args.waiting_on);
+        requests = await service.listOpen(waitingOn, scope);
       } else {
-        const waitingOn = args.waiting_on;
         const holder = args.all ? undefined : (self ?? undefined);
-        total = await call.services.requests.count({ holder, waitingOn });
-        requests = await call.services.requests.list({
-          holder,
-          waitingOn,
-          offset: args.offset,
-          before: args.before,
-          limit: args.limit,
-        });
+        total = await service.count({ holder, waitingOn });
+        const query = { holder, waitingOn, offset, before, limit };
+        requests = await service.list(query, scope);
       }
 
       const holders = await requestHolders(call);

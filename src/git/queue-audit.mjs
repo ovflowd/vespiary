@@ -43,6 +43,22 @@ export async function saveOutcome(
   await kv.transaction(async () => {
     await saveLane(ctx, old, lane);
     await kv.set(namespace, key, record);
+    if (e.state === 'landed') {
+      await ctx.services.eventsLog.append('alert', {
+        subject: { kind: 'job', id: e.id },
+        data: {
+          level: 'info',
+          kind: 'job',
+          jobId: e.id,
+          text: `${lane.name} ${e.id} landed ${e.reason ?? e.candidate}`,
+          alertTitle: 'Merge landed',
+          sha: e.candidate,
+          details: { message: e.reason },
+          severity: 'success',
+          resolves: 'review.autopilot',
+        },
+      });
+    }
   });
   return key;
 }

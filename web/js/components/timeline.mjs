@@ -177,9 +177,7 @@ const TimelineItem = ({ entry }) => {
     ? html`<${TruncatedText} text=${title} original=${entry.text}
         ><a class="timeline-text" href=${entry.href}>${title}</a><//
       >`
-    : html`<span class="timeline-text" title=${entry.text}
-        >${entry.content ?? entry.text}</span
-      >`;
+    : html`<span class="timeline-text">${entry.content ?? entry.text}</span>`;
 
   return html`<li
     class=${classes('timeline-entry', `tone-${kind.tone}`, entry.fresh && 'fresh')}
@@ -193,7 +191,7 @@ const TimelineItem = ({ entry }) => {
           : html`<span class="timeline-label">${entry.label}</span>`
       }
       ${entry.text ? text : null}
-      ${entry.note ? html`<span class="timeline-note muted small" title=${entry.note}>${entry.note}</span>` : null}
+      ${entry.note ? html`<span class="timeline-note muted small">${entry.note}</span>` : null}
       ${folded || entry.text || entry.note ? html`<${EntryDetails} entry=${entry} steps=${steps} />` : null}
     </div>
   </li>`;

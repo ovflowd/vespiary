@@ -1041,3 +1041,48 @@ describe('reads of a person limited to some projects', () => {
     }
   });
 });
+
+for (const source of /** @type {const} */ (['chat', 'web'])) {
+  it(`checks current project access on list and detail for a ${source} request`, async () => {
+    const reader = await sessionOf(`reader-${source}`, {
+      roles: ['member'],
+      permissions: { actions: ['ask'], projects: ['alpha', SECRET] },
+    });
+    const { requests, people } = d.services;
+    const { id } = await requests.post({
+      source,
+      text: 'Any updates?',
+      fromLabel: source,
+      personId: reader.id,
+    });
+    await requests.reply(id, 'general', { by: 'test' });
+    await requests.reply(id, 'allowed', { by: 'test', projectId: ids.alpha });
+    await requests.reply(id, 'private', { by: 'test', projectId: ids.bravo });
+
+    for (const revoked of [false, true]) {
+      if (revoked) {
+        await people.update(reader.id, {
+          permissions: { actions: ['ask'], projects: ['alpha'] },
+        });
+        const project = await get(
+          reader.headers,
+          `/api/v1/projects/${ids.bravo}`
+        );
+        assert.equal(project.status, 404);
+      }
+      for (const path of ['/api/v1/requests', `/api/v1/requests/${id}`]) {
+        const { status, body } = await get(reader.headers, path);
+        assert.equal(status, 200);
+        const thread = body.requests ? body.requests[0] : body;
+        assert.equal(thread.id, id);
+        assert.deepEqual(
+          thread.replies
+            .map((/** @type {any} */ reply) => reply.text)
+            .toSorted(),
+          revoked ? ['allowed', 'general'] : ['allowed', 'general', 'private'],
+          path
+        );
+      }
+    }
+  });
+}

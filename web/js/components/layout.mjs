@@ -17,7 +17,7 @@ import { ChatButton, ChatDock } from './chat/panel.mjs';
 import { Icon } from './icons.mjs';
 import { Bell, Notifications } from './notifications.mjs';
 import { Tooltip } from './tooltip.mjs';
-import { initials, UserLink } from './user-link.mjs';
+import { UserLink } from './user-link.mjs';
 
 /** @import { Markup, NavItem, Rights, Status } from '../types.d.ts' */
 
@@ -256,22 +256,12 @@ const FooterIdentity = () => {
   const user = authState.value?.user;
   const passkey = actorLabel(user?.actor);
   const name = user?.person?.name ?? passkey;
-  if (user?.person && pageAllowed('/people')) {
-    return html`<${UserLink}
-      personId=${user.person.id}
-      name=${name}
-      actor=${user.actor}
-      footer
-    />`;
-  }
-  const who = html`<span class="avatar" aria-hidden="true"
-      >${initials(name)}</span
-    ><span class="truncate">${name}</span>`;
-  return user?.person && passkey
-    ? html`<${Tooltip} content=${`${name} · Passkey: ${passkey}`}>
-        <button type="button" class="footer-who">${who}</button>
-      <//>`
-    : html`<span class="footer-who" title=${name}>${who}</span>`;
+  return html`<${UserLink}
+    personId=${user?.person?.id}
+    name=${name}
+    actor=${user?.actor}
+    footer
+  />`;
 };
 
 /** @returns {Markup} The identity and action rows */

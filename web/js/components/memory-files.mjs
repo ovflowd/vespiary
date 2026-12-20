@@ -1,26 +1,32 @@
-import { useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
+import { ready, reconcile, requestFiles } from '../lib/memory-import.mjs';
+import { href } from '../lib/router.mjs';
 import { toastError } from '../lib/toast.mjs';
 import { ActionButton } from './buttons.mjs';
 import { Modal, DialogActions } from './dialog.mjs';
+import { SelectField } from './fields.mjs';
+import { FileDropZone } from './file-drop-zone.mjs';
 import { Icon } from './icons.mjs';
 import { Markdown } from './markdown.mjs';
 
-/** @typedef {{name:string,text:string}} NoteFile */
-/** @typedef {{files:NoteFile[],sections:{title:string,body:string}[],duplicates:number}} Plan */
+/** @import {Candidate, Limits} from '../lib/file-selection.mjs' */
+/** @import {Project} from './project-link.mjs' */
+/** @typedef {{scope:string,projectId?:string,admin:boolean, personal:boolean, projects:Project[], done:(scope:string,project:string)=>void}} Destination */
+/** @import {Row} from '../lib/memory-import.mjs' */
 
 /** Preview selected browser files before creating pending notes.
- * @param {{scope:string,projectId?:string,destination:string,status:string,done:()=>void,importOnly?:boolean}} props - Destination and refresh
+ * @param {Destination & {destination:string,status:string,importOnly?:boolean}} props - Destination and refresh
  */
 export const MemoryFiles = ({
   scope,
   projectId,
   destination,
   status,
-  done,
   importOnly,
+  ...options
 }) => {
   const [open, setOpen] = useState(false);
   return html`
@@ -33,7 +39,7 @@ export const MemoryFiles = ({
               class="icon"
               label="Import Markdown"
               tooltip=${true}
-              title=${`Import Markdown into ${destination}`}
+              title="Import Markdown"
               opensDialog=${true}
               onClick=${() => setOpen(true)}
               ><${Icon} name="upload"
@@ -47,143 +53,247 @@ export const MemoryFiles = ({
               ><${Icon} name="download"
             /><//>`
     }
-    ${open ? html`<${ImportDialog} scope=${scope} projectId=${projectId} destination=${destination} done=${done} cancel=${() => setOpen(false)} />` : null}
+    ${open ? html`<${ImportDialog} ...${options} scope=${scope} projectId=${projectId} cancel=${() => setOpen(false)} />` : null}
   `;
 };
 
-/** Read selected Markdown files within the upload budget.
- * @param {HTMLInputElement} input - Browser picker
- */
-const readFiles = async input => {
-  const notes = Array.from(input.files ?? []).filter(file =>
-    /\.md$/i.test(file.name)
-  );
-  if (
-    !notes.length ||
-    notes.length > 500 ||
-    notes.reduce((sum, file) => sum + file.size, 0) > 800000
-  ) {
-    throw new Error('Choose 1 to 500 Markdown files totaling at most 800 KB.');
-  }
-  const files = await Promise.all(
-    notes.map(async file => {
-      const text = await file.text();
-      return { name: file.name, text };
-    })
-  );
-
-  return files;
+/** @type {Limits} */
+const limits = {
+  maxFiles: 500,
+  maxBytes: 800000,
+  maxDepth: 12,
+  /** @param {File} file - Browser file */
+  accept: file =>
+    /\.(md|markdown|txt)$/i.test(file.name) || file.type === 'text/plain',
 };
 
-/** Keep asynchronous preview state scoped to this dialog.
- * @param {{scope:string,projectId?:string,done:()=>void,cancel:()=>void}} props - Destination and callbacks
+/** Preserve the previewed text across destination changes.
+ * @param {Row} row - Selected file
  */
-const useImport = ({ scope, projectId, done, cancel }) => {
-  const [plan, setPlan] = useState(/** @type {Plan|null} */ (null));
-  const [busy, setBusy] = useState(false);
-  /** Reset the preview on cancellation. */
-  const close = () => {
-    cancel();
-    setPlan(null);
-  };
-  /** Limit uploads before reading the selected files.
-   * @param {Event} event - File selection
-   */
-  const preview = async event => {
-    const input = /** @type {HTMLInputElement} */ (event.currentTarget);
-    setPlan(null);
-    setBusy(true);
-    try {
-      const files = await readFiles(input);
-      const result = await api.post('/memories', {
-        action: 'preview',
-        scope,
-        projectId,
-        files,
-      });
-      setPlan({ ...result, files });
-    } catch (error) {
-      toastError(error);
-    } finally {
-      setBusy(false);
+const readNote = async row => {
+  if (row.note || !row.file || row.reason) {
+    return row;
+  }
+  try {
+    const text = await row.file.text();
+    if (!text.trim() || text.includes('\0')) {
+      return { ...row, reason: 'Empty or binary file' };
     }
-  };
-  /** Reuse the previewed bytes even if a file changed on disk. */
-  const save = async () => {
-    if (!plan || busy) {
+    const name = row.file.name.replace(/\.(markdown|txt)$/i, '.md');
+    return { ...row, note: { name, text } };
+  } catch {
+    return { ...row, reason: 'Cannot read file' };
+  }
+};
+
+/** @param {(rows:Row[])=>void} setRows - Publish completed requests */
+const useRequests = setRows => {
+  const [progress, setProgress] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [controller] = useState(() => new AbortController());
+  useLayoutEffect(() => () => controller.abort(), [controller]);
+
+  /** @param {Row[]} files - Selection
+   * @param {string} target - Scope
+   * @param {string} id - Project
+   * @param {{commit?:boolean,only?:Row}} [options] - Operation and optional retry row
+   */
+  const run = async (files, target, id, { commit = false, only } = {}) => {
+    if (target === 'project' && !id) {
+      setRows(files);
       return;
     }
-    setBusy(true);
-    try {
-      await api.post('/memories', {
-        action: 'import',
-        scope,
-        projectId,
-        files: plan.files,
-      });
-      close();
-      done();
-    } catch (error) {
-      toastError(error);
-    } finally {
-      setBusy(false);
-    }
+    setSaving(commit);
+    const next = await requestFiles(
+      files,
+      {
+        scope: target,
+        projectId: target === 'project' ? id : undefined,
+        commit,
+        only,
+      },
+      controller.signal,
+      setProgress
+    );
+    setRows(next);
+    setSaving(false);
+    setProgress('');
   };
-
-  return { close, save, busy, preview, plan };
+  return { run, progress, saving };
 };
 
-/** Review pending sections before saving.
- * @param {Parameters<typeof useImport>[0] & {destination:string}} props - Destination and callbacks
+/** @param {Row} row - Drop destination-specific results */
+const resetPreview = ({ file, path, note, reason }) => ({
+  file,
+  path,
+  note,
+  reason,
+});
+
+/** Validate files separately so one rejected note cannot block the rest.
+ * @param {Destination & {cancel:()=>void}} props - Permissions and callbacks
  */
+const useImport = ({ scope: initial, projectId, done, cancel }) => {
+  const [scope, setScope] = useState(initial);
+  const [project, setProject] = useState(projectId ?? '');
+  const [rows, updateRows] = useState(/** @type {Row[]} */ ([]));
+  /** @param {Row[]} selection - Previewed files or remaining rows after removal */
+  const setRows = selection => updateRows(reconcile(selection));
+  const [reading, setReading] = useState(false);
+  const { run, progress, saving } = useRequests(setRows);
+  const saved = rows.some(row => row.ids?.length);
+  const imported = useRef(
+    /** @type {{scope:string,project:string}|null} */ (null)
+  );
+  if (saved) {
+    imported.current = { scope, project };
+  }
+  const busy = reading || !!progress;
+  /** @param {string} target - Scope
+   * @param {string} [id] - Project
+   */
+  const change = (target, id = '') => {
+    setScope(target);
+    setProject(id);
+    void run(rows.map(resetPreview), target, id);
+  };
+  /** @param {Candidate[]} added - Additional selections */
+  const add = async added => {
+    const notes = await Promise.all(added.map(readNote));
+    await run([...rows, ...notes], scope, project);
+  };
+  /** @param {Row} failed - Retry only this request */
+  const retry = failed => {
+    void run(rows, scope, project, {
+      commit: !!failed.preview,
+      only: failed,
+    });
+  };
+  /** Refresh after dismissal so the empty-state launcher stays mounted. */
+  const close = () => {
+    cancel();
+    if (imported.current) {
+      done(imported.current.scope, imported.current.project);
+    }
+  };
+  const disabled = busy || !rows.some(ready);
+  return {
+    scope,
+    project,
+    rows,
+    setRows,
+    change,
+    add,
+    retry,
+    close,
+    reading,
+    setReading,
+    saving,
+    busy,
+    saved,
+    progress,
+    disabled,
+    /** Submit only validated selections. */
+    save: () => {
+      if (!disabled) {
+        void run(rows, scope, project, { commit: true });
+      }
+    },
+  };
+};
+
+/** @param {{row:Row,state:ReturnType<typeof useImport>,label:string}} props - Server preview or result */
+const NotePreview = ({ row, state, label }) => {
+  const { scope, project, busy, retry } = state;
+  if (!row.note) {
+    return null;
+  }
+  return html`<div>
+      ${label}
+      ${/^---\r?\n[\s\S]*?^(?:---|\.\.\.)\s*$/m.test(row.note.text) && row.note.text.startsWith('---') ? ' · Frontmatter detected' : ''}
+    </div>
+    ${row.error ? html`<span class="badge plain warn">${row.error}</span> <button type="button" class="small" disabled=${busy} onClick=${() => retry(row)}>Retry</button>` : null}
+    ${row.duplicates ? html`<div>${row.duplicates} duplicate sections skipped</div>` : null}
+    ${
+      row.ids
+        ? row.ids.map(
+            (id, i) =>
+              html`<div>
+                <a
+                  target="_blank"
+                  rel="noopener"
+                  href=${href(`/memory?${new URLSearchParams({ scope, project, status: 'pending', id })}`)}
+                  >Review ${row.path} · ${i + 1}</a
+                >
+              </div>`
+          )
+        : row.sections?.map(
+            section =>
+              html`<details>
+                <summary>${section.title}</summary>
+                <${Markdown}
+                  source=${section.body}
+                  variant="compact"
+                  openRouteLinksInNewTab
+                />
+              </details>`
+          )
+    }`;
+};
+
+/** @param {Destination & {cancel:()=>void}} props - Destination choices */
 const ImportDialog = props => {
-  const { close, save, busy, preview, plan } = useImport(props);
+  const state = useImport(props);
+  const { scope, project, change, busy, saved, rows } = state;
+  const options = [
+    ...(props.admin
+      ? [
+          { value: 'shared', label: 'Shared' },
+          { value: 'project', label: 'Projects' },
+        ]
+      : []),
+    ...(props.personal ? [{ value: 'person', label: 'Mine' }] : []),
+  ];
+  const count = rows.reduce((sum, row) => sum + (row.ids?.length ?? 0), 0);
+  const label =
+    props.projects.find(p => p.id === project)?.name ??
+    options.find(o => o.value === scope)?.label ??
+    '';
   return html`<${Modal}
     open=${true}
     title="Import Markdown"
-    onClose=${close}
-    onSubmit=${save}
+    onClose=${state.close}
+    onSubmit=${state.save}
+    busy=${state.saving}
   >
-    <p>
-      New notes will go to <strong>${props.destination}</strong> for review.
-    </p>
-    <label
-      >Markdown files<input
-        type="file"
-        accept=".md"
-        multiple
-        disabled=${busy}
-        onChange=${preview}
-    /></label>
-    <label
-      >Notes folder<input
-        type="file"
-        webkitdirectory=""
-        multiple
-        disabled=${busy}
-        onChange=${preview}
-    /></label>
-    ${
-      plan
-        ? html`<p>
-              ${plan.sections.length} new · ${plan.duplicates} duplicates
-              skipped
-            </p>
-            ${plan.sections.map(
-              section =>
-                html`<strong>${section.title}</strong>
-                  <${Markdown}
-                    source=${section.body}
-                    variant="compact"
-                    openRouteLinksInNewTab
-                  />`
-            )}`
-        : null
-    }
+    <fieldset class="file-scope" disabled=${busy || saved}>
+      <${SelectField}
+        label="Scope"
+        options=${options}
+        value=${scope}
+        onChange=${change}
+      />
+      ${scope === 'project' ? html`<${SelectField} label="Project" required value=${project} options=${[{ value: '', label: 'Choose a project' }, ...props.projects.map(p => ({ value: p.id, label: p.name }))]} onChange=${(/** @type {string} */ id) => change(scope, id)} />` : null}
+    </fieldset>
+    <${FileDropZone}
+      label="Drop Markdown files or a folder here"
+      accept=".md,.markdown,.txt,text/plain"
+      limits=${limits}
+      rows=${rows}
+      onChange=${state.setRows}
+      onAdd=${state.add}
+      disabled=${busy}
+      reading=${state.reading}
+      setReading=${state.setReading}
+      render=${(/** @type {Row} */ row) => html`<${NotePreview} row=${row} state=${state} label=${label} />`}
+    />
+    <div role="status">
+      ${state.progress || (saved ? `${count} note${count === 1 ? '' : 's'} ready for review` : '')}
+    </div>
     <${DialogActions}
       label="Import for review"
-      disabled=${busy || !plan?.sections.length}
-      onCancel=${close}
+      disabled=${state.disabled}
+      onCancel=${state.close}
     />
   <//>`;
 };

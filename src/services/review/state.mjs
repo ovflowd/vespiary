@@ -54,6 +54,31 @@ export function manualCutoff({ store, tx }, id) {
   });
 }
 
+/** @param {string} status - Transition
+ * @param {Partial<import('./autopilot.mjs').Series>} [data] - Current rounds */
+function reviewDetails(status, data) {
+  const decision = status.startsWith('needs owner');
+  const cta = status === 'approved' ? 'Land' : 'Review';
+  return {
+    sha: status === 'approved' ? data?.approvedSha : undefined,
+    cta: decision ? 'Decide' : cta,
+    details: {
+      message: data?.reason,
+      rounds: decision
+        ? data?.history?.map(
+            ({ head, reviewId, verdict, blockers, minors }) => ({
+              head,
+              reviewId,
+              verdict,
+              blockers: blockers.length,
+              minors: minors.length,
+            })
+          )
+        : undefined,
+    },
+  };
+}
+
 /** Persist a series transition in the same transaction as the queue change.
  * @param {ServiceDeps} deps - Services
  * @param {Job} root - Locked work
@@ -94,7 +119,9 @@ export async function transition(deps, root, status, { data, message } = {}) {
       ...fields,
       kind: 'review.autopilot',
       level: status === 'approved' ? 'info' : 'warn',
-      text: `${root.id}: ${message}`,
+      text: message,
+      subjectTitle: root.title,
+      ...reviewDetails(status, data),
     });
   }
 }

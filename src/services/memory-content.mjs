@@ -44,6 +44,7 @@ export const memoryInput = z.strictObject({
   offset: z.number().int().nonnegative().optional(),
   limit: z.number().int().min(1).max(100).optional(),
   format: z.literal('markdown').optional(),
+  perFile: z.boolean().optional(),
   files: z
     .array(
       z.object({

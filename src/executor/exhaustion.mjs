@@ -8,14 +8,21 @@ import { EXHAUSTED_KV } from './constants.mjs';
  * Raises an alert about a provider's accounts on the events log.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
- * @param {{ kind: string, level: 'info' | 'warn', provider: string, text: string }}
+ * @param {{ kind: string, level: 'info' | 'warn', provider: string, text: string,resetsAt?:number }}
  * alert - What to raise
  * @returns {Promise<void>}
  */
-const raise = async (runtime, { kind, level, provider, text }) => {
+const raise = async (runtime, { kind, level, provider, text, resetsAt }) => {
   await runtime.ctx.services.eventsLog.append('alert', {
     subject: { kind: 'provider', id: provider },
-    data: { level, kind, provider, text },
+    data: {
+      level,
+      kind,
+      provider,
+      text,
+      details: { resetsAt },
+      subjectTitle: provider,
+    },
   });
 };
 
@@ -54,6 +61,7 @@ export const watchExhaustion = async runtime => {
       next[provider] = until;
       await raise(runtime, {
         kind: 'executor.provider_exhausted',
+        resetsAt: until,
         level: 'warn',
         provider,
         text: `Every ${provider} account has hit its usage limit: the queue holds ${provider} jobs until the first one resets ${describeReset(until)}. Running jobs of other providers keep going.`,

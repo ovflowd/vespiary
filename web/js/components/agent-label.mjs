@@ -129,11 +129,8 @@ export const AgentLabel = ({ agent }) => {
   const key = `${agent.id ?? ''}:${provider}:${model ?? ''}`;
   const name = providerLabel(provider);
   const reason = agent.metadata?.fallback?.reason;
-  const selection = [model || 'default', model && effort]
-    .filter(Boolean)
-    .join(', ');
   const detail = [
-    `${name}: ${selection}`,
+    model ? `${name}: ${model}` : name,
     accountId,
     typeof reason === 'string' && reason,
   ]

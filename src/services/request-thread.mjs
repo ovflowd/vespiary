@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { ID_PREFIX } from '#core/constants.mjs';
-import { conflict, forbidden, notFound } from '#core/errors.mjs';
+import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 
 import { forUpdate, parseInput } from './utils.mjs';
@@ -47,12 +47,49 @@ const replyTarget = (row, id, options) => {
 };
 
 /**
+ * Retain the reply's scope after job pruning. A stale job id fails closed.
+ * @param {ServiceDeps['store']} store - Transaction store
+ * @param {Row} row - Locked request
+ * @param {string} [projectId] - Explicit reply project
+ */
+const replyProject = async (store, row, projectId) => {
+  let jobId = row.job_id;
+  if (!jobId && row.approval_ref) {
+    const approval = await store.get(
+      'SELECT job_id FROM approvals WHERE ref = ?',
+      [row.approval_ref]
+    );
+    jobId = approval?.job_id;
+  }
+  if (jobId) {
+    const job = await store.get('SELECT project_id FROM jobs WHERE id = ?', [
+      jobId,
+    ]);
+    const linked = job?.project_id ?? jobId;
+    if (projectId !== undefined && projectId !== linked) {
+      throw invalid('the reply project must match the request project');
+    }
+    return linked;
+  }
+  if (projectId === undefined) {
+    return null;
+  }
+  const project = await store.get('SELECT id FROM projects WHERE id = ?', [
+    projectId,
+  ]);
+  if (!project) {
+    throw notFound(`project ${projectId} not found`);
+  }
+  return projectId;
+};
+
+/**
  * Appends a reply to a request, closing it when asked.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {string} id - The request id
  * @param {string} text - The reply
- * @param {Actor & { close?: boolean, resolution?: string, agentOnly?: boolean }} options - Who replied, and whether
+ * @param {Actor & { close?: boolean, resolution?: string, agentOnly?: boolean, projectId?: string }} options - Who replied, and whether
  * this closes the request
  * @returns {Promise<Reply>} The reply
  */
@@ -68,10 +105,11 @@ export const reply = async ({ store, tx, clock }, id, text, options) => {
     );
 
     const row = replyTarget(found, id, options);
+    const projectId = await replyProject(store, row, options.projectId);
 
     await store.run(
-      'INSERT INTO replies (id, request_id, text, by, at) VALUES (?, ?, ?, ?, ?)',
-      [replyId, id, body, options.by, now]
+      'INSERT INTO replies (id, request_id, text, by, at, project_id) VALUES (?, ?, ?, ?, ?, ?)',
+      [replyId, id, body, options.by, now, projectId]
     );
     const closing = Boolean(options.close);
 

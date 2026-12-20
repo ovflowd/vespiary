@@ -76,7 +76,9 @@ export const Connected = {
       document.getElementById(badge.getAttribute('aria-describedby') ?? '')
     );
 
-    await expect(tip).toHaveTextContent(/23 ms is the last ping's round trip/);
+    await expect(tip).toHaveTextContent(
+      /Latency is the last ping's round trip/
+    );
     await userEvent.tab();
     await expect(badge).toHaveFocus();
     await waitFor(() => expect(tip).toBeVisible());

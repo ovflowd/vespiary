@@ -14,7 +14,22 @@ export const MERGE_ROUTES = [
      * Lists queues.
      * @param ctx - Daemon
      */
-    handler: ctx => lanes(ctx),
+    async handler(ctx) {
+      const queues = await lanes(ctx);
+      const ids = queues.flatMap(q =>
+        q.entries.flatMap(e => (e.state === 'removed' ? [] : [e.id, e.review]))
+      );
+      const labels = await ctx.services.jobs.mergeLabels([...new Set(ids)]);
+      return queues.map(q => ({
+        ...q,
+        entries: q.entries.map(e => ({
+          ...e,
+          title: labels.get(e.id)?.title,
+          parentId: labels.get(e.id)?.parentId,
+          verdict: labels.get(e.review)?.verdict,
+        })),
+      }));
+    },
   },
   {
     method: 'POST',

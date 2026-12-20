@@ -168,9 +168,20 @@ const visibility = async ({ people, store }, personId, view) => {
     conditions.push(
       `NOT ${legacyJobReply}`,
       `((project_id IS NULL AND kind <> 'approval') OR project_id IN (${allowed}))`,
+      // A legacy relay could stop before recording the message id. If no reply
+      // matches this copy, any restricted reply on the request could be its source.
+      `NOT (direction = 'out' AND project_id IS NULL AND EXISTS (
+        SELECT 1 FROM replies p WHERE p.request_id = web_chat_messages.request_id
+          AND p.project_id IS NOT NULL AND p.project_id NOT IN (${allowed})
+          AND (p.platform_message_id = CAST(web_chat_messages.id AS TEXT) OR NOT EXISTS (
+            SELECT 1 FROM replies matched WHERE matched.request_id = p.request_id
+              AND matched.platform_message_id = CAST(web_chat_messages.id AS TEXT)
+          ))
+      ))`,
       `NOT EXISTS (SELECT 1 FROM ${required} WHERE value NOT IN (${allowed}))`
     );
-    params.push(...projects, ...projects, ...projects, ...projects);
+    const bindings = [...projects, ...projects];
+    params.push(...bindings, ...bindings, ...bindings);
   }
   return { sql: conditions.join(' AND '), params };
 };

@@ -1,9 +1,10 @@
-import { viaLabel } from '../lib/approvals.mjs';
+import { actorOf, viaLabel } from '../lib/approvals.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { usePeople } from '../lib/people.mjs';
-import { pageAllowed } from '../lib/rights.mjs';
+import { isAdmin, pageAllowed } from '../lib/rights.mjs';
 import { authState } from '../lib/session.mjs';
-import { Tooltip } from './tooltip.mjs';
+import { Icon } from './icons.mjs';
+import { Tooltip, useTruncated } from './tooltip.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -33,29 +34,6 @@ const personActorId = actor =>
   /^person:(pe_[0-9a-hjkmnp-tv-z]{22})$/.exec(actor ?? '')?.[1];
 
 /**
- * Describe how the person signed in, without guessing from their name.
- * @param {string} actor - Original label
- * @param {string|null|undefined} via - Surface of the action
- * @returns {string} Sign-in method
- */
-const method = (actor, via) => {
-  if (actor.startsWith('passkey:')) {
-    return `Passkey: ${actor.slice('passkey:'.length)}`;
-  }
-  if (
-    via === 'web' ||
-    via === 'merge-queue' ||
-    (!via && personActorId(actor))
-  ) {
-    return 'Passkey';
-  }
-  if (via === 'chat' || actor.startsWith('chat:') || via?.includes(':')) {
-    return via && via !== 'chat' ? `Chat · ${viaLabel(via)}` : 'Chat';
-  }
-  return 'Sign-in method unknown';
-};
-
-/**
  * @param {string|null|undefined} id - An explicit person reference
  * @returns {import('../lib/people.mjs').Person|undefined} Verified person
  */
@@ -69,32 +47,179 @@ const usePerson = id => {
   return id ? people?.get(id) : undefined;
 };
 
+/** @typedef {{personId?:string|null, actor?:string|null, displayOnly?:boolean, name?:string, via?:string|null, footer?:boolean, onClick?:()=>void, at?:number|null, ip?:string|null, location?:string|null, jobHref?:string}} IdentityProps */
+
 /**
- * Link verified people only. The signed-in owner is already identified by
- * the session, so the sidebar never needs a directory request.
- * @param {{personId?:string|null, actor?:string|null, name?:string, via?:string|null, footer?:boolean, onClick?:()=>void}} props - Stable identity, original actor, fallback label and source
- * @returns {Markup} A person link or the recorded text
+ * Chat decisions record a display name. Request labels can also contain
+ * sender-supplied text, including strings that resemble typed principals.
+ * @param {IdentityProps} props - Recorded identity
+ * @returns {{principal:string, sender:string}} Separate trusted and display text
  */
-export const UserLink = ({ personId, actor, name, via, footer, onClick }) => {
+const identityOf = ({ actor, displayOnly, via }) => {
   const raw = typeof actor === 'string' ? actor : '';
-  const fallback = name || raw || 'Unknown person';
-  const token = via === 'token' || raw.startsWith('token:');
-  const id = token ? null : (personId ?? personActorId(raw));
-  const person = usePerson(id);
-  if (!person) {
-    return fallback;
+  return displayOnly || via === 'chat' || via?.includes(':')
+    ? { principal: '', sender: raw }
+    : { principal: raw, sender: '' };
+};
+
+/**
+ * Prefer the principal's method to the transport used for the action.
+ * @param {string} actor - Recorded principal
+ * @param {string|null} via - Transport
+ * @param {string|null} role - Parsed actor kind
+ * @returns {string} Icon name
+ */
+const methodIcon = (actor, via, role) => {
+  if (
+    ['agent', 'orchestrator'].includes(role ?? '') ||
+    /^(?:job:|agent:|orchestrator:|[\w-]+-autopilot$|vespiary$|daemon$|agent$|orchestrator$)/.test(
+      actor
+    )
+  ) {
+    return 'robot';
   }
-  const label = person.name;
-  const source = typeof via === 'string' ? via : null;
-  const description = [label, ...person.roles, method(raw, source)].join(' · ');
-  return html`<${Tooltip} content=${description}>
-    <a
-      onClick=${onClick}
+  if (actor.startsWith('passkey:')) {
+    return 'key';
+  }
+  if (actor.startsWith('token:') || via === 'token') {
+    return 'token';
+  }
+  if (actor === 'cli' || ['socket', 'cli'].includes(String(via))) {
+    return 'terminal';
+  }
+  if (['web', 'dashboard'].includes(via ?? '')) {
+    return 'browser';
+  }
+  return via === 'chat' || via?.includes(':') || actor.startsWith('chat:')
+    ? 'messaging'
+    : '';
+};
+
+/**
+ * Keep credential labels distinct from the person's display name.
+ * @param {string} raw - Recorded principal
+ * @param {string} label - Visible name
+ * @param {string} sender - Original sender label
+ * @returns {string|null} Additional credential information
+ */
+const credentialOf = (raw, label, sender) => {
+  if (sender) {
+    return sender === label ? null : `Sender: ${sender}`;
+  }
+  if (!raw || personActorId(raw) || ['cli', 'vespiary'].includes(raw)) {
+    return null;
+  }
+  const value = raw.replace(/^(?:passkey|token|chat):/, '');
+  if (
+    value === label ||
+    raw === label ||
+    raw === `token:job ${label}` ||
+    raw === `token:orchestrator:${label}`
+  ) {
+    return null;
+  }
+  if (raw.startsWith('passkey:')) {
+    return `Passkey: ${value}`;
+  }
+  return raw.startsWith('token:') ? `Token: ${value}` : `Account: ${value}`;
+};
+
+/**
+ * @param {IdentityProps} props - Recorded event
+ * @param {string} label - Visible identity
+ * @returns {string[]} Only the additional event details
+ */
+const eventDetails = ({ via, at, ip, location }, label) => {
+  const channel = viaLabel(via)
+    ?.replace(/^the /, '')
+    .replace(/^(api|cli)$/i, value => value.toUpperCase());
+  const details = [];
+  if (channel && label.toLowerCase() !== channel.toLowerCase()) {
+    details.push(`via ${channel}`);
+  }
+  if (typeof at === 'number' && Number.isFinite(new Date(at).getTime())) {
+    details.push(new Date(at).toISOString());
+  }
+  if (isAdmin()) {
+    details.push(ip, location);
+  }
+  return details.filter(value => typeof value === 'string');
+};
+
+/**
+ * Render the same evidence for linked and historical actors.
+ * @param {IdentityProps & {label:string, person?:import('../lib/people.mjs').Person, clipped?:boolean, labelRef?:import('preact').RefCallback<HTMLElement>}} props - Resolved actor and action context
+ * @returns {Markup} Single-line trigger and description
+ */
+export const IdentityChip = ({
+  actor,
+  displayOnly,
+  label,
+  person,
+  via = null,
+  footer,
+  onClick,
+  at,
+  ip,
+  location,
+  jobHref,
+  clipped,
+  labelRef,
+}) => {
+  const { principal: raw, sender } = identityOf({ actor, displayOnly, via });
+  const { role } = actorOf(raw);
+  const icon = methodIcon(raw, via, role);
+
+  const details = [
+    ...(person?.roles ?? []),
+    !['passkey', 'token'].includes(String(role)) && role,
+    credentialOf(raw, label, sender),
+    ...eventDetails({ via, at, ip, location }, label),
+    clipped && label,
+  ].filter(Boolean);
+  const href = person
+    ? `#/people?person=${encodeURIComponent(person.id)}`
+    : jobHref;
+  const Tag = href ? 'a' : 'span';
+  return html`<${Tooltip} content=${details.join(' · ')} toggleOnClick=${!href}>
+    <${Tag}
+      onClick=${href && onClick}
       class=${classes('user-link', footer && 'footer-who')}
-      href=${`#/people?person=${encodeURIComponent(person.id)}`}
+      href=${href}
+      tabindex=${!href && details.length ? 0 : undefined}
     >
-      <span class="avatar" aria-hidden="true">${initials(label)}</span>
-      <span class="truncate">${label}</span>
-    </a>
+      ${icon !== 'robot' && html`<span class="avatar" aria-hidden="true">${initials(label)}</span>`}
+      <span class="truncate" ref=${labelRef}>${label}</span>
+      ${icon && html`<${Icon} name=${icon} />`}
+    <//>
   <//>`;
+};
+
+/**
+ * Only verified person references can lead to profiles. A token label
+ * never proves ownership, even if it looks like a person id.
+ * @param {IdentityProps} props - Actor and recorded action context
+ * @returns {Markup} Compact identity with any additional evidence
+ */
+export const UserLink = props => {
+  const { personId, via, name } = props;
+  const { principal, sender } = identityOf(props);
+  const token = via === 'token' || principal.startsWith('token:');
+  const person = usePerson(
+    token ? null : (personId ?? personActorId(principal))
+  );
+  const label =
+    person?.name ||
+    name ||
+    sender ||
+    (principal && actorOf(principal).name) ||
+    'Unknown person';
+  const [labelRef, clipped] = useTruncated(label);
+  return html`<${IdentityChip}
+    ...${props}
+    label=${label}
+    person=${person}
+    labelRef=${labelRef}
+    clipped=${clipped}
+  />`;
 };

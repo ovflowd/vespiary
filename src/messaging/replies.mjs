@@ -1,4 +1,5 @@
 import { hasErrorCode } from '#core/errors.mjs';
+import { readableProjects, seesProject } from '#services/read-scope.mjs';
 
 import {
   DM_CONTEXT_NAMESPACE,
@@ -84,6 +85,7 @@ const sendDirect = async ({ services, hub, clock }, target, reply) => {
   const sent = await platform.sendDm({
     to: platformId,
     chatId: reply.chatId,
+    projectId: reply.projectId ?? undefined,
     text,
     requestId: reply.requestId,
   });
@@ -92,7 +94,11 @@ const sendDirect = async ({ services, hub, clock }, target, reply) => {
     await services.kv.set(DM_CONTEXT_NAMESPACE, `${runtime.id}:${person.id}`, {
       at: clock.now(),
       kind: 'info',
-      text: reply.text.slice(0, DM_CONTEXT_STORED_CHARS),
+      // Follow-up requests have no project scope. Clear any previous context.
+      text:
+        reply.projectId === null
+          ? reply.text.slice(0, DM_CONTEXT_STORED_CHARS)
+          : '',
     });
   }
 
@@ -131,6 +137,23 @@ const sendToGroup = async ({ services, hub }, target, reply) => {
 };
 
 /**
+ * @param {Services} services - Project access
+ * @param {Person | null} person - Current poster
+ * @param {string | null} projectId - Reply scope
+ * @returns {Promise<boolean>} Whether the poster may still read the reply
+ */
+const canReadReply = async (services, person, projectId) => {
+  if (projectId === null) {
+    return true;
+  }
+  if (!person) {
+    return false;
+  }
+  const scope = await readableProjects(services.projects, person);
+  return seesProject(scope, projectId);
+};
+
+/**
  * Sends one reply back to its chat.
  *
  * @param {RelayDeps} deps - Relay dependencies
@@ -164,6 +187,10 @@ const deliver = async (deps, reply) => {
     return 'later';
   }
   if (platform.platform === 'web' && (!person || !canUseWebChat(person))) {
+    return 'drop';
+  }
+  const visible = await canReadReply(services, person, reply.projectId);
+  if (!visible) {
     return 'drop';
   }
   const target = {

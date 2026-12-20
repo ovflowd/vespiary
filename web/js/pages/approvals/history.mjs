@@ -17,9 +17,7 @@ import {
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import {
-  actorOf,
   approvalPath,
-  decidedWhere,
   headline,
   kindsLabelled,
   stateLabel,
@@ -51,32 +49,12 @@ const DECISION_OPTIONS = [
 ];
 
 /**
- * Who an actor is, with their role muted after the name.
- *
- * @param {{ actor: string | null, personId?:string, via?:string|null }} props - The actor
- * @returns {Markup} The name
- */
-const Who = ({ actor, personId, via }) => {
-  const who = actorOf(actor);
-
-  return html`<span title=${actor ?? undefined}
-      ><${UserLink}
-        actor=${actor}
-        name=${who.name}
-        personId=${personId}
-        via=${via} /></span
-    >${who.role ? html` <span class="muted">(${who.role})</span>` : null}`;
-};
-
-/**
  * One decided approval in the history table.
  *
  * @param {{ approval: any }} props - The approval
  * @returns {Markup} The row
  */
 const HistoryRow = ({ approval }) => {
-  const via = decidedWhere(approval);
-
   return html`<tr>
     <td><${ApprovalState} state=${approval.state} /></td>
     <th scope="row">
@@ -86,8 +64,10 @@ const HistoryRow = ({ approval }) => {
     </th>
     <td class="small">${headline(approval.summary)}</td>
     <td>
-      <${Who}
+      <${UserLink}
+        at=${approval.createdAt}
         actor=${approval.requestedBy}
+        displayOnly=${approval.kind === 'request'}
         personId=${approval.requesterPersonId}
       />
     </td>
@@ -95,13 +75,13 @@ const HistoryRow = ({ approval }) => {
       ${
         approval.state === 'expired'
           ? html`<span class="muted">nobody</span>`
-          : html`<${Who}
+          : html`<${UserLink}
+              at=${approval.decidedAt}
               actor=${approval.decidedBy}
               personId=${approval.deciderPersonId}
               via=${approval.decidedVia}
             />`
       }
-      ${via ? html`<span class="muted small"> via ${via}</span>` : null}
     </td>
     <td class="nowrap"><${Time} at=${approval.decidedAt} /></td>
   </tr>`;

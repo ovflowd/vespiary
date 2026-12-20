@@ -98,12 +98,23 @@ const orchestratorWindowsSource = state => {
  * @param {number} now - The current time
  * @returns {boolean} True while it applies
  */
-export const windowActive = (window, now) =>
-  window.resetsAt === null
-    ? window.observedAt +
-        (window.windowMinutes ?? USAGE_WINDOW_DEFAULT_MINUTES) * MINUTE_MS >
-      now
-    : window.resetsAt > now;
+export const windowActive = (window, now) => resetTime(window) > now;
+
+/** @param {ObservedWindow} window - Usage observation */
+const resetTime = window =>
+  window.resetsAt ??
+  window.observedAt +
+    (window.windowMinutes ?? USAGE_WINDOW_DEFAULT_MINUTES) * MINUTE_MS;
+
+/** @param {ObservedWindow[]} windows - All observations
+ * @param {number} now - Sampling time */
+const accountWide = (windows, now) =>
+  windows.filter(
+    window =>
+      window.usedPercent !== null &&
+      !MODEL_WINDOW_KINDS.includes(window.kind) &&
+      windowActive(window, now)
+  );
 
 /**
  * The fullest account-wide window that still applies, for scheduling.
@@ -113,14 +124,9 @@ export const windowActive = (window, now) =>
  * @returns {number | null} Its used percentage, or null when none applies
  */
 export const peakPercent = (windows, now) => {
-  const used = windows
-    .filter(
-      window =>
-        window.usedPercent !== null &&
-        !MODEL_WINDOW_KINDS.includes(window.kind) &&
-        windowActive(window, now)
-    )
-    .map(window => /** @type {number} */ (window.usedPercent));
+  const used = accountWide(windows, now).map(
+    window => /** @type {number} */ (window.usedPercent)
+  );
 
   return used.length > 0 ? Math.max(...used) : null;
 };
@@ -237,6 +243,48 @@ const boundWindow = (window, now) => {
   };
 };
 
+/** @param {ObservedWindow[]} windows - All observations
+ * @param {number} now - Sampling time */
+const highUntil = (windows, now) =>
+  Math.max(
+    0,
+    ...accountWide(windows, now)
+      .filter(w => (w.usedPercent ?? 0) >= 90)
+      .map(resetTime)
+  );
+
+/** Report threshold crossings and changes to the last high window's reset.
+ * @param {ServiceDeps} deps - Services
+ * @param {UsageWindowsRecord|null} known - Previous observation
+ * @param {UsageWindowsRecord} next - Updated account
+ * @param {number} now - Sampling time */
+async function usageAlert(deps, known, next, now) {
+  const before = highUntil(known?.windows ?? [], now);
+  const expiresAt = highUntil(next.windows, now);
+  if (before === expiresAt) {
+    return;
+  }
+  const used = peakPercent(next.windows, now) ?? 0;
+  const high = expiresAt > now;
+  const { provider, accountId } = next;
+  await deps.tx.append(
+    'alert',
+    { kind: 'provider', id: provider },
+    {
+      kind: high ? 'usage.high' : 'usage.normal',
+      level: high ? 'warn' : 'info',
+      accountId,
+      subjectTitle: provider,
+      text: high
+        ? `Usage at ${Math.round(used)}% of the account limit`
+        : 'Usage below 90% again',
+      ...(high ? { expiresAt, cta: 'Open usage' } : {}),
+      ...(high && before > now ? { notifyChat: false } : {}),
+      details: { usedPercent: used, resetsAt: high ? expiresAt : null },
+    }
+  );
+}
+
 /**
  * Records the usage windows a run reported, keeping the newest of each kind.
  *
@@ -258,6 +306,7 @@ const record = async (deps, input) => {
   const next = { provider: data.provider, accountId: data.accountId, windows };
   await setValue(deps, { namespace: USAGE_WINDOWS_KV, key, value: next });
 
+  await usageAlert(deps, known, next, now);
   return next;
 };
 

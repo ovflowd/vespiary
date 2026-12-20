@@ -2,7 +2,7 @@ import { Icon } from '../../components/icons.mjs';
 import { RequestState } from '../../components/request-state.mjs';
 import { TruncatedText } from '../../components/truncated-text.mjs';
 import { Time } from '../../components/ui.mjs';
-import { UserLink, initials } from '../../components/user-link.mjs';
+import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
@@ -39,27 +39,16 @@ export const Requester = ({ item }) => {
   if (id) {
     return html`<${JobRequester} key=${id} id=${id} actor=${raw} />`;
   }
-  const bot =
-    raw.startsWith('token:') || (item.source === 'mcp' && !item.personId);
-  const name = raw || 'Unknown';
-  return html`<span
-    class="request-person"
-    title=${[name, item.source].filter(Boolean).join(' · ')}
-  >
-    ${bot ? html`<${Icon} name="robot" />` : !item.personId && html`<span class="avatar" aria-hidden="true">${initials(name)}</span>`}
-    <span class="truncate"
-      >${
-        bot
-          ? name
-          : html`<${UserLink}
-              personId=${item.personId}
-              actor=${raw}
-              name=${name}
-              via=${item.source}
-            />`
-      }</span
-    ></span
-  >`;
+  return html`<span class="request-person">
+    <${UserLink}
+      personId=${item.personId}
+      actor=${raw}
+      displayOnly=${item.source === 'mcp'}
+      at=${item.createdAt}
+      name=${raw || 'Unknown'}
+      via=${item.source}
+    />
+  </span>`;
 };
 
 /** @param {KeyboardEvent} event - Move across section boundaries */

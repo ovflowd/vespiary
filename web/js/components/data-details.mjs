@@ -217,7 +217,7 @@ export const DataCell = ({
 
   const shown = open ? withoutRedacted(data) : { value: data, hidden: 0 };
   return html`<span class="data-cell">
-    ${dataSummary(shown.value).map(([key, value]) => html`<${Badge} plain=${true} title=${`${key}=${value}`}>${key}=${summaryLabel?.(key, value) ?? value}<//>`)}
+    ${dataSummary(shown.value).map(([key, value]) => html`<${Badge} plain=${true} title=${value}>${key}=${summaryLabel?.(key, value) ?? value}<//>`)}
     <${Tooltip} content="Details">
       <button
         type="button"

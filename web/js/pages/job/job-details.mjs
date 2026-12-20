@@ -69,7 +69,7 @@ export const NodeName = ({ id, name, pid }) => {
     return html`<code>${id}</code>${pidText}`;
   }
 
-  return html`<${Tooltip} content=${`Node id ${id}`}>
+  return html`<${Tooltip} content=${name === id ? null : `Node id ${id}`}>
       <a href=${href('/nodes')}>${name}</a> <//
     >${pidText}`;
 };
@@ -246,6 +246,7 @@ export const jobTimeline = (job, now = Date.now()) => {
       text: `By ${job.createdBy}`,
       content: html`By
         <${UserLink}
+          at=${job.createdAt}
           actor=${job.createdBy}
           personId=${job.requesterPersonId}
         />`,

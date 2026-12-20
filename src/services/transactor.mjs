@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { deliveryData } from '#services/logs.mjs';
 
+import { structuredAlert } from './alerts.mjs';
 import { PG_EVENTS_LOCK } from './constants.mjs';
 import { levelOf } from './log-levels.mjs';
 import { bindOperations, toJson } from './utils.mjs';
@@ -121,7 +122,10 @@ const append = async (state, type, subject, data = {}) => {
     data:
       type === 'messaging.notify'
         ? { id: data.id, kind: data.kind, count: data.count }
-        : deliveryData(type, data),
+        : deliveryData(
+            type,
+            type === 'alert' ? structuredAlert(subject, data) : data
+          ),
     level: levelOf(type, data),
   };
   const pending = state.pending.getStore();

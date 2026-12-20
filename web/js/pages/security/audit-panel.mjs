@@ -8,6 +8,7 @@ import { FilterBar } from '../../components/list-controls.mjs';
 import { LiveBadge } from '../../components/live-badge.mjs';
 import { useOlderPages } from '../../components/paging.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
+import { overflowTitle } from '../../components/tooltip.mjs';
 import {
   Card,
   DataTable,
@@ -15,14 +16,16 @@ import {
   ErrorNotice,
   Time,
 } from '../../components/ui.mjs';
+import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { dateTime, plural } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { location, setQuery } from '../../lib/router.mjs';
+import { href, jobPath, location, setQuery } from '../../lib/router.mjs';
 import { AUDIT_LIMIT, useAuditLive } from './audit-live.mjs';
 import {
   actorId,
+  isRequestSender,
   targetId,
   dataId,
   Reference,
@@ -38,7 +41,9 @@ import {
  * @returns {string|null} Stable identity, if recorded
  */
 const auditActorId = entry =>
-  actorId(entry.actor, entry.action, entry.actorPersonId);
+  isRequestSender(entry.action, entry.via)
+    ? null
+    : actorId(entry.actor, entry.action, entry.actorPersonId);
 
 /**
  * What the details of an entry say before its data: who did it, through
@@ -75,22 +80,28 @@ const EntryFacts = ({ entry, names }) =>
  * @param {{ entry: any, names: import('./names.mjs').Names }} props - An entry of GET /audit
  * @returns {Markup} The table row
  */
-const AuditRow = ({ entry, names }) =>
-  html`<tr>
-    <td data-label="When" class="small nowrap" title=${dateTime(entry.at)}>
+const AuditRow = ({ entry, names }) => {
+  const principal = auditActorId(entry);
+  const job = principal?.startsWith('j_');
+  return html`<tr>
+    <td data-label="When" class="small nowrap">
       <${Time} at=${entry.at} />
     </td>
     <td data-label="Who" class="small">
-      <${Reference}
-        id=${auditActorId(entry)}
-        value=${entry.actor}
+      <${UserLink}
+        actor=${entry.actor}
+        displayOnly=${isRequestSender(entry.action, entry.via)}
         via=${entry.via}
-        names=${names}
+        at=${entry.at}
+        personId=${principal?.startsWith('pe_') ? principal : null}
+        name=${job ? referenceName(principal, names) : undefined}
+        jobHref=${job && principal ? href(jobPath(principal)) : undefined}
       />
-      <div class="muted">${entry.via}</div>
     </td>
     <td data-label="Action">
-      <code class="truncate" title=${entry.action}>${entry.action}</code>
+      <code class="truncate" ref=${overflowTitle(entry.action)}
+        >${entry.action}</code
+      >
     </td>
     <td data-label="Target" class="small">
       <${Reference}
@@ -119,6 +130,7 @@ const AuditRow = ({ entry, names }) =>
       />
     </td>
   </tr>`;
+};
 
 const FIELDS = [
   {

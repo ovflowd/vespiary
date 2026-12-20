@@ -63,7 +63,7 @@ const NamedIdentity = ({ platform, id, names }) => {
 
   return html`<span class="identity">
     <${PlatformIcon} platform=${platform} label=${platformLabel(platform)} />
-    <${Tooltip} content=${raw}>
+    <${Tooltip} content=${raw === shown || raw === handle ? null : raw}>
       <button type="button" class="identity-name">
         ${shown}${
           handle && handle !== shown

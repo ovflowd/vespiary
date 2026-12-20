@@ -1,7 +1,5 @@
 import {
-  actorOf,
   approvalEffect,
-  decidedWhere,
   DECISIONS,
   decisionText,
   kindLabel,
@@ -85,22 +83,20 @@ export const ApprovalState = ({ state }) =>
       >`;
 
 /**
- * Who asked, and when. The raw actor is the name's tooltip.
+ * Who asked, and when.
  *
  * @param {{ approval: any }} props - The approval
  * @returns {Markup} The line
  */
 const AskedBy = ({ approval }) => {
-  const who = actorOf(approval.requestedBy);
-
   return html`Asked by
-    <strong title=${approval.requestedBy}
-      ><${UserLink}
-        personId=${approval.requesterPersonId}
-        actor=${approval.requestedBy}
-        name=${who.name} /></strong
-    >${who.role ? ` (${who.role})` : ''} ·
-    <${Time} at=${approval.createdAt} />`;
+    <${UserLink}
+      personId=${approval.requesterPersonId}
+      actor=${approval.requestedBy}
+      displayOnly=${approval.kind === 'request'}
+      at=${approval.createdAt}
+    />
+    · <${Time} at=${approval.createdAt} />`;
 };
 
 /**
@@ -149,15 +145,15 @@ const Asked = ({ approval, write }) => {
 const Facts = ({ approval, facts }) => {
   const { job, projectName, nodeName } = facts;
   const verb = DECISIONS[approval.state];
-  const via = decidedWhere(approval);
+
   const decision = verb
     ? html`${verb} by
         <${UserLink}
           personId=${approval.deciderPersonId}
           actor=${approval.decidedBy}
-          name=${actorOf(approval.decidedBy).name}
+          at=${approval.decidedAt}
           via=${approval.decidedVia}
-        />${via ? ` via ${via}` : ''}`
+        />`
     : decisionText(approval);
   const jobLink = approval.jobId
     ? html`<${JobTitle}

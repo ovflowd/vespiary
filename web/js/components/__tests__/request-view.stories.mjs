@@ -88,9 +88,8 @@ export const Closed = {
       canvas.queryByRole('checkbox', { name: 'Close the request' })
     ).toBeNull();
     await expect(canvas.getByRole('button', { name: 'Reopen' })).toBeVisible();
-    await expect(
-      canvas.getByText(/by orchestrator\. Reopen it to reply\./)
-    ).toBeVisible();
+    await expect(canvas.getAllByText('orchestrator')[1]).toBeVisible();
+    await expect(canvas.getByText(/Reopen it to reply/)).toBeVisible();
     await expect(canvas.queryByRole('textbox', { name: 'Reply' })).toBeNull();
     await expect(
       canvas.queryByRole('button', { name: 'Send reply' })
@@ -99,3 +98,23 @@ export const Closed = {
     await expect(args.onReopen).toHaveBeenCalledOnce();
   },
 };
+
+/**
+ * @param {'group' | 'dm'} chatKind - Where the reply will be delivered
+ * @returns {StoryObj<typeof RequestView>} Chat request from a verified person
+ */
+const replyAudience = chatKind => ({
+  args: { data: { ...OPEN, personId: 'person_story', chatKind } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('textbox', { name: 'Reply' })).toBeVisible();
+    const sender = canvas.getByRole('link', { name: 'Claudio' });
+    await expect(sender).toBeVisible();
+    const from = canvas.getByText(`via chat (${chatKind})`, { exact: false });
+    await expect(from).toBeVisible();
+    await expect(from).toContainElement(sender);
+  },
+});
+
+export const GroupReply = { ...replyAudience('group') };
+export const DirectReply = { ...replyAudience('dm') };

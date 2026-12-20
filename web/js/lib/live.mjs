@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 
 import { api } from './api.mjs';
-import { ALERTS_KEPT, EVENT_TYPES, LIVE_RETRY_MS } from './constants.mjs';
+import { EVENT_TYPES, LIVE_RETRY_MS } from './constants.mjs';
 
 /** @import { ConnectionState, LiveEvent } from '../types.d.ts' */
 
@@ -19,9 +19,6 @@ export const CONNECTION_TEXT = Object.freeze({
   open: 'Live',
   offline: 'Offline',
 });
-/** The most recent `alert` events, newest first. */
-export const alerts = signal(/** @type {LiveEvent[]} */ ([]));
-
 /** @type {Set<{ patterns: string[], fn: (event: LiveEvent) => void }>} */
 const subscribers = new Set();
 /** @type {EventSource | null} */
@@ -53,8 +50,7 @@ export const matches = (type, pattern) => {
 };
 
 /**
- * Hands one event of the stream to the alert list and to every matching
- * subscriber.
+ * Hands one event of the stream to every matching subscriber.
  *
  * @param {MessageEvent} message - A named event of the stream, its data the
  * JSON event
@@ -67,10 +63,6 @@ const dispatch = message => {
     event = JSON.parse(message.data);
   } catch {
     return;
-  }
-
-  if (event.type === 'alert') {
-    alerts.value = [event, ...alerts.value].slice(0, ALERTS_KEPT);
   }
 
   for (const subscriber of subscribers) {

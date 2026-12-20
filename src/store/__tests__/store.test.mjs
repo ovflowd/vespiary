@@ -89,6 +89,7 @@ for (const driver of DRIVERS) {
         '040_review_attempt',
         '041_review_cutoff',
         '042_personal_context_owners',
+        '043_reply_project',
       ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
@@ -121,6 +122,7 @@ for (const driver of DRIVERS) {
         '040_review_attempt',
         '041_review_cutoff',
         '042_personal_context_owners',
+        '043_reply_project',
       ]);
       await store.all('SELECT publication, actor_person_id FROM audit');
       await store.all('SELECT decider_person_id FROM approvals');
@@ -182,6 +184,34 @@ for (const driver of DRIVERS) {
       assert.equal(applied[0], '022_request_followups');
       await fresh.store.all('SELECT parent_request_id FROM requests');
       await fresh.store.all('SELECT platform_message_id FROM replies');
+    });
+
+    it('scopes existing replies to their job project on upgrade', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const { store } = fresh;
+      await migrate(store, { migrations: MIGRATIONS.slice(0, 42) });
+      await store.run(
+        `INSERT INTO jobs (id, project_id, title, prompt, kind, provider, mode, rank,
+          state, max_attempts, created_by, created_at, updated_at)
+         VALUES ('job','private','t','t','agent','codex','ro',1,'succeeded',1,'user',1,1)`
+      );
+      await store.run(
+        `INSERT INTO requests (id,title,text,source,from_label,job_id,status,created_at,updated_at)
+         VALUES ('a','t','t','web','user','job','open',1,1),
+                ('b','t','t','chat','user',NULL,'open',1,1)`
+      );
+      await store.run(
+        `INSERT INTO replies (id, request_id, text, by, at, delivered_at)
+         VALUES ('1','a','secret','agent',1,2), ('2','b','general','agent',1,NULL)`
+      );
+      await migrate(store);
+      const replies = await store.all(
+        'SELECT project_id FROM replies ORDER BY id'
+      );
+      assert.deepEqual(
+        replies.map(row => row.project_id),
+        ['private', null]
+      );
     });
 
     it('preserves audit history on upgrade and never reuses a pruned position', async () => {

@@ -60,7 +60,9 @@ export const Collapsed = {};
 export const Short = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByTitle('npm test'));
+    await userEvent.click(
+      canvas.getByText('npm test', { selector: 'summary code' })
+    );
     await expect(canvas.getByText('All tests passed.')).toBeVisible();
     await expect(
       canvas.getByRole('button', { name: 'Copy command' })
@@ -108,7 +110,11 @@ export const RedactedCommands = {
           canvasElement.querySelectorAll('.command')[index]
         );
         const canvas = within(row);
-        await userEvent.click(canvas.getByTitle(expected));
+        const summary = /** @type {HTMLElement} */ (
+          row.querySelector('summary')
+        );
+        await expect(summary).not.toHaveTextContent('canary');
+        await userEvent.click(summary);
         await expect(row.querySelector('.snippet code')?.textContent).toBe(
           expected
         );
@@ -137,7 +143,9 @@ export const Long = {
   args: { output: `${'passing test\n'.repeat(500)}Complete` },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByTitle('npm test'));
+    await userEvent.click(
+      canvas.getByText('npm test', { selector: 'summary code' })
+    );
     const toggle = canvas.getByText('Show all (501 lines)');
     await userEvent.click(toggle);
     await expect(canvas.getByText(/Complete/u)).toBeVisible();
@@ -153,7 +161,9 @@ export const FailedCommand = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByTitle('npm test'));
+    await userEvent.click(
+      canvas.getByText('npm test', { selector: 'summary code' })
+    );
     await expect(canvas.getByText('Expected 42, received 0.')).toBeVisible();
   },
 };

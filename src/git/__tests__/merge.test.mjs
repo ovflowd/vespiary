@@ -12,6 +12,7 @@ import { fastForward } from '../fast-forward.mjs';
 import { approver } from '../land.mjs';
 import { control, controls, nextEntry, readLane, saveLane } from '../merge.mjs';
 import { processProject, tick } from '../processor.mjs';
+import { saveOutcome } from '../queue-audit.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Lane} from '../merge.mjs' */
 
@@ -1219,3 +1220,46 @@ for (const terminal of ['stopped', 'blocked']) {
     );
   });
 }
+
+it('retires approved reviews on every confirmed landing', async () => {
+  for (const outcome of [
+    undefined,
+    'landed',
+    'landed-descendant',
+    'not-landed',
+  ]) {
+    await using t = await createTestServices();
+    const ctx = /** @type {ModuleContext} */ (/** @type {unknown} */ (t));
+    const old = {
+      project: 'p',
+      key: 'k',
+      name: 'project',
+      base: 'main',
+      paused: false,
+      entries: [],
+    };
+    const landed = outcome !== 'not-landed';
+    const entry = {
+      id: 'work',
+      priority: 0,
+      review: 'review',
+      head: 'head',
+      reviewedAt: 1,
+      depends: [],
+      state: landed ? 'landed' : 'unknown: verify',
+    };
+    await saveOutcome(
+      ctx,
+      old,
+      { ...old, entries: [entry] },
+      { entry, outcome }
+    );
+    const recoveries = t
+      .eventsOf('alert')
+      .filter(e => e.data.resolves === 'review.autopilot');
+    assert.deepEqual(
+      recoveries.map(e => e.subjectId),
+      landed ? ['work'] : []
+    );
+  }
+});

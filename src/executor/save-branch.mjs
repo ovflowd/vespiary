@@ -16,16 +16,16 @@ import { bestEffort } from './runtime.mjs';
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {string} jobId - The job
  * @param {string} text - The alert
- * @param {boolean|undefined} security - Notify the owner immediately
+ * @param {string} [kind] - Branch or verification failure
  * @returns {Promise<void>}
  */
-export const alert = async (runtime, jobId, text, security = false) => {
+export const alert = async (runtime, jobId, text, kind = 'job') => {
   try {
     await runtime.ctx.services.eventsLog.append('alert', {
       subject: { kind: 'job', id: jobId },
       data: {
-        level: security ? 'error' : 'warn',
-        kind: security ? 'security' : 'job',
+        level: kind === 'security' ? 'error' : 'warn',
+        kind,
         jobId,
         text,
       },
@@ -98,14 +98,17 @@ export const commitAndPush = async (runtime, item, settings) => {
 export const reportBranchError = async (runtime, item, gitError, security) => {
   if (security && gitError) {
     runtime.log.error({ jobId: item.id }, gitError);
-    await alert(runtime, item.id, `Job ${item.id}: ${gitError}`, true);
+    await alert(runtime, item.id, `Job ${item.id}: ${gitError}`, 'security');
     return gitError;
   }
   if (gitError) {
     await alert(
       runtime,
       item.id,
-      `Job ${item.id} finished, but its branch was not saved: ${gitError}`
+      /reject/i.test(gitError)
+        ? 'Branch not saved: the job finished but pushing its branch to GitHub was rejected'
+        : 'Branch not saved: the job finished but its branch could not be pushed',
+      'branch.unsaved'
     );
   }
 };

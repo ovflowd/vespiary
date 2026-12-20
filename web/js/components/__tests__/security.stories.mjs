@@ -83,7 +83,7 @@ export const LongData = {
     );
     await expect(root.querySelector('.badge + .badge')).toHaveAttribute(
       'title',
-      `purpose=${entry.data.purpose}`
+      entry.data.purpose
     );
     await expect(
       root.querySelector(`a[href="#/jobs/${job}"]`)
@@ -150,9 +150,11 @@ export const UnresolvedOnPhone = {
   play: async context => {
     await fits(context);
     const actor = 'job:j_01ma4x5v3pxxekvtdmf97r';
-    await expect(context.canvasElement).not.toHaveTextContent(actor);
     await expect(
-      context.canvasElement.querySelector(`[title="${actor}"]`)
+      context.canvasElement.querySelector('.user-link')
+    ).not.toHaveTextContent(actor);
+    await expect(
+      context.canvasElement.querySelector('.user-link')
     ).toHaveTextContent('Job');
   },
 };
@@ -193,10 +195,11 @@ export const RawEvidence = {
   args: { entries: [{ ...entry, data: null }] },
   play: async ({ canvasElement: root }) => {
     await waitFor(() => expect(root).toHaveTextContent('Release bot'));
-    for (const value of [entry.actor, account]) {
-      await expect(root).not.toHaveTextContent(value);
-      await expect(root.querySelector(`[title="${value}"]`)).toBeVisible();
-    }
+    await expect(root.querySelector('.user-link')).toHaveAccessibleDescription(
+      new RegExp(entry.actor)
+    );
+    await expect(root).not.toHaveTextContent(account);
+    await expect(root.querySelector(`[title="${account}"]`)).toBeVisible();
     const copy = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(
       undefined
     );
@@ -424,6 +427,6 @@ export const ForbiddenLookup = {
     await waitFor(() => expect(root).toHaveTextContent('Release bot'));
     const link = root.querySelector(`a[href="#/jobs/${job}"]`);
     await expect(link).toHaveTextContent('Job');
-    await expect(link?.parentElement).toHaveAttribute('title', entry.actor);
+    await expect(link).toHaveAccessibleDescription(new RegExp(entry.actor));
   },
 };

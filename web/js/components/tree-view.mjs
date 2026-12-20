@@ -204,7 +204,11 @@ const TreeItem = ({ row, open, selected, focusable, onClick, onFocus }) => {
         ? html`<${Icon} name="down" />`
         : html`<${StatusMark} status=${node.file?.status ?? ''} />`
     }
-    <span class="tree-name" title=${node.path}>${node.name}</span>
+    <span
+      class="tree-name"
+      title=${node.path === node.name ? undefined : node.path.slice(0, -node.name.length)}
+      >${node.name}</span
+    >
     ${dir ? html`<span class="muted small">${node.files}</span>` : null}
     <${LineCounts} additions=${node.additions} deletions=${node.deletions} />
   </li>`;

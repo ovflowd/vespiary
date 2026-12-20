@@ -341,9 +341,6 @@ export const DEADLINE_HOURS_MS = 48 * 60 * 60 * 1000;
 /** Prefix of every path the dashboard calls. */
 export const API_BASE = '/api/v1';
 
-/** How many `alert` events the dashboard keeps. */
-export const ALERTS_KEPT = 20;
-
 /** Pause before reopening the event stream after the browser gave up on it. */
 export const LIVE_RETRY_MS = 5000;
 

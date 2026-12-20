@@ -406,3 +406,56 @@ export const Toggletip = ({ label, icon, children, class: extra }) => {
       ${children}
     </div>`;
 };
+
+/**
+ * @param {HTMLElement} node - Single-line label
+ * @param {(clipped:boolean)=>void} report - Update when available width changes
+ * @returns {()=>void} Stop observing the label
+ */
+const observeWidth = (node, report) => {
+  /** Compare the full line with the space left by adjacent icons. */
+  const measure = () => report(node.scrollWidth > node.clientWidth);
+  measure();
+  const observer = new ResizeObserver(measure);
+  observer.observe(node);
+  return () => observer.disconnect();
+};
+
+/**
+ * Remeasure when content changes even if the column stays the same width.
+ * @param {string} value - Text being measured
+ * @returns {[import('preact').RefCallback<HTMLElement>, boolean]} Label ref and overflow state
+ */
+export const useTruncated = value => {
+  const [clipped, setClipped] = useState(false);
+  const ref = useCallback(
+    /** @param {HTMLElement|null} node - Label */ node => {
+      if (!node) {
+        return undefined;
+      }
+      return observeWidth(node, setClipped);
+    },
+    [value]
+  );
+  return [ref, clipped];
+};
+
+/**
+ * Restore the full text of an ellipsized native label only while it is cut.
+ * @param {string} text - Full value
+ * @param {string} [extra] - Evidence available even when the value fits
+ * @returns {import('preact').RefCallback<HTMLElement>} Ref for the label
+ */
+export const overflowTitle = (text, extra) => node => {
+  if (!node) {
+    return undefined;
+  }
+  return observeWidth(node, clipped => {
+    const title = clipped ? text : extra;
+    if (title && (clipped || !node.textContent?.includes(title))) {
+      node.title = title;
+    } else {
+      node.removeAttribute('title');
+    }
+  });
+};

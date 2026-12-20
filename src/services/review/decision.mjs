@@ -172,11 +172,7 @@ async function escalate(ctx, reason) {
   );
   data.approvalId = approval.id;
   data.reason = reason;
-  await save(
-    ctx,
-    'needs owner',
-    `${reason} Owner decision ${approval.ref} required.\n${history}`
-  );
+  await save(ctx, 'needs owner', 'Review stuck: owner decision required');
 }
 
 /** @param {Context} ctx - Locked work
@@ -203,7 +199,7 @@ async function approve(ctx, job, owner) {
       },
     });
   }
-  await save(ctx, 'approved', `Ready to land ${work.branch} at ${head}.`);
+  await save(ctx, 'approved', 'Ready to land');
 }
 
 /** Consume an owner decision once, under the same lock as its next action.

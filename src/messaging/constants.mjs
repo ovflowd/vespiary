@@ -252,3 +252,6 @@ export const WEB_MESSAGE_FILES = 10;
 
 /** The longest message the dashboard sends. */
 export const WEB_MESSAGE_CHARS = 8000;
+
+/** Maximum notification body length in the outbox. */
+export const NOTIFICATION_CHARS = 6000;

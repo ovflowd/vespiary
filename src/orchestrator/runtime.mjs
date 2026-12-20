@@ -325,7 +325,7 @@ export class OrchestratorRuntime {
    * @param {string} kind - The alert's kind
    * @param {'info' | 'warn' | 'error'} level - How bad it is
    * @param {string} text - What to tell them
-   * @param {{ broadcast?: boolean }} [options] - Send it to every channel
+   * @param {{ broadcast?: boolean,details?:Record<string,unknown> }} [options] - Send it to every channel
    * whatever the progress level
    * @returns {Promise<void>}
    */
@@ -334,6 +334,7 @@ export class OrchestratorRuntime {
       level,
       kind,
       text,
+      ...(options.details && { details: options.details }),
       ...(options.broadcast && { broadcast: true }),
     });
   }
@@ -344,8 +345,8 @@ export class OrchestratorRuntime {
    * @param {Extract<GuardAction, { type: 'alert' }>} action - The alert
    * @returns {Promise<void>}
    */
-  async raise({ kind, level, text, broadcast }) {
-    await this.alert(kind, level, text, { broadcast });
+  async raise({ kind, level, text, broadcast, details }) {
+    await this.alert(kind, level, text, { broadcast, details });
   }
 
   /**

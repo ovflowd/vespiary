@@ -185,9 +185,7 @@ export const LoginBadge = ({ provider }) => {
           detail="Not logged in. This node runs none of its jobs and doesn’t use it as orchestrator, so it needs no login."
           >not needed<//
         >`
-      : html`<${Badge} detail="Not logged in. The provider is disabled."
-          >disabled<//
-        >`;
+      : html`<${Badge} detail="Not logged in.">disabled<//>`;
   }
 
   if (authenticated === false) {

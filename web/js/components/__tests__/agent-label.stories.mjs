@@ -37,7 +37,7 @@ export const CopyModel = {
   play: async ({ canvas }) => {
     const button = canvas.getByRole('button', { name: /6.3 Astra/ });
     await expect(button).toHaveAccessibleDescription(
-      'OpenAI Codex: gpt-6.3-astra, high · team-west'
+      'OpenAI Codex: gpt-6.3-astra · team-west'
     );
     await expect(canvas.getAllByRole('tooltip', { hidden: true })).toHaveLength(
       1
@@ -107,9 +107,7 @@ export const ProviderDefault = {
     await expect(canvas.queryByRole('button')).toBeNull();
     await expect(canvas.queryByText('high')).toBeNull();
     await userEvent.tab();
-    await expect(canvas.getByRole('tooltip')).toHaveTextContent(
-      'OpenAI Codex: default'
-    );
+    await expect(canvas.getByRole('tooltip')).toHaveTextContent('OpenAI Codex');
     await userEvent.keyboard('{Escape}');
     await expect(canvas.queryByRole('tooltip')).toBeNull();
   },

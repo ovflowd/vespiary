@@ -83,6 +83,15 @@ const FIELDS = new Map([
 ]);
 
 /**
+ * Request approvals filed by the daemon can carry the original sender label.
+ * @param {string} action - Audit action
+ * @param {string|undefined} via - Recorded transport
+ * @returns {boolean} Whether the actor may be a sender label
+ */
+export const isRequestSender = (action, via) =>
+  action === 'approval.request' && via === 'daemon';
+
+/**
  * Token and passkey actors contain arbitrary labels, even on agent calls.
  *
  * @param {string} value - Actor or approver
@@ -267,7 +276,7 @@ export const Reference = ({ value, id, names, evidence, via }) => {
       description=${value}
     />`;
   } else if (path) {
-    label = html`<a href=${href(path)}>${label}</a>`;
+    label = html`<a href=${href(path)} title=${value}>${label}</a>`;
   } else if (id.startsWith('p_')) {
     label = html`<${ProjectLink}
       project=${names.projects?.get(id)}
@@ -279,5 +288,5 @@ export const Reference = ({ value, id, names, evidence, via }) => {
       >${label} <span class="muted small">(${value})</span></span
     >`;
   }
-  return html`<span class="reference truncate" title=${value}>${label}</span>`;
+  return html`<span class="reference truncate">${label}</span>`;
 };

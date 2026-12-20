@@ -18,7 +18,7 @@ import {
   facets,
 } from './memory-content.mjs';
 import { similarities, unchangedEmbedding } from './memory-embeddings.mjs';
-import { preview, markdown } from './memory-markdown.mjs';
+import { preview, markdown, fileResult } from './memory-markdown.mjs';
 import { retrieve, previewRetrieval } from './memory-retrieval.mjs';
 import { proposals } from './memory-suggestions.mjs';
 import { cleanRecord } from './memory-validation.mjs';
@@ -217,12 +217,12 @@ const importFiles = async (deps, p, q) => {
         scope: kind,
         projectId: project,
       });
-      const plan = preview(q, rows);
+      const plans = preview(q, rows);
       if (q.action === 'preview') {
-        return plan;
+        return fileResult(plans, q.perFile);
       }
       const ids = [];
-      for (const section of plan.sections) {
+      for (const section of plans.flatMap(plan => plan.sections)) {
         const id = await write(deps, p, {
           ...section,
           action: 'import',
@@ -232,7 +232,7 @@ const importFiles = async (deps, p, q) => {
         });
         ids.push(id);
       }
-      return { ids, duplicates: plan.duplicates };
+      return fileResult(plans, q.perFile, ids);
     },
     { serializable: true }
   );

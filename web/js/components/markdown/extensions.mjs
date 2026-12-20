@@ -35,12 +35,12 @@ const blockLine = (state, line) =>
 const DETAILS_TAG = /^<(\/?)details>\s*$/i;
 
 /**
- * Finds tag lines protected by matched backticks in a paragraph.
+ * Reads a paragraph without letting disclosure tags interrupt it.
  * @param {any} state - Parser probe state
  * @param {number} end - Container boundary
- * @returns {Set<number>} Protected line numbers
+ * @returns {string} Paragraph source
  */
-const codeSpanTags = (state, end) => {
+const paragraphSource = (state, end) => {
   const start = state.line;
   const terminators = state.md.block.ruler
     .getRules('paragraph')
@@ -48,8 +48,10 @@ const codeSpanTags = (state, end) => {
   let stop = start + 1;
   for (; stop < end && !state.isEmpty(stop); stop++) {
     const indent = state.sCount[stop] - state.blkIndent;
-    if (indent < 0) {
-      break;
+    // List paragraphs can continue across an outdent. Markdown-it marks
+    // lazy quote lines with a negative count and skips terminators there.
+    if (state.sCount[stop] < 0) {
+      continue;
     }
     if (
       indent < 4 &&
@@ -61,12 +63,22 @@ const codeSpanTags = (state, end) => {
       break;
     }
   }
+  return state.getLines(start, stop, state.blkIndent, false);
+};
+
+/**
+ * Finds tag lines protected by matched backticks in a paragraph.
+ * @param {any} state - Parser probe state
+ * @param {number} start - First paragraph line
+ * @param {string} paragraph - Markdown inline source
+ * @returns {Set<number>} Protected line numbers
+ */
+const codeSpanTags = (state, start, paragraph) => {
   // Markdown-it's block input has already had NULs replaced. Mark each tag
   // so its line survives the inline parser's code span whitespace folding.
-  const source = state
-    .getLines(start, stop, state.blkIndent, false)
+  const source = paragraph
     .split('\n')
-    .map((/** @type {string} */ line, /** @type {number} */ index) =>
+    .map((line, index) =>
       DETAILS_TAG.test(line.trim()) ? `\0${start + index}\0${line}` : line
     )
     .join('\n');
@@ -75,7 +87,10 @@ const codeSpanTags = (state, end) => {
   // Keep definitions visible, but let only the real inline pass number footnotes.
   const env = {
     ...state.env,
-    footnotes: { refs: { ...state.env.footnotes?.refs } },
+    footnotes: {
+      refs: { ...state.env.footnotes?.refs },
+      list: /** @type {{ tokens?: Token[] }[]} */ ([]),
+    },
   };
   state.md.inline.parse(source, state.md, env, tokens);
   const protectedLines = new Set();
@@ -89,6 +104,50 @@ const codeSpanTags = (state, end) => {
     }
   };
   tokens.forEach(visit);
+  for (const note of env.footnotes.list) {
+    note.tokens?.forEach(visit);
+  }
+  return protectedLines;
+};
+
+/**
+ * Markdown-it tests quote continuations before parsing the paragraphs.
+ * Restore the quote markers already consumed and let the block parser
+ * find the paragraphs, including any lazy continuation lines.
+ * @param {any} state - Blockquote probe state
+ * @param {number} tag - Candidate line
+ * @param {number} end - Container boundary
+ * @returns {Set<number>} Protected line numbers
+ */
+const quoteSpanTags = (state, tag, end) => {
+  const { line } = state;
+  const lines = [];
+  for (let i = line; i < end; i++) {
+    if (i >= tag && state.isEmpty(i)) {
+      break;
+    }
+    const prefix = i < tag && state.sCount[i] >= 0 ? '> ' : '';
+    lines.push(
+      prefix + state.getLines(i, i + 1, i < tag ? 0 : state.blkIndent, false)
+    );
+  }
+  /** @type {Token[]} */
+  const blocks = [];
+  state.md.block.parse(
+    lines.join('\n'),
+    state.md,
+    { skipDetails: true },
+    blocks
+  );
+  const protectedLines = new Set();
+  for (const token of blocks) {
+    if (token.type === 'inline' && token.map && token.map[1] > tag - line) {
+      const spans = codeSpanTags(state, line + token.map[0], token.content);
+      for (const span of spans) {
+        protectedLines.add(span);
+      }
+    }
+  }
   return protectedLines;
 };
 
@@ -101,21 +160,31 @@ const codeSpanTags = (state, end) => {
  * @returns {boolean} Whether the tag belongs to a code span
  */
 const inCodeSpan = (state, start, end) => {
-  if (state.parentType !== 'paragraph') {
+  if (state.parentType !== 'paragraph' && state.parentType !== 'blockquote') {
     return false;
   }
   const { line, blkIndent, level } = state;
-  const key = `${line}:${end}:${blkIndent}:${level}`;
+  const quote = state.parentType === 'blockquote';
+  const key = `${state.parentType}:${line}:${end}:${blkIndent}:${level}`;
   if (state.detailsSpan?.key !== key) {
     if (
       !state.src.slice(state.bMarks[line], state.bMarks[start]).includes('`')
     ) {
       return false;
     }
-    state.detailsSpan = { key, lines: codeSpanTags(state, end) };
+    const lines = quote
+      ? quoteSpanTags(state, start, end)
+      : codeSpanTags(state, line, paragraphSource(state, end));
+    state.detailsSpan = { key, lines };
   }
   return state.detailsSpan.lines.has(start);
 };
+
+/**
+ * @param {number} indent - Indentation relative to the disclosure container
+ * @returns {boolean} Whether a disclosure tag can occur here
+ */
+const validDetailsIndent = indent => indent >= 0 && indent < 4;
 
 /**
  * Ends lookahead at the next tag in the current Markdown container.
@@ -128,7 +197,7 @@ const inCodeSpan = (state, start, end) => {
 const detailsBoundaryRule = (state, start, end, silent) => {
   const boundary = state.detailsBoundary;
   const indent = state.sCount[start] - boundary.indent;
-  if (indent < 0 || indent >= 4) {
+  if (!validDetailsIndent(indent)) {
     return false;
   }
   const tag = DETAILS_TAG.exec(blockLine(state, start));
@@ -185,19 +254,21 @@ const findDetailsClose = (state, start, end) => {
  * @returns {boolean} Whether a complete details block was recognized
  */
 export const detailsRule = (state, start, end, silent) => {
+  if (state.env.skipDetails) {
+    return false;
+  }
   if (state.detailsBoundary) {
     return detailsBoundaryRule(state, start, end, silent);
   }
   const indent = state.sCount[start] - state.blkIndent;
-  if (indent < 0 || indent >= 4) {
+  if (!validDetailsIndent(indent)) {
     return false;
   }
   const summaryIndent = state.sCount[start + 1] - state.blkIndent;
   if (
     DETAILS_TAG.exec(blockLine(state, start))?.[1] !== '' ||
     start + 2 >= end ||
-    summaryIndent < 0 ||
-    summaryIndent >= 4 ||
+    !validDetailsIndent(summaryIndent) ||
     state.level >= state.md.options.maxNesting
   ) {
     return false;

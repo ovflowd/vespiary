@@ -48,6 +48,17 @@ export const reportQuery = z.strictObject({ node: nodeRef });
  * @returns {Promise<void>}
  */
 const raiseAlert = async (ctx, report, state) => {
+  if (report.apply && !report.alert && state.lastAlertAt) {
+    await ctx.services.eventsLog.append('alert', {
+      subject: { kind: 'node', id: ctx.nodeId },
+      data: {
+        kind: 'disk.normal',
+        level: 'info',
+        text: 'Disk pressure cleared',
+      },
+    });
+    delete state.lastAlertAt;
+  }
   if (
     !report.alert ||
     !report.apply ||
@@ -62,7 +73,9 @@ const raiseAlert = async (ctx, report, state) => {
     data: {
       level: report.level === 'critical' ? 'error' : 'warn',
       kind: 'disk',
-      text: report.alert,
+      subjectTitle: ctx.config.cluster.nodeName,
+      text: `Disk ${Math.round(report.disk.usedPct)}% full on ${ctx.config.cluster.nodeName}: cleanup is running in ${report.level} mode`,
+      details: { usedPct: report.disk.usedPct, mode: report.level },
     },
   });
 };

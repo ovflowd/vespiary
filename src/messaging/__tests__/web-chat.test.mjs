@@ -545,6 +545,80 @@ describe('dashboard chat', () => {
     assert.equal(replies[0]?.requestId, request.id);
   });
 
+  for (const [timing, expected] of /** @type {const} */ ([
+    ['before', 0],
+    ['after', 1],
+    ['after legacy', 1],
+    ['after retried legacy', 2],
+  ])) {
+    it(`protects dashboard replies when project access ends ${timing} delivery`, async t => {
+      const project = await createProject(
+        d.services,
+        `relay-${timing.replaceAll(' ', '-')}`
+      );
+      const poster = await signIn(`Poster-${timing}`, {
+        roles: ['member'],
+        permissions: { actions: ['ask'], projects: [project.name] },
+      });
+      const request = await d.services.requests.post({
+        source: 'web',
+        personId: poster.id,
+        fromLabel: 'Poster',
+        text: 'What happened?',
+      });
+      // Pause the event-driven sweep until the intended delivery point.
+      const pending = t.mock.method(
+        d.services.requests,
+        'undeliveredReplies',
+        async () => []
+      );
+      const reply = await d.services.requests.reply(
+        request.id,
+        'Private result',
+        {
+          by: 'orchestrator',
+          projectId: project.id,
+        }
+      );
+      const hub = module.hub();
+      assert.ok(hub);
+      if (timing.endsWith('legacy')) {
+        const message = await d.services.webChat.append({
+          personId: poster.id,
+          direction: 'out',
+          kind: 'text',
+          requestId: request.id,
+          text: reply.text,
+        });
+        // An interrupted relay leaves the first copy untracked when the sweep retries.
+        if (timing === 'after legacy') {
+          await d.services.requests.markDelivered(reply.id, String(message.id));
+        }
+      }
+      if (timing !== 'before') {
+        pending.mock.restore();
+        await hub.sweepReplies();
+        const messages = await d.services.webChat.list(poster.id);
+        assert.equal(messages.length, expected);
+        assert.match(messages[0]?.text ?? '', /Private result/);
+      }
+      await d.services.people.update(poster.id, {
+        permissions: { actions: ['ask'], projects: [] },
+      });
+      if (timing === 'before') {
+        pending.mock.restore();
+      }
+      await hub.sweepReplies();
+      const restricted = await send(poster.headers, 'GET', '/messages?after=0');
+      assert.deepEqual(restricted.body.messages, []);
+      assert.equal(restricted.body.unread, 0);
+      await d.services.people.update(poster.id, { permissions: null });
+      await hub.sweepReplies();
+      const restored = await d.services.webChat.list(poster.id);
+      assert.equal(restored.length, expected);
+    });
+  }
+
   it('drops a reply when another person aliases the deleted poster ID', async () => {
     const poster = await signIn('DeletedPoster');
     const request = await d.services.requests.post({

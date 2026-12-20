@@ -91,7 +91,7 @@ describe('LoginBadge', () => {
     );
     assert.deepEqual(
       loginCell({ ...loggedOut, enabled: false, login: { needed: false } }),
-      'disabled / Not logged in. The provider is disabled.'
+      'disabled / Not logged in.'
     );
     assert.deepEqual(
       loginCell({ ...loggedOut, enabled: true, login: { needed: true } }),

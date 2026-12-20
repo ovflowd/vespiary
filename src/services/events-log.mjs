@@ -3,6 +3,7 @@ import { every } from '#core/schedule.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
 import { deliveryData, scrubActor } from '#services/logs.mjs';
 
+import { currentAlerts } from './alerts.mjs';
 import {
   EVENT_LIST_LIMIT,
   EVENT_TAIL_BATCH,
@@ -141,7 +142,8 @@ const list = async ({ store }, query = {}) => {
  * - A page cursor and exact types
  * @returns {Promise<VespiaryEvent[]>} The events
  */
-const recent = async ({ store }, query = {}) => {
+const recent = async (deps, query = {}) => {
+  const { store } = deps;
   const { where, params } = whereClause([
     query.before && ['id < ?', query.before],
     query.types?.length && [`type IN ${sqlList(query.types)}`, ...query.types],
@@ -151,7 +153,11 @@ const recent = async ({ store }, query = {}) => {
     [...params, clampLimit(query.limit, RECENT_LIMIT, MAX_LIST_LIMIT)]
   );
 
-  return rows.map(toEvent);
+  const events = rows.map(toEvent);
+  if (query.types?.length !== 1 || query.types[0] !== 'alert') {
+    return events;
+  }
+  return currentAlerts(deps, events, id => orchestratorState(deps, id));
 };
 
 /**

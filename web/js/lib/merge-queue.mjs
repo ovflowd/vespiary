@@ -56,3 +56,30 @@ export function mergeBadge(e) {
     link,
   };
 }
+
+/** @param {any} e - Reviewed work
+ * @param {any} lane - Project grant */
+export function approval(e, lane) {
+  if (
+    e.approved &&
+    e.approvedBase === e.base &&
+    e.approvedHead === e.candidate
+  ) {
+    return 'Approved';
+  }
+  if (e.state === 'landed' || e.state === 'landing') {
+    return 'Authorized';
+  }
+  if (e.state === 'needs decision') {
+    return 'Needs approval';
+  }
+  if (
+    lane.grant?.until > Date.now() &&
+    lane.grant.since <= e.reviewedAt &&
+    lane.grant.actor !== e.author &&
+    lane.grant.actor !== e.requester
+  ) {
+    return 'Standing';
+  }
+  return 'Pending';
+}

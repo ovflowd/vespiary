@@ -12,7 +12,7 @@ import {
   requireRead,
   requireRole,
 } from '../auth/guard.mjs';
-import { requestPosterOf, visibleRequest } from '../auth/scope.mjs';
+import { readScope, requestPosterOf, visibleRequest } from '../auth/scope.mjs';
 import {
   actorOf,
   audit,
@@ -48,6 +48,7 @@ export const cleanupBody = z.strictObject({});
 export const replyBody = z.strictObject({
   text: requestTextSchema,
   close: z.boolean().optional(),
+  projectId: z.string().min(1).max(100).optional(),
 });
 
 /**
@@ -59,11 +60,13 @@ export const replyBody = z.strictObject({
  */
 const listRequests = async (ctx, request) => {
   const query = validate(listQuery, request.query, 'query');
+  const auth = authOf(request);
   const filters = {
     ...query,
-    personId: requestPosterOf(authOf(request)),
+    personId: requestPosterOf(auth),
   };
-  const requests = await ctx.services.requests.list(filters);
+  const scope = await readScope(ctx.services, auth);
+  const requests = await ctx.services.requests.list(filters, scope);
   const total = await ctx.services.requests.count(filters);
   const groups = await ctx.services.requests.countGroups(filters.personId);
   return { requests, total, groups };
@@ -138,6 +141,7 @@ const replyToRequest = async (ctx, request, reply) => {
   const created = await ctx.services.requests.reply(id, body.text, {
     ...actorOf(request),
     close: body.close,
+    projectId: body.projectId,
     agentOnly: authOf(request).role !== 'admin',
   });
 

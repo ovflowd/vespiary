@@ -109,6 +109,9 @@ const recentInScope = async (ctx, query, filter) => {
   for (let page = 0; page < RECENT_SCAN_PAGES; page++) {
     const events = await ctx.services.eventsLog.recent({
       before,
+      ...(query.types?.length === 1 && query.types[0] === 'alert'
+        ? { types: query.types }
+        : {}),
       limit: REPLAY_PAGE,
     });
 

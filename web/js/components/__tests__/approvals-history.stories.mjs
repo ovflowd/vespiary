@@ -21,10 +21,11 @@ const approval = index => ({
   ref: `R${String(index).padStart(3, '0')}`,
   kind: 'git.push',
   summary: index === 7 ? 'push hotfix to main' : `push branch ${index}`,
-  requestedBy: 'token:orch',
+  requestedBy: index ? 'token:orch' : 'review-autopilot',
   jobId: null,
   state: index % 3 ? 'approved' : 'denied',
-  decidedBy: 'person:robin',
+  decidedBy: 'passkey:Linux PC',
+  deciderPersonId: 'pe_01ma4x5v3pxxekvtdmf97q',
   decidedVia: 'dashboard',
   createdAt: Date.now() - (index + 2) * MINUTE,
   expiresAt: Date.now() + MINUTE,
@@ -58,6 +59,13 @@ export default {
     const real = globalThis.fetch;
     globalThis.fetch = async input => {
       const url = new URL(String(input), location.href);
+      if (url.pathname.endsWith('/api/v1/people')) {
+        return Response.json({
+          people: [
+            { id: ALL[0].deciderPersonId, name: 'Claudio', roles: ['owner'] },
+          ],
+        });
+      }
       if (!url.pathname.endsWith('/api/v1/approvals')) {
         return real(input);
       }
@@ -131,5 +139,21 @@ export const KeyboardFallback = {
     await userEvent.keyboard('{Enter}');
     const end = await canvas.findByText('No older entries');
     await expect(end).toHaveFocus();
+  },
+};
+
+/** @type {StoryObj<typeof HistoryView>} */
+export const Identities = {
+  play: async ({ canvas }) => {
+    const table = await canvas.findByRole('table');
+    const [link] = await within(table).findAllByRole('link', {
+      name: 'Claudio',
+    });
+    await expect(link.querySelectorAll('svg')).toHaveLength(1);
+    await expect(link).toHaveAccessibleDescription(
+      `owner · Passkey: Linux PC · via dashboard · ${new Date(ALL[0].decidedAt).toISOString()}`
+    );
+    await expect(link.parentElement?.innerText).toBe(link.innerText);
+    await expect(canvas.getByText('review-autopilot')).toBeVisible();
   },
 };

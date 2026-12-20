@@ -1,0 +1,127 @@
+.alert-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.6rem 0;
+}
+.alert-item {
+  --stripe: var(--info);
+  border-inline-start: 3px solid var(--stripe);
+  margin-block: 0.45rem;
+  padding-inline: 0.65rem;
+  container-type: inline-size;
+}
+.alert-item.warning {
+  --stripe: var(--warn);
+}
+.alert-item.critical {
+  --stripe: var(--danger);
+}
+.alert-item.success {
+  --stripe: var(--ok);
+}
+.alert-line,
+.alert-occurrence,
+.alert-ref,
+.alert-revision {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.alert-line {
+  min-height: 2.6rem;
+  flex-wrap: wrap;
+}
+.alert-line button.alert-toggle {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  justify-content: start;
+  padding: 0.25rem;
+  gap: 0.4rem;
+  color: var(--text);
+  text-align: left;
+}
+.alert-toggle svg {
+  color: var(--stripe);
+  flex: none;
+}
+.alert-title,
+.alert-ref span:last-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.alert-ref {
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  padding: 0.18rem 0.4rem;
+  max-width: 28%;
+  font-size: 0.875rem;
+}
+.alert-time {
+  margin-inline-start: auto;
+}
+.alert-details {
+  padding: 0.5rem;
+  overflow-wrap: anywhere;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}
+.alert-occurrence {
+  flex-wrap: wrap;
+  padding: 0.35rem 0;
+  justify-content: space-between;
+}
+.alert-details table {
+  width: 100%;
+  font-size: 0.875rem;
+}
+.alert-details :is(th, td) {
+  white-space: normal;
+  padding: 0.25rem;
+}
+.alerts input {
+  display: block;
+  width: 100%;
+}
+@container (max-width:42rem) {
+  .alert-line button.alert-toggle {
+    flex-basis: 100%;
+  }
+  .alert-line {
+    gap: 0.3rem;
+    padding-bottom: 0.4rem;
+  }
+  .alert-ref {
+    max-width: 100%;
+  }
+  .alert-details tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+  .alert-details thead {
+    position: absolute;
+    clip-path: inset(100%);
+  }
+  .alert-details td:nth-child(4)::after {
+    content: ' blockers';
+  }
+  .alert-details td:nth-child(5)::after {
+    content: ' minor';
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .alert-list:not(.history) .alert-item.resolving {
+    animation: alert-fade 1.8s forwards;
+  }
+  @keyframes alert-fade {
+    60% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+}

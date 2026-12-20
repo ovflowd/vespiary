@@ -1,0 +1,53 @@
+.file-zone,
+.file-summary li > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.file-picker {
+  border: 2px dashed var(--border);
+  border-radius: var(--radius);
+  text-align: center;
+  padding: 1rem 0.5rem;
+  background: var(--surface-2);
+}
+.file-zone.over {
+  outline: 2px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+.file-picker button:first-child {
+  width: 100%;
+  height: auto;
+  white-space: normal;
+  flex-direction: column;
+  padding: 0.75rem;
+}
+.file-picker svg {
+  color: var(--accent);
+  width: 1.75rem;
+  height: 1.75rem;
+}
+.file-summary {
+  max-height: 38vh;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+}
+.file-summary li {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  border-top: 1px solid var(--border);
+  padding: 0.5rem 0.25rem;
+  gap: 0.5rem;
+}
+.file-summary .badge {
+  white-space: normal;
+  height: auto;
+}
+.file-summary summary {
+  cursor: pointer;
+  color: var(--accent);
+}

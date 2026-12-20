@@ -1,6 +1,11 @@
 import { approvalPath } from '../../lib/approvals.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
-import { actorId, dataId, targetId } from '../security/names.mjs';
+import {
+  isRequestSender,
+  actorId,
+  dataId,
+  targetId,
+} from '../security/names.mjs';
 import { job, label, projectPart, who } from './references.mjs';
 
 /** @import {LogEntry} from './rows.mjs' */
@@ -319,13 +324,29 @@ const detailOf = ({ type, subject, data }, names, named) => {
 };
 
 /**
+ * @param {LogEntry} entry - Audit record
+ * @param {Names} names - Available names
+ * @param {string|undefined} before - Action before the target
+ * @returns {Part[]} Actor and action
+ */
+const auditPrefix = ({ actor, type }, names, before) => {
+  const raw = actor?.name ?? '';
+  const sender = isRequestSender(type, actor?.via);
+  const personId = sender ? null : actorId(raw, type, actor?.personId);
+  const text = sender ? raw : who(raw, names);
+  return personId?.startsWith('pe_')
+    ? [{ text, personId, actor: raw, via: actor?.via }, ` ${before}`]
+    : [`${text} ${before}`];
+};
+
+/**
  * Administrative actions use the audit actor and target, not a live subject.
  * @param {LogEntry} entry - Audit record
  * @param {Names} names - Available names
  * @returns {Message | null} The action
  */
 export const auditMessage = (entry, names) => {
-  const { type, actor, data } = entry;
+  const { type, data } = entry;
   if (type === 'git.grant') {
     return grant(entry, names);
   }
@@ -341,13 +362,7 @@ export const auditMessage = (entry, names) => {
     };
   }
   const [before, after] = phrase.split('@');
-  const raw = actor?.name ?? '';
-  const personId = actorId(raw, type, actor?.personId);
-  const text = who(raw, names);
-  /** @type {Part[]} */
-  const parts = personId?.startsWith('pe_')
-    ? [{ text, personId, actor: raw, via: actor?.via }, ` ${before}`]
-    : [`${text} ${before}`];
+  const parts = auditPrefix(entry, names, before);
   if (after !== undefined) {
     parts.push(name, after);
   }

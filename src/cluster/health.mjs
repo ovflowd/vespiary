@@ -130,7 +130,7 @@ export const clusterView = async (ctx, options = {}) => {
 const alertAbout = async (ctx, node, alert) => {
   await ctx.services.eventsLog.append('alert', {
     subject: { kind: 'node', id: node.id },
-    data: { ...alert, nodeId: node.id },
+    data: { ...alert, nodeId: node.id, subjectTitle: node.name },
   });
 };
 

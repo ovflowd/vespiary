@@ -261,6 +261,7 @@ export type GuardAction =
   | { type: 'restart'; reason: string }
   | {
       type: 'alert';
+      details?: Record<string, unknown>;
       kind: string;
       level: 'info' | 'warn' | 'error';
       text: string;

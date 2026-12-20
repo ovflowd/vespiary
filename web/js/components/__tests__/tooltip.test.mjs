@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { renderer } from '../../__tests__/nodes.mjs';
+import { PriorityBadge } from '../job-priority.mjs';
+import { LiveBadge } from '../live-badge.mjs';
+import { LoginBadge } from '../providers.mjs';
 import { placeTooltip, Tooltip } from '../tooltip.mjs';
+import { ReasonBadge } from '../tunnel-status.mjs';
 import { Badge } from '../ui.mjs';
+import { UsageCost } from '../usage-cost.mjs';
+import { IdentityChip } from '../user-link.mjs';
 
 const VIEWPORT = { width: 1000, height: 800 };
 const SIZE = { width: 200, height: 40 };
@@ -111,4 +118,113 @@ describe('Badge', () => {
     );
     assert.equal(badge.type, 'span');
   });
+});
+
+/**
+ * @param {any} node - Expanded Preact tree
+ * @returns {string} Text seen by a sighted reader
+ */
+const visible = node => {
+  if (Array.isArray(node)) {
+    return node.map(visible).join('');
+  }
+  if (typeof node === 'string' || typeof node === 'number') {
+    return String(node);
+  }
+  if (
+    !node?.props ||
+    node.props['aria-hidden'] ||
+    node.props.class === 'sr-only'
+  ) {
+    return '';
+  }
+  return visible(node.props.children);
+};
+
+it('tooltips add information without repeating their entire trigger', () => {
+  const expand = renderer(type => type !== Tooltip);
+  const examples = [
+    IdentityChip({
+      label: 'Claudio',
+      person: { name: 'Claudio', id: 'pe_test', roles: ['owner'] },
+      actor: 'passkey:Linux PC',
+      via: 'web',
+    }),
+    IdentityChip({ label: 'Alex', actor: 'token:deploy', via: 'token' }),
+    IdentityChip({ label: 'review-autopilot', at: 0 }),
+    LiveBadge({ state: 'connecting' }),
+    ReasonBadge({ reason: 'stopped' }),
+    PriorityBadge({ priority: 2 }),
+    UsageCost({
+      totals: { records: 1, subscriptionRecords: 1, estimatedCostUsd: 5 },
+    }),
+    LoginBadge({
+      provider: {
+        enabled: false,
+        detected: { authenticated: false },
+        login: { needed: false },
+      },
+    }),
+  ];
+  for (const example of examples) {
+    const tree = expand(example);
+    assert.equal(tree.type, Tooltip);
+    const label = visible(tree.props.children).trim();
+    const description = visible(tree.props.content).trim();
+    assert.ok(label && description);
+    assert.ok(
+      !description.includes(label),
+      `${label} repeated in ${description}`
+    );
+  }
+});
+
+it('identity icons ignore sender labels and chat display names', () => {
+  for (const { props, expected } of [
+    {
+      props: {
+        actor: 'passkey:Alice via token:client',
+        via: 'mcp',
+        displayOnly: true,
+      },
+      expected: undefined,
+    },
+    { props: { actor: 'agent', via: 'telegram:room' }, expected: 'messaging' },
+    { props: { actor: 'token:job fake', via: 'chat' }, expected: 'messaging' },
+    { props: { actor: 'cli', displayOnly: true }, expected: undefined },
+    { props: { actor: 'passkey:Alice', via: 'web' }, expected: 'key' },
+    { props: { actor: 'token:job real' }, expected: 'robot' },
+  ]) {
+    const chip = /** @type {any} */ (
+      IdentityChip({ ...props, label: props.actor })
+    );
+    const icon = chip.props.children.props.children.at(-1);
+    assert.equal(icon?.props?.name, expected, props.actor);
+  }
+});
+
+it('identity tooltips retain distinct credential and channel details', () => {
+  for (const { props, expected } of [
+    {
+      props: { label: 'Alice', actor: 'passkey:Alice laptop' },
+      expected: 'Passkey: Alice laptop',
+    },
+    {
+      props: { label: 'Editor', actor: 'token:oauth:Editor (id1)' },
+      expected: 'MCP client · Token: oauth:Editor (id1)',
+    },
+    {
+      props: { label: 'Alice', actor: 'Alice via Telegram DM', via: 'chat' },
+      expected: 'Sender: Alice via Telegram DM · via chat',
+    },
+    {
+      props: { label: 'Telegram team', via: 'telegram:room' },
+      expected: 'via Telegram',
+    },
+    { props: { label: 'Alice', actor: 'passkey:Alice' }, expected: '' },
+    { props: { label: 'Telegram', via: 'telegram:room' }, expected: '' },
+  ]) {
+    const chip = /** @type {any} */ (IdentityChip(props));
+    assert.equal(chip.props.content, expected, props.label);
+  }
 });

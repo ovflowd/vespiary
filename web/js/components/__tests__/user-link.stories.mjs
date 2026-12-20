@@ -4,7 +4,7 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { location } from '../../lib/router.mjs';
 import { MessagingPage } from '../../pages/messaging.mjs';
-import { UserLink } from '../user-link.mjs';
+import { IdentityChip, UserLink } from '../user-link.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -20,6 +20,7 @@ const path = `#/people?person=${person.id}`;
 export default {
   title: 'Data/UserLink',
   component: UserLink,
+  subcomponents: { IdentityChip },
   beforeEach: () => {
     const get = spyOn(api, 'get').mockResolvedValue({ people: [person] });
     return () => get.mockRestore();
@@ -32,7 +33,7 @@ export const Linked = {
     html`<p>
       <${UserLink} personId=${person.id} actor="passkey:Laptop" />
       approved a request from
-      <${UserLink} actor=${`person:${person.id}`} via="discord:demo" />
+      <${UserLink} personId=${person.id} via="discord:demo" />
     </p>`,
   play: async ({ canvas }) => {
     await waitFor(() =>
@@ -43,10 +44,8 @@ export const Linked = {
     await expect(web).toHaveAttribute('href', path);
     await expect(web).toHaveTextContent('RK');
     web.focus();
-    await expect(web).toHaveAccessibleDescription(
-      'Rae Kim · approver · Passkey: Laptop'
-    );
-    await expect(chat).toHaveAccessibleDescription(/approver · Chat · Discord/);
+    await expect(web).toHaveAccessibleDescription('approver · Passkey: Laptop');
+    await expect(chat).toHaveAccessibleDescription(/approver · via Discord/);
   },
 };
 
@@ -63,10 +62,18 @@ export const Removed = {
 /** @type {StoryObj<typeof UserLink>} */
 export const Restricted = {
   parameters: { rights: { admin: false, actions: [], projects: [] } },
-  args: { name: person.name, personId: person.id },
+  args: {
+    name: person.name,
+    personId: person.id,
+    ip: '192.0.2.1',
+    location: 'Berlin',
+  },
   play: async ({ canvas }) => {
     await expect(canvas.getByText(person.name)).toBeVisible();
     await expect(canvas.queryByRole('link')).toBeNull();
+    await expect(
+      canvas.getByText(person.name).parentElement
+    ).not.toHaveAccessibleDescription(/192|Berlin/);
     await expect(api.get).not.toHaveBeenCalled();
   },
 };
@@ -79,7 +86,9 @@ export const Labels = {
       <p><${UserLink} name=${person.name} /></p>
       <p><${UserLink} actor="token:service" personId=${person.id} /></p>`,
   play: async ({ canvas }) => {
-    await expect(canvas.getByText(`token:${person.id}`)).toBeVisible();
+    await expect(
+      canvas.getAllByText(person.id, { selector: '.truncate' })
+    ).toHaveLength(2);
     await expect(canvas.queryByRole('link')).toBeNull();
     await expect(api.get).not.toHaveBeenCalled();
   },
@@ -147,5 +156,54 @@ export const Person = {
   play: async ({ canvas }) => {
     const author = await canvas.findByRole('link', { name: person.name });
     await expect(author).toHaveAttribute('href', path);
+  },
+};
+
+/** @type {StoryObj<typeof UserLink>} */
+export const NarrowActors = {
+  render: () =>
+    html`<div class="stack">
+      ${[
+        {
+          personId: person.id,
+          actor: 'passkey:Linux PC',
+          via: 'web',
+          ip: '192.0.2.1',
+          location: 'Berlin',
+        },
+        { name: 'Sam Lee', actor: 'token:CI runner', via: 'token' },
+        { actor: 'token:job j_example' },
+        { actor: 'review-autopilot' },
+        { name: 'Morgan', actor: 'cli', via: 'socket' },
+        {
+          name: 'Former member with a very long display name',
+          personId: 'removed',
+          via: 'web',
+        },
+        { actor: null },
+      ].map(props => html`<div><${UserLink} ...${props} at=${0} /></div>`)}
+    </div>`,
+  play: async ({ canvas, canvasElement }) => {
+    await canvas.findByRole('link', { name: person.name });
+    const chips = canvasElement.querySelectorAll('.user-link');
+    await expect(chips).toHaveLength(7);
+    for (const chip of chips) {
+      const label = /** @type {HTMLElement} */ (
+        chip.querySelector('.truncate')
+      );
+      const tip = document.getElementById(
+        chip.getAttribute('aria-describedby') ?? ''
+      );
+      await expect(tip?.textContent?.includes(label.innerText)).toBe(
+        label.scrollWidth > label.clientWidth
+      );
+      await expect(chip.querySelectorAll('svg')).toHaveLength(
+        label.innerText === 'Unknown person' ? 0 : 1
+      );
+    }
+    await expect(chips[0]).toHaveAccessibleDescription(/192.0.2.1 · Berlin/);
+    await expect(chips[1]).toHaveAccessibleDescription(
+      /Token: CI runner · via API/
+    );
   },
 };

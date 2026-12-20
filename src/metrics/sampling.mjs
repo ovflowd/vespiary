@@ -18,6 +18,39 @@ import { tmuxPanePid } from './tmux.mjs';
  * } from './types.d.ts'
  */
 
+const capacityNamespace = 'metrics.overcommitted';
+
+/** Emit only when the configured pool crosses the physical RAM limit.
+ * @param {ModuleContext} ctx - Local node
+ * @param {{requested:number,hostTotal:number}} capacity - Pool reading */
+export async function checkCapacity(ctx, { requested, hostTotal }) {
+  const high = requested > hostTotal;
+  const { kv } = ctx.services;
+  await kv.transaction(async () => {
+    const changed = await kv.compareAndSet(
+      capacityNamespace,
+      ctx.nodeId,
+      high ? undefined : true,
+      high ? true : undefined
+    );
+    if (!changed) {
+      return;
+    }
+    await ctx.services.eventsLog.append('alert', {
+      subject: { kind: 'node', id: ctx.nodeId },
+      data: {
+        kind: high ? 'capacity.memory' : 'capacity.normal',
+        level: high ? 'warn' : 'info',
+        subjectTitle: ctx.config.cluster.nodeName,
+        text: high
+          ? 'Configured memory pool exceeds host RAM'
+          : 'Memory pool fits in host RAM again',
+        details: { requested, hostTotal },
+      },
+    });
+  });
+}
+
 /**
  * Reports a host reading in this node's heartbeat and records it as a node
  * sample.
@@ -42,6 +75,9 @@ const recordHost = async (ctx, log, host) => {
         waitingForMemory: waitingForMemory.has(ctx.services),
       },
     });
+    if (capacity) {
+      await checkCapacity(ctx, capacity);
+    }
   } catch (error) {
     log.debug({ err: error }, 'node row not updated');
   }

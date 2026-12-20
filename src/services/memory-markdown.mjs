@@ -1,4 +1,5 @@
-import { invalid } from '#core/errors.mjs';
+import { isVespiaryError, invalid } from '#core/errors.mjs';
+import { memoryKey } from '#web/lib/memory-key.mjs';
 
 import { fields } from './memory-content.mjs';
 import { cleanRecord, cleanBody } from './memory-validation.mjs';
@@ -45,10 +46,28 @@ const split = ({ name, text: source }) => {
   return notes;
 };
 
-/** Ignore whitespace and casing differences between copies.
- * @param {string} body - Reference text
+/** Keep previews independent so removing a file can reveal a hidden copy.
+ * During import the shared set also includes earlier files in this transaction.
+ * @param {{name:string,text:string}} file - Uploaded Markdown
+ * @param {Set<string>} existing - Destination keys
+ * @param {boolean} independent - Preview one file in isolation
  */
-const key = body => body.trim().replaceAll(/\s+/g, ' ').toLowerCase();
+const planFile = (file, existing, independent) => {
+  const notes = split(file);
+  if (notes.length > 500) {
+    throw invalid('Expected 1 to 500 Markdown sections');
+  }
+  const seen = independent ? new Set() : existing;
+  const sections = notes.filter(note => {
+    const normalized = memoryKey(note.body);
+    if (existing.has(normalized) || seen.has(normalized)) {
+      return false;
+    }
+    seen.add(normalized);
+    return true;
+  });
+  return { sections, duplicates: notes.length - sections.length };
+};
 
 /** Deduplicate only against the authorized destination, including pending rows.
  * @param {Input} q - File command
@@ -64,20 +83,54 @@ export const preview = (q, existing) => {
   ) {
     throw invalid('Markdown upload exceeds 800 KB');
   }
-  const seen = new Set(existing.map(item => key(item.body)));
-  const notes = q.files.flatMap(split);
-  if (!notes.length || notes.length > 500) {
+  const seen = new Set(existing.map(item => memoryKey(item.body)));
+  const plans = q.files.map(file => {
+    try {
+      const plan = planFile(file, seen, !!q.perFile && q.action === 'preview');
+      if (q.perFile && !plan.sections.length && !plan.duplicates) {
+        throw invalid('Expected 1 to 500 Markdown sections');
+      }
+      return plan;
+    } catch (error) {
+      if (!q.perFile || !isVespiaryError(error) || error.code !== 'E_INVALID') {
+        throw error;
+      }
+      return { sections: [], duplicates: 0, error: error.message };
+    }
+  });
+  const count = plans.reduce(
+    (sum, plan) => sum + plan.sections.length + plan.duplicates,
+    0
+  );
+  if ((!q.perFile && !count) || count > 500) {
     throw invalid('Expected 1 to 500 Markdown sections');
   }
-  const sections = notes.filter(note => {
-    const normalized = key(note.body);
-    if (seen.has(normalized)) {
-      return false;
-    }
-    seen.add(normalized);
-    return true;
+  return plans;
+};
+
+/** Preserve the aggregate response unless the caller requested file attribution.
+ * @param {ReturnType<typeof preview>} plans - Ordered file plans
+ * @param {boolean|undefined} perFile - Return individual outcomes
+ * @param {string[]} [ids] - Created IDs in section order, absent for previews
+ * @returns {{sections:ReturnType<typeof split>,duplicates:number}|{ids:string[],duplicates:number}|{results:({duplicates:number,error?:string,sections?:ReturnType<typeof split>,ids?:string[]})[]}} Command result
+ */
+export const fileResult = (plans, perFile, ids) => {
+  if (!perFile) {
+    const duplicates = plans.reduce((sum, plan) => sum + plan.duplicates, 0);
+    return ids
+      ? { ids, duplicates }
+      : { sections: plans.flatMap(plan => plan.sections), duplicates };
+  }
+  if (!ids) {
+    return { results: plans };
+  }
+  let offset = 0;
+  const results = plans.map(({ sections, ...plan }) => {
+    const start = offset;
+    offset += sections.length;
+    return { ...plan, ids: ids.slice(start, offset) };
   });
-  return { sections, duplicates: notes.length - sections.length };
+  return { results };
 };
 
 /** Export readable heading sections without internal ownership metadata.

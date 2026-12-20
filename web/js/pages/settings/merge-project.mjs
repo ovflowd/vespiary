@@ -10,6 +10,7 @@ import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { policyIssues } from '../../lib/policy-draft.mjs';
+import { location } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
 
 /** @import {Patch} from '../../lib/policy-draft.mjs' */
@@ -118,6 +119,13 @@ export function MergeProjects() {
     setInvalid(false);
     edit(options.find(p => p.id === next)?.providerOverrides?.mergeQueue ?? {});
   };
+  const requested = location.value.query.get('project');
+  useLayoutEffect(() => {
+    if (requested && options.some(p => p.id === requested)) {
+      choose(requested);
+      document.getElementById('merge-overrides')?.scrollIntoView();
+    }
+  }, [requested, projects.loading]);
   /** Save just the project policy. */
   const save = async () => {
     const fresh = await api.get(`/projects/${encodeURIComponent(id)}`);
@@ -127,7 +135,7 @@ export function MergeProjects() {
     await projects.reload();
     toast('Merge queue overrides saved.', 'ok');
   };
-  return html`<${Card} title="Project overrides">
+  return html`<${Card} id="merge-overrides" title="Project overrides">
     <${ErrorNotice} error=${projects.error} />
     <${SelectField}
       label="Git project"

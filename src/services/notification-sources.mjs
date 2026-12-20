@@ -8,6 +8,7 @@ import { storeFilesProblem } from '#store/files-watch.mjs';
 import { getReport } from '#updates/state.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
+import { countedAlerts } from './alerts.mjs';
 import { pendingReviews } from './terms.mjs';
 
 /** @import {Services} from './types.d.ts' */
@@ -223,24 +224,29 @@ const usageNotices = async (s, now, rows) => {
  */
 export const alertNotices = async (s, now, rows) => {
   const alerts = await s.eventsLog.recent({ types: ['alert'], limit: 50 });
-  for (const e of alerts) {
+  const current = alerts.filter(
+    e => !e.data.resolved && e.at > now - 24 * hour
+  );
+  for (const e of countedAlerts(current)) {
+    const suffix = e.data.count > 1 ? ` ×${e.data.count}` : '';
     if (
       ![
+        'usage.high',
+        'usage.normal',
         'node.stale',
         'request.blocker',
         'request.stale',
         'updates.security',
         'orchestrator.needs_login',
         'orchestrator.needs_setup',
-      ].includes(String(e.data.kind)) &&
-      e.at > now - 24 * hour
+      ].includes(String(e.data.kind))
     ) {
       rows.push(
         item('alert', String(e.id), [
-          String(e.data.kind ?? 'Alert'),
-          String(e.data.text ?? ''),
+          `${e.data.alertTitle ?? e.data.kind ?? 'Alert'}${suffix}`,
+          String(e.data.subjectTitle ?? e.data.cta ?? ''),
           e.at,
-          '/',
+          '/alerts',
           new Map([
             ['error', 'critical'],
             ['warn', 'warning'],

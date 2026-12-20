@@ -9,6 +9,7 @@ export interface Reply {
 
 /** A reply with the routing fields of its request, for delivery back to a chat. */
 export interface UndeliveredReply extends Reply {
+  projectId: string | null;
   source: HumanRequest['source'];
   channelId: string | null;
   chatKind: string | null;

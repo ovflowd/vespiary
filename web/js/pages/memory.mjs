@@ -214,7 +214,10 @@ const CreateActions = ({ page, empty }) => {
           destination=${destination}
           status=${filters.status}
           importOnly=${empty}
-          done=${() => page.reveal(scope, projectId ?? '', 'pending')}
+          admin=${admin}
+          personal=${personal}
+          projects=${projects}
+          done=${(/** @type {string} */ target, /** @type {string} */ project) => page.reveal(target, project, 'pending')}
         />`
       : null;
   const create = html`<button

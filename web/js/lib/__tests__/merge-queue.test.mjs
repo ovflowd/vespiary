@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { mergeEntries, mergeBadge, pending } from '../merge-queue.mjs';
+import {
+  approval,
+  mergeEntries,
+  mergeBadge,
+  pending,
+} from '../merge-queue.mjs';
 
 it('counts active entries per base, dropping removals and retaining history', () => {
   const entries = mergeEntries([
@@ -43,4 +48,26 @@ it('links pending and failed work to the entry and landed work to the tested com
     })?.link,
     'https://example.org/commit/abc12345'
   );
+});
+
+it('shows only approvals that cover this candidate or review window', () => {
+  const entry = {
+    approved: 'owner',
+    approvedBase: 'b',
+    approvedHead: 'c',
+    base: 'b',
+    candidate: 'c',
+    reviewedAt: 100,
+    author: 'author',
+  };
+  assert.equal(approval(entry, {}), 'Approved');
+  const moved = { ...entry, base: 'new' };
+  const grant = { since: 99, until: Date.now() + 60000, actor: 'owner' };
+  assert.equal(approval(moved, {}), 'Pending');
+  assert.equal(approval(moved, { grant }), 'Standing');
+  assert.equal(
+    approval(moved, { grant: { ...grant, actor: 'author' } }),
+    'Pending'
+  );
+  assert.equal(approval(moved, { grant: { ...grant, since: 101 } }), 'Pending');
 });

@@ -252,7 +252,7 @@ const alertLine = event => {
     kind,
     label,
     step: label,
-    text: data.text || undefined,
+    text: data.alertTitle || data.text || undefined,
     href: orchestrator ?? page ?? subjectHref(event.subject ?? area),
     group: null,
   };

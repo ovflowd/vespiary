@@ -1,16 +1,22 @@
-import { ActionButton } from '../components/buttons.mjs';
 import { confirmAction } from '../components/dialog.mjs';
 import { ProjectLink } from '../components/project-link.mjs';
-import { JobTitle, TruncatedText } from '../components/truncated-text.mjs';
-import { Card, ErrorNotice, Loaded } from '../components/ui.mjs';
+import { RowAction } from '../components/row-actions.mjs';
+import { TruncatedText } from '../components/truncated-text.mjs';
+import { Badge, Empty, Card, ErrorNotice, Loaded } from '../components/ui.mjs';
 import { UserLink } from '../components/user-link.mjs';
 import { api } from '../lib/api.mjs';
+import { plural } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { mergeEntries } from '../lib/merge-queue.mjs';
 import { isAdmin } from '../lib/rights.mjs';
-import { href, location, jobPath } from '../lib/router.mjs';
+import { href, location } from '../lib/router.mjs';
 import { signIn } from '../lib/session.mjs';
+import {
+  MergeTable,
+  iconLink,
+  needsReconciliation,
+} from './queue/merge-table.mjs';
 
 /** Refresh positions and decisions while jobs run. */
 export const useMergeQueue = () =>
@@ -31,161 +37,77 @@ export function MergeQueue({ approvals = false }) {
     approvals=${approvals}
   />`;
 }
-/** @param {any} lane - Project and target branch
- * @param {any[]} projects - Visible projects */
-const laneTitle = (lane, projects) =>
-  html`<span class="job-line"
-    ><${ProjectLink}
-      project=${projects.find(p => p.id === lane.project)}
-      fallback=${lane.name}
-    />
-    →
-    <${TruncatedText} text=${lane.base}><span>${lane.base}</span><//></span
-  >`;
-
 /** @param {{resource:any,projects?:any[],approvals?:boolean}} props - Loaded queues */
 export function MergeList({ resource, projects = [], approvals = false }) {
-  /** @param {string} action - Command
-   * @param {string} id - Project or job
-   * @param {string} label - Visible name
-   * @param {object} [extra] - Command arguments */
-  const command = (action, id, label, extra = {}) =>
-    html`<${ActionButton}
-      onClick=${async () => {
-        const changed = await applyCommand(action, id, extra);
-        if (!changed) {
-          return;
-        }
-        await resource.reload();
-      }}
-      >${label}<//
-    >`;
   return html`<div class="stack">
     <${ErrorNotice} error=${resource.error} />
     <${Loaded} loading=${resource.loading}>
       ${!resource.data?.length && html`<p>Enable branch pushes and set a default branch on a Git project to use the merge queue.</p>`}
-      ${resource.data?.map((/** @type {any} */ lane) => {
-        const entries = mergeEntries([lane]);
-        const blocked = entries.some(needsReconciliation);
-        const paused = lane.paused || blocked;
-        /** @type {typeof command} */
-        const button = (action, id, label, extra) =>
-          command(action, id, label, { base: lane.base, ...extra });
-        return html`<${Card} key=${lane.key} title=${laneTitle(lane, projects)}>
-          <p>
-            ${paused ? 'Paused' : 'Active'} ·
-            ${lane.grant?.until > Date.now() ? html`Approved by <${UserLink} actor=${lane.grant.actor} via="web" /> until ${new Date(lane.grant.until).toLocaleString()}` : 'Per-entry approval'}
-          </p>
-          ${
-            approvals
-              ? lane.approvalMode === 'standing' &&
-                html`<p>
-                    Allow automatic landing of work reviewed during the next
-                    ${lane.approvalHours} h.
-                  </p>
-                  ${button('grant', lane.project, `Approve for ${lane.approvalHours} h`, { hours: lane.approvalHours })}
-                  ${button('revoke', lane.project, 'Revoke')}`
-              : pauseControl(lane, blocked, button)
-          }
-          ${!approvals && button(lane.automatic ? 'manual' : 'automatic', lane.project, lane.automatic ? 'Stop queuing reviewed work' : 'Queue reviewed work')}
-          <p>
-            ${lane.requireSignature ? 'Signature required' : 'Signature optional'}
-            · ${lane.checks.length} configured checks
-          </p>
-          ${!approvals && !entries.length && html`<p>No reviewed jobs queued.</p>`}
-          ${entries.map((/** @type {any} */ e) => {
-            return visible(e, approvals) ? entryRow(e, button) : null;
-          })}
-        <//>`;
-      })}
+      ${resource.data?.map((/** @type {any} */ lane) => html`<${MergeLane} key=${lane.key} lane=${lane} project=${projects.find(p => p.id === lane.project)} approvals=${approvals} reload=${resource.reload} />`)}
     <//>
   </div>`;
 }
-/** @param {{state:string}} e - Entry
- * @param {boolean} approvals - Only pending decisions */
-function visible(e, approvals) {
-  return e.state !== 'removed' && (!approvals || e.state === 'needs decision');
-}
 
-/** @param {any} e - Queue entry
- * @param {(action:string,id:string,label:string,extra?:object)=>any} button - Command control */
-function entryRow(e, button) {
-  return html`<article
-    class="merge-entry"
-    key=${e.id}
-    ref=${(/** @type {HTMLElement|null} */ node) => {
-      const query = location.value.query;
-      if (
-        node &&
-        query.get('entry') === e.id &&
-        query.get('base') === e.target &&
-        !node.dataset.focused
-      ) {
-        node.dataset.focused = 'true';
-        requestAnimationFrame(() => node.scrollIntoView({ block: 'center' }));
-      }
-    }}
+/** @param {{lane:any, project:any, approvals:boolean,reload:()=>Promise<void>}} props - One target branch */
+function MergeLane({ lane, project, approvals, reload }) {
+  const all = mergeEntries([lane]);
+  const blocked = all.some(needsReconciliation);
+  const paused = blocked || lane.paused;
+  const landing = all.some(e => e.state === 'landing');
+  const entries = all.filter(e =>
+    approvals ? e.state === 'needs decision' : e.state !== 'landed'
+  );
+  const history = all.filter(e => e.state === 'landed');
+  const run = commands(lane, reload);
+  const automatic = lane.automatic
+    ? 'Stop queuing reviewed work'
+    : 'Queue reviewed work';
+  const toggle = html`<${RowAction}
+    primary
+    labelled
+    icon=${lane.automatic ? 'stop' : 'plus'}
+    label=${automatic}
+    title=${automatic}
+    onClick=${() => run(lane.automatic ? 'manual' : 'automatic')}
+  />`;
+  const table = { project, run, lane };
+  return html`<${Card}
+    flush
+    class="merge-lane"
+    label=${`${lane.name} → ${lane.base}`}
   >
-    <h3 class="job-line">
-      ${e.position ? `#${e.position} ` : null}<${JobTitle}
-        job=${e}
-        href=${href(jobPath(e.id))}
-      />
-      · ${entryState(e)}
-    </h3>
-    <p>
-      Reviewed <code>${e.head}</code> · Priority ${e.priority}
-      ${e.depends.length ? ` · After ${e.depends.join(', ')}` : ''}
-    </p>
-    ${e.base && html`<p>Base <code>${e.base}</code></p>`}
-    ${e.candidate && html`<p>${e.state === 'landed' ? 'Landed' : 'Candidate'} <code>${e.candidate}</code></p>`}
-    ${e.observedBase && html`<p>Verified tip <code>${e.observedBase}</code></p>`}
-    ${e.baseline && html`<p>Baseline · ${e.baseline.map((/** @type {string} */ v) => (v === 'ok' ? 'Passed' : `Failed ${v.slice(0, 10)}`)).join(', ') || 'No checks configured'}</p>`}
-    ${e.reason && html`<p>${e.reason}</p>`}
-    <p class="merge-links">
-      <a href=${href(jobPath(e.review))}>Review</a>
-      ${e.integration && html`<a href=${href(jobPath(e.integration))}>Integration log</a>`}
-      ${e.checks?.map((/** @type {string} */ id, /** @type {number} */ i) => html` <a href=${href(jobPath(id))}>${i ? 'Candidate' : 'Baseline'} log</a> `)}
-    </p>
-    <div class="merge-links">
-      ${e.state === 'waiting' && html`${button('up', e.id, 'Move up')} ${button('down', e.id, 'Move down')} ${button('priority', e.id, 'Raise priority', { priority: e.priority + 1 })}`}
-      ${e.state === 'failed' && failureActions(e, button)}
-      ${resolutionActions(e, button)}
-      ${e.state === 'needs decision' && button('approve', e.id, 'Approve Land', { candidate: e.candidate, expected: e.base })}
-    </div>
-  </article>`;
+    <${Toolbar}
+      ...${{ lane, project, paused, landing, blocked, approvals, run, toggle, entries }}
+    />
+    ${
+      entries.length
+        ? html`<${MergeTable} ...${table} entries=${entries} />`
+        : !approvals &&
+          html`<${Empty} title="Nothing in the queue"
+            ><p>
+              Automatically queue reviewed work for integration into
+              ${lane.base}.
+            </p>
+            ${lane.automatic ? 'Automatic queuing is on.' : toggle}<//
+          >`
+    }
+    ${
+      !approvals &&
+      history.length > 0 &&
+      html`<details
+        open=${history.some(e => location.value.query.get('entry') === e.id && location.value.query.get('base') === lane.base)}
+      >
+        <summary>Landed (${history.length})</summary>
+        <${MergeTable} ...${table} entries=${history} history />
+      </details>`
+    }
+  <//>`;
 }
 /** @param {{resource:any,projects:any[]}} props - Shared queue data */
 export const MergePanel = ({ resource, projects }) =>
   html`<div role="tabpanel" id="panel-merge" aria-labelledby="tab-merge">
     <${MergeList} projects=${projects} resource=${resource} />
   </div>`;
-
-/** @param {any} e - Failed work
- * @param {(action:string,id:string,label:string)=>any} button - Command control */
-function failureActions(e, button) {
-  return html`${button('retry', e.id, 'Retry')}
-  ${e.fix ? html`<a href=${href(jobPath(e.fix))}>Fix job</a>` : button('fix', e.id, 'Queue fix')}`;
-}
-
-/** @param {any} e - Approval state */
-function entryState(e) {
-  return e.state === 'needs decision' ? 'Needs approval' : e.state;
-}
-
-/** @param {any} e - Queue entry
- * @param {(action:string,id:string,label:string,extra?:object)=>any} button - Command control */
-function resolutionActions(e, button) {
-  if (!needsReconciliation(e)) {
-    return (
-      !['landed', 'landing'].includes(e.state) &&
-      button('remove', e.id, 'Remove')
-    );
-  }
-  return button('reconcile', e.id, 'Check remote history', {
-    candidate: e.candidate,
-  });
-}
 
 /**
  * @param {string} action - Queue command
@@ -225,21 +147,110 @@ async function confirmOutcome(id, extra) {
   return confirmed ? outcome : undefined;
 }
 
-/** @param {{state:string}} entry - Queue entry */
-function needsReconciliation(entry) {
-  return ['unknown: verify', 'needs verification'].includes(entry.state);
+/** @param {any} lane - Branch
+ * @param {()=>Promise<void>} reload - Refresh after edits */
+function commands(lane, reload) {
+  /** @param {string} action - Queue command
+   * @param {any[]} [items] - Entries, or the lane itself
+   * @param {object} [extra] - Command arguments */
+  async function run(action, items = [{ id: lane.project }], extra = {}) {
+    if (action === 'remove') {
+      const ok = await confirmAction({
+        title:
+          items.length === 1
+            ? `Remove “${items[0].title || items[0].id}”?`
+            : `Remove ${items.length} selected entries?`,
+        body: `This removes work from the merge queue for ${lane.name} → ${lane.base}. The jobs and branches are kept.`,
+        confirmLabel: 'Remove',
+        danger: true,
+      });
+      if (!ok) {
+        return;
+      }
+    }
+    try {
+      for (const item of items) {
+        const args =
+          action === 'priority' ? { priority: item.priority + 1 } : {};
+        await applyCommand(action, item.id, {
+          base: lane.base,
+          ...args,
+          ...extra,
+        });
+      }
+    } finally {
+      await reload();
+    }
+  }
+
+  return run;
 }
 
-/** @param {{project:string,paused:boolean}} lane - Project queue
- * @param {boolean} blocked - Pending reconciliation
- * @param {(action:string,id:string,label:string)=>any} button - Command control */
-function pauseControl(lane, blocked, button) {
-  if (blocked) {
-    return html`<p>Needs owner reconciliation</p>`;
-  }
-  return button(
-    lane.paused ? 'resume' : 'pause',
-    lane.project,
-    lane.paused ? 'Resume' : 'Pause'
-  );
+/** @param {any} props - Branch policy and controls */
+function Toolbar({
+  lane,
+  project,
+  paused,
+  landing,
+  blocked,
+  approvals,
+  run,
+  toggle,
+  entries,
+}) {
+  const pause = paused ? 'Resume' : 'Pause';
+
+  const status = landing ? 'Landing' : 'Active';
+  const tone = landing ? 'info' : 'ok';
+  return html` <div class="row merge-toolbar">
+    <h2 class="job-line">
+      <${ProjectLink} project=${project} fallback=${lane.name} /> →
+      <${TruncatedText} text=${lane.base}><span>${lane.base}</span><//>
+    </h2>
+    <${Badge}
+      tone=${paused ? 'warn' : tone}
+      detail=${blocked ? 'Needs owner reconciliation' : undefined}
+      >${paused ? 'Paused' : status}<//
+    >
+    ${policies(lane)}
+    <span class="spacer"></span>
+    ${
+      approvals
+        ? lane.approvalMode === 'standing' &&
+          html`<${RowAction}
+              labelled
+              icon="check"
+              label=${`Approve for ${lane.approvalHours} h`}
+              title=${`Approve automatic landing for work reviewed in the next ${lane.approvalHours} h`}
+              onClick=${() => run('grant', undefined, { hours: lane.approvalHours })}
+            /><${RowAction}
+              labelled
+              icon="cancel"
+              label="Revoke"
+              title="Revoke"
+              onClick=${() => run('revoke')}
+            /> `
+        : html` ${!blocked && html`<${RowAction} label=${pause} title=${pause} icon=${paused ? 'play' : 'pause'} onClick=${() => run(paused ? 'resume' : 'pause')} />`}
+          ${(entries.length > 0 || lane.automatic) && toggle}
+          ${iconLink(href(`/settings/mergeQueue?project=${encodeURIComponent(lane.project)}`), 'settings', 'Merge queue settings')}`
+    }
+  </div>`;
+}
+
+/** @param {any} lane - Current grant and required checks */
+function policies(lane) {
+  const grant = lane.grant?.until > Date.now();
+  return html`
+    ${grant ? html`<${Badge} tone="ok" title=${new Date(lane.grant.until).toLocaleString()}>Approved by <${UserLink} actor=${lane.grant.actor} via="web" /><//>` : html`<${Badge} plain detail="An owner must approve each candidate before landing.">Per-entry approval<//>`}
+    <${Badge}
+      plain
+      detail=${lane.requireSignature ? 'Unsigned candidates cannot land.' : undefined}
+      >${lane.requireSignature ? 'Signature required' : 'Signature optional'}<//
+    >
+    <${Badge}
+      plain
+      detail=${lane.checks.map((/** @type {string[]} */ c) => c.join(' ')).join(', ')}
+      >${plural(lane.checks.length, 'check')}<//
+    >
+  `;
 }

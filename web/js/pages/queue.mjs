@@ -428,6 +428,19 @@ export const QueuePage = () => {
     void jobs.reload();
   };
 
+  const actions = { projects: projectList, query, jobs, selection };
+  const tabs = html`<${Tabs}
+    label="Queue views"
+    value=${merging ? 'merge' : view}
+    onChange=${switchView}
+    tabs=${isAdmin() ? [...VIEW_TABS, { id: 'merge', label: 'Merge queue' }] : VIEW_TABS}
+  />`;
+  if (merging) {
+    return html`<${PageHeader} title="Queue" />${tabs}<${MergePanel}
+        ...${{ projects: projectList, resource: merges }}
+      />`;
+  }
+
   return html`<${PageHeader}
       title="Queue"
       description=${
@@ -436,9 +449,7 @@ export const QueuePage = () => {
           : 'Jobs for the swarm, in the order they will run.'
       }
     >
-      <${HeaderActions}
-        ...${{ projects: projectList, query, jobs, selection }}
-      />
+      <${HeaderActions} ...${actions} />
       <${ActionButton}
         class="primary"
         onClick=${() => setEnqueueing(true)}
@@ -448,22 +459,13 @@ export const QueuePage = () => {
         <${Icon} name="plus" />Queue job
       <//>
     <//>
-    <${Tabs}
-      label="Queue views"
-      value=${merging ? 'merge' : view}
-      onChange=${switchView}
-      tabs=${isAdmin() ? [...VIEW_TABS, { id: 'merge', label: 'Merge queue' }] : VIEW_TABS}
+    ${tabs}
+    <${JobsPanel}
+      query=${query}
+      jobs=${{ ...jobs, data: jobs.data && { ...jobs.data, jobs: jobs.data.jobs.map((/** @type {any} */ job) => ({ ...job, merge: entries.find(e => e.id === job.id) })) } }}
+      projects=${projectList}
+      selection=${selection}
     />
-    ${
-      merging
-        ? html`<${MergePanel} projects=${projectList} resource=${merges} />`
-        : html`<${JobsPanel}
-            query=${query}
-            jobs=${{ ...jobs, data: jobs.data && { ...jobs.data, jobs: jobs.data.jobs.map((/** @type {any} */ job) => ({ ...job, merge: entries.find(e => e.id === job.id) })) } }}
-            projects=${projectList}
-            selection=${selection}
-          />`
-    }
     <${EnqueueDialog}
       open=${enqueueing}
       projects=${queueable}

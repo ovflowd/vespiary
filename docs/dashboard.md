@@ -115,6 +115,16 @@ Short lists such as active jobs, nodes, projects, integration cards and settings
 everything together. Overview shows as many recent events as fit in the card, newest first. Choose
 **View all activity** to open Logs.
 
+## Alerts
+
+Overview shows up to six groups, with actions first, then severity and most recent occurrence.
+Expand a title to see individual times, review rounds or branches ready to land. Select a short
+commit hash’s copy button to copy the full hash. **Wake** opens the orchestrator nudge dialog.
+
+Choose **View all** to search the loaded alerts by title, subject or detail. Use **Load older
+alerts** to include earlier events. **History** shows resolved alerts, including reviews that
+have moved on and nodes that have recovered. Logs retains the individual events.
+
 ## Queue and jobs
 
 The Active tab lists running, queued and parked jobs. History lists finished jobs.
@@ -196,7 +206,7 @@ the job.
 
 Filter by category with the chips, by the lowest severity (`info` by default, so job progress and
 other `debug` entries stay out), by text, project, node and time. The filters stay in the address,
-so `#/logs?category=alerts` opens the alerts: the Overview's alerts link there. New entries come in
+so `#/logs?category=alerts` opens individual alert events. New entries come in
 live; while you read further down, a button says how many arrived and takes you to them. Scroll
 for the next 100 entries. `vespiary logs` reads the same list ([cli.md](cli.md#logs)).
 

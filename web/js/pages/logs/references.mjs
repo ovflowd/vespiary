@@ -1,7 +1,13 @@
 import { actorOf } from '../../lib/approvals.mjs';
 import { scrubText } from '../../lib/log-text.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
-import { actorId, dataId, targetId, useNames } from '../security/names.mjs';
+import {
+  actorId,
+  isRequestSender,
+  dataId,
+  targetId,
+  useNames,
+} from '../security/names.mjs';
 
 /** @import { LogEntry } from './rows.mjs' */
 
@@ -55,7 +61,9 @@ export const projectPart = (names, id) => {
  * @returns {(string|null)[]} Typed references
  */
 export const references = ({ actor, subject, type, data, source }) => [
-  actorId(actor?.name ?? '', type, actor?.personId),
+  isRequestSender(type, actor?.via)
+    ? null
+    : actorId(actor?.name ?? '', type, actor?.personId),
   actorId(data?.by),
   source === 'audit'
     ? targetId({ action: type, target: subject?.id })

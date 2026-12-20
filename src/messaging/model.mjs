@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { TRUSTED_ROLES } from '#services/constants.mjs';
 import { may } from '#services/permissions.mjs';
 
+import { NOTIFICATION_CHARS } from './constants.mjs';
+
 /** @import { Person } from '#services/types.d.ts' */
 
 const PLATFORM_LABELS = Object.freeze({
@@ -83,7 +85,7 @@ export const NOTIFY_KINDS = /** @type {const} */ ([
  */
 export const notifySchema = z.strictObject({
   kind: z.enum(NOTIFY_KINDS).default('info'),
-  text: z.string().trim().min(1).max(6000),
+  text: z.string().trim().min(1).max(NOTIFICATION_CHARS),
   to: z.array(z.string().trim().min(1).max(64)).max(32).default([]),
   dm: z.boolean().default(false),
   channel: z.string().min(1).max(64).nullable().default(null),

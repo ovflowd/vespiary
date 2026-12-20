@@ -217,7 +217,8 @@ export const requestPosterOf = auth => {
  * @throws {VespiaryError} `E_NOT_FOUND`
  */
 export const visibleRequest = async (services, auth, id) => {
-  const request = await services.requests.get(id);
+  const scope = await readScope(services, auth);
+  const request = await services.requests.get(id, scope);
   const poster = requestPosterOf(auth);
 
   if (poster !== undefined && request.personId !== poster) {

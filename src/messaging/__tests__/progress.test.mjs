@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 
 import { notifications } from '#services/notifications.mjs';
-import { createProject } from '#test/services.mjs';
+import { createProject, createTestServices } from '#test/services.mjs';
 
-import { briefDue, buildBrief, localTime } from '../brief.mjs';
+import { briefDue, buildBrief, localTime, sendDueBrief } from '../brief.mjs';
 import { BRIEF_NAMESPACE } from '../constants.mjs';
 import { createHarness } from './fixtures/harness.mjs';
 
@@ -211,6 +211,47 @@ describe('progress reporter', () => {
     );
   });
 
+  for (const estimated of [true, false]) {
+    it(`refreshes ${estimated ? 'estimated' : 'reported'} usage resets without repeating chat warnings`, async () => {
+      const harness = await createHarness();
+      h = harness;
+      /** @param {number} usedPercent - Observed account usage */
+      const record = usedPercent =>
+        harness.services.usageWindows.record({
+          provider: 'codex',
+          accountId: null,
+          windows: [
+            {
+              kind: 'session',
+              usedPercent,
+              observedAt: harness.clock.now(),
+              windowMinutes: 60,
+              resetsAt: estimated ? null : harness.clock.now() + 60 * 60_000,
+            },
+          ],
+        });
+      for (let i = 0; i < 3; i++) {
+        await record(95);
+        await harness.settle();
+        harness.clock.advance(60_000);
+      }
+      const alerts = await harness.services.eventsLog.recent({
+        types: ['alert'],
+      });
+      const high = alerts.filter(e => e.data.kind === 'usage.high');
+      assert.equal(high[0]?.data.expiresAt, harness.clock.now() + 59 * 60_000);
+      assert.equal(high.filter(e => !e.data.resolved).length, 1);
+      assert.equal(groups(harness).length, 1);
+
+      await record(80);
+      await harness.settle();
+      harness.clock.advance(60_000);
+      await record(95);
+      await harness.settle();
+      assert.equal(groups(harness).length, 2);
+    });
+  }
+
   it('keeps one original severity and action per alert event', async () => {
     h = await createHarness();
     const owner = await h.services.people.get('Alice');
@@ -377,7 +418,7 @@ describe('daily brief', () => {
     );
     assert.match(text, /\*\*Orchestrator\*\* working/);
     assert.match(text, /0 running, 1 queued, 0 parked/);
-    assert.match(text, /\*\*Alerts \(24 h\)\*\* quota x1/);
+    assert.match(text, /\*\*Alerts \(24 h\)\*\* close to the limit x1/);
     assert.match(text, /Working on the release/);
   });
 
@@ -425,4 +466,52 @@ describe('daily brief', () => {
     const lastDate = await h.services.kv.get(BRIEF_NAMESPACE, 'lastDate');
     assert.equal(typeof lastDate, 'string');
   });
+});
+
+it('preserves operational instructions in broadcasts', async () => {
+  h = await createHarness();
+  for (const instruction of [
+    'prompt options',
+    'needs_setup attach',
+    'usage_limited reset',
+  ]) {
+    const text = 'Please read carefully. '.repeat(7) + instruction;
+    await emit(h, 'alert', {
+      broadcast: true,
+      kind: `orchestrator.${instruction.split(' ')[0]}`,
+      text,
+    });
+    await h.settle();
+    assert.ok(groups(h).at(-1)?.text.includes(instruction));
+  }
+});
+
+it('bounds large briefs and retries failed scheduling', async () => {
+  for (const size of [60, 80]) {
+    await using t = await createTestServices();
+    const { services } = t;
+    const options = { now: utc(9), timezone: 'UTC', dailyBrief: '09:00' };
+    t.clock.advance(options.now - t.clock.now());
+    for (let i = 0; i < size; i++) {
+      await services.eventsLog.append('alert', {
+        subject: { kind: 'node', id: String(i) },
+        data: { kind: 'node.stale', subjectTitle: 'n'.repeat(80) + i },
+      });
+    }
+    const text = await buildBrief(services, options);
+    assert.ok(text.length <= 6000);
+    assert.match(text, /more alert groups/);
+    const broken = {
+      ...services,
+      kv: {
+        ...services.kv,
+        set: async () => {
+          throw new Error('outbox unavailable');
+        },
+      },
+    };
+    await assert.rejects(sendDueBrief(broken, options), /outbox unavailable/);
+    const sent = await sendDueBrief(services, options);
+    assert.equal(sent, true);
+  }
 });

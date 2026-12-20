@@ -40,6 +40,9 @@ for (const driver of DRIVERS) {
         { project: project.name, title: 'a', prompt: 'p' },
         { by: 'a' }
       );
+      const labels = await t.services.jobs.mergeLabels([job.id, 'missing']);
+      assert.equal(labels.size, 1);
+      assert.equal(labels.get(job.id)?.title, 'a');
       const files = t.services.jobs.files(job.id);
       await mkdir(files.dir, { recursive: true });
       await writeFile(files.output, '{"type":"text"}\n{"type":"usage"}\n');

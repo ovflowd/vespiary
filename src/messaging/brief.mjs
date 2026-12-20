@@ -2,8 +2,10 @@ import { DAY_MS } from '#core/constants.mjs';
 import { truncate } from '#core/text.mjs';
 import { LEVELS } from '#janitor/constants.mjs';
 import { pressureLevel } from '#janitor/janitor.mjs';
+import { countedAlerts } from '#services/alerts.mjs';
 
 import {
+  NOTIFICATION_CHARS,
   BRIEF_BOARD_CHARS,
   BRIEF_BOARD_LINES,
   BRIEF_LATE_LIMIT_MS,
@@ -123,18 +125,25 @@ const alertSummary = async (services, since) => {
     limit: BRIEF_JOBS_SCANNED,
   });
   const recent = alerts.filter(event => event.at >= since);
-  const counts = Map.groupBy(recent, alert =>
-    String(alert.data.kind ?? alert.data.level ?? 'alert')
-  );
-
-  if (counts.size === 0) {
-    return 'none';
+  const labels = countedAlerts(recent).map(({ data }) => {
+    const label = [
+      data.subjectTitle,
+      data.alertTitle ?? data.kind ?? data.level ?? 'alert',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    return `${label} x${data.count}`;
+  });
+  const sorted = labels.toSorted();
+  let summary = '';
+  for (const [index, label] of sorted.entries()) {
+    const next = summary ? `${summary}, ${label}` : label;
+    if (next.length > 1500) {
+      return `${summary ? `${summary}, ` : ''}… +${sorted.length - index} more alert groups`;
+    }
+    summary = next;
   }
-
-  return [...counts]
-    .toSorted(([a], [b]) => a.localeCompare(b))
-    .map(([kind, list]) => `${kind} x${list.length}`)
-    .join(', ');
+  return summary || 'none';
 };
 
 /**
@@ -221,7 +230,7 @@ export const buildBrief = async (services, { now, timezone }) => {
     );
   }
 
-  return [...lines, ...board].join('\n');
+  return truncate([...lines, ...board].join('\n'), NOTIFICATION_CHARS);
 };
 
 /**
@@ -271,17 +280,26 @@ export const sendDueBrief = async (services, { now, timezone, dailyBrief }) => {
     lastDate: typeof stored === 'string' ? stored : null,
   });
 
-  if (decision.due || decision.skip) {
-    await services.kv.set(BRIEF_NAMESPACE, 'lastDate', decision.date);
-  }
-
-  if (!decision.due) {
+  if (!decision.due && !decision.skip) {
     return false;
   }
 
-  const text = await buildBrief(services, { now, timezone });
-
-  await enqueueInternal(services, { kind: 'brief', text }, now);
-
-  return true;
+  let text = '';
+  if (decision.due) {
+    text = await buildBrief(services, { now, timezone });
+  }
+  // Commit the day and the outbox entry together, even across leader changes.
+  return services.kv.transaction(async () => {
+    const claimed = await services.kv.compareAndSet(
+      BRIEF_NAMESPACE,
+      'lastDate',
+      stored,
+      decision.date
+    );
+    if (!claimed || !text) {
+      return false;
+    }
+    await enqueueInternal(services, { kind: 'brief', text }, now);
+    return true;
+  });
 };

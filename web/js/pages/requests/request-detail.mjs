@@ -43,7 +43,7 @@ const Replies = ({ replies, openRouteLinksInNewTab }) => {
         item =>
           html`<li class="card">
             <div class="muted small">
-              <${UserLink} actor=${item.by} /> ·
+              <${UserLink} at=${item.at} actor=${item.by} /> ·
               <${Time} at=${item.at} />${item.deliveredAt ? ' · delivered' : ''}
             </div>
             <${Markdown}
@@ -158,9 +158,9 @@ export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
 
   return html`<${Card} title=${data.title} actions=${actions}>
     <p class="muted small">
-      From
-      <${Requester} item=${data} />
-      · <${Time} at=${data.createdAt} />
+      From <${Requester} item=${data} /> via
+      ${data.source}${data.chatKind ? ` (${data.chatKind})` : ''} ·
+      <${Time} at=${data.createdAt} />
       ${data.priority > 0 ? html` · <${Badge} tone="warn" plain=${true}>priority ${data.priority}<//>` : null}
     </p>
     <p><${RequestState} request=${data} forYou=${isAdmin()} /></p>
@@ -182,7 +182,7 @@ export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
       closed
         ? html`<div class="row between">
             <p class="muted small">
-              Closed${data.closedAt ? html` <${Time} at=${data.closedAt} />` : null}${data.closedBy ? html` by <${UserLink} actor=${data.closedBy} />` : ''}.${editable ? ' Reopen it to reply.' : ''}
+              Closed${data.closedAt ? html` <${Time} at=${data.closedAt} />` : null}${data.closedBy ? html` by <${UserLink} at=${data.closedAt} actor=${data.closedBy} />` : ''}.${editable ? ' Reopen it to reply.' : ''}
             </p>
             ${
               editable &&

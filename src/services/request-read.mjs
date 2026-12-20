@@ -1,6 +1,7 @@
 import { invalid, notFound } from '#core/errors.mjs';
 
 import { MAX_MINE_LIMIT, MINE_LIMIT } from './constants.mjs';
+import { seesProject } from './read-scope.mjs';
 import { countMatching, requestFilter } from './request-query.mjs';
 import { routing } from './request-thread.mjs';
 import { num, sqlList, clampLimit, whereClause } from './utils.mjs';
@@ -68,9 +69,10 @@ const toReply = row => ({
  *
  * @param {ServiceDeps} deps - The store
  * @param {Row[]} rows - The `requests` rows
+ * @param {readonly string[] | null} [scope] - Readable reply projects, or null for all
  * @returns {Promise<HumanRequest[]>} The requests with their replies
  */
-const withReplies = async ({ store }, rows) => {
+const withReplies = async ({ store }, rows, scope = null) => {
   const requests = rows.map(toRequest);
 
   if (requests.length === 0) {
@@ -82,7 +84,10 @@ const withReplies = async ({ store }, rows) => {
     `SELECT * FROM replies WHERE request_id IN ${sqlList(ids)} ORDER BY at ASC, id ASC`,
     ids
   );
-  const replies = Map.groupBy(replyRows.map(toReply), reply => reply.requestId);
+  const visible = replyRows.filter(
+    row => row.project_id === null || seesProject(scope, row.project_id)
+  );
+  const replies = Map.groupBy(visible.map(toReply), reply => reply.requestId);
 
   return requests.map(request => ({
     ...request,
@@ -95,16 +100,17 @@ const withReplies = async ({ store }, rows) => {
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} id - The request id
+ * @param {readonly string[] | null} [scope] - Readable reply projects, or null for all
  * @returns {Promise<HumanRequest>} The request
  */
-export const get = async (deps, id) => {
+export const get = async (deps, id, scope = null) => {
   const row = await deps.store.get('SELECT * FROM requests WHERE id = ?', [id]);
 
   if (!row) {
     throw notFound(`request ${id} not found`);
   }
 
-  const [request] = await withReplies(deps, [row]);
+  const [request] = await withReplies(deps, [row], scope);
 
   return /** @type {HumanRequest} */ (request);
 };
@@ -112,16 +118,17 @@ export const get = async (deps, id) => {
 /**
  * @param {ServiceDeps} deps - Store
  * @param {RequestQuery} [query] - Filters and page
+ * @param {readonly string[] | null} [scope] - Readable reply projects, or null for all
  * @returns {Promise<HumanRequest[]>} Requests with replies
  */
-export const list = async (deps, query = {}) => {
+export const list = async (deps, query = {}, scope = null) => {
   const { where, params } = requestFilter(query);
   const rows = await deps.store.all(
     `SELECT * FROM requests ${where} ${query.group && ['human', 'agent', 'waiting'].includes(query.group) ? 'ORDER BY id ASC' : 'ORDER BY id DESC'} LIMIT ? OFFSET ?`,
     [...params, clampLimit(query.limit), query.offset ?? 0]
   );
 
-  return withReplies(deps, rows);
+  return withReplies(deps, rows, scope);
 };
 
 /**
@@ -129,16 +136,17 @@ export const list = async (deps, query = {}) => {
  *
  * @param {ServiceDeps} deps - The store
  * @param {HumanRequest['waitingOn']} [waitingOn] - Queue
+ * @param {readonly string[] | null} [scope] - Readable reply projects, or null for all
  * @returns {Promise<HumanRequest[]>} The requests with their replies
  */
-export const listOpen = async (deps, waitingOn) => {
+export const listOpen = async (deps, waitingOn, scope = null) => {
   const { where, params } = requestFilter({ status: 'open', waitingOn });
   const rows = await deps.store.all(
     `SELECT * FROM requests ${where} ORDER BY priority DESC, created_at ASC LIMIT 1000`,
     params
   );
 
-  return withReplies(deps, rows);
+  return withReplies(deps, rows, scope);
 };
 
 /**
@@ -164,9 +172,10 @@ export const markRepliesSeen = async ({ store }, id, count) => {
  * @param {ServiceDeps} deps - The store
  * @param {RequestPoster} who - Any of the poster's session, account and
  * person, plus a status filter and limit
+ * @param {readonly string[] | null} [scope] - Readable reply projects, or null for all
  * @returns {Promise<HumanRequest[]>} The requests
  */
-export const mine = async (deps, who) => {
+export const mine = async (deps, who, scope = null) => {
   const keys = /** @type {[string, string][]} */ (
     [
       ['session_id', who.sessionId],
@@ -191,7 +200,7 @@ export const mine = async (deps, who) => {
     [...params, clampLimit(who.limit, MINE_LIMIT, MAX_MINE_LIMIT)]
   );
 
-  return withReplies(deps, rows);
+  return withReplies(deps, rows, scope);
 };
 
 /**
@@ -238,7 +247,11 @@ export const undeliveredReplies = async ({ store }, options = {}) => {
     [...(options.source ? [options.source] : []), clampLimit(options.limit)]
   );
 
-  return rows.map(row => ({ ...toReply(row), ...routing(row) }));
+  return rows.map(row => ({
+    ...toReply(row),
+    ...routing(row),
+    projectId: row.project_id,
+  }));
 };
 
 /**

@@ -7,7 +7,7 @@ import { Icon } from './icons.mjs';
 import { Notice } from './notice.mjs';
 import { PagingFooter } from './paging.mjs';
 import { Skeleton } from './skeleton.mjs';
-import { Tooltip } from './tooltip.mjs';
+import { overflowTitle, Tooltip } from './tooltip.mjs';
 
 /** @import { Column, Markup, Tone } from '../types.d.ts' */
 
@@ -238,7 +238,11 @@ export const Badge = ({
     <//>`;
   }
 
-  return html`<span class=${names} title=${title}>${content}</span>`;
+  return html`<span
+    class=${names}
+    ref=${title ? overflowTitle(title, title) : undefined}
+    >${content}</span
+  >`;
 };
 
 /**
