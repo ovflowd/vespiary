@@ -9,5 +9,6 @@
 - [ ] A change to a provider adapter says which CLI versions I tried
 - [ ] No tokens, keys, prompts or private job output in tests or docs
 - [ ] A new dependency is pinned exactly, and the description says why
+- [ ] An npm lockfile change includes any regenerated `THIRD_PARTY_NOTICES` changes and passes `node scripts/licenses.mjs`
 - [ ] A change that loosens a security default says why and has a line in docs/security.md
 - [ ] The description says whether an AI assistant helped

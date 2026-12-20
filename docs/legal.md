@@ -56,9 +56,10 @@ libphonenumber and Simple Icons, and the contributors to WebAuthn, OAuth device 
 OpenAPI, Model Context Protocol and SPDX. Release assets include an SPDX software bill of
 materials. The image build also emits an SBOM.
 
-Run `npm ci`, then `node scripts/licenses.mjs --write` to refresh
-[third-party notices](../THIRD_PARTY_NOTICES). CI compares the generated file, checks
-lockfile licenses and checks assets against the [review manifest](../scripts/licenses.json).
+Follow the [npm dependency update steps](../CONTRIBUTING.md#updating-npm-dependencies) to refresh
+and verify the [third-party notices](../THIRD_PARTY_NOTICES) after each lockfile change. CI compares
+the generated file, checks lockfile licenses and checks assets against the
+[review manifest](../scripts/licenses.json).
 Review each new license and its obligations before extending that list. Preserve copyright
 and license texts. NOTICE, ATTRIBUTION, AUTHORS and PATENTS are supplemental. For packages
 lacking a standalone license the script looks for an embedded MIT grant, then uses reviewed, version-specific credits with the MIT grant. For abstract-logging and baileys-core the published packages identify authors but omit the copyright line.

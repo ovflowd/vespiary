@@ -74,6 +74,24 @@ and any `master.key` or `*.db`, out of commits.
 - Commit messages follow Conventional Commits, as in `fix(queue): keep the rank on retry`. The body
   says why.
 
+## Updating npm dependencies
+
+After changing `package-lock.json`, run these commands from the repository root:
+
+```sh
+npm ci
+node scripts/licenses.mjs --write
+git diff -- THIRD_PARTY_NOTICES
+node scripts/licenses.mjs
+```
+
+Review the notice diff and include any changes to `THIRD_PARTY_NOTICES` with the dependency
+update. A development dependency can also appear in the notices if a runtime dependency pulls
+it in. Include these steps in Vespiary job prompts for npm updates and use `HUSKY=0 npm ci` in
+job worktrees. For a Dependabot npm pull request, run the steps on the pull request branch and
+include any notice changes before merging.
+See [Licenses and credits](docs/legal.md#credits-and-release-checks) for license review.
+
 ## Dashboard components
 
 The dashboard in `web/` runs in the browser as it is, with no build step. Pages build on the
