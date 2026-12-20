@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
-import { glob, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  glob,
+  mkdir,
+  mkdtemp,
+  mkdtempDisposable,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join, posix } from 'node:path';
+import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { promisify } from 'node:util';
+import { parseEnv, promisify } from 'node:util';
 
 import {
   renderAgentUnits,
@@ -17,11 +26,91 @@ import {
 import { SIGNER_DEFAULTS } from '#security/constants.mjs';
 import { renderSignerUnit } from '#security/signer-setup.mjs';
 import { ROOT, directives, readText, readYaml } from '#test/repo.mjs';
+import { composeUpdateCommand } from '#updates/system.mjs';
 
 /** @import { Server } from 'node:http' */
 
 const run = promisify(execFile);
 const DIGEST = /@sha256:[0-9a-f]{64}$/;
+
+const REVIEW_SECCOMP_PROFILE = 'deploy/coder/docker/vespiary-seccomp.json';
+
+it('resolves the seccomp profile for native and Rancher Desktop nerdctl', async t => {
+  await using temp = await mkdtempDisposable(
+    join(tmpdir(), 'nerdctl-profile-')
+  );
+  const profile = await readText(REVIEW_SECCOMP_PROFILE);
+  const customProfile = join(temp.path, 'custom seccomp.json');
+  await writeFile(customProfile, profile);
+  await writeFile(
+    join(temp.path, 'nerdctl'),
+    '#!/bin/sh\nprintf "%s\\n" "$VESPIARY_SECCOMP_PROFILE" "$@"\n',
+    { mode: 0o700 }
+  );
+  const example = await readText('deploy/compose/.env.example');
+  const assignment = /^# (VESPIARY_SECCOMP_PROFILE=.*)$/m.exec(example)?.[1];
+  assert.ok(assignment);
+  // Rancher Desktop drops the shell override before Compose reads its env file.
+  const vmEnv = parseEnv(assignment.replace('/Users/alex/vespiary', ROOT));
+
+  for (const [file, ...services] of [
+    ['deploy/compose/compose.yaml', 'vespiary'],
+    ['deploy/compose/compose.cluster.yaml', 'node-a', 'node-b'],
+  ]) {
+    assert.ok(file);
+    await t.test(file, async () => {
+      const { services: config } = await readYaml(file);
+      for (const name of services) {
+        assert.ok(
+          config[name].security_opt.includes(
+            'apparmor=${VESPIARY_APPARMOR_PROFILE:-vespiary-container}'
+          )
+        );
+        const setting = config[name].security_opt.find(
+          (/** @type {string} */ opt) => opt.startsWith('seccomp=')
+        );
+        const defaultPath = relative(dirname(file), REVIEW_SECCOMP_PROFILE);
+        assert.equal(
+          setting,
+          `seccomp=\${VESPIARY_SECCOMP_PROFILE:-${defaultPath}}`
+        );
+        const profilePath = vmEnv.VESPIARY_SECCOMP_PROFILE || defaultPath;
+        assert.equal(profilePath, join(ROOT, REVIEW_SECCOMP_PROFILE));
+        const loaded = await readFile(profilePath, 'utf8');
+        assert.equal(loaded, profile);
+      }
+
+      const args = ['-f', file, 'up', '-d'];
+      for (const override of [
+        '',
+        relative(ROOT, customProfile),
+        customProfile,
+      ]) {
+        const { stdout } = await run(
+          join(ROOT, 'deploy/compose/nerdctl-compose.sh'),
+          args,
+          {
+            cwd: ROOT,
+            env: {
+              PATH: `${temp.path}:${process.env.PATH}`,
+              VESPIARY_SECCOMP_PROFILE: override,
+            },
+            timeout: 5000,
+          }
+        );
+        const [path = '', ...command] = stdout.trimEnd().split('\n');
+        assert.deepEqual(command, ['compose', ...args]);
+        assert.ok(isAbsolute(path));
+        assert.equal(
+          resolve(path),
+          override ? customProfile : join(ROOT, REVIEW_SECCOMP_PROFILE)
+        );
+        const loaded = await readFile(path, 'utf8');
+        assert.equal(loaded, profile);
+      }
+    });
+  }
+});
 
 const dockerfile = await readText('Dockerfile');
 const instructions = parseInstructions(dockerfile);
@@ -298,11 +387,395 @@ describe('scripts/healthcheck.mjs', () => {
   });
 });
 
-describe('compose', () => {
+/**
+ * Copies the shipped Compose files and adds an operator override.
+ * @param {string} dir - The disposable deployment directory
+ * @param {string} env - Contents of its .env
+ */
+const writeDeployment = async (dir, env) => {
+  for (const name of [
+    'compose.yaml',
+    'compose.build.yaml',
+    'compose.cluster.yaml',
+  ]) {
+    const file = await readText(`deploy/compose/${name}`);
+    await writeFile(join(dir, name), file);
+  }
+  await writeFile(
+    join(dir, 'production.yaml'),
+    [
+      'services:',
+      '  node-a:',
+      '    environment:',
+      '      VESPIARY_STORE_URL: postgres://operator@production/vespiary',
+    ].join('\n')
+  );
+  await writeFile(join(dir, '.env'), env);
+};
+
+describe('compose', async () => {
   const files = [
     'deploy/compose/compose.yaml',
     'deploy/compose/compose.cluster.yaml',
   ];
+
+  const version = '0.2.0';
+  const image = `ghcr.io/ovflowd/vespiary:${version}`;
+  const dotenvExample = await readText('deploy/compose/.env.example');
+  const original = parseEnv(dotenvExample);
+  const composeEnv = {
+    PATH: process.env.PATH,
+    TMPDIR: tmpdir(),
+    POSTGRES_PASSWORD: 'test',
+    VESPIARY_MASTER_KEY: 'test',
+  };
+  const hasCompose = await run('docker', ['compose', 'version'], {
+    env: composeEnv,
+  }).then(
+    () => true,
+    () => false
+  );
+  // Config rendering runs entirely client-side. Capture the effective model
+  // at pull and up without ever reaching the Docker engine.
+  const capture = String.raw`docker() {
+    case "$*" in
+      "compose stop"|"compose -f "*" stop") return 0 ;;
+      "compose pull"|"compose up -d") set -- compose config --format json ;;
+      "compose -f "*" pull"|"compose -f "*" up -d") set -- compose -f "$3" config --format json ;;
+      "compose -f - config --resolve-image-digests --format json")
+        [ "$VESPIARY_IMAGE" = "$TEST_RELEASE_IMAGE" ] || return 2
+        [ -n "$TEST_RELEASE_DIGEST" ] || return 1
+        VESPIARY_IMAGE="$VESPIARY_IMAGE@$TEST_RELEASE_DIGEST" command docker compose -f - config --format json
+        return ;;
+      "compose config --format json"|"compose -f "*" config --format json"|"compose -f - config --images")
+        if [ "$TEST_IGNORE_SAVED_PIN" = 1 ] && [ -z "$VESPIARY_IMAGE" ]; then
+          VESPIARY_IMAGE="$TEST_OLD_IMAGE" command docker "$@"
+        else
+          command docker "$@"
+        fi
+        return ;;
+      *) return 2 ;;
+    esac
+    command docker "$@" && printf '\n'
+  }`;
+
+  it(
+    'requires an effective persisted Compose pin before pulling',
+    { skip: !hasCompose },
+    async t => {
+      const cases = [
+        {
+          name: 'alternate env file',
+          env: { COMPOSE_ENV_FILES: 'production.env' },
+        },
+        {
+          name: 'multiple env files',
+          env: { COMPOSE_ENV_FILES: '.env,production.env' },
+        },
+        {
+          name: 'disabled env file',
+          env: { COMPOSE_DISABLE_ENV_FILE: 'true' },
+        },
+        {
+          name: 'disabled env file for a cluster',
+          file: 'compose.cluster.yaml',
+          env: { COMPOSE_DISABLE_ENV_FILE: '1' },
+        },
+        {
+          name: 'saved pin fails verification',
+          env: { TEST_IGNORE_SAVED_PIN: '1' },
+          writes: true,
+        },
+      ];
+      for (const { name, env, file, writes } of cases) {
+        await t.test(name, async () => {
+          await using temp = await mkdtempDisposable(
+            join(tmpdir(), 'vespiary-compose-')
+          );
+          await writeDeployment(temp.path, dotenvExample);
+          await writeFile(join(temp.path, 'production.env'), dotenvExample);
+          await assert.rejects(
+            run(
+              'sh',
+              ['-c', `${capture}\n${composeUpdateCommand(version, file)}`],
+              {
+                cwd: temp.path,
+                env: {
+                  ...composeEnv,
+                  ...env,
+                  TEST_OLD_IMAGE: original.VESPIARY_IMAGE,
+                },
+              }
+            ),
+            { code: 1, stderr: /Could not persist the release pin/, stdout: '' }
+          );
+          const saved = await readFile(join(temp.path, '.env'), 'utf8');
+          const alternate = await readFile(
+            join(temp.path, 'production.env'),
+            'utf8'
+          );
+          assert.equal(
+            saved,
+            writes
+              ? `${dotenvExample}\nVESPIARY_IMAGE=${image}\n`
+              : dotenvExample
+          );
+          assert.equal(alternate, dotenvExample);
+        });
+      }
+    }
+  );
+
+  it(
+    'accepts explicit Compose env paths that resolve to the deployment .env',
+    { skip: !hasCompose },
+    async t => {
+      for (const path of ['.env', './.env', 'absolute']) {
+        await t.test(path, async () => {
+          await using temp = await mkdtempDisposable(
+            join(tmpdir(), 'vespiary-compose-')
+          );
+          await writeDeployment(temp.path, dotenvExample);
+          const dotenv = join(temp.path, '.env');
+          const { stdout } = await run(
+            'sh',
+            ['-c', `${capture}\n${composeUpdateCommand(version)}`],
+            {
+              cwd: temp.path,
+              env: {
+                ...composeEnv,
+                COMPOSE_ENV_FILES: path === 'absolute' ? dotenv : path,
+              },
+            }
+          );
+          const models = stdout.trim().split(/\n(?=\{)/);
+          assert.equal(models.length, 2);
+          for (const model of models) {
+            assert.equal(JSON.parse(model).services.vespiary.image, image);
+          }
+          const saved = await readFile(dotenv, 'utf8');
+          assert.equal(saved, `${dotenvExample}\nVESPIARY_IMAGE=${image}\n`);
+        });
+      }
+    }
+  );
+
+  it(
+    'preserves custom Compose images and shows rebuild instructions',
+    { skip: !hasCompose },
+    async t => {
+      for (const [name, extra, shellImage, file, override] of [
+        ['local image in .env', 'VESPIARY_IMAGE=vespiary:local', undefined],
+        ['exported custom image', '', 'registry.example/derived:production'],
+        [
+          'Compose build override',
+          'COMPOSE_FILE=compose.yaml:compose.build.yaml',
+          undefined,
+        ],
+        [
+          'local image with a stock init dependency',
+          'VESPIARY_IMAGE=vespiary:local\nCOMPOSE_FILE=compose.yaml:override.yaml',
+          undefined,
+          undefined,
+          `services:
+  vespiary:
+    depends_on: [init]
+  init:
+    image: ${original.VESPIARY_IMAGE}
+`,
+        ],
+        [
+          'cluster member with a stock init dependency',
+          'COMPOSE_FILE=compose.cluster.yaml:override.yaml',
+          undefined,
+          'compose.cluster.yaml',
+          `services:
+  node-b:
+    image: vespiary:local
+    depends_on: [init]
+  init:
+    image: ${image}
+`,
+        ],
+        [
+          'stock image name with a build definition',
+          'COMPOSE_FILE=compose.yaml:override.yaml',
+          undefined,
+          undefined,
+          'services: { vespiary: { build: "." } }',
+        ],
+      ]) {
+        await t.test(name ?? '', async () => {
+          await using temp = await mkdtempDisposable(
+            join(tmpdir(), 'vespiary-compose-')
+          );
+          const dotenv = `${dotenvExample.trimEnd()}\n${extra}`;
+          await writeDeployment(temp.path, dotenv);
+          if (override) {
+            await writeFile(join(temp.path, 'override.yaml'), override);
+          }
+          await assert.rejects(
+            run(
+              'sh',
+              ['-c', `${capture}\n${composeUpdateCommand(version, file)}`],
+              {
+                cwd: temp.path,
+                env: { ...composeEnv, VESPIARY_IMAGE: shellImage },
+              }
+            ),
+            { code: 1, stderr: /rebuild it with your existing tag/, stdout: '' }
+          );
+          const saved = await readFile(join(temp.path, '.env'), 'utf8');
+          assert.equal(saved, dotenv);
+        });
+      }
+    }
+  );
+
+  it(
+    'updates official Compose digest pins to the release digest',
+    { skip: !hasCompose },
+    async t => {
+      const repository = 'ghcr.io/ovflowd/vespiary';
+      const oldDigest = `sha256:${'a'.repeat(64)}`;
+      const newDigest = `sha256:${'b'.repeat(64)}`;
+      const cases = [
+        { name: 'digest only', oldImage: `${repository}@${oldDigest}` },
+        {
+          name: 'tag and digest in a cluster',
+          oldImage: `${original.VESPIARY_IMAGE}@${oldDigest}`,
+          file: 'compose.cluster.yaml',
+        },
+        {
+          name: 'release digest lookup fails',
+          oldImage: `${repository}@${oldDigest}`,
+          fails: true,
+        },
+      ];
+      for (const { name, oldImage, file, fails } of cases) {
+        await t.test(name, async () => {
+          await using temp = await mkdtempDisposable(
+            join(tmpdir(), 'vespiary-compose-')
+          );
+          const dotenv = `${dotenvExample.trimEnd()}\nVESPIARY_IMAGE=${oldImage}\n`;
+          await writeDeployment(temp.path, dotenv);
+          const update = run(
+            'sh',
+            ['-c', `${capture}\n${composeUpdateCommand(version, file)}`],
+            {
+              cwd: temp.path,
+              env: {
+                ...composeEnv,
+                TEST_RELEASE_IMAGE: image,
+                TEST_RELEASE_DIGEST: fails ? '' : newDigest,
+              },
+            }
+          );
+          const envPath = join(temp.path, '.env');
+          if (fails) {
+            await assert.rejects(update, {
+              code: 1,
+              stderr: /Could not resolve the release digest/,
+              stdout: '',
+            });
+            const saved = await readFile(envPath, 'utf8');
+            assert.equal(saved, dotenv);
+            return;
+          }
+
+          const { stdout } = await update;
+          const models = stdout.trim().split(/\n(?=\{)/);
+          const pin = `${repository}@${newDigest}`;
+          assert.equal(models.length, 2);
+          for (const model of models) {
+            const { services } = JSON.parse(model);
+            for (const service of file ? ['node-a', 'node-b'] : ['vespiary']) {
+              assert.equal(services[service].image, pin);
+            }
+          }
+          const saved = await readFile(envPath, 'utf8');
+          assert.equal(saved, `${dotenv}\nVESPIARY_IMAGE=${pin}\n`);
+        });
+      }
+    }
+  );
+
+  it(
+    'honors Compose file selection while persisting the release pin',
+    { skip: !hasCompose },
+    async t => {
+      const cluster = 'compose.cluster.yaml';
+      const overrides = `${cluster}:production.yaml`;
+      const stockEnv = {
+        ...composeEnv,
+        VESPIARY_IMAGE: original.VESPIARY_IMAGE,
+      };
+      for (const [name, file, dotenvFiles, shellFiles, service, store] of [
+        [
+          'single-node default',
+          undefined,
+          '',
+          undefined,
+          'vespiary',
+          undefined,
+        ],
+        [
+          'cluster fallback',
+          cluster,
+          '',
+          undefined,
+          'node-a',
+          'postgres://vespiary:test@postgres:5432/vespiary',
+        ],
+        [
+          'cluster overrides from .env',
+          cluster,
+          `COMPOSE_FILE=${overrides}`,
+          undefined,
+          'node-a',
+          'postgres://operator@production/vespiary',
+        ],
+        [
+          'cluster overrides from shell',
+          cluster,
+          'COMPOSE_FILE=missing.yaml',
+          overrides,
+          'node-a',
+          'postgres://operator@production/vespiary',
+        ],
+      ]) {
+        await t.test(name ?? '', async () => {
+          await using temp = await mkdtempDisposable(
+            join(tmpdir(), 'vespiary-compose-')
+          );
+          const dotenv = [dotenvExample.trimEnd(), dotenvFiles]
+            .filter(Boolean)
+            .join('\n');
+          await writeDeployment(temp.path, dotenv);
+          const { stdout } = await run(
+            'sh',
+            ['-c', `${capture}\n${composeUpdateCommand(version, file)}`],
+            {
+              cwd: temp.path,
+              env: { ...stockEnv, COMPOSE_FILE: shellFiles },
+            }
+          );
+          // The wrapper prints the model for pull and again for up.
+          const models = stdout.trim().split(/\n(?=\{)/);
+          assert.equal(models.length, 2);
+          for (const model of models) {
+            const selected = JSON.parse(model).services[String(service)];
+            assert.equal(selected.image, image);
+            if (store) {
+              assert.equal(selected.environment.VESPIARY_STORE_URL, store);
+            }
+          }
+          const updated = await readFile(join(temp.path, '.env'), 'utf8');
+          assert.equal(updated, `${dotenv}\nVESPIARY_IMAGE=${image}\n`);
+        });
+      }
+    }
+  );
 
   for (const path of files) {
     describe(path, async () => {
@@ -326,7 +799,7 @@ describe('compose', () => {
           assert.equal(service.read_only, true, name);
           assert.deepEqual(service.cap_drop, ['ALL'], name);
           assert.ok(
-            service.security_opt.includes('no-new-privileges:true'),
+            service.security_opt.includes('no-new-privileges=true'),
             name
           );
           assert.ok(
@@ -417,6 +890,90 @@ describe('compose', () => {
       cluster.services.postgres.image,
       compose.services.postgres.image
     );
+  });
+});
+
+it('selects the confined parent-review profiles across container deployments', async t => {
+  const seccompPath = 'deploy/coder/docker/vespiary-seccomp.json';
+  const apparmor = 'vespiary-container';
+  const profileText = await readText(seccompPath);
+  const profile = JSON.parse(profileText);
+  assert.equal(profile.defaultAction, 'SCMP_ACT_ERRNO');
+  const allowed = new Set(
+    profile.syscalls
+      .filter(
+        (/** @type {{ action: string }} */ rule) =>
+          rule.action === 'SCMP_ACT_ALLOW'
+      )
+      .flatMap((/** @type {{ names: string[] }} */ rule) => rule.names)
+  );
+  for (const call of ['clone', 'mount', 'pivot_root', 'umount2', 'unshare']) {
+    assert.ok(allowed.has(call), call);
+  }
+  for (const call of ['bpf', 'init_module', 'keyctl', 'open_by_handle_at']) {
+    assert.ok(!allowed.has(call), call);
+  }
+  const policy = await readText(`deploy/apparmor/${apparmor}`);
+  assert.match(
+    policy,
+    /^profile vespiary-container flags=\(attach_disconnected,mediate_deleted\)/m
+  );
+
+  for (const name of ['compose.yaml', 'compose.cluster.yaml']) {
+    await t.test(name, async () => {
+      const path = `deploy/compose/${name}`;
+      const compose = await readYaml(path);
+      for (const service of Object.values(compose.services)) {
+        if (String(service.image).includes('vespiary')) {
+          assert.ok(
+            service.security_opt.includes(
+              `seccomp=\${VESPIARY_SECCOMP_PROFILE:-${relative(dirname(path), seccompPath)}}`
+            )
+          );
+          assert.ok(
+            service.security_opt.includes(
+              `apparmor=\${VESPIARY_APPARMOR_PROFILE:-${apparmor}}`
+            )
+          );
+        }
+      }
+    });
+  }
+  await t.test('plain Docker', async () => {
+    const docs = await readText('docs/deployment/docker.md');
+    assert.ok(docs.includes(`--security-opt seccomp=${seccompPath}`));
+    assert.ok(docs.includes(`--security-opt apparmor=${apparmor}`));
+  });
+  await t.test('Coder Docker', async () => {
+    const code = await readText('deploy/coder/docker/main.tf');
+    assert.match(
+      code,
+      /seccomp=\$\{jsonencode\(jsondecode\(file\("\$\{path\.module\}\/vespiary-seccomp\.json"\)\)\)\}/
+    );
+    assert.match(code, /default\s+= "vespiary-container"/);
+    assert.ok(code.includes('apparmor=${var.apparmor_profile}'));
+  });
+  await t.test('Kubernetes', async () => {
+    const values = await readYaml('deploy/helm/vespiary/review-values.yaml');
+    assert.deepEqual(values.securityContext.seccompProfile, {
+      type: 'Localhost',
+      localhostProfile: 'vespiary-seccomp.json',
+    });
+    assert.equal(
+      values.podAnnotations[
+        'container.apparmor.security.beta.kubernetes.io/vespiary'
+      ],
+      `localhost/${apparmor}`
+    );
+  });
+  await t.test('release smoke test', async () => {
+    const workflow = await readYaml('.github/workflows/docker.yml');
+    const smoke = workflow.jobs.build.steps.find(
+      (/** @type {{ name?: string }} */ step) =>
+        step.name === 'Export a parent review in the runtime image'
+    );
+    assert.match(smoke.run, /docker compose -f deploy\/compose\/compose\.yaml/);
+    assert.doesNotMatch(smoke.run, /unconfined|--privileged|--cap-add/);
   });
 });
 

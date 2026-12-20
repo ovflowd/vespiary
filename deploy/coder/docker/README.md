@@ -10,6 +10,9 @@ tags: [docker, vespiary, agents]
 Each workspace runs [Vespiary](https://github.com/ovflowd/vespiary) in a container on the
 provisioner's Docker host. Its data lives in a Docker volume that survives restarts.
 
+Load the [Vespiary AppArmor profile](https://github.com/ovflowd/vespiary/blob/main/docs/deployment/docker.md#review-isolation)
+on the provisioner's Docker host before starting workspaces if the host uses AppArmor.
+
 ```sh
 coder templates push vespiary-docker
 ```

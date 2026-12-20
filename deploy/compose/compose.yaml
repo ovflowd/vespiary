@@ -1,4 +1,6 @@
 # Single node. Works the same with Docker Engine, Docker Desktop, Rancher Desktop (dockerd or nerdctl) and OrbStack.
+# On AppArmor Docker hosts, load deploy/apparmor/vespiary-container first (docs/deployment/docker.md).
+# For nerdctl Compose, see the absolute seccomp path setup in docs/deployment/docker.md#nerdctl.
 #   cp .env.example .env
 #   docker compose up -d
 #   docker compose exec vespiary vespiary setup-code
@@ -28,7 +30,9 @@ services:
       - /tmp:mode=1777,size=1g
     cap_drop: [ALL]
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
+      - seccomp=${VESPIARY_SECCOMP_PROFILE:-../coder/docker/vespiary-seccomp.json}
+      - apparmor=${VESPIARY_APPARMOR_PROFILE:-vespiary-container}
     # Jobs run inside the container and end with it; the queue gives them back on the next start.
     stop_grace_period: 30s
     depends_on:

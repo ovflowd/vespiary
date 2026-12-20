@@ -27,8 +27,9 @@ one SQLite file you can back up, and losing a satellite loses only its running j
 to the queue. You can mix both: members for failover, and satellites joined to the members' public
 URL for capacity.
 
-Run every node on the same version of Vespiary, except while you upgrade: drain the satellites,
-upgrade the primary (and members), then the satellites
+Run every node on the same version of Vespiary, except while you upgrade. Drain the cluster and
+stop every member sharing PostgreSQL before starting any upgraded member. Upgrade the primary or
+members first, then the satellites
 ([Upgrades](deployment/bare-metal.md#several-nodes)). A newer primary takes everything an older
 satellite sends, but an older primary refuses fields a newer satellite adds, such as the
 per-provider limits of local model providers, and the satellite leases nothing until the primary

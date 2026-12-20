@@ -11,6 +11,9 @@ No image is published before the first release. Until then, build one from the c
 (`docker build -t <registry>/vespiary:<tag> .`), push it to a registry your cluster can pull from,
 and add `--set image.repository=<registry>/vespiary --set image.tag=<tag>` to `helm install`.
 
+For jobs that need Bubblewrap, follow the [review isolation setup](#review-isolation) when
+installing the chart.
+
 ```sh
 git clone https://github.com/ovflowd/vespiary.git
 helm install vespiary ./vespiary/deploy/helm/vespiary --namespace vespiary --create-namespace --wait
@@ -22,9 +25,31 @@ Open `http://localhost:7700` and register a passkey. The CLI works inside the po
 `kubectl -n vespiary exec -it vespiary-0 -- vespiary status`.
 
 The image has no agent CLIs. Install them into the volume with `vespiary install agents`, or build
-your own image with them and your projects' toolchains ([docker.md](docker.md#agent-clis)). Codex's
-sandbox needs user namespaces, which `RuntimeDefault` seccomp often blocks
-([docker.md](docker.md#things-to-know)).
+your own image with them and your projects' toolchains ([docker.md](docker.md#agent-clis)).
+
+## Review isolation
+
+For read-only reviews of completed Git jobs and other jobs that need Bubblewrap, use the
+[review values file](../../deploy/helm/vespiary/review-values.yaml). It selects the same
+confined runtime profiles as the [Docker deployment](docker.md#review-isolation).
+
+On each eligible AppArmor-enabled Linux node, load `deploy/apparmor/vespiary-container` as shown
+in the Docker guide. On each eligible Linux node, install
+`deploy/coder/docker/vespiary-seccomp.json` as `vespiary-seccomp.json` under the kubelet's `seccomp`
+directory (normally `/var/lib/kubelet/seccomp`). The host must allow unprivileged user namespaces
+and UID/GID mappings. [Kubernetes seccomp](https://kubernetes.io/docs/tutorials/security/seccomp/),
+[Kubernetes AppArmor](https://kubernetes.io/docs/tutorials/security/apparmor/)
+
+Apply the values after preparing the nodes. If only some nodes have the profiles, use a
+`nodeSelector` for those nodes. On clusters without AppArmor, omit the AppArmor annotation from
+the values file.
+
+```sh
+helm upgrade --install vespiary ./deploy/helm/vespiary \
+  --namespace vespiary --create-namespace --wait \
+  -f ./deploy/helm/vespiary/review-values.yaml
+kubectl -n vespiary exec vespiary-0 -- vespiary doctor
+```
 
 ## The master key
 
@@ -147,8 +172,9 @@ above 1 for a satellite. Give each extra satellite its own release and token.
 
 ## Security defaults
 
-- The pod runs as user 10001 with a read-only root filesystem, no capabilities, `RuntimeDefault`
-  seccomp and no service account token.
+- The pod runs as user 10001 with a read-only root filesystem, no capabilities and no service
+  account token. It uses `RuntimeDefault` seccomp unless you select the
+  [review profiles](#review-isolation).
 - A NetworkPolicy lets only `networkPolicy.ingressFrom` reach port 7700. Empty, the default, allows
   anyone, so any ingress controller works out of the box.
 - Egress is open, because agents need their providers, git hosts and package registries, except to
@@ -165,3 +191,25 @@ A pod ends its running jobs when it stops, and they go back to the queue to star
 planned restart, drain the node with `vespiary nodes drain <id>` and wait for its jobs.
 
 `helm test vespiary -n vespiary` checks that the Service answers `/readyz`.
+
+## Upgrades
+
+For a shared PostgreSQL store, drain the cluster and pause any automation that would restart
+members before upgrading. Record each StatefulSet's replica count and scale it to zero. For the
+default release name and namespace:
+
+```sh
+kubectl -n vespiary scale statefulset vespiary --replicas=0
+kubectl -n vespiary get pods -l app.kubernetes.io/instance=vespiary
+```
+
+Wait until every Vespiary member pod has exited. Stop and wait for members in other releases,
+clusters or hosts that use the same store as well. The first upgraded member migrates the database
+on startup.
+
+Upgrade with `helm upgrade <release> <chart> --namespace <namespace> --reuse-values --set-string
+image.tag=<version> --set replicaCount=<previous-count> --wait`. If you persist values in Git,
+update the image pin and restore the replica count there. If `image.digest` is set, update it to
+the new image's digest too, since the digest takes precedence. Resume reconciliation with the
+updated values, then undrain the members. Upgrade satellites after the primary or members are
+ready. See [Several nodes](bare-metal.md#several-nodes).

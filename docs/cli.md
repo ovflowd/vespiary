@@ -591,10 +591,11 @@ accounts and channels that already exist stay as they are unless you pass `--for
 
 On a terminal, `init` asks only what its flags and the init file leave open. An explicit answer
 counts, even a negative one: `--service none`, `--install-agents none` (or `installAgents: []` in
-the init file) and `--public-url ''` skip their questions. To set up a node unattended:
+the init file) and `--public-url ''` skip their questions. For unattended setup, review the
+[terms for the selected integrations](legal.md) before passing `--accept-terms`.
 
 ```sh
-vespiary init --non-interactive \
+vespiary init --non-interactive --accept-terms \
   --orchestrator claude --swarm codex --max-jobs 4 \
   --project web=https://github.com/me/web.git@main \
   --owner alice --account claude:oauth=env:CLAUDE_CODE_OAUTH_TOKEN --account codex=env:OPENAI_API_KEY \
@@ -616,6 +617,12 @@ init:
   installAgents: [claude, codex]
   service: systemd-user # systemd-user, systemd-system or none
   owner: { name: alice, identities: { telegram: ["123456789"] } }
+```
+
+After reviewing the terms for the integrations in `init.yaml`, run the unattended setup.
+
+```sh
+vespiary init --config init.yaml --accept-terms
 ```
 
 ## Services and completion

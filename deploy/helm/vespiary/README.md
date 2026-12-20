@@ -64,3 +64,5 @@ ignored. The chart also refuses combinations that cannot work:
 
 `ci/*.yaml` has the example values CI lints and renders: defaults, members with CloudNativePG and
 a restricted NetworkPolicy, an ingress with cert-manager and a seeded account, and a satellite.
+`review-values.yaml` selects the local profiles for
+[read-only parent reviews](../../../docs/deployment/kubernetes.md#review-isolation).

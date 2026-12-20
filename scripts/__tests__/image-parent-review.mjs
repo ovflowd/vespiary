@@ -10,6 +10,10 @@ import { exportReview } from '#executor/review-export.mjs';
 // Fed to Node in /opt/vespiary so the image supplies the production modules.
 it('exports the parent commit in the runtime image', async t => {
   assert.equal(process.getuid?.(), 10001);
+  const status = await readFile('/proc/self/status', 'utf8');
+  assert.match(status, /^CapBnd:\s+0+$/m);
+  assert.match(status, /^NoNewPrivs:\s+1$/m);
+  assert.match(status, /^Seccomp:\s+2$/m);
   await using temp = await mkdtempDisposable(join(tmpdir(), 'review-'));
   const source = join(temp.path, 'source');
   const worktree = join(temp.path, 'worktree');
@@ -42,7 +46,7 @@ it('exports the parent commit in the runtime image', async t => {
   ]) {
     await t.test(kind, async () => {
       await writeFile(join(root, 'fixture.txt'), 'working copy\n');
-      const scratch = join(temp.path, kind);
+      const scratch = join(temp.path, `review-${kind}`);
       const cwd = join(scratch, 'export');
       await exportReview(
         /** @type {import('#executor/types.d.ts').WrapperRun} */ (

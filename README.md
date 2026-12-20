@@ -211,7 +211,7 @@ leading at a time. See [docs/architecture.md](docs/architecture.md) and
 
 You need Linux (x64 or arm64) with Node.js 24.12 or later, git and tmux, and at
 least one agent CLI with an account for it ([providers](docs/providers.md)). A
-chat bot is optional.
+chat bot is optional. Read-only reviews of completed Git jobs also need Bubblewrap (`bwrap`).
 
 Vespiary is not on npm: install it from a [GitHub
 release](https://github.com/ovflowd/vespiary/releases). The script below
@@ -224,10 +224,14 @@ curl -fsSL https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts/insta
 
 Or by hand, with the version you want. Each release also has an SPDX SBOM and
 attestations of the tarball's build provenance and SBOM
-([supply chain](docs/security.md#supply-chain)):
+([supply chain](docs/security.md#supply-chain)).
+
+To also verify build provenance for the release workflow and tag, change `verify_provenance`
+to `yes` in the block below. This option requires an authenticated GitHub CLI.
 
 ```sh
 version=0.1.0
+verify_provenance=no
 tarball="vespiary-$version.tgz"
 release="https://github.com/ovflowd/vespiary/releases/download/v$version"
 work=$(mktemp -d) &&
@@ -235,11 +239,12 @@ work=$(mktemp -d) &&
   curl -fsSLO "$release/$tarball" &&
   curl -fsSLO "$release/SHA256SUMS" &&
   awk -v file="$tarball" 'substr($0, 67) == file' SHA256SUMS | sha256sum --check --strict &&
+  { [ "$verify_provenance" = no ] ||
+    gh attestation verify "$tarball" --repo ovflowd/vespiary \
+      --signer-workflow ovflowd/vespiary/.github/workflows/release.yml \
+      --source-ref "refs/tags/v$version"; } &&
   npm install --global "./$tarball"
 ```
-
-In the download directory, you can also check provenance with the GitHub CLI using
-`gh attestation verify "vespiary-$version.tgz" --repo ovflowd/vespiary`.
 
 Or from a clone, to run `main`. Install the packed tarball, not the folder:
 `npm install --global .` only links to the clone.

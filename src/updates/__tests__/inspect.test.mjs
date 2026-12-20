@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { describe, it } from 'node:test';
+import { promisify } from 'node:util';
+
+import { actionCell } from '#cli/commands/updates.mjs';
+import { readText } from '#test/repo.mjs';
 
 import { inspectNode } from '../inspect.mjs';
 import { cachedLatest, githubRetryAt, vespiaryLatest } from '../latest.mjs';
+import { composeUpdateCommand, manualUpdateAction } from '../system.mjs';
 import {
   aheadOfRelease,
   compareVersions,
@@ -25,6 +31,8 @@ import {
 /** Where a prerelease node reads the releases. */
 const RELEASES_URL =
   'https://api.github.com/repos/ovflowd/vespiary/releases?per_page=100';
+
+const run = promisify(execFile);
 
 /** @import { UpdateItem } from '../types.d.ts' */
 
@@ -204,11 +212,7 @@ describe('inspectNode', () => {
     assert.equal(self?.installed, '0.1.0');
     assert.equal(self?.restartPending, true);
     assert.equal(self?.state, 'current', 'what is on disk is the latest');
-    assert.equal(
-      self?.command,
-      'sudo systemctl restart vespiary',
-      'the newest is on disk: only the restart is left'
-    );
+    assert.match(self?.command ?? '', /^printf /);
     const behind = await scan(
       fakeSystem({
         ...debianHost(),
@@ -218,15 +222,17 @@ describe('inspectNode', () => {
     );
     // One step per element: the release's tarball and SHA256SUMS, the
     // check, then npm installs the checked file, never a registry name.
-    assert.deepEqual(String(behind.get('vespiary')?.command).split(' && '), [
-      'work=$(mktemp -d)',
-      'cd "$work"',
-      'curl -fsSLO https://github.com/ovflowd/vespiary/releases/download/v0.2.0/vespiary-0.2.0.tgz',
-      'curl -fsSLO https://github.com/ovflowd/vespiary/releases/download/v0.2.0/SHA256SUMS',
-      "awk -v file=vespiary-0.2.0.tgz 'substr($0, 67) == file' SHA256SUMS | sha256sum --check --strict",
-      'sudo npm install --global --prefix /usr ./vespiary-0.2.0.tgz',
-      'sudo systemctl restart vespiary',
-    ]);
+    assert.deepEqual(
+      String(behind.get('vespiary')?.command).split(' && ').slice(0, -1),
+      [
+        'work=$(mktemp -d)',
+        'cd "$work"',
+        'curl -fsSLO https://github.com/ovflowd/vespiary/releases/download/v0.2.0/vespiary-0.2.0.tgz',
+        'curl -fsSLO https://github.com/ovflowd/vespiary/releases/download/v0.2.0/SHA256SUMS',
+        "awk -v file=vespiary-0.2.0.tgz 'substr($0, 67) == file' SHA256SUMS | sha256sum --check --strict",
+        'sudo npm install --global --prefix /usr ./vespiary-0.2.0.tgz',
+      ]
+    );
     assert.equal(
       behind.get('vespiary')?.source,
       'GitHub releases ovflowd/vespiary'
@@ -243,7 +249,65 @@ describe('inspectNode', () => {
       'npm install --global --prefix /home/v/.local ./vespiary-0.2.0.tgz',
       'no sudo for a prefix the daemon owns'
     );
-    assert.equal(steps.at(-1), 'systemctl --user restart vespiary');
+  });
+
+  it('requires a service unit refresh before restarting an updated daemon', async t => {
+    const packageRoot = '/usr/lib/node_modules/vespiary';
+    const checkout = '/opt/vespiary';
+    const host = debianHost();
+    const managed = {
+      packageRoot,
+      commands: {
+        ...host.commands,
+        [`dpkg-query -S ${packageRoot}/package.json`]: {
+          stdout: `vespiary: ${packageRoot}/package.json`,
+        },
+        'apt-cache policy vespiary': {
+          stdout: 'vespiary:\n  Installed: 0.1.0\n  Candidate: 0.2.0\n',
+        },
+      },
+    };
+
+    /** @type {[string, Parameters<typeof fakeSystem>[0], RegExp][]} */
+    const cases = [
+      ['tarball', { packageRoot }, /npm install/],
+      [
+        'checkout',
+        { packageRoot: checkout, existing: [`${checkout}/.git`] },
+        /git -C/,
+      ],
+      ['system package', managed, /apt install/],
+    ];
+    for (const [kind, setup, install] of cases) {
+      for (const diskVersion of ['0.1.0', '0.2.0']) {
+        await t.test(`${kind}, ${diskVersion} on disk`, async () => {
+          const deps = fakeSystem({ ...host, ...setup, diskVersion });
+          const items = await scan(deps, { home: '/var/lib/vespiary' });
+          const self = items.get('vespiary');
+          const steps = (self?.command ?? '').split(' && ');
+          const pending = diskVersion === '0.2.0';
+          assert.equal(self?.restartPending, pending);
+          if (pending) {
+            assert.equal(steps.length, 1);
+          } else {
+            assert.match(steps.slice(0, -1).join(' && '), install);
+          }
+          const instructions = steps.at(-1) ?? '';
+          assert.match(
+            instructions,
+            /^printf .*Before restarting, rerun vespiary install service/
+          );
+          assert.match(
+            instructions,
+            /--systemd-system.*--systemd-user.*--home.*--config.*--user.*restart vespiary/
+          );
+          assert.match(
+            self?.note ?? '',
+            /Before restarting, rerun vespiary install service/
+          );
+        });
+      }
+    }
   });
 
   it('asks GitHub, never npm, for the latest Vespiary', async () => {
@@ -365,10 +429,7 @@ describe('inspectNode', () => {
     const waitingItems = await scan(waiting);
     const restart = waitingItems.get('vespiary');
     assert.equal(restart?.restartPending, true);
-    assert.equal(
-      restart?.note,
-      '0.3.0-rc.2 is installed: restart the daemon to run it'
-    );
+    assert.match(restart?.note ?? '', /^0\.3\.0-rc\.2 is installed\./);
     assert.ok(restart && !aheadOfRelease(restart), 'a restart, not ahead');
   });
 
@@ -455,8 +516,8 @@ describe('inspectNode', () => {
       String.raw`sudo npm install --global --prefix '/home/v/my apps/vespi'\''ary' --no-fund --no-audit --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.0.0`
     );
     assert.equal(
-      items.get('vespiary')?.command,
-      String.raw`git -C '/home/v/my apps/vespi'\''ary' pull --ff-only && npm --prefix '/home/v/my apps/vespi'\''ary' ci --omit=dev && systemctl --user restart vespiary`
+      items.get('vespiary')?.command?.split(' && ').slice(0, 2).join(' && '),
+      String.raw`git -C '/home/v/my apps/vespi'\''ary' pull --ff-only && npm --prefix '/home/v/my apps/vespi'\''ary' ci --omit=dev`
     );
   });
 
@@ -509,10 +570,203 @@ describe('inspectNode', () => {
     assert.equal(claude?.applicable, false);
     assert.match(String(claude?.command), /CLAUDE_CODE_VERSION=2\.0\.0/);
     assert.equal(items.get('system:git')?.install, 'image');
-    assert.equal(
-      items.get('vespiary')?.command,
-      'docker pull ghcr.io/ovflowd/vespiary:0.2.0 && docker compose up -d'
+    assert.equal(items.get('vespiary')?.command, composeUpdateCommand('0.2.0'));
+  });
+
+  it('only offers a container upgrade to a known newer release', async t => {
+    const installed = '0.3.0-rc.4';
+    const cases = [
+      { name: 'offline', latest: null, state: 'unknown' },
+      { name: 'older stable release', latest: '0.2.0', state: 'current' },
+      { name: 'equal prerelease', latest: installed, state: 'current' },
+      { name: 'newer prerelease', latest: '0.3.0-rc.5', state: 'outdated' },
+    ];
+    for (const deployment of ['Compose', 'Helm']) {
+      for (const { name, latest, state } of cases) {
+        await t.test(`${deployment}: ${name}`, async () => {
+          const items = await scan(
+            fakeSystem({
+              diskVersion: installed,
+              existing: ['/.dockerenv'],
+              env:
+                deployment === 'Helm'
+                  ? { KUBERNETES_SERVICE_HOST: 'cluster' }
+                  : {},
+              registry: latest
+                ? {
+                    [RELEASES_URL]: [
+                      {
+                        tag_name: `v${latest}`,
+                        prerelease: isPrerelease(latest),
+                        draft: false,
+                      },
+                    ],
+                  }
+                : {},
+            })
+          );
+          const self = items.get('vespiary');
+          assert.equal(self?.state, state);
+          assert.equal(self?.latest, latest);
+          if (state === 'outdated') {
+            assert.ok(latest && self?.command?.includes(latest));
+          } else {
+            assert.equal(self?.command, null);
+          }
+        });
+      }
+    }
+  });
+
+  it('preserves Helm tag and digest pinning when upgrading', async t => {
+    const hasJq = await run('jq', ['--version']).then(
+      () => true,
+      () => false
     );
+    if (!hasJq) {
+      t.skip('jq is required by the Helm update command');
+      return;
+    }
+    const items = await scan(
+      fakeSystem({
+        env: { KUBERNETES_SERVICE_HOST: 'cluster' },
+        registry: REGISTRY,
+      })
+    );
+    const command = items.get('vespiary')?.command;
+    assert.ok(command);
+    const capture = String.raw`helm() {
+      case "$*" in
+        'get values <release> --all --output json') printf '%s\n' "$TEST_VALUES" ;;
+        'upgrade <release> <chart> '*) printf '%s\n' "$@" ;;
+        *) return 2 ;;
+      esac
+    }
+    docker() {
+      [ "$#" = 6 ] && [ "$1 $2 $3 $4" = 'buildx imagetools inspect --format' ] &&
+        [ "$5" = '{{.Manifest.Digest}}' ] && [ "$6" = 'registry.example/vespiary:0.2.0' ] &&
+        [ -n "$TEST_DIGEST" ] || return 2
+      printf '%s\n' "$TEST_DIGEST"
+    }`;
+    const oldDigest = `sha256:${'a'.repeat(64)}`;
+    const newDigest = `sha256:${'b'.repeat(64)}`;
+    const cases = [
+      { name: 'existing tag', digest: '', resolved: '' },
+      { name: 'existing digest', digest: oldDigest, resolved: newDigest },
+      {
+        name: 'registry lookup fails',
+        digest: oldDigest,
+        resolved: '',
+        fails: true,
+      },
+      {
+        name: 'invalid registry digest',
+        digest: oldDigest,
+        resolved: 'invalid',
+        fails: true,
+      },
+    ];
+    for (const { name, digest, resolved, fails } of cases) {
+      await t.test(name, async () => {
+        const update = run('sh', ['-c', `${capture}\n${command}`], {
+          env: {
+            PATH: process.env.PATH,
+            TEST_VALUES: JSON.stringify({
+              image: { repository: 'registry.example/vespiary', digest },
+            }),
+            TEST_DIGEST: resolved,
+          },
+        });
+        if (fails) {
+          await assert.rejects(update, {
+            code: 1,
+            stderr: /Could not resolve the release digest/,
+            stdout: '',
+          });
+          return;
+        }
+        const { stdout } = await update;
+        const args = [
+          'upgrade',
+          '<release>',
+          '<chart>',
+          '--reuse-values',
+          '--set-string',
+          'image.tag=0.2.0',
+        ];
+        if (digest) {
+          args.push('--set-string', `image.digest=${newDigest}`);
+        }
+        assert.deepEqual(stdout.trimEnd().split('\n'), args);
+      });
+    }
+  });
+
+  it('tells Compose operators to update files and prepare the host before upgrading', async t => {
+    const items = await scan(
+      fakeSystem({ existing: ['/.dockerenv'], registry: REGISTRY })
+    );
+    const update = items.get('vespiary');
+    assert.ok(update?.command);
+    const guide = await readText('docs/updates.md');
+
+    for (const [site, text, nextStep] of /** @type {const} */ ([
+      ['update report', update.note, 'Set VESPIARY_IMAGE'],
+      ['CLI action', actionCell(update, { id: 'local' }), update.command],
+      [
+        'manual update error',
+        manualUpdateAction(update, 'run '),
+        update.command,
+      ],
+      ['updates guide', guide.replaceAll(/\s+/g, ' '), 'Set `VESPIARY_IMAGE'],
+    ])) {
+      await t.test(site, () => {
+        assert.ok(text);
+        assert.match(text, /use the Compose files from the target release/);
+        assert.match(text, /prepare the host for .*review isolation/);
+        const prepare = text.indexOf('prepare the host for');
+        assert.ok(text.indexOf(nextStep, prepare) > prepare);
+      });
+    }
+  });
+
+  it('requires every shared-store member to exit before starting an upgraded member', async t => {
+    for (const [platform, env] of /** @type {const} */ ([
+      ['Compose', {}],
+      ['Kubernetes', { KUBERNETES_SERVICE_HOST: 'kube' }],
+    ])) {
+      await t.test(platform, async () => {
+        const items = await scan(
+          fakeSystem({ env, existing: ['/.dockerenv'], registry: REGISTRY })
+        );
+        assert.match(
+          items.get('vespiary')?.note ?? '',
+          /stop every Vespiary member across all hosts or releases and wait for them to exit before starting any upgraded member/
+        );
+      });
+    }
+    for (const [file, stop, start] of [
+      [
+        'bare-metal',
+        'stop every Vespiary member',
+        'before starting any upgraded',
+      ],
+      ['coder', 'stop every Vespiary member', 'coder update <workspace>'],
+      ['docker', 'stop every Vespiary', 'Start the upgraded services'],
+      [
+        'kubernetes',
+        'Wait until every Vespiary member pod has exited',
+        'helm upgrade',
+      ],
+    ]) {
+      await t.test(file, async () => {
+        const guide = await readText(`docs/deployment/${file}.md`);
+        const upgrade =
+          guide.split('## Upgrades\n')[1]?.replaceAll(/\s+/g, ' ') ?? '';
+        assert.ok(upgrade.includes(stop), stop);
+        assert.ok(upgrade.indexOf(start) > upgrade.indexOf(stop), start);
+      });
+    }
   });
 
   it('reports a missing CLI with the install command, and an unknown latest when offline', async () => {

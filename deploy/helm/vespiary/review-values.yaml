@@ -1,0 +1,7 @@
+# See docs/deployment/kubernetes.md for installing both profiles on each node.
+securityContext:
+  seccompProfile:
+    type: Localhost
+    localhostProfile: vespiary-seccomp.json
+podAnnotations:
+  container.apparmor.security.beta.kubernetes.io/vespiary: localhost/vespiary-container

@@ -4,9 +4,11 @@ import { createHash } from 'node:crypto';
 import {
   chmod,
   copyFile,
+  mkdir,
   mkdtempDisposable,
   readFile,
   readdir,
+  realpath,
   stat,
   symlink,
   writeFile,
@@ -117,6 +119,8 @@ else
   printf '%s' "$RELEASE_CONTENT" > "$asset"
 fi`,
   npm: String.raw`printf '%s\n' "$*"`,
+  gh: String.raw`printf 'gh %s\n' "$@"
+exit "$RELEASE_ATTESTATION_STATUS"`,
   'apt-get': ':',
 };
 
@@ -175,6 +179,102 @@ it('isolates release commands and rejects unusable stubs before running snippets
   }
 });
 
+const releaseInstallGuides = [
+  'README.md',
+  'docs/getting-started.md',
+  'docs/deployment/bare-metal.md',
+];
+const tarball = `vespiary-${version}.tgz`;
+const content = 'release asset';
+const sum = createHash('sha256').update(content).digest('hex');
+const manifest = `${sum}  ${tarball}\n`;
+
+/**
+ * Reads the published shell commands from the version selection through npm.
+ * @param {string} source
+ * @returns {Promise<string>}
+ */
+const releaseInstallExample = async source => {
+  const page = await readText(source);
+  const blocks = codeBlocksOf(page).filter(block => block.lang === 'sh');
+  const download = blocks.findIndex(block =>
+    block.code.includes(`version=${version}`)
+  );
+  const install = blocks.findIndex(block =>
+    block.code.includes('npm install --global "./$tarball"')
+  );
+  assert.ok(download >= 0 && install >= download, source);
+  return blocks
+    .slice(download, install + 1)
+    .map(block => block.code)
+    .join('\n');
+};
+
+it('scopes published attestations to the release workflow and version tag', async t => {
+  if (process.platform !== 'linux') {
+    t.skip('the install examples use GNU sha256sum');
+    return;
+  }
+  for (const source of [...releaseInstallGuides, 'docs/security.md']) {
+    await t.test(source, async () => {
+      const sbom = source === 'docs/security.md';
+      let command;
+      if (sbom) {
+        const page = await readText(source);
+        const block = codeBlocksOf(page).find(({ code }) =>
+          code.includes('gh attestation verify')
+        );
+        assert.ok(block);
+        command = `version=${version}\n${block.code}`;
+      } else {
+        const script = await releaseInstallExample(source);
+        command = script.replace(
+          'verify_provenance=no',
+          'verify_provenance=yes'
+        );
+      }
+      await using bin = await mkdtempDisposable(join(tmpdir(), 'release-bin-'));
+      await writeReleaseBin(bin.path);
+      const options = releaseOptions(bin.path);
+      await using temp = await mkdtempDisposable(
+        join(tmpdir(), 'release-doc-')
+      );
+      const result = spawnSync('/bin/sh', ['-c', command], {
+        ...options,
+        cwd: temp.path,
+        env: {
+          ...options.env,
+          TMPDIR: temp.path,
+          RELEASE_CONTENT: content,
+          RELEASE_SUMS: manifest,
+          RELEASE_ATTESTATION_STATUS: '0',
+        },
+      });
+      assert.ifError(result.error);
+      if (!sbom) {
+        assert.match(result.stdout, /^install --global \.\/vespiary-/m);
+      }
+      assert.equal(result.status, 0, result.stderr);
+      const args = result.stdout
+        .split('\n')
+        .filter(line => line.startsWith('gh '))
+        .map(line => line.slice(3));
+      assert.deepEqual(args, [
+        'attestation',
+        'verify',
+        tarball,
+        '--repo',
+        'ovflowd/vespiary',
+        '--signer-workflow',
+        'ovflowd/vespiary/.github/workflows/release.yml',
+        '--source-ref',
+        `refs/tags/v${version}`,
+        ...(sbom ? ['--predicate-type', 'https://spdx.dev/Document/v2.3'] : []),
+      ]);
+    });
+  }
+});
+
 it('installs only after successful downloads and verification of the exact tarball', async t => {
   if (process.platform !== 'linux') {
     t.skip('the examples use GNU sha256sum');
@@ -201,35 +301,21 @@ it('installs only after successful downloads and verification of the exact tarba
     assert.equal(lookup.status, 0, lookup.stderr);
     shells.push([name, resolve(lookup.stdout.trim())]);
   }
-  const tarball = `vespiary-${version}.tgz`;
-  const content = 'release asset';
-  const sum = createHash('sha256').update(content).digest('hex');
-  const manifest = `${sum}  ${tarball}\n`;
   const decoy = `${sum}  another.tgz\n`;
-  for (const source of [
-    'README.md',
-    'docs/getting-started.md',
-    'docs/deployment/bare-metal.md',
-    'update command',
-  ]) {
-    const page = await readText(
-      source === 'update command' ? 'README.md' : source
-    );
-    const script =
-      source === 'update command'
-        ? [
-            ...tarballDownloadSteps(
-              'https://example.invalid/release',
-              tarball,
-              'SHA256SUMS'
-            ),
-            `npm install --global ./${tarball}`,
-          ].join(' && ')
-        : codeBlocksOf(page).find(
-            block =>
-              block.lang === 'sh' && block.code.includes(`version=${version}`)
-          )?.code;
-    assert.ok(script, source);
+  for (const source of [...releaseInstallGuides, 'update command']) {
+    let script;
+    if (source === 'update command') {
+      script = [
+        ...tarballDownloadSteps(
+          'https://example.invalid/release',
+          tarball,
+          'SHA256SUMS'
+        ),
+        `npm install --global ./${tarball}`,
+      ].join(' && ');
+    } else {
+      script = await releaseInstallExample(source);
+    }
     for (const [shell, executable] of shells) {
       /** @type {import('node:child_process').SpawnSyncReturns<string>} */
       const syntax = spawnSync(executable, ['-n'], {
@@ -240,6 +326,9 @@ it('installs only after successful downloads and verification of the exact tarba
       assert.equal(syntax.status, 0, `${source} (${shell}): ${syntax.stderr}`);
       for (const [scenario, sums, failedDownload] of [
         ['matching checksum', manifest, ''],
+        ...(source === 'update command'
+          ? []
+          : [['failed attestation', manifest, '']]),
         ['mismatched checksum', `${'0'.repeat(64)}  ${tarball}\n`, ''],
         ['checksum for another asset', decoy, ''],
         ['tarball download failed', manifest, tarball],
@@ -255,8 +344,13 @@ it('installs only after successful downloads and verification of the exact tarba
             RELEASE_CONTENT: content,
             RELEASE_SUMS: sums,
             RELEASE_FAILED_DOWNLOAD: failedDownload,
+            RELEASE_ATTESTATION_STATUS: '1',
           };
-          const result = spawnSync(executable, ['-c', script], {
+          const command =
+            scenario === 'failed attestation'
+              ? script.replace('verify_provenance=no', 'verify_provenance=yes')
+              : script;
+          const result = spawnSync(executable, ['-c', command], {
             ...options,
             cwd: temp.path,
             env,
@@ -325,5 +419,88 @@ it('pins the Compose quickstart to the documented release', async t => {
         );
       }
     }
+  }
+});
+
+it('loads the nerdctl Compose seccomp profile from the documented env file', async t => {
+  const options = {
+    env: { PATH: process.env.PATH, TMPDIR: tmpdir() },
+    encoding: /** @type {const} */ ('utf8'),
+    timeout: 5000,
+  };
+  if (spawnSync('docker', ['compose', 'version'], options).status !== 0) {
+    t.skip('Docker Compose CLI is unavailable');
+    return;
+  }
+
+  const page = await readText('docs/deployment/docker.md');
+  const blocks = codeBlocksOf(page);
+  const profileSetting = blocks.find(block =>
+    block.code.startsWith('VESPIARY_SECCOMP_PROFILE=')
+  )?.code;
+  assert.ok(profileSetting);
+
+  await using temp = await mkdtempDisposable(
+    join(tmpdir(), "a user's checkout-")
+  );
+  const cwd = await realpath(temp.path);
+  const composeDir = 'deploy/compose';
+  const profile = 'deploy/coder/docker/vespiary-seccomp.json';
+  const expectedProfile = await readText(profile);
+  await mkdir(join(cwd, composeDir), { recursive: true });
+  await mkdir(join(cwd, 'deploy/coder/docker'), { recursive: true });
+  await copyFile(join(ROOT, profile), join(cwd, profile));
+  await writeFile(
+    join(cwd, composeDir, '.env'),
+    [
+      'POSTGRES_PASSWORD=fixture',
+      'VESPIARY_MASTER_KEY=fixture',
+      profileSetting.replace('/absolute/path/to/vespiary', () =>
+        cwd.replaceAll("'", "\\'")
+      ),
+    ].join('\n')
+  );
+
+  for (const [file, ...services] of [
+    ['compose.yaml', 'vespiary'],
+    ['compose.cluster.yaml', 'node-a', 'node-b'],
+  ]) {
+    await t.test(file, async () => {
+      const path = `${composeDir}/${file}`;
+      await copyFile(join(ROOT, path), join(cwd, path));
+      const launch = blocks.find(
+        block =>
+          block.code.startsWith('nerdctl compose ') &&
+          block.code.trimEnd().endsWith(`-f ${path} up -d`)
+      )?.code;
+      assert.ok(launch);
+      assert.match(
+        launch,
+        /^nerdctl compose --env-file deploy\/compose\/\.env /
+      );
+
+      // Model the VM boundary with an explicit environment. Use Compose
+      // interpolation without a daemon and check the file nerdctl would open.
+      const config = launch
+        .replace(/^nerdctl /, 'docker ')
+        .replace(/ up -d\s*$/, ' config --format json');
+      const result = spawnSync('sh', ['-ec', config], {
+        ...options,
+        cwd,
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, result.stderr);
+      const resolved = JSON.parse(result.stdout);
+      for (const service of services) {
+        const security = /** @type {string[]} */ (
+          resolved.services[service].security_opt
+        );
+        const option = security.find(value => value.startsWith('seccomp='));
+        const profilePath = option?.slice('seccomp='.length);
+        assert.equal(profilePath, join(cwd, profile));
+        const data = await readFile(profilePath, 'utf8');
+        assert.equal(data, expectedProfile);
+      }
+    });
   }
 });

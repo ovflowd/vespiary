@@ -136,6 +136,7 @@ podSecurityContext:
   runAsGroup: 10001
   fsGroup: 10001
   fsGroupChangePolicy: OnRootMismatch
+  # For Bubblewrap on runtimes that block nested mounts, see docs/deployment/kubernetes.md#review-isolation.
   seccompProfile:
     type: RuntimeDefault
 

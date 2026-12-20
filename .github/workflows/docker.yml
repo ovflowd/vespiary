@@ -15,6 +15,9 @@ on:
       - web/**
       - scripts/healthcheck.mjs
       - scripts/__tests__/image-parent-review.mjs
+      - deploy/apparmor/vespiary-container
+      - deploy/compose/**
+      - deploy/coder/docker/vespiary-seccomp.json
       - .github/workflows/docker.yml
   workflow_dispatch:
   workflow_call:
@@ -61,6 +64,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Load the Vespiary AppArmor profile
+        run: |
+          # Load only the named profile on this fresh GitHub-hosted VM. The
+          # digest-pinned loader runs before any code from the candidate image.
+          profile=deploy/apparmor/vespiary-container
+          test "$(apparmor_parser --skip-cache --names "$profile")" = vespiary-container
+          apparmor_parser --skip-kernel-load --skip-cache --stdout "$profile" > "$RUNNER_TEMP/vespiary.apparmor"
+          docker run --rm --interactive --network none --read-only --user 0:0 \
+            --cap-drop ALL --cap-add MAC_ADMIN --security-opt no-new-privileges \
+            --mount type=bind,src=/sys/kernel/security/apparmor/.load,dst=/profile-loader \
+            --entrypoint node node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 \
+            -e 'const fs = require("node:fs"); fs.writeFileSync("/profile-loader", fs.readFileSync(0))' \
+            < "$RUNNER_TEMP/vespiary.apparmor"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -72,19 +88,23 @@ jobs:
       # The image's own HEALTHCHECK asks the daemon over its socket; a shorter interval only makes the wait shorter.
       - name: Check that the daemon starts and turns healthy
         run: |
-          docker run --detach --name vespiary --health-interval 2s --health-start-period 0s vespiary:ci
+          docker run --detach --name vespiary --cap-drop ALL --security-opt no-new-privileges \
+            --health-interval 2s --health-start-period 0s vespiary:ci
           if ! timeout 120 sh -c 'until [ "$(docker inspect --format "{{.State.Health.Status}}" vespiary)" = healthy ]; do sleep 2; done'; then
             docker logs vespiary
             exit 1
           fi
           docker exec vespiary vespiary version
-      # Only synthetic Git data goes into this offline container. Let Bubblewrap
-      # create nested namespaces and mounts while keeping the image's non-root user.
+      # Use the deployed Compose service for confinement, with the network disabled for synthetic Git data.
       - name: Export a parent review in the runtime image
         run: |
-          docker run --rm --interactive --network none --read-only --tmpfs /tmp \
-            --env TMPDIR=/var/lib/vespiary \
-            --cap-drop ALL --security-opt no-new-privileges \
-            --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
-            --entrypoint node vespiary:ci --input-type=module - \
+          cat > "$RUNNER_TEMP/review-smoke.yaml" <<'YAML'
+          services:
+            vespiary:
+              network_mode: none
+              ports: !reset []
+          YAML
+          VESPIARY_IMAGE=vespiary:ci docker compose -f deploy/compose/compose.yaml \
+            -f "$RUNNER_TEMP/review-smoke.yaml" run --rm --no-deps -T \
+            --env TMPDIR=/var/lib/vespiary --entrypoint node vespiary --input-type=module - \
             < scripts/__tests__/image-parent-review.mjs

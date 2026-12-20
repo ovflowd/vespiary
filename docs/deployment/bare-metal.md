@@ -11,13 +11,20 @@ SSH keys and other projects stay out of the agents' reach.
 
 ## Install
 
-As root:
+As root, download the tarball from the [GitHub release](https://github.com/ovflowd/vespiary/releases)
+and check its checksum before installing it.
+
+To also verify build provenance for the release workflow and tag, change `verify_provenance`
+to `yes` in the block below. This option requires an authenticated GitHub CLI.
+To check the [SBOM attestation](../security.md#supply-chain) in place of build provenance, also
+add `--predicate-type https://spdx.dev/Document/v2.3` to the `gh` command.
 
 ```sh
 # Node.js 24.12 or later from your distribution or nodejs.org, then:
 apt-get install -y git tmux bubblewrap       # for parent reviews and Codex's sandbox
 apt-get install -y libatomic1                # Node.js 26 from nodejs.org needs it
 version=0.1.0
+verify_provenance=no
 tarball="vespiary-$version.tgz"
 release="https://github.com/ovflowd/vespiary/releases/download/v$version"
 work=$(mktemp -d) &&
@@ -25,8 +32,15 @@ work=$(mktemp -d) &&
   curl -fsSLO "$release/$tarball" &&
   curl -fsSLO "$release/SHA256SUMS" &&
   awk -v file="$tarball" 'substr($0, 67) == file' SHA256SUMS | sha256sum --check --strict &&
+  { [ "$verify_provenance" = no ] ||
+    gh attestation verify "$tarball" --repo ovflowd/vespiary \
+      --signer-workflow ovflowd/vespiary/.github/workflows/release.yml \
+      --source-ref "refs/tags/v$version"; } &&
   npm install --global "./$tarball"
 ```
+
+The tarball puts a copy under `/usr/local`, where the service and the signer can run it and an
+agent cannot replace it.
 
 After Vespiary installs, create the service users.
 
@@ -34,15 +48,6 @@ After Vespiary installs, create the service users.
 useradd --system --home-dir /var/lib/vespiary --create-home --shell /bin/bash vespiary
 useradd --system --no-create-home --home-dir /nonexistent --gid vespiary --shell /usr/sbin/nologin vespiary-agent
 ```
-
-Vespiary is not on npm: this installs the tarball of a
-[GitHub release](https://github.com/ovflowd/vespiary/releases) once it matches the release's
-`SHA256SUMS`. With the GitHub CLI, `gh attestation verify "vespiary-$version.tgz" --repo
-ovflowd/vespiary` also checks that the release workflow built it from the tagged commit, and with
-`--predicate-type https://spdx.dev/Document/v2.3` that the release's `vespiary-$version.spdx.json`
-is the SBOM it attested for it. The
-tarball puts a copy under `/usr/local`, where the service and the signer can run it and an agent
-cannot replace it.
 
 To run `main`, pack a clone and install that tarball, not the folder: `npm install --global .`
 only links to the clone.
@@ -457,15 +462,16 @@ its database and whether a file of it was deleted under it, which only a restart
 
 ### Several nodes
 
-Upgrade a [cluster](../cluster.md) one node at a time, the primary first:
+Upgrade the primary or shared-store members of a [cluster](../cluster.md) before its satellites:
 
 1. On the primary, drain the satellites with `vespiary nodes drain <id>`, the primary too if its
    machine will reboot, and every member, since step 2 stops them all. Wait until
    `vespiary nodes ls` shows they run nothing.
-2. Upgrade the primary as above, and undrain it if you drained it. Members share the store, which
-   the first upgraded member migrates when it starts, and an older member doesn't check the schema
-   it runs on: stop every member first with `systemctl stop vespiary.socket vespiary`, then upgrade
-   them one at a time and undrain each.
+2. With a shared PostgreSQL store, stop every Vespiary member across all hosts with
+   `systemctl stop vespiary.socket vespiary` and wait for them to exit before starting any upgraded
+   member. The first upgraded member migrates the database on startup. Keep members stopped
+   until they are upgraded, then upgrade them one at a time and undrain them when ready. With a
+   standalone primary, upgrade it as above and undrain it if you drained it.
 3. Upgrade each satellite, then undrain it on the primary with `vespiary nodes undrain <id>`.
 
 The primary goes first because it checks every call a satellite makes and refuses a field it

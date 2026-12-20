@@ -10,6 +10,7 @@ import {
   SYSTEM_PACKAGES_TARGET,
   SYSTEM_TOOLS,
 } from '#updates/constants.mjs';
+import { manualUpdateAction } from '#updates/system.mjs';
 import { aheadOfRelease, unchecked } from '#updates/versions.mjs';
 
 import { enc } from '../arguments.mjs';
@@ -63,7 +64,7 @@ export const actionCell = (row, node) => {
     return `vespiary updates apply ${row.id}${where}`;
   }
 
-  return row.command ?? row.note ?? '';
+  return manualUpdateAction(row);
 };
 
 /**

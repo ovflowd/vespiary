@@ -9,6 +9,9 @@ To build from a clone, run `docker build -t vespiary:local .` in its root and se
 
 ## Compose
 
+After cloning the release, prepare the Docker host with the
+[container profiles](#review-isolation) before running Compose.
+
 ```sh
 git clone https://github.com/ovflowd/vespiary.git
 cd vespiary/deploy/compose
@@ -51,6 +54,49 @@ docker compose -f compose.cluster.yaml up -d
 docker compose -f compose.cluster.yaml exec node-a vespiary setup-code
 ```
 
+### nerdctl
+
+For nerdctl, copy `deploy/compose/.env.example` to `deploy/compose/.env` if you have no
+`.env` file yet. Set the absolute path to the shipped seccomp profile in `.env`. Replace
+`/absolute/path/to/vespiary` with the checkout path as seen by nerdctl. Within the single quotes,
+escape any apostrophe as `\'`. For example, write `a user's checkout` as `a user\'s checkout`.
+
+```text
+VESPIARY_SECCOMP_PROFILE='/absolute/path/to/vespiary/deploy/coder/docker/vespiary-seccomp.json'
+```
+
+On Rancher Desktop with containerd, nerdctl runs inside the VM and reads `.env` from the
+shared checkout. From the repository root, confirm the VM can read the profile.
+
+```sh
+rdctl shell test -r "$(pwd -P)/deploy/coder/docker/vespiary-seccomp.json"
+```
+
+Clear any earlier shell override with `unset VESPIARY_SECCOMP_PROFILE`. Start a single node
+from the repository root.
+
+```sh
+nerdctl compose --env-file deploy/compose/.env -f deploy/compose/compose.yaml up -d
+```
+
+For the cluster, set `POSTGRES_PASSWORD` and `VESPIARY_MASTER_KEY` in `.env` before starting it.
+
+```sh
+nerdctl compose --env-file deploy/compose/.env -f deploy/compose/compose.cluster.yaml up -d
+```
+
+Use the same `--env-file` and `-f` options for subsequent commands, including `exec vespiary
+vespiary setup-code` for a single node or `exec node-a vespiary setup-code` for the cluster.
+
+Rancher Desktop's macOS wrapper drops shell overrides in containerd mode, so keep the
+VM-visible path in the shared `.env`. With native nerdctl, the launcher resolves the profile
+from the checkout or an exported `VESPIARY_SECCOMP_PROFILE`. Use it for subsequent commands too.
+
+```sh
+./deploy/compose/nerdctl-compose.sh --env-file deploy/compose/.env -f deploy/compose/compose.yaml up -d
+./deploy/compose/nerdctl-compose.sh --env-file deploy/compose/.env -f deploy/compose/compose.yaml exec vespiary vespiary setup-code
+```
+
 ## Agent CLIs
 
 The image has no agent CLIs, because their licenses and release pace are their vendors'. Add them
@@ -80,12 +126,29 @@ docker compose exec -it vespiary sh -c 'CODEX_HOME=/var/lib/vespiary/accounts/ac
 ## Review isolation
 
 The image includes Bubblewrap. Read-only reviews of completed Git jobs use it to create a private
-writable export of the reviewed commit regardless of the agent provider. The Linux host must
-allow unprivileged user namespaces and UID/GID mappings, and the container's seccomp and AppArmor
-or SELinux profiles must permit Bubblewrap's nested namespaces and mounts. Docker's default
-[seccomp profile](https://docs.docker.com/engine/security/seccomp/) can block these calls. Use a
-runtime with compatible profiles for these reviews. Run `docker compose exec vespiary vespiary
-doctor` to check Bubblewrap inside the container.
+writable export of the reviewed commit regardless of the agent provider. The container examples
+use a [seccomp allowlist](../../deploy/coder/docker/vespiary-seccomp.json) for native amd64 and
+arm64, with the namespace and mount calls Bubblewrap needs. They also select the
+[`vespiary-container` AppArmor profile](../../deploy/apparmor/vespiary-container), which permits
+Bubblewrap's mounts and keeps restrictions on `/proc`, `/sys` and socket families. The daemon
+runs as UID 10001 with all container capabilities dropped and `no-new-privileges`.
+[Docker seccomp](https://docs.docker.com/engine/security/seccomp/),
+[Docker AppArmor](https://docs.docker.com/engine/security/apparmor/)
+
+On an AppArmor-enabled Docker host, install and load the profile before starting or upgrading
+Vespiary. Run these commands on the Docker host from the root of the release checkout.
+
+```sh
+sudo install -m 0644 deploy/apparmor/vespiary-container /etc/apparmor.d/vespiary-container
+sudo apparmor_parser -r /etc/apparmor.d/vespiary-container
+```
+
+Docker Engine applies the AppArmor setting on hosts with AppArmor. To use the engine's default
+AppArmor profile on Compose nodes that do not need Bubblewrap, set
+`VESPIARY_APPARMOR_PROFILE=docker-default` in `.env`. On hosts with SELinux, the active policy
+also needs to allow Bubblewrap's mounts. The Linux host must support unprivileged user namespaces
+and UID/GID mappings. Run `docker compose exec vespiary vespiary doctor` to check Bubblewrap
+inside the container.
 
 ## Things to know
 
@@ -107,17 +170,49 @@ doctor` to check Bubblewrap inside the container.
   in it. While it runs, nothing else may open or copy `vespiary.db`: run
   `docker exec vespiary vespiary backup /var/lib/vespiary/backup.db`, `docker cp` the copy out and
   delete it. For PostgreSQL use `pg_dump` as in the [backup guide](bare-metal.md#backups).
-- **Upgrade** with `docker compose pull && docker compose up -d`. Migrations run on start. With an
-  image built from the checkout, run `git pull`, build again (`docker build` as above, or
-  `docker compose build --pull` with the CLIs built in), then `docker compose up -d`.
+
+## Upgrades
+
+Use the Compose files from the target release and prepare the Docker host with its
+[review isolation profiles](#review-isolation) before recreating services.
+With [nerdctl](#nerdctl), update `VESPIARY_SECCOMP_PROFILE` in the `.env` passed to Compose
+to point to the profile in the target release checkout.
+
+The generated command supports the default `.env` and explicit `COMPOSE_ENV_FILES` paths
+that resolve to that same file. For other files, change the last effective assignment in
+your environment files and unset any exported override. If dotenv loading is disabled,
+persist the pin wherever you launch Compose. Keep digest pins by resolving the new release
+digest before updating.
+
+For a published image, set `VESPIARY_IMAGE=ghcr.io/ovflowd/vespiary:<version>` in the Compose
+project's `.env` and update any image override in the shell or your Compose configuration. Verify
+the new tag with `docker compose config --images` and pull it with `docker compose pull`.
+Use the same Compose files and options for each command, including `-f compose.cluster.yaml`
+for the cluster example.
+
+Migrations run on start. For a shared PostgreSQL store, drain the cluster and stop every Vespiary
+member across all projects and hosts. Wait for them to exit before starting any upgraded member.
+Use `docker compose stop` for the whole project, or `docker compose stop node-a node-b` to leave
+PostgreSQL running in the cluster example. Keep the members stopped until their images are updated.
+Start the upgraded services with `docker compose up -d`, then undrain the nodes. Upgrade satellites
+after the primary or members are ready. See [Several nodes](bare-metal.md#several-nodes).
+
+For a locally built image, run `git pull` and rebuild it using `docker build` or
+`docker compose build --pull` with the CLIs built in, then follow the same stop and start order.
+For plain Docker, change the image in your run command and use the same data volume when
+recreating the container.
 
 ## Plain `docker run`
+
+Use the [container profiles](#review-isolation) from the root of the release checkout.
 
 ```sh
 docker volume create vespiary-data
 docker run -d --name vespiary --restart unless-stopped \
   -p 127.0.0.1:7700:7700 -v vespiary-data:/var/lib/vespiary \
   --read-only --tmpfs /tmp:size=1g --cap-drop ALL --security-opt no-new-privileges \
+  --security-opt seccomp=deploy/coder/docker/vespiary-seccomp.json \
+  --security-opt apparmor=vespiary-container \
   ghcr.io/ovflowd/vespiary:0.1.0
 docker exec vespiary vespiary config add dashboard.origins http://localhost:7700
 docker exec vespiary vespiary setup-code

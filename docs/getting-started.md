@@ -8,6 +8,7 @@ For a container or Kubernetes, see [deployment/docker.md](deployment/docker.md) 
 ## What you need
 
 - Linux (x64 or arm64) with Node.js 24.12 or later, git and tmux
+- Bubblewrap (`bwrap`) for read-only reviews of completed Git jobs
 - At least one agent CLI and an account for it ([providers.md](providers.md) lists what each
   provider needs)
 - Push access to the repository, if the agents should push branches
@@ -24,10 +25,14 @@ Vespiary is not on npm: it is installed from the tarball of a
 [GitHub release](https://github.com/ovflowd/vespiary/releases), which also has the tarball's SPDX
 SBOM, their `SHA256SUMS`, and attestations of the tarball's build provenance and SBOM
 ([supply chain](security.md#supply-chain)). Pick a version and check the download before you
-install it:
+install it.
+
+To also verify build provenance for the release workflow and tag, change `verify_provenance`
+to `yes` in the block below. This option requires an authenticated GitHub CLI.
 
 ```sh
 version=0.1.0
+verify_provenance=no
 tarball="vespiary-$version.tgz"
 release="https://github.com/ovflowd/vespiary/releases/download/v$version"
 work=$(mktemp -d) &&
@@ -35,11 +40,12 @@ work=$(mktemp -d) &&
   curl -fsSLO "$release/$tarball" &&
   curl -fsSLO "$release/SHA256SUMS" &&
   awk -v file="$tarball" 'substr($0, 67) == file' SHA256SUMS | sha256sum --check --strict &&
+  { [ "$verify_provenance" = no ] ||
+    gh attestation verify "$tarball" --repo ovflowd/vespiary \
+      --signer-workflow ovflowd/vespiary/.github/workflows/release.yml \
+      --source-ref "refs/tags/v$version"; } &&
   npm install --global "./$tarball"
 ```
-
-In the download directory, you can also check provenance with the GitHub CLI using
-`gh attestation verify "vespiary-$version.tgz" --repo ovflowd/vespiary`.
 
 [`scripts/install.sh`](../scripts/install.sh) does the same for the latest release
 (`--version 0.1.0` for another) and then runs `vespiary init`, which is step 3 here:
@@ -84,10 +90,11 @@ vespiary init
 It asks for the orchestrator and swarm providers, how many jobs run at once, your first project,
 your name as the owner, the accounts and the chat platforms. It also offers to install missing
 agent CLIs and a systemd user service. Every question is also a flag (`vespiary init --help`), so
-you can run it unattended:
+you can run it unattended. Review the [terms for the selected integrations](legal.md) before
+passing `--accept-terms`.
 
 ```sh
-vespiary init --non-interactive \
+vespiary init --non-interactive --accept-terms \
   --orchestrator claude --swarm codex --max-jobs 3 \
   --project web=https://github.com/me/web.git@main \
   --owner alice \

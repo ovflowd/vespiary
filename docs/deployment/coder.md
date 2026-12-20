@@ -10,6 +10,9 @@ its own Vespiary. They need Terraform 1.9 or later and the `coder` Terraform pro
 
 ## Push a template
 
+Before starting Docker workspaces, load the [AppArmor profile](docker.md#review-isolation) on
+the provisioner's Docker host if it uses AppArmor.
+
 ```sh
 git clone https://github.com/ovflowd/vespiary.git
 cd vespiary/deploy/coder/docker
@@ -30,6 +33,7 @@ identity, a service principal in `ARM_*` variables, or the Azure CLI. Other vari
 | ---------- | ------------------ | --------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `docker`   | `image`            | `ghcr.io/ovflowd/vespiary:latest` | Pin an image tag such as `ghcr.io/ovflowd/vespiary:0.1.0` to use a specific release                        |
 | `docker`   | `docker_socket`    | empty                             | Empty uses the provisioner's default                                                                            |
+| `docker`   | `apparmor_profile` | `vespiary-container`              | Use `docker-default` on workspaces that do not need Bubblewrap                                                  |
 | `vm-azure` | `vespiary_version` | `latest`                          | A release (`latest` or `0.1.0`), installed from its GitHub release tarball, or `main`, packed from a clone |
 | `vm-azure` | `node_version`     | `24.24.0`                         | An exact version, 24.12.0 or later, installed from nodejs.org and checked against its `SHASUMS256.txt`          |
 
@@ -83,7 +87,8 @@ arrives on loopback, so it needs no further setup.
 ## Docker template
 
 - The container runs the Vespiary image as user 10001, with no capabilities and
-  `no-new-privileges`. The Coder agent is the main process.
+  `no-new-privileges`. It uses the [same seccomp and AppArmor profiles as Compose](docker.md#review-isolation).
+  The Coder agent is the main process.
 - On every start, a startup script runs `vespiary init`, then keeps `vespiary daemon` running in a
   restart loop without the credentials in its environment. It logs to
   `/var/lib/vespiary/logs/daemon.log`.
@@ -243,13 +248,19 @@ A workspace installs Vespiary when it starts. On Azure, that is the release `ves
 names, and `latest` installs the newest one, so a node that restarts for any reason can upgrade
 before its primary. The Docker template runs `image` as the Docker host has it, pulling it only when
 the host has none, so `latest` there stays the release the host pulled first. In a
-[cluster](../cluster.md), pin an exact version and upgrade one workspace at a time, the primary
-first ([why](bare-metal.md#several-nodes)):
+[cluster](../cluster.md), pin an exact version. Upgrade the primary or shared-store members
+before the satellites. See [Several nodes](bare-metal.md#several-nodes).
 
 1. On the primary, drain every node, the primary included, with `vespiary nodes drain <id>`, and
    wait until they run nothing: an update stops the workspace, which ends the jobs on it, and the
    satellites stop theirs while the primary is away for more than 47 seconds.
-2. Push the template with the new version (for Docker, `--variable image=<image>:<version>`):
+2. For a shared PostgreSQL store, pause automatic workspace starts and stop every Vespiary
+   member across all templates and hosts.
+   On Azure, stop its orchestrators and daemon using [Stopping a workspace](#stopping-a-workspace)
+   before stopping the workspace. On Docker, stop each workspace to stop its container. Wait for
+   every member to exit before starting any upgraded member. Keep each member stopped until it is
+   updated.
+3. Push the template with the new version (for Docker, `--variable image=<image>:<version>`):
 
    ```sh
    coder templates push vespiary-azure --variable azure_subscription_id=<subscription-id> \
@@ -259,8 +270,9 @@ first ([why](bare-metal.md#several-nodes)):
    If your workspaces take the active template version whenever they start (automatic updates),
    update the primary right after the push, before a satellite restarts.
 
-3. On Azure, stop the primary's orchestrators and Vespiary as in
-   [Stopping a workspace](#stopping-a-workspace). Then run `coder update <workspace>`. The drains
-   are in the primary's store, on the data disk or volume, so they survive the update. Once it is
-   back, undrain the primary and start its orchestrators again.
-4. Do the same for each satellite, then undrain it on the primary.
+4. On a standalone Azure primary, stop the orchestrators and daemon as in
+   [Stopping a workspace](#stopping-a-workspace). Run `coder update <workspace>` on the primary
+   or on each stopped member to update and start it. Wait for the first upgraded member to be
+   ready before starting the next. The drains survive in the store. Undrain the upgraded nodes
+   and resume their orchestrators once all members are ready.
+5. Update each satellite, then undrain it on the primary. Resume automatic workspace starts.

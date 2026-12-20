@@ -250,10 +250,11 @@ exec runs. The tmux orchestrator keeps `--ask-for-approval on-request`.
   `codex login --device-auth` in the account's `CODEX_HOME` and shows you the link and code
   ([Signing in on a headless server](#signing-in-on-a-headless-server)).
 
-Codex's sandbox uses Linux user namespaces (bubblewrap and seccomp), which many container runtimes
-block in unprivileged containers by default. If jobs fail with sandbox errors there, run the
-container with a seccomp profile that allows user namespaces, or set `providers.codex.sandbox` to
-`danger-full-access` and let the container be the boundary.
+Codex's sandbox uses Linux user namespaces (Bubblewrap and seccomp). For containers, use the
+[Docker](deployment/docker.md#review-isolation) or
+[Kubernetes](deployment/kubernetes.md#review-isolation) profiles to allow Bubblewrap to run.
+For jobs that can use the container as the boundary, `providers.codex.sandbox` also supports
+`danger-full-access`. Read-only Codex jobs use its `read-only` sandbox and need Bubblewrap.
 
 ## OpenCode
 

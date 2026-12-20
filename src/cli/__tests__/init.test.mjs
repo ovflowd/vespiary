@@ -11,6 +11,7 @@ import { createLogger } from '#core/logger.mjs';
 import { startDaemon } from '#src/daemon.mjs';
 import { testDaemonSocket } from '#test/daemon-home.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { readText } from '#test/repo.mjs';
 
 import { cli, tempDir } from './fixtures/cli.mjs';
 
@@ -93,6 +94,65 @@ describe('vespiary init (non-interactive)', () => {
     assert.equal(result.code, 1);
     assert.match(result.stderr, /--accept-terms/);
   });
+
+  it('initializes with the documented unattended consent', async t => {
+    const cliDoc = await readText('docs/cli.md');
+    const quickstart = await readText('docs/getting-started.md');
+    const examples = [
+      ['quickstart flags', quickstart, '--non-interactive'],
+      ['CLI reference flags', cliDoc, '--non-interactive'],
+      ['CLI reference init file', cliDoc, '--config init.yaml'],
+    ];
+    const initYaml = /```yaml\n(init:\n[\s\S]*?)```/.exec(cliDoc)?.[1];
+    assert.ok(initYaml);
+    for (const [label, doc, prefix] of examples) {
+      await t.test(label, async () => {
+        const command = doc
+          .replaceAll('\\\n', ' ')
+          .split('\n')
+          .find(line => line.startsWith(`vespiary init ${prefix}`));
+        assert.ok(command);
+        const dir = await tempDir('vsp-example-');
+        try {
+          const flags = command
+            .replaceAll(/ --(?:install-agents|service) \S+/g, '')
+            .trim()
+            .split(/\s+/)
+            .slice(1);
+          if (flags.includes('--config')) {
+            await writeFile(
+              join(dir.dir, 'init.yaml'),
+              `${initYaml}seed:\n  accounts:\n    - {provider: codex, label: example, authKind: api_key, secret: env:OPENAI_API_KEY}\n`
+            );
+          }
+          const result = await cli(
+            [
+              ...flags,
+              '--install-agents',
+              'none',
+              '--service',
+              'none',
+              '--json',
+            ],
+            {
+              cwd: dir.dir,
+              env: {
+                HOME: dir.dir,
+                OPENAI_API_KEY: 'example-codex-key',
+                CLAUDE_CODE_OAUTH_TOKEN: 'example-claude-oauth-token',
+                TELEGRAM_BOT_TOKEN: '123:example-telegram-token',
+              },
+            }
+          );
+          assert.equal(result.code, 0, result.stderr);
+          assert.ok(result.json().seeded.accounts.length > 0);
+        } finally {
+          await dir.cleanup();
+        }
+      });
+    }
+  });
+
   it('bootstraps a fresh home from flags alone', async () => {
     const result = await cli(args, { env, cwd: temp.dir });
     assert.equal(result.code, 0, result.stderr);

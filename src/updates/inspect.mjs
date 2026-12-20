@@ -4,14 +4,13 @@ import { z } from 'zod';
 
 import { AGENTS, planAgentInstall } from '#cli/installers.mjs';
 import { minimalEnv } from '#core/process.mjs';
-import { shellJoin, shellQuote } from '#core/shell.mjs';
+import { shellJoin } from '#core/shell.mjs';
 
 import {
   AGENT_TARGETS,
   IMAGE_AGENT_PREFIX,
   IMAGE_BUILD_ARGS,
   SYSTEM_TOOLS,
-  VESPIARY_IMAGE,
   VESPIARY_PACKAGE,
   VESPIARY_RELEASES,
   VESPIARY_REPO,
@@ -30,9 +29,11 @@ import {
 } from './ownership.mjs';
 import {
   findPackageManager,
+  imageCommand,
+  imagePrerequisites,
   inContainer,
-  restartCommand,
   tarballDownloadSteps,
+  withServiceRefresh,
 } from './system.mjs';
 import { binaryVersion, systemItem } from './tools.mjs';
 import { isPrerelease, lineOf, stateOf } from './versions.mjs';
@@ -44,6 +45,7 @@ import { isPrerelease, lineOf, stateOf } from './versions.mjs';
  *   PackageManager,
  *   ScanContext,
  *   UpdateItem,
+ *   UpdateState,
  *   UpdatesDeps,
  * } from './types.d.ts'
  */
@@ -279,23 +281,10 @@ const agentItem = async (scan, name, container, manager) => {
 };
 
 /**
- * The command that moves a container to a newer image: the image owns the
- * system packages and Vespiary itself.
- *
- * @param {UpdatesDeps} deps - The system
- * @param {string} version - The Vespiary version to move to
- * @returns {string} The command
- */
-const imageCommand = (deps, version) =>
-  deps.env.KUBERNETES_SERVICE_HOST
-    ? `helm upgrade <release> <chart> --reuse-values --set ${shellQuote(`image.tag=${version}`)}`
-    : `docker pull ${shellQuote(`${VESPIARY_IMAGE}:${version}`)} && docker compose up -d`;
-
-/**
  * The commands that install a release's tarball into an npm prefix, the way
  * the README does by hand: download the tarball and the release's
- * `SHA256SUMS`, check one against the other, install the checked file, then
- * restart. Vespiary is only published there, never on npm.
+ * `SHA256SUMS`, check one against the other and install the checked file.
+ * Vespiary is only published there.
  *
  * @param {ScanContext} scan - The scan
  * @param {{ prefix: string, version: string | null }} target - The prefix
@@ -325,11 +314,9 @@ const releaseCommand = async (scan, { prefix, version }) => {
     `./${tarball}`,
   ]);
 
-  return [
-    ...tarballDownloadSteps(base, tarball, 'SHA256SUMS'),
-    install,
-    restartCommand(scan.home),
-  ].join(' && ');
+  return [...tarballDownloadSteps(base, tarball, 'SHA256SUMS'), install].join(
+    ' && '
+  );
 };
 
 /**
@@ -338,11 +325,11 @@ const releaseCommand = async (scan, { prefix, version }) => {
  * system service the package belongs to root.
  *
  * @param {ScanContext} scan - The scan
- * @param {{ container: boolean, version: string | null }} target - Whether
- * this is a container, and the version to move to, null when none is known
+ * @param {{ container: boolean, version: string | null, state: UpdateState }}
+ * target - Deployment type, release found by the scan and installation state
  * @returns {Promise<{ install: InstallKind, command: string | null }>} How
  */
-const vespiaryInstall = async (scan, { container, version }) => {
+const vespiaryInstall = async (scan, { container, version, state }) => {
   if (['win32', 'darwin'].includes(process.platform)) {
     return { install: 'other', command: null };
   }
@@ -352,17 +339,16 @@ const vespiaryInstall = async (scan, { container, version }) => {
   if (container) {
     return {
       install: 'image',
-      command: imageCommand(deps, version ?? 'latest'),
+      command: imageCommand(deps, version, state),
     };
   }
 
   const checkout = await deps.exists(join(root, '.git'));
-  const restart = restartCommand(scan.home);
 
   if (checkout) {
     return {
       install: 'checkout',
-      command: `${shellJoin(['git', '-C', root, 'pull', '--ff-only'])} && ${shellJoin(['npm', '--prefix', root, 'ci', '--omit=dev'])} && ${restart}`,
+      command: `${shellJoin(['git', '-C', root, 'pull', '--ff-only'])} && ${shellJoin(['npm', '--prefix', root, 'ci', '--omit=dev'])}`,
     };
   }
 
@@ -447,6 +433,7 @@ const vespiaryItem = async (scan, host) => {
   const restartPending = onDisk !== running;
   const latest = await vespiaryLatestFor(scan, onDisk);
   const owner = await packageOwner(deps, host, manifest, manifest);
+  const desktop = ['win32', 'darwin'].includes(process.platform);
   const base = {
     id: 'vespiary',
     kind: /** @type {const} */ ('vespiary'),
@@ -457,33 +444,33 @@ const vespiaryItem = async (scan, host) => {
   if (owner) {
     const details = packageUpdate(owner, onDisk, latest.version);
     if (restartPending) {
-      details.command = restartCommand(scan.home);
-      details.note = `${onDisk} is installed. Restart the daemon before upgrading again.`;
+      details.note = `${onDisk} is installed.`;
     }
-    return { ...base, ...details };
+    const options = { container, onlyRefresh: restartPending };
+    return { ...base, ...details, ...withServiceRefresh(details, options) };
   }
-  const desktop = ['win32', 'darwin'].includes(process.platform);
+  const state = stateOf(onDisk, latest.version);
   const how = await vespiaryInstall(scan, {
     container,
     version: latest.version,
+    state,
   });
-  const state = stateOf(onDisk, latest.version);
   const notes = [
+    container && how.command ? imagePrerequisites(deps) : null,
     desktop
       ? 'Update manually using the per-user installer and restart the login service'
       : null,
-    restartPending
-      ? `${onDisk} is installed: restart the daemon to run it`
-      : null,
+    restartPending ? `${onDisk} is installed.` : null,
     releaseIssue(latest),
     state === 'current' && !restartPending && isPrerelease(onDisk)
       ? prereleaseNote(latest.stable)
       : null,
   ].filter(Boolean);
 
-  // The newest version is already on disk: only the restart is left.
-  const onlyRestart =
-    !desktop && restartPending && state === 'current' && !container;
+  const instructions = withServiceRefresh(
+    { command: how.command, note: notes.length ? notes.join('; ') : null },
+    { container, onlyRefresh: restartPending && state !== 'outdated' }
+  );
 
   return {
     ...base,
@@ -493,8 +480,7 @@ const vespiaryItem = async (scan, host) => {
     state,
     applicable: false,
     install: how.install,
-    command: onlyRestart ? restartCommand(scan.home) : how.command,
-    note: notes.length ? notes.join('; ') : null,
+    ...instructions,
   };
 };
 

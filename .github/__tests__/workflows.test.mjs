@@ -467,6 +467,56 @@ describe('GitHub workflows', () => {
     }
   });
 
+  it('keeps AppArmor policy loading out of candidate containers', async t => {
+    const docker = await readYaml('.github/workflows/docker.yml');
+    /** @type {{ uses?: string, run?: string }[]} */
+    const steps = docker.jobs.build.steps;
+    const loader = steps.findIndex(step =>
+      step.run?.includes('--cap-add MAC_ADMIN')
+    );
+    const build = steps.findIndex(step =>
+      step.uses?.startsWith('docker/build-push-action@')
+    );
+    assert.ok(loader >= 0 && loader < build);
+    assert.match(
+      String(steps[loader]?.run),
+      /--entrypoint node node:[\w.-]+@sha256:[0-9a-f]{64}\b/
+    );
+    assert.match(
+      String(steps[loader]?.run),
+      /src=\/sys\/kernel\/security\/apparmor\/\.load,/
+    );
+    assert.doesNotMatch(
+      steps.map(step => step.run).join('\n'),
+      /apparmor\/\.replace\b/
+    );
+
+    for (const step of steps) {
+      const start = step.run
+        ?.replaceAll('\\\n', ' ')
+        .split('\n')
+        .find(line => /docker run\b.*\bvespiary:ci\b/.test(line));
+      if (!start) {
+        continue;
+      }
+      await t.test(
+        start.includes('--detach') ? 'daemon startup' : 'review export',
+        () => {
+          assert.match(start, /--cap-drop ALL\b/);
+          assert.match(start, /--security-opt no-new-privileges\b/);
+          assert.doesNotMatch(
+            start,
+            /--(?:cap-add|privileged|user 0:0)\b|\/sys\/kernel\/security/
+          );
+        }
+      );
+    }
+    assert.equal(
+      steps.filter(step => step.run?.includes('vespiary:ci')).length,
+      2
+    );
+  });
+
   it('builds each platform of the release image natively, by digest, with provenance and an SBOM', async () => {
     const release = await readYaml('.github/workflows/release.yml');
     const job = release.jobs.build;

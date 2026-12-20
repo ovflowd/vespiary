@@ -1,13 +1,189 @@
 import { minimalEnv } from '#core/process.mjs';
-import { shellJoin } from '#core/shell.mjs';
+import { shellJoin, shellQuote } from '#core/shell.mjs';
 
 import {
   MANAGER_BINARIES,
   PACKAGE_MANAGERS,
   QUERY_TIMEOUT_MS,
+  VESPIARY_IMAGE,
 } from './constants.mjs';
 
-/** @import { PackageManager, UpdatesDeps } from './types.d.ts' */
+/** @import { PackageManager, UpdateItem, UpdatesDeps, UpdateState } from './types.d.ts' */
+
+const imageDigest = 'sha256:[0-9a-f]{64}';
+const stockImage = shellQuote(
+  `^${VESPIARY_IMAGE.replaceAll('.', '[.]')}(:[A-Za-z0-9_][A-Za-z0-9_.-]*)?(@${imageDigest})?$`
+);
+const rebuildImage = shellQuote(
+  'For a custom image, update the checkout or base image, rebuild it with your existing tag (docker build, or docker compose build --pull for the build override), then run docker compose up -d with the same files. See docs/deployment/docker.md#upgrades.'
+);
+const manualPin = shellQuote(
+  'Could not persist the release pin in the default .env. Set VESPIARY_IMAGE in the environment source your deployment uses and verify the image with docker compose config --images before pulling. See docs/deployment/docker.md#upgrades.'
+);
+// Let Compose resolve the environment settings before touching .env.
+const envProbe =
+  'services: { probe: { image: "probe:${COMPOSE_FILE:+configured}files-${COMPOSE_ENV_FILES:-}-${COMPOSE_DISABLE_ENV_FILE:-false}" } }';
+const releaseProbe = 'services: { probe: { image: "${VESPIARY_IMAGE}" } }';
+
+// Compose renders canonical JSON with two spaces per level. Match only a
+// direct service under "services" and its own image and build fields.
+const composeServiceImage = String.raw`/^  "services": \{$/ { services = 1 }
+services && /^  \}/ { services = 0; target = 0 }
+services && /^    "[^"]+": / { target = ($0 == "    \"" service "\": {") }
+target && /^      "build": / { build = 1 }
+target && /^      "image": "[^"]+",?$/ { image = $4 }
+END {
+  if (build || image == "") exit 1
+  print image
+}`;
+
+const persistComposePin = [
+  'unset VESPIARY_IMAGE',
+  'umask 077',
+  'if [ ! -f .env ] || [ "$(tail -n 1 .env)" != "VESPIARY_IMAGE=$pin" ]; then',
+  '  printf \'\\nVESPIARY_IMAGE=%s\\n\' "$pin" >> .env || persist_error',
+  'fi',
+  'saved_model=$("$@" config --format json) || persist_error',
+  'matches_pin "$saved_model" || persist_error',
+];
+
+/**
+ * Persist a release pin after checking the effective Compose deployment.
+ *
+ * @param {string} version - The image tag
+ * @param {string} [file] - The Compose file to use for a cluster without COMPOSE_FILE
+ * @returns {string} The command to run from the deployment directory
+ */
+export const composeUpdateCommand = (version, file) => {
+  const image = shellQuote(`${VESPIARY_IMAGE}:${version}`);
+  const services = file ? 'node-a node-b' : 'vespiary';
+  return [
+    '(',
+    'set -e',
+    `persist_error() { printf '%s\\n' ${manualPin} >&2; exit 1; }`,
+    `files=$(printf '%s\\n' ${shellQuote(envProbe)} | docker compose -f - config --images) || persist_error`,
+    'case "${files##*-}" in 0|f|F|false|False|FALSE) ;; *) persist_error ;; esac',
+    'env_file=${files#*-}',
+    'env_file=${env_file%-*}',
+    'case "$env_file" in',
+    '  "") ;;',
+    '  *,*) persist_error ;;',
+    '  *) [ "$env_file" -ef .env ] || persist_error ;;',
+    'esac',
+    'set -- docker compose',
+    ...(file
+      ? [
+          `case "$files" in probe:files-*) set -- "$@" -f ${shellQuote(file)} ;; esac`,
+        ]
+      : []),
+    `service_image() { awk -F '"' -v service="$1" ${shellQuote(composeServiceImage)}; }`,
+    `custom_image() { printf '%s\\n' ${rebuildImage} >&2; exit 1; }`,
+    'matches_pin() {',
+    `  for service in ${services}; do`,
+    '    selected=$(printf \'%s\\n\' "$1" | service_image "$service") || return 1',
+    '    [ "$selected" = "$pin" ] || return 1',
+    '  done',
+    '}',
+    `pin=${image}`,
+    'digest_pinned=false',
+    'current_model=$("$@" config --format json)',
+    `for service in ${services}; do`,
+    '  current=$(printf \'%s\\n\' "$current_model" | service_image "$service") || custom_image',
+    `  printf '%s\\n' "$current" | grep -Eq ${stockImage} || custom_image`,
+    '  case "$current" in *@*) digest_pinned=true ;; esac',
+    'done',
+    'if "$digest_pinned"; then',
+    `  release_model=$(printf '%s\\n' ${shellQuote(releaseProbe)} | VESPIARY_IMAGE="$pin" docker compose -f - config --resolve-image-digests --format json) || release_model=`,
+    '  resolved=$(printf \'%s\\n\' "$release_model" | service_image probe) || resolved=',
+    '  digest=${resolved#"$pin@"}',
+    `  if [ "$digest" = "$resolved" ] || ! printf '%s\\n' "$digest" | grep -Eq ${shellQuote(`^${imageDigest}$`)}; then`,
+    '    printf \'Could not resolve the release digest for %s.\\n\' "$pin" >&2',
+    '    exit 1',
+    '  fi',
+    `  pin=${shellQuote(VESPIARY_IMAGE)}@"$digest"`,
+    'fi',
+    'proposed_model=$(VESPIARY_IMAGE="$pin" "$@" config --format json) || custom_image',
+    'matches_pin "$proposed_model" || custom_image',
+    ...persistComposePin,
+    '"$@" pull',
+    '"$@" stop',
+    '"$@" up -d',
+    ')',
+  ].join('\n');
+};
+
+/**
+ * Keep Helm's image pinning mode when reusing the deployed chart values.
+ * @param {string} version - The image tag
+ * @returns {string} The command to run against the installed Helm release
+ */
+const helmUpdateCommand = version =>
+  [
+    '(',
+    'set -e',
+    "release='<release>'",
+    "chart='<chart>'",
+    'values=$(helm get values "$release" --all --output json)',
+    'digest=$(printf \'%s\\n\' "$values" | jq -r \'.image.digest // ""\')',
+    `set -- --reuse-values --set-string ${shellQuote(`image.tag=${version}`)}`,
+    'if [ -n "$digest" ]; then',
+    '  repository=$(printf \'%s\\n\' "$values" | jq -er \'.image.repository | select(type == "string" and length > 0)\')',
+    `  image="$repository":${shellQuote(version)}`,
+    '  digest=$(docker buildx imagetools inspect --format \'{{.Manifest.Digest}}\' "$image") || digest=',
+    `  if ! printf '%s\\n' "$digest" | grep -Eq ${shellQuote(`^${imageDigest}$`)}; then`,
+    '    printf \'Could not resolve the release digest for %s.\\n\' "$image" >&2',
+    '    exit 1',
+    '  fi',
+    '  set -- "$@" --set-string "image.digest=$digest"',
+    'fi',
+    'helm upgrade "$release" "$chart" "$@"',
+    ')',
+  ].join('\n');
+
+/**
+ * Offer a container update only when the scan found a newer release.
+ * @param {UpdatesDeps} deps - The system
+ * @param {string | null} version - The Vespiary version the scan found
+ * @param {UpdateState} state - Whether the version on disk can be upgraded
+ * @returns {string | null} The upgrade command, if available
+ */
+export const imageCommand = (deps, version, state) => {
+  if (!version || state !== 'outdated') {
+    return null;
+  }
+  return deps.env.KUBERNETES_SERVICE_HOST
+    ? helmUpdateCommand(version)
+    : composeUpdateCommand(version, deps.env.VESPIARY_COMPOSE_FILE);
+};
+
+// The data directory does not identify the unit's scope or all its options.
+const serviceRefreshNote =
+  'Before restarting, rerun vespiary install service in the existing scope (--systemd-system with sudo or --systemd-user as the service user). Keep --home, any --config override and --user for a system unit. If the installer leaves the daemon running, restart vespiary in that scope.';
+
+/**
+ * Stop a Vespiary update at the manual unit refresh, preserving the existing
+ * unit options and avoiding an automatic restart with stale units.
+ *
+ * @param {Pick<UpdateItem, 'command' | 'note'>} details - The current instructions
+ * @param {{ container: boolean, onlyRefresh: boolean }} options - Deployment and whether installation finished
+ * @returns {Pick<UpdateItem, 'command' | 'note'>} Instructions to show
+ */
+export const withServiceRefresh = (details, { container, onlyRefresh }) => {
+  if (
+    container ||
+    ['win32', 'darwin'].includes(process.platform) ||
+    (!details.command && !onlyRefresh)
+  ) {
+    return details;
+  }
+  const instructions = shellJoin(['printf', '%s\\n', serviceRefreshNote]);
+  return {
+    command: onlyRefresh
+      ? instructions
+      : `${details.command} && ${instructions}`,
+    note: [details.note, serviceRefreshNote].filter(Boolean).join(' '),
+  };
+};
 
 /**
  * Stage a tarball in a fresh directory and verify its exact manifest entry.
@@ -57,6 +233,40 @@ export const inContainer = async deps => {
   const podman = await deps.exists('/run/.containerenv');
 
   return docker || podman;
+};
+
+/**
+ * The host-side steps that move a container to a newer image. Compose checks
+ * the effective pin before recreating anything. A shared-store deployment may
+ * span hosts or releases, so the operator must stop its other members first.
+ *
+ * @param {UpdatesDeps} deps - The system
+ * @returns {string} Host prerequisites
+ */
+export const imagePrerequisites = deps => {
+  const stop =
+    'For a shared PostgreSQL store, stop every Vespiary member across all hosts or releases and wait for them to exit before starting any upgraded member.';
+  if (deps.env.KUBERNETES_SERVICE_HOST) {
+    return `Update the release's image tag and any pinned image digest. ${stop} On Kubernetes, scale the StatefulSets to zero and wait for their member pods to exit before upgrading and restoring the replica counts.`;
+  }
+  return `With Compose, use the Compose files from the target release and prepare the host for review isolation before running the command. The host must allow unprivileged user namespaces and have the vespiary-container profile loaded if AppArmor is enabled. Set VESPIARY_IMAGE in the project's .env for manual upgrades. ${stop} For other container deployments, update the image in your deployment configuration.`;
+};
+
+/**
+ * Presents a manual update, including the host prerequisites for image upgrades.
+ * @param {Pick<UpdateItem, 'id' | 'install' | 'command' | 'note'>} item - The update
+ * @param {string} [prefix] - Text immediately before the shell command
+ * @returns {string} The action text
+ */
+export const manualUpdateAction = (item, prefix = '') => {
+  if (!item.command) {
+    return item.note ?? '';
+  }
+  if (item.id === 'vespiary' && item.install === 'image' && item.note) {
+    return `${item.note} Run ${item.command}`;
+  }
+
+  return `${prefix}${item.command}`;
 };
 
 /**

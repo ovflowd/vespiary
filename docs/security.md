@@ -207,14 +207,15 @@ leave no owner with a passkey, and the CLI can always make a new invite.
 Passkeys registered before passkeys belonged to people, and invites still open then, went to the
 first person with the owner role, or to an owner named after the first passkey when there was
 none: check that they belong to whom they should (`vespiary auth passkeys`, `vespiary auth move`).
-During a rolling upgrade of a cluster, a member still on an older version stores passkeys and
+If older and newer members are run against the same store, an older member stores passkeys and
 invites without a person. Its invites don't work until the next start of a member gives them to the
 owner. Its passkeys stay without a person, since one may be the passkey of someone an owner invited
 on an upgraded member: they sign in and read only, can't connect an MCP client, and the People page
 doesn't list them, until an owner moves each to its person (`vespiary auth move`). A member still
 on an older version also treats every passkey session as an admin: the session cookie and the
-store are shared, so a session of someone who is not an owner is an admin on that member. Upgrade
-every member before you invite anyone who is not an owner.
+store are shared, so a session of someone who is not an owner is an admin on that member. Stop
+every shared-store member before starting an upgraded one. See
+[Several nodes](deployment/bare-metal.md#several-nodes).
 
 Wrong setup codes are limited to 20 per client address, so one stranger can't lock you out, and to
 200 in total, which stops guesses spread over many addresses. Both count the last 15 minutes.
@@ -622,8 +623,8 @@ It checks the deployed gate and status line commands without executing them. A m
 retired release. Check `claude --version` and `/usr/local/bin/vespiary version`. If the latter
 fails, reinstall the current release under the same prefix to restore the bin link.
 
-With the fixed release installed, run `sudo systemctl restart vespiary` (or
-`systemctl --user restart vespiary` for a user unit). The daemon alerts on broken settings,
+With the fixed release installed, [refresh the service units and restart the daemon](updates.md#refresh-systemd-units).
+The daemon alerts on broken settings,
 resumes affected orchestrators with fresh settings and restarts stale live jobs on their
 existing leases. If a session is still blocked, run
 `vespiary orchestrator restart`. Run `vespiary doctor` again to verify recovery.
@@ -662,7 +663,8 @@ Beyond the gate:
   everything the daemon can.
 - **In containers**, the image runs as a non-root user. The Compose files, the `docker run` line in
   [deployment/docker.md](deployment/docker.md) and the Helm chart also drop every capability and
-  make the root filesystem read-only.
+  make the root filesystem read-only. The [container review profiles](deployment/docker.md#review-isolation)
+  let Bubblewrap create nested user namespaces and mount the private review export.
 - **On Kubernetes**, the chart's NetworkPolicy blocks the cloud metadata endpoints, which hand out
   the node's credentials. Everything else stays reachable unless you set
   `networkPolicy.egress.restrict`, and anyone can reach port 7700 unless you set
@@ -1224,10 +1226,13 @@ What CI enforces on every change, from the workflows in `.github/workflows` (the
   passed on the tag, and carry a Sigstore build provenance attestation, which
   `gh attestation verify` checks. The image carries an SBOM. The tarball's is the release asset
   `vespiary-<version>.spdx.json` (SPDX 2.3, the runtime dependencies as `package-lock.json`
-  resolves them), listed in `SHA256SUMS` and attested against the tarball:
+  resolves them), listed in `SHA256SUMS` and attested against the tarball. Use an authenticated
+  GitHub CLI to check the SBOM attestation for the release workflow and tag:
 
   ```sh
   gh attestation verify "vespiary-$version.tgz" --repo ovflowd/vespiary \
+    --signer-workflow ovflowd/vespiary/.github/workflows/release.yml \
+    --source-ref "refs/tags/v$version" \
     --predicate-type https://spdx.dev/Document/v2.3
   ```
 

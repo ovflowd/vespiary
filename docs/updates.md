@@ -321,26 +321,56 @@ not there fails with the key's id: refresh the keys, upgrade Vespiary and instal
 
 ## What it shows a command for
 
-| Installed as                                      | Command                                                                                                                                                                                                                                                                                                           |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| An agent CLI in a prefix root owns                | `sudo npm install --global --prefix <prefix> --no-fund --no-audit --allow-scripts=<package> <package>@<version>`                                                                                                                                                                                                  |
-| An agent CLI baked into the image (`/opt/agents`) | Rebuild with `--build-arg CLAUDE_CODE_VERSION=<version>` (or `CODEX_VERSION`), or install a newer copy into the data volume with `vespiary install agents`                                                                                                                                                        |
-| An agent CLI from somewhere else                  | None: update it the way it was installed                                                                                                                                                                                                                                                                          |
-| A system package                                  | `sudo apt-get update && sudo apt-get install --only-upgrade -y <package>`, `sudo pacman -Syu` (Arch does not support partial upgrades) or `sudo dnf upgrade -y <package>`                                                                                                                                         |
-| A runtime from its own installer (Ollama)         | None: update it the way it was installed                                                                                                                                                                                                                                                                          |
-| Node.js unpacked straight into a prefix           | In a new temporary folder: download the release's tarball and `SHASUMS256.txt` from nodejs.org, verify the exact tarball against `SHASUMS256.txt`, `sudo tar -xJf <tarball> -C <prefix> --strip-components=1 --no-same-owner`, then restart the service                                                           |
-| Node.js from a release folder without the helper  | `sudo vespiary install system-updates`, after which the row has **Update**                                                                                                                                                                                                                                        |
-| Node.js from a version manager                    | None: update it with that manager                                                                                                                                                                                                                                                                                 |
-| Anything in a container                           | Pull a newer Vespiary image                                                                                                                                                                                                                                                                                       |
-| Vespiary from a release tarball, in an npm prefix | In a new temporary folder: download `vespiary-<version>.tgz` and `SHA256SUMS` from the release, verify the exact tarball against `SHA256SUMS`, `npm install --global --prefix <prefix> ./vespiary-<version>.tgz` (with `sudo` when root owns the prefix), then restart the service. None until a release is known |
-| Vespiary from a git checkout                      | `git pull --ff-only`, `npm ci --omit=dev`, then restart the service                                                                                                                                                                                                                                               |
-| Vespiary in a container or on Kubernetes          | `docker pull ghcr.io/ovflowd/vespiary:<version> && docker compose up -d`, or `helm upgrade ... --set image.tag=<version>`                                                                                                                                                                                         |
+| Installed as                                      | Command                                                                                                                                                                                                                                                                         |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An agent CLI in a prefix root owns                | `sudo npm install --global --prefix <prefix> --no-fund --no-audit --allow-scripts=<package> <package>@<version>`                                                                                                                                                                |
+| An agent CLI baked into the image (`/opt/agents`) | Rebuild with `--build-arg CLAUDE_CODE_VERSION=<version>` (or `CODEX_VERSION`), or install a newer copy into the data volume with `vespiary install agents`                                                                                                                      |
+| An agent CLI from somewhere else                  | None: update it the way it was installed                                                                                                                                                                                                                                        |
+| A system package                                  | `sudo apt-get update && sudo apt-get install --only-upgrade -y <package>`, `sudo pacman -Syu` (Arch does not support partial upgrades) or `sudo dnf upgrade -y <package>`                                                                                                       |
+| A runtime from its own installer (Ollama)         | None: update it the way it was installed                                                                                                                                                                                                                                        |
+| Node.js unpacked straight into a prefix           | In a new temporary folder: download the release's tarball and `SHASUMS256.txt` from nodejs.org, verify the exact tarball against `SHASUMS256.txt`, `sudo tar -xJf <tarball> -C <prefix> --strip-components=1 --no-same-owner`, then restart the service                         |
+| Node.js from a release folder without the helper  | `sudo vespiary install system-updates`, after which the row has **Update**                                                                                                                                                                                                      |
+| Node.js from a version manager                    | None: update it with that manager                                                                                                                                                                                                                                               |
+| Anything in a container                           | Pull a newer Vespiary image                                                                                                                                                                                                                                                     |
+| Vespiary from a release tarball, in an npm prefix | Download and verify the release tarball in a temporary directory, then run `npm install --global --prefix <prefix> ./vespiary-<version>.tgz` (with `sudo` when root owns the prefix). Refresh the service units before restarting. The command appears when a release is known. |
+| Vespiary from a git checkout                      | `git pull --ff-only`, `npm ci --omit=dev`, then refresh the service units before restarting.                                                                                                                                                                                    |
+| Vespiary in Compose                               | Persist and verify the new `VESPIARY_IMAGE` pin using the deployment's Compose environment. See [Docker upgrades](deployment/docker.md#upgrades).                                                                                                                               |
+| Vespiary on Kubernetes                            | Upgrade the Helm release using [the deployment's image pin](#upgrade-a-helm-deployment).                                                                                                                                                                                        |
 
-The Vespiary command follows the [manual install](../README.md#quick-start). Both commands
-require successful downloads and verification of the exact tarball before unpacking or installing. Paths in these commands are shell-quoted. The restart is
-`sudo systemctl restart vespiary` for a system service (a home under `/var/lib/`) and
-`systemctl --user restart vespiary` otherwise. Vespiary never runs these: they need root, and a
-daemon that replaced itself would have to restart in the middle of its own request.
+The Vespiary command follows the [manual install](../README.md#quick-start). The tarball command
+verifies the exact download before installing it and quotes shell paths.
+
+For Compose, use the Compose files from the target release and prepare the host for
+[review isolation](deployment/docker.md#review-isolation) before running the command.
+Set `VESPIARY_IMAGE` in the deployment's environment file when updating manually.
+For a shared PostgreSQL store, stop every Vespiary member across all hosts or releases
+and wait for them to exit before starting any upgraded member.
+
+### Upgrade a Helm deployment
+
+Use the installed release name, the Vespiary chart and the release namespace. For a tag-pinned
+deployment, run `helm upgrade <release> <chart> --reuse-values --set-string image.tag=<version>`.
+For a digest-pinned deployment, resolve the new version's digest in the configured
+`image.repository`, for example with
+`docker buildx imagetools inspect --format '{{.Manifest.Digest}}' ghcr.io/ovflowd/vespiary:<version>`.
+Pass `--set-string image.digest=sha256:<digest>` along with the new tag. The chart uses
+`image.digest` whenever it is set.
+
+The generated command reads the current values with Helm and `jq`. It uses Docker Buildx to
+resolve the new digest for a digest-pinned deployment. Run it in the release's Kubernetes
+context and namespace.
+
+### Refresh systemd units
+
+After installing a new Vespiary version, rerun `vespiary install service` with the
+original service scope and options. For a system service, use
+`sudo vespiary install service --systemd-system` with the existing `--user` and
+`--home` and any `--config` override. For a user service, use
+`vespiary install service --systemd-user` as the service user with the existing
+`--home` and any `--config` override. If the installer succeeds and leaves the existing daemon
+running, run `sudo systemctl restart vespiary` or `systemctl --user restart vespiary` in the matching
+scope.
+Follow the same steps if Updates shows a restart pending.
 
 ## Several nodes
 

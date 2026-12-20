@@ -235,11 +235,13 @@ jobs:
           helm lint --strict deploy/helm/vespiary -f deploy/helm/vespiary/ci/member-values.yaml
           helm lint --strict deploy/helm/vespiary -f deploy/helm/vespiary/ci/ingress-values.yaml
           helm lint --strict deploy/helm/vespiary -f deploy/helm/vespiary/ci/satellite-values.yaml
+          helm lint --strict deploy/helm/vespiary -f deploy/helm/vespiary/review-values.yaml
       - name: Render the chart
         run: |
           for values in deploy/helm/vespiary/ci/*.yaml; do
             helm template vespiary deploy/helm/vespiary -f "$values" > /dev/null
           done
+          helm template vespiary deploy/helm/vespiary -f deploy/helm/vespiary/review-values.yaml > /dev/null
       - name: Check the Terraform formatting
         run: terraform fmt -check -recursive deploy/coder
       - name: Validate the Coder templates

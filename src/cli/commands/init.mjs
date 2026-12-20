@@ -248,7 +248,10 @@ const initHandler = async ctx => {
 export const registerInitCommand = (io, program) => {
   const command = program
     .command('init')
-    .option('--accept-terms', 'accept the terms of configured integrations')
+    .option(
+      '--accept-terms',
+      'accept the selected integration terms after review'
+    )
     .description(
       'bootstrap (or re-apply) this node: config, master key, store, settings, agents, service'
     );
@@ -265,8 +268,8 @@ export const registerInitCommand = (io, program) => {
 
   examples(command, [
     'vespiary init',
-    'vespiary init --non-interactive --owner alice --swarm codex --project web=https://github.com/org/web.git@main',
-    'vespiary init --config init.yaml',
+    'vespiary init --non-interactive --accept-terms --owner alice --swarm codex --project web=https://github.com/org/web.git@main',
+    'vespiary init --config init.yaml --accept-terms',
     'vespiary init --join https://vespiary.example.com --token env:VESPIARY_NODE_TOKEN',
     'vespiary init --join https://vespiary.example.com --token - --capabilities files',
   ]);

@@ -26,6 +26,12 @@ variable "image" {
   description = "The Vespiary image. Pin a version, or an image you built with the agent CLIs baked in."
 }
 
+variable "apparmor_profile" {
+  type        = string
+  default     = "vespiary-container"
+  description = "AppArmor profile loaded on the Docker host. See the Docker deployment guide."
+}
+
 provider "docker" {
   host = var.docker_socket != "" ? var.docker_socket : null
 }
@@ -478,7 +484,11 @@ resource "docker_container" "workspace" {
   capabilities {
     drop = ["ALL"]
   }
-  security_opts = ["no-new-privileges:true"]
+  security_opts = [
+    "no-new-privileges:true",
+    "seccomp=${jsonencode(jsondecode(file("${path.module}/vespiary-seccomp.json")))}",
+    "apparmor=${var.apparmor_profile}",
+  ]
   host {
     host = "host.docker.internal"
     ip   = "host-gateway"

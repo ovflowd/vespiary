@@ -33,6 +33,7 @@ import {
 } from './state.mjs';
 import { settleApproval, withdrawApproval } from './system-approval.mjs';
 import { queueNodeRequest, queueSystemRequest } from './system-requests.mjs';
+import { manualUpdateAction } from './system.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
@@ -163,7 +164,7 @@ const assertApplicable = async (ctx, { nodeId, name, body }) => {
   const provider = agentOf(item.id);
 
   if (!item.applicable || !provider) {
-    const how = item.command ? `run ${item.command}` : (item.note ?? '');
+    const how = manualUpdateAction(item, 'run ');
 
     throw conflict(
       `Vespiary does not update ${item.label} on ${name} itself${how ? `: ${how}` : ''}`,
