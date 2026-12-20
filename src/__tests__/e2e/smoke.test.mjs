@@ -111,7 +111,7 @@ const waitForDaemon = async (predicate, what, timeoutMs = 30_000) => {
 
 /**
  * Spawns `vespiary daemon`, collects its output into `daemonLog` and waits
- * until it is ready.
+ * until this standalone node has elected itself leader.
  *
  * @returns {Promise<ChildProcess>} The daemon process
  */
@@ -134,8 +134,12 @@ const startDaemon = async () => {
   daemon = child;
   await waitForDaemon(async () => {
     const response = await fetch(`${url}/readyz`);
-    return response.ok;
-  }, 'the daemon to answer /readyz');
+    if (!response.ok) {
+      return false;
+    }
+    const readiness = await response.json();
+    return readiness.leader === true;
+  }, 'the standalone daemon to report leadership');
   return child;
 };
 

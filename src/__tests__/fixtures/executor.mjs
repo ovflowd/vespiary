@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
+import { shellQuote } from '#core/shell.mjs';
 import { createExecutor } from '#executor/executor.mjs';
 import { mockHookHost } from '#test/hook-host.mjs';
 
@@ -30,6 +31,38 @@ mockHookHost();
  * the job's sleep.
  */
 export const FAKE_AGENT = join(import.meta.dirname, 'executor-agent.mjs');
+
+/**
+ * Exercise the real review export on hosts without user namespaces. Only
+ * accept the probe, Git, the fixture setup and the fake agent.
+ *
+ * @param {string} home - Disposable fixture home
+ * @param {string} [setup] - Exact setup command for the test project
+ */
+export async function fakeReviewPath(home, setup = '') {
+  const bin = join(home, 'review-bin');
+  await mkdir(bin);
+  await writeFile(
+    join(bin, 'bwrap'),
+    `#!/bin/sh
+set -eu
+while [ "$1" != -- ]; do shift; done
+shift
+case "$1" in
+  true|git) ;;
+  /bin/sh)
+    test "$#" = 3
+    test "$2" = -c
+    test "$3" = ${shellQuote(setup)} ;;
+  ${shellQuote(FAKE_AGENT)}) test "$PWD" = "$TMPDIR/export" ;;
+  *) exit 1 ;;
+esac
+exec "$@"
+`,
+    { mode: 0o700 }
+  );
+  return `${bin}:${process.env.PATH}`;
+}
 
 const WRAPPER_ENTRY = join(import.meta.dirname, 'wrapper-entry.mjs');
 

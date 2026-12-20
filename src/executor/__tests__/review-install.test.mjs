@@ -7,6 +7,7 @@ import { pathExists } from '#core/fs.mjs';
 import {
   createExecutorHarness,
   createSourceRepo,
+  fakeReviewPath,
   git,
   waitForState,
 } from '#test/executor.mjs';
@@ -212,23 +213,8 @@ it('checks out raw blobs despite export-ignore and export-subst', async t => {
   const scratch = h.paths.home;
   const root = join(scratch, 'export');
   await mkdir(root);
-  // Exercise real Git even on hosts that cannot mount a namespace.
-  await writeFile(
-    join(scratch, 'bwrap'),
-    `#!/bin/sh
-while [ "$1" != -- ]; do shift; done
-shift
-test "$1" = git || exit 1
-exec "$@"
-`,
-    { mode: 0o700 }
-  );
-  await materialize(
-    source,
-    git(source, ['rev-parse', 'HEAD']),
-    scratch,
-    `${scratch}:${process.env.PATH}`
-  );
+  const path = await fakeReviewPath(scratch);
+  await materialize(source, git(source, ['rev-parse', 'HEAD']), scratch, path);
   const version = await readFile(join(root, 'version'), 'utf8');
   assert.equal(version, '$Format:%H$');
   const readme = await readFile(join(root, 'README.md'), 'utf8');

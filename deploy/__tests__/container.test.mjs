@@ -633,6 +633,56 @@ describe('compose', async () => {
   );
 
   it(
+    'protects Compose digest pins from shell overrides',
+    { skip: !hasCompose },
+    async t => {
+      const repository = 'ghcr.io/ovflowd/vespiary';
+      const digest = `sha256:${'b'.repeat(64)}`;
+      for (const file of [undefined, 'compose.cluster.yaml']) {
+        await t.test(file ?? 'single node', async () => {
+          await using temp = await mkdtempDisposable(
+            join(tmpdir(), 'vespiary-compose-')
+          );
+          const dotenv = `${dotenvExample}\nVESPIARY_IMAGE=${repository}@sha256:${'a'.repeat(64)}\n`;
+          await writeDeployment(temp.path, dotenv);
+          const options = {
+            cwd: temp.path,
+            env: {
+              ...composeEnv,
+              VESPIARY_IMAGE: original.VESPIARY_IMAGE,
+              TEST_RELEASE_IMAGE: image,
+              TEST_RELEASE_DIGEST: digest,
+            },
+          };
+          const script = composeUpdateCommand(version, file);
+          await assert.rejects(
+            run('sh', ['-c', `${capture}\n${script}`], options),
+            { code: 1, stderr: /unset VESPIARY_IMAGE/, stdout: '' }
+          );
+          const saved = await readFile(join(temp.path, '.env'), 'utf8');
+          assert.equal(saved, dotenv);
+          const compose = file ? `docker compose -f ${file}` : 'docker compose';
+          const { stdout } = await run(
+            'sh',
+            [
+              '-c',
+              `${capture}\nunset VESPIARY_IMAGE\n${script} >/dev/null || exit 1\ncommand ${compose} config --images`,
+            ],
+            options
+          );
+          assert.deepEqual(
+            stdout
+              .trim()
+              .split('\n')
+              .filter(line => line.startsWith(repository)),
+            Array(file ? 2 : 1).fill(`${repository}@${digest}`)
+          );
+        });
+      }
+    }
+  );
+
+  it(
     'updates official Compose digest pins to the release digest',
     { skip: !hasCompose },
     async t => {
@@ -706,10 +756,6 @@ describe('compose', async () => {
     async t => {
       const cluster = 'compose.cluster.yaml';
       const overrides = `${cluster}:production.yaml`;
-      const stockEnv = {
-        ...composeEnv,
-        VESPIARY_IMAGE: original.VESPIARY_IMAGE,
-      };
       for (const [name, file, dotenvFiles, shellFiles, service, store] of [
         [
           'single-node default',
@@ -757,7 +803,7 @@ describe('compose', async () => {
             ['-c', `${capture}\n${composeUpdateCommand(version, file)}`],
             {
               cwd: temp.path,
-              env: { ...stockEnv, COMPOSE_FILE: shellFiles },
+              env: { ...composeEnv, COMPOSE_FILE: shellFiles },
             }
           );
           // The wrapper prints the model for pull and again for up.
@@ -1179,4 +1225,29 @@ describe('scripts', () => {
       assert.ok(info.mode & 0o111, `${path} is not executable`);
     }
   });
+});
+
+it('preserves release values in Kubernetes review instructions', async t => {
+  const guide = await readText('docs/deployment/kubernetes.md');
+  const review = guide.split('## Review isolation')[1]?.split('## ')[0] ?? '';
+  const commands =
+    review
+      .replaceAll(/\\\n +/g, ' ')
+      .match(/^helm .*review-values[.]yaml$/gm) ?? [];
+  assert.equal(commands.length, 2);
+  for (const verb of ['install', 'upgrade']) {
+    await t.test(verb, () => {
+      const command = commands.find(line =>
+        line.startsWith(`helm ${verb} vespiary `)
+      );
+      assert.ok(command);
+      assert.equal(command.includes('--reuse-values'), verb === 'upgrade');
+      if (verb === 'upgrade') {
+        assert.match(
+          review.slice(0, review.indexOf('helm upgrade')),
+          /#upgrades/
+        );
+      }
+    });
+  }
 });

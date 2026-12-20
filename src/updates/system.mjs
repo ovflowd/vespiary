@@ -37,8 +37,15 @@ END {
   print image
 }`;
 
+// An unset in the update subshell would leave the parent shell's override active.
+const checkShellImage = [
+  'if [ "${VESPIARY_IMAGE+x}" = x ]; then',
+  "  printf '%s\\n' 'Check the image pin in .env and run unset VESPIARY_IMAGE in your shell before retrying.' >&2",
+  '  exit 1',
+  'fi',
+];
+
 const persistComposePin = [
-  'unset VESPIARY_IMAGE',
   'umask 077',
   'if [ ! -f .env ] || [ "$(tail -n 1 .env)" != "VESPIARY_IMAGE=$pin" ]; then',
   '  printf \'\\nVESPIARY_IMAGE=%s\\n\' "$pin" >> .env || persist_error',
@@ -92,6 +99,7 @@ export const composeUpdateCommand = (version, file) => {
     `  printf '%s\\n' "$current" | grep -Eq ${stockImage} || custom_image`,
     '  case "$current" in *@*) digest_pinned=true ;; esac',
     'done',
+    ...checkShellImage,
     'if "$digest_pinned"; then',
     `  release_model=$(printf '%s\\n' ${shellQuote(releaseProbe)} | VESPIARY_IMAGE="$pin" docker compose -f - config --resolve-image-digests --format json) || release_model=`,
     '  resolved=$(printf \'%s\\n\' "$release_model" | service_image probe) || resolved=',

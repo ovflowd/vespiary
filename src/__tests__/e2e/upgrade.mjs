@@ -31,6 +31,7 @@ import {
   claudeStream,
   createSourceRepo,
   FAKE_AGENT,
+  fakeReviewPath,
   git,
   waitForState,
 } from '#test/executor.mjs';
@@ -41,6 +42,7 @@ import { waitUntil } from '#test/wait.mjs';
 /** @import { Services } from '#services/types.d.ts' */
 
 const tag = 'v0.3.0-rc.3';
+const setupCommand = 'echo change >> changes.txt';
 
 /**
  * Extracts a clean copy without changing the developer's worktree or Git
@@ -100,7 +102,7 @@ async function populate(services, origin, pauseDir) {
       sourceKind: 'git',
       source: pathToFileURL(origin).href,
       pushBranches: name !== 'local',
-      setupCommand: 'echo change >> changes.txt',
+      setupCommand,
     });
   }
   const work = /** @type {const} */ ({
@@ -368,11 +370,13 @@ for (const driver of ['sqlite', 'postgres']) {
         await old.stop();
       }
       await rm(config);
+      const reviewPath = await fakeReviewPath(home.path, setupCommand);
       const current = await startDaemon({
         ...options,
         modules: createDefaultModules().map(module =>
           module.name === 'executor'
             ? createExecutorModule({
+                env: { ...env, PATH: reviewPath },
                 sampleCapacityHost: () =>
                   Promise.resolve({
                     memory: { total: 32 * 2 ** 30, available: 24 * 2 ** 30 },
@@ -474,12 +478,17 @@ for (const driver of ['sqlite', 'postgres']) {
         );
         await services.settings.update('swarm', { maxConcurrentJobs: 1 });
         await succeeded(services, queued.id);
-        const reviewed = await succeeded(services, review.id);
-        assert.equal(reviewed.baseRef, parent.branch);
-        const checkout = current.ctx.paths.worktree('demo', review.id);
-        assert.equal(
-          git(checkout, ['rev-parse', 'HEAD']),
-          parent.metadata.commit
+        await t.test(
+          'runs the legacy review at the parent commit',
+          async () => {
+            const reviewed = await succeeded(services, review.id);
+            assert.equal(reviewed.baseRef, parent.branch);
+            const checkout = current.ctx.paths.worktree('demo', review.id);
+            assert.equal(
+              git(checkout, ['rev-parse', 'HEAD']),
+              parent.metadata.commit
+            );
+          }
         );
         const fixed = await succeeded(services, fix.id);
         assert.equal(fixed.branch, `${parent.branch}-r1`);

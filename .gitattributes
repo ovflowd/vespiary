@@ -1,0 +1,3 @@
+# Preserve upstream checksums while checking all other whitespace.
+/web/vendor/markdown-it/markdown-it.esm.min.mjs whitespace=-blank-at-eof
+/web/vendor/mermaid/mermaid.mjs whitespace=-blank-at-eol

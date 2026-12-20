@@ -178,6 +178,8 @@ Use the Compose files from the target release and prepare the Docker host with i
 With [nerdctl](#nerdctl), update `VESPIARY_SECCOMP_PROFILE` in the `.env` passed to Compose
 to point to the profile in the target release checkout.
 
+Before running the generated command, check the pin in `.env` and run `unset VESPIARY_IMAGE`
+in your shell so later Compose commands also use the persisted pin.
 The generated command supports the default `.env` and explicit `COMPOSE_ENV_FILES` paths
 that resolve to that same file. For other files, change the last effective assignment in
 your environment files and unset any exported override. If dotenv loading is disabled,

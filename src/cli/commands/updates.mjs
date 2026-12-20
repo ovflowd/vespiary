@@ -1,21 +1,17 @@
 import { InvalidArgumentError, Option } from 'commander';
 
-import {
-  advisoryCount,
-  hasFixableAdvisories,
-  pendingFixNote,
-} from '#updates/advisories/view.mjs';
+import { hasFixableAdvisories } from '#updates/advisories/view.mjs';
 import {
   SYSTEM_NODE_TARGET,
   SYSTEM_PACKAGES_TARGET,
   SYSTEM_TOOLS,
 } from '#updates/constants.mjs';
-import { manualUpdateAction } from '#updates/system.mjs';
-import { aheadOfRelease, unchecked } from '#updates/versions.mjs';
+import { unchecked } from '#updates/versions.mjs';
 
 import { enc } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { formatTime } from '../format.mjs';
+import { printItems } from './updates-items.mjs';
 import {
   listed,
   printAdvisories,
@@ -24,7 +20,9 @@ import {
 } from './updates-security.mjs';
 
 /** @import { Command } from 'commander' */
-/** @import { Client, Column, CommandContext, Io } from '../types.d.ts' */
+/** @import { Client, CommandContext, Io } from '../types.d.ts' */
+
+export { actionCell } from './updates-items.mjs';
 
 const NODE = 'node id (default: the node you talk to; see vespiary nodes ls)';
 
@@ -33,74 +31,6 @@ const AGENT_SHORTHANDS = new Set(['claude', 'codex']);
 
 /** System tool names that stand for their `system:` target. */
 const SYSTEM_SHORTHANDS = new Set(SYSTEM_TOOLS.map(tool => tool.id));
-
-/**
- * What to run for an item: the daemon's own update, or the command to run by
- * hand. The update names its node unless it is the one the CLI talks to, so
- * a line copied from another node's section updates that node.
- *
- * @param {any} row - The item
- * @param {{ id: string, self?: boolean }} node - The node it was found on
- * @returns {string} The action
- */
-export const actionCell = (row, node) => {
-  const pending = pendingFixNote(row);
-
-  if (pending) {
-    return pending;
-  }
-
-  if (
-    row.state === 'current' &&
-    !row.restartPending &&
-    !hasFixableAdvisories(row)
-  ) {
-    return aheadOfRelease(row) ? (row.note ?? '') : '';
-  }
-
-  if (row.applicable) {
-    const where = node.self ? '' : ` --node ${node.id}`;
-
-    return `vespiary updates apply ${row.id}${where}`;
-  }
-
-  return manualUpdateAction(row);
-};
-
-/**
- * The columns of a node's items.
- *
- * @param {{ id: string, self?: boolean }} node - The node
- * @returns {Column[]} The columns
- */
-const itemColumns = node => {
-  /**
-   * The action cell of an item on this node.
-   *
-   * @param {any} row - The item
-   * @returns {string} The action
-   */
-  const action = row => actionCell(row, node);
-
-  return [
-    { key: 'id' },
-    { key: 'installed' },
-    { key: 'latest' },
-    { key: 'state', get: stateCell },
-    { key: 'security', get: advisoryCount },
-    { key: 'install', label: 'how' },
-    { key: 'action', get: action },
-  ];
-};
-
-/**
- * The state of an item, with a Vespiary prerelease ahead of every release
- * shown as such rather than as current.
- *
- * @param {any} row - The item
- * @returns {string} The state
- */
-const stateCell = row => (aheadOfRelease(row) ? 'pre-release' : row.state);
 
 /**
  * The full id of a target: `claude` means `agent:claude`, `system` the
@@ -192,7 +122,7 @@ const printNode = (ctx, node, { all, security } = { all: true }) => {
     empty = security ? 'no known security advisories' : 'nothing to update';
   }
 
-  out.table(shown, itemColumns(node), { empty });
+  printItems(out, node, shown, empty);
   printAdvisories(
     ctx,
     node,

@@ -44,10 +44,31 @@ Apply the values after preparing the nodes. If only some nodes have the profiles
 `nodeSelector` for those nodes. On clusters without AppArmor, omit the AppArmor annotation from
 the values file.
 
+For a fresh install, include any other deployment values before the review values file.
+
 ```sh
-helm upgrade --install vespiary ./deploy/helm/vespiary \
+helm install vespiary ./deploy/helm/vespiary \
   --namespace vespiary --create-namespace --wait \
   -f ./deploy/helm/vespiary/review-values.yaml
+```
+
+For an existing release, use its installed chart version and reuse its values to preserve the
+store, Secret references and image pins. For a shared PostgreSQL store, first follow the
+[upgrade shutdown procedure](#upgrades). Drain the cluster, pause reconciliation, record replica
+counts, scale to zero and wait for every member sharing the store to exit, including those
+outside this release. Include `--set replicaCount=<previous-count>` on the upgrade if needed
+to restore the recorded count.
+
+```sh
+helm upgrade vespiary ./deploy/helm/vespiary \
+  --namespace vespiary --reuse-values --wait \
+  -f ./deploy/helm/vespiary/review-values.yaml
+```
+
+Restore other members to their recorded counts, resume reconciliation with the updated values
+and undrain the cluster. After either installation or upgrade, verify isolation.
+
+```sh
 kubectl -n vespiary exec vespiary-0 -- vespiary doctor
 ```
 

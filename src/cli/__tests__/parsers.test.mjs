@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { after, before, describe, it } from 'node:test';
 
+import { fakeSystem } from '#updates/__tests__/fake-system.mjs';
+import { imageCommand } from '#updates/system.mjs';
+
 import { capabilityList } from '../arguments.mjs';
 import { attachArgs } from '../commands/orchestrator.mjs';
-import { actionCell, uncheckedNames } from '../commands/updates.mjs';
+import { actionCell, printItems } from '../commands/updates-items.mjs';
+import { uncheckedNames } from '../commands/updates.mjs';
 import {
   parseAccountArg,
   parseListen,
@@ -311,6 +316,61 @@ describe('orchestrator attach', () => {
 });
 
 describe('updates action cell', () => {
+  it('renders copyable container upgrade scripts', async t => {
+    /** @type {Record<string, Record<string, string>>} */
+    const hosts = {
+      compose: {},
+      cluster: { VESPIARY_COMPOSE_FILE: 'compose.cluster.yaml' },
+      helm: { KUBERNETES_SERVICE_HOST: 'localhost' },
+    };
+    for (const [name, env] of Object.entries(hosts)) {
+      await t.test(name, () => {
+        let text = '';
+        const stdout = new Writable({
+          write(chunk, _encoding, callback) {
+            text += String(chunk);
+            callback();
+          },
+        });
+        const out = createOutput({
+          stdin: Object.assign(Readable.from([]), { isTTY: false }),
+          stdout,
+          stderr: stdout,
+          env: {},
+          cwd: '/',
+          interactive: false,
+        });
+        const command = imageCommand(
+          fakeSystem({ env }),
+          '0.3.0-rc.4',
+          'outdated'
+        );
+        assert.ok(command);
+        const row = {
+          id: 'vespiary',
+          state: 'outdated',
+          install: 'image',
+          command,
+          note: 'Drain first.',
+        };
+        printItems(out, { id: 'self' }, [row], '');
+        const script = text.slice(text.indexOf('\n(\n') + 1);
+        assert.equal(script, `${command}\n`);
+        assert.match(text, /Drain first/);
+        assert.doesNotMatch(text, /\\x0a/);
+        execFileSync('sh', ['-n'], { input: script });
+        text = '';
+        printItems(
+          out,
+          { id: 'self' },
+          [{ ...row, command: 'echo ok\n# \u001b[2J' }],
+          ''
+        );
+        assert.ok(text.endsWith('echo ok\n# \\x1b[2J\n'));
+      });
+    }
+  });
+
   it("names another node's id in the update it prints", () => {
     const row = { id: 'agent:claude', state: 'outdated', applicable: true };
     assert.equal(
