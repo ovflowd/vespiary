@@ -10,7 +10,7 @@ import { policyFor } from './queue-policy.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {QueueWork} from './land.mjs' */
-/** @import {Lane,Entry} from './merge.mjs' */
+/** @import {Lane,Entry,Enrollment} from './merge.mjs' */
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
@@ -290,18 +290,25 @@ async function drain(ctx) {
 /** Drain review completions in finish order, including ones from a previous leader.
  * @param {ModuleContext} ctx - Leader */
 async function discover(ctx) {
-  const { kv, projects } = ctx.services;
+  const { kv } = ctx.services;
   const keys = await kv.keys('merge.reviews');
   for (const key of keys) {
     const item = await kv.get('merge.reviews', key);
     if (!item) {
       continue;
     }
+    const legacy = !item.head || !item.review;
     try {
-      const p = await projects.find(item.project);
-      if (p?.sourceKind === 'git' && p.pushBranches) {
-        await autoAdd(ctx, p, item);
+      let request = item;
+      if (legacy) {
+        request = await recoverEnrollment(ctx, key, item);
       }
+      await control(
+        ctx,
+        { action: 'add', id: request.id, enrollment: request },
+        'merge-queue',
+        false
+      );
     } catch (error) {
       if (
         !isVespiaryError(error) ||
@@ -311,32 +318,44 @@ async function discover(ctx) {
         ctx.log.warn({ err: error }, 'Retrying reviewed work');
         continue;
       }
+      if (legacy) {
+        await ctx.services.eventsLog.append('alert', {
+          subject: { kind: 'job', id: item.id },
+          data: {
+            level: 'warn',
+            kind: 'job',
+            jobId: item.id,
+            text: `Cannot restore merge request ${key} for ${item.id}. ${error.message}. Request a new review.`,
+          },
+        });
+      }
     }
     await kv.delete('merge.reviews', key);
   }
 }
 
-/** @param {ModuleContext} ctx - Daemon
- * @param {Project} p - Git project
- * @param {import('./merge.mjs').Enrollment} item - Approved work */
-async function autoAdd(ctx, p, item) {
-  const policy = await policyFor(ctx, p);
-  if (!policy.enabled || !policy.bases.length) {
-    return;
+/**
+ * Old requests identified the approving attempt only in the key. Use its
+ * checkout as the expected head, then run all current enrollment checks.
+ * @param {ModuleContext} ctx - Leader
+ * @param {string} key - Completion time and review id
+ * @param {Pick<Enrollment,'id'|'project'> & Partial<Enrollment>} item - Incomplete request
+ */
+async function recoverEnrollment(ctx, key, item) {
+  const review = await ctx.services.jobs.latestReview(item.id);
+  const head = review?.metadata.baseCommit;
+  if (
+    !review ||
+    review.projectId !== item.project ||
+    (key !== `${review.finishedAt}-${review.id}` &&
+      !(key === review.id && item.review === review.id)) ||
+    typeof head !== 'string' ||
+    (item.head !== undefined && item.head !== head) ||
+    (item.review !== undefined && item.review !== review.id)
+  ) {
+    throw conflict('Missing checkout or superseded review');
   }
-  const lane = await readLane(ctx, p);
-  const overrides = /** @type {{queueReviewedWork?:boolean}|undefined} */ (
-    p.providerOverrides.mergeQueue
-  );
-  const requested = item.autopilot && overrides?.queueReviewedWork !== false;
-  if (lane.automatic ?? (requested || policy.queueReviewedWork)) {
-    await control(
-      ctx,
-      { action: 'add', id: item.id, enrollment: item },
-      'merge-queue',
-      false
-    );
-  }
+  return { ...item, head, review: review.id };
 }
 
 /** @param {ModuleContext} ctx - Leader

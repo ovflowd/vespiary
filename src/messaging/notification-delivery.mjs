@@ -166,10 +166,11 @@ const deliverPerson = async (deps, personId) => {
   const { services, clock } = deps;
   const owner = `person:${personId}`;
   const raw = await services.kv.get('notification-delivery', owner);
-  if (!raw) {
+  const saved = deliverySchema.safeParse(raw);
+  if (!saved.success) {
     return;
   }
-  for (const channel of new Set(deliverySchema.parse(raw).channels)) {
+  for (const channel of new Set(saved.data.channels)) {
     const id = `${owner}:${channel}`;
     const previous = await services.kv.get('notification-sent', id);
     const person = await recipient(services, personId);
@@ -177,10 +178,11 @@ const deliverPerson = async (deps, personId) => {
       return;
     }
     const current = await services.kv.get('notification-delivery', owner);
-    if (!current) {
+    const latest = deliverySchema.safeParse(current);
+    if (!latest.success) {
       return;
     }
-    const { kinds, channels, start, end } = deliverySchema.parse(current);
+    const { kinds, channels, start, end } = latest.data;
     const now = clock.now();
     if (
       !kinds.length ||

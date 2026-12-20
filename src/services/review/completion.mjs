@@ -6,7 +6,12 @@ import { toJob } from '../job-model.mjs';
 import { enrollReview } from '../merge-policy.mjs';
 import { forUpdate, fromJson } from '../utils.mjs';
 import { policyFor } from './policy.mjs';
-import { activeSeries, transition } from './state.mjs';
+import {
+  activeSeries,
+  freshAfterLoop,
+  transition,
+  withdrawOwnerRequest,
+} from './state.mjs';
 import { sha } from './verdict.mjs';
 
 /** @import { Job, QueueDeps, JobResult } from '../types.d.ts' */
@@ -140,16 +145,35 @@ export async function onCompletion(deps, row, result, now) {
     return;
   }
   if (row.kind === 'review') {
-    const parent = await deps.store.get(
-      'SELECT review_root,review_status FROM jobs WHERE id=?',
-      [row.parent_id]
-    );
-    if (!parent?.review_root && !parent?.review_status) {
+    const parent = await deps.store.get('SELECT * FROM jobs WHERE id=?', [
+      row.parent_id,
+    ]);
+    const eligible = await canEnrollReview(deps, parent, row);
+    if (eligible) {
       await enrollReview(deps, row, result, now);
     }
     return;
   }
   await startWork(deps, row, result);
+}
+
+/** @param {QueueDeps} deps - Queue services
+ * @param {Row|undefined} parent - Reviewed work
+ * @param {Row} row - Completed review */
+async function canEnrollReview(deps, parent, row) {
+  if (!parent?.review_root && !parent?.review_status) {
+    return true;
+  }
+  /** @type {Row|undefined} */
+  let root = parent;
+  if (parent.review_root) {
+    root = await deps.store.get('SELECT * FROM jobs WHERE id=?', [
+      parent.review_root,
+    ]);
+  }
+  return root
+    ? freshAfterLoop(deps, toJob(root), toJob(parent), toJob(row))
+    : false;
 }
 
 /** @param {QueueDeps} deps - Queue
@@ -236,27 +260,4 @@ export async function dismiss(deps, project, branch, head) {
       });
     }
   }
-}
-
-/** Withdraw an obsolete request or report that the owner decision ended the loop.
- * @param {import('../types.d.ts').ServiceDeps & Pick<QueueDeps,'approvals'>} deps - Transaction
- * @param {Partial<import('./autopilot.mjs').Series>} data - Locked series */
-async function withdrawOwnerRequest(deps, data) {
-  if (!data.approvalId) {
-    return false;
-  }
-  const approval = await deps.store.get(
-    `SELECT id,state,expires_at FROM approvals WHERE id=?${forUpdate(deps.store)}`,
-    [data.approvalId]
-  );
-  delete data.approvalId;
-  delete data.reason;
-  if (
-    approval?.state === 'pending' &&
-    Number(approval.expires_at) > deps.clock.now()
-  ) {
-    await deps.approvals.cancel(approval.id, { by: 'review-autopilot' });
-    return false;
-  }
-  return Boolean(approval && approval.state !== 'approved');
 }

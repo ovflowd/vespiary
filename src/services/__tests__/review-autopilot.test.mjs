@@ -711,3 +711,62 @@ for (const provider of ['claude', null, 'invalid-provider']) {
     }
   });
 }
+
+for (const [phase, action] of /** @type {const} */ ([
+  ['fix', 'retry'],
+  ['review', 'retry'],
+  ['review', 'resume'],
+])) {
+  it(`continues the current ${phase} after ${action} during a pause`, async () => {
+    await using t = await createTestServices();
+    const work = await setup(t);
+    const { queue, reviews, jobs } = t.services;
+    await reviews.tick();
+    if (phase === 'fix') {
+      await finish(t, changes);
+      await reviews.tick();
+      await fail(t);
+    } else {
+      const [review] = await queue.list();
+      await queue.cancel(review.id, by);
+    }
+    await reviews.tick();
+    const root = await jobs.get(work.id);
+    const child =
+      phase === 'fix' ? root.autopilot?.workId : root.autopilot?.reviewId;
+    assert.ok(child);
+    await reviews.control(work.id, 'pause');
+    await queue[action](child, by);
+    const idle = await queue.lease({ nodeId: 'node' });
+    assert.equal(idle, null);
+    await reviews.control(work.id, 'resume');
+    if (phase === 'fix') {
+      await finish(t, 'B1 fixed: opens job safely', { commit: next });
+      await reviews.tick();
+    }
+    await finish(t, `VERDICT: APPROVED ${phase === 'fix' ? next : head}`, {
+      baseCommit: phase === 'fix' ? next : head,
+    });
+    await reviews.tick();
+    const done = await jobs.get(work.id);
+    assert.equal(done.autopilot?.status, 'approved');
+  });
+}
+
+for (const action of ['pause', 'global pause', 'cancel']) {
+  it(`applies ${action} to a matching review queued before the first tick`, async () => {
+    await using t = await createTestServices();
+    const work = await setup(t);
+    const { jobs, queue, reviews, settings } = t.services;
+    const manual = await manualReview(t, work);
+    if (action === 'global pause') {
+      await settings.update('swarm', { review: { paused: true } }, by);
+    } else {
+      await reviews.control(work.id, action === 'cancel' ? 'cancel' : 'pause');
+    }
+    const job = await jobs.get(manual.id);
+    const idle = await queue.lease({ nodeId: 'node' });
+    assert.equal(idle, null);
+    assert.equal(job.state, action === 'cancel' ? 'cancelled' : 'queued');
+  });
+}

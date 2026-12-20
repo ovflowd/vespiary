@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { it } from 'node:test';
 
+import { control, readLane } from '#git/merge.mjs';
+import { tick } from '#git/processor.mjs';
+import { digest } from '#git/queue-policy.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { consolidate } from '../review/consolidation.mjs';
@@ -222,16 +225,113 @@ it('dismisses the approved SHA as soon as the branch moves', async () => {
   assert.equal(root.autopilot?.approvedSha, undefined);
 });
 
+const landingOverrides = {
+  mergeQueue: { enabled: true },
+  review: { maxRounds: 1 },
+};
+
+/** Prepare a pending landing decision with executor evidence from a Git project.
+ * @param {import('#test/types.d.ts').TestServices} t - Test store
+ * @param {boolean} pushed - Whether the work was published */
+async function prepareLanding(t, pushed) {
+  const { reviews, approvals, queue, projects } = t.services;
+  const project = await projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: 'https://example.org/repo',
+    defaultBranch: 'main',
+    pushBranches: true,
+    providerOverrides: landingOverrides,
+  });
+  const job = await queue.enqueue(
+    { project: project.id, branch: 'topic', title: 'work', prompt: 'edit' },
+    by
+  );
+  const mergeSource = digest(project.source);
+  await finish(t, 'done', { commit: head, pushed, mergeSource });
+  await reviews.tick();
+  await finish(t, changes, { baseCommit: head, mergeSource });
+  await reviews.tick();
+  const [request] = await approvals.list({ jobId: job.id });
+  assert.equal(request.state, 'pending');
+  return { job, request };
+}
+
+for (const [scenario, patch] of Object.entries({
+  'branch pushes are disabled': { pushBranches: false },
+  'the merge queue is disabled': {
+    providerOverrides: { mergeQueue: { enabled: false } },
+  },
+  'there is no configured base': { defaultBranch: null },
+  'the project opts out of automatic enrollment': {
+    providerOverrides: {
+      mergeQueue: { enabled: true, queueReviewedWork: false },
+    },
+  },
+  'the lane is set to manual enrollment': null,
+})) {
+  it(`keeps Land as is pending when ${scenario}`, async () => {
+    await using t = await createTestServices();
+    const { job, request } = await prepareLanding(t, true);
+    const { approvals, projects, reviews, kv } = t.services;
+    const ctx = /** @type {import('#src/types.d.ts').ModuleContext} */ (
+      /** @type {unknown} */ ({ ...t, isLeader: () => true, log: console })
+    );
+    const project = await projects.get(job.projectId);
+    await control(ctx, { action: 'pause', id: project.id }, 'owner', true);
+    if (patch) {
+      await projects.update(project.id, patch);
+    } else {
+      await control(ctx, { action: 'manual', id: project.id }, 'owner', true);
+    }
+    /** @type {import('../types.d.ts').ApprovalDecision} */
+    const decision = {
+      approve: true,
+      reviewChoice: 'land',
+      roles: ['owner'],
+      by: 'human',
+      via: 'web',
+    };
+    await assert.rejects(
+      approvals.decide(request.id, decision),
+      /configured base|automatic enrollment/i
+    );
+    const pending = await approvals.get(request.id);
+    assert.equal(pending.state, 'pending');
+    const before = await kv.keys('merge.reviews');
+    assert.deepEqual(before, []);
+
+    if (patch) {
+      await projects.update(project.id, {
+        pushBranches: project.pushBranches,
+        defaultBranch: project.defaultBranch,
+        providerOverrides: landingOverrides,
+      });
+    } else {
+      await control(
+        ctx,
+        { action: 'automatic', id: project.id },
+        'owner',
+        true
+      );
+    }
+    await approvals.decide(request.id, decision);
+    await reviews.tick();
+    await tick(ctx);
+    const lane = await readLane(ctx, project);
+    assert.deepEqual(
+      lane.entries.map(entry => entry.id),
+      [job.id]
+    );
+  });
+}
+
 it('only enrolls at the cap on explicit owner authorization and files the MINOR list', async () => {
   await using t = await createTestServices();
-  const job = await setup(t, { maxRounds: 1 });
+  const { job, request } = await prepareLanding(t, true);
   const { reviews, approvals, jobs, kv } = t.services;
-  await reviews.tick();
-  await finish(t, changes);
-  await reviews.tick();
   const before = await kv.keys('merge.reviews');
   assert.deepEqual(before, []);
-  const [request] = await approvals.list({ jobId: job.id });
   await approvals.decide(request.id, {
     approve: true,
     reviewChoice: 'land',
@@ -246,6 +346,45 @@ it('only enrolls at the cap on explicit owner authorization and files the MINOR 
   const after = await kv.keys('merge.reviews');
   assert.equal(after.length, 1);
 });
+
+for (const scenario of ['unpublished', 'superseded']) {
+  it(`keeps a landing decision pending for ${scenario} work`, async () => {
+    await using t = await createTestServices();
+    const { job, request } = await prepareLanding(
+      t,
+      scenario !== 'unpublished'
+    );
+    const { approvals, queue, kv } = t.services;
+    if (scenario === 'superseded') {
+      await queue.enqueue(
+        {
+          project: job.projectId,
+          branch: 'topic-r1',
+          parentId: job.id,
+          title: 'fix',
+          prompt: 'fix',
+        },
+        by
+      );
+    }
+    await assert.rejects(
+      approvals.decide(request.id, {
+        approve: true,
+        reviewChoice: 'land',
+        roles: ['owner'],
+        by: 'human',
+        via: 'web',
+      }),
+      scenario === 'unpublished'
+        ? /expected pushed work/i
+        : /superseded by another fix round/i
+    );
+    const pending = await approvals.get(request.id);
+    assert.equal(pending.state, 'pending');
+    const enrollments = await kv.keys('merge.reviews');
+    assert.deepEqual(enrollments, []);
+  });
+}
 
 it('bounds timed out reviews without spending a round on usage failover', async () => {
   await using t = await createTestServices();
@@ -316,37 +455,45 @@ it('summarizes only minors under pressure and never clips a blocker', () => {
   assert.throws(() => includeReport('fix', round, 10), /exceed/);
 });
 
-for (const choice of /** @type {const} */ (['land', 'another'])) {
-  it(`refuses an unavailable ${choice} decision without consuming the request`, async () => {
+for (const scenario of ['land', 'another', 'stop']) {
+  it(`handles an unavailable owner action before recording it: ${scenario}`, async () => {
     await using t = await createTestServices();
-    const work = await setup(
+    const job = await setup(
       t,
-      choice === 'another' ? { maxRounds: 1, autoFix: false } : {}
+      scenario === 'land' ? {} : { maxRounds: 1, autoFix: false }
     );
-    const { reviews, approvals } = t.services;
+    const { approvals, reviews, jobs } = t.services;
     await reviews.tick();
     await finish(t, changes);
     await reviews.tick();
-    if (choice === 'land') {
+    if (scenario === 'land') {
       await finish(t, 'fixed', { commit: next });
       await reviews.tick();
     }
-    const [request] = await approvals.list({ jobId: work.id });
-    await assert.rejects(
-      approvals.decide(request.id, {
-        approve: true,
-        reviewChoice: choice,
-        roles: ['owner'],
-        by: 'human',
-        via: 'web',
-      }),
-      /unavailable/
-    );
-    const pending = await approvals.get(request.id);
-    assert.equal(pending.state, 'pending');
-    assert.deepEqual(
-      request.detail.choices,
-      choice === 'land' ? ['another', 'cancel'] : ['land', 'cancel']
-    );
+    const [request] = await approvals.list({ jobId: job.id });
+    if (scenario === 'stop') {
+      await reviews.stop(job.id);
+      const stopped = await jobs.get(job.id);
+      assert.equal(stopped.autopilot?.status, 'stopped');
+      const withdrawn = await approvals.get(request.id);
+      assert.equal(withdrawn.state, 'cancelled');
+    } else {
+      await assert.rejects(
+        approvals.decide(request.id, {
+          approve: true,
+          reviewChoice: scenario === 'land' ? 'land' : 'another',
+          roles: ['owner'],
+          by: 'human',
+          via: 'web',
+        }),
+        /unavailable/
+      );
+      const pending = await approvals.get(request.id);
+      assert.equal(pending.state, 'pending');
+      assert.deepEqual(
+        request.detail.choices,
+        scenario === 'land' ? ['another', 'cancel'] : ['land', 'cancel']
+      );
+    }
   });
 }

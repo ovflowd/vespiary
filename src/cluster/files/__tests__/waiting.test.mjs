@@ -642,6 +642,16 @@ describe('drops queued for a node that is asleep', () => {
     });
     await deliverQueued(primary.daemon.ctx, entry => files.deliver(entry));
 
+    // The background worker may already have claimed the drop.
+    await waitUntil(
+      async () => {
+        const remaining = await listQueued(primary.daemon.ctx);
+        return remaining.length === 0;
+      },
+      {
+        what: 'the queued drop to finish',
+      }
+    );
     const text = await readFile(join(dir.path, 'Inbox', 'morning.txt'), 'utf8');
 
     assert.equal(text, 'woke up');

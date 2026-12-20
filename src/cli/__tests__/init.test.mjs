@@ -9,6 +9,7 @@ import { createAuthModule } from '#api/auth/index.mjs';
 import { createClusterModule } from '#cluster/index.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { startDaemon } from '#src/daemon.mjs';
+import { testDaemonSocket } from '#test/daemon-home.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 
 import { cli, tempDir } from './fixtures/cli.mjs';
@@ -270,15 +271,17 @@ describe('vespiary init (non-interactive)', () => {
   });
 
   it('leaves a home the daemon starts from, with the seeded data', async () => {
+    await using socket = await testDaemonSocket(home);
+    const daemonEnv = { VESPIARY_HOME: home, VESPIARY_SOCKET: socket.path };
     const daemon = await startDaemon({
-      env: { VESPIARY_HOME: home },
+      env: daemonEnv,
       log: createLogger({ level: 'silent' }),
       modules: [createAuthModule()],
       handleSignals: false,
     });
     try {
       const run = (/** @type {string[]} */ more) =>
-        cli(more, { env: { VESPIARY_HOME: home }, cwd: temp.dir });
+        cli(more, { env: daemonEnv, cwd: temp.dir });
       const projects = await run(['projects', 'ls', '--json']);
       assert.deepEqual(
         projects
@@ -351,7 +354,7 @@ describe('vespiary init (non-interactive)', () => {
       });
       const again = await cli(
         [...args, '--project', 'docs=https://example.com/team/docs.git'],
-        { env, cwd: temp.dir }
+        { env: { ...env, ...daemonEnv }, cwd: temp.dir }
       );
       assert.equal(again.code, 0, again.stderr);
       const report = again.json();

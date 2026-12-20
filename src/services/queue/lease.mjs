@@ -8,12 +8,11 @@ import {
   LEASE_REQUESTS,
   LEASE_TOKEN_BYTES,
 } from '../constants.mjs';
-import { toJob, toLeasedJob } from '../job-model.mjs';
+import { toLeasedJob } from '../job-model.mjs';
 import { getValue, setValue } from '../kv.mjs';
 import { runsProviderJobs } from '../nodes.mjs';
 import { withPreviousReview } from '../review-context.mjs';
-import { pinnedTo } from '../review/completion.mjs';
-import { activeSeries } from '../review/state.mjs';
+import { childRoot } from '../review/children.mjs';
 import { fromJson, sqlList, toJson } from '../utils.mjs';
 import { parkTarget } from './failure.mjs';
 import { routeJob, recordFallback, fallbackPolicy } from './fallbacks.mjs';
@@ -265,48 +264,13 @@ const findCandidates = (
   );
 };
 
-/** Check the series hold, including reviews queued by an older daemon.
- * @param {QueueDeps['store']} store - Queue store
- * @param {Row} candidate - Eligible job */
-async function reviewRoot(store, candidate) {
-  if (candidate.review_root) {
-    return store.get('SELECT review_status FROM jobs WHERE id=?', [
-      candidate.review_root,
-    ]);
-  }
-  if (candidate.kind !== 'review' || !candidate.parent_id) {
-    return;
-  }
-  const work = await store.get(
-    'SELECT * FROM jobs WHERE id=? AND project_id=?',
-    [candidate.parent_id, candidate.project_id]
-  );
-  if (!work || !pinnedTo(toJob(work), toJob(candidate))) {
-    return;
-  }
-  /** @type {Row|undefined} */
-  let root = work;
-  if (work.review_root) {
-    root = await store.get('SELECT * FROM jobs WHERE id=?', [work.review_root]);
-  }
-  if (
-    root &&
-    activeSeries.includes(root.review_status) &&
-    fromJson(root.review_data, {}).workId === work.id
-  ) {
-    return root;
-  }
-}
-
 /**
- * Applies global and per-series review holds.
- * @param {QueueDeps['store']} store - Queue store
+ * @param {QueueDeps} deps - Queue store
  * @param {Row} candidate - Eligible job
- * @param {boolean} paused - Whether all series are paused
- */
-const reviewOnHold = async (store, candidate, paused) => {
-  const root = await reviewRoot(store, candidate);
-  return root && (paused || root.review_status === 'paused');
+ * @param {boolean} paused - Whether all series are paused */
+const reviewOnHold = async (deps, candidate, paused) => {
+  const root = await childRoot(deps, candidate);
+  return Boolean(root && (paused || root.review_status === 'paused'));
 };
 
 /**
@@ -357,7 +321,7 @@ const claimFirst = async (deps, request, filter) => {
       offset,
     });
     for (const candidate of candidates) {
-      const held = await reviewOnHold(deps.store, candidate, review.paused);
+      const held = await reviewOnHold(deps, candidate, review.paused);
       if (held) {
         continue;
       }

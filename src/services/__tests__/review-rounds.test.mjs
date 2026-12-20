@@ -78,6 +78,44 @@ it('allows a named full comparison base alongside the reviewed commit', async ()
   assert.equal(root.autopilot?.approvedSha, head);
 });
 
+for (const [legacy, expected] of [
+  [null, {}],
+  [
+    { enabled: false, provider: 'claude', maxRounds: 12 },
+    {
+      review: {
+        enabled: false,
+        reviewer: { provider: 'claude' },
+        maxRounds: 7,
+      },
+    },
+  ],
+  [{ provider: null, maxRounds: 5 }, { review: { maxRounds: 5 } }],
+  [{ maxRounds: 12 }, { review: { maxRounds: 7 } }],
+]) {
+  it(`lists and repairs a project with legacy review ${JSON.stringify(legacy)}`, async () => {
+    await using t = await createTestServices();
+    const { projects } = t.services;
+    const project = await projects.create({
+      name: 'legacy',
+      sourceKind: 'git',
+      source: 'https://example.org/repo',
+    });
+    const other = { codex: { model: 'gpt-5' }, protectedBranches: ['stable'] };
+    await t.store.run('UPDATE projects SET provider_overrides=? WHERE id=?', [
+      JSON.stringify({ ...other, review: legacy }),
+      project.id,
+    ]);
+    const [listed] = await projects.list();
+    assert.deepEqual(listed?.providerOverrides, { ...other, ...expected });
+    const overrides = { ...other, review: { maxRounds: 4 } };
+    const edited = await projects.update(project.id, {
+      providerOverrides: overrides,
+    });
+    assert.deepEqual(edited.providerOverrides, overrides);
+  });
+}
+
 it('limits project and swarm settings to seven rounds', async () => {
   await using t = await createTestServices();
   const { settings, projects } = t.services;

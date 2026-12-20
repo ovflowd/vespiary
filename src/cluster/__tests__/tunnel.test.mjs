@@ -185,7 +185,7 @@ describe('node tunnel', () => {
       version: VERSION,
     });
 
-  it('carries a satellite daemon both ways with no inbound port on the node', async () => {
+  it('carries a satellite daemon both ways with no inbound port on the node', async t => {
     const { token } = await nodeToken('tunnel-sat');
     await using satellite = await startTestDaemon({
       env: {
@@ -233,6 +233,7 @@ describe('node tunnel', () => {
       { project: 'demo', title: 'over the tunnel', prompt: 'p' },
       { by: 'test' }
     );
+    t.after(() => primary.services.queue.cancel(queued.id, { by: 'test' }));
     const leased = await queue.lease({ nodeId, capacity: 1 });
     assert.equal(leased?.id, queued.id);
     assert.equal(leased?.leaseNode, nodeId);

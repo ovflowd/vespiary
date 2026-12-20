@@ -48,6 +48,38 @@ const seed = {
 const env = { TG_TOKEN: 'tg-secret', OPENAI_KEY: 'sk-test' };
 
 describe('applySeed', () => {
+  for (const scope of ['swarm', 'project']) {
+    it(`restores a twelve-round ${scope} export with the seven-round cap`, async () => {
+      const review = { enabled: false, maxRounds: 12 };
+      const services = t.services;
+      const project = {
+        ...seed.projects[0],
+        providerOverrides: { review },
+      };
+      const input = {
+        settings: scope === 'swarm' ? { swarm: { review } } : {},
+        projects: scope === 'project' ? [project] : [],
+        people: [],
+        accounts: [],
+      };
+      for (const force of [false, true]) {
+        await applySeed({ services, seed: input, force });
+        if (scope === 'swarm') {
+          const swarm = await services.settings.get('swarm');
+          assert.equal(swarm.review.maxRounds, 7);
+          assert.equal(swarm.review.enabled, false);
+        } else {
+          const restored = await services.projects.get(project.name);
+          assert.deepEqual(restored.providerOverrides.review, {
+            enabled: false,
+            maxRounds: 7,
+          });
+        }
+      }
+      assert.equal(review.maxRounds, 12);
+    });
+  }
+
   it('fills empty sections and creates missing entities, resolving env: secrets', async () => {
     const report = await applySeed({ services: t.services, seed, env });
     assert.deepEqual(report, {

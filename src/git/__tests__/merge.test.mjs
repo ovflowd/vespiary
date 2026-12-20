@@ -755,9 +755,88 @@ async function enrollment(t, autopilot = true, stop = false, pushed = true) {
   return { ctx, p, work, head, input, actor, manual, finish };
 }
 
+for (const scenario of [
+  'approved',
+  'resolved blocker',
+  'unpinned',
+  'missing checkout',
+  'wrong checkout',
+  'superseded',
+  'contradictory',
+]) {
+  it(`recovers a legacy pending merge request only for its original approval: ${scenario}`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p, work, head, manual, finish } = await enrollment(t, false);
+    const { kv, eventsLog } = t.services;
+    await manual();
+    const review = await finish('APPROVED', { baseCommit: head });
+    const key = `${review.finishedAt}-${review.id}`;
+    const metadata = {
+      mergeSource: review.metadata.mergeSource,
+      reviewCommit: scenario === 'unpinned' ? undefined : head,
+      baseCommit: scenario === 'missing checkout' ? undefined : head,
+      reviewBlocked: false,
+    };
+    if (scenario === 'wrong checkout') {
+      metadata.baseCommit = 'b'.repeat(40);
+    }
+    /** @type {Record<string, string>} */
+    const summaries = {
+      contradictory: 'APPROVED\nBlockers: 1, Minors: 0',
+      'resolved blocker':
+        'APPROVED\nThe 1 blocker from R00 is resolved by the new regression test.',
+    };
+    const summary = summaries[scenario] ?? 'APPROVED';
+    await t.store.run(
+      'UPDATE jobs SET metadata=?, result_summary=?, review_attempt=0 WHERE id=?',
+      [JSON.stringify(metadata), summary, review.id]
+    );
+    await kv.set('merge.reviews', key, { project: p.id, id: work.id });
+    if (scenario === 'superseded') {
+      await manual();
+      const newer = await finish('APPROVED', { baseCommit: head });
+      await kv.delete('merge.reviews', `${newer.finishedAt}-${newer.id}`);
+    }
+    await tick(ctx);
+    const lane = await readLane(ctx, p);
+    const remaining = await kv.keys('merge.reviews');
+    assert.deepEqual(remaining, []);
+    if (['approved', 'resolved blocker', 'unpinned'].includes(scenario)) {
+      assert.deepEqual(
+        lane.entries.map(entry => [entry.id, entry.head, entry.review]),
+        [[work.id, head, review.id]]
+      );
+    } else {
+      assert.deepEqual(lane.entries, []);
+      const alerts = await eventsLog.list({ types: ['alert'] });
+      assert.ok(
+        alerts.some(event => String(event.data.text).includes(review.id))
+      );
+    }
+  });
+}
+
 for (const autopilot of [true, false]) {
-  for (const count of [0, 1]) {
-    it(`checks blocker count ${count} before automatic enrollment (autopilot ${autopilot})`, async () => {
+  for (const [declaration, count] of /** @type {const} */ ([
+    ['The 1 blocker from R00 is resolved by the new regression test.', 0],
+    ['Blockers from the prior review are resolved.', 0],
+    ['1 blocker', 1],
+    ['Blocker count: 0', 0],
+    ['Blocker count: 1', 1],
+    ['Blockers: 1, Minors: 0', 1],
+    ['Blockers: 1 (see below)', 1],
+    ['Summary: 1 blocker, 0 minors', 1],
+    ['1 blocker (see notes, tests, and logs), 0 minors', 1],
+    ['1 blocker (see notes; tests | logs), and 0 minors', 1],
+    ['0 blockers (see notes; tests | logs) and 0 minors', 0],
+    ['0 minors (see notes, tests, and logs), 0 blockers', 0],
+    ['0 minors (see notes, 1 blocker', 1],
+    ['Minors: 0 (see notes (and logs), Blockers: 1', 1],
+    ['Summary: 0 minors (see notes, 1 blocker', 1],
+    ['Minors: 0, Blockers: unknown', 1],
+    ['Summary: 0 blockers, 0 minors', 0],
+  ])) {
+    it(`checks ${declaration} before automatic enrollment (autopilot ${autopilot})`, async () => {
       await using t = await createTestServices();
       const { ctx, p, head, finish, manual } = await enrollment(t, autopilot);
       const { reviews } = t.services;
@@ -768,8 +847,8 @@ for (const autopilot of [true, false]) {
       }
       const review = await finish(
         autopilot
-          ? `Blocker count: ${count}\nVERDICT: APPROVED ${head}`
-          : `APPROVED\nReviewed commit: ${head}\nBlocker count: ${count}`,
+          ? `${declaration}\nVERDICT: APPROVED ${head}`
+          : `APPROVED\nReviewed commit: ${head}\n${declaration}`,
         { baseCommit: head }
       );
       await reviews.tick();
@@ -1019,7 +1098,7 @@ for (const status of ['stopped', 'blocked', 'superseded']) {
       const { jobs, audit } = t.services;
       t.clock.advance(1);
       const cutoff = t.clock.now();
-      // Migration 034 has already run, but the older daemon writes no cutoff.
+      // Migration 041 has already run, but the older daemon writes no cutoff.
       await t.store.run(
         'UPDATE jobs SET review_status=?, updated_at=? WHERE id=?',
         [status, cutoff, work.id]
@@ -1046,7 +1125,10 @@ for (const status of ['stopped', 'blocked', 'superseded']) {
       await jobs.ack([work.id], actor);
       const acknowledged = await jobs.get(work.id);
       assert.ok(acknowledged.updatedAt > review.createdAt);
-      assert.equal(acknowledged.autopilot?.reviewCutoffAt, null);
+      // Simulate the legacy completion path, which recorded no cutoff.
+      await t.store.run('UPDATE jobs SET review_cutoff_at=NULL WHERE id=?', [
+        work.id,
+      ]);
 
       await control(ctx, { action: 'add', id: work.id }, 'owner', true);
       const lane = await readLane(ctx, p);
@@ -1058,4 +1140,44 @@ for (const status of ['stopped', 'blocked', 'superseded']) {
       assert.equal(recovered.autopilot?.reviewCutoffAt, cutoff);
     });
   }
+}
+
+for (const terminal of ['stopped', 'blocked']) {
+  it(`enrolls a fresh manual approval after the loop is ${terminal}`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p, work, head, manual, finish } = await enrollment(t);
+    const { projects, reviews, jobs, kv } = t.services;
+    await projects.update(p.id, {
+      providerOverrides: {
+        mergeQueue: { enabled: true, queueReviewedWork: true },
+        review: { autoFix: terminal !== 'blocked' },
+      },
+    });
+    if (terminal === 'stopped') {
+      await reviews.stop(work.id);
+    } else {
+      await reviews.tick();
+      await finish(`BLOCKER: Broken save\nVERDICT: CHANGES REQUESTED ${head}`, {
+        baseCommit: head,
+      });
+      await reviews.tick();
+    }
+    const root = await jobs.get(work.id);
+    assert.equal(root.autopilot?.status, terminal);
+    await manual();
+    const review = await finish('APPROVED', { baseCommit: head });
+    const requests = await kv.keys('merge.reviews');
+    assert.deepEqual(requests, [`${review.finishedAt}-${review.id}`]);
+    await tick(ctx);
+    const lane = await readLane(ctx, p);
+    assert.deepEqual(
+      lane.entries.map(entry => [entry.head, entry.review]),
+      [[head, review.id]]
+    );
+    await manual();
+    await assert.rejects(
+      control(ctx, { action: 'add', id: work.id }, 'owner', true),
+      /Latest review must approve this exact head/
+    );
+  });
 }

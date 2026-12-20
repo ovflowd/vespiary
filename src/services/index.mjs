@@ -113,7 +113,12 @@ const createWorkflowServices = (deps, options) => {
   });
   const accounts = createAccountsService(deps, { secrets: secretsService });
   const services = { settings, projects, accounts };
-  const approvals = createApprovalsService(deps, services, options.approvals);
+  const kv = createKvService(deps);
+  const approvals = createApprovalsService(
+    deps,
+    { ...services, kv },
+    options.approvals
+  );
   const queue = createQueueService(
     deps,
     { ...services, approvals },

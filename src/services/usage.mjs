@@ -4,10 +4,11 @@ import { z } from 'zod';
 
 import { effort } from '#config/effort.mjs';
 import { DAY_MS, ID_PREFIX } from '#core/constants.mjs';
-import { invalid } from '#core/errors.mjs';
+import { conflict, invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 
-import { USAGE_GROUPS } from './constants.mjs';
+import { ACTIVE_STATES, USAGE_GROUPS } from './constants.mjs';
+import { findLockedJob } from './queue/rows.mjs';
 import { acceptUsage } from './usage-lease.mjs';
 import {
   bindOperations,
@@ -229,6 +230,31 @@ const record = async (deps, input) => {
 };
 
 /**
+ * Older satellites have no attempt receipt. Hold the job row until its usage
+ * is recorded so a concurrent reassignment cannot authorize the old report.
+ * @param {ServiceDeps} deps - Primary services
+ * @param {z.input<typeof usageSchema>} input - Validated node usage
+ * @param {string} nodeId - Authenticated satellite
+ */
+const recordFromSatellite = (deps, input, nodeId) => {
+  const data = { ...input, nodeId };
+  if (!input.jobId || input.snapshot) {
+    return record(deps, data);
+  }
+  return deps.tx.run(async () => {
+    const job = await findLockedJob(deps, String(input.jobId));
+    if (
+      !job ||
+      job.lease_node !== nodeId ||
+      !ACTIVE_STATES.includes(job.state)
+    ) {
+      throw conflict(`job ${input.jobId} is not leased by this node`);
+    }
+    return record(deps, data);
+  });
+};
+
+/**
  * Inserts a validated usage row, tolerating a replay of the same key.
  *
  * @param {ServiceDeps} deps - Store and clock
@@ -346,4 +372,10 @@ const lastUsed = async ({ store }, providers) => {
  * @returns The usage service
  */
 export const createUsageService = deps =>
-  bindOperations(deps, { record, summary, totals, lastUsed });
+  bindOperations(deps, {
+    record,
+    recordFromSatellite,
+    summary,
+    totals,
+    lastUsed,
+  });

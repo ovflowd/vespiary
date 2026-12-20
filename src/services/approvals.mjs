@@ -336,18 +336,24 @@ export const cancel = async (deps, idOrRef, actor) => {
  * agrees, over chat or the dashboard.
  *
  * @param {ServiceDeps} deps - The store, transactor, clock and event bus
- * @param {Pick<ApprovalsDeps,'settings'|'projects'>} services - Current project and swarm settings
+ * @param {Pick<ApprovalsDeps,'settings'|'projects'|'kv'>} services - Current project and swarm settings
  * @param {{ pollMs?: number }} [options] - How often `waitFor` re-reads the
  * row
  * @returns The approvals service
  */
 export const createApprovalsService = (
   deps,
-  { settings, projects },
+  { settings, projects, kv },
   options = {}
 ) =>
   bindOperations(
-    { ...deps, settings, projects, pollMs: options.pollMs ?? APPROVAL_POLL_MS },
+    {
+      ...deps,
+      settings,
+      projects,
+      kv,
+      pollMs: options.pollMs ?? APPROVAL_POLL_MS,
+    },
     {
       get,
       create,

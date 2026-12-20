@@ -4,12 +4,11 @@ import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { conflict } from '#core/errors.mjs';
 
 import { parseRemote, repoWebUrl } from './remote.mjs';
-/** @import {Project} from '#services/types.d.ts' */
-/** @import {ModuleContext} from '#src/types.d.ts' */
+/** @import {Project, SettingsService} from '#services/types.d.ts' */
 /** @param {string} s - Source or policy */
 export const digest = s => createHash('sha256').update(s).digest('hex');
 /** Resolve sparse project overrides while preserving automatic enrollment for legacy land policies.
- * @param {ModuleContext} ctx - Daemon
+ * @param {{services: {settings: SettingsService}}} ctx - Queue settings
  * @param {Project} p - Git project */
 export async function policyFor(ctx, p) {
   const defaults = await ctx.services.settings.get('mergeQueue');
@@ -25,7 +24,7 @@ export async function policyFor(ctx, p) {
     : fallback;
   return { ...policy, bases };
 }
-/** @param {ModuleContext} ctx - Daemon
+/** @param {{services: {settings: SettingsService}}} ctx - Queue settings
  * @param {Project} p - Git project
  * @param {string} [target] - Requested branch */
 export async function laneFor(ctx, p, target) {

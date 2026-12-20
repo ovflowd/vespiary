@@ -5,14 +5,14 @@ export const id = '041_review_cutoff';
 const schema = status => `
 ALTER TABLE jobs ADD COLUMN review_cutoff_at BIGINT;
 
-WITH last_exit AS (
-  SELECT target, MAX(at) AS at FROM audit
-  WHERE action='review.transition'
-    AND ${status} IN ('stopped','blocked','superseded')
-  GROUP BY target
-)
 UPDATE jobs
-SET review_cutoff_at=COALESCE((SELECT at FROM last_exit WHERE target=jobs.id), updated_at)
+SET review_cutoff_at=COALESCE(
+  (SELECT MAX(at) FROM audit WHERE target=jobs.id
+    AND action='review.transition' AND ${status}=jobs.review_status),
+  (SELECT MAX(at) FROM events WHERE subject_kind='job' AND subject_id=jobs.id
+    AND type='job.review' AND ${status}=jobs.review_status),
+  updated_at
+)
 WHERE review_status IN ('stopped','blocked','superseded');
 `;
 

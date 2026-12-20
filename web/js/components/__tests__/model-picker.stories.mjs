@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { expect, within, userEvent } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
+import { ReviewSettings } from '../../pages/projects/review-settings.mjs';
 import { JobActions } from '../job-actions.mjs';
 import {
   ModelPicker,
@@ -134,5 +135,51 @@ export const Other = {
     const input = canvas.getByLabelText(/Custom model ID/);
     await userEvent.type(input, 'custom:latest');
     await expect(input).toHaveValue('custom:latest');
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const ReviewTargetsKeepSupportedEffort = {
+  beforeEach: () => {
+    const fetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) =>
+      input === '/api/v1/providers/codex/models'
+        ? Response.json({
+            ...catalogue,
+            models: [
+              ...catalogue.models,
+              {
+                name: 'gpt-5.4',
+                label: 'GPT 5.4',
+                efforts: ['medium', 'high'],
+              },
+            ],
+          })
+        : fetch(input, init);
+    return () => {
+      globalThis.fetch = fetch;
+    };
+  },
+  render: () => {
+    const [values, setValues] = useState({});
+    return html`<${ReviewSettings} values=${values} onChange=${setValues} />`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByText('Review', { exact: true }));
+    for (const role of ['Reviewer', 'Fix provider and model']) {
+      const target = within(canvas.getByRole('group', { name: role }));
+      await userEvent.selectOptions(target.getByLabelText('Provider'), 'codex');
+      const model = target.getByLabelText('Model');
+      const initial = await target.findByRole('option', { name: /GPT 5\.5/ });
+      await userEvent.selectOptions(model, initial);
+      await userEvent.selectOptions(target.getByLabelText('Effort'), 'high');
+      await userEvent.selectOptions(model, 'gpt-5.4');
+      await expect(target.getByLabelText('Effort')).toHaveValue('high');
+      await userEvent.selectOptions(model, 'gpt-4.1');
+      await expect(target.queryByLabelText('Effort')).toBeNull();
+      await userEvent.selectOptions(model, 'gpt-5.5');
+      await expect(target.getByLabelText('Effort')).toHaveValue('');
+    }
   },
 };

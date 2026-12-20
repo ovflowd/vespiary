@@ -105,9 +105,9 @@ const OrchestratorFields = ({ draft, set, nodes }) =>
       effort=${draft.orchestratorEffort}
       onEffort=${set('orchestratorEffort')}
       value=${draft.orchestratorModel}
-      onInput=${(/** @type {string} */ model) => {
+      onInput=${(/** @type {string} */ model, /** @type {string} */ effort) => {
         set('orchestratorModel')(model);
-        set('orchestratorEffort')('');
+        set('orchestratorEffort')(effort);
       }}
     />
     <${SelectField}
@@ -144,9 +144,9 @@ const SwarmFields = ({ draft, set, nodes }) =>
       effort=${draft.swarmEffort}
       onEffort=${set('swarmEffort')}
       value=${draft.swarmModel}
-      onInput=${(/** @type {string} */ model) => {
+      onInput=${(/** @type {string} */ model, /** @type {string} */ effort) => {
         set('swarmModel')(model);
-        set('swarmEffort')('');
+        set('swarmEffort')(effort);
       }}
     />
     <${TextField}
@@ -215,7 +215,7 @@ export const AgentsStep = () => {
 
   /** @type {DraftSetter} */
   const set = key => value => {
-    setDraft({ ...draft, [key]: value });
+    setDraft(current => ({ ...(current ?? draft), [key]: value }));
     setSaved(false);
   };
   /** @param {SubmitEvent} event - The form's submit */

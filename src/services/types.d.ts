@@ -380,7 +380,7 @@ export interface JobsDeps extends ServiceDeps {
   projects: ProjectsService;
 }
 
-export interface ApprovalsDeps extends ServiceDeps {
+export interface ApprovalsDeps extends ServiceDeps, Pick<Services, 'kv'> {
   settings: SettingsService;
   projects: ProjectsService;
   pollMs: number;

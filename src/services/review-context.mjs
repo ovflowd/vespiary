@@ -20,8 +20,7 @@ const evidence = row => {
   };
 };
 
-const reports = `SELECT j.*, r.text AS report, c.person_id AS personal_owner FROM jobs j
- LEFT JOIN job_personal_context c ON c.job_id = j.id
+const reports = `SELECT j.*, r.text AS report FROM jobs j
  LEFT JOIN job_results r ON r.job_id = j.id
  WHERE j.project_id = ? AND j.state = 'succeeded'`;
 
@@ -36,9 +35,6 @@ const prior = async (deps, job, id) => {
      ${id ? 'AND j.id = ?' : ''} ORDER BY j.id DESC LIMIT 1`,
     [job.projectId, job.parentId, job.id, ...(id ? [id] : [])]
   );
-  if (typeof row?.personal_owner === 'string') {
-    await markPersonal(deps, job.id, row.personal_owner);
-  }
   return row ? evidence(row) : null;
 };
 
@@ -75,6 +71,26 @@ const chain = async ({ store }, review) => {
   return results;
 };
 
+/**
+ * Carry every report's owner markers to the reader and descendants that are
+ * already queued when the disclosure takes place.
+ * @param {ServiceDeps} deps - Job and memory store
+ * @param {string} jobId - Reader
+ * @param {(string|undefined)[]} sources - Reports provided */
+async function inheritEvidence(deps, jobId, sources) {
+  for (const source of new Set(sources)) {
+    if (source) {
+      const owners = await deps.store.all(
+        'SELECT person_id FROM job_personal_context WHERE job_id=?',
+        [source]
+      );
+      for (const owner of owners) {
+        await markPersonal(deps, jobId, owner.person_id);
+      }
+    }
+  }
+}
+
 /** Resolve the same narrow allowlist for MCP and daemon answers.
  * @param {ServiceDeps} deps - Store
  * @param {string} reviewId - Derived from the authenticated scope
@@ -94,6 +110,12 @@ export const reviewContext = async (deps, reviewId, id) => {
         item => item?.id === id
       );
       if (!id || selected) {
+        const used = id ? [selected] : [target, ...ancestors, previous];
+        await inheritEvidence(
+          deps,
+          review.id,
+          used.map(item => item?.id)
+        );
         return { target, ancestors, previous, selected };
       }
     }
@@ -123,6 +145,7 @@ export const withPreviousReview = async (deps, job) => {
   if (!text || !previous) {
     return job;
   }
+  await inheritEvidence(deps, job.id, [previous.id]);
   const marker =
     text.length > 8000 ? '\n[truncated — read the rest with job_result]' : '';
   return {

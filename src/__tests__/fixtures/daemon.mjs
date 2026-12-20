@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 
 import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
 import {
@@ -10,8 +9,8 @@ import {
 import { createLogger } from '#core/logger.mjs';
 import { socketFetch } from '#core/socket-fetch.mjs';
 import { startDaemon } from '#src/daemon.mjs';
+import { tempDaemonHome } from '#test/daemon-home.mjs';
 import { mockHookHost } from '#test/hook-host.mjs';
-import { tempDirectory } from '#test/temp.mjs';
 
 mockHookHost();
 
@@ -55,15 +54,16 @@ const adminFetch = (socket, path, init) => {
  * disposable with `await using`
  */
 export const startTestDaemon = async (options = {}) => {
-  const home = await tempDirectory('v-');
-  // Keep the canonical home for file sharing, but use the temp alias for
-  // long Unix sockets. CLI clients reading the home need the same endpoint.
+  await using resources = new AsyncDisposableStack();
+  const home = await tempDaemonHome();
+  resources.use(home);
+  // CLI clients reading the home need the same endpoint.
   if (
     process.platform !== 'win32' &&
-    Buffer.byteLength(join(home.path, 'run', 'vespiary.sock')) > 103
+    home.socket !== join(home.path, 'run', 'vespiary.sock')
   ) {
     await writeBootstrapConfig(join(home.path, 'config.yaml'), {
-      socket: join(tmpdir(), basename(home.path), 's'),
+      socket: home.socket,
     });
   }
   const env = {
@@ -88,6 +88,7 @@ export const startTestDaemon = async (options = {}) => {
     intervals: options.intervals,
     queue: options.queue,
   });
+  const lifetime = resources.move();
 
   /**
    * Stops the daemon and deletes its home.
@@ -95,8 +96,11 @@ export const startTestDaemon = async (options = {}) => {
    * @returns {Promise<void>}
    */
   const stop = async () => {
-    await daemon.stop();
-    await home.remove();
+    try {
+      await daemon.stop();
+    } finally {
+      await lifetime.disposeAsync();
+    }
   };
 
   return {

@@ -1,21 +1,34 @@
 import { z } from 'zod';
 
 import { conflict } from '#core/errors.mjs';
-import { manualReviewStatuses } from '#services/review/state.mjs';
 
 import { digest, laneFor } from './queue-policy.mjs';
-/** @import {Project, Job} from '#services/types.d.ts' */
+/** @import {Project, Job, Services} from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Lane,Enrollment} from './merge.mjs' */
 const ns = 'merge.queue';
-/** @param {ModuleContext} ctx - Daemon
+/** Resolve the lane under the same policy for owner decisions and queue requests.
+ * @param {{services: Pick<Services, 'settings'|'kv'>}} ctx - Queue settings and storage
  * @param {Project} p - Project
  * @param {string} [target] - Requested branch
+ * @param {Pick<Enrollment, 'autopilot'>} [enrollment] - Automatic enrollment request
  * @returns {Promise<Lane>} Current queue
  */
-export async function readLane(ctx, p, target) {
-  const { key, base } = await laneFor(ctx, p, target);
+export async function readLane(ctx, p, target, enrollment) {
+  const { key, base, policy } = await laneFor(ctx, p, target);
   const lane = await ctx.services.kv.get(ns, key);
+  if (enrollment) {
+    const overrides = /** @type {{queueReviewedWork?:boolean}|undefined} */ (
+      p.providerOverrides.mergeQueue
+    );
+    const requested =
+      enrollment.autopilot && overrides?.queueReviewedWork !== false;
+    const automatic =
+      lane?.automatic ?? (requested || policy.queueReviewedWork);
+    if (!automatic) {
+      throw conflict('Enable automatic enrollment for this merge queue');
+    }
+  }
   return (
     lane ?? {
       project: p.id,
@@ -44,9 +57,11 @@ export async function saveLane(ctx, old, next) {
     throw conflict('Queue changed');
   }
 }
-/** @param {Project} p - Target
- * @param {Job} job - Source job */
-function workHead(p, job) {
+/** Require a published head on the current round before accepting it for landing.
+ * @param {Project} p - Target
+ * @param {Job} job - Source job
+ * @param {(job: Job) => Promise<Job>} latestRound - Look up the current round */
+export async function landingHead(p, job, latestRound) {
   const m = job.metadata;
   if (
     job.projectId !== p.id ||
@@ -61,6 +76,10 @@ function workHead(p, job) {
   ) {
     throw conflict('Expected pushed work from this remote');
   }
+  const latest = await latestRound(job);
+  if (latest.id !== job.id) {
+    throw conflict('Superseded by another fix round');
+  }
   return m;
 }
 /** @param {ModuleContext} ctx - Daemon
@@ -68,11 +87,7 @@ function workHead(p, job) {
  * @param {Job} job - Latest work
  * @param {Enrollment} [expected] - Approval that triggered automatic enrollment */
 export async function reviewed(ctx, p, job, expected) {
-  const m = workHead(p, job);
-  const latest = await ctx.services.jobs.latestRound(job);
-  if (latest.id !== job.id) {
-    throw conflict('Superseded by another fix round');
-  }
+  const m = await landingHead(p, job, ctx.services.jobs.latestRound);
   const review = await ctx.services.jobs.latestReview(job.id);
   if (!review || review.projectId !== p.id || review.mode !== 'ro') {
     throw conflict('Missing read-only review');
@@ -91,16 +106,11 @@ export async function reviewed(ctx, p, job, expected) {
  * @param {Job} job - Latest work
  * @param {Job} review - Latest approval */
 function checkEnrollment(expected, job, review) {
-  const legacy =
-    expected.head === undefined && expected.autopilot === undefined;
-  const head = legacy ? review.metadata.baseCommit : expected.head;
   if (
     job.id !== expected.id ||
     job.projectId !== expected.project ||
-    job.metadata.commit !== head ||
-    ((!legacy || expected.review !== undefined) &&
-      review.id !== expected.review) ||
-    (legacy && review.metadata.mergeSource !== job.metadata.mergeSource)
+    job.metadata.commit !== expected.head ||
+    review.id !== expected.review
   ) {
     throw conflict('Superseded review enrollment');
   }
@@ -119,7 +129,7 @@ async function ownerDecision(ctx, job, review) {
   if (!pilot) {
     return;
   }
-  const fresh = await freshAfterLoop(ctx, root, job, review);
+  const fresh = await ctx.services.reviews.freshAfterLoop(root, job, review);
   if (fresh) {
     return;
   }
@@ -135,40 +145,20 @@ async function ownerDecision(ctx, job, review) {
   return pilot.ownerDecision;
 }
 
-/** @param {ModuleContext} ctx - Daemon
- * @param {Job} root - Series
- * @param {Job} work - Latest work
- * @param {Job} review - Latest attempt */
-async function freshAfterLoop(ctx, root, work, review) {
-  const pilot = root.autopilot;
-  if (
-    !pilot ||
-    !manualReviewStatuses.includes(pilot.status ?? '') ||
-    review.autopilot ||
-    review.metadata.reviewCommit !== work.metadata.commit
-  ) {
-    return false;
-  }
-  let cutoff = pilot.reviewCutoffAt ?? null;
-  if (cutoff === null) {
-    cutoff = await ctx.services.reviews.manualCutoff(root.id);
-  }
-  return cutoff !== null && review.createdAt >= cutoff;
-}
-
 /** @param {Job} review - Latest attempt
  * @param {Job['metadata']} m - Work evidence */
 function approves(review, m) {
-  const summary = review.resultSummary ?? '';
-  const approved =
-    review.metadata.verdict === 'APPROVED' &&
-    review.metadata.reviewedSha === m.commit;
+  const pin = review.metadata.reviewCommit;
+  const legacy =
+    pin === undefined &&
+    /^APPROVED(?:\r?\n|$)/.test(review.resultSummary ?? '');
   return (
+    (legacy || pin === m.commit) &&
     review.state === 'succeeded' &&
     review.metadata.reviewBlocked !== true &&
     review.metadata.baseCommit === m.commit &&
     review.metadata.mergeSource === m.mergeSource &&
-    (approved ||
-      (/^APPROVED(?:\r?\n|$)/.test(summary) && !/^BLOCKER\b/im.test(summary)))
+    review.metadata.verdict === 'APPROVED' &&
+    review.metadata.reviewedSha === m.commit
   );
 }

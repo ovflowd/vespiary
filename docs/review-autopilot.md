@@ -37,7 +37,8 @@ branches free to advance.
   Use **Resume loop** to continue. The equivalent commands are
   `vespiary jobs pause-autopilot JOB_ID` and `vespiary jobs resume-autopilot JOB_ID`.
 - **Cancel loop** or `vespiary jobs cancel-autopilot JOB_ID` also cancels the active child
-  and withdraws a pending decision. The older `stop-autopilot` command leaves children alone.
+  and withdraws a pending decision. The older `stop-autopilot` command withdraws the
+  decision and lets children finish.
 - **Settings → Swarm → Review → Paused** or `vespiary config set swarm.review.paused true`
   pauses every project, including explicitly enabled ones. Work completed during the
   pause waits for resume. Turning project review off prevents new loops and suspends the
@@ -76,17 +77,19 @@ branch change or a new review. The [merge queue](merge-queue.md#queue-and-review
 rechecks the source tip before landing. Automatic enrollment requires pushed work,
 an enabled queue and no explicit manual enrollment setting on the project or lane. Otherwise the owner
 gets a **ready to land** notification and can use the recorded commit.
+A fresh manual review can approve the current pushed commit after a loop stops or
+waits for manual fixes.
 
 A recurring blocker immediately after a claimed fix, two failed reviews, or blockers at
 the limit put the item in **needs owner**. Open the approval to see the round summary and
 latest report. The owner has 24 hours to choose.
 
 - **Another round** (`vespiary approvals approve REF`) allows one extra round for this item.
-  When another round requires a fix, the action is available if automatic fixes are enabled.
+  If the next step is a fix, automatic fixes must be enabled.
 - **Land as is with follow-ups** (`vespiary approvals approve REF --land-as-is`) accepts the
-  listed findings for this SHA and files the MINOR list on the original work item. The
-  action requires a completed review of the current commit. Merge
-  checks, signature requirements and landing approvals still apply.
+  listed findings from the current completed review for this SHA and files the MINOR
+  list on the original work item. Merge checks, signature requirements and landing
+  approvals still apply.
 - **Cancel loop** (`vespiary approvals deny REF`) stops the series. Expiry also stops it.
 
 Reaching the limit never authorizes landing. A plain approval only requests another round.

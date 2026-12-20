@@ -20,6 +20,7 @@ import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
 import { startDaemon } from '#src/daemon.mjs';
+import { tempDaemonHome } from '#test/daemon-home.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 
 /** @import { Readable } from 'node:stream' */
@@ -29,8 +30,12 @@ const BIN = join(import.meta.dirname, '..', '..', 'bin', 'vespiary.mjs');
 
 describe('daemon', () => {
   it('keeps the registered name when upgrading a node with a domain', async () => {
-    await using home = await mkdtempDisposable(join(tmpdir(), 'vsp-'));
-    const env = { VESPIARY_HOME: home.path, VESPIARY_LISTEN_PORT: '0' };
+    await using home = await tempDaemonHome();
+    const env = {
+      VESPIARY_HOME: home.path,
+      VESPIARY_LISTEN_PORT: '0',
+      VESPIARY_SOCKET: home.socket,
+    };
     const options = {
       env,
       log: createLogger({ level: 'silent' }),
@@ -60,7 +65,7 @@ describe('daemon', () => {
   });
 
   it('alerts on a broken deployed status line before starting modules', async () => {
-    await using home = await mkdtempDisposable(join(tmpdir(), 'vsp-'));
+    await using home = await tempDaemonHome();
     const dir = join(home.path, 'orchestrator', '.vespiary');
     await mkdir(dir, { recursive: true });
     await writeFile(
@@ -69,7 +74,11 @@ describe('daemon', () => {
         statusLine: { command: '/missing-node /retired/cli status-line' },
       })
     );
-    const env = { VESPIARY_HOME: home.path, VESPIARY_LISTEN_PORT: '0' };
+    const env = {
+      VESPIARY_HOME: home.path,
+      VESPIARY_LISTEN_PORT: '0',
+      VESPIARY_SOCKET: home.socket,
+    };
     const daemon = await startDaemon({
       env,
       log: createLogger({ level: 'silent' }),
@@ -87,30 +96,53 @@ describe('daemon', () => {
   });
 
   it(
-    'serves a canonical home through a short temporary alias',
+    'serves a canonical daemon home through a short socket on long scratch paths',
     {
       skip: process.platform === 'win32',
     },
-    async () => {
+    async t => {
       await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-'));
       const target = join(dir.path, 'x'.repeat(110));
       const alias = join(dir.path, 't');
       await mkdir(target);
       await symlink(target, alias);
-      const previous = process.env.TMPDIR;
-      process.env.TMPDIR = alias;
-      try {
-        await using d = await startTestDaemon();
-        const parent = await realpath(target);
-        assert.equal(dirname(d.home), parent);
-        const response = await d.adminFetch('/api/v1/status');
-        assert.equal(response.status, 200);
-      } finally {
-        if (previous === undefined) {
-          delete process.env.TMPDIR;
-        } else {
-          process.env.TMPDIR = previous;
-        }
+      for (const [mode, root] of [
+        ['alias', alias],
+        ['canonical', target],
+      ]) {
+        await t.test(
+          mode,
+          { skip: mode === 'canonical' && process.platform !== 'linux' },
+          async () => {
+            const previous = process.env.TMPDIR;
+            process.env.TMPDIR = root;
+            try {
+              await using d = await startTestDaemon();
+              const parent = await realpath(target);
+              assert.equal(dirname(d.home), parent);
+              assert.ok(Buffer.byteLength(d.socket) <= 103);
+              const config = await loadBootstrapConfig({
+                env: { VESPIARY_HOME: d.home },
+              });
+              assert.equal(config.socket, d.socket);
+              const { stdout } = await run(
+                process.execPath,
+                [BIN, 'status', '--json'],
+                {
+                  env: { PATH: process.env.PATH, VESPIARY_HOME: d.home },
+                  timeout: 5000,
+                }
+              );
+              assert.equal(JSON.parse(stdout).node.version, VERSION);
+            } finally {
+              if (previous === undefined) {
+                delete process.env.TMPDIR;
+              } else {
+                process.env.TMPDIR = previous;
+              }
+            }
+          }
+        );
       }
     }
   );
@@ -193,11 +225,15 @@ describe('daemon', () => {
   });
 
   it('replaces a stale socket but refuses to start next to a live daemon', async () => {
-    await using home = await mkdtempDisposable(join(tmpdir(), 'vsp-'));
-    await using other = await mkdtempDisposable(join(tmpdir(), 'vsp-'));
-    const env = { VESPIARY_HOME: home.path, VESPIARY_LISTEN_PORT: '0' };
-    await mkdir(join(home.path, 'run'), { recursive: true });
-    const socket = join(home.path, 'run', 'vespiary.sock');
+    await using home = await tempDaemonHome();
+    await using other = await tempDaemonHome();
+    const env = {
+      VESPIARY_HOME: home.path,
+      VESPIARY_LISTEN_PORT: '0',
+      VESPIARY_SOCKET: home.socket,
+    };
+    const socket = home.socket;
+    await mkdir(dirname(socket), { recursive: true });
     const child = spawn(process.execPath, [
       '-e',
       `require('node:net').createServer().listen(${JSON.stringify(socket)}, () => process.stdout.write('up'))`,
@@ -227,6 +263,7 @@ describe('daemon', () => {
       const otherEnv = {
         VESPIARY_HOME: other.path,
         VESPIARY_LISTEN: `127.0.0.1:${port}`,
+        VESPIARY_SOCKET: other.socket,
       };
       const otherConfig = await loadBootstrapConfig({ env: otherEnv });
       await assert.rejects(

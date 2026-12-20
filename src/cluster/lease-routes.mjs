@@ -288,37 +288,37 @@ const fail = async (ctx, request) => {
 };
 
 /**
- * A handler that stores rows a satellite sends, stamped with its node id.
- *
- * @param {'usage' | 'samples'} collection - Which service records them
- * @returns {RouteSpec<ModuleContext>['handler']} The handler
+ * @param {ModuleContext} ctx - Primary
+ * @param {FastifyRequest} request - Satellite usage
  */
-const recordRows = collection =>
-  async function recordRowsHandler(ctx, request) {
-    const schema = collection === 'usage' ? usageBody : samplesBody;
-    const { records } = validate(schema, request.body, 'body');
-    const nodeId = await nodeOf(ctx.services, request);
-    const service = ctx.services[collection];
+const recordUsage = async (ctx, request) => {
+  const { records } = validate(usageBody, request.body, 'body');
+  const nodeId = await nodeOf(ctx.services, request);
+  const ids = [];
+  for (const record of records) {
+    const id = await ctx.services.usage.recordFromSatellite(record, nodeId);
+    ids.push(id);
+  }
+  return { ids };
+};
 
-    /** @type {string[]} */
-    const ids = [];
-
-    for (const record of records) {
-      if ('subjectKind' in record && record.subjectKind === 'job') {
-        await assertLeasedBy(ctx.services, { jobId: record.subjectId, nodeId });
-      }
-      if ('jobId' in record && record.jobId && !record.snapshot) {
-        await assertLeasedBy(ctx.services, { jobId: record.jobId, nodeId });
-      }
-      const id = await service.record(
-        /** @type {any} */ ({ ...record, nodeId })
-      );
-
-      ids.push(id);
+/**
+ * @param {ModuleContext} ctx - Primary
+ * @param {FastifyRequest} request - Satellite resource samples
+ */
+const recordSamples = async (ctx, request) => {
+  const { records } = validate(samplesBody, request.body, 'body');
+  const nodeId = await nodeOf(ctx.services, request);
+  const ids = [];
+  for (const record of records) {
+    if (record.subjectKind === 'job') {
+      await assertLeasedBy(ctx.services, { jobId: record.subjectId, nodeId });
     }
-
-    return { ids };
-  };
+    const id = await ctx.services.samples.record({ ...record, nodeId });
+    ids.push(id);
+  }
+  return { ids };
+};
 
 /**
  * The fenced queue calls and the usage and samples collections.
@@ -335,8 +335,8 @@ export const leaseRoutes = node =>
     ['POST', '/cluster/running', markRunning],
     ['POST', '/cluster/complete', complete],
     ['POST', '/cluster/fail', fail],
-    ['POST', '/cluster/usage', recordRows('usage')],
-    ['POST', '/cluster/samples', recordRows('samples')],
+    ['POST', '/cluster/usage', recordUsage],
+    ['POST', '/cluster/samples', recordSamples],
   ]).map(([method, url, handler]) => ({
     method,
     url,

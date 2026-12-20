@@ -1,8 +1,10 @@
 import { conflict } from '#core/errors.mjs';
 import { digest } from '#git/queue-policy.mjs';
+import { landingHead, readLane } from '#git/queue-state.mjs';
 
 import { toJob } from '../job-model.mjs';
 import { setValue } from '../kv.mjs';
+import { latestRound } from '../merge-policy.mjs';
 import { inheritContext } from '../queue/continuation.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { fromJson } from '../utils.mjs';
@@ -44,7 +46,7 @@ async function reviewForDecision(ctx, previous) {
   if (previous?.workId !== work.id || previous.reviewedSha !== head) {
     return;
   }
-  const latest = await latestPinnedReview(ctx);
+  const latest = await latestPinnedReview(ctx.deps, work);
   if (
     latest?.state === 'succeeded' &&
     latest.id === data.reviewId &&
@@ -58,26 +60,41 @@ async function reviewForDecision(ctx, previous) {
   }
 }
 
-/** Recheck the live series before storing a positive owner decision.
+/** Lock the series and verify that this is still its pending request.
  * @param {ApprovalsDeps} deps - Approval services
- * @param {Approval} approval - Pending request
- * @param {ApprovalDecision} decision - Authenticated choice */
-export async function assertOwnerChoice(deps, approval, decision) {
-  if (approval.kind !== 'approval' || !decision.approve) {
-    return;
+ * @param {Approval} approval - Owner request */
+async function lockOwnerRound(deps, approval) {
+  if (!approval.jobId) {
+    throw conflict('Review decision has no work item');
   }
-  const choice = decision.reviewChoice ?? 'another';
-  const root = await lockJob(deps, String(approval.jobId));
+  const root = await lockJob(deps, approval.jobId);
   /** @type {Series} */
   const data = fromJson(root.review_data, {});
   const status =
     root.review_status === 'paused' ? data.pausedFrom : root.review_status;
   if (
     !['needs owner', 'needs owner decision'].includes(status) ||
+    !data.history ||
     data.approvalId !== approval.id ||
     data.workId !== approval.detail.workId
   ) {
     throw conflict('Review decision is unavailable');
+  }
+  return { root, data };
+}
+
+/** Recheck the live series before storing a positive owner decision.
+ * @param {ApprovalsDeps} deps - Approval services
+ * @param {Approval} approval - Pending request
+ * @param {ApprovalDecision} decision - Authenticated choice */
+export async function assertOwnerChoice(deps, approval, decision) {
+  if (approval.kind !== 'approval') {
+    return;
+  }
+  const choice = decision.reviewChoice ?? 'another';
+  const { root, data } = await lockOwnerRound(deps, approval);
+  if (!decision.approve) {
+    return;
   }
   let row = root;
   if (data.workId !== root.id) {
@@ -93,11 +110,18 @@ export async function assertOwnerChoice(deps, approval, decision) {
       ? actions.land && actions.land.id === approval.detail.reviewId
       : actions.another;
   if (
+    work.state !== 'succeeded' ||
     work.metadata.commit !== approval.detail.head ||
+    (work.metadata.mergeSource &&
+      work.metadata.mergeSource !== digest(project.source)) ||
     (origin && origin !== digest(project.source)) ||
     !offered
   ) {
     throw conflict('Review decision is unavailable for this head');
+  }
+  if (choice === 'land') {
+    await landingHead(project, work, latestRound.bind(null, deps));
+    await readLane({ services: deps }, project, undefined, { autopilot: true });
   }
 }
 

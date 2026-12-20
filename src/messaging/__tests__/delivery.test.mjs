@@ -42,63 +42,76 @@ async function notify(harness, input) {
 }
 
 describe('notifications', () => {
-  it('sends an opted-in personal digest once, only while leading', async () => {
-    h = await createHarness({ messaging: { web: { enabled: true } } });
-    const { services, clock, hub } = h;
-    const people = await services.people.list();
-    const owner = people.find(p => p.name === 'Alice');
-    assert.ok(owner);
-    const deps = {
-      services,
-      clock,
-      hub,
-      log: createLogger({ level: 'silent' }),
-    };
-    await services.accounts.create({
-      label: 'daily',
-      provider: 'copilot',
-      authKind: 'cli_login',
+  for (const malformed of [false, true]) {
+    it(`sends a Terms digest once while leading (invalid neighboring preference ${malformed})`, async () => {
+      h = await createHarness({ messaging: { web: { enabled: true } } });
+      const { services, clock, hub } = h;
+      if (malformed) {
+        const other = await services.people.create({
+          name: 'Aaron',
+          roles: ['owner'],
+        });
+        await services.kv.set('notification-delivery', `person:${other.id}`, {
+          kinds: ['unknown'],
+          channels: ['web'],
+        });
+      }
+      const people = await services.people.list();
+      const owner = people.find(p => p.name === 'Alice');
+      assert.ok(owner);
+      const deps = {
+        services,
+        clock,
+        hub,
+        log: createLogger({ level: 'silent' }),
+      };
+      await services.accounts.create({
+        label: 'daily',
+        provider: 'copilot',
+        authKind: 'cli_login',
+      });
+      await services.requests.post({
+        fromLabel: 'test',
+        source: 'cli',
+        text: 'choose a branch',
+      });
+      await services.kv.set('notification-delivery', `person:${owner.id}`, {
+        action: 'delivery',
+        kinds: ['request', 'terms'],
+        channels: ['web'],
+        start: 0,
+        end: 0,
+      });
+      /** @type {unknown[]} */
+      const heard = [];
+      h.events.on('webchat.message', event => heard.push(event.data));
+      h.setLeader(false);
+      await deliverInbox(deps);
+      assert.deepEqual(heard, []);
+      h.setLeader(true);
+      await deliverInbox(deps);
+      await deliverInbox(deps);
+      assert.deepEqual(heard, [{ personId: owner.id }]);
+      const chat = await services.webChat.list(owner.id);
+      assert.deepEqual(chat, []);
+      const { items } = await notifications(
+        services,
+        { owner: `person:${owner.id}`, projectIds: null, admin: true },
+        clock.now(),
+        { cursor: 0, limit: 500 }
+      );
+      const terms = items.find(
+        row => row.title === 'Review GitHub Copilot terms'
+      );
+      assert.ok(terms);
+      const sent = await services.kv.get(
+        'notification-sent',
+        `person:${owner.id}:web`
+      );
+      assert.ok(sent.includes(terms.key));
     });
-    await services.requests.post({
-      fromLabel: 'test',
-      source: 'cli',
-      text: 'choose a branch',
-    });
-    await services.kv.set('notification-delivery', `person:${owner.id}`, {
-      action: 'delivery',
-      kinds: ['request', 'terms'],
-      channels: ['web'],
-      start: 0,
-      end: 0,
-    });
-    /** @type {unknown[]} */
-    const heard = [];
-    h.events.on('webchat.message', event => heard.push(event.data));
-    h.setLeader(false);
-    await deliverInbox(deps);
-    assert.deepEqual(heard, []);
-    h.setLeader(true);
-    await deliverInbox(deps);
-    await deliverInbox(deps);
-    assert.deepEqual(heard, [{ personId: owner.id }]);
-    const chat = await services.webChat.list(owner.id);
-    assert.deepEqual(chat, []);
-    const { items } = await notifications(
-      services,
-      { owner: `person:${owner.id}`, projectIds: null, admin: true },
-      clock.now(),
-      { cursor: 0, limit: 500 }
-    );
-    const terms = items.find(
-      row => row.title === 'Review GitHub Copilot terms'
-    );
-    assert.ok(terms);
-    const sent = await services.kv.get(
-      'notification-sent',
-      `person:${owner.id}:web`
-    );
-    assert.ok(sent.includes(terms.key));
-  });
+  }
+
   it('mentions only the named people, never everyone', async () => {
     h = await createHarness();
     await notify(h, { kind: 'info', text: 'deploy finished', to: ['bob'] });

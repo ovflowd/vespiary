@@ -1,8 +1,7 @@
 import { z } from 'zod';
 
 import { providerOverrides } from '#config/effort.mjs';
-import { providerId } from '#config/fields.mjs';
-import { storedReviewLimits } from '#config/sections/agents.mjs';
+import { storedProjectReview } from '#config/sections/agents.mjs';
 import { projectPolicy } from '#config/sections/git-policy.mjs';
 import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
 
@@ -10,6 +9,7 @@ import { patterns } from './job-branch.mjs';
 import { toJob } from './job-model.mjs';
 import { setValue } from './kv.mjs';
 import { reviewPolicy } from './review/policy.mjs';
+import { parseVerdict } from './review/verdict.mjs';
 import { fromJson } from './utils.mjs';
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {Job,ServiceDeps} from './types.d.ts' */
@@ -44,7 +44,30 @@ export async function latestReview({ store }, id) {
        finished_at DESC NULLS FIRST, id DESC LIMIT 1`,
     [id]
   );
-  return row ? toJob(row) : null;
+  if (!row) {
+    return null;
+  }
+  const job = toJob(row);
+  // Reviews predating attempt numbers have no parsed verdict. Some also
+  // predate pinning, so compare the checkout with the parent in either case.
+  if (
+    job.state === 'succeeded' &&
+    (Number(row.review_attempt) === 0 ||
+      job.metadata.reviewCommit === undefined)
+  ) {
+    const evidence = await store.get(
+      `SELECT jobs.metadata, job_results.text FROM jobs
+       LEFT JOIN job_results ON job_results.job_id = ? WHERE jobs.id = ?`,
+      [job.id, id]
+    );
+    const parsed = parseVerdict(
+      evidence?.text ?? job.resultSummary,
+      fromJson(evidence?.metadata, {}).commit,
+      job.metadata.baseCommit
+    );
+    Object.assign(job.metadata, parsed);
+  }
+  return job;
 }
 /** @param {ServiceDeps['store']} store - Job store
  * @param {z.output<typeof import('./queue/manage.mjs').enqueueSchema>} data - Validated job */
@@ -92,15 +115,7 @@ export async function enrollReview(deps, row, result, now) {
 
 /** @param {unknown} raw - Sparse project overrides */
 export function storedOverrides(raw) {
-  const value = storedReviewLimits(fromJson(raw, null));
-  const legacy = providerId.nullable().safeParse(value?.review?.provider);
-  if (legacy.success) {
-    const { provider, ...review } = value.review;
-    value.review = {
-      ...(provider && { reviewer: { provider } }),
-      ...review,
-    };
-  }
+  const value = storedProjectReview(fromJson(raw, null));
   for (const key of ['mergeQueue', 'land']) {
     if (value?.[key]) {
       value[key] = storedPolicy(value[key]);

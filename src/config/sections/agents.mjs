@@ -15,6 +15,7 @@ import {
   positiveInt,
   providerId,
 } from '../fields.mjs';
+import { isPlainObject } from '../plain-object.mjs';
 import { memoryPoolSchema } from './capacity.mjs';
 
 /** The id of the orchestrator configured by the section's own fields. */
@@ -169,6 +170,27 @@ export function storedReviewLimits(value) {
       ...value,
       review: { ...value.review, maxRounds: MAX_REVIEW_ROUNDS },
     };
+  }
+  return value;
+}
+
+/**
+ * Older projects used null to inherit and a flat provider for the reviewer.
+ * Swarm settings still use that flat shape.
+ * @param {unknown} raw - Stored or exported project overrides
+ */
+export function storedProjectReview(raw) {
+  const value = storedReviewLimits(raw);
+  if (value?.review === null) {
+    const { review: _review, ...rest } = value;
+    return rest;
+  }
+  if (isPlainObject(value?.review) && Object.hasOwn(value.review, 'provider')) {
+    const { provider, ...review } = value.review;
+    if (provider !== null && review.reviewer === undefined) {
+      review.reviewer = { provider };
+    }
+    return { ...value, review };
   }
   return value;
 }

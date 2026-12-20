@@ -1,7 +1,7 @@
 import { createAuditService } from '../audit.mjs';
 import { forUpdate, sqlList, toJson } from '../utils.mjs';
 
-/** @import {ServiceDeps,Job,SqlCondition} from '../types.d.ts' */
+/** @import {ServiceDeps,Job,QueueDeps,SqlCondition} from '../types.d.ts' */
 
 export const waiting = [
   'tie-break',
@@ -115,7 +115,10 @@ export const outsideReview = [
 /** @param {import('./autopilot.mjs').Context} ctx - Locked series
  * @param {string} status - New state
  * @param {string} [message] - Owner notification */
-export function save({ deps, root, data, policy }, status, message) {
+export async function save({ deps, root, data, policy }, status, message) {
+  if (status === 'stopped') {
+    await withdrawOwnerRequest(deps, data);
+  }
   data.limit = data.roundLimit ?? policy.maxRounds;
   data.round =
     data.history.filter(r => r.reviewedSha).length +
@@ -123,4 +126,52 @@ export function save({ deps, root, data, policy }, status, message) {
       ['reviewing', 'tie-break'].includes(status) || Boolean(data.failures)
     );
   return transition(deps, root, status, { data, message });
+}
+
+/** Check a manual replacement against the latest ended loop and its exact checkout.
+ * @param {ServiceDeps} deps - Job and audit storage
+ * @param {Job} root - Series root
+ * @param {Job} work - Work to land
+ * @param {Job} review - Candidate review */
+export async function freshAfterLoop(deps, root, work, review) {
+  const pilot = root.autopilot;
+  if (
+    !pilot ||
+    !manualReviewStatuses.includes(pilot.status ?? '') ||
+    review.autopilot ||
+    review.projectId !== work.projectId ||
+    review.mode !== 'ro' ||
+    review.parentId !== work.id ||
+    review.metadata.reviewCommit !== work.metadata.commit
+  ) {
+    return false;
+  }
+  let cutoff = pilot.reviewCutoffAt;
+  if (typeof cutoff !== 'number') {
+    cutoff = await manualCutoff(deps, root.id);
+  }
+  return cutoff !== null && review.createdAt >= cutoff;
+}
+
+/** Withdraw an obsolete request or report that the owner decision ended the loop.
+ * @param {import('../types.d.ts').ServiceDeps & Pick<QueueDeps,'approvals'>} deps - Transaction
+ * @param {Partial<import('./autopilot.mjs').Series>} data - Locked series */
+export async function withdrawOwnerRequest(deps, data) {
+  if (!data.approvalId) {
+    return false;
+  }
+  const approval = await deps.store.get(
+    `SELECT id,state,expires_at FROM approvals WHERE id=?${forUpdate(deps.store)}`,
+    [data.approvalId]
+  );
+  delete data.approvalId;
+  delete data.reason;
+  if (
+    approval?.state === 'pending' &&
+    Number(approval.expires_at) > deps.clock.now()
+  ) {
+    await deps.approvals.cancel(approval.id, { by: 'review-autopilot' });
+    return false;
+  }
+  return Boolean(approval && approval.state !== 'approved');
 }

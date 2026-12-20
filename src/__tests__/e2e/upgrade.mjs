@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { mkdtempDisposable, rm, symlink, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import {
+  mkdir,
+  mkdtempDisposable,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
@@ -18,6 +24,7 @@ import { createServices } from '#services/index.mjs';
 import { startDaemon } from '#src/daemon.mjs';
 import { migrate } from '#store/migrate.mjs';
 import { ISOLATED_GIT_ENV, TEST_KEY } from '#test/constants.mjs';
+import { tempDaemonHome } from '#test/daemon-home.mjs';
 import {
   claudeStream,
   createSourceRepo,
@@ -80,9 +87,9 @@ async function succeeded(services, id) {
  *
  * @param {Services} services - rc.3 services
  * @param {string} origin - Local bare repository
- * @param {string} pid - Sleeping agent's marker
+ * @param {string} pauseDir - Per-job pause markers
  */
-async function populate(services, origin, pid) {
+async function populate(services, origin, pauseDir) {
   const { projects, queue, settings, requests, approvals } = services;
   const actor = { by: 'test' };
   for (const name of ['demo', 'local', 'auto']) {
@@ -135,39 +142,30 @@ async function populate(services, origin, pid) {
     userEmail: 'test@example.com',
   });
 
-  const providers = await settings.get('providers');
-  await settings.update('providers', {
-    claude: {
-      env: {
-        ...providers.claude.env,
-        FAKE_AGENT_PAUSE_FILE: pid,
-        FAKE_AGENT_PIDFILE: pid,
-      },
-    },
-  });
+  // Keep the provider configuration stable while both old wrappers are live.
+  // Refreshing their hook inputs here would interrupt the first wrapper.
+  await settings.update('swarm', { maxConcurrentJobs: 0 });
   const running = await queue.enqueue(
     { ...work, project: 'auto', title: 'Sleeping' },
     actor
   );
-  await waitForState(services, running.id, ['running'], 45000);
-  await waitUntil(() => existsSync(pid), { what: 'sleeping rc.3 agent' });
-  const marker = `${pid}.local`;
-  await settings.update('providers', {
-    claude: {
-      env: {
-        ...providers.claude.env,
-        FAKE_AGENT_PAUSE_FILE: marker,
-        FAKE_AGENT_PIDFILE: marker,
-      },
-    },
-  });
   const offline = await queue.enqueue(
     { ...work, project: 'local', title: 'Sleeping locally' },
     actor
   );
-  await waitForState(services, offline.id, ['running'], 45000);
-  await waitUntil(() => existsSync(marker), { what: 'local rc.3 agent' });
-  await settings.update('providers', providers, { replace: true });
+  for (const job of [running, offline]) {
+    await writeFile(join(pauseDir, job.id), '');
+  }
+  await settings.update('swarm', { maxConcurrentJobs: 2 });
+  for (const job of [running, offline]) {
+    await waitForState(services, job.id, ['running'], 45000);
+    await waitUntil(
+      () => Boolean(readFileSync(join(pauseDir, job.id), 'utf8')),
+      {
+        what: `sleeping rc.3 agent ${job.id}`,
+      }
+    );
+  }
   await settings.update('swarm', { maxConcurrentJobs: 0 });
   const queued = await queue.enqueue({ ...work, title: 'Queued' }, actor);
   const continuation = { ...work, parentId: parent.id, baseRef: parent.branch };
@@ -277,7 +275,7 @@ for (const driver of ['sqlite', 'postgres']) {
         schema = await createTestSchema(PG_URL);
         resources.use(schema);
       }
-      await using home = await mkdtempDisposable(join(tmpdir(), 'up-'));
+      await using home = await tempDaemonHome('up-');
       await using release = await mkdtempDisposable(join(tmpdir(), 'rc-'));
       const src = await extractRelease(release.path);
       const { startDaemon: startPrevious } =
@@ -296,12 +294,15 @@ for (const driver of ['sqlite', 'postgres']) {
         HOME: home.path,
         ...ISOLATED_GIT_ENV,
         VESPIARY_HOME: home.path,
+        VESPIARY_SOCKET: home.socket,
         VESPIARY_LISTEN_HOST: '127.0.0.1',
         VESPIARY_LISTEN_PORT: '0',
         ...(schema && { VESPIARY_STORE_URL: schema.url }),
       };
       const lines = join(home.path, 'lines');
       await writeFile(lines, claudeStream('Done.'));
+      const pauseDir = join(home.path, 'paused');
+      await mkdir(pauseDir);
       const config = join(home.path, 'config.yaml');
       await writeFile(
         config,
@@ -317,7 +318,10 @@ for (const driver of ['sqlite', 'postgres']) {
               providers: {
                 claude: {
                   command: FAKE_AGENT,
-                  env: { FAKE_AGENT_LINES_FILE: lines },
+                  env: {
+                    FAKE_AGENT_LINES_FILE: lines,
+                    FAKE_AGENT_PAUSE_DIR: pauseDir,
+                  },
                 },
                 codex: { command: '/nonexistent/codex' },
                 opencode: { command: '/nonexistent/opencode' },
@@ -332,7 +336,6 @@ for (const driver of ['sqlite', 'postgres']) {
         handleSignals: false,
         log: createLogger({ level: 'silent' }),
       };
-      const pid = join(home.path, 'agent.pid');
       const other = join(home.path, 'other.git');
       const destination = pathToFileURL(origin).href;
       const changed = pathToFileURL(other).href;
@@ -340,7 +343,7 @@ for (const driver of ['sqlite', 'postgres']) {
       let before;
       try {
         assert.equal(old.config.store.driver, driver);
-        before = await populate(old.ctx.services, origin, pid);
+        before = await populate(old.ctx.services, origin, pauseDir);
         const state = await loadState(old.ctx.paths, before.running.id);
         assert.ok(state?.workspace);
         assert.equal(state.workspace.repositoryIdentity, undefined);
@@ -409,7 +412,7 @@ for (const driver of ['sqlite', 'postgres']) {
         await t.test(
           'a paused legacy agent cannot auto-push to a replacement repository',
           async () => {
-            await rm(pid);
+            await rm(join(pauseDir, running.id));
             const done = await succeeded(services, running.id);
             assert.equal(done.attempts, 0);
             assert.equal(done.metadata.committed, true);
@@ -427,7 +430,7 @@ for (const driver of ['sqlite', 'postgres']) {
         await t.test(
           'a running local-only legacy job remains recoverable',
           async () => {
-            await rm(`${pid}.local`);
+            await rm(join(pauseDir, offline.id));
             const done = await succeeded(services, offline.id);
             assert.equal(done.metadata.repositoryIdentity, undefined);
             assert.equal(done.metadata.pushed, false);

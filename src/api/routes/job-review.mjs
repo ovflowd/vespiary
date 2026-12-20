@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { requireAdmin } from '../auth/guard.mjs';
 import { audit, idParams, validate } from '../helpers.mjs';
 
-/** @import { FastifyRequest } from 'fastify' */
-/** @import { RouteContext, RouteSpec } from '../types.d.ts' */
+/** @import {FastifyRequest} from 'fastify' */
+/** @import {RouteContext, RouteSpec} from '../types.d.ts' */
 
 export const reviewControl = z.strictObject({
   action: z.enum(['pause', 'resume', 'cancel']),
@@ -33,8 +33,11 @@ export const REVIEW_ROUTES = [
     method: 'POST',
     url: '/jobs/:id/stop-autopilot',
     preHandler: requireAdmin(),
-    /** @param {RouteContext} ctx - Services
-     * @param {FastifyRequest} request - Administrator request */
+    /**
+     * Stop future automatic rounds and record the administrator.
+     * @param {RouteContext} ctx - Services
+     * @param {FastifyRequest} request - Administrator request
+     */
     async handler(ctx, request) {
       const { id } = validate(idParams, request.params, 'params');
       const result = await ctx.services.reviews.stop(id);

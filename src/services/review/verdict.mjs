@@ -1,13 +1,12 @@
 import { z } from 'zod';
 
 import { RESULT_TEXT_MAX } from '../constants.mjs';
+import { readSummary } from './verdict-summary.mjs';
 
 export const sha = z.string().regex(/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/);
 const report = z.string().trim().min(1).max(RESULT_TEXT_MAX);
 const verdict = /^(?:verdict:\s*)?(APPROVED|CHANGES REQUESTED)$/i;
 const legacy = /^(?:\[?(blocker|minor)\]?)(?:\s*[:.—-]\s*|\s+)(?=\S)/i;
-const summary =
-  /^(?:release[ -])?(blockers?|minors?)(?:\s+(?:count|summary|findings?))?\s*[:=-]?\s*(?:\(?(\d+)\)?|(none))?[.:]?$/i;
 const field = /\b(release[ -]blocker|severity)\s*\??\s*[:=|-]\s*/gi;
 const reviewed =
   /\b(?:reviewed (?:commit|sha|head)|commit sha|head sha|commit|sha)(?:\s*[:=]\s*|\s+(?=[\da-f]{7,}\b))/gi;
@@ -125,16 +124,15 @@ function sectionLabel(line) {
 }
 
 /**
- * Keep every explicit count so a later zero cannot hide a contradiction.
  * @param {string} raw - Original line
  * @param {boolean} steps - Inside numbered reproduction steps
  * @param {number[]} counts - Blocker totals claimed in this report
  */
 function boundary(raw, steps, counts) {
   const line = plain(raw);
-  const count = summary.exec(line);
-  if (count && /^blocker/i.test(count[1]) && (count[2] || count[3])) {
-    counts.push(Number(count[2] ?? 0));
+  const count = readSummary(line, counts);
+  if (count === 'invalid' || verdict.test(line)) {
+    return 'invalid';
   }
   if (
     count ||
@@ -199,10 +197,10 @@ function records(lines, head) {
       i += rows.length + 1;
       continue;
     }
-    if (!matchesHead(line, head) || verdict.test(line)) {
+    const kind = boundary(raw, steps, counts);
+    if (kind === 'invalid' || !matchesHead(line, head)) {
       return;
     }
-    const kind = boundary(raw, steps, counts);
     if (kind === 'section') {
       flush();
       section = sectionLabel(line);

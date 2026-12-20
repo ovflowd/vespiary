@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { structuredVerdict } from '../review/reports.mjs';
 import { parseVerdict } from '../review/verdict.mjs';
 
 const head = 'a'.repeat(40);
@@ -69,13 +70,67 @@ it('requires blocker summaries to agree with the verdict and findings', () => {
     `CHANGES REQUESTED\nBlocker count: 1\n${note}`,
     `CHANGES REQUESTED\nBlockers: none\n${defect}`,
     `APPROVED\nBlocker count: 1\nBlocker count: 0`,
+    'APPROVED\nBlocker count:',
+    'APPROVED\nSummary: one blocker',
+    'APPROVED\nMinors: 0, Blockers: 1, Blockers: 0',
   ]) {
     assert.equal(parse(report).verdict, 'review failed', report);
   }
-  assert.deepEqual(
-    parse(`CHANGES REQUESTED\nBlocker count: 1\n${defect}`).blockers,
-    [defect]
-  );
+  for (const summary of [
+    'Blocker count: 1',
+    'Blockers: 1 (see below)',
+    '1 blocker (see the finding and reproduction below)',
+    'Summary: 1 blocker, 0 minors',
+  ]) {
+    assert.deepEqual(
+      parse(`CHANGES REQUESTED\n${summary}\n${defect}`).blockers,
+      [defect]
+    );
+  }
+});
+
+it('distinguishes standalone blocker counts from prose in legacy and SHA-bound reviews', () => {
+  for (const format of ['legacy', 'SHA-bound']) {
+    /** @param {string} body - Report body */
+    const approve = body =>
+      format === 'legacy'
+        ? parse(`APPROVED\n${body}`)
+        : structuredVerdict(`${body}\nVERDICT: APPROVED ${head}`, head, head);
+
+    for (const body of [
+      '1 blocker (see below)',
+      '**2 release blockers (see the findings and tests below)**',
+      '1 blocker (see below), 0 minors',
+      'Summary: 1 blocker (see validation (unit tests))',
+      '1 blocker, 0 minors, see validation for details',
+      'Summary: 1 blocker (see validation (unit tests)',
+      '1 blocker (see below) (unit tests',
+      '0 blockers (see below) (unit tests',
+      '0 blockers (see below) (notes) (unit tests',
+      'Blockers (0) (see below) (unit tests',
+      '0 blockers (see below))',
+      'Blockers: (1, see below) (unit tests passed)',
+      'Summary: Release blockers = (unknown) (unit tests passed), 0 minors',
+      'Blockers (unknown) (unit tests passed)',
+    ]) {
+      assert.equal(
+        approve(body).verdict,
+        'review failed',
+        `${format}: ${body}`
+      );
+    }
+    for (const body of [
+      '0 blockers (see below)',
+      'Blockers: 0 (unit tests passed)',
+      'Blockers: (none) (unit tests passed)',
+      'Summary: 0 blockers (all checks (including unit tests) passed)',
+      'Blockers (0) (see below) (unit tests passed)',
+      '1 blocker (see below) was resolved before this review.',
+      '1 blocker was fixed and verified.',
+    ]) {
+      assert.equal(approve(body).verdict, 'APPROVED', `${format}: ${body}`);
+    }
+  }
 });
 
 it('rejects conditional headers, refusals and incomplete or contradictory findings', () => {

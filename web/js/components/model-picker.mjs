@@ -48,13 +48,17 @@ const optionText = m =>
     .filter(Boolean)
     .join(' · ');
 
+/** @param {Catalogue | undefined} list - Provider catalogue
+ * @param {Choice | undefined} model - Selected model, if listed */
+const effortsFor = (list, model) => model?.efforts ?? list?.efforts ?? [];
+
 /**
  * @param {{models:Choice[],list?:Catalogue,value:string,query:string,custom:boolean}} state - Picker state
  * @returns {{selected?:Choice,levels:string[],other:boolean,visible:Choice[]}} Matching options
  */
 const filtered = ({ models, list, value, query, custom }) => {
   const selected = models.find(m => m.name === value);
-  const levels = selected?.efforts ?? list?.efforts ?? [];
+  const levels = effortsFor(list, selected);
   const other = custom || Boolean(value && !selected && list);
   const visible = models.filter(
     m =>
@@ -102,7 +106,7 @@ const ModelSelect = ({ error, other, value, list, visible, select }) => html`
 
 /**
  * Keep the stored id separate from search text and friendly names.
- * @param {{provider:string,value:string,onInput:(v:string)=>void,error?:string,node?:string,effort?:string,onEffort?:(v:string)=>void,catalogue?:Catalogue}} props - Model field
+ * @param {{provider:string,value:string,onInput:(model:string,effort:string)=>void,error?:string,node?:string,effort?:string,onEffort?:(v:string)=>void,catalogue?:Catalogue}} props - Model field
  * @returns {Markup} Model picker
  */
 export const ModelPicker = ({
@@ -124,43 +128,43 @@ export const ModelPicker = ({
   );
   const list = catalogue ?? data;
   const models = list?.models ?? [];
-  const { selected, levels, other, visible } = filtered({
-    models,
-    list,
-    value,
-    query,
-    custom,
-  });
+  const view = filtered({ models, list, value, query, custom });
+  /** @param {string} model - New model ID */
+  const changeModel = model => {
+    const selected = models.find(m => m.name === model);
+    const available = effortsFor(list, selected);
+    onInput(model, available.includes(effort) ? effort : '');
+  };
 
   return html`<div class="form">
       <${ModelSelect}
         error=${error}
-        other=${other}
+        other=${view.other}
         value=${value}
         list=${list}
-        visible=${visible}
+        visible=${view.visible}
         select=${(/** @type {string} */ id) => {
           setCustom(id === marker);
           search('');
-          onInput(id === marker ? '' : id);
+          changeModel(id === marker ? '' : id);
         }}
       />
-      ${other && html`<${TextField} label="Custom model ID" required value=${value} onInput=${onInput} />`}
-      ${!other && models.length > 0 && html`<${TextField} label="Search models" type="search" value=${query} onInput=${search} />`}
+      ${view.other && html`<${TextField} label="Custom model ID" required value=${value} onInput=${changeModel} />`}
+      ${!view.other && models.length > 0 && html`<${TextField} label="Search models" type="search" value=${query} onInput=${search} />`}
       <${Capabilities}
-        selected=${selected}
-        levels=${levels}
+        selected=${view.selected}
+        levels=${view.levels}
         loading=${loading}
         refresh=${() => setRefresh(refresh + 1)}
       />
     </div>
     ${
-      onEffort && levels.length
+      onEffort && view.levels.length
         ? html`<${SelectField}
             label="Effort"
             value=${effort || ''}
             onChange=${onEffort}
-            options=${[{ value: '', label: 'Provider default' }, ...levels]}
+            options=${[{ value: '', label: 'Provider default' }, ...view.levels]}
           />`
         : null
     }`;
@@ -216,7 +220,7 @@ export const JobModelDialog = ({ job, reload, showRef }) => {
       provider=${provider}
       node=${job.nodeAffinity}
       value=${model ?? ''}
-      onInput=${(/** @type {string} */ id) => setTarget({ model: id, effort: '' })}
+      onInput=${(/** @type {string} */ id, /** @type {string} */ level) => setTarget({ model: id, effort: level })}
       effort=${effort}
       onEffort=${(/** @type {string} */ level) => setTarget({ model, effort: level })}
     />
@@ -301,7 +305,7 @@ export const TargetFields = ({ target, onChange, node, fixed }) => {
       node=${node}
       provider=${target.provider}
       value=${target.model ?? ''}
-      onInput=${(/** @type {string} */ model) => onChange({ ...target, model: model || null, effort: null })}
+      onInput=${(/** @type {string} */ model, /** @type {string} */ level) => onChange({ ...target, model: model || null, effort: level || null })}
       effort=${target.effort}
       onEffort=${(/** @type {string} */ level) => onChange({ ...target, effort: level || null })}
     />

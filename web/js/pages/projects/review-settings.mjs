@@ -24,7 +24,7 @@ const Target = ({ label, value = {}, change }) =>
         provider=${value.provider}
         value=${value.model ?? ''}
         effort=${value.effort}
-        onInput=${(/** @type {string} */ model) => change({ provider: value.provider, model: model || undefined })}
+        onInput=${(/** @type {string} */ model, /** @type {string} */ effort) => change({ provider: value.provider, model: model || undefined, effort: effort || undefined })}
         onEffort=${(/** @type {string} */ effort) => change({ ...value, effort: effort || undefined })}
       />`
     }

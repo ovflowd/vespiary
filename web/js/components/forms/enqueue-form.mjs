@@ -73,9 +73,9 @@ const JobOptions = ({ draft, set, errors }) => {
       node=${draft.nodeAffinity}
       effort=${draft.effort}
       onEffort=${set('effort')}
-      onInput=${(/** @type {string} */ id) => {
+      onInput=${(/** @type {string} */ id, /** @type {string} */ effort) => {
         set('model')(id);
-        set('effort')('');
+        set('effort')(effort);
       }}
       error=${errors.model}
     />

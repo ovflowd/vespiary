@@ -3,6 +3,7 @@
 //   FAKE_AGENT_LINES_FILE  file whose lines are printed verbatim to stdout (instead of the default JSON stream)
 //   FAKE_AGENT_RESULT      text for the result file (default "fake result")
 //   FAKE_AGENT_SLEEP_MS    sleep before finishing (to test heartbeats, cancel and reattach)
+//   FAKE_AGENT_PAUSE_DIR   pause when a marker named for the job id exists
 //   FAKE_AGENT_PAUSE_FILE  sleep until this file disappears (daemon upgrade)
 //   FAKE_AGENT_CRASH       "1": SIGKILL itself mid-run, after printing the first lines (no result, no usage)
 //   FAKE_AGENT_EXIT        exit code (default 0)
@@ -55,8 +56,16 @@ const emit = value => {
   );
 };
 
-if (env.FAKE_AGENT_PIDFILE) {
-  writeFileSync(env.FAKE_AGENT_PIDFILE, `${process.pid}\n`);
+const jobMarker =
+  env.FAKE_AGENT_PAUSE_DIR && env.VESPIARY_JOB_ID
+    ? join(env.FAKE_AGENT_PAUSE_DIR, env.VESPIARY_JOB_ID)
+    : undefined;
+const paused =
+  jobMarker && existsSync(jobMarker) ? jobMarker : env.FAKE_AGENT_PAUSE_FILE;
+const pidfile =
+  jobMarker && paused === jobMarker ? jobMarker : env.FAKE_AGENT_PIDFILE;
+if (pidfile) {
+  writeFileSync(pidfile, `${process.pid}\n`);
 }
 
 emit({
@@ -118,9 +127,9 @@ if (env.FAKE_AGENT_CRASH === '1') {
   process.kill(process.pid, 'SIGKILL');
 }
 
-if (env.FAKE_AGENT_PAUSE_FILE) {
+if (paused) {
   const deadline = Date.now() + 60000;
-  while (existsSync(env.FAKE_AGENT_PAUSE_FILE)) {
+  while (existsSync(paused)) {
     if (Date.now() > deadline) {
       throw new Error('timed out waiting for daemon upgrade');
     }

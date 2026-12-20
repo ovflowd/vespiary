@@ -6,16 +6,18 @@ import { digest } from '#git/queue-policy.mjs';
 import { toJob } from '../job-model.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { forUpdate, fromJson, sqlList } from '../utils.mjs';
+import { childRoot } from './children.mjs';
 import { attachReview, dismiss } from './completion.mjs';
 import { decide, resolveOwner, verifyFix } from './decision.mjs';
-import { latestPinnedReview } from './dispatch.mjs';
+import { latestPinnedReview, review } from './dispatch.mjs';
 import { policyFor } from './policy.mjs';
 import {
   activeSeries,
-  manualCutoff,
   save,
   transition,
   waiting,
+  withdrawOwnerRequest,
+  freshAfterLoop,
 } from './state.mjs';
 import { sha } from './verdict.mjs';
 
@@ -26,7 +28,6 @@ import { sha } from './verdict.mjs';
 /** @typedef {{deps:Deps,root:Job,work:Job,project:Project,policy:Policy,data:Series}} Context */
 /** @typedef {Partial<Series> & {root:string,status:string|null,reviewCutoffAt?:number|null}} Autopilot */
 const polled = [...waiting, 'review cancelled'];
-
 /** @param {Context} ctx - Locked series */
 async function advance(ctx) {
   const { deps, work, data } = ctx;
@@ -69,6 +70,11 @@ async function checkReview(ctx, job) {
   if (!['succeeded', 'failed', 'cancelled'].includes(job.state)) {
     return;
   }
+  // Another review can start between completion and the next poll.
+  const latest = await latestPinnedReview(ctx.deps, ctx.work);
+  if (latest && latest.id !== job.id) {
+    return review(ctx);
+  }
   if (job.state === 'cancelled') {
     return save(
       ctx,
@@ -108,7 +114,7 @@ async function step(deps, id) {
     return save(ctx, 'stopped', 'The project source changed during review.');
   }
   if (work.state === 'succeeded' && (data.reviewId || data.approvalId)) {
-    const latest = await latestPinnedReview(ctx);
+    const latest = await latestPinnedReview(deps, work);
     if (latest && latest.id !== data.reviewId) {
       await attachReview(deps, row, work, latest.id);
       return;
@@ -146,7 +152,10 @@ async function tick(deps) {
             current.review_status === row.review_status &&
             current.review_data === row.review_data
           ) {
+            const data = fromJson(current.review_data, {});
+            await withdrawOwnerRequest(deps, data);
             await transition(deps, toJob(current), 'stopped', {
+              data,
               message: `Review autopilot stopped. ${err instanceof z.ZodError ? 'Invalid project settings.' : err.message}`,
             });
           }
@@ -159,15 +168,19 @@ async function tick(deps) {
 }
 
 /** @param {Deps} deps - Services
+ * @param {string} id - A job in the series */
+async function lockControlRoot(deps, id) {
+  const member = await deps.store.get('SELECT * FROM jobs WHERE id=?', [id]);
+  const root = await childRoot(deps, member);
+  return lockJob(deps, root?.id ?? id);
+}
+
+/** @param {Deps} deps - Services
  * @param {string} id - Any member of the series
  * @param {string} action - Requested operation */
 async function control(deps, id, action) {
   return deps.tx.run(async () => {
-    const member = await deps.store.get(
-      'SELECT review_root FROM jobs WHERE id=?',
-      [id]
-    );
-    const row = await lockJob(deps, member?.review_root ?? id);
+    const row = await lockControlRoot(deps, id);
     if (
       !activeSeries.includes(row.review_status) &&
       !(
@@ -196,6 +209,9 @@ async function control(deps, id, action) {
     if (action === 'cancel') {
       await cancelChild(deps, row.id, data);
     }
+    if (status === 'stopped') {
+      await withdrawOwnerRequest(deps, data);
+    }
     await transition(deps, toJob(row), status, { data });
     return { id: row.id, status };
   });
@@ -206,23 +222,21 @@ async function control(deps, id, action) {
  * @param {Series} data - Locked series */
 async function cancelChild(deps, root, data) {
   const work = await lockJob(deps, data.workId);
-  const manual = await latestPinnedReview({ deps, work: toJob(work) });
-  for (const id of new Set([data.reviewId, data.workId, manual?.id])) {
+  const manual = await latestPinnedReview(deps, toJob(work));
+  for (const id of new Set([data.workId, data.reviewId, manual?.id])) {
     if (!id || id === root) {
       continue;
     }
-    const child = await lockJob(deps, id);
+    const child = await deps.store.get(
+      `SELECT * FROM jobs WHERE id=?${forUpdate(deps.store)}`,
+      [id]
+    );
     if (
-      (child.review_root === root || child.id === manual?.id) &&
+      child &&
+      (child.review_root === root || id === manual?.id) &&
       ['queued', 'leased', 'running', 'parked'].includes(child.state)
     ) {
       await deps.queue.cancel(id, { by: 'review-autopilot' });
-    }
-  }
-  if (data.approvalId) {
-    const request = await deps.approvals.get(data.approvalId);
-    if (request.state === 'pending') {
-      await deps.approvals.cancel(request.id, { by: 'review-autopilot' });
     }
   }
 }
@@ -231,8 +245,11 @@ async function cancelChild(deps, root, data) {
 export const createReviewService = deps => ({
   /** Resume any outstanding rounds. */
   tick: () => tick(deps),
-  /** @param {string} id - Series root */
-  manualCutoff: id => manualCutoff(deps, id),
+  /** @param {Job} root - Series
+   * @param {Job} work - Current work
+   * @param {Job} candidate - Candidate review */
+  freshAfterLoop: (root, work, candidate) =>
+    freshAfterLoop(deps, root, work, candidate),
   /** @param {string} project - Project id
    * @param {string} branch - Observed ref
    * @param {string|null} head - Current head */

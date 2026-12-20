@@ -1,11 +1,20 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 
+import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
+import { startDaemon } from '#src/daemon.mjs';
+import { tempDaemonHome } from '#test/daemon-home.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import {
+  MEMORY_POOL_FEATURE,
+  NODE_NAME_FEATURE,
+  USAGE_SETTLEMENT_FEATURE,
+} from '../constants.mjs';
 import { createClusterModule } from '../index.mjs';
 import { prepareJoin } from '../join.mjs';
 import { getQueue, getRemoteQueue } from '../queue.mjs';
@@ -231,6 +240,9 @@ describe('satellite cluster API', () => {
     });
     assert.equal(failed.state, 'queued');
     assert.equal(failed.attempts, 1);
+    // This daemon is shared by the suite. A real retry could become eligible
+    // while a later test is waiting for its own satellite.
+    await primary.services.queue.cancel(queued.id, { by: 'test' });
   });
 
   it('keeps a node id with the token that holds it until that token is revoked or expires', async () => {
@@ -741,3 +753,89 @@ describe('satellite cluster API', () => {
     assert.equal(self.jobCapacity.settings, 3);
   });
 });
+
+for (const outcome of ['complete', 'fail']) {
+  it(`continues a mixed-version satellite lease after a primary restart (${outcome})`, async () => {
+    await using home = await tempDaemonHome();
+    const env = {
+      VESPIARY_HOME: home.path,
+      VESPIARY_LISTEN_PORT: '0',
+      VESPIARY_SOCKET: home.socket,
+    };
+    /** Start a new instance against the same primary store. */
+    const boot = () =>
+      startDaemon({
+        env,
+        modules: [createClusterModule()],
+        log: createLogger({ level: 'silent' }),
+        handleSignals: false,
+      });
+    let daemon = await boot();
+    try {
+      const { services } = daemon.ctx;
+      await createProject(services, 'demo');
+      await services.queue.enqueue(
+        { project: 'demo', title: 'Mixed version', prompt: 'test' },
+        { by: 'test' }
+      );
+      const { token } = await services.tokens.create({
+        label: 'previous-daemon',
+        role: 'node',
+      });
+      const previous = createRemoteQueueClient({
+        primaryUrl: daemon.url,
+        token,
+      });
+      const joined = await previous.join({
+        nodeId: 'n_previous',
+        name: 'previous-daemon',
+        nameFromHost: true,
+        version: '0.3.0-rc.3',
+        labels: [],
+        capacity: 1,
+      });
+      for (const feature of [
+        NODE_NAME_FEATURE,
+        MEMORY_POOL_FEATURE,
+        USAGE_SETTLEMENT_FEATURE,
+      ]) {
+        assert.ok(joined.primary.features?.includes(feature));
+      }
+      const job = await previous.lease({
+        memory: { auto: false, free: 4_294_967_296, ceiling: 4_294_967_296 },
+      });
+      assert.ok(job?.memoryEstimate);
+      const attempt = randomUUID();
+      await previous.markRunning(job.id, job.leaseToken, {
+        attempt,
+        pid: 12345,
+      });
+      await daemon.stop();
+      daemon = await boot();
+      const resumed = createRemoteQueueClient({
+        primaryUrl: daemon.url,
+        token,
+      });
+      const leases = await resumed.leasedBy();
+      assert.equal(leases[0]?.leaseToken, job.leaseToken);
+      const memory = { peak: 1000, oom: false };
+      if (outcome === 'complete') {
+        const done = await resumed.complete(job.id, job.leaseToken, {
+          attempt,
+          memory,
+        });
+        assert.equal(done.state, 'succeeded');
+      } else {
+        const failed = await resumed.fail(job.id, job.leaseToken, {
+          attempt,
+          memory,
+          error: 'failed',
+          retryable: false,
+        });
+        assert.equal(failed.state, 'failed');
+      }
+    } finally {
+      await daemon.stop();
+    }
+  });
+}

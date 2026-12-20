@@ -57,6 +57,42 @@ for (const driver of DRIVERS) {
       );
     });
 
+    for (const [section, stored] of /** @type {const} */ ([
+      [
+        'swarm',
+        {
+          maxConcurrentJobs: 13,
+          memory: { maxTotal: '50%' },
+          review: { enabled: false },
+        },
+      ],
+      [
+        'executor',
+        {
+          launcher: 'detached',
+          limits: { memoryMax: null },
+          gitUser: { name: 'Local Agent' },
+        },
+      ],
+    ])) {
+      it(`preserves stored ${section} preferences from the previous daemon`, async () => {
+        await t.store.run(
+          'INSERT INTO settings (key, value, version, updated_at) VALUES (?, ?, 1, 1)',
+          [section, JSON.stringify(stored)]
+        );
+        const settings = await t.services.settings.get(section);
+        if ('review' in settings) {
+          assert.equal(settings.maxConcurrentJobs, 13);
+          assert.equal(settings.memory.maxTotal, '50%');
+          assert.equal(settings.review.enabled, false);
+        } else {
+          assert.equal(settings.launcher, 'detached');
+          assert.equal(settings.limits.memoryMax, null);
+          assert.equal(settings.gitUser.name, 'Local Agent');
+        }
+      });
+    }
+
     it('rejects stale writes with E_CONFLICT (optimistic concurrency)', async () => {
       await t.services.settings.update(
         'instance',

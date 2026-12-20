@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,7 +11,9 @@ import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
+import { testDaemonSocket } from '#test/daemon-home.mjs';
 import { claudeStream, FAKE_AGENT } from '#test/executor.mjs';
+import { tempDirectory } from '#test/temp.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 /** @import { ChildProcess } from 'node:child_process' */
@@ -181,9 +183,14 @@ describe(
   'vespiary end to end',
   { skip: hasGit ? false : 'git is not installed', timeout: 180_000 },
   () => {
+    const resources = new AsyncDisposableStack();
     before(async () => {
-      dir = await mkdtemp(join(tmpdir(), 'vsp-e2e-'));
+      const fixture = await tempDirectory('vsp-e2e-');
+      dir = resources.use(fixture).path;
       home = join(dir, 'h');
+      await mkdir(home, { mode: 0o700 });
+      const socket = await testDaemonSocket(home);
+      resources.use(socket);
       const repo = join(dir, 'repo');
       const gitEnv = {
         PATH: process.env.PATH ?? '/usr/bin:/bin',
@@ -221,6 +228,7 @@ describe(
         HOME: dir,
         XDG_CONFIG_HOME: join(dir, '.config'),
         VESPIARY_HOME: home,
+        VESPIARY_SOCKET: socket.path,
         GIT_CONFIG_GLOBAL: '/dev/null',
         GIT_CONFIG_NOSYSTEM: '1',
         NO_COLOR: '1',
@@ -280,9 +288,10 @@ describe(
     });
 
     after(async () => {
-      await stopDaemon('SIGTERM');
-      if (dir) {
-        await rm(dir, { recursive: true, force: true });
+      try {
+        await stopDaemon('SIGTERM');
+      } finally {
+        await resources.disposeAsync();
       }
     });
 

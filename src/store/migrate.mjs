@@ -37,8 +37,12 @@ const applyMigration = (store, migration) =>
     await lockMigrations(store, db);
 
     const existing = await db.get(
-      'SELECT id FROM schema_migrations WHERE id IN (?, ?)',
-      [migration.id, migration.previousId ?? migration.id]
+      'SELECT id FROM schema_migrations WHERE id IN (?, ?, ?)',
+      [
+        migration.id,
+        migration.previousId ?? migration.id,
+        migration.developmentId ?? migration.id,
+      ]
     );
 
     if (existing) {

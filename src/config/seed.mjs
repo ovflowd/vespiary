@@ -1,6 +1,7 @@
 import { invalid } from '#core/errors.mjs';
 import { getAt, setAt } from '#core/value-path.mjs';
 
+import { storedProjectReview, storedReviewLimits } from './sections/agents.mjs';
 import { isSettingsSection, secretPaths } from './settings.mjs';
 import { isPlainObject } from './utils.mjs';
 import { resolveValueRef } from './value-ref.mjs';
@@ -103,7 +104,8 @@ const seedSettings = async (settings, { seed, force, env, by }) => {
 
     const resolved = await resolveSettingSecrets(section, value, env);
 
-    await settings.update(section, resolved, { by });
+    const patch = section === 'swarm' ? storedReviewLimits(resolved) : resolved;
+    await settings.update(section, patch, { by });
     written.push(section);
   }
 
@@ -121,10 +123,13 @@ const seedSettings = async (settings, { seed, force, env, by }) => {
 const seedProjects = (projects, options) =>
   seedEach(
     options,
-    async input => {
-      const name = String(input.name ?? '');
+    async raw => {
+      const name = String(raw.name ?? '');
       const existing = await projects.find(name);
-
+      const input = { ...raw };
+      if (raw.providerOverrides !== undefined) {
+        input.providerOverrides = storedProjectReview(raw.providerOverrides);
+      }
       return { name, existing, input };
     },
     (input, existing) => {

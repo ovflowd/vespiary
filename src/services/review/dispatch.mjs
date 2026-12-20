@@ -8,7 +8,7 @@ import { MAX_PRIORITY } from '../constants.mjs';
 import { latestReview } from '../merge-policy.mjs';
 import { inheritContext } from '../queue/continuation.mjs';
 import { fallbackTarget } from '../queue/model.mjs';
-import { pinnedTo } from './completion.mjs';
+import { matchesReview } from './children.mjs';
 import { fixPrompt } from './prompts.mjs';
 import { save } from './state.mjs';
 
@@ -126,10 +126,11 @@ async function attach({ deps, root }, id) {
   ]);
 }
 
-/** @param {{deps:import('../types.d.ts').ServiceDeps,work:Context['work']}} ctx - Current work */
-export async function latestPinnedReview({ deps, work }) {
+/** @param {import('../types.d.ts').ServiceDeps} deps - Job store
+ * @param {import('../types.d.ts').Job} work - Work to review */
+export async function latestPinnedReview(deps, work) {
   const job = await latestReview(deps, work.id);
-  if (job?.projectId === work.projectId && pinnedTo(work, job)) {
+  if (job && matchesReview(job, work)) {
     return job;
   }
 }
@@ -138,7 +139,7 @@ export async function latestPinnedReview({ deps, work }) {
  * @param {boolean} [retry] - Fresh attempt */
 export async function review(ctx, retry = false) {
   const { data } = ctx;
-  let child = await latestPinnedReview(ctx);
+  let child = await latestPinnedReview(ctx.deps, ctx.work);
   const tie = data.history
     .findLast(r => r.reviewedSha)
     ?.responses?.some(item => item.status === 'disputed');

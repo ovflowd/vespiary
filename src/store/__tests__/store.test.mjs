@@ -124,6 +124,32 @@ for (const driver of DRIVERS) {
       await store.all('SELECT decider_person_id FROM approvals');
     });
 
+    for (const history of ['release', 'development', 'early development']) {
+      it(`resumes the migration ledger from ${history}`, async () => {
+        await using fresh = await createTestStore(driver, { migrate: false });
+        const { store } = fresh;
+        const earlier = MIGRATIONS.slice(0, history === 'release' ? 41 : 31);
+        await migrate(store, { migrations: earlier });
+        if (history !== 'release') {
+          const migrations = MIGRATIONS.slice(38, 40).map(m => ({
+            ...m,
+            id: String(
+              history === 'development' ? m.developmentId : m.previousId
+            ),
+          }));
+          await migrate(store, { migrations });
+        }
+        const applied = await migrate(store);
+        assert.equal(applied.includes('039_review_autopilot'), false);
+        assert.equal(applied.includes('040_review_attempt'), false);
+        await store.all(
+          'SELECT review_root,review_attempt,review_cutoff_at FROM jobs'
+        );
+        const repeated = await migrate(store);
+        assert.deepEqual(repeated, []);
+      });
+    }
+
     it('upgrades the serial queue schema with the account migrations in order', async () => {
       await using fresh = await createTestStore(driver, { migrate: false });
       const queue = MIGRATIONS.findIndex(m => m.id === '018_serial_queue');
