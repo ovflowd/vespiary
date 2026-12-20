@@ -1,6 +1,14 @@
-import { bytes } from '../lib/format.mjs';
+import { bytes, duration } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { href, jobPath } from '../lib/router.mjs';
+import {
+  PoolFacts,
+  JobUsage,
+  PoolBar,
+  PoolStatus,
+  RunningJobs,
+  leading,
+} from './capacity-details.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
 import { JobTitle } from './truncated-text.mjs';
 import { Card } from './ui.mjs';
@@ -11,6 +19,9 @@ import { Card } from './ui.mjs';
  * @typedef {object} CapacityJob
  * @property {string} id - Job id
  * @property {string} [title] - Visible job title
+ * @property {string} [provider] - Provider id
+ * @property {string|null} [model] - Model name
+ * @property {number|null} [startedAt] - Launch time
  * @property {number|null} current - Current memory bytes
  * @property {number} estimate - Admission estimate
  * @property {number} peak - Peak memory
@@ -19,6 +30,9 @@ import { Card } from './ui.mjs';
 
 /**
  * @typedef {object} CapacityPool
+ * @property {number} [at] - Sample time
+ * @property {boolean} [pressure] - Active pressure guard
+ * @property {number} [free] - Headroom after host and pool guards
  * @property {number} max - Pool maximum
  * @property {number} used - Memory charged to the pool
  * @property {number} reserved - Memory reserved for ramp-up
@@ -27,103 +41,55 @@ import { Card } from './ui.mjs';
  * @property {string|null} [enforcementHint] - How to check the slice
  * @property {number|null} enforcedMax - Kernel limit
  * @property {string|null} reason - Next admission constraint
- * @property {number|null} [nextEstimate] - Reservation of the waiting job
+ * @property {number|null} [nextEstimate] - Reservation of the candidate job
  * @property {{memory:number,cpu:number,limit:number}} slots - Extra slots
  * @property {CapacityJob[]} jobs - Visible jobs
  */
-
-/**
- * Render a segmented 100-column bar without inline styles.
- * @param {{pool: CapacityPool}} props - Pool snapshot
- * @returns {Markup} Usage bar
- */
-const PoolBar = ({ pool }) => {
-  let total = 0;
-  let previous = 0;
-  const segments = pool.jobs.map(job => job.current ?? 0);
-  const other = Math.max(
-    0,
-    pool.used - segments.reduce((sum, size) => sum + size, 0)
-  );
-  const spans = [...segments, other + pool.reserved].map(size => {
-    total += size;
-    const end = Math.min(
-      100,
-      Math.round((total * 100) / Math.max(1, pool.max))
-    );
-    const columns = end - previous;
-    previous = end;
-    return columns;
-  });
-  return html`<table class="capacity-bar" aria-hidden="true">
-    <colgroup>
-      <col span="100" />
-    </colgroup>
-    <tbody>
-      <tr>
-        ${spans.map((span, index) => {
-          if (span <= 0) {
-            return null;
-          }
-          return index < segments.length
-            ? html`<td key=${index} colspan=${span} class="capacity-job"></td>`
-            : html`<td
-                key=${index}
-                colspan=${span}
-                class="capacity-reserved"
-              ></td>`;
-        })}
-        ${previous < 100 ? html`<td colspan=${100 - previous}></td>` : null}
-      </tr>
-    </tbody>
-  </table>`;
-};
 
 /**
  * The local node's job pool, slot counts and admission reason.
  * @param {{pool: CapacityPool|null}} props - Latest scheduler reading
  * @returns {Markup} Capacity card
  */
-export const CapacityPanel = ({ pool }) =>
-  html`<${Card} title="Capacity">
+export const CapacityPanel = ({ pool }) => {
+  return html`<${Card}
+    class="capacity"
+    title="Capacity"
+    actions=${pool && html`<${PoolStatus} pool=${pool} />`}
+  >
     ${
       pool
         ? html`
-            <p class="small">
-              ${bytes(pool.used)} used of ${bytes(pool.max)} ·
-              ${bytes(pool.reserved)} reserved
-            </p>
+            <div class="row pool-summary">
+              <strong
+                >${leading(pool.used, pool.max)} of ${bytes(pool.max)} in
+                use</strong
+              ><span class="small muted">${bytes(pool.reserved)} reserved</span>
+            </div>
             <${PoolBar} pool=${pool} />
-            <${KeyValues}>
-              <${Entry} term="Host free">${bytes(pool.hostFree)}<//>
-              <${Entry} term="Host reserve">${bytes(pool.reserve)}<//>
-              <${Entry} term="Slots by memory / CPU / limit"
-                >${pool.slots.memory} / ${pool.slots.cpu} /
-                ${pool.slots.limit}<//
-              >
-              <${Entry} term="Admission">${pool.reason ?? 'Ready to admit'}<//>
+            <${KeyValues} class="pool-facts" small>
+              <${PoolFacts} pool=${pool} />
               ${pool.nextEstimate ? html`<${Entry} term="Next job estimate">${bytes(pool.nextEstimate)}<//>` : null}
               ${pool.enforcedMax === null ? html`<${Entry} term="Pool enforcement">Slice unavailable. ${pool.enforcementHint ?? 'Check vespiary-agents.slice.'}<//>` : null}
             <//>
             ${
               pool.jobs.length
-                ? html`<ul class="bar-list small">
+                ? html`<${RunningJobs} pool=${pool}>
                     ${pool.jobs.map(
-                      job =>
+                      (job, index) =>
                         html`<li key=${job.id}>
                           <${JobTitle}
                             job=${job}
                             href=${href(jobPath(job.id))}
                           />
                           <span class="muted">
-                            · ${bytes(job.current)} current ·
-                            ${bytes(job.estimate)}
-                            estimated${job.paused ? ' · Paused for memory' : ''}</span
-                          >
+                            ${typeof job.startedAt !== 'number' ? 'Starting' : duration((pool.at ?? Date.now()) - job.startedAt)}
+                          </span>
+                          <${JobUsage} job=${job} index=${index} />
                         </li>`
                     )}
-                  </ul>`
-                : null
+                  <//>`
+                : html`<${RunningJobs} pool=${pool} />`
             }
           `
         : html`<p class="muted small">
@@ -131,3 +97,4 @@ export const CapacityPanel = ({ pool }) =>
           </p>`
     }
   <//>`;
+};

@@ -136,6 +136,9 @@ it('throttles the largest low priority unit before pausing the one with least pr
   const base = {
     projectId: 'p',
     title: 'Build',
+    provider: 'codex',
+    model: null,
+    startedAt: null,
     current: gib,
     peak: gib,
     estimate: gib,

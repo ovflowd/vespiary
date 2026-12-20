@@ -57,9 +57,24 @@ export const Running = {
 
 /** @type {StoryObj<typeof UsageCards>} */
 export const Finished = {
+  args: {
+    usage: {
+      data: {
+        totals,
+        byModel: [
+          { key: 'main', ...totals, inputTokens: 122333 },
+          { key: 'review', inputTokens: 100 },
+        ],
+      },
+    },
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.queryByText('live')).toBeNull();
+    await expect(
+      canvas.getByRole('heading', { name: 'By model · 2' })
+    ).toBeVisible();
+    await expect(canvas.getByText('review: 100 tokens')).toBeVisible();
     await expect(canvas.getByText(usd(0.19))).toBeVisible();
   },
 };

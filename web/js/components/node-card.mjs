@@ -5,6 +5,7 @@ import { href, jobPath } from '../lib/router.mjs';
 import { AgentLabel } from './agent-label.mjs';
 import { JobActions } from './job-actions.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
+import { ListCard } from './list-card.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { JobTitle } from './truncated-text.mjs';
 import { TunnelBadge } from './tunnel-status.mjs';
@@ -220,11 +221,17 @@ export const NodeCard = ({ node, jobLimit, reload, status, children }) => {
         detail=${html`<${DiskDetail} metrics=${metrics} />`}
       />
       <${NodeFacts} node=${node} metrics=${metrics} running=${jobs.length} />
-      <${ActiveJobList}
-        label=${`Jobs on ${node.name}`}
-        jobs=${jobs.slice(0, jobLimit)}
-        reload=${reload}
-      />
+      ${
+        jobs.length
+          ? html`<${ListCard} title="Running jobs" count=${jobs.length}>
+              <${ActiveJobList}
+                label=${`Jobs on ${node.name}`}
+                jobs=${jobs.slice(0, jobLimit)}
+                reload=${reload}
+              />
+            <//>`
+          : null
+      }
     </div>
     ${children}
   </article>`;

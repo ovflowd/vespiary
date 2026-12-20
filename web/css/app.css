@@ -673,6 +673,28 @@ form.row {
   white-space: nowrap;
 }
 
+.list-card {
+  min-width: 0;
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  display: grid;
+  gap: 0.6rem;
+  overflow-wrap: anywhere;
+}
+.node-card-stats > .list-card {
+  margin-top: 0.25rem;
+}
+.list-card > .row {
+  justify-content: space-between;
+}
+.list-card h3 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
 /* Filters */
 
 /* A filter row: Fields with their labels above, so the trailing count lines

@@ -1,5 +1,6 @@
 import { LineChart } from '../../components/chart.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
+import { ListCard } from '../../components/list-card.mjs';
 import { Card, ErrorNotice, Loading } from '../../components/ui.mjs';
 import { UsageCost } from '../../components/usage-cost.mjs';
 import { api } from '../../lib/api.mjs';
@@ -32,9 +33,11 @@ const TokenTotals = ({ totals, byModel }) =>
     <//>
     ${
       byModel.length > 1
-        ? html`<ul class="bar-list small">
-            ${byModel.map(row => html`<li>${row.key}: ${num(totalTokens(row))} tokens</li>`)}
-          </ul>`
+        ? html`<${ListCard} title="By model" count=${byModel.length}
+            ><ul class="bar-list small">
+              ${byModel.map(row => html`<li>${row.key}: ${num(totalTokens(row))} tokens</li>`)}
+            </ul><//
+          >`
         : null
     }`;
 
