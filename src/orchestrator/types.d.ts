@@ -147,6 +147,7 @@ export type GuardSettings = Settings['orchestrator']['guard'];
 export interface Wake {
   requests?: PendingWork['requests'];
   onReply?: () => Promise<void>;
+  valid?: () => Promise<boolean>;
   onSubmit?: () => void;
   kind: 'nudge' | 'heartbeat' | 'usage' | 'queued' | 'direct';
   approvalRefs?: string[];
@@ -172,6 +173,8 @@ export interface GuardState {
     input: string;
     /** Waiting for the first readable echo, which can include soft wraps. */
     provisional?: boolean;
+    /** The request expired while its verified input was visible. */
+    obsolete?: boolean;
   };
   submission: {
     since: number;

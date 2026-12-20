@@ -1,3 +1,4 @@
+import { hasErrorCode } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 
 import { RESUME_REASONS } from './constants.mjs';
@@ -5,7 +6,12 @@ import { evaluateGuard, holdsWakes } from './guard.mjs';
 import { wakePrompt } from './headless.mjs';
 import { nudgeLine, withRequestWake } from './messages.mjs';
 import { resumePromptFor } from './resume.mjs';
-import { beforeDelivery, usageProbe } from './wake.mjs';
+import {
+  beforeDelivery,
+  requestKey,
+  retireInput,
+  usageProbe,
+} from './wake.mjs';
 
 /** @import { HeadlessDriver } from './headless-driver.mjs' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
@@ -45,6 +51,66 @@ export const queuedMessages = async runtime => {
     }
   }
   return messages;
+};
+
+/**
+ * A queued owner line belongs to exactly one wait and one orchestrator.
+ * @param {OrchestratorRuntime} runtime - Session owner
+ * @param {string} key - Request revision captured with the line
+ */
+export const currentOwnerRequest = async (runtime, key) => {
+  const [, id] = key.split(':');
+  const item = await runtime.services.requests.get(id).catch(error => {
+    if (hasErrorCode(error, 'E_NOT_FOUND')) {
+      return null;
+    }
+    throw error;
+  });
+  return (
+    item?.waitingOn === 'agent' &&
+    requestKey(item) === key &&
+    runtime.coordinator.owns(runtime.id, 'request', id)
+  );
+};
+
+/**
+ * @param {OrchestratorRuntime} runtime - Session owner
+ * @param {WakeMessage & {key:string}} message - Durable entry
+ */
+const currentMessage = async (runtime, { request, key }) => {
+  if (!request) {
+    return true;
+  }
+  const current = await currentOwnerRequest(runtime, request);
+  if (current) {
+    return true;
+  }
+  const leading = await runtime.stillLeader('retiring obsolete owner input');
+  if (leading) {
+    await runtime.kvDelete(key);
+    if (runtime.guard.submission?.messageKey === key) {
+      runtime.guard.submission = null;
+    }
+    if (runtime.guard.outstanding?.messageKey === key) {
+      retireInput(runtime.guard);
+    }
+  }
+  return false;
+};
+
+/**
+ * @param {OrchestratorRuntime} runtime - Session owner
+ */
+const pendingMessages = async runtime => {
+  const messages = await queuedMessages(runtime);
+  const pending = [];
+  for (const message of messages) {
+    const current = await currentMessage(runtime, message);
+    if (current) {
+      pending.push(message);
+    }
+  }
+  return pending;
 };
 
 /**
@@ -162,6 +228,14 @@ export const startWake = (driver, action, planned) => {
   const nudge = action.type === 'nudge';
   const prompt = nudge ? wakePrompt([action.text]) : action.text;
   const refs = nudge ? action.approvalRefs : [];
+  const probe = usageProbe(runtime, nudge ? action.usageRetry : undefined);
+  /** Only the attempt cooldown survives an unconfirmed turn. */
+  const onSubmit = () => {
+    if (nudge) {
+      runtime.guard.lastBatchAt = runtime.clock.now();
+    }
+    probe?.();
+  };
   /** Settle the guard only after confirmed completion. */
   const onSuccess = async () => {
     const leading = await runtime.stillLeader('recording a headless wake');
@@ -177,7 +251,7 @@ export const startWake = (driver, action, planned) => {
   driver.startTurn(prompt, action.type, {
     refs,
     requests: nudge ? action.requests : undefined,
-    onSubmit: usageProbe(runtime, nudge ? action.usageRetry : undefined),
+    onSubmit,
     onSuccess,
   });
 };
@@ -201,7 +275,7 @@ export const deliverQueued = async driver => {
   if (holdsWakes(runtime.guard.usageLimit, runtime.clock.now())) {
     return false;
   }
-  const queued = await queuedMessages(runtime);
+  const queued = await pendingMessages(runtime);
   const now = runtime.clock.now();
   const keys = new Set(queued.map(({ key }) => key));
   for (const key of queuedRetryAt.keys()) {
@@ -246,6 +320,16 @@ export const deliverQueued = async driver => {
     requests,
     onSuccess,
     onFailure,
+    /** Preparation can outlive a request in the batch. */
+    async valid() {
+      for (const message of messages) {
+        const current = await currentMessage(runtime, message);
+        if (!current) {
+          return false;
+        }
+      }
+      return true;
+    },
   });
 };
 
@@ -262,7 +346,7 @@ export const deliverQueuedToPane = async (driver, retry) => {
   ) {
     return false;
   }
-  const messages = await queuedMessages(runtime);
+  const messages = await pendingMessages(runtime);
   const message = retry
     ? messages.find(item => item.key === retry.messageKey)
     : messages.find(item => !driver.unconfirmed.has(item.key));
@@ -283,6 +367,8 @@ export const deliverQueuedToPane = async (driver, retry) => {
       : withRequestWake(requests, message.line);
   const delivery = await driver.typeLine(text, {
     kind: 'queued',
+    /** Recheck the wait before typing and each Enter. */
+    valid: () => currentMessage(runtime, message),
     requests,
     messageKey: message.key,
     recover: retry?.recover,

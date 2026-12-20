@@ -44,4 +44,6 @@ export interface CursorCapture {
   text: string;
   cursorRow: number;
   cursorColumn: number;
+  /** Number of scrollback rows above the bounded capture. */
+  firstRow?: number;
 }

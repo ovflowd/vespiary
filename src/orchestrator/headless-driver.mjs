@@ -39,7 +39,7 @@ import {
  * } from './types.d.ts'
  */
 
-/** @typedef {{refs?:string[], requests?:PendingWork['requests'], onSubmit?:() => void, onSuccess?:() => Promise<void>, onFailure?:() => void}} TurnReceipt */
+/** @typedef {{valid?:() => Promise<boolean>, refs?:string[], requests?:PendingWork['requests'], onSubmit?:() => void, onSuccess?:() => Promise<void>, onFailure?:() => void}} TurnReceipt */
 
 /**
  * Runs the orchestrator as headless turns: one provider run per wake, resuming
@@ -134,17 +134,22 @@ export class HeadlessDriver {
    *
    * @param {Prepared} prepared - The prepared turn
    * @param {Invocation} invocation - The provider's invocation
-   * @param {{ text: string, reason: string, onSuccess?: () => Promise<void>, onSubmit?: () => void }} turn - The prompt sent and why
+   * @param {{ text: string, reason: string, valid?:() => Promise<boolean>, onSuccess?: () => Promise<void>, onSubmit?: () => void }} turn - The prompt sent and why
    * the turn runs
    * @returns {Promise<TurnResult|null>} Null if leadership changed
    */
   async #execute(
     { adapter, envFor },
     invocation,
-    { text, reason, onSuccess, onSubmit }
+    { text, reason, onSuccess, onSubmit, valid }
   ) {
     const { runtime } = this;
     await runtime.setState('working', { reason });
+    const current = await valid?.();
+    if (current === false) {
+      await runtime.setState('idle');
+      return null;
+    }
     const leading = await runtime.stillLeader('starting the headless provider');
     if (
       !leading ||
@@ -236,7 +241,7 @@ export class HeadlessDriver {
    * @param {TurnReceipt} receipt - Submission and delivery callbacks
    * @returns {Promise<TurnResult | null>} The result; null when no turn ran
    */
-  async #runTurn(prompt, reason, { onSuccess, onSubmit }) {
+  async #runTurn(prompt, reason, { onSuccess, onSubmit, valid }) {
     const { runtime } = this;
     const current = await runtime.activeSettings();
     if (!current.enabled || runtime.manualStop) {
@@ -278,7 +283,7 @@ export class HeadlessDriver {
     }
     runtime.session.accountId = accountId;
     runtime.session.gated = build.gateCommand !== null;
-    const turn = { text, reason, onSuccess, onSubmit };
+    const turn = { text, reason, onSuccess, onSubmit, valid };
     const result = await this.#execute(prepared, invocation, turn);
     if (!result) {
       return null;
@@ -302,18 +307,12 @@ export class HeadlessDriver {
    * @param {TurnReceipt} receipt - What to settle after delivery
    * @returns {Promise<TurnResult | null>} The result; null when no turn ran
    */
-  async #runGuarded(
-    prompt,
-    reason,
-    { refs = [], requests = [], onSuccess, onSubmit, onFailure }
-  ) {
+  async #runGuarded(prompt, reason, receipt) {
+    const { refs = [], requests = [], onFailure } = receipt;
     const { runtime } = this;
     let rejected = true;
     try {
-      const result = await this.#runTurn(prompt, reason, {
-        onSuccess,
-        onSubmit,
-      });
+      const result = await this.#runTurn(prompt, reason, receipt);
       rejected = result?.completed === false;
       if (result?.completed) {
         await acknowledgeDecisions(runtime, refs, requests);

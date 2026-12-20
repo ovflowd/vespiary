@@ -7,7 +7,6 @@
 import { agoInWords } from '#core/time.mjs';
 import { FINISHED_STATES } from '#services/constants.mjs';
 
-import { matchesTurn } from './composer.mjs';
 import { MAX_LISTED, MAX_TYPED_LINE } from './constants.mjs';
 import { pasteableText, typeableLine } from './pane.mjs';
 
@@ -48,10 +47,6 @@ export const hasPendingWork = pending =>
   pending.jobs.length > 0 ||
   pending.approvals.length > 0;
 
-const NUDGE_END =
-  ". Use list_requests and answer every open request with reply, read each finished job's " +
-  'result (job_result) and act on it, then ack_jobs, act on the decided approvals, queue the next work and ' +
-  'set_status. (automatic nudge from Vespiary: you were idle with work waiting)';
 const requestActions =
   'Within this wake, use list_requests (waiting_on=agent) and request_reply, request_close or request_escalate with a reason for every waiting request.';
 
@@ -212,88 +207,4 @@ export const teamChangedText = ({ self, peers, fileName }) => {
       'notice from Vespiary)',
     MAX_TYPED_LINE
   );
-};
-
-// Claude wraps both between words and inside identifiers.
-const compactEnd = NUDGE_END.replaceAll(/\s+/gu, '');
-const legacyEnd = compactEnd.replace(',thenack_jobs,', '');
-
-/**
- * Rebuild the generated spacing after parsing through soft wraps. A human
- * edit within a row must survive even if it only changed a space.
- * @param {string} part - One category of work without whitespace
- * @returns {string|null} The canonical category, or null for a draft
- */
-const generatedPart = part => {
-  const requests = /^(\d+)openrequest\(s\)withoutareply\((.+)\)$/u.exec(part);
-  const jobs = /^(\d+)finishedjob\(s\)notacknowledged\((.+)\)$/u.exec(part);
-  const approvals = /^approvalsdecided:(.+)$/u.exec(part);
-  const list = requests?.[2] ?? jobs?.[2] ?? approvals?.[1];
-  if (!list) {
-    return null;
-  }
-  return formatItems(list, Boolean(requests), Boolean(jobs));
-};
-
-/**
- * @param {string} list - Compact generated list
- * @param {boolean} requests - Contains request ids
- * @param {boolean} jobs - Contains jobs with states
- */
-const formatItems = (list, requests, jobs) => {
-  const suffix = /and([1-9]\d*)more$/u.exec(list);
-  const items = list.slice(0, suffix?.index).split(',');
-  const count = items.length + Number(suffix?.[1] ?? 0);
-  if (items.length !== Math.min(MAX_LISTED, count)) {
-    return null;
-  }
-  const extra = suffix ? ` and ${suffix[1]} more` : '';
-  if (
-    requests &&
-    items.every(id => /^r_(?:[0-9a-hjkmnp-tv-z]{22}|…)$/u.test(id))
-  ) {
-    return `${count} open request(s) without a reply (${items.join(', ')}${extra})`;
-  }
-  const pattern = jobs
-    ? /^(j_[0-9a-hjkmnp-tv-z]{22})(succeeded|failed|cancelled|parked)$/u
-    : /^([A-HJKMNP-TV-Z2-9]{4}(?:[A-HJKMNP-TV-Z2-9]{2})?)(approved|denied|expired|cancelled)$/u;
-  if (!items.every(item => pattern.test(item))) {
-    return null;
-  }
-  const formatted = items
-    .map(item => item.replace(pattern, '$1 $2'))
-    .join(', ');
-  return jobs
-    ? `${count} finished job(s) not acknowledged (${formatted}${extra})`
-    : `approvals decided: ${formatted}${extra}`;
-};
-
-/**
- * Accept only complete automatic lines, including concatenated copies.
- * A marker alone could be a human quote.
- * @param {string | null} input - Live input without the pane footer
- */
-export const pendingNudge = input => {
-  const prefix = 'Resumeyourloop:';
-  const compact = input?.replaceAll(/\s+/gu, '');
-  if (!input || !compact?.startsWith(prefix)) {
-    return false;
-  }
-  let expected = '';
-  for (const copy of compact.slice(prefix.length).split(prefix)) {
-    const end = copy.endsWith(compactEnd) ? compactEnd : legacyEnd;
-    if (!copy.endsWith(end)) {
-      return false;
-    }
-    const parts = copy.slice(0, -end.length).split(';').map(generatedPart);
-    if (parts.includes(null)) {
-      return false;
-    }
-    const tail =
-      end === compactEnd
-        ? NUDGE_END
-        : NUDGE_END.replace(', then ack_jobs,', '');
-    expected += `Resume your loop: ${parts.join('; ')}${tail}`;
-  }
-  return matchesTurn(input, expected);
 };

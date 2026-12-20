@@ -6,7 +6,7 @@ import {
   validDecision,
   withRequestWake,
 } from './messages.mjs';
-import { queueMessage } from './wake-events.mjs';
+import { currentOwnerRequest, queueMessage } from './wake-events.mjs';
 import { requestKey } from './wake.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
@@ -64,6 +64,8 @@ const deliverOwnerLine = async (
       withRequestWake(requests, line),
       {
         kind: 'direct',
+        /** Recheck this wait even on a delayed Enter. */
+        valid: () => currentOwnerRequest(runtime, requestKey(request)),
         requests,
         onReply,
       }

@@ -14,7 +14,6 @@ import {
   HEARTBEAT_TEXT,
   nudgeText,
   ownerChatMessage,
-  pendingNudge,
 } from '../messages.mjs';
 import {
   classifyPane,
@@ -168,21 +167,6 @@ describe('typed messages', () => {
     assert.doesNotMatch(text, /ignore/);
     assert.match(text, /list_requests/);
   });
-  it('recognizes complete wrapped automatic input and rejects edits and scrollback', () => {
-    const text =
-      'Resume your loop: 1 open request(s) without a reply (r_0000000000000000000001); ' +
-      '1 finished job(s) not acknowledged (j_0000000000000000000001 failed); approvals decided: A777 approved' +
-      ". Use list_requests and answer every open request with reply, read each finished job's " +
-      'result (job_result) and act on it, then ack_jobs, act on the decided approvals, queue the next work and ' +
-      'set_status. (automatic nudge from Vespiary: you were idle with work waiting)';
-    const pane = `❯ ${text.replace('request(s)', 'requ\n  est(s)')}\n────\n  5h 5% · week 94%\n  ⏵⏵ auto mode on (shift+tab to cycle)`;
-    assert.equal(pendingNudge(promptInput(pane)), true);
-    assert.equal(pendingNudge(promptInput(`${pane}\n❯ `)), false);
-    assert.equal(pendingNudge(promptInput(`❯ ${text}\n  keep this`)), false);
-    assert.equal(pendingNudge(text.replace('A777', 'my draft')), false);
-    assert.equal(pendingNudge(`please check ${text}`), false);
-  });
-
   it('lists the waiting work in a nudge, capped', () => {
     const text = nudgeText({
       requests: Array.from({ length: 7 }, (_, index) => ({

@@ -89,7 +89,9 @@ const receiptCheck = (pane, { before, text, chip }, wake) => {
  * @param {Wake} wake - Work that needs manual verification
  */
 const uncertainDelivery = async ({ runtime, driver, leading }, wake) => {
-  if (!leading()) {
+  // A retry can retire the request before Enter. Keep the verified echo
+  // for the guard to clear without submitting it.
+  if (!leading() || runtime.guard.outstanding?.obsolete) {
     return;
   }
   if (wake.messageKey) {

@@ -19,6 +19,19 @@ const RESPONSE_MS = 5 * 60_000;
  */
 export const requestKey = item => `request:${item.id}:${item.revision ?? 0}`;
 
+/**
+ * Only a verified echo can be cleared after its request expires.
+ * @param {GuardState} guard - Current session
+ */
+export const retireInput = guard => {
+  const owned = guard.outstanding;
+  if (owned?.provisional) {
+    delete guard.outstanding;
+  } else if (owned) {
+    owned.obsolete = true;
+  }
+};
+
 /** @param {PendingWork} pending - Work in a snapshot or batch */
 const workKeys = pending => [
   ...pending.requests.map(requestKey),

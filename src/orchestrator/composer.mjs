@@ -216,14 +216,42 @@ export const bareCodexStart = (lines, box, capture) => {
  * transcript output. Retain the entire editable region for comparison.
  * @param {string[]} lines - Terminal rows
  * @param {InputBox} box - Bounds reported by the text parser
- * @param {string[]} transcript - Rows above the last verified composer
+ * @param {{rows:string[], firstRow?:number}} verified - Transcript above the verified composer
+ * @param {import('./tmux-types.d.ts').CursorCapture} capture - Current pane position
  */
-export const frameCodexInput = (lines, box, transcript) => {
-  const start = transcript.length;
-  if (
-    !lines[start]?.startsWith('›') ||
-    !transcript.every((line, index) => line === lines[index])
-  ) {
+export const frameCodexInput = (lines, box, verified, capture) => {
+  const { rows: transcript, firstRow } = verified;
+  // Wrapping can evict rows from the top of a bounded capture. A pasted
+  // marker below the cursor or the verified start cannot be the composer.
+  const { cursorRow } = capture;
+  const limit = Math.min(
+    transcript.length,
+    cursorRow < 0 ? box.end - 1 : cursorRow,
+    box.end - 1
+  );
+  const candidates = [];
+  for (let row = 0; row <= limit; row++) {
+    if (!lines[row].startsWith('›')) {
+      continue;
+    }
+    const retained = transcript.slice(transcript.length - row);
+    if (retained.every((line, index) => line === lines[index])) {
+      candidates.push(row);
+    }
+  }
+  let start = candidates[0] ?? -1;
+  if (candidates.length > 1) {
+    // A pasted turn can reproduce the transcript, including blank padding.
+    // Only the marker at the same physical position can be ours.
+    if (firstRow === undefined || capture.firstRow === undefined) {
+      return null;
+    }
+    start = firstRow + transcript.length - capture.firstRow;
+    if (!candidates.includes(start)) {
+      return null;
+    }
+  }
+  if (start < 0) {
     return null;
   }
   lines.splice(box.end, 0, CODEX_FRAME);

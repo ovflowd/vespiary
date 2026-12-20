@@ -205,7 +205,7 @@ const captureWithCursor = async (run, pane) => {
     '-p',
     '-t',
     pane,
-    '#{cursor_x} #{cursor_y} #{pane_height}',
+    '#{cursor_x} #{cursor_y} #{pane_height} #{history_size} #{history_limit}',
     ';',
     'capture-pane',
     '-pe',
@@ -215,17 +215,26 @@ const captureWithCursor = async (run, pane) => {
     `-${PANE_LINES}`,
   ]);
   const separator = result.indexOf('\n');
-  const header = /^(\d+) (\d+) (\d+)$/u.exec(result.slice(0, separator));
+  const header = /^(\d+) (\d+) (\d+) (\d+)(?: (\d*))?$/u.exec(
+    result.slice(0, separator)
+  );
   if (!header) {
     throw new Error('tmux did not return the pane cursor');
   }
-  const [, column, row, height] = header;
+  const [, column, row, height, history, limit] = header;
+  // tmux evicts a tenth of the history at once. Within that last batch,
+  // history_size can repeat after scrolling and cannot anchor a draft.
+  const rolloverStart = Number(limit) - Math.ceil(Number(limit) / 10);
   const text = result.slice(separator + 1);
   const lineCount = text.split('\n').length - 1;
   return {
     text,
     cursorRow: lineCount - Number(height) + Number(row),
     cursorColumn: Number(column),
+    firstRow:
+      Number(history) < rolloverStart
+        ? Math.max(0, Number(history) - PANE_LINES)
+        : undefined,
   };
 };
 

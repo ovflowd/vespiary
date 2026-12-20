@@ -117,7 +117,7 @@ export function createFakeTmux() {
     },
     async pasteText(text) {
       typed.push({ paste: text });
-      type('[Pasted text]');
+      type(`[Pasted Content ${Array.from(text).length} chars]`);
     },
     async sendKeys(...keys) {
       const last = typed.findLast(
@@ -309,6 +309,11 @@ export async function settle(rounds = 20) {
 export async function createHarness(options = {}) {
   const t = await createTestServices();
   const tmux = createFakeTmux();
+  // The harness retains the whole pane, including row zero, across pastes.
+  tmux.captureWithCursor = async () => {
+    const text = await tmux.capture({ ansi: true });
+    return { text, cursorRow: -1, cursorColumn: -1, firstRow: 0 };
+  };
   const provider = options.provider ?? createFakeProvider();
   const leader = { value: options.leader ?? true };
   const ctx = {

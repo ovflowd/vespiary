@@ -597,12 +597,12 @@ const captureForInput = async (tmux, hints) => {
 
 /**
  * When typing replaces a verified blank Codex prompt, its row stays the
- * composer only while the transcript above that exact marker is intact.
+ * composer while the retained transcript uniquely identifies its boundary.
  * A pasted second marker must never move this boundary.
  * @param {import('./types.d.ts').Tmux} tmux - Live terminal
  */
 export const inputReader = tmux => {
-  /** @type {string[] | null} */
+  /** @type {{rows:string[], firstRow?:number} | null} */
   let transcript = null;
   /** @param {PaneHints} hints - Provider patterns */
   return async hints => {
@@ -613,15 +613,18 @@ export const inputReader = tmux => {
     if (!box || !lines[box.start].startsWith('›')) {
       return pane;
     }
+    const start = box.framed
+      ? box.start - 1
+      : bareCodexStart(lines, box, positioned);
+    if (start !== null) {
+      const { firstRow } = positioned;
+      transcript = { rows: lines.slice(0, start), firstRow };
+    }
     if (box.framed) {
-      transcript = lines.slice(0, box.start - 1);
       return pane;
     }
-    const start = bareCodexStart(lines, box, positioned);
-    if (start !== null) {
-      transcript = lines.slice(0, start);
-    }
-    const framed = transcript && frameCodexInput(lines, box, transcript);
+    const framed =
+      transcript && frameCodexInput(lines, box, transcript, positioned);
     if (!framed) {
       transcript = null;
     }
@@ -657,8 +660,13 @@ export const typedLine = (pane, text, hints) =>
 /**
  * A bracketed paste may be collapsed to a single provider chip.
  * @param {string} input - Complete composer contents
+ * @param {string} text - Payload sent through the paste buffer
  */
-export const pasteChip = input =>
-  /^\[Pasted (?:text(?: #\d+)?(?: \+?\d+ lines?)?|Content \d+ chars)\]$/u.test(
-    input
-  );
+export const pasteChip = (input, text) => {
+  const chars = /^\[Pasted Content (\d+) chars\]$/u.exec(input);
+  if (chars) {
+    return Number(chars[1]) === Array.from(text).length;
+  }
+  const lines = /^\[Pasted text(?: #\d+)? \+?(\d+) lines?\]$/u.exec(input);
+  return Boolean(lines && Number(lines[1]) === text.split('\n').length);
+};

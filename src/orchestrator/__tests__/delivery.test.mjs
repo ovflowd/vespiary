@@ -8,10 +8,12 @@ import { createCodexAdapter } from '#providers/codex/index.mjs';
 import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { nudgeText } from '../messages.mjs';
+import { PANE_LINES } from '../constants.mjs';
+import { HEARTBEAT_TEXT, nudgeText } from '../messages.mjs';
 import {
   classifyPane,
   emptyPrompt,
+  inputReader,
   promptInput,
   submittedLine,
   typedLine,
@@ -21,6 +23,7 @@ import { queuedMessages } from '../wake-events.mjs';
 import { requestKey } from '../wake.mjs';
 import {
   createFakeProvider,
+  createFakeTmux,
   createHarness,
   READY_PANE,
 } from './fixtures/fakes.mjs';
@@ -108,7 +111,7 @@ for (const route of ['admin', 'owner chat']) {
       h.tmux.pasteText = async text => {
         await paste(text);
         h.tmux.state.pane = h.tmux.state.pane.replace(
-          '[Pasted text]',
+          /\[Pasted Content \d+ chars\]/u,
           () => text
         );
       };
@@ -816,8 +819,8 @@ describe('pane delivery', () => {
     h.tmux.pasteText = async line => {
       await paste(line);
       h.tmux.state.pane = h.tmux.state.pane.replace(
-        '[Pasted text]',
-        '[Pasted text #1 +4 lines]'
+        /\[Pasted Content \d+ chars\]/u,
+        '[Pasted text #1 +7 lines]'
       );
     };
     const posted = await h.services.requests.post({
@@ -883,6 +886,259 @@ describe('pane delivery', () => {
   });
 });
 
+for (const [offset, expected] of /** @type {const} */ ([
+  [undefined, null],
+  [1, 'auto'],
+  [3, 'human\nextra\n› auto'],
+])) {
+  it(`checks row zero after Codex scrollback eviction (offset ${offset})`, async () => {
+    const tmux = createFakeTmux();
+    const hints = createCodexAdapter().paneHints;
+    let capture = {
+      text: 'header\n› human\nextra\n› \n\n? for shortcuts',
+      cursorRow: 3,
+      cursorColumn: 2,
+      firstRow: offset === undefined ? undefined : 0,
+    };
+    tmux.captureWithCursor = async () => capture;
+    const read = inputReader(tmux);
+    const before = await read(hints);
+    assert.ok(emptyPrompt(before, hints));
+    capture = {
+      text: '› human\nextra\n› auto\n\n? for shortcuts',
+      cursorRow: 2,
+      cursorColumn: 6,
+      firstRow: offset,
+    };
+    const after = await read(hints);
+    assert.equal(promptInput(after, hints), expected);
+    assert.equal(typedLine(after, 'auto', hints), expected === 'auto');
+  });
+}
+
+for (const { dropped, mode } of [
+  { dropped: 0, mode: 'batched rollover' },
+  { dropped: 1, mode: 'numbered' },
+  { dropped: 3, mode: 'numbered' },
+  ...[0, 1, 3].flatMap(count =>
+    ['missing metadata', 'disabled history', 'positioned', 'pasted marker'].map(
+      kind => ({
+        dropped: count,
+        mode: kind,
+      })
+    )
+  ),
+]) {
+  it(`tracks a wrapped Codex heartbeat after scrolling ${dropped} rows (${mode})`, async () => {
+    const tmux = createFakeTmux();
+    tmux.state.alive = true;
+    let offset = 0;
+    const rollover = mode === 'batched rollover';
+    if (mode === 'disabled history' || rollover) {
+      const metadata = rollover ? '49 50' : '0 0';
+      tmux.captureWithCursor = createTmux({
+        run: async () => `20 6 9 ${metadata}\n${tmux.state.pane}\n`,
+      }).captureWithCursor;
+    } else if (mode === 'positioned' || mode === 'pasted marker') {
+      tmux.captureWithCursor = createTmux({
+        run: async () =>
+          `20 0 3 ${PANE_LINES + offset} 2000\n${tmux.state.pane}\n`,
+      }).captureWithCursor;
+    }
+    const read = inputReader(tmux);
+    const hints = createCodexAdapter().paneHints;
+    const history = Array.from({ length: 52 }, (_, index) => String(index));
+    const idle = fixture('codex-idle-composer').trimEnd().split('\n');
+    let prefix = [...history.slice(0, dropped), ''];
+    if (rollover) {
+      // Scrolling five rows can discard one matching turn and leave 49 rows.
+      prefix = Array(10).fill(idle.slice(0, 5)).flat();
+    } else if (mode === 'numbered') {
+      prefix = history;
+    }
+    const rows = [...prefix, ...idle];
+    tmux.state.pane = rows.join('\n');
+    const before = await read(hints);
+    assert.ok(emptyPrompt(before, hints));
+    const wrapped = HEARTBEAT_TEXT.split(' ');
+    const input = [
+      ...wrapped.slice(0, dropped),
+      wrapped.slice(dropped).join(' '),
+    ].join('\n  ');
+    tmux.state.pane = rows
+      .slice(dropped)
+      .join('\n')
+      .replace(/^› .*Ask Codex.*/mu, `› ${input}`);
+    // The same screen can result from pasting the previous turn into
+    // the composer. Only the scrollback offset distinguishes the two.
+    offset = mode === 'pasted marker' ? rows.length - 4 : dropped;
+    const after = await read(hints);
+    if (
+      mode === 'missing metadata' ||
+      mode === 'disabled history' ||
+      rollover
+    ) {
+      assert.ok(!typedLine(after, HEARTBEAT_TEXT, hints));
+      assert.equal(promptInput(after, hints), null);
+      return;
+    }
+    if (mode === 'pasted marker') {
+      assert.match(
+        promptInput(after, hints) ?? '',
+        /^what is left in the queue/u
+      );
+      assert.ok(!typedLine(after, HEARTBEAT_TEXT, hints));
+      return;
+    }
+    assert.equal(promptInput(after, hints), input);
+    assert.ok(typedLine(after, HEARTBEAT_TEXT, hints));
+  });
+}
+
+for (const mode of [
+  'headless',
+  'tmux',
+  'reopened',
+  'closed during paste',
+  'closed during paste with edit',
+  'reassigned',
+]) {
+  it(`retires obsolete owner input before delivery (${mode})`, async t => {
+    const h = await createHarness();
+    t.after(() => h.close());
+    await h.services.settings.update('orchestrator', { mode: 'headless' });
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    await finishTurn(h);
+    const { headless, runtime } = h.orchestrator;
+    headless.wakeDebounceMs = MIN;
+    const owner = await h.services.people.create({
+      name: 'Owner',
+      roles: ['owner'],
+    });
+    const item = await h.services.requests.post({
+      source: 'chat',
+      personId: owner.id,
+      fromLabel: owner.name,
+      text: 'obsolete instruction',
+    });
+    await waitUntil(
+      async () => {
+        const queued = await queuedMessages(runtime);
+        return queued.length === 1;
+      },
+      { what: 'queued owner instruction' }
+    );
+    if (mode.startsWith('closed during paste')) {
+      const paste = h.tmux.pasteText;
+      h.tmux.pasteText = async text => {
+        h.tmux.pasteText = paste;
+        await paste(text);
+        await h.services.requests.close(item.id, { by: 'owner' });
+      };
+    } else if (mode === 'reassigned') {
+      runtime.coordinator.owns = async () => false;
+      runtime.coordinator.share = async (member, pending) => ({
+        ...pending,
+        requests: [],
+      });
+    } else {
+      await h.services.requests.close(item.id, { by: 'owner' });
+      if (mode === 'reopened') {
+        await h.services.requests.reopen(item.id, { by: 'owner' });
+      }
+    }
+    if (mode === 'tmux' || mode.startsWith('closed during paste')) {
+      await h.services.settings.update('orchestrator', { mode: 'tmux' });
+      await h.orchestrator.restart({ by: 'admin' });
+    }
+    await h.orchestrator.tick();
+    await finishTurn(h);
+    const remaining = await queuedMessages(runtime);
+    assert.deepEqual(remaining, []);
+    for (const turn of h.provider.turns) {
+      assert.doesNotMatch(String(turn.initialPrompt), /obsolete instruction/u);
+    }
+    assert.equal(enters(h), 0);
+    assert.equal(runtime.guard.deliveredAt[requestKey(item)], undefined);
+    if (mode.startsWith('closed during paste')) {
+      const edited = mode.endsWith('with edit');
+      if (edited) {
+        h.tmux.state.pane = h.tmux.state.pane.replace(
+          'chars]',
+          'chars] my draft'
+        );
+      }
+      const pane = h.tmux.state.pane;
+      const next = await h.services.requests.post({
+        source: 'chat',
+        personId: owner.id,
+        fromLabel: owner.name,
+        text: 'next instruction',
+      });
+      for (let tick = 0; tick < 10; tick++) {
+        h.clock.advance(MIN);
+        await h.orchestrator.tick();
+      }
+      assert.equal(enters(h) > 0, !edited);
+      if (edited) {
+        assert.equal(h.tmux.state.pane, pane);
+      } else {
+        assert.ok(h.tmux.state.pane.includes(next.id));
+        assert.doesNotMatch(h.tmux.state.pane, /obsolete instruction/u);
+      }
+    }
+  });
+}
+
+for (const edited of [false, true]) {
+  it(`retires a direct owner paste after closure (edited: ${edited})`, async t => {
+    const h = await createHarness();
+    t.after(() => h.close());
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    const owner = await h.services.people.create({
+      name: 'Owner',
+      roles: ['owner'],
+    });
+    const paste = h.tmux.pasteText;
+    h.tmux.pasteText = async text => {
+      h.tmux.pasteText = paste;
+      await paste(text);
+      await h.services.requests.close(item.id, { by: 'owner' });
+    };
+    const item = await h.services.requests.post({
+      source: 'chat',
+      personId: owner.id,
+      fromLabel: owner.name,
+      text: 'obsolete instruction',
+    });
+    await waitUntil(() => Boolean(h.orchestrator.tmuxDriver.pendingTurn), {
+      what: 'direct paste awaiting confirmation',
+    });
+    if (edited) {
+      h.tmux.state.pane = h.tmux.state.pane.replace(
+        'chars]',
+        'chars] my draft'
+      );
+      assert.match(h.tmux.state.pane, /my draft/u);
+    }
+    const pane = h.tmux.state.pane;
+    const next = await request(h);
+    for (let tick = 0; tick < 10; tick++) {
+      h.clock.advance(MIN);
+      await h.orchestrator.tick();
+    }
+    assert.equal(enters(h), edited ? 0 : 1);
+    if (edited) {
+      assert.equal(h.tmux.state.pane, pane);
+    } else {
+      assert.ok(h.tmux.state.pane.includes(next.id));
+      assert.doesNotMatch(h.tmux.state.pane, /obsolete instruction/u);
+    }
+  });
+}
+
 describe('safe tmux input', () => {
   /** @type {Harness} */
   let h;
@@ -895,6 +1151,26 @@ describe('safe tmux input', () => {
     await h.close();
   });
 
+  for (const chip of [
+    '[Pasted Content 9999 chars]',
+    '[Pasted text #1 +8 lines]',
+    '[Pasted text]',
+  ]) {
+    it(`rejects an unrelated paste before Enter (${chip})`, async () => {
+      const paste = h.tmux.pasteText;
+      h.tmux.pasteText = async text => {
+        await paste(text);
+        h.tmux.state.pane = h.tmux.state.pane.replace(
+          /\[Pasted Content \d+ chars\]/u,
+          chip
+        );
+      };
+      const result = await h.orchestrator.tmuxDriver.typeLine('short\nmessage');
+      assert.equal(enters(h), 0);
+      assert.equal(result, 'uncertain');
+    });
+  }
+
   for (const history of [false, true]) {
     it(`delivers at the cursor-verified Codex send footer (history: ${history})`, async () => {
       h.provider.paneHints = createCodexAdapter().paneHints;
@@ -904,7 +1180,12 @@ describe('safe tmux input', () => {
         : full.split('\n').slice(-3).join('\n');
       h.tmux.captureWithCursor = async () => {
         const text = await h.tmux.capture({ ansi: true });
-        return { text, cursorRow: history ? 6 : 0, cursorColumn: 2 };
+        return {
+          text,
+          cursorRow: history ? 6 : 0,
+          cursorColumn: 2,
+          firstRow: 0,
+        };
       };
       decide(h, 'A777');
       for (let tick = 0; tick < 36; tick++) {
@@ -926,7 +1207,7 @@ describe('safe tmux input', () => {
       h.tmux.pasteText = async text => {
         await paste(text);
         h.tmux.state.pane = h.tmux.state.pane.replace(
-          '[Pasted text]',
+          /\[Pasted Content \d+ chars\]/u,
           () => text + extra
         );
       };
@@ -1187,6 +1468,20 @@ describe('durable headless delivery', () => {
         assert.equal(runtime.decidedApprovals.has('A777'), work === 'approval');
         assert.equal(h.countOf('orchestrator.nudged'), 0);
         assert.ok(runtime.lastError);
+        if (work === 'approval') {
+          for (let tick = 0; tick < 5; tick++) {
+            h.clock.advance(10_000);
+            await h.orchestrator.tick();
+            await finishTurn(h);
+          }
+          assert.equal(h.provider.turns.length, 2);
+          assert.equal(runtime.guard.deliveredAt['approval:A777'], undefined);
+          assert.ok(runtime.decidedApprovals.has('A777'));
+          h.clock.advance(10_000);
+          await h.orchestrator.tick();
+          await finishTurn(h);
+          assert.equal(h.provider.turns.length, 3);
+        }
       });
     }
   }

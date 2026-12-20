@@ -12,6 +12,7 @@ import {
   typedLine,
 } from './pane.mjs';
 import { confirmation, followTurn } from './tmux-receipt.mjs';
+import { retireInput } from './wake.mjs';
 
 /** @import { GuardState, PaneObservation, PaneView, Wake } from './types.d.ts' */
 /** @import { TmuxDriver } from './tmux-driver.mjs' */
@@ -91,12 +92,20 @@ const observeReceipt = async (driver, snapshot) => {
 export const readForGuard = async (driver, provider, activity) => {
   const { runtime } = driver;
   const hints = provider.paneHints;
-  const text = await driver.captureInput(hints).catch(async error => {
+  let text = await driver.captureInput(hints).catch(async error => {
     await observeReceipt(driver, '');
     throw error;
   });
   const now = runtime.clock.now();
   await observeReceipt(driver, text);
+  const owned = runtime.guard.outstanding;
+  if (owned?.obsolete && !driver.pendingTurn) {
+    const pane = reader(driver, hints, false);
+    if (pane.observe(text) === owned.input) {
+      await prepare(pane, owned.input);
+      text = await pane.capture();
+    }
+  }
   const input = observeInput(runtime.guard, text, hints);
   const { outstanding } = runtime.guard;
   const stuck = outstanding?.kind === 'direct' ? undefined : outstanding?.input;
@@ -219,6 +228,10 @@ const typeText = async (
   if (!verified) {
     return null;
   }
+  const valid = await wake.valid?.();
+  if (valid === false) {
+    return null;
+  }
   const before = await capture();
   if (!idle(before) || !leading()) {
     return null;
@@ -242,7 +255,7 @@ const typeText = async (
   await driver.sleep(driver.typeDelayMs);
   const pasted = await capture(before);
   const input = promptInput(pasted, hints) ?? '';
-  const chip = paste && pasteChip(input) ? input : '';
+  const chip = paste && pasteChip(input, text) ? input : '';
   if (blocked(classify(pasted)) || (!chip && !typedLine(pasted, text, hints))) {
     return null;
   }
@@ -300,16 +313,28 @@ const prepare = async (
 /**
  * @param {Reader} pane - Terminal
  * @param {string} input - Exact verified contents, including paste chips
- * @param {() => void} [onSubmit] - Record dispatch after the last safety check
+ * @param {Wake} wake - Revalidate before every attempt
  * @returns {Promise<boolean>} Whether Enter was attempted
  */
-const pressEnter = async (
+const submitEnter = async (
   { runtime, capture, unchanged, tmux, leading },
   input,
-  onSubmit
+  wake
 ) => {
   const verified = await runtime.stillLeader('submitting orchestrator input');
   if (!verified) {
+    return false;
+  }
+  const valid = await wake.valid?.();
+  if (valid === false) {
+    const owned = runtime.guard.outstanding;
+    if (
+      wake.kind === 'direct' &&
+      owned?.kind === 'direct' &&
+      owned.input === input
+    ) {
+      retireInput(runtime.guard);
+    }
     return false;
   }
   const current = await capture();
@@ -320,7 +345,7 @@ const pressEnter = async (
   ) {
     return false;
   }
-  onSubmit?.();
+  wake.onSubmit?.();
   try {
     await tmux.sendKeys('Enter');
   } catch {
@@ -381,6 +406,11 @@ export const submitLine = async (
   if (!prepared) {
     return 'deferred';
   }
+  /**
+   * @param {Reader} terminal - Terminal
+   * @param {string} input - Verified input
+   */
+  const pressEnter = (terminal, input) => submitEnter(terminal, input, wake);
   let typed = null;
   for (let attempt = 0; attempt < 3; attempt++) {
     if (!typed) {
@@ -390,7 +420,7 @@ export const submitLine = async (
         return 'uncertain';
       }
     }
-    const pressed = await pressEnter(pane, typed.input, wake.onSubmit);
+    const pressed = await pressEnter(pane, typed.input);
     if (!pressed) {
       if (wake.kind === 'direct') {
         followTurn(pane, { ...typed, text }, wake, pressEnter);
