@@ -132,6 +132,10 @@ In job prompts, ask for `npm run test:storybook` after changes to `web/`. For a 
 The full command always covers all four layouts, including in CI. A Vespiary job outside CI uses
 two workers by default. Set `VESPIARY_STORYBOOK_WORKERS=1` for less memory use.
 
+Serve the output of `npm run storybook:build` from the web root. The build includes Mermaid's
+sandboxed frame and its script. Apply the response policies from `.build/storybook/_headers`
+when configuring a static host.
+
 ## Docs
 
 The docs are in [docs/](docs/README.md): how they are organized, the page template, what is

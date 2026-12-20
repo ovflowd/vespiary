@@ -16,7 +16,6 @@ export type MarkdownProps = {
   softBreaks?: boolean;
   stickyHeader?: boolean;
   wrapCode?: boolean;
-  allowRemoteImages?: boolean;
   onTaskToggle?: (update: (source: string) => string) => void;
   anchorPrefix?: string;
 };
@@ -25,7 +24,6 @@ export type Node = {
   children: Node[];
   text?: string;
   href?: string;
-  title?: string;
   info?: string;
   align?: string;
   line?: number;

@@ -88,7 +88,7 @@ const checkTheme = async (element, compact) => {
     link: getComputedStyle(link).color,
     elements: [
       ...root.querySelectorAll(
-        'h3,h4,strong,em,s,input,blockquote,aside,details,summary,pre,table,hr,sup,.md-image-placeholder,.md-footnotes'
+        'h3,h4,strong,em,s,input,blockquote,aside,details,summary,pre,table,hr,sup,a[href="https://example.com/chart.png"],.md-footnotes'
       ),
     ].map(node => node.classList[0] || node.tagName.toLowerCase()),
   };
@@ -119,7 +119,7 @@ const checkTheme = async (element, compact) => {
       'pre',
       'table',
       'hr',
-      'md-image-placeholder',
+      'a',
       'sup',
       'md-footnotes',
     ],
@@ -138,7 +138,7 @@ export const Rich = {
       canvas.getByRole('checkbox', { name: 'Update the lockfile' })
     ).toBeDisabled();
     await expect(
-      canvas.getByText('A remote chart', { exact: false })
+      canvas.getByRole('link', { name: 'A remote chart' })
     ).toBeVisible();
     await waitFor(() =>
       expect(canvasElement.querySelector('.hljs-keyword')).toBeTruthy()

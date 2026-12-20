@@ -28,19 +28,19 @@ const WORD =
  * @param {string} href - Validated destination
  * @param {any} children - Its visible label
  * @param {MarkdownProps} props - Surface navigation settings
- * @param {{chip?: boolean, title?: string}} [options] - Presentation
+ * @param {{chip?: boolean}} [options] - Presentation
  * @returns {import('preact').VNode} The link
  */
-export const anchor = (href, children, props, { chip, title } = {}) =>
+export const anchor = (href, children, props, { chip } = {}) =>
   h(
     'a',
     {
       href,
-      title,
+      title: href,
       class: chip ? 'md-reference' : undefined,
       rel: 'noopener noreferrer nofollow',
       target:
-        /^(?:https?:|\/)/.test(href) ||
+        /^https?:/.test(href) ||
         (props.openRouteLinksInNewTab && href.startsWith('#/'))
           ? '_blank'
           : undefined,

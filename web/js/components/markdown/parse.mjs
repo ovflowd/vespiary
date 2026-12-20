@@ -18,7 +18,7 @@ const configured = () => {
   const instance = new MarkdownIt({
     html: false,
     linkify: true,
-    maxNesting: 24,
+    maxNesting: MARKDOWN_LIMITS.maxNesting,
   });
   instance.linkify.set({ fuzzyLink: true });
   instance.inline.ruler.before('text', 'plain_math', mathInlineRule);
@@ -66,7 +66,6 @@ const attributes = token => {
   const attrs = new Map(token.attrs ?? []);
   return {
     href: attrs.get(token.tag === 'img' ? 'src' : 'href'),
-    title: attrs.get('title'),
     align: /^text-align:(left|center|right)$/.exec(
       attrs.get('style') ?? ''
     )?.[1],
@@ -142,11 +141,14 @@ const leaf = (token, lines) => {
  * @param {Token[]} tokens - Parser output
  * @param {string[]} lines - Original source lines
  * @param {{ remaining: number }} budget - Shared depth-first token budget
+ * @param {number} depthLeft - Available container levels
  * @returns {Node[]} The renderable tree
  */
-const tree = (tokens, lines, budget) => {
-  /** @type {Node[]} */
-  const stack = [{ kind: 'root', children: [] }];
+const tree = (tokens, lines, budget, depthLeft) => {
+  /** @type {Node} */
+  const root = { kind: 'root', children: [] };
+  const stack = [root];
+  let nesting = 0;
   for (const token of tokens) {
     if (--budget.remaining < 0) {
       break;
@@ -159,12 +161,25 @@ const tree = (tokens, lines, budget) => {
       if (container) {
         decorateContainer(container, token);
       }
-      parent.children.push(...tree(token.children ?? [], lines, budget));
+      parent.children.push(
+        ...tree(
+          token.children ?? [],
+          lines,
+          budget,
+          Math.max(0, depthLeft - nesting)
+        )
+      );
     } else if (token.nesting === -1) {
-      if (stack.length > 1) {
+      if (nesting <= depthLeft) {
         stack.pop();
       }
+      nesting -= 1;
     } else if (token.nesting === 1) {
+      nesting += 1;
+      if (nesting > depthLeft) {
+        // Keep the text at the deepest retained level.
+        continue;
+      }
       const kind = tags.has(token.tag) ? token.tag : token.type;
       const node = {
         kind: token.hidden ? 'group' : kind,
@@ -181,7 +196,7 @@ const tree = (tokens, lines, budget) => {
       }
     }
   }
-  return stack[0]?.children ?? [];
+  return root.children;
 };
 
 /**
@@ -216,7 +231,12 @@ export const parseMarkdown = (input, mode = 'block') => {
       ? inlineParser.parseInline(source, {})
       : parser.parse(source, {});
   const budget = { remaining: MARKDOWN_LIMITS.maxNodes };
-  const nodes = tree(tokens, source.split(/\r\n|\r|\n/), budget);
+  const nodes = tree(
+    tokens,
+    source.split(/\r\n|\r|\n/),
+    budget,
+    MARKDOWN_LIMITS.maxNesting
+  );
   if (budget.remaining < 0) {
     nodes.push({ kind: 'preview_limit', children: [] });
   }

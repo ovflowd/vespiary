@@ -5,6 +5,7 @@
   "source": "dist/browser/markdown-it.esm.min.mjs (source map comment omitted)",
   "sha256": {
     "LICENSE": "792c48c5a849a15fdf9e37e8bcf9e6d1dd13b32b46c642a748a0a46a9919d473",
+    "THIRD_PARTY_NOTICES": "dab70e17a099962878abe65a4eeaa622bf173997fff6934c61596dc8d7cbde84",
     "markdown-it.esm.min.d.mts": "bfcec4ef8022c4a2e30bcb63215421f0c0f74b2a935cab8c808c5fc8b54fca16",
     "markdown-it.esm.min.mjs": "08c31303aadf376ae00f903722d12345d16c16e310ba2a8bd18c82769f4985e8"
   }

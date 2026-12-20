@@ -1,7 +1,6 @@
 import { h } from 'preact';
-import { useState } from 'preact/hooks';
 
-import { classes, html } from '../../lib/html.mjs';
+import { classes } from '../../lib/html.mjs';
 import { CopyButton } from '../buttons.mjs';
 import { CodeBlock } from './code.mjs';
 import { toggleTask } from './extensions.mjs';
@@ -107,34 +106,21 @@ const heading = (node, context, children) => {
 };
 
 /**
- * Displays an approved image or a privacy-preserving placeholder.
- * @param {{ node: Node, props: MarkdownProps }} options - Source and policy
- * @returns {any} The image or placeholder
+ * Uses navigation for images so rendering never fetches the source.
+ * @param {Node} node - Image metadata
+ * @param {MarkdownProps} props - Surface navigation settings
+ * @returns {any} The link or placeholder
  */
-const Image = ({ node, props }) => {
-  const [failed, setFailed] = useState(false);
+const imageLink = (node, props) => {
   const name = node.text || 'Image';
-  const origin = globalThis.location?.origin ?? 'https://vespiary.invalid';
-  const target = imageTarget(node.href ?? '', origin);
-  if (target?.kind === 'local' && !failed) {
-    return h('img', {
-      src: target.src,
-      alt: node.text ?? '',
-      title: node.title,
-      loading: 'lazy',
-      decoding: 'async',
-      /** Swaps a failed image for its placeholder. */
-      onError: () => setFailed(true),
-    });
-  }
-  return html`<span class="md-image-placeholder">
-    ${name} ·
-    ${
-      target?.kind === 'remote' && props.allowRemoteImages
-        ? anchor(target.src, 'Load image in a new tab', props)
-        : 'Image unavailable'
-    }
-  </span>`;
+  const href = imageTarget(node.href ?? '');
+  return href
+    ? anchor(href, name, props)
+    : h(
+        'span',
+        { class: 'md-image-placeholder' },
+        `${name} · Image unavailable`
+      );
 };
 
 /**
@@ -282,19 +268,6 @@ const element = (node, prefix, children) => {
 };
 
 /**
- * Recovers a percent-encoded section name after Markdown-it normalizes a URL.
- * @param {string} href - A validated fragment
- * @returns {string} The local section name
- */
-const fragmentName = href => {
-  try {
-    return decodeURIComponent(href.slice(1));
-  } catch {
-    return href.slice(1);
-  }
-};
-
-/**
  * Handles approved links and offers autolinks to the reference resolver.
  * @param {Node} node - A parsed link
  * @param {Context} context - Document state
@@ -306,19 +279,12 @@ const link = (node, context, children) => {
   if (!href) {
     return children;
   }
-  if (href.startsWith('#') && !href.startsWith('#/')) {
-    return jump(
-      `${context.prefix}-${slugOf(fragmentName(href))}`,
-      children,
-      context.props
-    );
-  }
   const chip =
     /^https?:/.test(href) &&
     /^(?:https?:\/\/|www\.)/i.test(label(node.children))
       ? resolved({ kind: 'url', value: href }, context.props)
       : null;
-  return chip || anchor(href, children, context.props, { title: node.title });
+  return chip || anchor(href, children, context.props);
 };
 
 /**
@@ -360,7 +326,7 @@ export const renderNodes = (nodes, context, linked = false) =>
       case 'code_inline':
         return h('code', null, node.text);
       case 'image':
-        return linked ? node.text : h(Image, { key: node.href, node, props });
+        return linked ? node.text : imageLink(node, props);
       case 'code':
         return code(node, props);
       case 'footnote_ref':

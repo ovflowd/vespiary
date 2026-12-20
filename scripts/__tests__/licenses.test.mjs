@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempDisposableSync, writeFileSync } from 'node:fs';
+import { mkdtempDisposableSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
@@ -22,6 +22,30 @@ it('rejects unknown and incompatible licenses and unlisted assets or vendor file
     'web/vendor/redoc/extra.js',
   ]) {
     assert.throws(() => checkFiles([file]), /asset source|vendor file/);
+  }
+});
+
+it('ships the Markdown-it bundled dependency notices in the release', () => {
+  const dir = 'web/vendor/markdown-it';
+  checkFiles([`${dir}/THIRD_PARTY_NOTICES`]);
+  const vendor = notices(dir).replaceAll(/[ \t]+$/gm, '');
+  const release = readFileSync('THIRD_PARTY_NOTICES', 'utf8');
+  assert.ok(release.includes(vendor));
+  for (const [component, credit] of [
+    ['@oxc-project/runtime', 'Sebastian McKenzie'],
+    ['entities', 'Felix Böhm'],
+    ['linkify-it', 'Vitaly Puzrin'],
+    ['mdurl', 'Alex Kocharin'],
+    ['punycode.js', 'Mathias Bynens'],
+    ['rolldown', 'VoidZero Inc.'],
+    ['uc.micro', 'Mathias Bynens'],
+  ]) {
+    const section = vendor
+      .split('\n--------------------\n')
+      .find(part => part.trimStart().startsWith(`${component}@`));
+    assert.ok(section, component);
+    assert.ok(section.includes(credit), component);
+    assert.match(section, /hereby granted|redistribution and use/i);
   }
 });
 

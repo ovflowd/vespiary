@@ -10,8 +10,6 @@ import { imageTarget, safeHref } from '../markdown/urls.mjs';
 
 /** @import { MarkdownProps, Node } from '../markdown/types.d.ts' */
 
-const origin = 'https://vespiary.example';
-
 /** @param {Node[]} nodes - Markdown AST
  * @returns {Node[]} Flattened tree */
 const walk = nodes => nodes.flatMap(node => [node, ...walk(node.children)]);
@@ -31,6 +29,38 @@ const rendered = (source, props = {}) =>
   });
 
 describe('CommonMark and GFM', () => {
+  it('caps nesting across block and inline tokens while preserving readable text', () => {
+    const body = `${'**inner '.repeat(60)}center${' end**'.repeat(60)}`;
+    for (const [mode, prefix] of /** @type {const} */ ([
+      ['inline', ''],
+      ['block', ''],
+      ['block', '> > > '],
+    ])) {
+      const source = `${prefix}${body} after **sibling**`;
+      const nodes = parseMarkdown(source, mode);
+      let level = nodes;
+      let depth = 0;
+      while (level.some(node => node.children.length)) {
+        depth += 1;
+        level = level.flatMap(node => node.children);
+      }
+      assert.equal(depth, MARKDOWN_LIMITS.maxNesting, mode);
+      assert.equal(
+        walk(nodes)
+          .map(node => node.text ?? '')
+          .join(''),
+        `${'inner '.repeat(60)}center${' end'.repeat(60)} after sibling`
+      );
+      const sibling = walk(nodes).find(node => node.text === 'sibling');
+      assert.ok(sibling);
+      assert.ok(
+        walk(nodes).some(
+          node => node.kind === 'strong' && node.children.includes(sibling)
+        )
+      );
+    }
+  });
+
   it('handles reference links, loose and tight lists, and nested emphasis', () => {
     const source =
       '[commonmark][spec]\n\n[spec]: https://spec.commonmark.org/\n\n3. ***one***\n\n4. two';
@@ -74,6 +104,29 @@ describe('CommonMark and GFM', () => {
     assert.equal(nodes.find(node => node.kind === 'footnote_open')?.id, '1');
   });
 
+  it('keeps footnote numbering and backlinks intact during details code span lookahead', () => {
+    for (const intro of ['Intro ^[note] `x`', '[^a]: note\n\nIntro [^a] `x`']) {
+      const source = `${intro}\n<details>\n<summary>Example</summary>\nBody\n</details>`;
+      const nodes = walk(parseMarkdown(source));
+      assert.deepEqual(
+        nodes
+          .filter(node => node.kind === 'footnote_open')
+          .map(node => node.id),
+        ['1'],
+        source
+      );
+      for (const kind of ['footnote_ref', 'footnote_anchor']) {
+        assert.deepEqual(
+          nodes
+            .filter(node => node.kind === kind)
+            .map(node => [node.start, node.line]),
+          [[1, 0]],
+          source
+        );
+      }
+    }
+  });
+
   it('recognizes safe details, alerts and hard breaks', () => {
     const source =
       '<details>\n<summary>**Read on**</summary>\n\nMore  \ntext\nsoft\n\n</details>\n\n> [!TIP]\n> Try it.';
@@ -90,6 +143,212 @@ describe('CommonMark and GFM', () => {
       nodes.find(node => node.kind === 'summary')?.children[0]?.kind,
       'strong'
     );
+  });
+
+  it('matches details tags within their container and preserves code and prose', () => {
+    const open = '<details>\n<summary>Summary</summary>';
+    const close = '</details>';
+    for (const [sample, source, hasDetails, code] of /** @type {const} */ ([
+      [
+        'lazy quote continuation',
+        `> ${open.replace('\n', '\n> ')}\nOutside prose.\n${close}`,
+        false,
+      ],
+      [
+        'quote without a summary inside it',
+        `> ${open}\n> Outside prose.\n> ${close}`,
+        false,
+      ],
+      [
+        'lazy list continuation',
+        `- ${open.replace('\n', '\n  ')}\nOutside prose.\n  ${close}`,
+        false,
+      ],
+      [
+        'close after a list item',
+        `- ${open.replace('\n', '\n  ')}\n\nOutside prose.\n${close}`,
+        false,
+      ],
+      [
+        'close inside a child list',
+        `${open}\n- Child\n  ${close}\n\nOutside prose.`,
+        false,
+      ],
+      [
+        'quote with a matching close',
+        `> ${open.replace('\n', '\n> ')}\n> Body\n> ${close}\n\nOutside prose.`,
+        true,
+      ],
+      [
+        'list with a matching close',
+        `- ${open.replace('\n', '\n  ')}\n\n  Body\n  ${close}\n\nOutside prose.`,
+        true,
+      ],
+      [
+        'close after a child list',
+        `${open}\n- Body\n${close}\nOutside prose.`,
+        true,
+      ],
+      [
+        'close after a table',
+        `${open}\n| Heading |\n| --- |\n| Body |\n${close}\nOutside prose.`,
+        true,
+      ],
+      [
+        'backtick fence',
+        `${open}\n\`\`\`\`html\n${close}\n\`\`\`\n<details>\n\`\`\`\`\nBody\n${close}\nOutside prose.`,
+        true,
+        `${close}\n\`\`\`\n<details>\n`,
+      ],
+      [
+        'tilde fence inside a child list',
+        `${open}\n- ~~~html\n  ${close}\n  ~~~\nBody\n${close}\nOutside prose.`,
+        true,
+        `${close}\n`,
+      ],
+      [
+        'indented code',
+        `${open}\n\n\t${close}\n\nBody\n${close}\nOutside prose.`,
+        true,
+        `${close}\n`,
+      ],
+      [
+        'unclosed fence',
+        `${open}\n~~~html\n${close}\nOutside prose.\n`,
+        false,
+        `${close}\nOutside prose.\n`,
+      ],
+    ])) {
+      const nodes = walk(parseMarkdown(source));
+      const details = nodes.find(node => node.kind === 'details');
+      assert.equal(Boolean(details), hasDetails, sample);
+      assert.ok(
+        nodes.some(node => node.text?.includes('Outside prose.')),
+        sample
+      );
+      assert.equal(
+        walk(details?.children ?? []).some(node =>
+          node.text?.includes('Outside prose.')
+        ),
+        false,
+        sample
+      );
+      if (code) {
+        assert.ok(
+          nodes.some(node => node.kind === 'code' && node.text === code),
+          sample
+        );
+      }
+    }
+  });
+
+  for (const tag of ['<details>', '</details>']) {
+    it(`keeps ${tag} inside a multiline code span in a disclosure`, () => {
+      const source = [
+        '<details>',
+        '<summary>Summary</summary>',
+        '``before `',
+        tag,
+        'after``',
+        '',
+        'Body prose.',
+        '</details>',
+        'Outside prose.',
+      ].join('\n');
+      const nodes = parseMarkdown(source);
+      assert.deepEqual(
+        nodes.map(node => node.kind),
+        ['details', 'p']
+      );
+      const body = walk(nodes[0].children);
+      assert.ok(
+        body.some(
+          node =>
+            node.kind === 'code_inline' &&
+            node.text === `before \` ${tag} after`
+        )
+      );
+      assert.ok(body.some(node => node.text === 'Body prose.'));
+      assert.equal(nodes[1].children[0].text, 'Outside prose.');
+    });
+
+    it(`keeps ${tag} inside a multiline code span in an image description`, () => {
+      const nodes = parseMarkdown(
+        [
+          '<details>',
+          '<summary>Summary</summary>',
+          '![`start',
+          tag,
+          'end`](https://example.org)',
+          '',
+          'Body',
+          '</details>',
+          'Outside',
+        ].join('\n')
+      );
+      assert.deepEqual(
+        nodes.map(node => node.kind),
+        ['details', 'p']
+      );
+      const body = walk(nodes[0].children);
+      assert.equal(
+        body.find(node => node.kind === 'image')?.text,
+        `start ${tag} end`
+      );
+      assert.ok(body.some(node => node.text === 'Body'));
+      assert.equal(nodes[1].children[0].text, 'Outside');
+    });
+  }
+
+  it('keeps complete disclosure markup literal in multiline code spans', () => {
+    const tags = ['<details>', '<summary>Example</summary>', '</details>'];
+    for (const [first, rest] of [
+      ['', ''],
+      ['- ', '  '],
+      ['> ', '> '],
+    ]) {
+      for (const image of [false, true]) {
+        const source = [
+          '<details>',
+          '<summary>Outer</summary>',
+          first + (image ? '![`start' : '`start'),
+          ...tags.map(tag => rest + tag),
+          rest + (image ? 'end`](https://example.org)' : 'end`'),
+          '</details>',
+          'Outside',
+        ].join('\n');
+        const nodes = parseMarkdown(source);
+        assert.deepEqual(
+          nodes.map(node => node.kind),
+          ['details', 'p'],
+          source
+        );
+        const body = walk(nodes[0].children);
+        assert.ok(!body.some(node => node.kind === 'details'), source);
+        const kind = image ? 'image' : 'code_inline';
+        assert.deepEqual(
+          body.filter(node => node.kind === kind).map(node => node.text),
+          [`start ${tags.join(' ')} end`],
+          source
+        );
+      }
+    }
+  });
+
+  it('uses the disclosure closer when backticks do not form a code span', () => {
+    for (const [before, after] of [
+      ['``before', 'after`'],
+      ['\\`before', 'after`'],
+      ['`before', '\nafter`'],
+    ]) {
+      const source = `<details>\n<summary>Summary</summary>\n${before}\n</details>\n${after}`;
+      const nodes = parseMarkdown(source);
+      assert.deepEqual(
+        nodes.map(node => node.kind),
+        ['details', 'p']
+      );
+      assert.equal(nodes[1].children[0].text, after.trim());
+    }
   });
 
   it('leaves unfinished fences readable and recognizes a table once its delimiter arrives', () => {
@@ -158,9 +417,7 @@ describe('CommonMark and GFM', () => {
 describe('Markdown trust boundaries', () => {
   for (const [href, target, defaultTarget] of [
     ['#/queue', '_blank', undefined],
-    ['/#/queue', '_blank', '_blank'],
-    ['/help', '_blank', '_blank'],
-    ['#section', undefined, undefined],
+    ['/#/queue', '_blank', undefined],
   ]) {
     it(`sets the draft-friendly link target for ${href}`, () => {
       const source = `[Read more](${href})`;
@@ -196,23 +453,30 @@ describe('Markdown trust boundaries', () => {
     }
   });
 
-  it('forces safe destinations and fixed external link attributes', () => {
-    const [
-      {
-        props: {
-          children: [link],
-        },
-      },
-    ] = rendered('[site](https://example.org)');
-    assert.deepEqual(
-      { href: link.props.href, rel: link.props.rel, target: link.props.target },
-      {
-        href: 'https://example.org/',
-        rel: 'noopener noreferrer nofollow',
-        target: '_blank',
-      }
-    );
+  it('uses the permitted destination for link, chip, and image tooltips', () => {
+    const destination = 'https://example.org/';
+    for (const [source, props, label] of /** @type {const} */ ([
+      ['[Guide](https://example.org "Documentation")', {}, 'Guide'],
+      ['@guide', { resolveReference: () => ({ href: destination }) }, '@guide'],
+      ['![Chart](https://example.org "Documentation")', {}, 'Chart'],
+      ['![Chart](http://example.org "Documentation")', {}, 'Chart'],
+    ])) {
+      /** @type {any[]} */
+      const children = rendered(source, props)[0].props.children;
+      const link = children.flat(2).find(node => node?.type === 'a');
+      const href = source.includes('(http:')
+        ? 'http://example.org/'
+        : destination;
+      assert.ok(link, source);
+      assert.equal(link.props.href, href, source);
+      assert.equal(link.props.title, href, source);
+      assert.equal(link.props.target, '_blank', source);
+      assert.equal(link.props.rel, 'noopener noreferrer nofollow', source);
+      assert.equal(link.props.src, undefined, source);
+      assert.equal(String(link.props.children), label, source);
+    }
     assert.equal(safeHref('#/jobs/job'), '#/jobs/job');
+    assert.equal(safeHref('/#/jobs/job'), '#/jobs/job');
     assert.equal(
       safeHref('mailto:docs@example.com'),
       'mailto:docs@example.com'
@@ -223,34 +487,39 @@ describe('Markdown trust boundaries', () => {
       'file:///path',
       'https://user@example.com',
       '//example.com',
+      '/help',
+      '#section',
       '/\\example.com',
       'https://a.example/\u202etest',
     ]) {
       assert.equal(safeHref(value), null, value);
     }
+    for (const [source, props, label] of /** @type {const} */ ([
+      ['[Guide](/help)', {}, 'Guide'],
+      ['@guide', { resolveReference: () => ({ href: '/help' }) }, '@guide'],
+    ])) {
+      /** @type {any[]} */
+      const children = rendered(source, props)[0].props.children;
+      assert.equal(children.flat(Infinity).join(''), label, source);
+    }
+    const [image] = rendered('![Chart](data:image/png;base64,AAAA)')[0].props
+      .children;
+    assert.equal(image.type, 'span');
+    assert.equal(image.props.src, undefined);
   });
 
-  it('permits only supported data images and the local artifact prefix', () => {
-    assert.equal(
-      imageTarget('data:image/png;base64,AAAA', origin)?.kind,
-      'local'
-    );
-    assert.equal(imageTarget('data:image/svg+xml;base64,AAAA', origin), null);
-    assert.equal(
-      imageTarget(
-        `data:image/png;base64,${'A'.repeat(MARKDOWN_LIMITS.dataImageChars)}`,
-        origin
-      ),
-      null
-    );
-    assert.equal(
-      imageTarget('/api/v1/jobs/j_123/artifacts/plot.png', origin)?.kind,
-      'local'
-    );
-    assert.equal(imageTarget('/api/v1/jobs/j_123/settings', origin), null);
-    assert.equal(
-      imageTarget('https://images.example.com/plot.png', origin)?.kind,
-      'remote'
-    );
+  it('leaves unavailable job artifact images as text without a request destination', () => {
+    for (const path of [
+      '/api/v1/jobs/j_123/artifacts/plot.png',
+      '/api/v1/jobs/j_123/artifacts/charts/plot.png',
+      '/api/v1/jobs/j_123/settings',
+    ]) {
+      const [image] = rendered(`![Chart](${path})`)[0].props.children;
+      assert.equal(imageTarget(path), null, path);
+      assert.equal(image.type, 'span', path);
+      assert.equal(image.props.children, 'Chart · Image unavailable', path);
+      assert.equal(image.props.src, undefined, path);
+      assert.equal(image.props.href, undefined, path);
+    }
   });
 });

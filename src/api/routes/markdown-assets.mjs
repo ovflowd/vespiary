@@ -1,20 +1,20 @@
 export const MERMAID_ASSET = '/ui/vendor/mermaid/mermaid.mjs';
 
 const frameRoot = '/ui/js/components/markdown/';
-const framePage = `${frameRoot}diagram-frame.html`;
-const framePolicy = [
+export const MARKDOWN_FRAME_PAGE = `${frameRoot}diagram-frame.html`;
+export const MARKDOWN_FRAME_MODULE = `${frameRoot}diagram-frame.mjs`;
+export const markdownFrameContentPolicy = [
   "default-src 'none'",
   "script-src 'self'",
   "style-src 'unsafe-inline'",
   'img-src data:',
-  "frame-ancestors 'self'",
   "base-uri 'none'",
   "form-action 'none'",
-  'sandbox allow-scripts',
 ].join('; ');
+const framePolicy = `${markdownFrameContentPolicy}; frame-ancestors 'self'; sandbox allow-scripts`;
 
 const frameModules = new Set([
-  `${frameRoot}diagram-frame.mjs`,
+  MARKDOWN_FRAME_MODULE,
   `${frameRoot}diagram-svg.mjs`,
   `${frameRoot}limits.mjs`,
   MERMAID_ASSET,
@@ -27,7 +27,7 @@ const frameModules = new Set([
  * @returns {Record<string, string>} Response headers for the asset
  */
 export const markdownAssetHeaders = path => {
-  if (path === framePage) {
+  if (path === MARKDOWN_FRAME_PAGE) {
     return { 'content-security-policy': framePolicy };
   }
   return frameModules.has(path) ? { 'access-control-allow-origin': '*' } : {};

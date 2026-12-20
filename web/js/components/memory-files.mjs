@@ -172,7 +172,11 @@ const ImportDialog = props => {
             ${plan.sections.map(
               section =>
                 html`<strong>${section.title}</strong>
-                  <${Markdown} source=${section.body} variant="compact" />`
+                  <${Markdown}
+                    source=${section.body}
+                    variant="compact"
+                    openRouteLinksInNewTab
+                  />`
             )}`
         : null
     }

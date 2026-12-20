@@ -34,10 +34,11 @@ dashboard shows the source and a reason.
 ## Security and preview limits
 
 The renderer converts an allow-listed Markdown tree to dashboard elements and
-treats raw HTML as text. Web links open in a separate tab with no opener or
-referrer. The renderer accepts small base64 PNG, JPEG, GIF, and WebP images and
-allows same-origin job artifact image paths. External images show a placeholder.
-A surface can offer a link to open an external HTTPS image in a separate tab.
+treats raw HTML as text. It accepts HTTP, HTTPS, mailto, and dashboard route
+links. Hover over a link to see its destination. Web links open in a separate
+tab with no opener or referrer. Markdown images with HTTP or HTTPS addresses
+become links labeled with their alt text. The browser opens the image only
+when you follow the link.
 
 Mermaid runs in a sandboxed frame with its own CSP. Diagram directives that
 override configuration are disabled. The dashboard receives SVG drawing
