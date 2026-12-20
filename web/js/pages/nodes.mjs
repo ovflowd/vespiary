@@ -244,6 +244,7 @@ const NodeGrid = ({ nodes, selfId, open, reload }) => {
     ${nodes.map(
       node =>
         html`<${NodeCard}
+          reload=${reload}
           key=${node.id}
           node=${node}
           status=${html`<${ReachBadge} node=${node} selfId=${selfId} />`}

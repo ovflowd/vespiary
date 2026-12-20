@@ -1,6 +1,6 @@
 import { AgentLabel } from '../components/agent-label.mjs';
 import { Entry, KeyValues } from '../components/key-values.mjs';
-import { NodeCard } from '../components/node-card.mjs';
+import { ActiveJobList, NodeCard } from '../components/node-card.mjs';
 import { Notice } from '../components/notice.mjs';
 import { PagingFooter, useWindowedList } from '../components/paging.mjs';
 import { Skeleton } from '../components/skeleton.mjs';
@@ -29,7 +29,7 @@ import { html } from '../lib/html.mjs';
 import { alerts } from '../lib/live.mjs';
 import { loadCluster } from '../lib/node-stats.mjs';
 import { isAdmin, pageAllowed } from '../lib/rights.mjs';
-import { href, jobPath } from '../lib/router.mjs';
+import { href } from '../lib/router.mjs';
 import { status } from '../lib/status.mjs';
 import { MAIN, orchestratorPath } from './orchestrator/fleet.mjs';
 import { Activity } from './overview/activity.mjs';
@@ -252,18 +252,11 @@ const RunningJobs = () => {
         empty=${!items.length}
         fallback=${html`<p class="muted small">Nothing is running.</p>`}
       >
-        <ul class="bar-list">
-          ${items.map(
-            job =>
-              html`<li class="row between small">
-                <a href=${href(jobPath(job.id))}>${job.title}</a>
-                <span class="muted"
-                  ><${AgentLabel} agent=${job} /> ·
-                  <${Time} at=${job.startedAt}
-                /></span>
-              </li>`
-          )}
-        </ul>
+        <${ActiveJobList}
+          jobs=${items}
+          label="Running jobs"
+          reload=${running.reload}
+        />
       <//>
     </div>
   <//>`;
@@ -295,7 +288,7 @@ export const Hosts = ({ nodes, total }) => {
         fallback=${html`<${Empty} title="No nodes yet" />`}
       >
         <div class="grid overview-hosts">
-          ${list.map(node => html`<${NodeCard} node=${node} jobLimit=${node.jobCapacity?.limit ?? node.capacity ?? undefined} />`)}
+          ${list.map(node => html`<${NodeCard} node=${node} reload=${nodes.reload} jobLimit=${node.jobCapacity?.limit ?? node.capacity ?? undefined} />`)}
         </div>
       <//>
     </div>

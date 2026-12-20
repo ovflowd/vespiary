@@ -7,13 +7,11 @@ import { ApprovalNotice } from '../../pages/job/approval-notice.mjs';
 import { LogPanel, LogView } from '../../pages/job/log-view.mjs';
 import { LogsPage } from '../../pages/logs.mjs';
 import { WriteRow } from '../../pages/projects/writes-panel.mjs';
-import { JobsTable } from '../../pages/queue.mjs';
 import { RequestList } from '../../pages/requests.mjs';
 import { JobHistory } from '../../pages/runners/kinds/github-runners.mjs';
 import { TokenRow } from '../../pages/security/tokens-panel.mjs';
 import { ApprovalCard } from '../approval-card.mjs';
 import { ThreadItems } from '../chat/thread.mjs';
-import { ConfirmHost } from '../dialog.mjs';
 import { PatchTable } from '../diff-view.mjs';
 import { NodeCard } from '../node-card.mjs';
 import { Pagination } from '../pagination.mjs';
@@ -31,7 +29,6 @@ export default {
     PersonCard,
     TreeView,
     RequestList,
-    JobsTable,
     WriteRow,
     TokenRow,
     JobHistory,
@@ -39,17 +36,6 @@ export default {
 };
 
 const now = Date.now();
-const job = {
-  id: 'j_demo',
-  projectId: 'web',
-  title: 'Verify deployment',
-  provider: 'codex',
-  position: 1,
-  createdAt: now,
-  finishedAt: now,
-  attempts: 0,
-  maxAttempts: 1,
-};
 const request = {
   id: 'rq_demo',
   title: 'Check release',
@@ -119,130 +105,6 @@ const records = rows => ({
         change=${() => {}}
       />`,
 });
-/** @type {import('@storybook/preact-vite').StoryObj<typeof JobsTable>} */
-export const ActiveQueue = {
-  render: () =>
-    html`<${JobsTable}
-        active
-        list=${[{ ...job, state: 'queued', model: 'gpt-6.3-astra', kind: 'review', priority: 2 }]}
-        projects=${[]}
-      /><${ConfirmHost} />`,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const menu = canvas.queryByRole('button', {
-      name: `Actions for ${job.title}`,
-    });
-    if (menu) {
-      await userEvent.click(menu);
-    }
-    const cancel = canvas.getByRole('button', { name: `Cancel ${job.title}` });
-    cancel.focus();
-    const hint = await canvas.findByRole('tooltip', { name: 'Cancel' });
-    await expect(hint).toBeVisible();
-    await userEvent.keyboard('{Enter}');
-    const dialog = await within(document.body).findByRole('dialog', {
-      name: `Cancel “${job.title}”?`,
-    });
-    await expect(
-      within(dialog).getByRole('button', { name: 'Cancel job' })
-    ).toBeVisible();
-    await userEvent.click(
-      within(dialog).getByRole('button', { name: 'Cancel' })
-    );
-  },
-};
-
-/**
- * @param {string} action - Editor to open from the first row
- * @param {boolean} scroll - Scroll the row away or press Escape with the menu open
- * @returns {import('@storybook/preact-vite').StoryObj<typeof JobsTable>} The phone interaction
- */
-const queueDialog = (action, scroll) => ({
-  parameters: {
-    viewport: {
-      options: {
-        phone: {
-          name: 'Phone',
-          styles: { width: '390px', height: '844px' },
-          type: 'mobile',
-        },
-      },
-    },
-  },
-  globals: { viewport: { value: 'phone', isRotated: false } },
-  render: () =>
-    html`<${JobsTable}
-      active
-      projects=${[]}
-      list=${Array.from({ length: 35 }, (_, i) => ({
-        ...job,
-        id: `j_${i}`,
-        title: `Job ${i + 1}`,
-        position: i + 1,
-        state: 'queued',
-        priority: 0,
-      }))}
-    />`,
-  play: async ({ canvasElement }) => {
-    const row = /** @type {HTMLElement} */ (
-      canvasElement.querySelector('tbody tr')
-    );
-    const first = within(row);
-    const menu = first.getByRole('button', { name: 'Actions for Job 1' });
-    await userEvent.click(menu);
-    await userEvent.click(first.getByTitle(action));
-    const dialog = first.getByRole('dialog');
-    if (!(dialog instanceof HTMLDialogElement)) {
-      throw new Error('Expected a native dialog');
-    }
-    await expect(dialog.matches(':modal')).toBe(true);
-    if (scroll) {
-      try {
-        window.scrollBy(0, row.getBoundingClientRect().bottom + 100);
-        await waitFor(() =>
-          expect(menu).toHaveAttribute('aria-expanded', 'false')
-        );
-        await expect(row.getBoundingClientRect().bottom).toBeLessThan(0);
-        await expect(dialog.getBoundingClientRect().width).toBeGreaterThan(0);
-        await expect(dialog).toBeVisible();
-        await userEvent.click(
-          within(dialog).getByRole('button', { name: 'Cancel' })
-        );
-      } finally {
-        window.scrollTo(0, 0);
-      }
-    } else {
-      // Synthetic key events need the browser's default close request.
-      const escape = new KeyboardEvent('keydown', {
-        key: 'Escape',
-        bubbles: true,
-        cancelable: true,
-      });
-      if (document.activeElement?.dispatchEvent(escape)) {
-        dialog.requestClose();
-      }
-    }
-    await waitFor(() =>
-      expect(document.querySelector('dialog:modal')).toBeNull()
-    );
-    menu.focus();
-    await expect(menu).toHaveFocus();
-  },
-});
-
-export const ScrollWithPriority = queueDialog('Priority', true);
-export const ScrollWithModel = queueDialog('Model', true);
-export const EscapeFromPriority = queueDialog('Priority', false);
-export const EscapeFromModel = queueDialog('Model', false);
-
-export const HistoryQueue = records(
-  () =>
-    html`<${JobsTable}
-      active=${false}
-      list=${[{ ...job, state: 'succeeded' }]}
-      projects=${[]}
-    />`
-);
 export const OpenRequests = records(
   () => html`<${RequestList} items=${[request]} status="open" />`
 );
@@ -470,7 +332,6 @@ const PrefetchExample = () => {
     'queue',
     {
       items: Array.from({ length: 50 }, (_, id) => ({
-        ...job,
         id: String(id),
         state: 'queued',
       })),
@@ -479,7 +340,7 @@ const PrefetchExample = () => {
     async () => {
       setRequests(n => n + 1);
       await gate.promise;
-      return { items: [{ ...job, state: 'queued' }], next: null };
+      return { items: [{ id: 'next', state: 'queued' }], next: null };
     }
   );
   return html`<button type="button" onClick=${() => gate.resolve(undefined)}>
@@ -496,7 +357,7 @@ const PrefetchExample = () => {
           item =>
             html`<tr>
               <td>${item.state}</td>
-              <td>${item.title}</td>
+              <td>${item.id}</td>
             </tr>`
         )}
       <//>

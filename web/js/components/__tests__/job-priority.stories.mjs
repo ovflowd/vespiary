@@ -1,12 +1,9 @@
-import { expect, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { JobActions } from '../job-actions.mjs';
-import {
-  PriorityBadge,
-  PriorityButton,
-  PriorityDialog,
-} from '../job-priority.mjs';
+import { PriorityBadge, PriorityDialog } from '../job-priority.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -25,7 +22,7 @@ const JOB = {
 export default {
   title: 'Data/JobPriority',
   component: PriorityBadge,
-  subcomponents: { PriorityButton, PriorityDialog },
+  subcomponents: { PriorityDialog },
   render: () =>
     html`<p>
         ${JOB.title} <${PriorityBadge} priority=${2} />
@@ -63,7 +60,7 @@ export const QueuedJob = {
         'button'
       )
     ).toHaveLength(4);
-    for (const action of ['Model', 'Priority', 'Park', 'Cancel']) {
+    for (const action of ['Model', 'Priority', 'Park']) {
       const button = canvas.getByTitle(action);
       await expect(button).toHaveAccessibleName(
         new RegExp(`${action} .*${JOB.title}`)
@@ -71,6 +68,9 @@ export const QueuedJob = {
       await expect(button).toHaveAccessibleDescription(action);
       await expect(button.querySelector('svg')).toBeTruthy();
     }
+    await expect(canvas.getByTitle('Cancel job')).toHaveAccessibleName(
+      `Cancel job ${JOB.title}`
+    );
     await expect(up.title).toMatch(/takes its priority/);
 
     await userEvent.click(
@@ -83,5 +83,48 @@ export const QueuedJob = {
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Cancel' })
     );
+  },
+};
+
+/** @type {StoryObj<typeof PriorityBadge>} */
+export const PendingPrioritySave = {
+  render: () => html`<${JobActions} labelled job=${JOB} reload=${() => {}} />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const pending = Promise.withResolvers();
+    const post = api.post;
+    const send = fn(() => pending.promise);
+    api.post = send;
+    try {
+      await userEvent.click(
+        canvas.getByRole('button', { name: `Priority of ${JOB.title}` })
+      );
+      const dialog = await canvas.findByRole('dialog', {
+        name: 'Job priority',
+      });
+      const fields = within(dialog);
+      const input = fields.getByRole('spinbutton', { name: 'Priority' });
+      const save = fields.getByRole('button', { name: 'Set priority' });
+      await userEvent.clear(input);
+      await userEvent.type(input, '65');
+      await userEvent.click(save);
+      await expect(send).toHaveBeenCalledExactlyOnceWith(
+        `/jobs/${JOB.id}/priority`,
+        { priority: 65 }
+      );
+      await expect(input).toBeDisabled();
+      await expect(save).toBeDisabled();
+      input.closest('form')?.requestSubmit();
+      await expect(send).toHaveBeenCalledTimes(1);
+      /** @type {HTMLDialogElement} */ (dialog).requestClose();
+      await expect(dialog).toBeVisible();
+      await userEvent.type(input, '89');
+      await expect(input).toHaveValue(65);
+      pending.resolve({});
+      await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull());
+    } finally {
+      pending.resolve({});
+      api.post = post;
+    }
   },
 };

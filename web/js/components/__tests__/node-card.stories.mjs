@@ -5,6 +5,7 @@ import { NodeCapabilities } from '../../pages/nodes/capabilities.mjs';
 import { NodeActions } from '../../pages/nodes/node-actions.mjs';
 import { reachBadge } from '../../pages/nodes/reach.mjs';
 import { Hosts } from '../../pages/overview.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 import { NodeCard } from '../node-card.mjs';
 import { Badge } from '../ui.mjs';
 import { expectCardPadding } from './card-padding.mjs';
@@ -59,6 +60,7 @@ const NODES = [
     jobs: [
       {
         id: 'j_1',
+        state: 'running',
         title: 'Fix the flaky lock test',
         provider: 'codex',
         startedAt: Date.now() - 60_000,
@@ -80,6 +82,7 @@ const chartTop = card =>
 
 /** @type {Meta<typeof NodeCard>} */
 export default {
+  decorators: [story => html`${story()}<${ConfirmHost} />`],
   title: 'Pages/NodeCards',
   component: NodeCard,
   render: () =>
@@ -89,6 +92,7 @@ export default {
 
         return html`<${NodeCard}
           node=${item}
+          reload=${() => {}}
           status=${badge ? html`<${Badge} tone=${badge.tone} detail=${badge.detail}>${badge.text}<//>` : null}
         >
           <p class="chart-empty muted small">CPU history</p>
@@ -129,7 +133,7 @@ export const ModelSettings = {
         name: 'Model settings',
       });
       const actions = /** @type {HTMLElement} */ (
-        card.querySelector('.row-actions')
+        card.querySelector('.node-actions .row-actions')
       );
       const row = actions.getBoundingClientRect();
       await expect(
@@ -173,6 +177,9 @@ export const Grid = {
     await expect(
       canvas.getByRole('button', { name: 'Drain node-2' })
     ).toBeInTheDocument();
+    await expect(
+      canvas.getByRole('button', { name: /^Cancel job / })
+    ).toBeVisible();
     const files = canvas.getByRole('button', {
       name: 'Housekeeping on node-2',
     });
@@ -222,6 +229,7 @@ export const AtCapacity = {
       jobCapacity: { limit: 12, source: 'node', node: 12, runnerSlots: 0 },
       jobs: Array.from({ length: 13 }, (_, i) => ({
         id: String(i),
+        state: 'running',
         title: `Running job ${i}`,
         provider: 'demo',
       })),

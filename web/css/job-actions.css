@@ -1,0 +1,78 @@
+.compact-actions {
+  --control-sm: 2.2rem;
+  gap: 0.125rem;
+}
+.row-actions > button.icon.destructive {
+  --control-sm: 2.2rem;
+  color: var(--danger);
+  font-size: 1rem;
+}
+.row-actions > button.danger.destructive {
+  --control-sm: 2.2rem;
+  margin-inline-start: 0.5rem;
+  font-weight: 600;
+}
+.row-actions
+  > button.danger.destructive:is(:hover, :focus):not(
+    [aria-disabled],
+    :disabled
+  ) {
+  background: var(--danger);
+  color: var(--danger-contrast);
+}
+.job-header-bar > .job-header-actions {
+  margin-inline-start: auto;
+}
+.job-header-actions > .row-actions {
+  --control-sm: 2.2rem;
+}
+.job-moves > span {
+  align-self: center;
+  padding-inline: 0.55rem;
+  font-size: 0.85rem;
+}
+.job-moves {
+  display: flex;
+  border-radius: 0.45rem;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.job-moves > button.icon {
+  width: var(--control-sm);
+  height: var(--control-sm);
+  padding: 0;
+}
+.job-moves > button ~ button {
+  border-inline-start-color: var(--border);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+.row-actions
+  > button.icon.destructive:is(:hover, :focus-visible):not(
+    [aria-disabled],
+    :disabled
+  ) {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+@media (max-width: 600px) {
+  .job-title ~ .actions-cell {
+    position: sticky;
+    right: 0;
+    background: var(--surface);
+  }
+  .toggletip > .compact-actions {
+    max-width: 17rem;
+  }
+}
+.bar-list li.active-job {
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+.active-job > .muted {
+  grid-column: 1;
+}
+.active-job > .row-actions {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}

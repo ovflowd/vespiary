@@ -3,6 +3,7 @@ import { html } from '../lib/html.mjs';
 import { capacityLabel, nodeMetrics } from '../lib/node-stats.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { AgentLabel } from './agent-label.mjs';
+import { JobActions } from './job-actions.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { TunnelBadge } from './tunnel-status.mjs';
@@ -147,25 +148,26 @@ const NodeFacts = ({ node, metrics, running }) => {
 };
 
 /**
- * The jobs a node holds, linked.
+ * The active jobs on an overview or node card.
  *
- * @param {{ node: any, jobs: any[] }} props - The node and its jobs
+ * @param {{ jobs: any[], label: string, reload?: () => void }} props - Jobs, list name and refresh after cancelling
  * @returns {Markup} The list, or nothing when idle
  */
-const NodeJobs = ({ node, jobs }) => {
+export const ActiveJobList = ({ jobs, label, reload }) => {
   if (jobs.length === 0) {
     return null;
   }
 
-  return html`<ul class="bar-list" aria-label=${`Jobs on ${node.name}`}>
+  return html`<ul class="bar-list" aria-label=${label}>
     ${jobs.map(
       job =>
-        html`<li class="row between small">
+        html`<li key=${job.id} class="active-job small">
           <a href=${href(jobPath(job.id))}>${job.title}</a>
           <span class="muted"
             ><${AgentLabel} agent=${job} /> ·
             ${job.startedAt ? html`<${Time} at=${job.startedAt} />` : 'starting'}</span
           >
+          ${reload ? html`<${JobActions} job=${job} reload=${reload} />` : null}
         </li>`
     )}
   </ul> `;
@@ -178,12 +180,12 @@ const NodeJobs = ({ node, jobs }) => {
  * each child one more, so that in a `.node-grid` the same sections of the
  * cards in a row line up.
  *
- * @param {{ node: any, jobLimit?:number, status?: Markup, children?: Markup }} props - The
+ * @param {{ node: any, jobLimit?:number, reload?: () => void, status?: Markup, children?: Markup }} props - The
  * node, badges of the page's own for its header, and the sections below the
  * stats (chart, capabilities, actions)
  * @returns {Markup} The card
  */
-export const NodeCard = ({ node, jobLimit, status, children }) => {
+export const NodeCard = ({ node, jobLimit, reload, status, children }) => {
   const metrics = nodeMetrics(node.stats);
   /** @type {any[]} */
   const jobs = node.jobs ?? [];
@@ -217,7 +219,11 @@ export const NodeCard = ({ node, jobLimit, status, children }) => {
         detail=${html`<${DiskDetail} metrics=${metrics} />`}
       />
       <${NodeFacts} node=${node} metrics=${metrics} running=${jobs.length} />
-      <${NodeJobs} node=${node} jobs=${jobs.slice(0, jobLimit)} />
+      <${ActiveJobList}
+        label=${`Jobs on ${node.name}`}
+        jobs=${jobs.slice(0, jobLimit)}
+        reload=${reload}
+      />
     </div>
     ${children}
   </article>`;

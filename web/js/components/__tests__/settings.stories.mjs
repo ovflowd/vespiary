@@ -1,13 +1,18 @@
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { z } from 'zod';
 
-import { providersSchema } from '../../../../src/config/sections/agents.mjs';
+import {
+  orchestratorSchema,
+  providersSchema,
+  swarmSchema,
+} from '../../../../src/config/sections/agents.mjs';
 import { messagingSchema } from '../../../../src/config/sections/messaging.mjs';
 import { runnersSchema } from '../../../../src/config/sections/runners.mjs';
 import { html } from '../../lib/html.mjs';
 import { location, navigate } from '../../lib/router.mjs';
 import { SettingsPage } from '../../pages/settings.mjs';
 import { activityLimit } from '../../pages/settings/dashboard.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -35,8 +40,10 @@ const messaging = {
 
 const schemas = {
   messaging: messagingSchema,
+  orchestrator: orchestratorSchema,
   providers: providersSchema,
   runners: runnersSchema,
+  swarm: swarmSchema,
 };
 
 const save = fn();
@@ -224,6 +231,96 @@ const sectionSearch = (section, tab) => ({
 export const MessagingSearch = sectionSearch('messaging', 'progress');
 export const ProvidersSearch = sectionSearch('providers', 'grok');
 export const RunnersSearch = sectionSearch('runners', 'approval');
+
+/**
+ * Holds each response in the reset flow so the form can be checked during both.
+ * @param {'orchestrator' | 'swarm'} section - The section to reset
+ * @param {string} label - The field to edit
+ * @param {string} edit - The draft value
+ * @param {string | number} defaultValue - The reset field value
+ * @returns {StoryObj<typeof SettingsPage>} The reset interaction
+ */
+const resetPending = (section, label, edit, defaultValue) => {
+  const reset = fn();
+  const reload = fn();
+  let write = Promise.withResolvers();
+  let read = Promise.withResolvers();
+
+  return {
+    args: { section, tab: '' },
+    decorators: [story => html`${story()}<${ConfirmHost} />`],
+    beforeEach: () => {
+      const fetch = globalThis.fetch;
+      write = Promise.withResolvers();
+      read = Promise.withResolvers();
+      reset.mockClear();
+      reload.mockClear();
+      globalThis.fetch = async (input, init) => {
+        if (String(input).endsWith(`/settings/${section}`)) {
+          if (init?.method === 'PUT') {
+            reset();
+            await write.promise;
+          } else if (reset.mock.calls.length) {
+            reload();
+            await read.promise;
+          }
+        }
+        return fetch(input, init);
+      };
+      return () => {
+        write.resolve(undefined);
+        read.resolve(undefined);
+        globalThis.fetch = fetch;
+      };
+    },
+    play: async ({ canvasElement }) => {
+      const canvas = within(canvasElement);
+      const field = await canvas.findByLabelText(label, { exact: true });
+      const resetButton = canvas.getByRole('button', {
+        name: 'Reset to defaults',
+      });
+      const saveButton = canvas.getByRole('button', { name: /^Save / });
+      const discard = canvas.getByRole('button', { name: 'Discard changes' });
+      await userEvent.clear(field);
+      await userEvent.type(field, edit);
+      await expect(saveButton).toBeEnabled();
+      await userEvent.click(resetButton);
+      const confirm = await canvas.findByRole('button', {
+        name: /^Reset$/,
+      });
+      await userEvent.click(confirm);
+      await waitFor(() => expect(reset).toHaveBeenCalledTimes(1));
+      for (const control of [field, resetButton, saveButton, discard]) {
+        await expect(control).toBeDisabled();
+      }
+      write.resolve(undefined);
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+      for (const control of [field, resetButton, saveButton, discard]) {
+        await expect(control).toBeDisabled();
+      }
+      read.resolve(undefined);
+      await waitFor(() => expect(field).toBeEnabled());
+      await expect(field).toHaveValue(defaultValue);
+      await expect(saveButton).toBeDisabled();
+      await userEvent.clear(field);
+      await userEvent.type(field, edit);
+      await expect(saveButton).toBeEnabled();
+    },
+  };
+};
+
+export const SwarmResetPending = resetPending(
+  'swarm',
+  'Memory Tokens',
+  '2600',
+  1500
+);
+export const OrchestratorResetPending = resetPending(
+  'orchestrator',
+  'Prompt Append',
+  'New draft prompt',
+  ''
+);
 
 /** @type {StoryObj<typeof SettingsPage>} */
 export const Dashboard = {

@@ -132,7 +132,8 @@ describe('queue job row', () => {
     assert.deepEqual(actions, [
       ['Resume', 'play', false],
       ['Retry', 'refresh', false],
-      ['Cancel', 'stop', true],
+      ['Priority', 'flag', false],
+      ['Cancel job', 'cancel', true],
     ]);
   });
 

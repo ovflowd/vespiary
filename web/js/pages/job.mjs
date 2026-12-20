@@ -155,6 +155,7 @@ const JobView = ({ job, reload, tab, setTab }) =>
   html`<${JobHeader} job=${job}>
       <${MergeAction} key=${job.id} job=${job} />
       <${JobActions}
+        labelled
         job=${job}
         reload=${reload}
         onRerun=${(/** @type {any} */ next) => navigate(jobPath(next.id))}

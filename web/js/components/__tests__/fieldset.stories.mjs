@@ -1,5 +1,11 @@
 import { html } from '../../lib/html.mjs';
-import { CheckField, Fieldset, FormActions, TextField } from '../fields.mjs';
+import {
+  CheckField,
+  Fieldset,
+  FormActions,
+  FormLock,
+  TextField,
+} from '../fields.mjs';
 import { FormFooter } from '../forms/form-footer.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -8,7 +14,7 @@ import { FormFooter } from '../forms/form-footer.mjs';
 export default {
   title: 'Forms/Fieldset',
   component: Fieldset,
-  subcomponents: { FormActions, FormFooter },
+  subcomponents: { FormActions, FormFooter, FormLock },
   args: { legend: 'Swarm' },
   render: args =>
     html`<form

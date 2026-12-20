@@ -4,6 +4,7 @@ import { confirmAction } from '../../components/dialog.mjs';
 import {
   CheckField,
   FormActions,
+  FormLock,
   SelectField,
 } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
@@ -128,23 +129,24 @@ export const SwitchForm = ({ id, status, onSaved }) => {
   const set = (key, value) => setDraft({ ...draft, [key]: value });
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
-    <p class="muted">Each change takes effect on restart.</p>
-    <${SwitchFields} setDraft=${setDraft} draft=${draft} set=${set} />
-    <${FormError}
-      message=${form.error && html`<${StartFailure} source=${{ error: form.error, provider: draft.provider }} />`}
-    />
-    <${FormActions}>
-      <a class="button" href=${href('/settings/orchestrator')}
-        ><${Icon} name="settings" />All orchestrator settings</a
-      >
-      <button
-        type="submit"
-        class="primary"
-        disabled=${form.busy}
-        aria-busy=${form.busy ? 'true' : undefined}
-      >
-        Save
-      </button>
+    <${FormLock} busy=${form.busy}>
+      <p class="muted">Each change takes effect on restart.</p>
+      <${SwitchFields} setDraft=${setDraft} draft=${draft} set=${set} />
+      <${FormError}
+        message=${form.error && html`<${StartFailure} source=${{ error: form.error, provider: draft.provider }} />`}
+      />
+      <${FormActions}>
+        <a class="button" href=${href('/settings/orchestrator')}
+          ><${Icon} name="settings" />All orchestrator settings</a
+        >
+        <button
+          type="submit"
+          class="primary"
+          aria-busy=${form.busy ? 'true' : undefined}
+        >
+          Save
+        </button>
+      <//>
     <//>
   </form>`;
 };

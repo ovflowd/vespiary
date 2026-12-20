@@ -41,18 +41,11 @@
   min-height: 3rem;
   align-content: center;
 }
-.overview-orchestrator .meter-head,
-.overview-jobs .bar-list li {
+.overview-orchestrator .meter-head {
   display: flex;
   flex-wrap: wrap;
   column-gap: 0.5rem;
   overflow-wrap: anywhere;
-}
-
-@container page (max-width: 26rem) {
-  .overview-jobs .bar-list li > a {
-    flex-basis: 100%;
-  }
 }
 
 .activity-body {

@@ -1,7 +1,7 @@
 import { useImperativeHandle, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
-import { useResource } from '../lib/hooks.mjs';
+import { useResource, useSubmit } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { choices } from '../lib/model-choices.mjs';
 import { providerOptions, useNodes } from '../lib/provider-hosts.mjs';
@@ -10,7 +10,6 @@ import { toast, toastError } from '../lib/toast.mjs';
 import { ActionButton } from './buttons.mjs';
 import { DialogActions, Modal } from './dialog.mjs';
 import { Field, SelectField, ChipsField, TextField } from './fields.mjs';
-import { RowAction } from './row-actions.mjs';
 import { Badge } from './ui.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
@@ -168,29 +167,13 @@ export const ModelPicker = ({
 };
 
 /**
- * Opens the job provider and model editor from the row's actions.
- * @param {{job:any, denied?:string|null, show:()=>void}} props - Job and editor trigger
- * @returns {Markup} The action button
- */
-export const JobModelButton = ({ job, denied, show }) =>
-  html`<${RowAction}
-    icon="chip"
-    title="Model"
-    label=${`Model of ${job.title}`}
-    denied=${denied}
-    onClick=${show}
-  />`;
-
-/**
- * Edit the selected queued job without submitting a stale provider's model.
  * @param {{job:any, reload:()=>void, showRef:import('preact').RefObject<(() => void) | null>}} props - Job, refresh and editor trigger
- * @returns {Markup} The dialog
+ * @returns {Markup} The queued job’s provider and model dialog
  */
 export const JobModelDialog = ({ job, reload, showRef }) => {
   const [open, setOpen] = useState(false);
   const [provider, setProvider] = useState(job.provider);
-  const [target, setTarget] = useState(job);
-  const { model, effort } = target;
+  const [{ model, effort }, setTarget] = useState(job);
   const nodes = useNodes(open);
   /** Reset the draft on every open. */
   const show = () => {
@@ -199,8 +182,7 @@ export const JobModelDialog = ({ job, reload, showRef }) => {
     setOpen(true);
   };
   useImperativeHandle(showRef, () => show, [job]);
-  /** Save under the queue's state guard. */
-  const save = async () => {
+  const form = useSubmit(async () => {
     try {
       await api.post(`/jobs/${encodeURIComponent(job.id)}/model`, {
         provider,
@@ -212,12 +194,13 @@ export const JobModelDialog = ({ job, reload, showRef }) => {
     } catch (error) {
       toastError(error);
     }
-  };
+  });
   return html`<${Modal}
     open=${open}
     title="Job provider and model"
     onClose=${() => setOpen(false)}
-    onSubmit=${save}
+    onSubmit=${form.onSubmit}
+    busy=${form.busy}
   >
     <${SelectField}
       label="Provider"
@@ -259,8 +242,7 @@ export const PreferredModels = ({ provider }) => {
       toastError(error);
     }
   };
-  /** Patch only the ordered list. */
-  const save = async () => {
+  const form = useSubmit(async () => {
     if (version === null) {
       return;
     }
@@ -275,7 +257,7 @@ export const PreferredModels = ({ provider }) => {
     } catch (error) {
       toastError(error);
     }
-  };
+  });
   return html`<${ActionButton} class="small" onClick=${show}
       >Preferred models<//
     >
@@ -283,7 +265,8 @@ export const PreferredModels = ({ provider }) => {
       open=${version !== null}
       title=${`Preferred models for ${provider}`}
       onClose=${() => setVersion(null)}
-      onSubmit=${save}
+      onSubmit=${form.onSubmit}
+      busy=${form.busy}
     >
       <${ChipsField}
         label="Preferred models"
@@ -377,8 +360,7 @@ export const NodeModels = ({ node }) => {
       toastError(error);
     }
   };
-  /** Replace the edited node's rows. */
-  const save = async () => {
+  const form = useSubmit(async () => {
     try {
       const rows = (entry.value.nodeModels ?? []).filter(
         (/** @type {any} */ r) => r.nodeId !== node.id
@@ -396,7 +378,7 @@ export const NodeModels = ({ node }) => {
     } catch (error) {
       toastError(error);
     }
-  };
+  });
   return html`<button type="button" class="small" onClick=${open}>
       Model settings
     </button>
@@ -404,7 +386,8 @@ export const NodeModels = ({ node }) => {
       open=${Boolean(entry)}
       title=${`Models on ${node.name}`}
       onClose=${() => setEntry(null)}
-      onSubmit=${save}
+      onSubmit=${form.onSubmit}
+      busy=${form.busy}
     >
       <${ModelPreferences}
         values=${values}

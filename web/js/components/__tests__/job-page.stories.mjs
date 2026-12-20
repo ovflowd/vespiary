@@ -6,6 +6,7 @@ import { JobFileTabs, ResultBody } from '../../pages/job.mjs';
 import { JobDetailsCard, JobTimeline } from '../../pages/job/job-details.mjs';
 import { JobHeader, PromptCard } from '../../pages/job/job-header.mjs';
 import { LogPanel } from '../../pages/job/log-view.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 import { JobActions } from '../job-actions.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -65,6 +66,7 @@ The total rounded each line before summing. It now sums in cents and rounds once
 
 /** @type {Meta<typeof JobHeader>} */
 export default {
+  decorators: [story => html`${story()}<${ConfirmHost} />`],
   title: 'Pages/Job',
   component: JobHeader,
 };
@@ -87,7 +89,7 @@ export const RequestedBy = {
 export const Header = {
   render: () =>
     html`<${JobHeader} job=${JOB}>
-      <${JobActions} job=${JOB} reload=${() => {}} />
+      <${JobActions} labelled job=${JOB} reload=${() => {}} />
     <//>`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -106,7 +108,7 @@ export const HeaderRunning = {
     const job = { ...JOB, state: 'running' };
 
     return html`<${JobHeader} job=${job}>
-      <${JobActions} job=${job} reload=${() => {}} />
+      <${JobActions} labelled job=${job} reload=${() => {}} />
     <//>`;
   },
 };
@@ -148,7 +150,7 @@ export const LocalBranch = {
       },
     };
     return html`<${JobHeader} job=${job}>
-        <${JobActions} job=${job} reload=${() => {}} />
+        <${JobActions} labelled job=${job} reload=${() => {}} />
       <//>
       <${JobDetailsCard} job=${job} project=${PROJECT} />`;
   },

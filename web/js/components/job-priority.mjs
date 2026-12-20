@@ -1,11 +1,11 @@
 import { useImperativeHandle, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
+import { useSubmit } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { toast, toastError } from '../lib/toast.mjs';
 import { DialogActions, Modal } from './dialog.mjs';
 import { TextField } from './fields.mjs';
-import { RowAction } from './row-actions.mjs';
 import { Badge } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -31,20 +31,6 @@ export const PriorityBadge = ({ priority }) => {
 };
 
 /**
- * Opens the job priority editor from the row's actions.
- * @param {{job:any, denied?:string|null, show:()=>void}} props - Job and editor trigger
- * @returns {Markup} The action button
- */
-export const PriorityButton = ({ job, denied, show }) =>
-  html`<${RowAction}
-    icon="flag"
-    title="Priority"
-    label=${`Priority of ${job.title}`}
-    denied=${denied}
-    onClick=${show}
-  />`;
-
-/**
  * Sets a waiting job's priority in a small dialog. The job goes to the end of
  * its new priority, as `vespiary queue prio` does.
  *
@@ -66,8 +52,10 @@ export const PriorityDialog = ({ job, reload, showRef }) => {
     setOpen(true);
   };
   useImperativeHandle(showRef, () => show, [job]);
-  /** Saves the priority, then closes. */
-  const save = async () => {
+  const form = useSubmit(async () => {
+    if (!valid || priority === job.priority) {
+      return;
+    }
     try {
       await api.post(`/jobs/${encodeURIComponent(job.id)}/priority`, {
         priority,
@@ -78,13 +66,14 @@ export const PriorityDialog = ({ job, reload, showRef }) => {
     } catch (error) {
       toastError(error);
     }
-  };
+  });
 
   return html`<${Modal}
     open=${open}
     title="Job priority"
     onClose=${() => setOpen(false)}
-    onSubmit=${save}
+    onSubmit=${form.onSubmit}
+    busy=${form.busy}
   >
     <${TextField}
       label="Priority"

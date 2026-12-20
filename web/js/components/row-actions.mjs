@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { html } from '../lib/html.mjs';
+import { classes, html } from '../lib/html.mjs';
 import { ActionButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { Toggletip } from './tooltip.mjs';
@@ -46,20 +46,31 @@ const CompactActions = ({ children, name }) => {
 };
 
 /**
- * An icon action with a short hint and a row-specific accessible name.
- * @param {{label:string, icon:string, title:string, danger?:boolean, denied?:string|null, onClick:()=>unknown}} props - Action and presentation
+ * An action with a short hint, optionally shown beside the icon.
+ * @param {{label:string, icon:string, title:string, labelled?:boolean, primary?:boolean, opensDialog?:boolean, danger?:boolean, denied?:string|null, onClick:()=>unknown}} props - Action and presentation
  * @returns {Markup} The button
  */
-export const RowAction = ({ label, icon, title, danger, denied, onClick }) =>
+export const RowAction = ({
+  label,
+  icon,
+  title,
+  labelled,
+  primary,
+  opensDialog,
+  danger,
+  denied,
+  onClick,
+}) =>
   html`<${ActionButton}
-    class=${danger ? 'small icon ghost destructive' : 'small icon ghost'}
+    class=${classes('small', !labelled && 'icon', primary && 'primary', !labelled && !primary && 'ghost', danger && 'destructive', danger && labelled && 'danger')}
+    opensDialog=${opensDialog}
     label=${label}
     title=${title}
-    tooltip="both"
+    tooltip=${denied || labelled ? true : 'both'}
     denied=${denied}
     onClick=${onClick}
-    ><${Icon} name=${icon}
-  /><//>`;
+    ><${Icon} name=${icon} />${labelled ? title : null}<//
+  >`;
 
 /**
  * The last cell of a table row, holding its actions (see ACTIONS_COLUMN). The

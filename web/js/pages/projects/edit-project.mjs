@@ -1,13 +1,18 @@
 import { useState } from 'preact/hooks';
 
 import { DialogActions } from '../../components/dialog.mjs';
-import { CheckField, ChipsField, TextField } from '../../components/fields.mjs';
+import {
+  CheckField,
+  ChipsField,
+  FormLock,
+  TextField,
+} from '../../components/fields.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { ModelPreferences } from '../../components/model-picker.mjs';
 import { FormError, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { clusterPush, CLUSTER_PUSH_NOTE } from '../../lib/branch-push.mjs';
-import { useDraft } from '../../lib/hooks.mjs';
+import { useDraft, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { ProjectPolicies } from '../settings/merge-project.mjs';
@@ -220,54 +225,46 @@ export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
   const [labels, setLabels] = useState(
     /** @type {string[]} */ (project.labels)
   );
-  const [error, setError] = useState(/** @type {string | null} */ (null));
-
   const { policy, invalid, panes } = useProjectPolicies(
     project,
     draft.policy,
     set('policy')
   );
 
-  /** @param {SubmitEvent} event - The form's submit */
-  const submit = async event => {
-    event.preventDefault();
+  const form = useSubmit(async () => {
     if (invalid) {
       return;
     }
-    setError(null);
+    await api.patch(
+      `/projects/${encodeURIComponent(project.id)}`,
+      patchBody(project, draft, { pushBranches, labels, policy })
+    );
+    await saveIfMoved(project, git, draft, account);
 
-    try {
-      await api.patch(
-        `/projects/${encodeURIComponent(project.id)}`,
-        patchBody(project, draft, { pushBranches, labels, policy })
-      );
-      await saveIfMoved(project, git, draft, account);
-
-      toast('Project saved.', 'ok');
-      onDone();
-    } catch (caught) {
-      setError(/** @type {Error} */ (caught).message);
-    }
-  };
+    toast('Project saved.', 'ok');
+    onDone();
+  });
 
   const source = { project, icon, git, draft, set };
-  return html`<form class="form" onSubmit=${submit}>
-    <${SourceFields} ...${source} />
-    <${ChipsField} label="Labels" values=${labels} onChange=${setLabels} />
-    <${ModelPreferences}
-      values=${draft.preferences}
-      onChange=${set('preferences')}
-    />
-    <${PushOption}
-      project=${project}
-      checked=${pushBranches}
-      onChange=${setPushBranches}
-    />
-    ${panes}
-    <${FormError}
-      message=${invalid ? 'Correct the project settings above before saving.' : error}
-    />
-    <${DialogActions} onCancel=${onCancel} label="Save" disabled=${invalid} />
+  return html`<form class="form" onSubmit=${form.onSubmit}>
+    <${FormLock} busy=${form.busy}>
+      <${SourceFields} ...${source} />
+      <${ChipsField} label="Labels" values=${labels} onChange=${setLabels} />
+      <${ModelPreferences}
+        values=${draft.preferences}
+        onChange=${set('preferences')}
+      />
+      <${PushOption}
+        project=${project}
+        checked=${pushBranches}
+        onChange=${setPushBranches}
+      />
+      ${panes}
+      <${FormError}
+        message=${invalid ? 'Correct the project settings above before saving.' : form.error}
+      />
+      <${DialogActions} onCancel=${onCancel} label="Save" disabled=${invalid} />
+    <//>
   </form>`;
 };
 

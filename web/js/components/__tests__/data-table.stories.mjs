@@ -1,4 +1,5 @@
 import { html } from '../../lib/html.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 import { JobActions } from '../job-actions.mjs';
 import { ActionsCell, RowAction, RowActions } from '../row-actions.mjs';
 import { ACTIONS_COLUMN, DataTable, StateBadge, Time } from '../ui.mjs';
@@ -29,21 +30,9 @@ const rows = ({ actions = false } = {}) =>
         <td><${Time} at=${Date.now() - (index + 1) * 7 * MINUTE} /></td>
         ${
           actions
-            ? html`<${ActionsCell}>
-                <${RowAction}
-                  title="Retry"
-                  icon="refresh"
-                  label=${`Retry ${job.title}`}
-                  onClick=${() => {}}
-                />
-                <${RowAction}
-                  title="Delete"
-                  icon="trash"
-                  danger
-                  label=${`Delete ${job.title}`}
-                  onClick=${() => {}}
-                />
-              <//>`
+            ? html`<td class="actions-cell">
+                <${JobActions} job=${job} reload=${() => {}} />
+              </td>`
             : null
         }
       </tr>`
@@ -69,7 +58,9 @@ export const InACard = { args: { card: true } };
 /** @type {StoryObj<typeof DataTable>} */
 export const WithRowActions = {
   args: { card: true, columns: [...COLUMNS, ACTIONS_COLUMN] },
-  render: args => html`<${DataTable} ...${args}>${rows({ actions: true })}<//>`,
+  render: args =>
+    html`<${DataTable} ...${args}>${rows({ actions: true })}<//
+      ><${ConfirmHost} />`,
 };
 
 /** @type {StoryObj<typeof DataTable>} */

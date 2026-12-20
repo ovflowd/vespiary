@@ -145,6 +145,7 @@ export const JobsTable = ({
     ${list.map(
       job =>
         html`<${JobRow}
+          key=${job.id}
           job=${job}
           active=${active}
           project=${byId.get(job.projectId)}

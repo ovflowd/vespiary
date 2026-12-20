@@ -2,22 +2,55 @@ import { signal } from '@preact/signals';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { classes, html } from '../lib/html.mjs';
-import { FormActions } from './fields.mjs';
+import { FormActions, FormLock } from './fields.mjs';
 import { Icon } from './icons.mjs';
 import { usePrefixedId } from './ui.mjs';
 
 /** @import { ConfirmOptions, ConfirmRequest, Markup } from '../types.d.ts' */
+
+const LOCKED_FORM = '.form-lock:disabled';
+
+/**
+ * Tracks nested forms that can change their lock without re-rendering the modal.
+ * @param {{ current: HTMLDialogElement | null }} ref - The modal element
+ * @param {boolean} open - Whether content is mounted
+ * @returns {boolean} Whether a form has locked its controls
+ */
+const useDialogFormLock = (ref, open) => {
+  const [locked, setLocked] = useState(false);
+
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!open || !dialog) {
+      return;
+    }
+
+    /** Updates the header after a nested form changes. */
+    const sync = () => setLocked(Boolean(dialog.querySelector(LOCKED_FORM)));
+    const observer = new MutationObserver(sync);
+    observer.observe(dialog, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['disabled'],
+    });
+    sync();
+    return () => observer.disconnect();
+  }, [open]);
+
+  return locked;
+};
 
 /**
  * The body of an open modal: a form when the modal submits, a plain container
  * otherwise.
  *
  * @param
- * {{ header: Markup, children: Markup, onSubmit?: (event: SubmitEvent) => void }}
- * props - Header, content and the submit handler
+ * {{ header: Markup, children: Markup, onSubmit?: (event: SubmitEvent) => void, busy?: boolean }}
+ * props - Header, content, submit handler and whether saving
  * @returns {Markup} The body
  */
-const ModalBody = ({ header, children, onSubmit }) => {
+const ModalBody = ({ header, children, onSubmit, busy }) => {
   if (!onSubmit) {
     return html`<div class="dialog-body">${header}${children}</div>`;
   }
@@ -28,7 +61,10 @@ const ModalBody = ({ header, children, onSubmit }) => {
     onSubmit(event);
   };
 
-  return html`<form onSubmit=${submit}>${header}${children}</form>`;
+  return html`<form onSubmit=${submit}>
+    ${header}
+    ${busy === undefined ? children : html`<${FormLock} busy=${busy}>${children}<//>`}
+  </form>`;
 };
 
 /**
@@ -36,9 +72,10 @@ const ModalBody = ({ header, children, onSubmit }) => {
  * natively.
  *
  * @param
- * {{ open: boolean, title: Markup, onClose: () => void, children: Markup, wide?: boolean | 'full', onSubmit?: (event: SubmitEvent) => void, actions?: Markup, focusTitle?: boolean, focusClose?: boolean, class?: string }}
+ * {{ open: boolean, title: Markup, onClose: () => void, children: Markup, wide?: boolean | 'full', onSubmit?: (event: SubmitEvent) => void, busy?: boolean, actions?: Markup, focusTitle?: boolean, focusClose?: boolean, class?: string }}
  * props - Whether it is open, its title, close handler, content, width
  * (`full` for nearly the whole screen), `onSubmit` to make the body a form,
+ * `busy` to lock that form during saves,
  * small buttons beside the title, `focusTitle` to focus the title on open
  * instead of the first control, for a dialog whose first control is a link
  * or a copy button that should not look picked, `focusClose` to start on Close, and extra classes
@@ -51,6 +88,7 @@ export const Modal = ({
   children,
   wide,
   onSubmit,
+  busy,
   actions,
   focusTitle,
   focusClose,
@@ -58,6 +96,7 @@ export const Modal = ({
 }) => {
   const ref = useRef(/** @type {HTMLDialogElement | null} */ (null));
   const titleId = usePrefixedId('dialog');
+  const formLocked = useDialogFormLock(ref, open);
 
   useLayoutEffect(() => {
     const dialog = ref.current;
@@ -75,6 +114,14 @@ export const Modal = ({
     }
   }, [open]);
 
+  /** @param {Event} event - A request to close the dialog */
+  const cancel = event => {
+    event.preventDefault();
+    if (!busy && !ref.current?.querySelector(LOCKED_FORM)) {
+      onClose();
+    }
+  };
+
   const header = html`<header>
     <h2 id=${titleId} tabindex=${focusTitle ? '-1' : undefined}>${title}</h2>
     ${actions ? html`<div class="row">${actions}</div>` : null}
@@ -83,17 +130,12 @@ export const Modal = ({
       class="small icon ghost"
       autofocus=${focusClose}
       aria-label="Close"
-      onClick=${onClose}
+      disabled=${busy || formLocked}
+      onClick=${cancel}
     >
       <${Icon} name="close" />
     </button>
   </header>`;
-
-  /** @param {Event} event - Escape pressed; the modal closes through `onClose` */
-  const cancel = event => {
-    event.preventDefault();
-    onClose();
-  };
 
   return html`<dialog
     ref=${ref}
@@ -102,7 +144,7 @@ export const Modal = ({
     onClose=${() => open && ref.current?.isConnected && !ref.current.open && onClose()}
     onCancel=${cancel}
   >
-    ${open ? html`<${ModalBody} header=${header} onSubmit=${onSubmit}>${children}<//>` : null}
+    ${open ? html`<${ModalBody} header=${header} onSubmit=${onSubmit} busy=${busy}>${children}<//>` : null}
   </dialog>`;
 };
 
@@ -141,15 +183,7 @@ export const confirmAction = options => {
   /** @type {PromiseWithResolvers<boolean>} */
   const { promise, resolve } = Promise.withResolvers();
   pending.value?.resolve(false);
-  pending.value = {
-    checkbox: options.checkbox,
-    title: options.title,
-    body: options.body ?? null,
-    confirmLabel: options.confirmLabel ?? 'Confirm',
-    danger: options.danger ?? false,
-    typed: options.typed ?? null,
-    resolve,
-  };
+  pending.value = { ...options, resolve };
 
   return promise;
 };
@@ -203,6 +237,7 @@ export const ConfirmHost = () => {
   };
 
   const blocked = needsConfirmation(request, typed);
+  const { dismissLabel, confirmLabel = 'Confirm' } = request ?? {};
 
   return html`<${Modal}
     open=${Boolean(request)}
@@ -214,13 +249,19 @@ export const ConfirmHost = () => {
     ${request?.checkbox ? html`<label><input type="checkbox" required checked=${typed === 'checked'} onChange=${(/** @type {Event} */ event) => setTyped(/** @type {HTMLInputElement} */ (event.currentTarget).checked ? 'checked' : '')} />${request.checkbox}</label>` : null}
     ${request?.typed ? html`<${TypedConfirmation} text=${request.typed} value=${typed} onInput=${setTyped} />` : null}
     <${FormActions}>
-      <button type="button" onClick=${() => finish(false)}>Cancel</button>
+      <button
+        type="button"
+        autofocus=${Boolean(dismissLabel)}
+        onClick=${() => finish(false)}
+      >
+        ${dismissLabel ?? 'Cancel'}
+      </button>
       <button
         type="submit"
         class=${request?.danger ? 'danger solid' : 'primary'}
         disabled=${blocked}
       >
-        ${request?.confirmLabel}
+        ${confirmLabel}
       </button>
     <//>
   <//>`;

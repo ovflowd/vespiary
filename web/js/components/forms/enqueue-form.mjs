@@ -8,7 +8,13 @@ import { html } from '../../lib/html.mjs';
 import { providerOptions, useNodes } from '../../lib/provider-hosts.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
-import { CheckField, ChipsField, SelectField, TextField } from '../fields.mjs';
+import {
+  CheckField,
+  ChipsField,
+  FormLock,
+  SelectField,
+  TextField,
+} from '../fields.mjs';
 import { StartFailure } from '../terms.mjs';
 import { FormFooter } from './form-footer.mjs';
 
@@ -198,33 +204,35 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
   });
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
-    <${JobBasics}
-      projects=${projects}
-      draft=${draft}
-      set=${set}
-      errors=${form.errors}
-    />
-    <${JobOptions} draft=${draft} set=${set} errors=${form.errors} />
-    ${
-      isAdmin() &&
-      html`<${ChipsField}
-          label="Labels"
-          values=${labels}
-          onChange=${setLabels}
-          hint="Only nodes with these labels pick it up."
-        />
-        <${CheckField}
-          label="GPU"
-          checked=${gpu}
-          onChange=${setGpu}
-          hint="Runs on a node labelled gpu, one GPU job at a time, and gives its containers the GPU."
-        />`
-    }
-    <${FormFooter}
-      busy=${form.busy}
-      label="Queue job"
-      onCancel=${onCancel}
-      error=${form.error && html`<${StartFailure} source=${{ error: form.error, provider: draft.provider }} />`}
-    />
+    <${FormLock} busy=${form.busy}>
+      <${JobBasics}
+        projects=${projects}
+        draft=${draft}
+        set=${set}
+        errors=${form.errors}
+      />
+      <${JobOptions} draft=${draft} set=${set} errors=${form.errors} />
+      ${
+        isAdmin() &&
+        html`<${ChipsField}
+            label="Labels"
+            values=${labels}
+            onChange=${setLabels}
+            hint="Only nodes with these labels pick it up."
+          />
+          <${CheckField}
+            label="GPU"
+            checked=${gpu}
+            onChange=${setGpu}
+            hint="Runs on a node labelled gpu, one GPU job at a time, and gives its containers the GPU."
+          />`
+      }
+      <${FormFooter}
+        busy=${form.busy}
+        label="Queue job"
+        onCancel=${onCancel}
+        error=${form.error && html`<${StartFailure} source=${{ error: form.error, provider: draft.provider }} />`}
+      />
+    <//>
   </form>`;
 };

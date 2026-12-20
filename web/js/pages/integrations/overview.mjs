@@ -100,6 +100,7 @@ const GroupCards = ({ group, items, windows, onConnect, ...actions }) =>
         : byName(items).map(
             item =>
               html`<${IntegrationItem}
+                key=${`${item.kind}:${item.ref}`}
                 item=${item}
                 windows=${windows?.get(item.ref)}
                 ...${actions}
@@ -227,6 +228,7 @@ export const IntegrationsList = ({ group, onConnect }) => {
         ${groups.map(
           name =>
             html`<section
+              key=${name}
               class="stack integration-group"
               aria-label=${GROUP_TITLES[name]}
             >

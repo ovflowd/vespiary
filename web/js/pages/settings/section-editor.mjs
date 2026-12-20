@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { confirmAction } from '../../components/dialog.mjs';
-import { FormActions } from '../../components/fields.mjs';
+import { FormActions, FormLock } from '../../components/fields.mjs';
 import { SchemaForm } from '../../components/schema-form.mjs';
 import { TabBar, TabLabel } from '../../components/tab-bar.mjs';
 import { TabPanel } from '../../components/tabs.mjs';
@@ -231,7 +231,8 @@ const useSectionDraft = section => {
   const [draft, setDraft] = useState(/** @type {any} */ (null));
   const [dirty, setDirty] = useState(false);
 
-  useEffect(() => {
+  // Apply the stored values before the unlocked form can accept input again.
+  useLayoutEffect(() => {
     if (entry.data && !dirty) {
       setDraft(structuredClone(entry.data.value));
     }
@@ -442,31 +443,34 @@ export const SectionEditor = ({ section, tabs, matches }) => {
   }
 
   /** Resets the section, then reloads it. */
-  const reset = async () => {
-    const done = await resetSection(section);
-    if (done) {
-      await saved();
-    }
-  };
+  const reset = () =>
+    form.run(async () => {
+      const done = await resetSection(section);
+      if (done) {
+        await saved();
+      }
+    });
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
-    ${entry.data?.updatedBy ? html`<p class="muted small">Changed by ${entry.data.updatedBy}, <${Time} at=${entry.data.updatedAt} /></p>` : null}
-    ${section === 'messaging' ? notificationReach(draft) : null}
-    ${section === 'orchestrator' ? html`<p class="muted">Each orchestrator’s model selection takes effect on restart.</p>` : null}
-    <${SectionFields}
-      section=${section}
-      tabs=${tabs}
-      draft=${draft}
-      edit=${edit}
-      matches=${matches}
-    />
-    <${FormError} message=${form.error} />
-    <${SectionActions}
-      section=${section}
-      dirty=${dirty}
-      busy=${form.busy}
-      onReset=${reset}
-      onDiscard=${discard}
-    />
+    <${FormLock} busy=${form.busy}>
+      ${entry.data?.updatedBy ? html`<p class="muted small">Changed by ${entry.data.updatedBy}, <${Time} at=${entry.data.updatedAt} /></p>` : null}
+      ${section === 'messaging' ? notificationReach(draft) : null}
+      ${section === 'orchestrator' ? html`<p class="muted">Each orchestrator’s model selection takes effect on restart.</p>` : null}
+      <${SectionFields}
+        section=${section}
+        tabs=${tabs}
+        draft=${draft}
+        edit=${edit}
+        matches=${matches}
+      />
+      <${FormError} message=${form.error} />
+      <${SectionActions}
+        section=${section}
+        dirty=${dirty}
+        busy=${form.busy}
+        onReset=${reset}
+        onDiscard=${discard}
+      />
+    <//>
   </form>`;
 };

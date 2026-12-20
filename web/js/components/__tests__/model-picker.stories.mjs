@@ -5,7 +5,6 @@ import { html } from '../../lib/html.mjs';
 import { JobActions } from '../job-actions.mjs';
 import {
   ModelPicker,
-  JobModelButton,
   JobModelDialog,
   PreferredModels,
   TargetFields,
@@ -20,7 +19,6 @@ export default {
   title: 'Forms/ModelPicker',
   component: ModelPicker,
   subcomponents: {
-    JobModelButton,
     JobModelDialog,
     PreferredModels,
     TargetFields,

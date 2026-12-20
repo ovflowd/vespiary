@@ -295,10 +295,13 @@ export interface Submission {
   errors: Record<string, string>;
   error: string | null;
   onSubmit: (event: SubmitEvent) => Promise<void>;
+  /** Runs a non-submit action under the same pending guard as a submit. */
+  run: (action: () => Promise<void>) => Promise<void>;
 }
 
 /** What `confirmAction` asks. */
 export interface ConfirmOptions {
+  dismissLabel?: string;
   checkbox?: string;
   title: string;
   body?: Markup;
@@ -309,13 +312,7 @@ export interface ConfirmOptions {
 }
 
 /** A pending `confirmAction`, as the confirmation dialog renders it. */
-export interface ConfirmRequest {
-  checkbox?: string;
-  title: string;
-  body: Markup;
-  confirmLabel: string;
-  danger: boolean;
-  typed: string | null;
+export interface ConfirmRequest extends ConfirmOptions {
   resolve: (ok: boolean) => void;
 }
 

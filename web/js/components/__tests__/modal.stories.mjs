@@ -1,9 +1,10 @@
 import { useState } from 'preact/hooks';
-import { expect, waitFor } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
+import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { DialogActions, Modal } from '../dialog.mjs';
-import { TextField } from '../fields.mjs';
+import { FormLock, TextField } from '../fields.mjs';
 import { opened } from './opened.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -49,6 +50,52 @@ export const Form = {
         required=${true}
       />
       <${DialogActions} onCancel=${() => {}} label="Add" />`,
+  },
+};
+
+/**
+ * A nested form that owns its own submit state, as the enqueue form does.
+ * @param {{ save: () => Promise<void> }} props - The save action
+ * @returns {any} The form
+ */
+const NestedForm = ({ save }) => {
+  const form = useSubmit(save);
+
+  return html`<form onSubmit=${form.onSubmit}>
+    <${FormLock} busy=${form.busy}>
+      <button type="submit">Save</button>
+    <//>
+  </form>`;
+};
+
+/** @type {PromiseWithResolvers<void>} */
+let nestedSave = Promise.withResolvers();
+
+/** @type {StoryObj<typeof Modal>} */
+export const CloseDuringNestedSave = {
+  beforeEach: () => {
+    nestedSave = Promise.withResolvers();
+    return () => nestedSave.resolve();
+  },
+  render: args =>
+    html`<${Opener} ...${args}>
+      <${NestedForm} save=${() => nestedSave.promise} />
+    <//>`,
+  play: async context => {
+    await opened(context);
+    const canvas = within(context.canvasElement);
+    const close = canvas.getByRole('button', { name: 'Close' });
+    const save = canvas.getByRole('button', { name: 'Save' });
+    await expect(close).toBeEnabled();
+    await userEvent.click(save);
+    await expect(save).toBeDisabled();
+    await expect(close).toBeDisabled();
+    await userEvent.keyboard('{Escape}');
+    await expect(canvas.getByRole('dialog')).toBeVisible();
+    nestedSave.resolve();
+    await waitFor(() => expect(close).toBeEnabled());
+    await userEvent.click(close);
+    await expect(canvas.queryByRole('dialog')).toBeNull();
   },
 };
 

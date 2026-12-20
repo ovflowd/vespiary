@@ -252,41 +252,53 @@ export const usePoll = (step, intervalMs, deps) => {
 const messageOf = error => /** @type {Error} */ (error).message;
 
 /**
- * Submit handling shared by the forms: busy state, inline field errors from
- * E_INVALID, a general error otherwise.
+ * Runs form actions under one pending guard, with inline field errors from
+ * E_INVALID and a general error otherwise.
  *
  * @param {() => Promise<void>} action - Runs on submit, with the latest
  * render's values
  * @param {{ describe?: (error: unknown) => string }} [options] - Turns a thrown
  * error into the general error text
- * @returns {Submission} State to render and the `onSubmit` handler
+ * @returns {Submission} State to render and handlers for submit and other actions
  */
 export const useSubmit = (action, options = {}) => {
   const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
   const [errors, setErrors] = useState(
     /** @type {Record<string, string>} */ ({})
   );
   const [error, setError] = useState(/** @type {string | null} */ (null));
   const describe = options.describe ?? messageOf;
 
-  /** @param {SubmitEvent} event - The form's submit event */
-  const onSubmit = async event => {
-    event.preventDefault();
+  /** @param {() => Promise<void>} task - The action to run while locked */
+  const run = async task => {
+    if (pending.current) {
+      return;
+    }
+
+    pending.current = true;
     setBusy(true);
     setErrors({});
     setError(null);
 
     try {
-      await action();
+      await task();
     } catch (caught) {
       setErrors(caught instanceof ApiError ? fieldErrors(caught.details) : {});
       setError(describe(caught));
     } finally {
+      pending.current = false;
       setBusy(false);
     }
   };
 
-  return { busy, errors, error, onSubmit };
+  /** @param {SubmitEvent} event - The form's submit event */
+  const onSubmit = event => {
+    event.preventDefault();
+    return run(action);
+  };
+
+  return { busy, errors, error, onSubmit, run };
 };
 
 /**
