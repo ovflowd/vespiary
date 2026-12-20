@@ -15,6 +15,7 @@ const PALETTE_SIZE = 5;
  * @typedef {object} ChartShape
  * @property {Series[]} series - The lines
  * @property {number} height - Height in pixels
+ * @property {boolean} compact - Use one line of time labels inside a short chart
  * @property {boolean} spark - A sparkline: no axes, no cursor, thinner lines
  * @property {((value: number) => string) | undefined} format - Formats y-axis
  * ticks
@@ -44,13 +45,32 @@ export const cssColor = name => {
 };
 
 /**
+ * Show seconds for close ticks and the date for runs spanning days.
+ *
+ * @param {uPlot} chart - The chart
+ * @param {number[]} ticks - Times in seconds
+ * @returns {string[]} Local time labels
+ */
+const timeLabels = (chart, ticks) => {
+  const scale = chart.scales.x;
+  const span = Number(scale?.max) - Number(scale?.min);
+  let pattern = span < 600 ? '{HH}:{mm}:{ss}' : '{HH}:{mm}';
+  if (span >= 86400) {
+    pattern = '{MM}/{DD} {HH}:{mm}';
+  }
+  const format = uPlot.fmtDate(pattern);
+  return ticks.map(tick => format(new Date(tick * 1000)));
+};
+
+/**
  * The two axes of a full chart, in the theme's colours.
  *
  * @param {((value: number) => string) | undefined} format - Formats y-axis
  * ticks
+ * @param {boolean} compact - Fit a short chart
  * @returns {uPlot.Axis[]} The x and y axes
  */
-const axes = format => {
+const axes = (format, compact) => {
   const stroke = cssColor('--muted');
   const gridColor = cssColor('--border');
   const style = {
@@ -63,6 +83,12 @@ const axes = format => {
         ticks.map(format)
     : undefined;
 
+  if (compact) {
+    return [
+      { ...style, space: 68, size: 28, values: timeLabels },
+      { ...style, values, size: 74 },
+    ];
+  }
   return [style, { ...style, values, size: 60 }];
 };
 
@@ -86,7 +112,7 @@ const trailingWindow = windowMs => (_chart, _min, last) => [
  * @returns {uPlot.Options} Options for `new uPlot`
  */
 const chartOptions = (
-  { series, height, spark, format, min, max, windowMs },
+  { series, height, compact, spark, format, min, max, windowMs },
   width
 ) => {
   const colors = Array.from({ length: PALETTE_SIZE }, (_, index) =>
@@ -97,6 +123,7 @@ const chartOptions = (
   return {
     width,
     height,
+    ...(compact && { padding: /** @type {uPlot.Padding} */ ([10, 40, 0, 0]) }),
     legend: { show: false },
     cursor: spark ? { show: false } : { y: false, points: { size: 6 } },
     scales: {
@@ -105,7 +132,7 @@ const chartOptions = (
         : { time: true },
       y: fixedRange ? { range: [min ?? 0, max ?? 100] } : {},
     },
-    axes: spark ? [{ show: false }, { show: false }] : axes(format),
+    axes: spark ? [{ show: false }, { show: false }] : axes(format, compact),
     series: [
       {},
       ...series.map((item, index) => ({
@@ -160,7 +187,7 @@ const Legend = ({ series, tag }) =>
  * below.
  *
  * @param
- * {{ x: number[], series: Series[], summary: string, caption?: Markup, height?: number, spark?: boolean, format?: (value: number) => string, min?: number, max?: number, windowMs?: number }}
+ * {{ x: number[], series: Series[], summary: string, caption?: Markup, height?: number | 'auto', spark?: boolean, format?: (value: number) => string, min?: number, max?: number, windowMs?: number }}
  * props - Times in ms since the epoch, the lines, an accessible summary, a
  * visible caption, and the drawing options
  * @returns {Markup} The chart figure
@@ -190,9 +217,12 @@ export const LineChart = ({
      * The width to draw at: the host's, but never narrower than the minimum.
      */
     const width = () => Math.max(element.clientWidth, MIN_WIDTH);
+    /** CSS-sized charts follow the root font size on resize too. */
+    const pixels = () => (height === 'auto' ? element.clientHeight : height);
+    const options = { series, spark, format, min, max, windowMs };
     const instance = new uPlot(
       chartOptions(
-        { series, height, spark, format, min, max, windowMs },
+        { ...options, height: pixels(), compact: height === 'auto' },
         width()
       ),
       chartData(x, series),
@@ -200,7 +230,7 @@ export const LineChart = ({
     );
     chart.current = instance;
     const observer = new ResizeObserver(() => {
-      instance.setSize({ width: width(), height });
+      instance.setSize({ width: width(), height: pixels() });
     });
     observer.observe(element);
 

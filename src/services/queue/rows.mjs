@@ -31,17 +31,24 @@ export const assertHolder = (row, token) => {
 };
 
 /**
- * Reads a job's row, locking it on Postgres.
+ * Looks up a job and locks it on Postgres when present.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} id - The job id
+ * @returns {Promise<Row | undefined>} The row
+ */
+export const findLockedJob = ({ store }, id) =>
+  store.get(`SELECT * FROM jobs WHERE id = ?${forUpdate(store)}`, [id]);
+
+/**
+ * Requires a job's row, locking it on Postgres.
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} id - The job id
  * @returns {Promise<Row>} The row
  */
-export const lockJob = async ({ store }, id) => {
-  const row = await store.get(
-    `SELECT * FROM jobs WHERE id = ?${forUpdate(store)}`,
-    [id]
-  );
+export const lockJob = async (deps, id) => {
+  const row = await findLockedJob(deps, id);
 
   if (!row) {
     throw notFound(`job ${id} not found`);

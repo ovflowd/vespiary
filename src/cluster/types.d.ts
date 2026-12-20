@@ -10,6 +10,7 @@ import type { GitGrant, GrantPurpose } from '#git/types.d.ts';
 import type {
   Job,
   JobFailure,
+  JobResult,
   LeasedJob,
   NodeCapability,
   NodeInfo,
@@ -150,13 +151,6 @@ export interface LeaseRequest {
   providerLimits?: Record<string, number>;
 }
 
-export interface CompleteResult {
-  exitCode?: number | null;
-  resultSummary?: string | null;
-  resultText?: string | null;
-  metadata?: Record<string, unknown>;
-}
-
 export type Failure = JobFailure;
 
 export interface RemoteQueueClient {
@@ -179,8 +173,8 @@ export interface RemoteQueueClient {
     request: unknown;
   }): Promise<{ request: any; check: boolean }>;
   /**
-   * Whether the primary serves a feature: null until it has answered a join
-   * or heartbeat, false for an older primary that lists none.
+   * Whether the primary advertises a feature: null before any feature
+   * information, false for an older primary that lists none.
    */
   supports(feature: string): boolean | null;
   lease(request: LeaseRequest): Promise<RemoteLeasedJob | null>;
@@ -192,6 +186,7 @@ export interface RemoteQueueClient {
     id: string,
     leaseToken: string,
     info?: {
+      attempt?: string;
       limits?: import('zod').output<
         typeof import('#executor/controls.mjs').launchLimits
       >;
@@ -199,11 +194,7 @@ export interface RemoteQueueClient {
       branch?: string | null;
     }
   ): Promise<Job>;
-  complete(
-    id: string,
-    leaseToken: string,
-    result?: CompleteResult
-  ): Promise<Job>;
+  complete(id: string, leaseToken: string, result?: JobResult): Promise<Job>;
   fail(id: string, leaseToken: string, failure: Failure): Promise<Job>;
   /** This node's leased and running jobs (executor reattach after restart). */
   leasedBy(nodeId?: string): Promise<RemoteLeasedJob[]>;

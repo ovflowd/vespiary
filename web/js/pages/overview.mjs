@@ -18,18 +18,12 @@ import {
   StateBadge,
   Time,
 } from '../components/ui.mjs';
+import { usageCost } from '../components/usage-cost.mjs';
 import { UsageWindows } from '../components/usage-windows.mjs';
 import { api } from '../lib/api.mjs';
 import { byDeadline } from '../lib/approvals.mjs';
 import { CLUSTER_EVENTS } from '../lib/constants.mjs';
-import {
-  ago,
-  compact,
-  DASH,
-  dateTime,
-  totalTokens,
-  usd,
-} from '../lib/format.mjs';
+import { ago, compact, DASH, dateTime, totalTokens } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { alerts } from '../lib/live.mjs';
@@ -150,6 +144,7 @@ const Stats = ({ current }) => {
   const nextExpiry = useNextExpiry();
   const { jobs } = current;
   const today = current.usage.today;
+  const cost = usageCost(today);
 
   return html`<${StatGrid} class="overview-stats">
     <${Stat}
@@ -183,7 +178,8 @@ const Stats = ({ current }) => {
       label="Tokens today"
       value=${compact(totalTokens(today))}
       href=${href('/usage')}
-      hint=${usd(today?.costUsd ?? null)}
+      hint=${cost.label}
+      detail=${cost.detail}
     />
   <//>`;
 };

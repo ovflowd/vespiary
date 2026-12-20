@@ -128,7 +128,7 @@ Counting costs one extra query per call, and a second one for a page asked for w
     id: 'getJobUsage',
     tag: 'Jobs',
     summary: "Report a job's token usage",
-    description: `In total and per model. ${OWN_JOB}`,
+    description: `In total and per model, including the latest running attempt. Add \`inputTokens\`, \`outputTokens\` and \`reasoningTokens\` for the total. Cache reads and writes are separate. \`reportedRecords\` counts rows contributing to \`costUsd\`. For \`subscriptionRecords\`, \`estimatedCostUsd\` gives the approximate API equivalent when all model prices are known. ${OWN_JOB}`,
     roles: READ_OR_OWN_JOB,
     projects: 'scoped',
     params: idParams,

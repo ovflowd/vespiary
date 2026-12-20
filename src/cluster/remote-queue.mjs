@@ -1,13 +1,17 @@
 import { randomUUID } from 'node:crypto';
 
-import { LEASE_HEARTBEAT_TIMEOUT_MS } from './constants.mjs';
+import { unavailable } from '#core/errors.mjs';
+
+import {
+  LEASE_HEARTBEAT_TIMEOUT_MS,
+  USAGE_SETTLEMENT_FEATURE,
+} from './constants.mjs';
 import { createPrimaryClient } from './primary.mjs';
 
 /** @import { GitGrant, GrantPurpose } from '#git/types.d.ts' */
-/** @import { Job, NodeInfo } from '#services/types.d.ts' */
+/** @import { Job, JobResult, NodeInfo } from '#services/types.d.ts' */
 /**
  * @import {
- *   CompleteResult,
  *   Failure,
  *   JoinInfo,
  *   LeaseRequest,
@@ -51,7 +55,11 @@ const remoteRecorder = (primary, path) => ({
   async record(input) {
     const result = await primary.request('POST', path, { records: [input] });
 
-    return result.ids[0];
+    const id = result?.ids?.[0];
+    if (typeof id !== 'string' || !id) {
+      throw unavailable(`primary did not acknowledge ${path}`);
+    }
+    return id;
   },
 });
 
@@ -60,11 +68,12 @@ const remoteRecorder = (primary, path) => ({
  * lease is lost.
  *
  * @param {PrimaryClient} primary - The primary's client
+ * @param {() => boolean} bindsUsage - Whether the primary accepts an attempt on settlement
  * @returns
  * {Pick<RemoteQueueClient, 'heartbeat' | 'markRunning' | 'complete' | 'fail'>}
  * The calls
  */
-const leaseCalls = primary => ({
+const leaseCalls = (primary, bindsUsage) => ({
   /**
    * Extends a lease on the primary, with the heartbeat's short timeout.
    *
@@ -82,7 +91,7 @@ const leaseCalls = primary => ({
    *
    * @param {string} id - The job
    * @param {string} leaseToken - The lease's fencing token
-   * @param {{ pid?: number | null, branch?: string | null }} [info] - The
+   * @param {{ attempt?: string, pid?: number | null, branch?: string | null }} [info] - The
    * agent's pid and branch
    * @returns {Promise<Job>} The job
    */
@@ -98,14 +107,14 @@ const leaseCalls = primary => ({
    *
    * @param {string} id - The job
    * @param {string} leaseToken - The lease's fencing token
-   * @param {CompleteResult} [result] - The outcome
+   * @param {JobResult} [result] - The outcome
    * @returns {Promise<Job>} The job
    */
-  complete: (id, leaseToken, result = {}) =>
+  complete: (id, leaseToken, { attempt, ...result } = {}) =>
     primary.request(
       'POST',
       '/cluster/complete',
-      leaseBody(id, leaseToken, result)
+      leaseBody(id, leaseToken, { ...result, ...(bindsUsage() && { attempt }) })
     ),
 
   /**
@@ -117,11 +126,14 @@ const leaseCalls = primary => ({
    * to retry
    * @returns {Promise<Job>} The job
    */
-  fail: (id, leaseToken, failure) =>
+  fail: (id, leaseToken, { attempt, ...failure }) =>
     primary.request(
       'POST',
       '/cluster/fail',
-      leaseBody(id, leaseToken, failure)
+      leaseBody(id, leaseToken, {
+        ...failure,
+        ...(bindsUsage() && { attempt }),
+      })
     ),
 });
 
@@ -142,6 +154,78 @@ const noteFeatures = (primary, seen) => async (method, path, body, pick) => {
 };
 
 /**
+ * Leases work and discovers features even before the background join.
+ *
+ * @param {ReturnType<typeof noteFeatures>} call - The primary request
+ * @param {{ features: string[] | null }} seen - The last advertised features
+ * @returns {Pick<RemoteQueueClient, 'lease' | 'leasedBy'>} The lease requests
+ */
+const leaseRequests = (call, seen) => {
+  // A lease call whose response never arrived may still have leased a job:
+  // its retry carries the same id.
+  /** @type {string | null} */
+  let pendingLease = null;
+  /**
+   * Older primaries can advertise features on join and omit them here.
+   * @param {{ features?: string[] }} result - The lease response
+   * @returns {string[] | undefined} The advertised or previously seen features
+   */
+  const queueFeatures = result =>
+    result?.features ?? seen.features ?? undefined;
+
+  return {
+    /**
+     * Leases the next job this node may run.
+     *
+     * @param {LeaseRequest} request - Capacity,
+     * labels and projects; `nodeId` is ignored
+     * @returns {Promise<RemoteLeasedJob | null>} The job with its project and
+     * agent access, or null
+     */
+    async lease(request) {
+      pendingLease ??= randomUUID();
+
+      const body = {
+        requestId: pendingLease,
+        capacity: request.capacity ?? null,
+        gpuCapacity: request.gpuCapacity ?? null,
+        labels: request.labels,
+        projects: request.projects,
+        unavailable: request.unavailable,
+        signedOut: request.signedOut,
+        providerLimits: request.providerLimits,
+      };
+      const result = await call('POST', '/cluster/lease', body, queueFeatures);
+
+      pendingLease = null;
+
+      if (!result?.job) {
+        return null;
+      }
+
+      return { ...result.job, project: result.project, agent: result.agent };
+    },
+
+    /**
+     * This node's leased and running jobs with their lease tokens (executor
+     * reattach after a restart).
+     *
+     * @returns {Promise<RemoteLeasedJob[]>} The jobs
+     */
+    async leasedBy() {
+      const result = await call(
+        'GET',
+        '/cluster/leased',
+        undefined,
+        queueFeatures
+      );
+
+      return result.jobs;
+    },
+  };
+};
+
+/**
  * Satellite side of the cluster API: the queue methods the executor uses,
  * with the same names and fencing semantics as the queue service (E_CONFLICT
  * when the lease is lost), carried to the primary's `/api/v1/cluster/*` over
@@ -155,11 +239,7 @@ const noteFeatures = (primary, seen) => async (method, path, body, pick) => {
 export const createRemoteQueueClient = options => {
   const primary = createPrimaryClient(options);
 
-  // A lease call whose response never arrived may still have leased a job:
-  // its retry carries the same id.
-  /** @type {string | null} */
-  let pendingLease = null;
-  // What the primary said it serves, from its last join, heartbeat or info.
+  // A restarted executor may reach the queue before the background join.
   /** @type {{ features: string[] | null }} */
   const seen = { features: null };
   const call = noteFeatures(primary, seen);
@@ -199,8 +279,7 @@ export const createRemoteQueueClient = options => {
       call('POST', '/cluster/node', update, result => result?.features),
 
     /**
-     * Whether the primary serves a feature, from its last join, heartbeat or
-     * info.
+     * Whether the primary advertises a feature.
      *
      * @param {string} feature - A `PRIMARY_FEATURES` name
      * @returns {boolean | null} Null before the primary has answered
@@ -218,50 +297,11 @@ export const createRemoteQueueClient = options => {
      */
     syncUpdates: body => primary.request('POST', '/cluster/updates', body),
 
-    /**
-     * Leases the next job this node may run.
-     *
-     * @param {LeaseRequest} request - Capacity,
-     * labels and projects; `nodeId` is ignored
-     * @returns {Promise<RemoteLeasedJob | null>} The job with its project and
-     * agent access, or null
-     */
-    async lease(request) {
-      pendingLease ??= randomUUID();
-
-      const result = await primary.request('POST', '/cluster/lease', {
-        requestId: pendingLease,
-        capacity: request.capacity ?? null,
-        gpuCapacity: request.gpuCapacity ?? null,
-        labels: request.labels,
-        projects: request.projects,
-        unavailable: request.unavailable,
-        signedOut: request.signedOut,
-        providerLimits: request.providerLimits,
-      });
-
-      pendingLease = null;
-
-      if (!result?.job) {
-        return null;
-      }
-
-      return { ...result.job, project: result.project, agent: result.agent };
-    },
-
-    ...leaseCalls(primary),
-
-    /**
-     * This node's leased and running jobs with their lease tokens (executor
-     * reattach after a restart).
-     *
-     * @returns {Promise<RemoteLeasedJob[]>} The jobs
-     */
-    async leasedBy() {
-      const result = await primary.request('GET', '/cluster/leased');
-
-      return result.jobs;
-    },
+    ...leaseRequests(call, seen),
+    ...leaseCalls(
+      primary,
+      () => seen.features?.includes(USAGE_SETTLEMENT_FEATURE) === true
+    ),
 
     /**
      * The primary's git grant for a job this node holds: identity, signing

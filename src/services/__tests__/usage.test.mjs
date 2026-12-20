@@ -90,6 +90,88 @@ for (const driver of DRIVERS) {
       );
     });
 
+    it('replaces interim model rows while preserving other attempts', async () => {
+      const base = {
+        provider: 'codex',
+        jobId: 'j_1',
+        role: /** @type {const} */ ('swarm'),
+      };
+      await t.services.usage.record({
+        ...base,
+        snapshot: { attempt: 'previous', entries: [{ inputTokens: 10 }] },
+      });
+      await t.services.usage.record({
+        ...base,
+        snapshot: {
+          attempt: 'current',
+          entries: [
+            { model: 'a', inputTokens: 20 },
+            { model: 'b', inputTokens: 30 },
+          ],
+        },
+      });
+      const final = {
+        ...base,
+        snapshot: {
+          attempt: 'current',
+          entries: [{ model: 'c', inputTokens: 45 }],
+        },
+      };
+      await t.services.usage.record(final);
+      await t.services.usage.record(final);
+      const totals = await t.services.usage.totals();
+      assert.equal(totals.records, 2);
+      assert.equal(totals.inputTokens, 55);
+    });
+
+    it('keeps API charges separate from subscription estimates, including mixed days', async () => {
+      const base = {
+        provider: 'claude',
+        role: /** @type {const} */ ('swarm'),
+        model: 'claude-sonnet-4-6',
+      };
+      const login = await t.services.accounts.create({
+        provider: 'claude',
+        label: 'Max',
+        authKind: 'cli_login',
+      });
+      const key = await t.services.accounts.create({
+        provider: 'claude',
+        label: 'API',
+        authKind: 'api_key',
+        secret: 'test',
+      });
+      await t.services.usage.record({
+        ...base,
+        accountId: login.id,
+        inputTokens: 1000,
+        outputTokens: 1000,
+        reasoningTokens: 250,
+        cacheReadTokens: 1000,
+        cacheWriteTokens: 1000,
+        costUsd: 0.19,
+      });
+      await t.services.usage.record({
+        ...base,
+        accountId: key.id,
+        costUsd: 0.03,
+      });
+      await t.services.usage.record({ ...base, accountId: key.id });
+      const totals = await t.services.usage.totals();
+      assert.equal(totals.costUsd, 0.03);
+      assert.equal(totals.subscriptionRecords, 1);
+      assert.equal(totals.reportedRecords, 1);
+      assert.equal(totals.estimatedCostUsd, 0.02205);
+      await t.services.usage.record({
+        ...base,
+        model: 'unknown',
+        inputTokens: 10,
+      });
+      const mixed = await t.services.usage.totals();
+      assert.equal(mixed.estimatedCostUsd, null);
+      assert.equal(mixed.subscriptionRecords, 2);
+    });
+
     it('a record replayed with the same key counts once', async () => {
       const record = {
         key: 'j_1:attempt-1:0',

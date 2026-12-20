@@ -342,9 +342,10 @@ approvals. Vespiary's MCP server goes in `--additional-mcp-config`, its token in
 
 Copilot prefers `GH_TOKEN` over its saved login. A job with a GitHub git grant gets `GH_TOKEN`, so
 on such projects a login account runs as the grant's token: use a token account there, since
-`COPILOT_GITHUB_TOKEN` comes first. Copilot's JSON output has no token counts, so its runs show no
-usage or windows. Flags and events were checked against GitHub's CLI reference and the changelog of
-`@github/copilot` 1.0.128. The device flow was checked with that CLI against a local mock server.
+`COPILOT_GITHUB_TOKEN` comes first. Vespiary counts tokens when Copilot emits `assistant.usage`.
+Versions that report only premium requests show no token usage. Flags and events were checked
+against GitHub's CLI reference and the changelog of `@github/copilot` 1.0.128. The device flow was
+checked with that CLI against a local mock server.
 
 ## Perplexity
 

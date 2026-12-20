@@ -26,7 +26,6 @@ import { runGitHooks } from './git-hooks.mjs';
 import { gitConfigEnv } from './git.mjs';
 import { jobEnvironment } from './job-environment.mjs';
 import { clearScratch } from './job-files.mjs';
-import { createOutputCollector } from './output-collector.mjs';
 import { processStartTime } from './proc.mjs';
 import { wrapperFailure } from './resource-events.mjs';
 import { stageReviewAccount } from './review-account.mjs';
@@ -36,6 +35,7 @@ import { sandboxedCommand } from './sandbox-probe.mjs';
 import { launchSpecSchema } from './schemas.mjs';
 import { setupInvocation } from './setup-invocation.mjs';
 import { createSupervisor } from './supervisor.mjs';
+import { collectJobOutput } from './wrapper-usage.mjs';
 
 /** @import { ChildProcess } from 'node:child_process' */
 /** @import { FileHandle } from 'node:fs/promises' */
@@ -432,8 +432,7 @@ export const runExecWrapper = async options => {
   const startedAt = Date.now();
   const run = await startRun(options);
   const { files, mode } = run;
-  const collector = createOutputCollector(run.parseOutputLine);
-  const ended = await runChildren(run, collector);
+  const { ended, output } = await collectJobOutput(run, runChildren);
   const resourceError = await wrapperFailure(run.spec);
   // Run as the agent user, whatever the agent left in scratch may be closed to
   // the daemon that removes it later.
@@ -441,7 +440,6 @@ export const runExecWrapper = async options => {
     await clearScratch(files.scratch);
   }
 
-  const output = collector.result();
   // Read as the agent's user: the daemon may not be able to open the home the
   // CLI wrote its files to.
   const written = await readWrittenWindows(run.adapter, run.env);

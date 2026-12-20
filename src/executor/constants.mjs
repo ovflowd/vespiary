@@ -260,3 +260,6 @@ export const GPU_PROBE_COMMAND = Object.freeze({
       '{ echo "cannot open $d" >&2; exit 1; }; done; echo "/dev/kfd and the render nodes open"',
   ]),
 });
+
+export const LIVE_USAGE_FILE = 'usage.json';
+export const LIVE_USAGE_MS = 10_000;

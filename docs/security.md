@@ -264,6 +264,9 @@ the primary can reach it without a VPN or an open port on the node. What keeps t
   the API as an HTTPS request would: the same routes, token check, validation, body limit and rate
   limit. Every 15 seconds the primary checks the token and the node once more, and closes the
   tunnel within one ping after `vespiary tokens revoke` or `vespiary nodes rm`.
+- **Final token counts after cancellation.** The primary checks the joined node, original
+  lease token and attempt before accepting a final usage snapshot. An identical retry is
+  acknowledged once more. Cancellation still blocks live updates and job results.
 - **No forwarding.** The satellite can make only the satellite API calls (`/cluster/join`,
   `/lease`, `/heartbeat` and so on), and the primary can ask the node only `health`, `status` and
   the output and log of a job that node ran. Both sides check every frame against a strict schema

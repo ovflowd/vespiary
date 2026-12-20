@@ -9,8 +9,9 @@ import type {
   PERSON_ROLES,
   QUEUE_MOVES,
   TOKEN_ROLES,
-  USAGE_GROUPS,
 } from './constants.mjs';
+
+export type { UsageGroup, UsageQuery, UsageTotals } from './usage-models.d.ts';
 
 export type JobState = (typeof JOB_STATES)[number];
 export type QueueMove = (typeof QUEUE_MOVES)[number];
@@ -111,6 +112,8 @@ export interface LeaseRequest {
 }
 
 export interface JobFailure {
+  /** The satellite wrapper whose final usage may still be in flight. */
+  attempt?: string;
   modelRejected?: boolean;
   error: string;
   retryable?: boolean;
@@ -123,6 +126,8 @@ export interface JobFailure {
 }
 
 export interface JobResult {
+  /** The satellite wrapper whose final usage may still be in flight. */
+  attempt?: string;
   exitCode?: number | null;
   resultSummary?: string | null;
   /** The job's result.md. */
@@ -346,27 +351,6 @@ export interface Sample {
   rssBytes: number | null;
   diskBytes: number | null;
   data: Record<string, unknown>;
-}
-
-export type UsageGroup = (typeof USAGE_GROUPS)[number];
-
-export interface UsageTotals {
-  key: string | null;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
-  reasoningTokens: number;
-  costUsd: number;
-  records: number;
-}
-
-export interface UsageQuery {
-  since?: number;
-  until?: number;
-  jobId?: string;
-  /** Only the usage of jobs of these projects, by id: what a person may read. */
-  projectIds?: readonly string[] | null;
 }
 
 export interface AuditEntry {

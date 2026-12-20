@@ -4,6 +4,7 @@ import { ownJobCapacity } from './capacity.mjs';
 import { warnSigningIdentity } from './commit-signing.mjs';
 import { STOP_DRAIN_MS } from './constants.mjs';
 import { watchExhaustion } from './exhaustion.mjs';
+import { retryUsage } from './job-usage.mjs';
 import { fill, release, tick } from './leasing.mjs';
 import { heartbeat, monitor } from './monitor.mjs';
 import { tryReady } from './readiness.mjs';
@@ -78,6 +79,7 @@ const schedule = runtime => {
     every(heartbeatMs, () => hold(runtime, heartbeat(runtime)), onError),
     every(monitorMs, () => hold(runtime, monitor(runtime)), onError),
     every(heartbeatMs, () => hold(runtime, watchExhaustion(runtime)), onError),
+    every(heartbeatMs, () => hold(runtime, retryUsage(runtime)), onError),
   ];
 };
 

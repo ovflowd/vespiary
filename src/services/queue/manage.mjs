@@ -16,6 +16,7 @@ import { checkRequestedBranch } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
 import { checkJobs } from '../job-set.mjs';
 import { pinReview } from '../merge-policy.mjs';
+import { retainUsageLease } from '../usage-lease.mjs';
 import {
   forUpdate,
   fromJson,
@@ -269,6 +270,7 @@ export const cancel = async (deps, id, actor) => {
 
     const now = clock.now();
 
+    await retainUsageLease(deps, row);
     await store.run(
       `UPDATE jobs SET state = 'cancelled', finished_at = ?, updated_at = ?, error = ?, lease_token = NULL,
          lease_expires_at = NULL

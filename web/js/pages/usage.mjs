@@ -11,6 +11,7 @@ import {
   ShareBar,
   Stat,
 } from '../components/ui.mjs';
+import { UsageCost } from '../components/usage-cost.mjs';
 import { UsageWindows } from '../components/usage-windows.mjs';
 import { api } from '../lib/api.mjs';
 import { USAGE_GROUPS } from '../lib/constants.mjs';
@@ -20,7 +21,6 @@ import {
   percentOf,
   providerLabel,
   totalTokens,
-  usd,
 } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
@@ -71,13 +71,14 @@ const Totals = ({ totals }) => {
     <${Stat} label="Tokens" value=${compact(totalTokens(totals))} />
     <${Stat} label="Input" value=${compact(totals.inputTokens)} />
     <${Stat} label="Output" value=${compact(totals.outputTokens)} />
+    <${Stat} label="Reasoning" value=${compact(totals.reasoningTokens)} />
     <${Stat} label="Cache read" value=${compact(totals.cacheReadTokens)} />
-    <${Stat} label="Reported cost" value=${usd(totals.costUsd)} />
+    <${Stat} label="Cost" value=${html`<${UsageCost} totals=${totals} />`} />
   <//>`;
 };
 
 /**
- * Input, output and cache-read tokens per day of the period.
+ * Input, output, reasoning and cache-read tokens per day of the period.
  *
  * @param {{ since: string }} props - The period
  * @returns {Markup} The card
@@ -106,6 +107,10 @@ const PerDay = ({ since }) => {
             series=${[
               { label: 'Input', values: days.map(row => row.inputTokens) },
               { label: 'Output', values: days.map(row => row.outputTokens) },
+              {
+                label: 'Reasoning',
+                values: days.map(row => row.reasoningTokens),
+              },
               {
                 label: 'Cache read',
                 values: days.map(row => row.cacheReadTokens),
@@ -184,7 +189,7 @@ const UsageRow = ({ row, by, total }) =>
     </td>
     <td class="num">${num(row.reasoningTokens)}</td>
     <td class="num">${num(totalTokens(row))}</td>
-    <td class="num">${usd(row.costUsd)}</td>
+    <td class="num"><${UsageCost} totals=${row} /></td>
   </tr>`;
 
 /**

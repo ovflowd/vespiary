@@ -128,6 +128,8 @@ const CLUSTER = [
   protocol('usage', {
     id: 'recordUsage',
     summary: 'Record token usage',
+    description:
+      'Snapshots require the original lease token and attempt. After settlement or history deletion, only the original node may submit the final snapshot or retry that same report.',
     body: usageBody,
   }),
   protocol('samples', {

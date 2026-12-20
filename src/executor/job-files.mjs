@@ -8,7 +8,7 @@ import {
   writeFileAtomic,
 } from '#core/fs.mjs';
 
-import { STOP_FILE } from './constants.mjs';
+import { LIVE_USAGE_FILE, STOP_FILE } from './constants.mjs';
 import { jobStatusSchema } from './schemas.mjs';
 
 /** @import { Clock, Paths } from '#core/types.d.ts' */
@@ -103,6 +103,7 @@ export const resetAttempt = async (paths, job) => {
   const files = paths.job(job.id);
   const stale = [
     files.status,
+    join(files.dir, LIVE_USAGE_FILE),
     files.pidfile,
     files.result,
     join(files.dir, STOP_FILE),

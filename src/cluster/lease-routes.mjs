@@ -3,6 +3,7 @@ import { MINUTE_MS } from '#core/constants.mjs';
 import { LEASE_REQUESTS } from '#services/constants.mjs';
 
 import { assertLeasedBy, nodeOf } from './binding.mjs';
+import { PRIMARY_FEATURES } from './constants.mjs';
 import {
   completeBody,
   failBody,
@@ -169,7 +170,12 @@ const leaseJob = async (ctx, request) => {
   }
 
   const context = await ctx.services.memories.context(job);
-  return { job, project, agent: { ...agent.access, context } };
+  return {
+    job,
+    project,
+    agent: { ...agent.access, context },
+    features: [...PRIMARY_FEATURES],
+  };
 };
 
 /**
@@ -177,13 +183,14 @@ const leaseJob = async (ctx, request) => {
  *
  * @param {ModuleContext} ctx - The module context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ jobs: unknown[] }>} The leased and running jobs
+ * @returns {Promise<{ jobs: unknown[], features: string[] }>} The leased and
+ * running jobs and the primary's features
  */
 const leasedJobs = async (ctx, request) => {
   const nodeId = await nodeOf(ctx.services, request);
   const jobs = await ctx.services.queue.leasedBy(nodeId);
 
-  return { jobs };
+  return { jobs, features: [...PRIMARY_FEATURES] };
 };
 
 /**
@@ -293,6 +300,9 @@ const recordRows = collection =>
     for (const record of records) {
       if ('subjectKind' in record && record.subjectKind === 'job') {
         await assertLeasedBy(ctx.services, { jobId: record.subjectId, nodeId });
+      }
+      if ('jobId' in record && record.jobId && !record.snapshot) {
+        await assertLeasedBy(ctx.services, { jobId: record.jobId, nodeId });
       }
       const id = await service.record(
         /** @type {any} */ ({ ...record, nodeId })

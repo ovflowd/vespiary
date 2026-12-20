@@ -115,6 +115,9 @@ export const TUNNEL_OPS_FEATURE = 'tunnel-ops';
 /** The primary accepts nameFromHost and resolves duplicate defaults. */
 export const NODE_NAME_FEATURE = 'node-name-from-host';
 
+/** Completion and failure calls can bind a wrapper for usage reconciliation. */
+export const USAGE_SETTLEMENT_FEATURE = 'usage-settlement';
+
 /**
  * What this primary serves beyond the base satellite API, so a newer
  * satellite skips what an older primary lacks instead of calling a route it
@@ -124,4 +127,5 @@ export const PRIMARY_FEATURES = Object.freeze([
   GIT_GRANTS_FEATURE,
   TUNNEL_OPS_FEATURE,
   NODE_NAME_FEATURE,
+  USAGE_SETTLEMENT_FEATURE,
 ]);

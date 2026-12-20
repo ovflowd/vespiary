@@ -2,33 +2,25 @@ import { parseItem } from '#web/lib/provider-lines.mjs';
 
 import { count, parseJsonLine, usageEntry } from '../utils.mjs';
 
-/** @import { ProviderEvent } from '../types.d.ts' */
+/** @import { ProviderEvent, UsageEntry } from '../types.d.ts' */
 
 /**
  * A completed turn's usage. `input_tokens` includes the cached part, so the
  * uncached input is the difference.
  *
  * @param {Record<string, any>} usage - The turn's `usage`
- * @returns {ProviderEvent} A usage event
+ * @returns {UsageEntry} The same counts for session logs and stdout
  */
-const parseTurnUsage = usage => {
+export const codexUsage = usage => {
   const cached = count(usage.cached_input_tokens);
 
-  return {
-    type: 'usage',
-    usage: {
-      scope: 'partial',
-      entries: [
-        usageEntry({
-          inputTokens: Math.max(0, count(usage.input_tokens) - cached),
-          outputTokens: usage.output_tokens,
-          cacheReadTokens: cached,
-          cacheWriteTokens: usage.cache_write_input_tokens,
-          reasoningTokens: usage.reasoning_output_tokens,
-        }),
-      ],
-    },
-  };
+  return usageEntry({
+    inputTokens: Math.max(0, count(usage.input_tokens) - cached),
+    outputTokens: usage.output_tokens,
+    cacheReadTokens: cached,
+    cacheWriteTokens: usage.cache_write_input_tokens,
+    reasoningTokens: usage.reasoning_output_tokens,
+  });
 };
 
 /**
@@ -46,7 +38,10 @@ export const parseCodexLine = line => {
     case 'thread.started':
       return { type: 'session', sessionId: event.thread_id };
     case 'turn.completed':
-      return parseTurnUsage(event.usage ?? {});
+      return {
+        type: 'usage',
+        usage: { scope: 'partial', entries: [codexUsage(event.usage ?? {})] },
+      };
     case 'turn.failed':
       return {
         type: 'error',

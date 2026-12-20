@@ -32,15 +32,18 @@ const settleFailedForGood = (item, error, attempt) =>
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
- * @param {() => Promise<unknown>} call - The queue call that records the result
+ * @param {(usage: { attempt?: string }) => Promise<unknown>} call - The queue
+ * call that records the result and binds the attempt for any delayed final
  * @returns {Promise<boolean>} True once recorded, false when the daemon stopped
  * first
  */
 export const settle = async (runtime, item, call) => {
   const { retryMs } = runtime.timings;
+  const { job, phase, attempt: wrapper } = item.state;
+  const usage = job.agent && phase === 'launched' ? { attempt: wrapper } : {};
   for (let attempt = 1; ; attempt += 1) {
     try {
-      await call();
+      await call(usage);
       item.settled = true;
 
       return true;

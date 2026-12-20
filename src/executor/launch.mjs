@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { USAGE_SETTLEMENT_FEATURE } from '#cluster/constants.mjs';
 import { hasErrorCode, VespiaryError } from '#core/errors.mjs';
 import { writeFileAtomic } from '#core/fs.mjs';
 
@@ -198,6 +199,22 @@ const prepareAndStart = async (runtime, item) => {
   const prepared = await prepare(runtime, item);
   const executor = await runtime.ctx.services.settings.get('executor');
   const launcher = await chooseLauncher(runtime, executor, prepared.env);
+  const { queue } = runtime;
+  const { job, attempt } = item.state;
+  if (
+    !item.stopping &&
+    job.restart &&
+    job.agent &&
+    'remote' in queue &&
+    queue.supports(USAGE_SETTLEMENT_FEATURE)
+  ) {
+    // Cancellation or expiry can leave only the predecessor's receipt if
+    // the replacement starts before its usage attempt is bound.
+    await queue.markRunning(item.id, item.token, {
+      attempt,
+      branch: prepared.workspace.branch,
+    });
+  }
   if (item.stopping) {
     runtime.log.info(
       { jobId: item.id, reason: item.stopping },
@@ -239,6 +256,7 @@ const markStarted = async (runtime, item, prepared) => {
     }
 
     await runtime.queue.markRunning(item.id, item.token, {
+      ...(job.agent && { attempt: item.state.attempt }),
       pid: item.pid?.pid ?? null,
       branch: prepared.workspace.branch,
       limits: item.limits,

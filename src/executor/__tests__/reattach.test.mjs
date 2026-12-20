@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
@@ -66,7 +66,9 @@ async function pidInfo(h, jobId) {
 describe('executor restart', () => {
   it('keeps agents running across a daemon restart and reattaches to them', async t => {
     const h = await createExecutorHarness();
-    const job = await startLongJob(h, { FAKE_AGENT_SLEEP_MS: '1500' });
+    const pause = join(h.paths.home, 'pause');
+    await writeFile(pause, '');
+    const job = await startLongJob(h, { FAKE_AGENT_PAUSE_FILE: pause });
     const first = h.executor();
     const second = h.executor();
     t.after(async () => {
@@ -77,6 +79,13 @@ describe('executor restart', () => {
     await first.start();
     await waitForState(h.services, job.id, ['running']);
     const info = await pidInfo(h, job.id);
+    await waitUntil(
+      async () => {
+        const current = await h.services.usage.totals({ jobId: job.id });
+        return current.records > 0;
+      },
+      { what: 'usage before reattaching', timeoutMs: 45000 }
+    );
     await first.stop();
     assert.ok(isAlive(info.pid), 'the wrapper outlives the executor');
     assert.ok(
@@ -90,6 +99,7 @@ describe('executor restart', () => {
       status.jobs.map(entry => [entry.id, entry.pid]),
       [[job.id, info.pid]]
     );
+    await rm(pause);
     const done = await waitForState(h.services, job.id, [
       'succeeded',
       'failed',
@@ -99,6 +109,7 @@ describe('executor restart', () => {
     assert.equal(done.attempts, 0, 'no failed attempt: the agent ran once');
     const usage = await h.services.usage.summary({ jobId: job.id });
     assert.equal(usage[0]?.inputTokens, 1500);
+    assert.equal(usage[0]?.records, 1);
   });
 
   it('restarts a stale Claude job with fresh hooks without consuming its only attempt', async t => {

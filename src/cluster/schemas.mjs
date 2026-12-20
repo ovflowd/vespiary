@@ -63,6 +63,7 @@ export const leaseRefBody = z.strictObject(leaseRef);
 
 export const runningBody = z.strictObject({
   ...leaseRef,
+  attempt: z.string().uuid().optional(),
   limits: launchLimits.optional(),
   pid: z.number().int().min(0).nullable().optional(),
   branch: z.string().min(1).max(200).nullable().optional(),
@@ -70,6 +71,7 @@ export const runningBody = z.strictObject({
 
 export const completeBody = z.strictObject({
   ...leaseRef,
+  attempt: runningBody.shape.attempt,
   exitCode: z.number().int().nullable().optional(),
   resultSummary: z.string().max(4000).nullable().optional(),
   resultText: z.string().max(RESULT_TEXT_MAX).nullable().optional(),
@@ -78,6 +80,7 @@ export const completeBody = z.strictObject({
 
 export const failBody = z.strictObject({
   ...leaseRef,
+  attempt: runningBody.shape.attempt,
   error: z.string().min(1).max(4000),
   modelRejected: z.boolean().optional(),
   retryable: z.boolean().optional(),
@@ -87,8 +90,15 @@ export const failBody = z.strictObject({
     .optional(),
 });
 
+const satelliteUsage = usageSchema.extend({
+  snapshot: usageSchema.shape.snapshot
+    .unwrap()
+    .required({ leaseToken: true })
+    .optional(),
+});
+
 export const usageBody = z.strictObject({
-  records: z.array(usageSchema).min(1).max(MAX_RECORDS),
+  records: z.array(satelliteUsage).min(1).max(MAX_RECORDS),
 });
 
 export const samplesBody = z.strictObject({

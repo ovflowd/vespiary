@@ -16,6 +16,7 @@ import { getValue, setValue } from '../kv.mjs';
 import { suggestMemories } from '../memories.mjs';
 import { enrollReview } from '../merge-policy.mjs';
 import { runsProviderJobs } from '../nodes.mjs';
+import { retainUsageLease, startUsage } from '../usage-lease.mjs';
 import { fromJson, sqlList, toJson } from '../utils.mjs';
 import { applyFailure, parkTarget } from './failure.mjs';
 import { routeJob, recordFallback, fallbackPolicy } from './fallbacks.mjs';
@@ -423,17 +424,19 @@ export const heartbeat = async ({ store, clock, leaseTtlMs }, id, token) => {
  * @param {QueueDeps} deps - The store, transactor, clock and lease TTL
  * @param {string} id - The job id
  * @param {string} token - The lease token
- * @param {{ limits?: import('zod').output<typeof import('#executor/controls.mjs').launchLimits>, pid?: number | null, branch?: string | null }} [info] - The
+ * @param {{ attempt?: string, limits?: import('zod').output<typeof import('#executor/controls.mjs').launchLimits>, pid?: number | null, branch?: string | null }} [info] - The
  * agent's pid and the branch it works on
  * @returns {Promise<Job>} The job
  */
 export const markRunning = async (deps, id, token, info = {}) => {
   const { store, tx, clock, leaseTtlMs } = deps;
+  const { pid = null, branch = null } = info;
 
   await tx.run(async () => {
     const row = await lockJob(deps, id);
 
     assertHolder(row, token);
+    await startUsage(deps, row, info.attempt);
 
     const now = clock.now();
 
@@ -441,15 +444,7 @@ export const markRunning = async (deps, id, token, info = {}) => {
       `UPDATE jobs SET state = 'running', pid = ?, branch = COALESCE(?, branch), started_at = COALESCE(started_at, ?),
          lease_expires_at = ?, updated_at = ?
        WHERE id = ? AND lease_token = ?`,
-      [
-        info.pid ?? null,
-        info.branch ?? null,
-        now,
-        now + leaseTtlMs,
-        now,
-        id,
-        token,
-      ]
+      [pid, branch, now, now + leaseTtlMs, now, id, token]
     );
 
     if (row.state === 'leased') {
@@ -458,7 +453,7 @@ export const markRunning = async (deps, id, token, info = {}) => {
         projectId: row.project_id,
         title: row.title,
         nodeId: row.lease_node,
-        pid: info.pid ?? null,
+        pid,
         ...(info.limits && { limits: info.limits }),
       });
     }
@@ -485,6 +480,7 @@ export const complete = async (deps, id, token, result = {}) => {
 
     assertHolder(row, token);
 
+    await startUsage(deps, row, result.attempt);
     const now = clock.now();
     const { metadata, pushError, pushSkipped } = completionOutcome(row, result);
     await enrollReview(deps, row, result, now);
@@ -542,6 +538,7 @@ export const fail = async (deps, id, token, failure) => {
     const row = await lockJob(deps, id);
 
     assertHolder(row, token);
+    await startUsage(deps, row, failure.attempt);
     await applyFailure(deps, row, {
       error: failure.error,
       retryable: failure.retryable ?? true,
@@ -575,6 +572,7 @@ export const reclaimExpired = deps =>
     const reclaimed = { requeued: [], parked: [] };
 
     for (const row of rows) {
+      await retainUsageLease(deps, row);
       const outcome = await applyFailure(deps, row, {
         error: `lease expired: node ${row.lease_node ?? '?'} stopped heartbeating`,
         retryable: true,

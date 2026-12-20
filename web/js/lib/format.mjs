@@ -223,18 +223,16 @@ export const truncate = (text, max = DEFAULT_TRUNCATE) =>
   text.length > max ? `${text.slice(0, max - 1)}…` : text;
 
 /**
- * Sum of every token kind in a usage totals row.
+ * Uncached input plus generated tokens. Cache activity is shown separately.
  *
- * @param {Record<string, number | undefined> | null | undefined} totals - A
+ * @param {{inputTokens?: number, outputTokens?: number, reasoningTokens?: number} | null | undefined} totals - A
  * usage row
- * @returns {number} Input, output, cache and reasoning tokens together
+ * @returns {number} Input, output and reasoning tokens together
  */
 export const totalTokens = totals =>
   totals
     ? (totals.inputTokens ?? 0) +
       (totals.outputTokens ?? 0) +
-      (totals.cacheReadTokens ?? 0) +
-      (totals.cacheWriteTokens ?? 0) +
       (totals.reasoningTokens ?? 0)
     : 0;
 

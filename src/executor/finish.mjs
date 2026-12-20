@@ -14,6 +14,7 @@ import { cleanup, removeCredentials } from './cleanup.mjs';
 import { RATE_LIMIT_NOTE_CHARS, SUMMARY_CHARS } from './constants.mjs';
 import { describeFailure, failureLog } from './failure.mjs';
 import { readStatus } from './job-files.mjs';
+import { saveUsage } from './job-usage.mjs';
 import { reap } from './reap.mjs';
 import { causedExit, wrapperOom } from './resource-events.mjs';
 import { bestEffort } from './runtime.mjs';
@@ -51,28 +52,11 @@ const recordUsage = async (runtime, item, status) => {
     return;
   }
 
-  const { state } = item;
-  for (const [index, entry] of status.usage.entries()) {
-    const row = {
-      ...entry,
-      // A crash between recording and saving `usageRecorded` replays these with
-      // the same keys.
-      key: `${item.id}:${state.attempt}:${index}`,
-      jobId: item.id,
-      provider: state.job.provider,
-      accountId: state.accountId,
-      model: entry.model ?? state.model,
-      effort: state.effort,
-      role: /** @type {const} */ ('swarm'),
-      nodeId: runtime.ctx.nodeId,
-    };
-    await bestEffort(runtime, { what: 'record usage', jobId: item.id }, () =>
-      runtime.usage.record(row)
-    );
+  await item.usageWrite;
+  item.state.usageRecorded = await saveUsage(runtime, item, status.usage, true);
+  if (item.state.usageRecorded) {
+    await saveState(runtime.paths, item);
   }
-
-  state.usageRecorded = true;
-  await saveState(runtime.paths, item);
 };
 
 /**
@@ -242,8 +226,9 @@ const succeed = async (runtime, item, { status, metadata }) => {
   const error = await saveBranch(runtime, item, metadata);
   if (error) {
     await releaseGit(runtime, item);
-    return settle(runtime, item, () =>
+    return settle(runtime, item, usage =>
       runtime.queue.fail(item.id, item.token, {
+        ...usage,
         error,
         retryable: false,
         exitCode: 0,
@@ -254,8 +239,9 @@ const succeed = async (runtime, item, { status, metadata }) => {
   await proposeSourceWrite(runtime, item, metadata);
   await releaseGit(runtime, item);
   const result = status.resultText;
-  const done = await settle(runtime, item, () =>
+  const done = await settle(runtime, item, usage =>
     runtime.queue.complete(item.id, item.token, {
+      ...usage,
       exitCode: 0,
       resultSummary: result.trim().slice(0, SUMMARY_CHARS) || null,
       resultText: result,
@@ -355,8 +341,9 @@ const fail = async (runtime, item, status) => {
     await coolAccount(runtime, item, { failure, output, limit, now });
   }
 
-  const done = await settle(runtime, item, () =>
+  const done = await settle(runtime, item, usage =>
     runtime.queue.fail(item.id, item.token, {
+      ...usage,
       error: failure,
       modelRejected: Boolean(
         agentFailed &&
@@ -448,7 +435,10 @@ export const finish = async (runtime, item) => {
   let recorded = true;
   try {
     const status = await readStatus(runtime.paths, item);
+    // Keep the wrapper status and lease if even the retry store fails.
+    recorded = !status?.usage.length || item.state.usageRecorded;
     await afterExit(runtime, item, status);
+    recorded = true;
 
     if (item.stopping === 'cancelled' || item.stopping === 'lost') {
       await releaseGit(runtime, item);

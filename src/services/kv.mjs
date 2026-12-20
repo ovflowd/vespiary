@@ -1,4 +1,4 @@
-import { bindOperations } from './utils.mjs';
+import { bindOperations, forUpdate } from './utils.mjs';
 
 /** @import { KvEntry, KvService, ServiceDeps } from './types.d.ts' */
 
@@ -20,11 +20,12 @@ const aad = (namespace, key) => `kv:${namespace}:${key}`;
  * @param {ServiceDeps} deps - The store and the master key
  * @param {string} namespace - The namespace
  * @param {string} key - The key
+ * @param {{ lock?: boolean }} [options] - Lock the row inside a transaction
  * @returns {Promise<any>} The value, or undefined when missing
  */
-export const getValue = async ({ store, secrets }, namespace, key) => {
+export const getValue = async ({ store, secrets }, namespace, key, options) => {
   const row = await store.get(
-    'SELECT value FROM kv WHERE namespace = ? AND key = ?',
+    `SELECT value FROM kv WHERE namespace = ? AND key = ?${options?.lock ? forUpdate(store) : ''}`,
     [namespace, key]
   );
 

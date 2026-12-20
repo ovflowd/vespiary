@@ -768,7 +768,7 @@
           "Status"
         ],
         "summary": "Report tokens and cost",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nGrouped by provider, account, model or day, with totals. `since` and `until` take ms, an ISO date or a duration like `24h`; the default is the last 30 days.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nGrouped by provider, account, model or day, with totals. Input excludes cache and output excludes reasoning. Add input, output and reasoning for total tokens. `costUsd` sums reported charges, while `estimatedCostUsd` estimates subscription usage separately when every model has a known price. `since` and `until` take ms, an ISO date or a duration like `24h`; the default is the last 30 days.",
         "parameters": [
           {
             "name": "by",
@@ -2907,7 +2907,7 @@
           "Jobs"
         ],
         "summary": "Report a job's token usage",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nIn total and per model. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nIn total and per model, including the latest running attempt. Add `inputTokens`, `outputTokens` and `reasoningTokens` for the total. Cache reads and writes are separate. `reportedRecords` counts rows contributing to `costUsd`. For `subscriptionRecords`, `estimatedCostUsd` gives the approximate API equivalent when all model prices are known. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -17241,6 +17241,11 @@
                     "minLength": 1,
                     "maxLength": 200
                   },
+                  "attempt": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
                   "limits": {
                     "type": "object",
                     "properties": {
@@ -17380,6 +17385,11 @@
                     "minLength": 1,
                     "maxLength": 200
                   },
+                  "attempt": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
                   "exitCode": {
                     "anyOf": [
                       {
@@ -17479,6 +17489,11 @@
                     "minLength": 1,
                     "maxLength": 200
                   },
+                  "attempt": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
                   "error": {
                     "type": "string",
                     "minLength": 1,
@@ -17557,7 +17572,7 @@
           "Cluster"
         ],
         "summary": "Record token usage",
-        "description": "Roles: `node`.",
+        "description": "Roles: `node`.\n\nSnapshots require the original lease token and attempt. After settlement or history deletion, only the original node may submit the final snapshot or retry that same report.",
         "requestBody": {
           "required": true,
           "content": {
@@ -17607,18 +17622,6 @@
                             }
                           ]
                         },
-                        "model": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 200
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
                         "effort": {
                           "anyOf": [
                             {
@@ -17641,6 +17644,18 @@
                           "enum": [
                             "orchestrator",
                             "swarm"
+                          ]
+                        },
+                        "model": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            {
+                              "type": "null"
+                            }
                           ]
                         },
                         "inputTokens": {
@@ -17683,6 +17698,93 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "snapshot": {
+                          "type": "object",
+                          "properties": {
+                            "leaseToken": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "final": {
+                              "type": "boolean"
+                            },
+                            "attempt": {
+                              "type": "string",
+                              "pattern": "^[\\w.-]{1,80}$"
+                            },
+                            "entries": {
+                              "minItems": 1,
+                              "maxItems": 1000,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "model": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 200
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "inputTokens": {
+                                    "default": 0,
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "outputTokens": {
+                                    "default": 0,
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "cacheReadTokens": {
+                                    "default": 0,
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "cacheWriteTokens": {
+                                    "default": 0,
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "reasoningTokens": {
+                                    "default": 0,
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "costUsd": {
+                                    "anyOf": [
+                                      {
+                                        "type": "number",
+                                        "minimum": 0
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "leaseToken",
+                            "attempt",
+                            "entries"
+                          ],
+                          "additionalProperties": false
                         },
                         "at": {
                           "type": "integer",
