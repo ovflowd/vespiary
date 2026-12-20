@@ -1,0 +1,346 @@
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterEach, beforeEach, it } from 'node:test';
+
+import { createProject, createTestServices } from '#test/services.mjs';
+
+/** @type {import('#test/types.d.ts').TestServices} */
+let t;
+/** @type {string} */
+let jobId;
+const by = { by: 'tester' };
+beforeEach(async () => {
+  t = await createTestServices();
+  await createProject(t.services);
+  const job = await t.services.queue.enqueue(
+    {
+      project: 'demo',
+      mode: 'rw',
+      title: 'work',
+      prompt: 'Original instructions here',
+    },
+    by
+  );
+  jobId = job.id;
+});
+afterEach(() => t.cleanup());
+
+/** @param {string} text
+ * @param {Record<string,unknown>} [extra]
+ */
+const post = (text, extra = {}) =>
+  t.services.requests.post({
+    fromLabel: 'worker',
+    source: 'mcp',
+    text,
+    jobId,
+    ...extra,
+  });
+
+it('answers only known facts, audits each rule and suppresses wakes', async () => {
+  await t.services.projects.update('demo', {
+    providerOverrides: {
+      gitPolicy: { landing: { checks: [['npm', 'run', 'test:ci']] } },
+    },
+  });
+  const tree = t.paths.worktree('demo', jobId);
+  await mkdir(tree, { recursive: true });
+  await writeFile(
+    join(tree, 'AGENTS.md'),
+    'Use `npm run lint` and `npm test`.'
+  );
+  for (const [text, expected] of /** @type {const} */ ([
+    ['What is the commit-subject length limit?', /1–100/],
+    ['Branch naming convention?', new RegExp(`vespiary/${jobId}`)],
+    [
+      'Which lint and test commands do I run?',
+      /npm run test:ci.*npm run lint.*npm test/s,
+    ],
+    ['The prompt was truncated', /Original instructions here/],
+    ['What is my job id?', new RegExp(jobId)],
+    ['What is the queue depth?', /1 queued jobs/],
+  ])) {
+    const request = await post(text);
+    assert.equal(request.closeReason, 'auto', text);
+    assert.equal(request.replies?.[0]?.by, 'auto-answered by Vespiary');
+    assert.match(request.replies?.[0]?.text ?? '', expected);
+  }
+  const entries = await t.services.audit.list({
+    action: 'request.auto_answer',
+  });
+  assert.equal(entries.length, 6);
+  assert.ok(t.eventsOf('request.posted').every(e => e.data.pending === false));
+  const unknown = await post('Which changes need review?');
+  const permission = await post('May I change the branch name?');
+  assert.equal(unknown.waitingOn, 'agent');
+  assert.equal(permission.waitingOn, 'human');
+  const pending = await pendingIds();
+  assert.deepEqual(pending, [unknown.id]);
+});
+
+/** The questions and updates due on the next orchestrator wake. */
+const pendingIds = async () => {
+  const pending = await t.services.requests.unanswered(0);
+  return pending.map(r => r.id);
+};
+
+it('routes information and blockers to the orchestrator and escalates after ten minutes', async () => {
+  const { requests } = t.services;
+  const question = await post('Waiting on product');
+  const info = await post('Build complete', { kind: 'info' });
+  assert.equal(info.status, 'open');
+  assert.equal(info.waitingOn, 'agent');
+  const blocker = await post('Build failed', { kind: 'blocker' });
+  const pending = await pendingIds();
+  assert.equal(pending[0], blocker.id);
+  assert.ok(blocker.priority > question.priority);
+  await requests.reply(question.id, 'Hold', by);
+  await requests.close(info.id, by);
+  await requests.recordWake([blocker]);
+  const behind = await requests.countBehind();
+  assert.equal(behind, 1);
+  t.clock.advance(599999);
+  const early = await requests.checkStale();
+  assert.equal(early, 0);
+  t.clock.advance(1);
+  const stale = await requests.countStale();
+  assert.equal(stale, 1);
+  const moved = await requests.checkStale();
+  const again = await requests.checkStale();
+  assert.equal(moved, 1);
+  assert.equal(again, 0);
+  const escalated = await requests.get(blocker.id);
+  assert.equal(escalated.waitingOn, 'human');
+  assert.equal(escalated.updatedAt, t.clock.now());
+  assert.equal(escalated.escalationReason, 'The orchestrator did not answer.');
+  assert.deepEqual(escalated.replies, []);
+  const stillPending = await pendingIds();
+  assert.deepEqual(stillPending, []);
+  const warning = await requests.countStale();
+  assert.equal(warning, 1);
+  const backlog = await requests.countBehind();
+  assert.equal(backlog, 0);
+  assert.equal(t.eventsOf('request.escalated').length, 1);
+  await requests.reply(blocker.id, 'Try again', by);
+  const resolved = await requests.countStale();
+  assert.equal(resolved, 0);
+});
+
+it('answers public npm policy and audited standing questions before a wake', async () => {
+  const { settings, requests } = t.services;
+  await settings.update(
+    'requests',
+    {
+      standingAnswers: [
+        {
+          question: 'Where are the reports?',
+          answer: 'Inside the reports directory.',
+        },
+        { question: 'Can I get a deploy token?', answer: 'Do not send this.' },
+      ],
+    },
+    by
+  );
+  const registry = await post(
+    'Is npm ci against the public npm registry allowed?'
+  );
+  assert.equal(registry.waitingOn, 'none');
+  assert.equal(registry.closeReason, 'auto');
+  assert.match(registry.replies?.[0]?.text ?? '', /public npm registry/);
+  const custom = await post('WHERE are the   reports');
+  assert.equal(custom.replies?.[0]?.text, 'Inside the reports directory.');
+  const credential = await post('Can I get a deploy token?');
+  assert.equal(credential.waitingOn, 'human');
+  assert.deepEqual(credential.replies, []);
+  const approval = await post('Where are the reports?', { kind: 'approval' });
+  assert.equal(approval.waitingOn, 'human');
+  assert.ok(approval.approvalRef);
+  assert.deepEqual(approval.replies, []);
+  const noMatch = await post('Where are the old reports?');
+  assert.equal(noMatch.waitingOn, 'agent');
+  const handoff = await requests.countGroups();
+  assert.deepEqual(handoff, {
+    human: 2,
+    agent: 1,
+    waiting: 3,
+    answered: 2,
+    closed: 0,
+  });
+  const audit = await t.services.audit.list({ action: 'request.auto_answer' });
+  assert.ok(
+    audit.some(
+      entry => entry.target === custom.id && entry.data.rule === 'standing:1:1'
+    )
+  );
+});
+
+it('uses approval permissions, refuses self-decision and defaults to no at expiry', async () => {
+  const r = await post('Publish?', {
+    kind: 'approval',
+    options: ['Ship', 'Hold'],
+    timeoutSec: 5,
+    requesterId: 'caller',
+  });
+  assert.ok(r.approvalRef);
+  const { approvals, requests } = t.services;
+  const approval = await approvals.get(r.approvalRef);
+  assert.equal(approval.jobId, jobId);
+  assert.match(approval.summary, /Ship.*Hold/);
+  const pending = await requests.unanswered(0);
+  assert.equal(pending.length, 0);
+  await assert.rejects(
+    approvals.decide(approval.ref, {
+      approve: true,
+      roles: ['owner'],
+      by: 'caller',
+      via: 'web',
+    }),
+    /own approvals/
+  );
+  await assert.rejects(
+    approvals.decide(approval.ref, {
+      approve: true,
+      roles: [],
+      by: 'reader',
+      via: 'web',
+    }),
+    { code: 'E_FORBIDDEN' }
+  );
+  await assert.rejects(requests.close(r.id, by), { code: 'E_CONFLICT' });
+  t.clock.advance(5001);
+  await approvals.expireDue();
+  const expired = await requests.get(r.id);
+  assert.equal(expired.status, 'closed');
+  assert.match(expired.replies?.[0]?.text ?? '', /No.*expired/);
+  await assert.rejects(requests.reopen(r.id, by), { code: 'E_CONFLICT' });
+});
+
+for (const outcome of ['cancel', 'clear', 'succeed', 'fail', 'cleanup']) {
+  it(`closes only obsolete job requests on ${outcome}`, async () => {
+    const { queue, requests } = t.services;
+    const r = await post('Need direction');
+    const human = await requests.post({
+      source: 'web',
+      text: 'Waiting',
+      fromLabel: 'Alice',
+    });
+    const early = await requests.closeObsolete();
+    assert.equal(early, 0);
+    if (outcome === 'cancel') {
+      await queue.cancel(jobId, by);
+    } else if (outcome === 'clear') {
+      await queue.clear({}, by);
+    } else if (outcome === 'cleanup') {
+      await t.store.run("UPDATE jobs SET state='cancelled' WHERE id=?", [
+        jobId,
+      ]);
+      await requests.closeObsolete();
+    } else {
+      const lease = await queue.lease({ nodeId: t.nodeId });
+      assert.ok(lease);
+      if (outcome === 'succeed') {
+        await queue.complete(jobId, lease.leaseToken);
+      } else {
+        await queue.fail(jobId, lease.leaseToken, {
+          retryable: false,
+          error: 'failed',
+        });
+      }
+    }
+    const closed = await requests.get(r.id);
+    assert.equal(closed.closeReason, 'obsolete');
+    assert.match(closed.replies?.[0]?.text ?? '', /Obsolete/);
+    const open = await requests.listOpen();
+    assert.deepEqual(
+      open.map(item => item.id),
+      [human.id]
+    );
+    await assert.rejects(post('late'), { code: 'E_CONFLICT' });
+  });
+}
+
+it('keeps the original owner principal across orchestrator escalation', async () => {
+  const { requests, approvals, audit } = t.services;
+  const owner = await t.services.people.create({ name: 'Owner' });
+  const input = {
+    text: 'Publish?',
+    source: /** @type {const} */ ('web'),
+    fromLabel: 'Owner',
+    requesterId: owner.id,
+    personId: owner.id,
+  };
+  const direct = await requests.post({ ...input, kind: 'approval' });
+  assert.ok(direct.approvalRef);
+  const question = await requests.post(input);
+  const escalated = await requests.escalate(question.id, input.text, {
+    by: 'orchestrator',
+    principal: 'token-orch',
+  });
+  const decision = {
+    roles: ['owner'],
+    by: 'Renamed owner',
+    principal: owner.id,
+    via: 'web',
+  };
+  for (const ref of [direct.approvalRef, escalated.ref]) {
+    for (const approve of [true, false]) {
+      await assert.rejects(
+        approvals.decide(ref, { ...decision, approve }),
+        /own approvals/
+      );
+    }
+  }
+  await assert.rejects(
+    approvals.decide(escalated.ref, {
+      ...decision,
+      principal: 'token-orch',
+      approve: true,
+    }),
+    /own approvals/
+  );
+  assert.equal(escalated.requestedBy, input.fromLabel);
+  const entries = await audit.list({ action: 'approval.request' });
+  assert.ok(
+    entries.some(
+      entry => entry.target === escalated.ref && entry.actor === 'orchestrator'
+    )
+  );
+  await approvals.decide(escalated.ref, {
+    ...decision,
+    principal: 'other',
+    by: 'Other',
+    approve: true,
+  });
+});
+
+it('leaves branch name conflicts for the orchestrator', async () => {
+  const request = await post(
+    'The branch name conflicts with another branch. How do I resolve it?'
+  );
+  assert.equal(request.status, 'open');
+  assert.equal(t.eventsOf('request.posted').at(-1)?.data.pending, true);
+});
+
+it('uses the verified token even when the caller supplied a label and account', async () => {
+  const request = await post('Release?', {
+    requesterId: 'original-token',
+    fromLabel: 'Alice via token:client',
+    accountRef: 'token:other',
+  });
+  const approval = await t.services.requests.escalate(
+    request.id,
+    'Release?',
+    by
+  );
+  await assert.rejects(
+    t.services.approvals.decide(approval.ref, {
+      principal: 'original-token',
+      by: 'token:client',
+      via: 'mcp',
+      roles: ['owner'],
+      approve: false,
+    }),
+    /own approvals/
+  );
+});

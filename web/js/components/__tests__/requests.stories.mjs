@@ -1,0 +1,514 @@
+import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
+
+import { api, onUnauthenticated } from '../../lib/api.mjs';
+import { html } from '../../lib/html.mjs';
+import { connectLive, disconnectLive } from '../../lib/live.mjs';
+import { location as route, navigate } from '../../lib/router.mjs';
+import { authState, refreshAuth, signOut } from '../../lib/session.mjs';
+import { status } from '../../lib/status.mjs';
+import { RequestsPage } from '../../pages/requests.mjs';
+import { ReplyForm } from '../../pages/requests/request-detail.mjs';
+
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+
+const now = Date.now();
+const items = ['blocker', 'approval', 'question', 'info'].map((kind, i) => ({
+  id: `r_${kind}`,
+  kind,
+  fromLabel: 'Worker',
+  source: 'mcp',
+  status: 'open',
+  waitingOn: kind === 'approval' ? 'human' : 'agent',
+  title: [
+    'Missing dependency',
+    'Publish build',
+    'Where are the logs?',
+    'Build completed',
+  ][i],
+  text: 'Review the build for the release branch.',
+  createdAt: now,
+  updatedAt: now - 7 * 60000,
+  approvalRef: kind === 'approval' ? 'YZ45' : null,
+}));
+
+/**
+ * @param {any[]} requests - Rows returned by the daemon
+ * @param {string} group - Queue selected on entry
+ * @param {number} [behind] - Requests that survived a wake
+ */
+const fixtures =
+  (requests, group = 'waiting', behind = 0) =>
+  () => {
+    const priorStatus = status.value;
+    status.value = /** @type {any} */ ({ requests: { behind } });
+    const priorRoute = route.value;
+    const priorUrl = location.href;
+    navigate(`/requests?group=${group}`, { replace: true });
+
+    const real = globalThis.fetch;
+    globalThis.fetch = async input => {
+      const url = new URL(String(input), location.href);
+      const path = url.pathname.split('/api/v1/')[1];
+      if (!path) {
+        return real(input);
+      }
+      if (path === 'requests') {
+        const queues = {
+          waiting: requests.filter(row => row.waitingOn !== 'none'),
+          human: requests.filter(row => row.waitingOn === 'human'),
+          agent: requests.filter(row => row.waitingOn === 'agent'),
+          answered: requests.filter(row =>
+            ['auto', 'answered'].includes(row.closeReason)
+          ),
+          closed: requests.filter(
+            row => row.status === 'closed' && row.closeReason === 'obsolete'
+          ),
+        };
+        const key = /** @type {keyof typeof queues} */ (
+          url.searchParams.get('group')
+        );
+        const matches = queues[key] ?? [];
+        return Response.json({
+          requests: matches.slice(
+            0,
+            Number(url.searchParams.get('limit')) || 50
+          ),
+          total: matches.length,
+          groups: Object.fromEntries(
+            Object.entries(queues).map(([name, rows]) => [name, rows.length])
+          ),
+        });
+      }
+      if (path.startsWith('requests/')) {
+        return Response.json(requests.find(row => path.endsWith(row.id)));
+      }
+      if (path === 'approvals/YZ45') {
+        return Response.json({
+          id: 'a_demo',
+          ref: 'YZ45',
+          kind: 'request',
+          requestedBy: 'Worker',
+          detail: {},
+          state: 'pending',
+          createdAt: now,
+          expiresAt: now + 3600000,
+          summary:
+            'Publish the signed build? Yes — publish. No — keep private.',
+        });
+      }
+      return Response.json({});
+    };
+    return () => {
+      globalThis.fetch = real;
+      history.replaceState(null, '', priorUrl);
+      route.value = priorRoute;
+      status.value = priorStatus;
+    };
+  };
+
+/** @type {Meta<typeof RequestsPage>} */
+export default {
+  title: 'Pages/Requests',
+  component: RequestsPage,
+};
+/** @type {StoryObj<typeof RequestsPage>} */
+export const Kinds = {
+  beforeEach: fixtures(items),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const name of ['Blockers', 'Approvals', 'Questions', 'Information']) {
+      const heading = await canvas.findByRole('heading', { name });
+      await expect(heading).toBeVisible();
+    }
+    const filter = canvas.getByRole('combobox', { name: 'Waiting for' });
+    await userEvent.selectOptions(filter, 'human');
+    const pending = await canvas.findByRole('tab', { name: 'Needs you (1)' });
+    await expect(pending).toHaveAttribute('aria-selected', 'true');
+    await expect(canvas.getByText('Waiting for you')).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('tab', { name: 'Orchestrator (3)' })
+    );
+    const questions = await canvas.findAllByText('Waiting for orchestrator');
+    await expect(questions).toHaveLength(3);
+  },
+};
+/** @type {StoryObj<typeof RequestsPage>} */
+export const Approval = {
+  args: { id: 'r_approval' },
+  beforeEach: fixtures(items),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const approve = await canvas.findByRole('button', { name: /Approve/ });
+    await expect(approve).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Send reply' })
+    ).toBeNull();
+  },
+};
+/** @type {StoryObj<typeof RequestsPage>} */
+export const AutoAnswered = {
+  args: { id: 'r_question' },
+  beforeEach: fixtures(
+    [
+      {
+        ...items[2],
+        status: 'closed',
+        closeReason: 'auto',
+        waitingOn: 'none',
+        replies: [
+          {
+            by: 'auto-answered by Vespiary',
+            at: now,
+            text: 'The subject limit is 100 characters.',
+          },
+        ],
+      },
+    ],
+    'answered'
+  ),
+  play: async ({ canvasElement }) => {
+    const badge = await within(canvasElement).findAllByText(
+      'Answered by Vespiary'
+    );
+    await expect(badge[0]).toBeVisible();
+  },
+};
+/** @type {StoryObj<typeof RequestsPage>} */
+export const Empty = {
+  beforeEach: fixtures([]),
+  play: async ({ canvasElement }) => {
+    const empty = await within(canvasElement).findByText('No waiting requests');
+    await expect(empty).toBeVisible();
+  },
+};
+
+/** Change the open thread through the shared event stream while typing.
+ * @param {'request.escalated'|'request.closed'} type - Live update
+ * @returns {StoryObj<typeof RequestsPage>} A reply interrupted by the daemon
+ */
+const interrupted = type => {
+  const request = { ...items[2], id: type };
+  const stream = /** @type {EventSource} */ (new EventTarget());
+  stream.close = () => {};
+  return {
+    args: { id: request.id },
+    beforeEach: () => {
+      Object.assign(request, items[2], { id: type, closeReason: null });
+      const restore = fixtures([request])();
+      const source = spyOn(api, 'stream').mockReturnValue(stream);
+      connectLive();
+      return () => {
+        disconnectLive();
+        source.mockRestore();
+        restore();
+      };
+    },
+    play: async ({ canvasElement }) => {
+      const canvas = within(canvasElement);
+      const editor = await canvas.findByRole('textbox', { name: 'Reply' });
+      await userEvent.type(editor, 'Keep these instructions');
+      Object.assign(
+        request,
+        type === 'request.escalated'
+          ? { kind: 'approval', approvalRef: 'YZ45', waitingOn: 'human' }
+          : { status: 'closed', closeReason: 'obsolete', waitingOn: 'none' }
+      );
+      stream.dispatchEvent(
+        new MessageEvent(type, { data: JSON.stringify({ type }) })
+      );
+      const draft = await canvas.findByText('Keep these instructions', {
+        selector: 'pre',
+      });
+      await expect(draft).toBeVisible();
+      await expect(
+        canvas.queryByRole('button', { name: 'Send reply' })
+      ).toBeNull();
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Discard draft' })
+      );
+      await expect(draft).not.toBeInTheDocument();
+    },
+  };
+};
+
+export const EscalatedDraft = interrupted('request.escalated');
+export const ObsoleteDraft = interrupted('request.closed');
+
+/** @type {StoryObj<typeof RequestsPage>} */
+export const ReplyDuringSend = {
+  args: { id: 'r_question' },
+  beforeEach: fixtures(items),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const editor = await canvas.findByRole('textbox', { name: 'Reply' });
+    const send = canvas.getByRole('button', { name: 'Send reply' });
+    const pending = Promise.withResolvers();
+    const post = spyOn(api, 'post')
+      .mockRejectedValueOnce(new Error('Offline'))
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValue({});
+    try {
+      await userEvent.type(editor, 'First');
+      await userEvent.click(send);
+      await expect(editor).toHaveValue('First');
+      await userEvent.click(send);
+      await userEvent.type(editor, ' and second');
+      pending.resolve({});
+      await waitFor(() => expect(send).toBeEnabled());
+      await expect(editor).toHaveValue('First and second');
+      await userEvent.click(send);
+      await waitFor(() => expect(editor).toHaveValue(''));
+      await expect(post).toHaveBeenCalledTimes(3);
+    } finally {
+      post.mockRestore();
+    }
+  },
+};
+
+/** @type {StoryObj<typeof RequestsPage>} */
+export const Closed = {
+  args: { id: 'r_info' },
+  beforeEach: fixtures(
+    [
+      {
+        ...items[3],
+        status: 'closed',
+        closeReason: 'obsolete',
+        waitingOn: 'none',
+      },
+    ],
+    'closed'
+  ),
+};
+
+/** @type {StoryObj<typeof RequestsPage>} */
+export const ManyWaiting = {
+  beforeEach: fixtures(
+    Array.from({ length: 75 }, (_, index) => ({
+      ...items[index % items.length],
+      id: `r_many_${index}`,
+      title: `Review request ${index + 1}`,
+    }))
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const queued = await canvas.findByRole('tab', { name: 'Waiting (75)' });
+    await expect(queued).toHaveAttribute('aria-selected', 'true');
+    const request = await canvas.findByText('Review request 1');
+    await expect(request).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof RequestsPage>} */
+export const TimedOut = {
+  args: { id: 'r_question' },
+  beforeEach: fixtures(
+    [
+      {
+        ...items[2],
+        waitingOn: 'human',
+        escalationReason: 'The orchestrator did not answer.',
+      },
+    ],
+    'human'
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const reason = await canvas.findByText(/The orchestrator did not answer/);
+    await expect(reason).toBeVisible();
+    const reply = await canvas.findByRole('button', { name: 'Send reply' });
+    await expect(reply).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof RequestsPage>} */
+export const Behind = {
+  beforeEach: fixtures(items, 'agent', 3),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const post = spyOn(api, 'post').mockResolvedValue({});
+    try {
+      await expect(
+        canvas.getByText('Orchestrator is behind: 3 requests waiting')
+      ).toBeVisible();
+      await userEvent.click(canvas.getByRole('button', { name: 'Nudge' }));
+      await expect(post).toHaveBeenCalledWith('/orchestrator/nudge', {});
+    } finally {
+      post.mockRestore();
+    }
+  },
+};
+
+/** Renders the reply editor only while there is a verified dashboard session. */
+const SessionReply = () => {
+  const state = authState.value;
+  return state?.authenticated
+    ? html`<${ReplyForm} id="session-reply" onSent=${() => {}} />`
+    : html`<p>Sign in again</p>`;
+};
+
+/** @type {StoryObj<typeof RequestsPage>} */
+export const ExpiredReplySession = {
+  render: SessionReply,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const owner = authState.value;
+    if (!owner?.user?.person) {
+      throw new Error('Expected a verified owner');
+    }
+    const originalFetch = globalThis.fetch;
+    let current = owner;
+    let expired = true;
+    const unsubscribe = onUnauthenticated(() => {
+      void refreshAuth();
+    });
+    globalThis.fetch = async (input, init) => {
+      switch (String(input)) {
+        case '/api/v1/auth/state':
+          return Response.json(current);
+        case '/api/v1/auth/logout':
+          current = { ...owner, authenticated: false, user: null };
+          return new Response(null, { status: 204 });
+        case '/api/v1/requests/session-reply/reply':
+          if (expired) {
+            expired = false;
+            current = { ...owner, authenticated: false, user: null };
+            return new Response(null, { status: 401 });
+          }
+          return Response.json({});
+        default:
+          return originalFetch(input, init);
+      }
+    };
+    /** Find the editor after the auth screen remounts it. */
+    const editor = () => canvas.findByRole('textbox', { name: 'Reply' });
+    /** Submit the open reply. */
+    const send = async () => {
+      const button = canvas.getByRole('button', { name: 'Send reply' });
+      await userEvent.click(button);
+    };
+    try {
+      const initial = await editor();
+      await userEvent.type(initial, 'Reply prepared before expiry');
+      await send();
+      await canvas.findByText('Sign in again');
+      current = owner;
+      await refreshAuth();
+      const resumed = await editor();
+      await expect(resumed).toHaveValue('Reply prepared before expiry');
+      await send();
+      await waitFor(() => expect(resumed).toHaveValue(''));
+
+      await userEvent.type(resumed, 'Discard on sign-out');
+      await signOut();
+      await canvas.findByText('Sign in again');
+      current = owner;
+      await refreshAuth();
+      const signedBackIn = await editor();
+      await expect(signedBackIn).toHaveValue('');
+
+      await userEvent.type(signedBackIn, 'Private to the first owner');
+      current = {
+        ...owner,
+        user: { ...owner.user, person: { ...owner.user.person, id: 'other' } },
+      };
+      await refreshAuth();
+      await waitFor(() => expect(signedBackIn).toHaveValue(''));
+    } finally {
+      globalThis.fetch = originalFetch;
+      unsubscribe();
+    }
+  },
+};
+
+/** Renders the composer on the signed-in side of the session boundary. */
+const SessionCompose = () =>
+  authState.value?.authenticated
+    ? html`<${RequestsPage} />`
+    : html`<p>Sign in again</p>`;
+
+/** @type {StoryObj<typeof RequestsPage>} */
+export const ExpiredComposeSession = {
+  render: SessionCompose,
+  beforeEach: fixtures([]),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const owner = authState.value;
+    const fetch = globalThis.fetch;
+    let current = owner;
+    const unsubscribe = onUnauthenticated(() => {
+      void refreshAuth();
+    });
+    globalThis.fetch = async (input, init) => {
+      if (String(input) === '/api/v1/auth/state') {
+        return Response.json(current);
+      }
+      if (String(input) === '/api/v1/requests' && init?.method === 'POST') {
+        current = owner ? { ...owner, authenticated: false, user: null } : null;
+        return new Response(null, { status: 401 });
+      }
+      return fetch(input, init);
+    };
+    /** Reopen the composer after sign-in. */
+    const open = async () => {
+      const button = await canvas.findByRole('button', {
+        name: 'Message the orchestrator',
+      });
+      await userEvent.click(button);
+      return within(canvas.getByRole('dialog'));
+    };
+    try {
+      const composer = await open();
+      await userEvent.type(
+        composer.getByRole('textbox', { name: /Title/ }),
+        'Draft title'
+      );
+      await userEvent.type(
+        composer.getByRole('textbox', { name: 'Message' }),
+        'Draft message'
+      );
+      await userEvent.click(composer.getByRole('button', { name: 'Send' }));
+      await canvas.findByText('Sign in again');
+      current = owner;
+      await refreshAuth();
+      const resumed = await open();
+      await expect(
+        resumed.getByRole('textbox', { name: 'Message' })
+      ).toHaveValue('Draft message');
+      await expect(resumed.getByRole('textbox', { name: /Title/ })).toHaveValue(
+        'Draft title'
+      );
+      await userEvent.click(resumed.getByRole('button', { name: 'Close' }));
+      const reopened = await open();
+      await expect(
+        reopened.getByRole('textbox', { name: 'Message' })
+      ).toHaveValue('Draft message');
+      await userEvent.click(
+        reopened.getByRole('button', { name: 'Discard draft' })
+      );
+      const discarded = await open();
+      await expect(
+        discarded.getByRole('textbox', { name: 'Message' })
+      ).toHaveValue('');
+      await expect(
+        discarded.getByRole('textbox', { name: /Title/ })
+      ).toHaveValue('');
+    } finally {
+      globalThis.fetch = fetch;
+      unsubscribe();
+    }
+  },
+};
+
+/** @type {StoryObj<typeof RequestsPage>} */
+export const ReplySavedForReload = {
+  render: SessionReply,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const editor = await canvas.findByRole('textbox', { name: 'Reply' });
+    await userEvent.type(editor, 'Keep this reply across a reload');
+    await expect(
+      sessionStorage.getItem('vespiary.request-drafts') ?? ''
+    ).toContain('Keep this reply across a reload');
+  },
+};

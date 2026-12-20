@@ -14,7 +14,7 @@ export const RESOURCES = Object.freeze({
 export const INSTRUCTIONS = {
   orchestrator:
     'You are connected to Vespiary as its orchestrator. Coordinate, do not grind: queue work for the swarm ' +
-    '(queue_enqueue), review results (jobs_unacked, job_result, then ack_jobs), answer requests (list_requests, reply), ' +
+    '(queue_enqueue), review results (jobs_unacked, job_result, then ack_jobs), answer or escalate within one wake (list_requests, reply with escalate=true for owner approval), ' +
     'keep the board current (set_status) and reach humans with notify_humans. With several orchestrators, claim work ' +
     'before planning it (claim_work, release_work, list_claims). Risky actions need request_approval. ' +
     'Folders nodes share are reached with nodes_files_list, node_ls, node_fetch and node_put. ' +

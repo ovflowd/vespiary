@@ -121,7 +121,13 @@ export interface DecidedApproval {
 
 export interface PendingWork {
   /** Open requests nobody replied to. */
-  requests: { id: string; from?: string; revision?: number; title: string }[];
+  requests: {
+    id: string;
+    from?: string;
+    revision?: number;
+    title: string;
+    ageMs?: number;
+  }[];
   /** Finished jobs not acknowledged (ack_jobs). */
   jobs: { id: string; state: string; title: string }[];
   /** Decided approvals it asked for. */
@@ -205,7 +211,13 @@ export interface PaneObservation {
 }
 
 export type GuardAction =
-  | { type: 'nudge'; text: string; jobIds: string[]; approvalRefs: string[] }
+  | {
+      type: 'nudge';
+      text: string;
+      jobIds: string[];
+      approvalRefs: string[];
+      requests?: PendingWork['requests'];
+    }
   | { type: 'heartbeat'; text: string }
   | { type: 'restart'; reason: string }
   | {
@@ -436,6 +448,7 @@ export interface OrchestratorStatus {
 }
 
 export interface ResumeOptions {
+  requests?: PendingWork['requests'];
   services: Services;
   /** The current time. */
   now: number;

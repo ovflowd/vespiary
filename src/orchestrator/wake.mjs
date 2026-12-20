@@ -69,7 +69,8 @@ export const planBatch = (state, pending, now, cooldown) => {
   }
   return {
     type: 'nudge',
-    text: nudgeText(batch),
+    text: nudgeText({ ...batch, requests: pending.requests }),
+    requests: pending.requests,
     jobIds: batch.jobs.map(job => job.id),
     approvalRefs: batch.approvals.map(item => item.ref),
   };
@@ -153,7 +154,10 @@ export const sendWake = async (driver, action, previous) => {
   /** @type {'sent'|'deferred'|'uncertain'} */
   let delivery = 'deferred';
   try {
-    delivery = await driver.typeLine(action.text);
+    delivery = await driver.typeLine(
+      action.text,
+      action.type === 'nudge' ? action.requests : undefined
+    );
   } finally {
     if (delivery !== 'sent') {
       const cooldown = delivery === 'uncertain' ? planned : previous;

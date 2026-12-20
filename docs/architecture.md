@@ -118,8 +118,8 @@ For each job, the executor:
    from the folder itself. A plain folder allows read-only jobs only. A
    [file project](cli.md#projects-from-file-remotes) is first pulled from its SFTP, SCP or Samba
    remote into a snapshot repository in `repos/<project>`, and gets worktrees from that.
-3. Creates an `agent` token that lets the worker report progress and ask questions over MCP, and
-   nothing more.
+3. Creates an `agent` token for the worker to report progress and ask questions over MCP.
+   A review can also read [scoped results](mcp.md#job-requests-and-reviews).
 4. Starts `vespiary exec-wrapper --job <id>` in its own process group, as a transient systemd user
    unit (`vespiary-job-<id>`) when `executor.launcher` allows it, or as the
    [agent user](security.md#agent-user). A job leased again on the same node first waits for its

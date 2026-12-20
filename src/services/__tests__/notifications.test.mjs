@@ -116,6 +116,11 @@ it('derives updates, packages, advisories, offline nodes, alerts and requests', 
   });
   await s.eventsLog.append('alert', { data: { level: 'info', text: 'done' } });
   await s.requests.post({ source: 'web', text: 'help', fromLabel: 'bob' });
+  await s.requests.post({
+    source: 'web',
+    text: 'Can I have the API key?',
+    fromLabel: 'bob',
+  });
   const result = await notifications(s, all, now + 180000, page);
   assert.equal(result.count, 5);
   assert.equal(result.critical, 2);

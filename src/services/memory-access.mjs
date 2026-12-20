@@ -131,21 +131,30 @@ export const read = async (deps, p, q) => {
     );
 };
 
-/** Keep the disclosure independent of a note's lifetime.
- * @param {Deps} deps - Services
- * @param {Principal} p - Caller
- * @param {import('./memory-content.mjs').Memory[]} items - Returned notes
+/** Include descendants already queued before the disclosure.
+ * @param {ServiceDeps} deps - Store
+ * @param {string} jobId - Recipient
+ * @param {string} personId - Owner of the personal context
  */
-export const trackPersonal = async ({ store, clock }, p, items) => {
-  if (p.job && p.person && items.some(item => item.scope === 'person')) {
-    await store.run(
-      `WITH RECURSIVE affected(id) AS (
+export const markPersonal = async ({ store, clock }, jobId, personId) => {
+  await store.run(
+    `WITH RECURSIVE affected(id) AS (
          SELECT id FROM jobs WHERE id=?
          UNION SELECT j.id FROM jobs j JOIN affected a ON j.parent_id=a.id
        )
        INSERT INTO job_personal_context
        SELECT id,?,? FROM affected WHERE true ON CONFLICT DO NOTHING`,
-      [p.job, p.person, clock.now()]
-    );
+    [jobId, personId, clock.now()]
+  );
+};
+
+/** Keep the disclosure independent of a note's lifetime.
+ * @param {Deps} deps - Services
+ * @param {Principal} p - Caller
+ * @param {import('./memory-content.mjs').Memory[]} items - Returned notes
+ */
+export const trackPersonal = async (deps, p, items) => {
+  if (p.job && p.person && items.some(item => item.scope === 'person')) {
+    await markPersonal(deps, p.job, p.person);
   }
 };

@@ -35,6 +35,7 @@ import { MAIN, orchestratorPath } from './orchestrator/fleet.mjs';
 import { Activity } from './overview/activity.mjs';
 import { GettingStarted } from './overview/getting-started.mjs';
 import { activeJobs } from './queue/jobs.mjs';
+import { RequestBacklog } from './requests/request-backlog.mjs';
 
 /** @import { Markup, Status } from '../types.d.ts' */
 
@@ -315,6 +316,7 @@ export const OverviewPage = () => {
     <div class="stack">
       ${isAdmin() ? html`<${TermsBanner} reviews=${pendingReviews.value} /><${GettingStarted} />` : null}
       <${UsageLimitBanner} current=${current} />
+      <${RequestBacklog} count=${current?.requests.behind} />
       <${RecentAlerts} />
       ${current ? html`<${Stats} current=${current} />` : html`<${Loading} />`}
       <div class="overview-panels">

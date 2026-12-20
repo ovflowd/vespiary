@@ -25,7 +25,10 @@ import {
 const ORCHESTRATOR_ONLY = [
   'set_status',
   'list_requests',
+  'request_escalate',
   'reply',
+  'request_reply',
+  'request_close',
   'queue_enqueue',
   'queue_cancel',
   'queue_move',
@@ -72,6 +75,7 @@ const WORKER = [
   'job_get',
   'job_output',
   'job_result',
+  'review_context',
 ];
 const READ = [
   'list_notifications',
@@ -109,6 +113,8 @@ const STEER = [
   'job_retry',
   'job_rerun',
   'reply',
+  'request_reply',
+  'request_close',
   'notify_humans',
 ];
 /** What people do by hand, which Vespiary's agents never get. */
@@ -116,7 +122,6 @@ const OPERATE = [
   'job_delete',
   'approval_deny',
   'approval_cancel',
-  'request_close',
   'node_drain',
   'node_undrain',
   'node_set_capabilities',
@@ -196,6 +201,44 @@ describe('MCP server', () => {
     });
     assert.equal(JSON.parse(result.text).items[0].status, 'pending');
     await ok(clients.orchestrator, 'memory_forget', { id });
+  });
+
+  it('lets the orchestrator answer, close or hand off only its queue', async () => {
+    const { requests } = d.services;
+    const queue = await Promise.all(
+      ['One', 'Two', 'Three'].map(text =>
+        requests.post({ text, fromLabel: 'agent', source: 'mcp' })
+      )
+    );
+    const [answer, close, handoff] = queue.map(request => request.id);
+    await ok(clients.orchestrator, 'request_reply', {
+      id: answer,
+      text: 'Answered',
+    });
+    await ok(clients.orchestrator, 'request_close', { id: close });
+    await ok(clients.orchestrator, 'request_escalate', {
+      id: handoff,
+      reason: 'Owner decision',
+    });
+    for (const name of ['request_reply', 'reply', 'request_close']) {
+      const input = {
+        id: handoff,
+        ...(name === 'request_close' ? {} : { text: 'No' }),
+      };
+      const refused = await call(clients.orchestrator, name, input);
+      assert.equal(refused.isError, true);
+    }
+    const agent = await call(clients.agent, 'request_close', { id: handoff });
+    assert.equal(agent.isError, true);
+    const item = await requests.get(String(handoff));
+    assert.equal(item.waitingOn, 'human');
+    assert.equal(item.escalationReason, 'Owner decision');
+    assert.deepEqual(item.replies, []);
+    await ok(clients.admin, 'request_reply', {
+      id: handoff,
+      text: 'Owner response',
+      close: true,
+    });
   });
 
   it('lists exactly the tools each role may use', async () => {

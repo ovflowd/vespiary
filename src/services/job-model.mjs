@@ -102,6 +102,7 @@ export function completionOutcome(row, result) {
   metadata.model = modelId.safeParse(result.metadata?.model).data;
   for (const key of [
     'commit',
+    'diffStat',
     'pushed',
     'committed',
     'pullRequest',

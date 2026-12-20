@@ -453,6 +453,7 @@ const usageRetry = (state, { now, observation, pending }) => {
   return {
     type: 'nudge',
     text: usageRetryText(pending),
+    requests: pending.requests,
     jobIds: [],
     approvalRefs: [],
   };

@@ -1058,7 +1058,7 @@ describe('orchestrator controller (tmux mode)', () => {
     await waitUntil(() => enterPresses(h) === 1, { what: "the owner's line" });
     assert.match(
       pastedTexts(h)[0] ?? '',
-      /^\[chat from Alice via chat DM, request r_\w+: .*\]\n\nqueue the docs fix\nnow$/
+      /\[chat from Alice via chat DM, request r_\w+: .*\]\n\nqueue the docs fix\nnow$/
     );
     await h.orchestrator.tick();
     assert.equal(enterPresses(h), 1);

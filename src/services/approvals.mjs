@@ -1,10 +1,21 @@
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
-import { newApprovalRef, newId, normalizeApprovalRef } from '#core/ids.mjs';
+import { newApprovalRef, newId } from '#core/ids.mjs';
 
 import { checkSelfDecision } from './approval-decision.mjs';
+import { expireRow, expireDue, waitFor } from './approval-expiry.mjs';
 import { createApprovalSchema, scrubApproval } from './approval-input.mjs';
-import { approvalConditions, personId, projectOf } from './approval-query.mjs';
+import { personId, projectOf } from './approval-query.mjs';
+import {
+  toApproval,
+  getRow,
+  get,
+  list,
+  pending,
+  addMessage,
+  findByMessage,
+  countPending,
+} from './approval-read.mjs';
 import {
   APPROVAL_LONG_REF_LENGTH,
   APPROVAL_POLL_MS,
@@ -16,20 +27,10 @@ import {
 } from './constants.mjs';
 import { assertLandDecision } from './land-decision.mjs';
 import { may } from './permissions.mjs';
-import {
-  bindOperations,
-  clampLimit,
-  fromJson,
-  jobInProjects,
-  num,
-  parseInput,
-  toJson,
-  whereClause,
-} from './utils.mjs';
+import { settleRequest } from './request-thread.mjs';
+import { bindOperations, parseInput, toJson } from './utils.mjs';
 
 /** @import { z } from 'zod' */
-/** @import { Row } from '#store/types.d.ts' */
-/** @import { ApprovalQuery } from './approval-query.mjs' */
 /**
  * @import {
  *   Actor,
@@ -48,63 +49,6 @@ import {
  * action, never a caller's.
  */
 const SYSTEM_KINDS = new Set(SYSTEM_APPROVAL_KINDS);
-
-/**
- * Maps an `approvals` row.
- *
- * @param {Row} row - The row
- * @returns {Approval} The approval
- */
-const toApproval = row => ({
-  id: row.id,
-  ref: row.ref,
-  kind: row.kind,
-  summary: row.summary,
-  detail: fromJson(row.detail, {}),
-  requestedBy: row.requested_by,
-  ...(personId(row.requester_id) && { requesterPersonId: row.requester_id }),
-  ...(row.decider_person_id && { deciderPersonId: row.decider_person_id }),
-  sessionId: row.session_id ?? null,
-  jobId: row.job_id ?? null,
-  state: row.state,
-  decidedBy: row.decided_by ?? null,
-  decidedVia: row.decided_via ?? null,
-  createdAt: Number(row.created_at),
-  expiresAt: Number(row.expires_at),
-  decidedAt: num(row.decided_at),
-});
-
-/**
- * Reads an approval by id or ref.
- *
- * @param {ServiceDeps} deps - The store
- * @param {string} idOrRef - The id, or the ref in any case
- * @returns {Promise<Row>} The approval row
- */
-const getRow = async ({ store }, idOrRef) => {
-  const row = await store.get(
-    'SELECT * FROM approvals WHERE id = ? OR ref = ?',
-    [idOrRef, normalizeApprovalRef(idOrRef)]
-  );
-
-  if (!row) {
-    throw notFound(`approval ${idOrRef} not found`);
-  }
-
-  return row;
-};
-
-/**
- * Reads an approval without exposing its private requester identity.
- *
- * @param {ServiceDeps} deps - The store
- * @param {string} idOrRef - The id or ref
- * @returns {Promise<Approval>} The approval
- */
-const get = async (deps, idOrRef) => {
-  const row = await getRow(deps, idOrRef);
-  return toApproval(row);
-};
 
 /**
  * Picks a ref no approval uses yet: short ones first, longer ones once those
@@ -133,32 +77,6 @@ const uniqueRef = async ({ store }) => {
 };
 
 /**
- * Expires a pending approval.
- *
- * @param {ServiceDeps} deps - The store, transactor and clock
- * @param {Row | Approval} row - The approval's row
- * @returns {Promise<boolean>} Whether this call expired it
- */
-const expireRow = async ({ store, tx, clock }, row) => {
-  const result = await store.run(
-    "UPDATE approvals SET state = 'expired', decided_at = ? WHERE id = ? AND state = 'pending'",
-    [clock.now(), row.id]
-  );
-
-  if (result.changes === 0) {
-    return false;
-  }
-
-  await tx.append(
-    'approval.expired',
-    { kind: 'approval', id: row.id },
-    { approvalId: row.id, ref: row.ref, kind: row.kind }
-  );
-
-  return true;
-};
-
-/**
  * Rejects a job id that does not exist.
  *
  * @param {ServiceDeps} deps - The store
@@ -182,8 +100,8 @@ const assertJobExists = async ({ store }, jobId) => {
  *
  * @param {ApprovalsDeps} deps - The store, transactor, clock and settings
  * @param {z.input<typeof createApprovalSchema>} input - What needs approving
- * @param {{ system?: boolean }} [origin] - `system` only from Vespiary's own
- * code, to file a reserved kind
+ * @param {{ system?: boolean, escalatedBy?: string }} [origin] - Trusted
+ * daemon context for a reserved kind or an escalated decision
  * @returns {Promise<Approval>} The pending approval
  */
 const create = async (deps, input, origin = {}) => {
@@ -211,8 +129,8 @@ const create = async (deps, input, origin = {}) => {
     const now = clock.now();
 
     await store.run(
-      `INSERT INTO approvals (id, ref, kind, summary, detail, requested_by, requester_id, session_id, job_id, state, created_at,
-         expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+      `INSERT INTO approvals (id, ref, kind, summary, detail, requested_by, requester_id, escalated_by, session_id, job_id, state, created_at,
+         expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
       [
         id,
         ref,
@@ -221,6 +139,7 @@ const create = async (deps, input, origin = {}) => {
         toJson(data.detail),
         data.requestedBy,
         data.requesterId ?? data.requestedBy,
+        origin.escalatedBy ?? null,
         data.sessionId ?? null,
         data.jobId ?? null,
         now,
@@ -246,38 +165,6 @@ const create = async (deps, input, origin = {}) => {
 };
 
 /**
- * Lists approvals, newest first, a page at a time.
- *
- * @param {ServiceDeps} deps - The store
- * @param {ApprovalQuery} [query] - The filters, the page's cursor and size
- * @returns {Promise<Approval[]>} The approvals
- */
-const list = async ({ store }, query = {}) => {
-  const { where, params } = whereClause(approvalConditions(query));
-  const rows = await store.all(
-    `SELECT * FROM approvals ${where} ORDER BY ${query.fromExpiry === undefined ? 'id DESC' : 'expires_at ASC, id ASC'} LIMIT ?`,
-    [...params, clampLimit(query.limit)]
-  );
-
-  return rows.map(toApproval);
-};
-
-/**
- * Approvals still pending and not yet expired, oldest first.
- *
- * @param {ServiceDeps} deps - The store and clock
- * @returns {Promise<Approval[]>} The approvals
- */
-const pending = async ({ store, clock }) => {
-  const rows = await store.all(
-    "SELECT * FROM approvals WHERE state = 'pending' AND expires_at > ? ORDER BY created_at ASC",
-    [clock.now()]
-  );
-
-  return rows.map(toApproval);
-};
-
-/**
  * Records a decision on a pending approval, inside the caller's transaction.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
@@ -285,7 +172,8 @@ const pending = async ({ store, clock }) => {
  * @param {ApprovalDecision} decision - The decision
  * @returns {Promise<void>}
  */
-const recordDecision = async ({ store, tx, clock }, approval, decision) => {
+const recordDecision = async (deps, approval, decision) => {
+  const { store, tx, clock } = deps;
   const state = decision.approve ? 'approved' : 'denied';
   const result = await store.run(
     `UPDATE approvals SET state = ?, decided_by = ?, decided_via = ?, decider_person_id = ?, decided_at = ?
@@ -304,6 +192,7 @@ const recordDecision = async ({ store, tx, clock }, approval, decision) => {
     throw conflict(`approval ${approval.ref} was decided concurrently`);
   }
 
+  await settleRequest(deps, approval.ref, state, decision.by);
   await tx.append(
     'approval.decided',
     { kind: 'approval', id: approval.id },
@@ -376,11 +265,7 @@ const decide = async (deps, ref, decision) => {
       return { expired: approval.ref };
     }
 
-    const selfDecision = checkSelfDecision(
-      approval,
-      row.requester_id,
-      decision
-    );
+    const selfDecision = checkSelfDecision(approval, row, decision);
 
     await recordDecision(deps, approval, decision);
 
@@ -403,7 +288,7 @@ const decide = async (deps, ref, decision) => {
  * @param {Actor} actor - Who withdrew it
  * @returns {Promise<Approval>} The cancelled approval
  */
-const cancel = async (deps, idOrRef, actor) => {
+export const cancel = async (deps, idOrRef, actor) => {
   const { store, tx, clock } = deps;
   const approval = await get(deps, idOrRef);
 
@@ -417,6 +302,7 @@ const cancel = async (deps, idOrRef, actor) => {
       throw conflict(`approval ${approval.ref} is not pending`);
     }
 
+    await settleRequest(deps, approval.ref, 'cancelled', actor.by);
     await tx.append(
       'approval.decided',
       { kind: 'approval', id: approval.id },
@@ -432,131 +318,6 @@ const cancel = async (deps, idOrRef, actor) => {
   });
 
   return get(deps, approval.id);
-};
-
-/**
- * Expires every pending approval past its deadline.
- *
- * @param {ServiceDeps} deps - The store, transactor and clock
- * @returns {Promise<string[]>} The ids this call expired
- */
-const expireDue = deps =>
-  deps.tx.run(async () => {
-    const rows = await deps.store.all(
-      "SELECT * FROM approvals WHERE state = 'pending' AND expires_at <= ?",
-      [deps.clock.now()]
-    );
-    /** @type {string[]} */
-    const expired = [];
-
-    for (const row of rows) {
-      const done = await expireRow(deps, row);
-
-      if (done) {
-        expired.push(row.id);
-      }
-    }
-
-    return expired;
-  });
-
-/**
- * Resolves once the approval leaves `pending`, or with it still pending
- * after `timeoutMs`. Wakes on the local bus and also polls the row, so a
- * decision taken on another node is seen without the event tail.
- *
- * @param {ApprovalsDeps} deps - The store, transactor, clock, event bus and
- * poll interval
- * @param {string} idOrRef - The id or ref
- * @param {number} timeoutMs - How long to wait at most
- * @returns {Promise<Approval>} The approval as last read
- */
-const waitFor = async (deps, idOrRef, timeoutMs) => {
-  const deadline = Date.now() + Math.max(0, timeoutMs);
-  let approval = await get(deps, idOrRef);
-
-  while (approval.state === 'pending') {
-    if (approval.expiresAt <= deps.clock.now()) {
-      await expireDue(deps);
-      approval = await get(deps, approval.id);
-      break;
-    }
-
-    const remaining = deadline - Date.now();
-
-    if (remaining <= 0) {
-      break;
-    }
-
-    const target = approval.id;
-
-    await deps.events.waitFor(
-      'approval.*',
-      event =>
-        event.subjectId === target && event.type !== 'approval.requested',
-      Math.min(deps.pollMs, remaining)
-    );
-    approval = await get(deps, target);
-  }
-
-  return approval;
-};
-
-/**
- * Remembers which chat message announced an approval, so quotes and
- * reactions on it can decide it.
- *
- * @param {ServiceDeps} deps - The store
- * @param {string} approvalId - The approval id
- * @param {string} channelId - The channel the message went to
- * @param {string} messageId - The message's id on that channel
- * @returns {Promise<void>}
- */
-const addMessage = async ({ store }, approvalId, channelId, messageId) => {
-  await store.run(
-    `INSERT INTO approval_messages (approval_id, channel_id, message_id) VALUES (?, ?, ?)
-     ON CONFLICT (channel_id, message_id) DO NOTHING`,
-    [approvalId, channelId, messageId]
-  );
-};
-
-/**
- * Finds the approval a chat message announced.
- *
- * @param {ServiceDeps} deps - The store
- * @param {string} channelId - The channel
- * @param {string} messageId - The message's id on that channel
- * @returns {Promise<Approval | null>} The approval, or null
- */
-const findByMessage = async ({ store }, channelId, messageId) => {
-  const row = await store.get(
-    `SELECT a.* FROM approvals a JOIN approval_messages m ON m.approval_id = a.id
-     WHERE m.channel_id = ? AND m.message_id = ?`,
-    [channelId, messageId]
-  );
-
-  return row ? toApproval(row) : null;
-};
-
-/**
- * How many approvals are pending and not yet expired.
- *
- * @param {ServiceDeps} deps - The store and clock
- * @param {{ projectIds?: readonly string[] | null }} [query] - Only those of
- * jobs of these projects
- * @returns {Promise<number>} The count
- */
-const countPending = async ({ store, clock }, query = {}) => {
-  const { where, params } = whereClause([
-    ["state = 'pending' AND expires_at > ?", clock.now()],
-    jobInProjects('job_id', query.projectIds),
-  ]);
-  const row = await store.get(
-    `SELECT COUNT(*) AS n FROM approvals ${where}`,
-    params
-  );
-
-  return Number(row?.n ?? 0);
 };
 
 /**

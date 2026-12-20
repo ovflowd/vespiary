@@ -577,6 +577,7 @@ describe('CLI parity with the dashboard', () => {
       await run(['config', 'get', 'swarm'], { check: true });
       await run(['config', 'get', 'orchestrator'], { check: true });
       await run(['config', 'get', 'messaging'], { check: true });
+      await run(['config', 'get', 'requests'], { check: true });
       await run(['config', 'schema'], { check: true });
       await run(['config', 'set', 'swarm.maxAttempts', '4'], { check: true });
       await run(['config', 'edit', 'instance'], {
@@ -689,6 +690,7 @@ describe('CLI parity with the dashboard', () => {
       const request = await json(['requests', 'add', '-'], {
         stdin: 'a question\n',
       });
+      await run(['requests', 'close-obsolete'], { check: true });
       await run(['requests', 'ls'], { check: true });
       await run(['requests', 'show', request.id], { check: true });
       await run(['requests', 'reply', request.id, 'an answer'], {

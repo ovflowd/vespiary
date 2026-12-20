@@ -13,7 +13,7 @@ import {
   wakePrompt,
 } from './headless.mjs';
 import { launchTarget } from './instances.mjs';
-import { buildResumePrompt } from './resume.mjs';
+import { resumePromptFor } from './resume.mjs';
 import { flushEvents } from './wake-events.mjs';
 
 /** @import { Invocation, UsageEntry } from '#providers/types.d.ts' */
@@ -23,6 +23,7 @@ import { flushEvents } from './wake-events.mjs';
  * @import {
  *   GuardAction,
  *   LastTurn,
+ *   PendingWork,
  *   Prepared,
  *   SavedSession,
  *   Session,
@@ -87,23 +88,6 @@ export class HeadlessDriver {
   }
 
   /**
-   * The resume prompt, rebuilt from the database.
-   *
-   * @param {{ reason: string, continued: boolean }} options - Why it
-   * (re)starts, and whether the conversation continues
-   * @returns {Promise<string>} The prompt
-   */
-  async #resumePrompt({ reason, continued }) {
-    return buildResumePrompt({
-      services: this.runtime.services,
-      now: this.runtime.clock.now(),
-      reason,
-      nodeId: this.runtime.nodeId,
-      continued,
-    });
-  }
-
-  /**
    * The session a turn resumes, if any. Sessions live in the account's home, so
    * one saved under another account is dropped; a turn that cannot resume and
    * is not a resume prompt already gets one in front.
@@ -128,7 +112,7 @@ export class HeadlessDriver {
       return { sessionId, text: prompt };
     }
 
-    const preamble = await this.#resumePrompt({
+    const preamble = await resumePromptFor(this.runtime, {
       reason: 'its previous session could not be resumed',
       continued: false,
     });
@@ -317,13 +301,15 @@ export class HeadlessDriver {
    * @param {string} prompt - The turn's prompt
    * @param {string} reason - Why it runs
    * @param {string[]} refs - Decisions named in this prompt
+   * @param {PendingWork['requests']} requests - Queue included in this wake
    * @returns {Promise<TurnResult | null>} The result; null when no turn ran
    */
-  async #runGuarded(prompt, reason, refs) {
+  async #runGuarded(prompt, reason, refs, requests) {
     const { runtime } = this;
     try {
       const result = await this.#runTurn(prompt, reason);
       if (result && !result.error) {
+        await runtime.services.requests.recordWake(requests);
         for (const ref of refs) {
           runtime.decidedApprovals.delete(ref);
         }
@@ -362,9 +348,10 @@ export class HeadlessDriver {
    * @param {string} prompt - The turn's prompt
    * @param {string} reason - Why it runs
    * @param {string[]} [refs] - Decisions named in this prompt
+   * @param {PendingWork['requests']} [requests] - Queue included in this wake
    * @returns {boolean} True when the turn started
    */
-  startTurn(prompt, reason, refs = []) {
+  startTurn(prompt, reason, refs = [], requests = []) {
     if (this.#turn || this.runtime.session?.mode !== 'headless') {
       return false;
     }
@@ -372,7 +359,7 @@ export class HeadlessDriver {
     if (reason === 'event' || reason === 'manual') {
       this.runtime.guard.lastNudgeAt = this.runtime.clock.now();
     }
-    this.#turn = this.#runGuarded(prompt, reason, refs);
+    this.#turn = this.#runGuarded(prompt, reason, refs, requests);
 
     return true;
   }
@@ -428,11 +415,21 @@ export class HeadlessDriver {
     runtime.launches += 1;
     await runtime.kvSet('node', runtime.nodeId);
     const previous = await runtime.kvGet(this.#sessionKey(current.provider));
-    const prompt = await this.#resumePrompt({
+    await this.#startResume(reason, 'start', Boolean(previous));
+  }
+
+  /** @param {string} reason - Why the session starts
+   * @param {'start'|'restart'} wake - Turn trigger
+   * @param {boolean} continued - Whether the session resumes
+   */
+  async #startResume(reason, wake, continued) {
+    const { requests } = await this.runtime.gatherPending();
+    const prompt = await resumePromptFor(this.runtime, {
       reason,
-      continued: Boolean(previous),
+      continued,
+      requests,
     });
-    this.startTurn(prompt, 'start');
+    this.startTurn(prompt, wake, [], requests);
   }
 
   /**
@@ -453,11 +450,11 @@ export class HeadlessDriver {
     if (action.type === 'restart') {
       await runtime.kvDelete(this.#sessionKey(session.provider));
       await runtime.logRestart(action.reason, 'guard');
-      const prompt = await this.#resumePrompt({
-        reason: `the guard started a fresh session (${action.reason})`,
-        continued: false,
-      });
-      this.startTurn(prompt, 'restart');
+      await this.#startResume(
+        `the guard started a fresh session (${action.reason})`,
+        'restart',
+        false
+      );
 
       return;
     }
@@ -465,7 +462,9 @@ export class HeadlessDriver {
     const nudge = action.type === 'nudge';
     const prompt = nudge ? wakePrompt([action.text]) : action.text;
     const refs = nudge ? action.approvalRefs : [];
-    if (!this.startTurn(prompt, action.type, refs)) {
+    if (
+      !this.startTurn(prompt, action.type, refs, nudge ? action.requests : [])
+    ) {
       return;
     }
     await runtime.logNudge({

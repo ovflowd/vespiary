@@ -16,11 +16,10 @@ import { validRef, wakeId } from './messages.mjs';
 /**
  * @import {
  *   Approval,
- *   HumanRequest,
  *   Job,
  * } from '#services/types.d.ts'
  */
-/** @import { ResumeOptions } from './types.d.ts' */
+/** @import { PendingWork, ResumeOptions } from './types.d.ts' */
 
 /**
  * An indented list of the first items, saying how many more there are.
@@ -65,16 +64,14 @@ const startReason = reason => {
 /**
  * The open requests section.
  *
- * @param {HumanRequest[]} requests - The open requests
- * @param {number} now - The current time
+ * @param {PendingWork['requests']} requests - The open requests
  * @returns {string} The section
  */
-const requestsSection = (requests, now) => {
+const requestsSection = requests => {
   const lines = list(requests, request => {
-    const answered = request.replies?.length ? ', answered' : '';
-    const age = agoInWords(now - request.createdAt);
+    const age = agoInWords(request.ageMs ?? 0);
 
-    return `${wakeId(request.id)}${answered} (${age}), see list_requests`;
+    return `${wakeId(request.id)} (${age}), see list_requests`;
   });
 
   return `Open requests (${requests.length}):\n${lines}`;
@@ -189,6 +186,22 @@ const eventsSection = (recent, now) => {
   return `Recent events:\n${lines}`;
 };
 
+/** @param {ResumeOptions['services']} services - Queue source
+ * @param {number} now - Snapshot time
+ * @param {PendingWork['requests']} [requests] - Queue assigned to this session
+ */
+const resumeRequests = async (services, now, requests) => {
+  if (requests) {
+    return requests;
+  }
+  const open = await services.requests.unanswered(0);
+  return open.map(row => ({
+    id: row.id,
+    title: row.title,
+    ageMs: now - row.updatedAt,
+  }));
+};
+
 /**
  * The first message of a (re)started orchestrator. On failover the new node
  * has no transcript of the old one, so the state it needs is rebuilt from
@@ -205,9 +218,10 @@ export const buildResumePrompt = async ({
   reason,
   nodeId,
   continued,
+  requests,
 }) => {
   const node = validNode(nodeId) ? nodeId : '(unknown node)';
-  const requests = await services.requests.listOpen();
+  const waiting = await resumeRequests(services, now, requests);
   const running = await services.jobs.list({
     state: [...ACTIVE_STATES],
     limit: RESUME_JOB_LIMIT,
@@ -225,7 +239,7 @@ export const buildResumePrompt = async ({
   return [
     `AUTOMATIC RESUME: Vespiary (re)started this orchestrator session on node ${node} because ${startReason(reason)}. Jobs run as separate processes and survive restarts; nothing on disk is lost. ${memory}`,
     'Read your published board with get_status.',
-    requestsSection(requests, now),
+    requestsSection(waiting),
     queueSection(counts, running, queued),
     unackedSection(unacked),
     approvalsSection(approvals),
@@ -234,3 +248,10 @@ export const buildResumePrompt = async ({
     RESUME_SECURITY_NOTE,
   ].join('\n\n');
 };
+
+/**
+ * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
+ * @param {Pick<ResumeOptions,'reason'|'continued'|'requests'>} options - Why and what to resume
+ */
+export const resumePromptFor = ({ services, clock, nodeId }, options) =>
+  buildResumePrompt({ services, now: clock.now(), nodeId, ...options });

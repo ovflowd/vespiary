@@ -32,6 +32,7 @@ import { sendWake } from './wake.mjs';
  *   GuardState,
  *   PaneState,
  *   PaneView,
+ *   PendingWork,
  *   Prepared,
  *   Session,
  *   Tmux,
@@ -49,6 +50,9 @@ export class TmuxDriver {
   #nextStartAt = 0;
 
   #exitText = '';
+
+  /** @type {PendingWork['requests']} */
+  #wakeRequests = [];
 
   /** @type {string | null} */
   #exitProvider = null;
@@ -156,11 +160,14 @@ export class TmuxDriver {
     // another account cannot continue.
     const continued =
       resume && Boolean(started) && started.accountId === accountId;
+    const { requests } = await runtime.gatherPending();
     const invocation = await buildInteractiveInvocation(runtime, prepared, {
       reason,
       continued,
+      requests,
     });
     const cursor = await startTmuxSession(this, prepared, invocation);
+    this.#wakeRequests = requests;
     const session = await this.#recordStart(prepared, reason);
     const env = prepared.envFor(invocation);
     await this.usage.start(prepared.adapter, accountId, { cursor, env });
@@ -201,8 +208,9 @@ export class TmuxDriver {
 
   /**
    * @param {string} text - Message or automatic wake
+   * @param {PendingWork['requests']} [requests] - Queue included in this wake
    */
-  async typeLine(text) {
+  async typeLine(text, requests = []) {
     const { session } = this.runtime;
     const hints = session
       ? this.runtime.getProvider(session.provider).paneHints
@@ -210,7 +218,9 @@ export class TmuxDriver {
 
     const delivery = await submitLine(this, hints, text);
     // Direct messages can observe activity between guard passes too.
-    if (delivery !== 'sent') {
+    if (delivery === 'sent') {
+      this.#wakeRequests = requests;
+    } else {
       this.runtime.guard.nudgesInRow = 0;
       this.runtime.guard.awaitingSince = null;
       this.runtime.guard.lastActivityAt = this.runtime.clock.now();
@@ -371,6 +381,16 @@ export class TmuxDriver {
     const now = runtime.clock.now();
     const provider = runtime.getProvider(session.provider);
     const view = panes.classifyPane(text, provider.paneHints, now);
+    if (
+      view.ready &&
+      !view.busy &&
+      !view.dialog &&
+      !view.screen &&
+      !view.prompt
+    ) {
+      await runtime.services.requests.recordWake(this.#wakeRequests);
+      this.#wakeRequests = [];
+    }
     const pending = await runtime.gatherPending();
     const accountReady = await runtime.accountReady(session, view.screen);
     const result = evaluateGuard({

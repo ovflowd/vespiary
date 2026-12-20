@@ -232,15 +232,25 @@ const readTimings = async () => ({
  * Opens a raw tunnel as a node and waits for the primary's welcome.
  *
  * @param {string} primaryUrl - The primary
- * @param {{ token: string, nodeId: string, session: string, autoPong?: boolean }}
+ * @param {{ token: string, nodeId: string, session: string, answerPing?: () => boolean }}
  * node - Who connects, and whether it answers pings
  * @returns {Promise<WebSocket>} The open tunnel
  */
-const rawTunnel = async (primaryUrl, { token, nodeId, session, autoPong }) => {
+const rawTunnel = async (
+  primaryUrl,
+  { token, nodeId, session, answerPing }
+) => {
   const ws = new WebSocket(tunnelUrl(primaryUrl), {
     headers: { authorization: `Bearer ${token}`, 'x-vespiary-node': nodeId },
-    autoPong: autoPong ?? true,
+    autoPong: !answerPing,
   });
+  if (answerPing) {
+    ws.on('ping', data => {
+      if (answerPing()) {
+        ws.pong(data);
+      }
+    });
+  }
 
   await once(ws, 'open');
 
@@ -489,11 +499,12 @@ describe('tunnel status', () => {
     t.after(() => first.terminate());
 
     const closedFirst = once(first, 'close');
+    let answerPing = true;
     const second = await rawTunnel(primary.url, {
       token,
       nodeId: 'n_status',
       session: 'session-second',
-      autoPong: false,
+      answerPing: () => answerPing,
     });
 
     t.after(() => second.terminate());
@@ -501,6 +512,14 @@ describe('tunnel status', () => {
     const closedSecond = once(second, 'close');
 
     await closedFirst;
+    await waitUntil(
+      async () => {
+        const view = await hub.stats('n_status');
+        return view.disconnects[0]?.reason === 'replaced';
+      },
+      { what: 'the primary to record the replacement' }
+    );
+    answerPing = false;
     await waitUntil(
       async () => {
         const view = await hub.stats('n_status');

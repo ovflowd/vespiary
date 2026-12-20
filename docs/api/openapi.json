@@ -3157,6 +3157,45 @@
         ]
       }
     },
+    "/api/v1/requests/close-obsolete": {
+      "post": {
+        "operationId": "closeObsoleteRequests",
+        "tags": [
+          "Requests"
+        ],
+        "summary": "Close open requests from finished jobs",
+        "description": "Roles: `admin`, `orchestrator`.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator"
+        ]
+      }
+    },
     "/api/v1/requests": {
       "get": {
         "operationId": "listRequests",
@@ -3164,8 +3203,23 @@
           "Requests"
         ],
         "summary": "List requests",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nBy status, newest first, use `offset` or `before` with `limit`. `total` counts all visible matches before paging.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nFilter by status or queue group. Waiting groups are oldest first. Use `offset` or `before` with `limit`. `total` counts the filtered matches and `groups` counts each visible queue before paging.",
         "parameters": [
+          {
+            "name": "group",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "waiting",
+                "human",
+                "agent",
+                "answered",
+                "closed"
+              ]
+            }
+          },
           {
             "name": "status",
             "in": "query",
@@ -3236,7 +3290,7 @@
           "Requests"
         ],
         "summary": "Ask the orchestrator",
-        "description": "Roles: `admin`, `orchestrator`, `agent`, or a dashboard session whose person may `request`.\n\nAt most 100 open requests per caller. An agent's request is filed under its token, with a priority of at most 0. A dashboard session that is not an owner's also gets a priority of at most 0, and its `sessionId` is dropped.",
+        "description": "Roles: `admin`, `orchestrator`, `agent`, or a dashboard session whose person may `request`.\n\nAt most 100 open requests per caller. An agent's request is filed under its token with a priority capped at 0, raised to 1 for a blocker. Only admins, orchestrators and agents can file blockers or approvals. Approval options are the yes and no labels, in order. A dashboard session that is not an owner's also gets a priority of at most 0, and its `sessionId` is dropped.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3244,6 +3298,39 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "kind": {
+                    "default": "question",
+                    "type": "string",
+                    "enum": [
+                      "question",
+                      "approval",
+                      "info",
+                      "blocker"
+                    ]
+                  },
+                  "options": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "timeoutSec": {
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 86400
+                  },
                   "title": {
                     "type": "string",
                     "minLength": 1,
@@ -6360,6 +6447,39 @@
                           }
                         },
                         "additionalProperties": false
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "title": "requests",
+                    "default": {},
+                    "type": "object",
+                    "properties": {
+                      "standingAnswers": {
+                        "default": [],
+                        "maxItems": 100,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "question": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 1000
+                            },
+                            "answer": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 4000
+                            }
+                          },
+                          "required": [
+                            "question",
+                            "answer"
+                          ],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "additionalProperties": false

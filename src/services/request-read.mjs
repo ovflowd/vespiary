@@ -1,0 +1,252 @@
+import { invalid, notFound } from '#core/errors.mjs';
+
+import { MAX_MINE_LIMIT, MINE_LIMIT } from './constants.mjs';
+import { countMatching, requestFilter } from './request-query.mjs';
+import { routing } from './request-thread.mjs';
+import { num, sqlList, clampLimit, whereClause } from './utils.mjs';
+
+/** @import { RequestQuery } from './request-query.mjs' */
+/** @import { Row } from '#store/types.d.ts' */
+/**
+ * @import {
+ *   HumanRequest,
+ *   Reply,
+ *   RequestPoster,
+ *   ServiceDeps,
+ *   UndeliveredReply,
+ * } from './types.d.ts'
+ */
+
+/**
+ * Maps a `requests` row, without its replies.
+ *
+ * @param {Row} row - The row
+ * @returns {HumanRequest} The request
+ */
+const toRequest = row => ({
+  id: row.id,
+  kind: row.kind,
+  waitingOn: row.waiting_on,
+  escalationReason: row.escalation_reason ?? null,
+  jobId: row.job_id ?? null,
+  approvalRef: row.approval_ref ?? null,
+  closeReason: row.close_reason ?? null,
+  title: row.title,
+  parentRequestId: row.parent_request_id ?? null,
+  text: row.text,
+  ...routing(row),
+  fromLabel: row.from_label,
+  sessionId: row.session_id ?? null,
+  accountRef: row.account_ref ?? null,
+  status: row.status,
+  priority: Number(row.priority),
+  repliesSeen: Number(row.replies_seen),
+  createdAt: Number(row.created_at),
+  updatedAt: Number(row.updated_at),
+  revision: Number(row.revision),
+  closedAt: num(row.closed_at),
+  closedBy: row.closed_by ?? null,
+});
+
+/**
+ * Maps a `replies` row.
+ *
+ * @param {Row} row - The row
+ * @returns {Reply} The reply
+ */
+const toReply = row => ({
+  id: row.id,
+  requestId: row.request_id,
+  text: row.text,
+  by: row.by,
+  at: Number(row.at),
+  deliveredAt: num(row.delivered_at),
+});
+
+/**
+ * Maps request rows and attaches their replies, oldest first.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {Row[]} rows - The `requests` rows
+ * @returns {Promise<HumanRequest[]>} The requests with their replies
+ */
+const withReplies = async ({ store }, rows) => {
+  const requests = rows.map(toRequest);
+
+  if (requests.length === 0) {
+    return requests;
+  }
+
+  const ids = requests.map(request => request.id);
+  const replyRows = await store.all(
+    `SELECT * FROM replies WHERE request_id IN ${sqlList(ids)} ORDER BY at ASC, id ASC`,
+    ids
+  );
+  const replies = Map.groupBy(replyRows.map(toReply), reply => reply.requestId);
+
+  return requests.map(request => ({
+    ...request,
+    replies: replies.get(request.id) ?? [],
+  }));
+};
+
+/**
+ * Reads a request with its replies.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} id - The request id
+ * @returns {Promise<HumanRequest>} The request
+ */
+export const get = async (deps, id) => {
+  const row = await deps.store.get('SELECT * FROM requests WHERE id = ?', [id]);
+
+  if (!row) {
+    throw notFound(`request ${id} not found`);
+  }
+
+  const [request] = await withReplies(deps, [row]);
+
+  return /** @type {HumanRequest} */ (request);
+};
+
+/**
+ * @param {ServiceDeps} deps - Store
+ * @param {RequestQuery} [query] - Filters and page
+ * @returns {Promise<HumanRequest[]>} Requests with replies
+ */
+export const list = async (deps, query = {}) => {
+  const { where, params } = requestFilter(query);
+  const rows = await deps.store.all(
+    `SELECT * FROM requests ${where} ${query.group && ['human', 'agent', 'waiting'].includes(query.group) ? 'ORDER BY id ASC' : 'ORDER BY id DESC'} LIMIT ? OFFSET ?`,
+    [...params, clampLimit(query.limit), query.offset ?? 0]
+  );
+
+  return withReplies(deps, rows);
+};
+
+/**
+ * Open requests, highest priority first, oldest first within a priority.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {HumanRequest['waitingOn']} [waitingOn] - Queue
+ * @returns {Promise<HumanRequest[]>} The requests with their replies
+ */
+export const listOpen = async (deps, waitingOn) => {
+  const { where, params } = requestFilter({ status: 'open', waitingOn });
+  const rows = await deps.store.all(
+    `SELECT * FROM requests ${where} ORDER BY priority DESC, created_at ASC LIMIT 1000`,
+    params
+  );
+
+  return withReplies(deps, rows);
+};
+
+/**
+ * Records that the poster has read the first `count` replies (MCP
+ * get_replies), for its unread count.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} id - The request id
+ * @param {number} count - How many replies were read
+ * @returns {Promise<void>}
+ */
+export const markRepliesSeen = async ({ store }, id, count) => {
+  await store.run('UPDATE requests SET replies_seen = ? WHERE id = ?', [
+    count,
+    id,
+  ]);
+};
+
+/**
+ * Requests posted by one MCP session, agent account or person, with their
+ * replies, newest first.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {RequestPoster} who - Any of the poster's session, account and
+ * person, plus a status filter and limit
+ * @returns {Promise<HumanRequest[]>} The requests
+ */
+export const mine = async (deps, who) => {
+  const keys = /** @type {[string, string][]} */ (
+    [
+      ['session_id', who.sessionId],
+      ['account_ref', who.accountRef],
+      ['person_id', who.personId],
+    ].filter(([, value]) => value)
+  );
+
+  if (keys.length === 0) {
+    throw invalid('mine() needs a sessionId, accountRef or personId');
+  }
+
+  const { where, params } = whereClause([
+    [
+      `(${keys.map(([column]) => `${column} = ?`).join(' OR ')})`,
+      ...keys.map(([, value]) => value),
+    ],
+    who.status && ['status = ?', who.status],
+  ]);
+  const rows = await deps.store.all(
+    `SELECT * FROM requests ${where} ORDER BY id DESC LIMIT ?`,
+    [...params, clampLimit(who.limit, MINE_LIMIT, MAX_MINE_LIMIT)]
+  );
+
+  return withReplies(deps, rows);
+};
+
+/**
+ * Open requests nobody has replied to for at least `olderThanMs`, highest
+ * priority first.
+ *
+ * @param {ServiceDeps} deps - The store and clock
+ * @param {number} olderThanMs - How long they have waited at least
+ * @param {'agent'|'human'} [waitingOn] - Queue
+ * @returns {Promise<HumanRequest[]>} The requests, without replies
+ */
+export const unanswered = async (
+  { store, clock },
+  olderThanMs,
+  waitingOn = 'agent'
+) => {
+  const rows = await store.all(
+    `SELECT * FROM requests r WHERE r.waiting_on = ? AND r.updated_at <= ?
+     ORDER BY r.priority DESC, r.created_at ASC LIMIT 1000`,
+    [waitingOn, clock.now() - olderThanMs]
+  );
+
+  return rows.map(toRequest);
+};
+
+/**
+ * Replies not yet delivered back to a chat, oldest first, with their
+ * request's routing fields.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {{ limit?: number, source?: string, includeDashboard?: boolean }} [options] - How many at most,
+ * their source, and whether to also relay replies to dashboard posters
+ * @returns {Promise<UndeliveredReply[]>} The replies
+ */
+export const undeliveredReplies = async ({ store }, options = {}) => {
+  const dashboard = options.includeDashboard
+    ? " OR (r.source = 'web' AND r.person_id IS NOT NULL)"
+    : '';
+  const bySource = options.source ? `AND (r.source = ?${dashboard})` : '';
+  const rows = await store.all(
+    `SELECT p.*, r.source, r.channel_id, r.chat_kind, r.chat_id, r.person_id
+     FROM replies p JOIN requests r ON r.id = p.request_id
+     WHERE p.delivered_at IS NULL ${bySource} ORDER BY p.at ASC LIMIT ?`,
+    [...(options.source ? [options.source] : []), clampLimit(options.limit)]
+  );
+
+  return rows.map(row => ({ ...toReply(row), ...routing(row) }));
+};
+
+/**
+ * How many requests are open.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {{ personId?: string }} [query] - Only those this person posted
+ * @returns {Promise<number>} The count
+ */
+export const countOpen = (deps, query = {}) =>
+  countMatching(deps, { status: 'open', personId: query.personId });

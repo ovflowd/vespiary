@@ -267,18 +267,20 @@ describe('progress reporter', () => {
     assert.deepEqual(alerts[0]?.mentions, []);
   });
 
-  it('reminds about requests waiting for the orchestrator, at most every 15 minutes', async () => {
+  it('reminds about requests waiting for a human, at most every 15 minutes', async () => {
     h = await createHarness();
-    await h.services.requests.post({
+    const chat = await h.services.requests.post({
       text: 'help me',
       source: 'chat',
       fromLabel: 'Carol via WhatsApp',
     });
-    await h.services.requests.post({
+    const web = await h.services.requests.post({
       text: 'Native CI assertion diffs _(token=...)_',
       source: 'web',
       fromLabel: 'token:orchestrator',
     });
+    await h.services.requests.handOff(chat.id, 'Needs human', { by: 'orch' });
+    await h.services.requests.handOff(web.id, 'Needs human', { by: 'orch' });
     h.clock.advance(31 * 60_000);
     await h.hub.progress.checkUnanswered();
     await h.hub.drainOutbox();

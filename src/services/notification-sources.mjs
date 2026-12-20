@@ -227,6 +227,8 @@ export const alertNotices = async (s, now, rows) => {
     if (
       ![
         'node.stale',
+        'request.blocker',
+        'request.stale',
         'updates.security',
         'orchestrator.needs_login',
         'orchestrator.needs_setup',

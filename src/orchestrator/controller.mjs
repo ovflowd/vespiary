@@ -22,7 +22,7 @@ import { usageLimitedOf } from './guard.mjs';
 import { HeadlessDriver } from './headless-driver.mjs';
 import { statusTarget, identityOf } from './instances.mjs';
 import { LAUNCHER_PATH } from './launch.mjs';
-import { nudgeLine } from './messages.mjs';
+import { manualWake } from './manual-wake.mjs';
 import { maskedCapture, viewableCapture } from './pane.mjs';
 import { OrchestratorRuntime } from './runtime.mjs';
 import { SessionProbe } from './session-probe.mjs';
@@ -446,27 +446,6 @@ export class Orchestrator {
   }
 
   /**
-   * Types a line into the tmux session.
-   *
-   * @param {string} line - The line
-   * @returns {Promise<void>}
-   */
-  async #typeNudge(line) {
-    const alive = await this.tmux.hasSession();
-    if (!alive) {
-      throw conflict('the orchestrator session is not running');
-    }
-    const typed = await this.tmuxDriver.typeLine(line);
-    if (typed !== 'sent') {
-      throw conflict(
-        typed === 'uncertain'
-          ? 'Delivery uncertain. Check the orchestrator pane before retrying.'
-          : 'the prompt is busy or nonempty, a dialog is open, or a sign-in or setup screen is visible (vespiary orchestrator attach)'
-      );
-    }
-  }
-
-  /**
    * Wakes the orchestrator now: with `text`, that line (marked as from this
    * admin); without, the standard nudge for the waiting work, or a heartbeat
    * when nothing waits. Refused while it is disabled or stopped, so a nudge
@@ -482,14 +461,7 @@ export class Orchestrator {
       if (this.runtime.manualStop) {
         throw conflict(STOPPED);
       }
-      const pending = await this.runtime.gatherPending();
-      const line = nudgeLine({ by, text }, pending);
-      if (this.runtime.session?.mode !== 'headless') {
-        await this.#typeNudge(line);
-        this.runtime.guard.lastNudgeAt = this.runtime.clock.now();
-      } else if (!this.headless.startTurn(line, 'manual')) {
-        this.headless.wake(line);
-      }
+      await manualWake(this.tmuxDriver, this.headless, { by, text });
     });
 
     await this.runtime.logNudge({ reason: text ? 'message' : 'manual', by });

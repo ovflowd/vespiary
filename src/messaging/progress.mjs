@@ -155,7 +155,7 @@ const flush = async ({ hub }, state) => {
 };
 
 /**
- * Lists requests that waited too long for the orchestrator.
+ * Lists requests waiting for human follow-up.
  *
  * @param {HubDeps} deps - Services and clock
  * @param {Set<string>} announced - Requests already reported
@@ -163,11 +163,12 @@ const flush = async ({ hub }, state) => {
  * reported yet
  */
 const waitingRequests = async ({ services, clock }, announced) => {
-  const candidates = await services.requests.unanswered(CHAT_WAIT_MS);
+  const candidates = await services.requests.unanswered(CHAT_WAIT_MS, 'human');
 
   return candidates
     .filter(
       request =>
+        !request.approvalRef &&
         !announced.has(request.id) &&
         (request.source === 'chat' ||
           clock.now() - request.createdAt >= REQUEST_WAIT_MS)
@@ -191,7 +192,7 @@ const waitingText = waiting => {
       : [];
 
   return [
-    `**${waiting.length}** request(s) waiting for the orchestrator for 30 min or more:`,
+    `**${waiting.length}** request(s) waiting for a human for 30 min or more:`,
     ...waiting.slice(0, UNANSWERED_SHOWN).map(request => request.line),
     ...more,
   ].join('\n');

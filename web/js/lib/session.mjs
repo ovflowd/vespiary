@@ -6,6 +6,7 @@ import {
 } from '@simplewebauthn/browser';
 
 import { api, ApiError } from './api.mjs';
+import { clearRequestDrafts, setRequestDraftOwner } from './request-drafts.mjs';
 
 /**
  * @import {
@@ -73,6 +74,9 @@ export const refreshAuth = async () => {
   try {
     /** @type {AuthState} */
     const state = await api.get('/auth/state');
+    setRequestDraftOwner(
+      state.authenticated ? (state.user?.person?.id ?? null) : undefined
+    );
     authState.value = state;
     authError.value = null;
 
@@ -174,6 +178,12 @@ export const signIn = async () => {
  */
 export const signOut = async () => {
   await api.post('/auth/logout', {});
+  await endSession();
+};
+
+/** Clear local data after an intentional session revocation. */
+export const endSession = async () => {
+  clearRequestDrafts();
   authState.value = null;
   await refreshAuth();
 };

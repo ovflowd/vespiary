@@ -1,0 +1,166 @@
+import { notFound } from '#core/errors.mjs';
+import { normalizeApprovalRef } from '#core/ids.mjs';
+
+import { approvalConditions, personId } from './approval-query.mjs';
+import {
+  fromJson,
+  num,
+  clampLimit,
+  jobInProjects,
+  whereClause,
+} from './utils.mjs';
+
+/** @import { Row } from '#store/types.d.ts' */
+/** @import { ApprovalQuery } from './approval-query.mjs' */
+/** @import { Approval, ServiceDeps } from './types.d.ts' */
+
+/**
+ * Maps an `approvals` row.
+ *
+ * @param {Row} row - The row
+ * @returns {Approval} The approval
+ */
+export const toApproval = row => ({
+  id: row.id,
+  ref: row.ref,
+  kind: row.kind,
+  summary: row.summary,
+  detail: fromJson(row.detail, {}),
+  requestedBy: row.requested_by,
+  ...(personId(row.requester_id) && { requesterPersonId: row.requester_id }),
+  ...(row.decider_person_id && { deciderPersonId: row.decider_person_id }),
+  sessionId: row.session_id ?? null,
+  jobId: row.job_id ?? null,
+  state: row.state,
+  decidedBy: row.decided_by ?? null,
+  decidedVia: row.decided_via ?? null,
+  createdAt: Number(row.created_at),
+  expiresAt: Number(row.expires_at),
+  decidedAt: num(row.decided_at),
+});
+
+/**
+ * Reads an approval by id or ref.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} idOrRef - The id, or the ref in any case
+ * @returns {Promise<Row>} The approval row
+ */
+export const getRow = async ({ store }, idOrRef) => {
+  const row = await store.get(
+    'SELECT * FROM approvals WHERE id = ? OR ref = ?',
+    [idOrRef, normalizeApprovalRef(idOrRef)]
+  );
+
+  if (!row) {
+    throw notFound(`approval ${idOrRef} not found`);
+  }
+
+  return row;
+};
+
+/**
+ * Reads an approval without exposing non-person principals.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} idOrRef - The id or ref
+ * @returns {Promise<Approval>} The approval
+ */
+export const get = async (deps, idOrRef) => {
+  const row = await getRow(deps, idOrRef);
+  return toApproval(row);
+};
+
+/**
+ * Lists approvals, newest first, a page at a time.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {ApprovalQuery} [query] - The filters, the page's cursor and size
+ * @returns {Promise<Approval[]>} The approvals
+ */
+export const list = async ({ store }, query = {}) => {
+  const { where, params } = whereClause(approvalConditions(query));
+  const rows = await store.all(
+    `SELECT * FROM approvals ${where} ORDER BY ${query.fromExpiry === undefined ? 'id DESC' : 'expires_at ASC, id ASC'} LIMIT ?`,
+    [...params, clampLimit(query.limit)]
+  );
+
+  return rows.map(toApproval);
+};
+
+/**
+ * Approvals still pending and not yet expired, oldest first.
+ *
+ * @param {ServiceDeps} deps - The store and clock
+ * @returns {Promise<Approval[]>} The approvals
+ */
+export const pending = async ({ store, clock }) => {
+  const rows = await store.all(
+    "SELECT * FROM approvals WHERE state = 'pending' AND expires_at > ? ORDER BY created_at ASC",
+    [clock.now()]
+  );
+
+  return rows.map(toApproval);
+};
+
+/**
+ * Remembers which chat message announced an approval, so quotes and
+ * reactions on it can decide it.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} approvalId - The approval id
+ * @param {string} channelId - The channel the message went to
+ * @param {string} messageId - The message's id on that channel
+ * @returns {Promise<void>}
+ */
+export const addMessage = async (
+  { store },
+  approvalId,
+  channelId,
+  messageId
+) => {
+  await store.run(
+    `INSERT INTO approval_messages (approval_id, channel_id, message_id) VALUES (?, ?, ?)
+     ON CONFLICT (channel_id, message_id) DO NOTHING`,
+    [approvalId, channelId, messageId]
+  );
+};
+
+/**
+ * Finds the approval a chat message announced.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} channelId - The channel
+ * @param {string} messageId - The message's id on that channel
+ * @returns {Promise<Approval | null>} The approval, or null
+ */
+export const findByMessage = async ({ store }, channelId, messageId) => {
+  const row = await store.get(
+    `SELECT a.* FROM approvals a JOIN approval_messages m ON m.approval_id = a.id
+     WHERE m.channel_id = ? AND m.message_id = ?`,
+    [channelId, messageId]
+  );
+
+  return row ? toApproval(row) : null;
+};
+
+/**
+ * How many approvals are pending and not yet expired.
+ *
+ * @param {ServiceDeps} deps - The store and clock
+ * @param {{ projectIds?: readonly string[] | null }} [query] - Only those of
+ * jobs of these projects
+ * @returns {Promise<number>} The count
+ */
+export const countPending = async ({ store, clock }, query = {}) => {
+  const { where, params } = whereClause([
+    ["state = 'pending' AND expires_at > ?", clock.now()],
+    jobInProjects('job_id', query.projectIds),
+  ]);
+  const row = await store.get(
+    `SELECT COUNT(*) AS n FROM approvals ${where}`,
+    params
+  );
+
+  return Number(row?.n ?? 0);
+};

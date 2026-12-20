@@ -40,13 +40,12 @@ export const jobNotices = async (
  */
 export const requestNotices = async ({ store }, { personId, before }) => {
   const { where, params } = whereClause([
-    ["status = 'open'"],
-    ['NOT EXISTS (SELECT 1 FROM replies p WHERE p.request_id = requests.id)'],
+    ["waiting_on = 'human' AND kind <> 'approval'"],
     personId && ['person_id = ?', personId],
     before && ['id < ?', before],
   ]);
   const rows = await store.all(
-    `SELECT id,title,created_at FROM requests ${where} ORDER BY id DESC LIMIT 1000`,
+    `SELECT id,title,updated_at AS created_at FROM requests ${where} ORDER BY id DESC LIMIT 1000`,
     params
   );
   return rows.map(row => ({

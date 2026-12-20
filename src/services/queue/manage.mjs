@@ -4,25 +4,15 @@ import { MAX_JOB_ATTEMPTS, PROVIDER_IDS } from '#config/constants.mjs';
 import { effort } from '#config/effort.mjs';
 import { modelId } from '#config/fields.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
-import { conflict, forbidden, invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 
-import {
-  CLEAR_EVENT_IDS,
-  QUEUE_LIST_LIMIT,
-  QUEUE_STATES,
-} from '../constants.mjs';
+import { QUEUE_LIST_LIMIT, QUEUE_STATES } from '../constants.mjs';
 import { checkRequestedBranch } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
-import { checkJobs } from '../job-set.mjs';
 import { pinReview } from '../merge-policy.mjs';
-import { retainUsageLease } from '../usage-lease.mjs';
 import {
-  forUpdate,
-  fromJson,
   inProjects,
   jobSearch,
-  num,
   parseInput,
   prioritySchema,
   sqlList,
@@ -33,17 +23,10 @@ import { linkWork, inheritContext } from './continuation.mjs';
 import { queueCursor } from './cursor.mjs';
 import { initialMetadata, jobLabels } from './metadata.mjs';
 import { resolveTarget } from './model.mjs';
-import {
-  endRank,
-  jobSubject,
-  lockJob,
-  queuedOrder,
-  reload,
-  unparkedMetadata,
-} from './rows.mjs';
+import { endRank, jobSubject, queuedOrder, reload } from './rows.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { Actor, Job, JobState, QueueDeps, ReleaseOptions } from '../types.d.ts' */
+/** @import { Actor, Job, JobState, QueueDeps } from '../types.d.ts' */
 
 export const enqueueSchema = z.strictObject({
   project: z.string().min(1),
@@ -250,253 +233,4 @@ const positioned = async (deps, rows, query) => {
   });
 };
 
-/**
- * Cancels a job that has not finished yet.
- *
- * @param {QueueDeps} deps - The store, transactor and clock
- * @param {string} id - The job id
- * @param {Actor & { reason?: string }} actor - Who cancelled it, and why
- * @returns {Promise<Job>} The cancelled job
- */
-export const cancel = async (deps, id, actor) => {
-  const { store, tx, clock } = deps;
-
-  await tx.run(async () => {
-    const row = await lockJob(deps, id);
-
-    if (!QUEUE_STATES.includes(row.state)) {
-      throw conflict(`job ${id} is ${row.state} and cannot be cancelled`);
-    }
-
-    const now = clock.now();
-
-    await retainUsageLease(deps, row);
-    await store.run(
-      `UPDATE jobs SET state = 'cancelled', finished_at = ?, updated_at = ?, error = ?, lease_token = NULL,
-         lease_expires_at = NULL
-       WHERE id = ? AND state = ?`,
-      [now, now, actor.reason ?? `cancelled by ${actor.by}`, id, row.state]
-    );
-    await tx.append('job.cancelled', jobSubject(row), {
-      jobId: id,
-      projectId: row.project_id,
-      nodeId: row.lease_node,
-      previousState: row.state,
-      pid: num(row.pid),
-      by: actor.by,
-    });
-  });
-
-  return reload(deps, id);
-};
-
-/**
- * Holds a queued job: it stays out of scheduling (state parked, reason
- * held) until resumed.
- *
- * @param {QueueDeps} deps - The store, transactor and clock
- * @param {string} id - The job id
- * @param {Actor} actor - Who held it
- * @returns {Promise<Job>} The parked job
- */
-export const park = async (deps, id, actor) => {
-  const { store, tx, clock } = deps;
-
-  await tx.run(async () => {
-    const row = await lockJob(deps, id);
-
-    if (row.state !== 'queued') {
-      throw conflict(
-        `only queued jobs can be parked (job ${id} is ${row.state})`
-      );
-    }
-
-    const metadata = { ...fromJson(row.metadata, {}), parkReason: 'held' };
-
-    await store.run(
-      "UPDATE jobs SET state = 'parked', updated_at = ?, metadata = ? WHERE id = ? AND state = 'queued'",
-      [clock.now(), toJson(metadata), id]
-    );
-    await tx.append('job.parked', jobSubject(row), {
-      jobId: id,
-      projectId: row.project_id,
-      title: row.title,
-      reason: 'held',
-      by: actor.by,
-    });
-  });
-
-  return reload(deps, id);
-};
-
-/**
- * Refuses to queue again a job parked behind a remote runner's approval,
- * unless the caller releases it: the approval settling it, or an admin. The
- * orchestrator that queued it may be acting on the runner session's words,
- * so it must not resume or retry the job around the human, before or after a
- * denial.
- *
- * @param {Row} row - The job's row
- * @param {ReleaseOptions} options - Whether the caller may release it
- * @returns {Record<string, unknown>} The metadata to write, with the hold
- * marked released when it was
- * @throws {VespiaryError} `E_FORBIDDEN` for a held job the caller may not
- * release
- */
-export const releaseHold = (row, options) => {
-  const metadata = unparkedMetadata(row);
-  const hold = /** @type {{ released?: boolean } | undefined} */ (
-    metadata.runnerHold
-  );
-
-  if (!hold || hold.released === true) {
-    return metadata;
-  }
-
-  if (!options.release) {
-    throw forbidden(
-      `job ${row.id} waits for a human to approve a remote runner's work: decide its approval instead`
-    );
-  }
-
-  return { ...metadata, runnerHold: { ...hold, released: true } };
-};
-
-/**
- * Queues a parked or cancelled job again at its old place, with its
- * attempts reset.
- *
- * @param {QueueDeps} deps - The store, transactor and clock
- * @param {string} id - The job id
- * @param {Actor} actor - Who resumed it
- * @param {ReleaseOptions} [options] - Whether the caller may release a job
- * held for a runner approval
- * @returns {Promise<Job>} The queued job
- */
-export const resume = async (deps, id, actor, options = {}) => {
-  const { store, tx, clock } = deps;
-
-  await tx.run(async () => {
-    const row = await lockJob(deps, id);
-
-    if (row.state !== 'parked' && row.state !== 'cancelled') {
-      throw conflict(
-        `only parked or cancelled jobs can be resumed (job ${id} is ${row.state})`
-      );
-    }
-
-    const metadata = releaseHold(row, options);
-
-    await store.run(
-      `UPDATE jobs SET state = 'queued', attempts = 0, available_at = NULL, error = NULL, finished_at = NULL,
-         lease_node = NULL, lease_token = NULL, lease_expires_at = NULL, pid = NULL, updated_at = ?, metadata = ?
-       WHERE id = ? AND state = ?`,
-      [clock.now(), toJson(metadata), id, row.state]
-    );
-    await tx.append('job.requeued', jobSubject(row), {
-      jobId: id,
-      projectId: row.project_id,
-      reason: 'resume',
-      by: actor.by,
-    });
-  });
-
-  return reload(deps, id);
-};
-
-/**
- * Queues a failed, parked or cancelled job again at the end of its
- * priority, with its attempts and results reset.
- *
- * @param {QueueDeps} deps - The store, transactor and clock
- * @param {string} id - The job id
- * @param {Actor} actor - Who retried it
- * @param {ReleaseOptions} [options] - Whether the caller may release a job
- * held for a runner approval
- * @returns {Promise<Job>} The queued job
- */
-export const retry = async (deps, id, actor, options = {}) => {
-  const { store, tx, clock } = deps;
-
-  await tx.run(async () => {
-    const row = await lockJob(deps, id);
-
-    if (!['failed', 'parked', 'cancelled'].includes(row.state)) {
-      throw conflict(
-        `only failed, parked or cancelled jobs can be retried (job ${id} is ${row.state})`
-      );
-    }
-
-    const metadata = releaseHold(row, options);
-    const rank = await endRank(deps, Number(row.priority));
-
-    await store.run(
-      `UPDATE jobs SET state = 'queued', attempts = 0, rank = ?, available_at = NULL, error = NULL, exit_code = NULL,
-         result_summary = NULL, started_at = NULL, finished_at = NULL, lease_node = NULL, lease_token = NULL,
-         lease_expires_at = NULL, pid = NULL, updated_at = ?, metadata = ?
-       WHERE id = ? AND state = ?`,
-      [rank, clock.now(), toJson(metadata), id, row.state]
-    );
-    await tx.append('job.requeued', jobSubject(row), {
-      jobId: id,
-      projectId: row.project_id,
-      reason: 'retry',
-      by: actor.by,
-    });
-  });
-
-  return reload(deps, id);
-};
-
-/**
- * Cancels every queued (or parked) job, optionally of one project.
- *
- * @param {QueueDeps} deps - The store, transactor, clock and projects
- * @param {{ project?: string, expected?: string, state?: 'queued' | 'parked' }} filter - The
- * state to clear (default queued) and a project
- * @param {Actor} actor - Who cleared the queue
- * @param {{ idOnly?: boolean }} [options] - Require a resolved project id
- * @returns {Promise<{ cancelled: number, ids: string[] }>} The cancelled
- * jobs
- */
-export const clear = async (deps, filter, actor, options) => {
-  const { store, tx, clock } = deps;
-  const state = filter.state ?? 'queued';
-
-  if (state !== 'queued' && state !== 'parked') {
-    throw invalid('clear only applies to queued or parked jobs');
-  }
-
-  let project = null;
-
-  if (filter.project) {
-    project = await deps.projects.get(filter.project, options);
-  }
-
-  return tx.run(async () => {
-    const rows = await store.all(
-      `SELECT id FROM jobs WHERE state = ?${project ? ' AND project_id = ?' : ''}${forUpdate(store)}`,
-      project ? [state, project.id] : [state]
-    );
-    const now = clock.now();
-    const ids = rows.map(row => /** @type {string} */ (row.id));
-
-    checkJobs(ids, filter.expected);
-    for (const jobId of ids) {
-      await store.run(
-        "UPDATE jobs SET state = 'cancelled', finished_at = ?, updated_at = ?, error = ? WHERE id = ? AND state = ?",
-        [now, now, `queue cleared by ${actor.by}`, jobId, state]
-      );
-    }
-
-    await tx.append('queue.cleared', null, {
-      count: ids.length,
-      state,
-      projectId: project?.id ?? null,
-      ids: ids.slice(0, CLEAR_EVENT_IDS),
-      by: actor.by,
-    });
-
-    return { cancelled: ids.length, ids };
-  });
-};
+export { cancel, park, clear, resume, retry, releaseHold } from './control.mjs';

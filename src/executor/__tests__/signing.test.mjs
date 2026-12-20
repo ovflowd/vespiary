@@ -63,6 +63,10 @@ describe('signed commits', () => {
     assert.equal(done.metadata.gitError, null);
     assert.equal(done.metadata.committed, true);
     const branch = `vespiary/${job.id}`;
+    assert.equal(
+      done.metadata.diffStat,
+      git(source, ['diff', '--shortstat', 'main', branch]).trim()
+    );
     assert.equal(git(source, ['rev-list', '--count', `main..${branch}`]), '2');
     for (const ref of [branch, `${branch}~1`]) {
       assert.match(

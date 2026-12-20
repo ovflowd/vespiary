@@ -1,5 +1,4 @@
 import { GPU_LABEL, PROVIDER_IDS } from '#config/constants.mjs';
-import { conflict } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
 import { FILE_REMOTE_KINDS } from '#sources/constants.mjs';
 
@@ -8,26 +7,19 @@ import {
   LEASE_CANDIDATES,
   LEASE_REQUESTS,
   LEASE_TOKEN_BYTES,
-  RESULT_SUMMARY_MAX,
-  RESULT_TEXT_MAX,
 } from '../constants.mjs';
-import { completionOutcome, toLeasedJob } from '../job-model.mjs';
+import { toLeasedJob } from '../job-model.mjs';
 import { getValue, setValue } from '../kv.mjs';
-import { suggestMemories } from '../memories.mjs';
-import { enrollReview } from '../merge-policy.mjs';
 import { runsProviderJobs } from '../nodes.mjs';
-import { retainUsageLease, startUsage } from '../usage-lease.mjs';
+import { withPreviousReview } from '../review-context.mjs';
 import { fromJson, sqlList, toJson } from '../utils.mjs';
-import { applyFailure, parkTarget } from './failure.mjs';
+import { parkTarget } from './failure.mjs';
 import { routeJob, recordFallback, fallbackPolicy } from './fallbacks.mjs';
-import { claim, assertHolder, jobSubject, lockJob, reload } from './rows.mjs';
+import { claim, jobSubject } from './rows.mjs';
 
 /** @import { Row, SqlValue, StoreDriver } from '#store/types.d.ts' */
 /**
  * @import {
- *   Job,
- *   JobFailure,
- *   JobResult,
  *   LeasedJob,
  *   LeaseRequest,
  *   QueueDeps,
@@ -393,194 +385,7 @@ const leaseInTx = async (deps, request) => {
  * is eligible or the node is at capacity or draining
  */
 export const lease = (deps, request) =>
-  deps.tx.run(() => leaseInTx(deps, request));
-
-/**
- * Extends a lease. The caller must stop the work on `E_CONFLICT`: its token
- * no longer holds the job.
- *
- * @param {QueueDeps} deps - The store, clock and lease TTL
- * @param {string} id - The job id
- * @param {string} token - The lease token
- * @returns {Promise<{ leaseExpiresAt: number }>} The new expiry
- */
-export const heartbeat = async ({ store, clock, leaseTtlMs }, id, token) => {
-  const leaseExpiresAt = clock.now() + leaseTtlMs;
-  const result = await store.run(
-    `UPDATE jobs SET lease_expires_at = ? WHERE id = ? AND lease_token = ? AND state IN ${ACTIVE_STATES_SQL}`,
-    [leaseExpiresAt, id, token]
-  );
-
-  if (result.changes === 0) {
-    throw conflict(`job ${id} lease lost`);
-  }
-
-  return { leaseExpiresAt };
-};
-
-/**
- * Marks a leased job running, with its process and branch.
- *
- * @param {QueueDeps} deps - The store, transactor, clock and lease TTL
- * @param {string} id - The job id
- * @param {string} token - The lease token
- * @param {{ attempt?: string, limits?: import('zod').output<typeof import('#executor/controls.mjs').launchLimits>, pid?: number | null, branch?: string | null }} [info] - The
- * agent's pid and the branch it works on
- * @returns {Promise<Job>} The job
- */
-export const markRunning = async (deps, id, token, info = {}) => {
-  const { store, tx, clock, leaseTtlMs } = deps;
-  const { pid = null, branch = null } = info;
-
-  await tx.run(async () => {
-    const row = await lockJob(deps, id);
-
-    assertHolder(row, token);
-    await startUsage(deps, row, info.attempt);
-
-    const now = clock.now();
-
-    await store.run(
-      `UPDATE jobs SET state = 'running', pid = ?, branch = COALESCE(?, branch), started_at = COALESCE(started_at, ?),
-         lease_expires_at = ?, updated_at = ?
-       WHERE id = ? AND lease_token = ?`,
-      [pid, branch, now, now + leaseTtlMs, now, id, token]
-    );
-
-    if (row.state === 'leased') {
-      await tx.append('job.started', jobSubject(row), {
-        jobId: id,
-        projectId: row.project_id,
-        title: row.title,
-        nodeId: row.lease_node,
-        pid,
-        ...(info.limits && { limits: info.limits }),
-      });
-    }
-  });
-
-  return reload(deps, id);
-};
-
-/**
- * Marks a job succeeded and keeps its result.md.
- *
- * @param {QueueDeps} deps - The store, transactor and clock
- * @param {string} id - The job id
- * @param {string} token - The lease token
- * @param {JobResult} [result] - Exit code, summary, result.md and metadata
- * to merge
- * @returns {Promise<Job>} The job
- */
-export const complete = async (deps, id, token, result = {}) => {
-  const { store, tx, clock } = deps;
-
-  await tx.run(async () => {
-    const row = await lockJob(deps, id);
-
-    assertHolder(row, token);
-
-    await startUsage(deps, row, result.attempt);
-    const now = clock.now();
-    const { metadata, pushError, pushSkipped } = completionOutcome(row, result);
-    await enrollReview(deps, row, result, now);
-    await store.run(
-      `UPDATE jobs SET state = 'succeeded', exit_code = ?, result_summary = ?, error = NULL, finished_at = ?,
-         updated_at = ?, lease_token = NULL, lease_expires_at = NULL, metadata = ?
-       WHERE id = ? AND lease_token = ?`,
-      [
-        result.exitCode ?? 0,
-        result.resultSummary?.slice(0, RESULT_SUMMARY_MAX) ?? null,
-        now,
-        now,
-        toJson(metadata),
-        id,
-        token,
-      ]
-    );
-
-    if (result.resultText) {
-      await store.run(
-        `INSERT INTO job_results (job_id, text, at) VALUES (?, ?, ?)
-         ON CONFLICT (job_id) DO UPDATE SET text = excluded.text, at = excluded.at`,
-        [id, result.resultText.slice(0, RESULT_TEXT_MAX), now]
-      );
-    }
-
-    await tx.append('job.succeeded', jobSubject(row), {
-      jobId: id,
-      projectId: row.project_id,
-      nodeId: row.lease_node,
-      title: row.title,
-      branchNotPushed: Boolean(pushError || pushSkipped),
-      pushSkipped,
-    });
-  });
-
-  const job = await reload(deps, id);
-  const summary = result.resultText || result.resultSummary || '';
-  void suggestMemories(deps, job, summary);
-  return job;
-};
-
-/**
- * Records a failed attempt: requeued with backoff, parked once attempts run
- * out, or failed when not retryable.
- *
- * @param {QueueDeps} deps - The store, transactor, clock and backoff
- * @param {string} id - The job id
- * @param {string} token - The lease token
- * @param {JobFailure} failure - What went wrong; retryable by default
- * @returns {Promise<Job>} The job
- */
-export const fail = async (deps, id, token, failure) => {
-  await deps.tx.run(async () => {
-    const row = await lockJob(deps, id);
-
-    assertHolder(row, token);
-    await startUsage(deps, row, failure.attempt);
-    await applyFailure(deps, row, {
-      error: failure.error,
-      retryable: failure.retryable ?? true,
-      exitCode: failure.exitCode,
-      modelRejected: failure.modelRejected,
-      usageLimited: failure.usageLimited,
-      guardToken: token,
-    });
-  });
-
-  return reload(deps, id);
-};
-
-/**
- * Requeues (or parks) every leased or running job whose lease expired: its
- * node crashed or lost contact. Safe to call from every node at any time.
- *
- * @param {QueueDeps} deps - The store, transactor, clock and backoff
- * @returns {Promise<{ requeued: string[], parked: string[] }>} The jobs
- * reclaimed, by outcome
- */
-export const reclaimExpired = deps =>
   deps.tx.run(async () => {
-    const skipLocked =
-      deps.store.driver === 'postgres' ? ' FOR UPDATE SKIP LOCKED' : '';
-    const rows = await deps.store.all(
-      `SELECT * FROM jobs WHERE state IN ${ACTIVE_STATES_SQL} AND lease_expires_at < ?${skipLocked}`,
-      [deps.clock.now()]
-    );
-    /** @type {{ requeued: string[], parked: string[] }} */
-    const reclaimed = { requeued: [], parked: [] };
-
-    for (const row of rows) {
-      await retainUsageLease(deps, row);
-      const outcome = await applyFailure(deps, row, {
-        error: `lease expired: node ${row.lease_node ?? '?'} stopped heartbeating`,
-        retryable: true,
-        guardToken: row.lease_token,
-      });
-
-      reclaimed[outcome === 'parked' ? 'parked' : 'requeued'].push(row.id);
-    }
-
-    return reclaimed;
+    const job = await leaseInTx(deps, request);
+    return withPreviousReview(deps, job);
   });

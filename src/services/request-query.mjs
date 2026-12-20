@@ -1,17 +1,41 @@
+import { z } from 'zod';
+
 import { whereClause } from './utils.mjs';
 
 /** @import { ServiceDeps } from './types.d.ts' */
+/** @typedef {z.infer<typeof requestGroup>} Group */
+/** @typedef {{group?:Group,waitingOn?:'agent'|'human'|'none',status?: 'open'|'closed', limit?:number, offset?:number, before?:string, personId?:string, holder?:string}} RequestQuery */
 
-/**
- * @typedef {{status?: 'open'|'closed', limit?:number, offset?:number, before?:string, personId?:string, holder?:string}} RequestQuery
- */
+export const requestGroup = z.enum([
+  'waiting',
+  'human',
+  'agent',
+  'answered',
+  'closed',
+]);
+const answered =
+  "waiting_on = 'none' AND (status = 'open' OR COALESCE(close_reason, '') IN ('auto','answered','approved','denied','expired'))";
+const groups = {
+  waiting: "waiting_on IN ('human','agent')",
+  human: "waiting_on = 'human'",
+  agent: "waiting_on = 'agent'",
+  answered,
+  closed: `status = 'closed' AND NOT (${answered})`,
+};
 
 /** @param {RequestQuery} query - Visibility and status filters */
 export const requestFilter = query =>
   whereClause([
+    query.group && [groups[query.group]],
+    query.waitingOn && ['waiting_on = ?', query.waitingOn],
     query.status && ['status = ?', query.status],
     query.personId && ['person_id = ?', query.personId],
-    query.before && ['id < ?', query.before],
+    query.before && [
+      query.group && ['human', 'agent', 'waiting'].includes(query.group)
+        ? 'id > ?'
+        : 'id < ?',
+      query.before,
+    ],
     query.holder && [
       `NOT EXISTS (SELECT 1 FROM leases l WHERE l.name = 'orchestrator.claim:request:' || requests.id AND l.holder <> ?)`,
       query.holder,
@@ -29,4 +53,26 @@ export const countMatching = async ({ store }, query) => {
     params
   );
   return Number(row?.n ?? 0);
+};
+
+/** Count all four queues for the visible conversation list.
+ * @param {ServiceDeps} deps - Store
+ * @param {string} [personId] - Restricted poster
+ */
+export const countGroups = async ({ store }, personId) => {
+  const { where, params } = requestFilter({ personId });
+  const select = Object.entries(groups).map(
+    ([name, sql]) => `COUNT(CASE WHEN ${sql} THEN 1 END) AS ${name}`
+  );
+  const row = await store.get(
+    `SELECT ${select.join(', ')} FROM requests ${where}`,
+    params
+  );
+  return {
+    waiting: Number(row?.waiting ?? 0),
+    human: Number(row?.human ?? 0),
+    agent: Number(row?.agent ?? 0),
+    answered: Number(row?.answered ?? 0),
+    closed: Number(row?.closed ?? 0),
+  };
 };

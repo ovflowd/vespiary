@@ -1,0 +1,124 @@
+import { signal } from '@preact/signals';
+
+/** @import { Signal } from '@preact/signals' */
+
+/** @typedef {{ text: string, title: string }} Draft */
+/** @typedef {{ personId: string, entries: Signal<Map<string, Draft>> }} Drafts */
+
+const KEY = 'vespiary.request-drafts';
+const EMPTY = { text: '', title: '' };
+const active = signal(/** @type {Drafts | null} */ (null));
+/** @type {Drafts | null} */
+let retained = null;
+
+/** @param {Drafts | null} drafts - Drafts to keep in this tab */
+const save = drafts => {
+  try {
+    if (drafts?.entries.peek().size) {
+      sessionStorage.setItem(
+        KEY,
+        JSON.stringify({
+          personId: drafts.personId,
+          entries: [...drafts.entries.peek()],
+        })
+      );
+    } else {
+      sessionStorage.removeItem(KEY);
+    }
+  } catch {
+    // The active tab can still keep drafts in memory if storage is unavailable.
+  }
+};
+
+/**
+ * Reads only drafts previously saved for this verified person.
+ * @param {string} personId - The dashboard account ID
+ * @returns {Map<string, Draft>} The person's stored drafts
+ */
+const restore = personId => {
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(KEY) ?? 'null');
+    if (stored?.personId === personId && Array.isArray(stored.entries)) {
+      return new Map(
+        /** @type {unknown[]} */ (stored.entries).filter(
+          /**
+           * Checks the shape stored by this dashboard.
+           * @param {unknown} entry - Saved entry
+           * @returns {entry is [string, Draft]} Whether the entry can be restored
+           */
+          entry =>
+            Array.isArray(entry) &&
+            typeof entry[0] === 'string' &&
+            typeof entry[1]?.text === 'string' &&
+            typeof entry[1].title === 'string'
+        )
+      );
+    }
+  } catch {
+    // Storage can be blocked or contain data from a damaged session.
+  }
+  return new Map();
+};
+
+/** Drops drafts when their owner intentionally ends the session. */
+export const clearRequestDrafts = () => {
+  retained = null;
+  active.value = null;
+  save(null);
+};
+
+/**
+ * Updates access to drafts after the server checks the session.
+ * @param {string | null | undefined} personId - Verified person, null for a
+ * session without a person, or undefined while signed out
+ */
+export const setRequestDraftOwner = personId => {
+  if (personId === undefined) {
+    active.value = null;
+    return;
+  }
+  if (!personId) {
+    clearRequestDrafts();
+    return;
+  }
+  if (retained?.personId !== personId) {
+    retained = { personId, entries: signal(restore(personId)) };
+    save(retained);
+  }
+  active.value = retained;
+};
+
+/**
+ * Reads and edits a draft in the verified person's current session.
+ * @param {string} key - Composer or request-specific draft key
+ */
+export const requestDraft = key => {
+  const drafts = active.value;
+  const draft = drafts?.entries.value.get(key);
+  /** @param {Partial<Draft>} changes - Updated fields */
+  const edit = changes => {
+    if (!drafts || drafts !== retained) {
+      return;
+    }
+    const entries = new Map(drafts.entries.peek());
+    const next = { ...(entries.get(key) ?? EMPTY), ...changes };
+    if (next.text || next.title) {
+      entries.set(key, next);
+    } else {
+      entries.delete(key);
+    }
+    drafts.entries.value = entries;
+    save(drafts);
+  };
+  /** Clear only the submitted version if the writer edits during a send. */
+  const discard = () => {
+    if (drafts?.entries.peek().get(key) === draft) {
+      edit(EMPTY);
+    }
+  };
+  /** @param {string} text - Updated request or reply */
+  const setText = text => edit({ text });
+  /** @param {string} title - Updated request title */
+  const setTitle = title => edit({ title });
+  return { ...(draft ?? EMPTY), setText, setTitle, discard };
+};

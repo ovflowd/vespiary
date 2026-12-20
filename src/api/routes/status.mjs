@@ -138,6 +138,52 @@ const storeAndChat = async (ctx, auth) => {
   };
 };
 
+/** @param {RouteContext['services']} services - Core services
+ * @param {string|undefined} personId - Restricted poster
+ * @param {boolean} admin - Whether the caller can answer human requests
+ */
+const requestStatus = async (services, personId, admin) => {
+  const stale = await services.requests.countStale(personId);
+  const openRequests = await services.requests.countOpen({ personId });
+  const human = await services.requests.count({ group: 'human', personId });
+  const waitingForHuman = admin ? human : 0;
+  const behind = await services.requests.countBehind(personId);
+  return { open: openRequests, waitingForHuman, stale, behind };
+};
+
+/**
+ * @param {RouteContext['services']} services - Core services
+ * @param {boolean} limited - Caller has project-limited visibility
+ */
+const orchestratorSummary = async (services, limited) => {
+  const orchestrator = await services.eventsLog.orchestratorState();
+  const usageLimited = await services.kv.get(
+    USAGE_LIMITED_KV.namespace,
+    USAGE_LIMITED_KV.key
+  );
+  const windows = await services.usageWindows.ofOrchestrator(
+    orchestrator?.data
+  );
+  return {
+    ...(orchestrator
+      ? {
+          ...stateData(orchestrator.data, limited),
+          at: orchestrator.at,
+          nodeId: orchestrator.nodeId,
+        }
+      : {
+          state: 'unknown',
+          at: null,
+          nodeId: null,
+          provider: null,
+          model: null,
+          mode: null,
+        }),
+    usageLimited: usageLimited ?? null,
+    usageWindows: windows?.windows ?? [],
+  };
+};
+
 /**
  * The instance at a glance: this node, the orchestrator, jobs, requests,
  * approvals, today's usage, the cluster and the hold on the store's files.
@@ -154,9 +200,12 @@ const getStatus = async (ctx, request) => {
   const auth = authOf(request);
   const projectIds = await readScope(services, auth);
   const counts = await services.jobs.counts({ projectIds });
-  const openRequests = await services.requests.countOpen({
-    personId: requestPosterOf(auth),
-  });
+  const personId = requestPosterOf(auth);
+  const requests = await requestStatus(
+    services,
+    personId,
+    auth.role === 'admin'
+  );
   const pendingApprovals = await services.approvals.countPending({
     projectIds,
   });
@@ -164,16 +213,9 @@ const getStatus = async (ctx, request) => {
     since: startOfUtcDay(now),
     projectIds,
   });
-  const orchestrator = await services.eventsLog.orchestratorState();
+  const orchestrator = await orchestratorSummary(services, projectIds !== null);
   const orchestrators = await fleetSummary(services, projectIds !== null);
-  const usageLimited = await services.kv.get(
-    USAGE_LIMITED_KV.namespace,
-    USAGE_LIMITED_KV.key
-  );
   const nodes = await services.nodes.list();
-  const windows = await services.usageWindows.ofOrchestrator(
-    orchestrator?.data
-  );
   const extras = await storeAndChat(ctx, auth);
 
   return {
@@ -182,27 +224,10 @@ const getStatus = async (ctx, request) => {
       ctx,
       nodes.find(node => node.id === nodeId)
     ),
-    orchestrator: {
-      ...(orchestrator
-        ? {
-            ...stateData(orchestrator.data, projectIds !== null),
-            at: orchestrator.at,
-            nodeId: orchestrator.nodeId,
-          }
-        : {
-            state: 'unknown',
-            at: null,
-            nodeId: null,
-            provider: null,
-            model: null,
-            mode: null,
-          }),
-      usageLimited: usageLimited ?? null,
-      usageWindows: windows?.windows ?? [],
-    },
+    orchestrator,
     orchestrators,
     jobs: counts,
-    requests: { open: openRequests },
+    requests,
     approvals: { pending: pendingApprovals },
     usage: { today: usageToday },
     nodes: nodesSummary(nodes),

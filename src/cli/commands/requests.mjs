@@ -24,6 +24,8 @@ const titleCell = row => row.title ?? row.text;
 const REQUEST_COLUMNS = [
   { key: 'id' },
   { key: 'status' },
+  { key: 'kind' },
+  { key: 'waiting on', from: 'waitingOn' },
   { key: 'priority', label: 'prio', align: 'right' },
   { key: 'from', from: 'fromLabel' },
   { key: 'source' },
@@ -42,12 +44,16 @@ const printRequest = (out, request) => {
   out.pairs([
     ['id', request.id],
     ['status', request.status],
+    ['waiting on', request.waitingOn],
     ['from', `${request.fromLabel} via ${request.source}`],
     ['created', formatTime(request.createdAt)],
     ['title', request.title],
   ]);
   out.line();
   out.line(request.text);
+  if (request.escalationReason) {
+    out.line(`Escalation reason: ${request.escalationReason}`);
+  }
 
   for (const reply of request.replies ?? []) {
     out.line();
@@ -68,6 +74,7 @@ const addRequest = async (ctx, textArg) => {
   const client = await ctx.client();
   const request = await client.post('/requests', {
     text,
+    kind: ctx.opts.kind,
     ...(ctx.opts.title ? { title: ctx.opts.title } : {}),
     ...(ctx.opts.priority === undefined ? {} : { priority: ctx.opts.priority }),
   });
@@ -200,6 +207,17 @@ export const registerRequestCommands = (io, program) => {
     ctx.out.result(request, () => ctx.out.success(`closed ${id}`));
   });
 
+  const obsolete = requests
+    .command('close-obsolete')
+    .description('close requests from finished jobs');
+  bind(io, clientOptions(obsolete), async ctx => {
+    const client = await ctx.client();
+    const result = await client.post('/requests/close-obsolete', {});
+    ctx.out.result(result, () =>
+      ctx.out.success(`closed ${result.closed} obsolete requests`)
+    );
+  });
+
   const reopen = requests
     .command('reopen')
     .argument('<id>', REQUEST_ID)
@@ -216,6 +234,11 @@ export const registerRequestCommands = (io, program) => {
     .command('add')
     .argument('<text>', 'the request; - reads stdin, @file reads a file')
     .option('-t, --title <title>', 'short title')
+    .option(
+      '--kind <kind>',
+      'question (default), blocker, info or approval',
+      choice(['question', 'blocker', 'info', 'approval'], 'kind')
+    )
     .option(
       '--priority <n>',
       'higher is more urgent',

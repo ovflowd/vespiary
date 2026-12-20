@@ -223,6 +223,20 @@ describe('log messages', () => {
     }
   });
 
+  it('distinguishes plain and timed-out handoffs from approval requests', () => {
+    for (const [data, expected] of /** @type {const} */ ([
+      [{ ref: 'YZ45' }, 'Requested approval for Request'],
+      [{ waitingOn: 'human' }, 'Handed off Request to an owner'],
+      [
+        { waitingOn: 'human', timedOut: true },
+        'Handed off Request to an owner',
+      ],
+    ])) {
+      const record = entry({ type: 'request.escalated', data, subject: null });
+      assert.equal(toRow(record, labels).description, expected);
+    }
+  });
+
   it('formats audit actions independently of the event feed', async () => {
     // The audit writers have no central enum. Include actions assembled
     // dynamically alongside literal actions in routes and tools.

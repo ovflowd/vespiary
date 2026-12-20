@@ -1,5 +1,6 @@
 import { holdsWakes } from './guard.mjs';
 import { wakePrompt } from './headless.mjs';
+import { withRequestWake } from './messages.mjs';
 
 /** @import { HeadlessDriver } from './headless-driver.mjs' */
 
@@ -29,7 +30,13 @@ export const flushEvents = async (driver, queue) => {
       // use the same batching, eligibility, and exact delivery receipts.
       const messages = queue.splice(0).filter(Boolean);
       if (messages.length) {
-        driver.startTurn(wakePrompt(messages), 'event');
+        const { requests } = await runtime.gatherPending();
+        driver.startTurn(
+          wakePrompt([withRequestWake(requests, messages.join('\n\n'))]),
+          'event',
+          [],
+          requests
+        );
       } else {
         await driver.tick();
       }

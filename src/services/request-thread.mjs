@@ -1,0 +1,141 @@
+import { z } from 'zod';
+
+import { ID_PREFIX } from '#core/constants.mjs';
+import { conflict, forbidden, notFound } from '#core/errors.mjs';
+import { newId } from '#core/ids.mjs';
+
+import { forUpdate, parseInput } from './utils.mjs';
+
+/** @import { Row } from '#store/types.d.ts' */
+/** @import { Actor, Reply, ServiceDeps } from './types.d.ts' */
+/** The text of a request or of a reply to one. */
+export const requestTextSchema = z.string().trim().min(1).max(50_000);
+
+/**
+ * @param {Row} row - The request or a reply joined to its request
+ * @returns The request's routing fields
+ */
+export const routing = row => ({
+  source: row.source,
+  channelId: row.channel_id ?? null,
+  chatKind: row.chat_kind ?? null,
+  chatId: row.chat_id ?? null,
+  personId: row.person_id ?? null,
+});
+
+/**
+ * @param {Row|undefined} row - Locked thread
+ * @param {string} id - Thread
+ * @param {{resolution?:string,agentOnly?:boolean}} options - Reply restrictions
+ */
+const replyTarget = (row, id, options) => {
+  if (!row) {
+    throw notFound(`request ${id} not found`);
+  }
+  if (row.kind === 'approval' && !options.resolution) {
+    throw conflict('use the approval flow to decide this request');
+  }
+  if (options.agentOnly && row.waiting_on === 'human') {
+    throw forbidden('a human must answer this request');
+  }
+  if (row.status !== 'open') {
+    throw conflict(
+      'the request is closed. An admin or orchestrator can reopen it before you reply'
+    );
+  }
+  return row;
+};
+
+/**
+ * Appends a reply to a request, closing it when asked.
+ *
+ * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {string} id - The request id
+ * @param {string} text - The reply
+ * @param {Actor & { close?: boolean, resolution?: string, agentOnly?: boolean }} options - Who replied, and whether
+ * this closes the request
+ * @returns {Promise<Reply>} The reply
+ */
+export const reply = async ({ store, tx, clock }, id, text, options) => {
+  const body = parseInput(requestTextSchema, text, 'reply');
+  const replyId = newId(ID_PREFIX.reply);
+  const now = clock.now();
+
+  await tx.run(async () => {
+    const found = await store.get(
+      `SELECT * FROM requests WHERE id = ?${forUpdate(store)}`,
+      [id]
+    );
+
+    const row = replyTarget(found, id, options);
+
+    await store.run(
+      'INSERT INTO replies (id, request_id, text, by, at) VALUES (?, ?, ?, ?, ?)',
+      [replyId, id, body, options.by, now]
+    );
+    const closing = Boolean(options.close);
+
+    await store.run(
+      `UPDATE requests SET answered_revision = revision, waiting_on = 'none', updated_at = ?${closing ? ", status = 'closed', closed_at = ?, closed_by = ?, close_reason = ?" : ''} WHERE id = ?`,
+      closing
+        ? [now, now, options.by, options.resolution ?? 'answered', id]
+        : [now, id]
+    );
+    await tx.append(
+      'request.replied',
+      { kind: 'request', id },
+      {
+        requestId: id,
+        replyId,
+        by: options.by,
+        ...routing(row),
+        closed: closing,
+      }
+    );
+
+    if (closing) {
+      await tx.append(
+        'request.closed',
+        { kind: 'request', id },
+        { requestId: id, by: options.by }
+      );
+    }
+  });
+
+  return {
+    id: replyId,
+    requestId: id,
+    text: body,
+    by: options.by,
+    at: now,
+    deliveredAt: null,
+  };
+};
+
+/** Complete a linked thread in the same transaction as the human decision.
+ * @param {ServiceDeps} deps - Store
+ * @param {string} ref - Approval reference
+ * @param {string} state - Final approval state
+ * @param {string} [by] - Decider
+ */
+export const settleRequest = async (deps, ref, state, by = 'Vespiary') => {
+  const request = await deps.store.get(
+    `SELECT r.id, a.summary FROM requests r JOIN approvals a ON r.approval_ref = a.ref
+     WHERE a.ref = ? AND r.status = 'open'`,
+    [ref]
+  );
+  if (!request) {
+    return;
+  }
+  const decision = state === 'approved' ? 'Yes' : 'No';
+  await reply(
+    deps,
+    request.id,
+    `${decision}. Approval ${ref} ${state}.\n${request.summary}`,
+    {
+      by,
+      close: true,
+      resolution: state,
+    }
+  );
+};

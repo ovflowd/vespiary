@@ -236,7 +236,7 @@ export const RESUME_NEXT_STEPS =
   'Then, in order, and keep it short:\n' +
   '1. get_live_status and queue_list: confirm which jobs run, which finished, which failed; read every unacknowledged ' +
   'result (job_result), act on it and ack_jobs. Retry jobs that failed for environmental reasons.\n' +
-  '2. list_requests: answer each open request with the measured state. Publish your board with set_status.\n' +
+  '2. Within this wake, use list_requests (waiting_on=agent). Use request_reply, request_close or request_escalate with a reason for each waiting request. Publish your board with set_status.\n' +
   '3. Continue the loop now: queue the next runnable work. Do not stop and wait for a human; if a job hits a stop ' +
   'condition, park only that job, tell its owner (notify_humans) and move on.';
 

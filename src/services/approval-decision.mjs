@@ -8,21 +8,24 @@ import { SYSTEM_UPDATE_KIND } from './constants.mjs';
  * Checks the requester ban and flags the one exception for the audit log.
  *
  * @param {Approval} approval - The pending approval
- * @param {unknown} requesterId - Stored principal, absent on legacy rows
+ * @param {import('#store/types.d.ts').Row} row - Private principal IDs
  * @param {ApprovalDecision} decision - Who is deciding and how
  * @returns {boolean} Whether the requester is deciding
  */
-export const checkSelfDecision = (approval, requesterId, decision) => {
-  const selfDecision = requesterId
-    ? requesterId === (decision.principal ?? decision.by)
-    : approval.requestedBy === decision.by;
+export const checkSelfDecision = (approval, row, decision) => {
+  const principal = decision.principal ?? decision.by;
+  const selfDecision =
+    row.escalated_by === principal ||
+    (row.requester_id
+      ? row.requester_id === principal
+      : approval.requestedBy === decision.by);
   const ownUpgrade =
     decision.approve &&
     approval.kind === SYSTEM_UPDATE_KIND &&
     decision.via === 'web' &&
     decision.roles.includes('owner') &&
     decision.principal &&
-    requesterId === decision.principal;
+    row.requester_id === decision.principal;
   if (selfDecision && ownUpgrade && !decision.passkeyConfirmed) {
     throw forbidden(
       'Sign in again with a passkey after requesting the upgrade and confirm its reference within five minutes.'

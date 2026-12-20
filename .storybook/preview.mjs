@@ -1,5 +1,9 @@
 import { withThemeByDataAttribute } from '@storybook/addon-themes';
 
+import {
+  clearRequestDrafts,
+  setRequestDraftOwner,
+} from '../web/js/lib/request-drafts.mjs';
 import { authState } from '../web/js/lib/session.mjs';
 
 /** @import { Preview } from '@storybook/preact-vite' */
@@ -79,7 +83,9 @@ export const beforeEach = story => {
     instance: { name: 'hive', rpName: 'Vespiary' },
   });
 
+  setRequestDraftOwner('person_story');
   return () => {
+    clearRequestDrafts();
     authState.value = previous;
   };
 };

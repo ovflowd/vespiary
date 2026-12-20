@@ -1,0 +1,139 @@
+import { useState } from 'preact/hooks';
+
+import { ActionButton } from '../../components/buttons.mjs';
+import { TextField } from '../../components/fields.mjs';
+import { Card, Empty, ErrorNotice, Loading } from '../../components/ui.mjs';
+import { api } from '../../lib/api.mjs';
+import { useResource } from '../../lib/hooks.mjs';
+import { html } from '../../lib/html.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
+import { patchSection } from '../../lib/settings.mjs';
+import { toast } from '../../lib/toast.mjs';
+
+/** @import { Markup } from '../../types.d.ts' */
+/** @typedef {{question:string,answer:string}} Rule */
+
+const section = 'requests';
+
+/** Load versioned standing answers and save changes without discarding failed edits. */
+const useAnswers = () => {
+  const [busy, setBusy] = useState(false);
+  const settings = useResource(
+    signal => api.get(`/settings/${section}`, { signal }),
+    [],
+    { events: ['settings.*'] }
+  );
+  /** @type {Rule[]} */
+  const rules = settings.data?.value.standingAnswers ?? [];
+
+  /** @param {Rule[]} next - New rules in match order */
+  const save = async next => {
+    setBusy(true);
+    try {
+      await patchSection(
+        section,
+        { standingAnswers: next },
+        settings.data?.version
+      );
+      await settings.reload();
+      toast('Standing answers saved.', 'ok');
+      return true;
+    } catch (error) {
+      toast(/** @type {Error} */ (error).message, 'danger');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return { busy, rules, save, settings };
+};
+
+/** @param {Pick<ReturnType<typeof useAnswers>, 'busy'|'rules'|'save'>} props - Stored rules and writer */
+const AnswerList = ({ busy, rules, save }) =>
+  rules.length
+    ? html`<ol class="bar-list">
+        ${rules.map(
+          (rule, index) =>
+            html`<li class="card">
+              <strong>${rule.question}</strong>
+              <p>${rule.answer}</p>
+              ${
+                isAdmin() &&
+                html`<${ActionButton}
+                  disabled=${busy}
+                  onClick=${() => save(rules.filter((_, n) => n !== index))}
+                >
+                  Remove<span class="sr-only"> ${rule.question}</span>
+                <//>`
+              }
+            </li>`
+        )}
+      </ol>`
+    : html`<${Empty} title="No standing answers" />`;
+
+/** List and manage the questions the daemon can answer without waking anyone.
+ * @returns {Markup} Standing answers settings card
+ */
+export const StandingAnswers = () => {
+  const { busy, rules, save, settings } = useAnswers();
+  return html`<${Card} title="Standing answers">
+    <p class="muted">
+      Vespiary answers matching job questions automatically. Matching ignores
+      capitalization, spacing and a final question mark.
+    </p>
+    <${ErrorNotice} error=${settings.error} retry=${settings.reload} />
+    ${
+      settings.loading
+        ? html`<${Loading} />`
+        : settings.data &&
+          html`
+            <${AnswerList} rules=${rules} busy=${busy} save=${save} />
+            ${isAdmin() && html`<${AnswerForm} save=${save} disabled=${busy || rules.length >= 100} rules=${rules} />`}
+          `
+    }
+  <//>`;
+};
+
+/** @param {Pick<ReturnType<typeof useAnswers>, 'rules'|'save'> & {disabled:boolean}} props - Add controls */
+const AnswerForm = ({ save, rules, disabled }) => {
+  const [question, setQuestion] = useState('');
+  const [answer, setAnswer] = useState('');
+
+  /** @param {SubmitEvent} event - New rule submission */
+  const add = async event => {
+    event.preventDefault();
+    const saved = await save([
+      ...rules,
+      { question: question.trim(), answer: answer.trim() },
+    ]);
+    if (saved) {
+      setQuestion('');
+      setAnswer('');
+    }
+  };
+
+  return html`<form class="form" onSubmit=${add}>
+    <${TextField}
+      label="When a job asks"
+      value=${question}
+      onInput=${setQuestion}
+      required
+    />
+    <${TextField}
+      label="Answer with"
+      value=${answer}
+      onInput=${setAnswer}
+      required
+      multiline
+      rows=${3}
+    />
+    <button
+      type="submit"
+      class="primary"
+      disabled=${disabled || !question.trim() || !answer.trim()}
+    >
+      Add standing answer
+    </button>
+  </form>`;
+};

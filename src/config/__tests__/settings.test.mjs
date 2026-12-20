@@ -45,6 +45,7 @@ describe('settings schema', () => {
       'runners',
       'updates',
       'cluster',
+      'requests',
     ]);
     assert.deepEqual(settings.updates, { advisories: true });
     assert.deepEqual(settings.instance, {
@@ -90,6 +91,7 @@ describe('settings schema', () => {
     assert.equal(settings.providers.claude.permissionMode, 'auto');
     assert.equal(settings.providers.codex.sandbox, 'workspace-write');
     assert.equal(settings.providers.codex.networkAccess, true);
+    assert.deepEqual(settings.requests.standingAnswers, []);
     assert.equal(settings.providers.grok.via, 'auto');
     assert.equal(settings.providers.perplexity.model, 'sonar-pro');
     assert.deepEqual(settings.messaging.channels, []);

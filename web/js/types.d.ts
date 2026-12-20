@@ -195,7 +195,7 @@ export interface Status {
     [key: string]: any;
   };
   jobs: Record<string, number>;
-  requests: { open: number };
+  requests: { open: number; waitingForHuman?: number; behind?: number };
   approvals: { pending: number };
   usage: { today: Record<string, number> };
   nodes: { total: number; draining: number; list: any[] };

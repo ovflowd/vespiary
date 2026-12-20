@@ -4,6 +4,7 @@
  * for a human.
  */
 
+import { agoInWords } from '#core/time.mjs';
 import { FINISHED_STATES } from '#services/constants.mjs';
 
 import { MAX_LISTED, MAX_TYPED_LINE } from './constants.mjs';
@@ -46,6 +47,28 @@ export const hasPendingWork = pending =>
   pending.jobs.length > 0 ||
   pending.approvals.length > 0;
 
+const requestActions =
+  'Within this wake, use list_requests (waiting_on=agent) and request_reply, request_close or request_escalate with a reason for every waiting request.';
+
+/** Format queue context using only trusted identifiers and elapsed time.
+ * @param {PendingWork['requests']} requests - Assigned queue
+ */
+const requestLine = requests =>
+  requests.length
+    ? `${requests.length} open request(s) without a reply (${listed(requests.map(request => `${wakeId(request.id)} [${agoInWords(request.ageMs ?? 0)}]`))})`
+    : '';
+
+/** @param {PendingWork['requests']} requests - Assigned queue */
+const requestWake = requests =>
+  requests.length ? `${requestLine(requests)}. ${requestActions}` : '';
+
+/** Prepend the queue to a direct message without truncating the message.
+ * @param {PendingWork['requests']} requests - Assigned queue
+ * @param {string} text - Owner or admin message
+ */
+export const withRequestWake = (requests, text) =>
+  [requestWake(requests), text].filter(Boolean).join('\n\n');
+
 /**
  * The nudge for waiting work: what waits, and the loop to work through it.
  *
@@ -55,19 +78,17 @@ export const hasPendingWork = pending =>
 export const nudgeText = pending => {
   const { requests, jobs, approvals } = pending;
   const parts = [
-    requests.length > 0
-      ? `${requests.length} open request(s) without a reply (${listed(requests.map(request => wakeId(request.id)))})`
-      : null,
+    requestLine(requests),
     jobs.length > 0
       ? `${jobs.length} finished job(s) not acknowledged (${listed(jobs.map(job => `${wakeId(job.id)} ${FINISHED_STATES.find(state => state === job.state) ?? 'finished'}`))})`
       : null,
     approvals.length > 0
       ? `approvals decided: ${listed(approvals.filter(validDecision).map(approval => `${approval.ref} ${approval.state}`))}`
       : null,
-  ].filter(part => part !== null);
+  ].filter(Boolean);
 
   return typeableLine(
-    `Resume your loop: ${parts.join('; ')}. Use list_requests and answer every open request with reply, read each finished job's ` +
+    `Resume your loop: ${parts.join('; ')}. ${requests.length ? `${requestActions} ` : ''}Read each finished job's ` +
       'result (job_result) and act on it, then ack_jobs, act on the decided approvals, queue the next work and ' +
       'set_status. (automatic nudge from Vespiary: you were idle with work waiting)'
   );
@@ -87,7 +108,7 @@ export const usageRetryText = pending => {
 
   return typeableLine(
     `Your usage limit should have reset. Pick up your loop where it stopped: get_live_status, list_requests and ` +
-      `queue_list, answer what waits, then set_status.${waiting} (automatic retry from Vespiary after your usage limit)`
+      `queue_list, answer what waits, then set_status.${waiting} ${requestWake(pending.requests)} (automatic retry from Vespiary after your usage limit)`
   );
 };
 
@@ -155,7 +176,7 @@ export const adminLine = (actor, text) =>
  */
 export const nudgeLine = ({ by, text }, pending) => {
   if (text) {
-    return adminLine(by, text);
+    return withRequestWake(pending.requests, adminLine(by, text));
   }
 
   return hasPendingWork(pending) ? nudgeText(pending) : HEARTBEAT_TEXT;

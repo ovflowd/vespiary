@@ -210,6 +210,10 @@ const startTimers = (ctx, core) => {
     await services.webSessions.pruneExpired();
     await services.tokens.prune();
   });
+  periodic('request-maintenance', 60_000, async () => {
+    await services.requests.closeObsolete();
+    await services.requests.checkStale();
+  });
   periodic('store-files', intervals.storeFilesMs, core.checkFiles);
 
   if (storeClock) {
@@ -451,6 +455,13 @@ const checkHooks = async ({ paths, config, services, log }) => {
   }
 };
 
+/** @param {import('#services/types.d.ts').Services} services - Request queue */
+const prepareRequests = async ({ requests }) => {
+  await requests.closeObsolete();
+  await requests.answerBacklog();
+  await requests.checkStale();
+};
+
 /**
  * Boots the store-backed part of a node: migrations, services, seed, node
  * registration, API (TCP + unix socket), pidfile, timers, leader election
@@ -518,6 +529,7 @@ const bootNode = async (node, { options, store, shutdown, listenFds }) => {
   const checkFiles = createStoreFilesWatch(store, log);
 
   await checkHooks(ctx);
+  await prepareRequests(services);
   startTimers(ctx, { store, storeClock, intervals, shutdown, checkFiles });
   await startLeadership(elector, registry, { log, shutdown });
   await checkFiles();

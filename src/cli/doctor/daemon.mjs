@@ -236,6 +236,15 @@ const readDaemon = async (client, config, state) => {
 
   const store = await readyCheck(client, config);
   const files = storeFilesCheck(state.status);
+  const stale = state.status?.requests?.stale;
+  if (stale) {
+    state.checks.push({
+      id: 'stale-requests',
+      label: 'stale requests',
+      status: 'warn',
+      detail: `${stale} request(s) missed the 10-minute orchestrator deadline. Check the Requests queue for human follow-up.`,
+    });
+  }
 
   state.checks.push(store, ...(files ? [files] : []));
   const count = await optional(

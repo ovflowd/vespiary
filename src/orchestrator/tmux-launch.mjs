@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { writeJsonAtomic } from '#core/fs.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 
-import { buildResumePrompt } from './resume.mjs';
+import { resumePromptFor } from './resume.mjs';
 import { startCursor, transcriptDir } from './transcripts.mjs';
 
 /** @import { Invocation, ProviderAdapter } from '#providers/types.d.ts' */
@@ -37,21 +37,19 @@ export const describeQuickExit = (exitStatus, text) => {
  *
  * @param {OrchestratorRuntime} runtime - The shared runtime
  * @param {Prepared} prepared - The prepared session
- * @param {{ reason: string, continued: boolean }} start - Why it starts, and
+ * @param {{ reason: string, continued: boolean, requests?:import('./types.d.ts').PendingWork['requests'] }} start - Why it starts, and
  * whether it continues the last conversation
  * @returns {Promise<Invocation>} The invocation
  */
 export const buildInteractiveInvocation = async (
   runtime,
   { adapter, build },
-  { reason, continued }
+  { reason, continued, requests }
 ) => {
-  const prompt = await buildResumePrompt({
-    services: runtime.services,
-    now: runtime.clock.now(),
+  const prompt = await resumePromptFor(runtime, {
     reason,
-    nodeId: runtime.nodeId,
     continued,
+    requests,
   });
   const invocation = adapter.buildInteractive({
     ...build,

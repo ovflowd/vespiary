@@ -3,6 +3,7 @@ import { it } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 
 import { memoryCommand } from '#api/routes/memories.mjs';
+import { migrate } from '#store/migrate.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 
 const admin = /** @type {const} */ ({
@@ -456,4 +457,185 @@ it('retains personal exposure across deletion and derived jobs on every read pat
     }
     assert.equal(calls.length, 0, path);
   }
+});
+
+for (const path of ['lease', 'review_context', 'job_result', 'auto-answer']) {
+  it(`keeps personal review evidence out of suggestions via ${path}`, async t => {
+    await using test = await createTestServices();
+    const s = test.services;
+    const project = await createProject(s);
+    const person = await s.people.create({ name: 'Anna' });
+    const calls = runtime(t);
+    const input = { project: project.id, title: 'Build', prompt: 'Build' };
+    const by = { by: 'cli' };
+    const node = { nodeId: 'node' };
+    const target = await s.queue.enqueue(input, by);
+    const work = await s.queue.lease(node);
+    assert.ok(work);
+    await s.queue.complete(target.id, work.leaseToken);
+    await s.settings.update('swarm', {
+      memoryEmbeddingModel: null,
+      memorySuggestionModels: { [project.id]: 'qwen3:4b' },
+    });
+    await memoryCommand(
+      s,
+      { ...admin, via: 'web', personId: person.id },
+      {
+        action: 'create',
+        scope: 'person',
+        title: 'Build',
+        body: 'orchid',
+      }
+    );
+    const review = {
+      ...input,
+      kind: /** @type {const} */ ('review'),
+      parentId: target.id,
+    };
+    await s.queue.enqueue(review, { by: 'web', personId: person.id });
+    const prior = await s.queue.lease(node);
+    assert.ok(prior);
+    const context = await s.memories.context(prior);
+    assert.match(context, /orchid/);
+    const finish = () =>
+      s.queue.complete(prior.id, prior.leaseToken, {
+        resultText: 'orchid report',
+      });
+    if (path === 'lease') {
+      await finish();
+    }
+    await s.queue.enqueue(review, by);
+    const sibling = await s.queue.lease(node);
+    assert.ok(sibling);
+    const child = {
+      ...input,
+      parentId: sibling.id,
+      mode: /** @type {const} */ ('ro'),
+    };
+    const existing = await s.queue.enqueue(child, by);
+    if (path === 'lease') {
+      assert.match(sibling.prompt, /orchid report/);
+    } else {
+      await finish();
+      if (path === 'auto-answer') {
+        const answer = await s.requests.post({
+          source: 'mcp',
+          fromLabel: 'worker',
+          jobId: sibling.id,
+          text: 'What were the previous review findings?',
+        });
+        assert.match(answer.replies?.[0]?.text ?? '', /orchid report/);
+      } else {
+        const result = await s.jobs.reviewContext(
+          sibling.id,
+          path === 'job_result' ? prior.id : undefined
+        );
+        assert.equal(
+          (result.selected ?? result.previous)?.text,
+          'orchid report'
+        );
+      }
+    }
+    await s.queue.complete(sibling.id, sibling.leaseToken, {
+      resultText: 'derived from orchid',
+    });
+    await setImmediate();
+    const visible = await memoryCommand(
+      s,
+      { actor: 'reader', via: 'token', role: 'observer' },
+      {
+        action: 'list',
+        status: 'pending',
+        projectId: project.id,
+      }
+    );
+    assert.ok('items' in visible);
+    assert.deepEqual(visible.items, []);
+    assert.equal(calls.length, 0);
+    const later = await s.queue.enqueue(child, by);
+    for (const job of [sibling, existing, later]) {
+      const row = await test.store.get(
+        'SELECT person_id FROM job_personal_context WHERE job_id=?',
+        [job.id]
+      );
+      assert.equal(row?.person_id, person.id);
+    }
+  });
+}
+
+it('keeps reports derived by the legacy review reader out of project suggestions', async t => {
+  await using test = await createTestServices();
+  const s = test.services;
+  const calls = runtime(t);
+  const project = await createProject(s);
+  const by = { by: 'cli' };
+  const node = { nodeId: 'node' };
+  const input = { project: project.id, title: 'Build', prompt: 'Build' };
+  const target = await s.queue.enqueue(input, by);
+  const work = await s.queue.lease(node);
+  assert.ok(work);
+  await s.queue.complete(target.id, work.leaseToken);
+  const review = {
+    ...input,
+    kind: /** @type {const} */ ('review'),
+    parentId: target.id,
+  };
+  const original = await s.queue.enqueue(review, by);
+  const first = await s.queue.lease(node);
+  assert.ok(first);
+  await s.queue.complete(original.id, first.leaseToken, {
+    resultText: 'orchid report',
+  });
+  const derived = await s.queue.enqueue(review, by);
+  const second = await s.queue.lease(node);
+  assert.ok(second);
+  assert.match(second.prompt, /orchid report/);
+  const descendant = await s.queue.enqueue(
+    { ...input, mode: 'ro', parentId: derived.id },
+    by
+  );
+  // Record the original disclosure after leasing the sibling to reproduce the
+  // legacy reader, which returned the report without recording its provenance.
+  const owner = await s.people.create({ name: 'Anna' });
+  await test.store.run('INSERT INTO job_personal_context VALUES (?,?,?)', [
+    original.id,
+    owner.id,
+    test.clock.now(),
+  ]);
+  await s.queue.complete(derived.id, second.leaseToken, {
+    resultText: 'derived orchid report',
+  });
+  const child = await s.queue.lease(node);
+  assert.equal(child?.id, descendant.id);
+  await s.queue.complete(child.id, child.leaseToken);
+
+  await test.store.run(
+    "DELETE FROM schema_migrations WHERE id = '037_review_report_privacy'"
+  );
+  await migrate(test.store);
+  const childContext = await test.store.get(
+    'SELECT job_id FROM job_personal_context WHERE job_id=?',
+    [descendant.id]
+  );
+
+  await s.settings.update('swarm', {
+    memorySuggestionModels: { [project.id]: 'qwen3:4b' },
+  });
+  const latest = await s.queue.enqueue(review, by);
+  const third = await s.queue.lease(node);
+  assert.ok(third);
+  assert.match(third.prompt, /derived orchid report/);
+  await s.queue.complete(latest.id, third.leaseToken, {
+    resultText: 'summary of derived orchid report',
+  });
+  await setImmediate();
+  const visible = await memoryCommand(
+    s,
+    { actor: 'reader', via: 'token', role: 'observer' },
+    { action: 'list', status: 'pending', projectId: project.id }
+  );
+  assert.ok('items' in visible);
+  assert.deepEqual(visible.items, []);
+  assert.equal(calls.length, 0);
+  assert.ok(childContext);
 });

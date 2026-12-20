@@ -94,6 +94,7 @@ export interface Subject {
 
 /** Who did something, as events and audit entries record it. */
 export interface Actor {
+  agentOnly?: boolean;
   principal?: string;
   personId?: string | null;
   by: string;
@@ -363,6 +364,12 @@ export interface SettingsDeps extends ServiceDeps {
 export interface AccountsDeps extends ServiceDeps {
   secretsService: SecretsService;
   testers: Map<string, AccountTester>;
+}
+
+export interface RequestDeps extends JobsDeps {
+  settings: SettingsService;
+  approvals: ApprovalsService;
+  audit: AuditService;
 }
 
 export interface JobsDeps extends ServiceDeps {

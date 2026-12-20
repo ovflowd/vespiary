@@ -1,10 +1,11 @@
 import { useState } from 'preact/hooks';
 
 import { ActionButton } from '../components/buttons.mjs';
-import { DialogActions, Modal } from '../components/dialog.mjs';
-import { TextField } from '../components/fields.mjs';
+import { Modal } from '../components/dialog.mjs';
+import { FormActions, SelectField, TextField } from '../components/fields.mjs';
 import { Icon } from '../components/icons.mjs';
 import { readPage, usePagination } from '../components/pagination.mjs';
+import { RequestState } from '../components/request-state.mjs';
 import { Skeleton } from '../components/skeleton.mjs';
 import { Tabs } from '../components/tabs.mjs';
 import {
@@ -13,15 +14,17 @@ import {
   ErrorNotice,
   Loaded,
   PageHeader,
-  Time,
 } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { truncate } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { deniedReason, isProjectLimited } from '../lib/rights.mjs';
+import { requestDraft } from '../lib/request-drafts.mjs';
+import { deniedReason, isAdmin, isProjectLimited } from '../lib/rights.mjs';
 import { href, location, navigate, setQuery } from '../lib/router.mjs';
+import { status as dashboardStatus } from '../lib/status.mjs';
 import { toast } from '../lib/toast.mjs';
+import { RequestBacklog } from './requests/request-backlog.mjs';
 import { RequestDetail } from './requests/request-detail.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -29,10 +32,14 @@ import { RequestDetail } from './requests/request-detail.mjs';
 /** Characters of a request's text shown in the list. */
 const PREVIEW_CHARS = 100;
 
-const STATUS_TABS = [
-  { id: 'open', label: 'Open' },
+const QUEUE_TABS = [
+  { id: 'waiting', label: 'Waiting' },
+  { id: 'human', label: 'Needs you' },
+  { id: 'agent', label: 'Orchestrator' },
+  { id: 'answered', label: 'Answered' },
   { id: 'closed', label: 'Closed' },
 ];
+const WAITING = new Set(['waiting', 'human', 'agent']);
 
 /**
  * The requests of one status, each linking to its conversation.
@@ -41,7 +48,7 @@ const STATUS_TABS = [
  * - The requests, their status, and the open one
  * @returns {Markup} The list
  */
-export const RequestList = ({ items, status, selected }) =>
+const Group = ({ items, status, selected }) =>
   html`<ul class="nav" aria-label=${`${status} requests`}>
     ${items.map(
       item =>
@@ -51,10 +58,11 @@ export const RequestList = ({ items, status, selected }) =>
             aria-current=${item.id === selected ? 'page' : undefined}
           >
             <span>
-              <strong>${item.title}</strong>${' '}
-              <span class="muted small">
-                · ${item.fromLabel} · <${Time} at=${item.updatedAt}
-              /></span>
+              <strong>${item.title}</strong>
+              <span class="row">
+                <${RequestState} request=${item} forYou=${isAdmin()} />
+              </span>
+              <span class="muted small">From ${item.fromLabel}</span>
               <div class="muted small">
                 ${truncate(item.text, PREVIEW_CHARS)}
               </div>
@@ -64,6 +72,40 @@ export const RequestList = ({ items, status, selected }) =>
     )}
   </ul>`;
 
+const groups = [
+  ['blocker', 'Blockers'],
+  ['approval', 'Approvals'],
+  ['question', 'Questions'],
+  ['info', 'Information'],
+];
+
+/** Group each page without changing its server-side pagination.
+ * @param {Parameters<typeof Group>[0]} props - Current page
+ */
+export const RequestList = props =>
+  html`${groups.map(([kind, label]) => {
+    const items = props.items.filter(
+      item => (item.kind ?? 'question') === kind
+    );
+    return items.length
+      ? html`<section>
+          <h2 class="small">${label}</h2>
+          <${Group} ...${props} items=${items} />
+        </section>`
+      : null;
+  })}`;
+
+/** @param {{reload:()=>Promise<void>}} props - Refresh after cleanup */
+const Cleanup = ({ reload }) => {
+  /** Ask the daemon to recheck the job status before closing. */
+  const close = async () => {
+    const { closed } = await api.post('/requests/close-obsolete', {});
+    toast(`Closed ${closed} obsolete requests.`, 'ok');
+    await reload();
+  };
+  return html`<${ActionButton} onClick=${close}>Close all obsolete<//>`;
+};
+
 /**
  * Sends a new request to the orchestrator, then opens it.
  *
@@ -72,20 +114,25 @@ export const RequestList = ({ items, status, selected }) =>
  * @returns {Markup} The dialog
  */
 const ComposeDialog = ({ open, onClose }) => {
-  const [title, setTitle] = useState('');
-  const [message, setMessage] = useState('');
+  const { title, text, setTitle, setText, discard } = requestDraft('compose');
+  /** Close the composer and discard the unsent request. */
+  const discardAndClose = () => {
+    discard();
+    onClose();
+  };
   /** Posts the request. */
   const send = async () => {
     try {
       const created = await api.post('/requests', {
-        text: message.trim(),
+        text: text.trim(),
         ...(title.trim() ? { title: title.trim() } : {}),
       });
-      toast('Sent to the orchestrator.', 'ok');
+      toast('Request sent.', 'ok');
+      discard();
       onClose();
-      setTitle('');
-      setMessage('');
-      navigate(`/requests/${created.id}`);
+      navigate(
+        `/requests/${created.id}?group=${created.waitingOn === 'none' ? 'answered' : created.waitingOn}`
+      );
     } catch (error) {
       toast(/** @type {Error} */ (error).message, 'danger');
     }
@@ -100,17 +147,19 @@ const ComposeDialog = ({ open, onClose }) => {
     <${TextField} label="Title (optional)" value=${title} onInput=${setTitle} />
     <${TextField}
       label="Message"
-      value=${message}
-      onInput=${setMessage}
+      value=${text}
+      onInput=${setText}
       multiline=${true}
       rows=${6}
       required=${true}
     />
-    <${DialogActions}
-      onCancel=${onClose}
-      label="Send"
-      disabled=${!message.trim()}
-    />
+    <${FormActions}>
+      ${title || text ? html`<button type="button" onClick=${discardAndClose}>Discard draft</button>` : null}
+      <button type="button" onClick=${onClose}>Cancel</button>
+      <button type="submit" class="primary" disabled=${!text.trim()}>
+        Send
+      </button>
+    <//>
   <//>`;
 };
 
@@ -130,15 +179,15 @@ const ComposeButton = ({ onClick }) =>
     <${Icon} name="plus" />Message the orchestrator
   <//>`;
 
-/** @param {string} status - Open or closed */
-const useRequests = status => {
+/** @param {string} group - Queue tab */
+const useRequests = group => {
   const { size, offset } = readPage(location.value.query);
   const list = useResource(
     signal =>
-      api.get(`/requests?status=${status}&limit=${size}&offset=${offset}`, {
+      api.get(`/requests?group=${group}&limit=${size}&offset=${offset}`, {
         signal,
       }),
-    [status, size, offset],
+    [group, size, offset],
     { events: ['request.*'] }
   );
   const { anchor, footer } = usePagination(list.data?.total);
@@ -152,10 +201,18 @@ const useRequests = status => {
  * @returns {Markup} The page
  */
 export const RequestsPage = ({ id }) => {
-  const status =
-    location.value.query.get('status') === 'closed' ? 'closed' : 'open';
+  const query = location.value.query;
+  const asked = query.get('group') ?? query.get('status');
+  const group = QUEUE_TABS.some(tab => tab.id === asked)
+    ? (asked ?? 'waiting')
+    : 'waiting';
   const [composing, setComposing] = useState(false);
-  const { list, items, anchor, footer } = useRequests(status);
+  const { list, items, anchor, footer } = useRequests(group);
+  const waiting = WAITING.has(group);
+  const tabs = QUEUE_TABS.map(({ id: key, label }) => ({
+    id: key,
+    label: `${key === 'human' && !isAdmin() ? 'Needs an owner' : label} (${list.data?.groups?.[key] ?? '–'})`,
+  }));
   return html`<${PageHeader}
       title="Requests"
       description=${
@@ -164,29 +221,66 @@ export const RequestsPage = ({ id }) => {
           : 'Messages to the orchestrator from people and agents, and its answers.'
       }
     >
+      ${isAdmin() && waiting && html`<${Cleanup} reload=${list.reload} />`}
       <${ComposeButton} onClick=${() => setComposing(true)} />
     <//>
+    <${RequestBacklog} count=${dashboardStatus.value?.requests.behind} />
     <${Tabs}
-      label="Request status"
-      value=${status}
-      onChange=${(/** @type {string} */ next) => setQuery({ page: null, status: next === 'open' ? null : next })}
-      tabs=${STATUS_TABS}
+      label="Request queue"
+      value=${group}
+      onChange=${selectQueue}
+      tabs=${tabs}
     />
-    <div
-      class="grid pair"
-      role="tabpanel"
-      id=${`panel-${status}`}
-      aria-labelledby=${`tab-${status}`}
-    >
+    <${RequestPanel}
+      group=${group}
+      id=${id}
+      list=${list}
+      items=${items}
+      anchor=${anchor}
+      footer=${footer}
+    />
+    <${ComposeDialog}
+      open=${composing}
+      onClose=${() => setComposing(false)}
+    />`;
+};
+
+/**
+ * @param {ReturnType<typeof useRequests> & {group:string,id?:string}} props - Selected page and thread
+ */
+const RequestPanel = ({ group, id, list, items, anchor, footer }) => {
+  const waiting = WAITING.has(group);
+  return html` <div
+    role="tabpanel"
+    id=${`panel-${group}`}
+    aria-labelledby=${`tab-${group}`}
+    tabindex="0"
+  >
+    ${
+      waiting &&
+      html`<div class="row">
+        <${SelectField}
+          label="Waiting for"
+          value=${group}
+          onChange=${selectQueue}
+          options=${[
+            { value: 'waiting', label: 'Anyone' },
+            { value: 'agent', label: 'Orchestrator' },
+            { value: 'human', label: isAdmin() ? 'Me' : 'An owner' },
+          ]}
+        />
+      </div>`
+    }
+    <div class="grid pair">
       <${Card} flush=${true}>
         ${anchor}<${ErrorNotice} error=${list.error} retry=${list.reload} />
         <${Loaded}
           loading=${list.loading}
           skeleton=${html`<${Skeleton} />`}
           empty=${items.length === 0}
-          fallback=${html`<${Empty} title=${status === 'open' ? 'No open requests' : 'No closed requests'} />`}
+          fallback=${html`<${Empty} title=${waiting ? 'No waiting requests' : `No ${group} requests`} />`}
         >
-          <${RequestList} items=${items} status=${status} selected=${id} />
+          <${RequestList} items=${items} status=${group} selected=${id} />
           ${footer}
         <//>
       <//>
@@ -202,8 +296,13 @@ export const RequestsPage = ({ id }) => {
         }
       </div>
     </div>
-    <${ComposeDialog}
-      open=${composing}
-      onClose=${() => setComposing(false)}
-    />`;
+  </div>`;
 };
+
+/** @param {string} group - Selected queue */
+const selectQueue = group =>
+  setQuery({
+    page: null,
+    status: null,
+    group: group === 'waiting' ? null : group,
+  });

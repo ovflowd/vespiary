@@ -37,6 +37,12 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
 | A remote runner session     | A `runner` token for its slot, minted per session and revoked after it (per instance for Codex) | Ask the orchestrator and read its own requests, talk to other runner sessions over MCP. No REST route. Jobs that follow its requests need approval                                                                                                                               |
 | People in chat              | Their platform identity, linked to a person with roles                                          | What their roles, or their own permissions, allow: talk, ask for work, approve, steer the queue ([messaging.md](messaging.md#permissions))                                                                                                                                       |
 
+A job-scoped read-only review token may use MCP `review_context` and `job_result` to read the
+saved final report, summary and diff statistics of its target, that target's ancestors in the
+same base chain and earlier reviews of the same target. Every link must stay in the same project.
+The daemon checks the stored job relationships and uses the same checks for automatic answers.
+This grants no access to those jobs' prompts, logs or other metadata. REST access stays unchanged.
+
 Tokens are stored as hashes and shown once. List them with `vespiary tokens ls`, and end one right
 away with `vespiary tokens revoke <id>`. A `node` token made with **Add node** or
 `vespiary nodes add` is shown once inside the command that joins the machine, which hands it to

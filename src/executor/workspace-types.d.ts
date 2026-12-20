@@ -83,6 +83,7 @@ export interface FinalizeResult {
   securityAlert?: boolean;
   commit: string | null;
   commits: number;
+  diffStat?: string;
   committed: boolean;
   pushed: boolean;
   error: string | null;

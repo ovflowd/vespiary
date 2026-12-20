@@ -7,6 +7,7 @@ import {
   JOB_ERROR_MAX,
   MAX_USAGE_LIMIT_REQUEUES,
 } from '../constants.mjs';
+import { closeObsolete } from '../request-maintenance.mjs';
 import { toJson } from '../utils.mjs';
 import { rejectModel } from './fallbacks.mjs';
 import { schedulingMetadata } from './metadata.mjs';
@@ -138,7 +139,8 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
  * @param {Row} row - Queued snapshot
  * @param {string} message - Routing problem
  */
-export const parkTarget = async ({ store, tx, clock }, row, message) => {
+export const parkTarget = async (deps, row, message) => {
+  const { store, tx, clock } = deps;
   const error = scrubText(message, JOB_ERROR_MAX);
   const metadata = { ...schedulingMetadata(row), parkReason: 'target' };
   const result = await store.run(
@@ -146,6 +148,7 @@ export const parkTarget = async ({ store, tx, clock }, row, message) => {
     [error, toJson(metadata), clock.now(), row.id, row.updated_at, row.provider]
   );
   if (result.changes) {
+    await closeObsolete(deps, row.id);
     await tx.append('job.parked', jobSubject(row), {
       jobId: row.id,
       projectId: row.project_id,
@@ -213,6 +216,9 @@ export const applyFailure = async (deps, row, failure) => {
     throw conflict(`job ${row.id} lease lost`);
   }
 
+  if (outcome !== 'requeued') {
+    await closeObsolete(deps, row.id);
+  }
   await deps.tx.append(change.event, jobSubject(row), {
     jobId: row.id,
     projectId: row.project_id,

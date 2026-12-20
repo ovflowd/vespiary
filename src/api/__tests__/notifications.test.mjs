@@ -55,3 +55,64 @@ for (const role of /** @type {const} */ (['orchestrator', 'socket', 'admin'])) {
     });
   }
 }
+
+it('counts only human requests in the sidebar and bell and protects standing answers', async () => {
+  await using d = await startTestDaemon();
+  const { requests, tokens } = d.services;
+  const owner = await requests.post({
+    text: 'May I have the access token?',
+    fromLabel: 'Reviewer',
+    source: 'mcp',
+  });
+  const agent = await requests.post({
+    text: 'What should I review?',
+    fromLabel: 'Reviewer',
+    source: 'mcp',
+  });
+  const statusResponse = await d.adminFetch('/api/v1/status');
+  const status = await expectJson(statusResponse, 200);
+  assert.equal(status.requests.open, 2);
+  assert.equal(status.requests.waitingForHuman, 1);
+
+  const inboxResponse = await d.adminFetch('/api/v1/notifications');
+  const inbox = await expectJson(inboxResponse, 200);
+  assert.equal(inbox.count, 1);
+  assert.deepEqual(
+    inbox.items
+      .filter((/** @type {{kind:string}} */ item) => item.kind === 'request')
+      .map((/** @type {{path:string}} */ item) => item.path),
+    [`/requests/${owner.id}`]
+  );
+
+  const result = await d.adminFetch('/api/v1/requests?group=agent&limit=1');
+  const list = await expectJson(result, 200);
+  assert.equal(list.requests[0].id, agent.id);
+  assert.deepEqual(list.groups, {
+    waiting: 2,
+    human: 1,
+    agent: 1,
+    answered: 0,
+    closed: 0,
+  });
+
+  const { token } = await tokens.create({
+    label: 'observer',
+    role: 'observer',
+  });
+  const update = {
+    standingAnswers: [{ question: 'Which branch?', answer: 'main' }],
+  };
+  const denied = await d.httpFetch('/api/v1/settings/requests', {
+    token,
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(update),
+  });
+  await expectJson(denied, 403);
+  const saved = await d.adminFetch('/api/v1/settings/requests', {
+    method: 'PATCH',
+    body: update,
+  });
+  const entry = await expectJson(saved, 200);
+  assert.deepEqual(entry.value, update);
+});

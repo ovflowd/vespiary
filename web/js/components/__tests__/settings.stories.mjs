@@ -7,6 +7,7 @@ import {
   swarmSchema,
 } from '../../../../src/config/sections/agents.mjs';
 import { messagingSchema } from '../../../../src/config/sections/messaging.mjs';
+import { requestSettingsSchema } from '../../../../src/config/sections/requests.mjs';
 import { runnersSchema } from '../../../../src/config/sections/runners.mjs';
 import { html } from '../../lib/html.mjs';
 import { location, navigate } from '../../lib/router.mjs';
@@ -44,6 +45,7 @@ const schemas = {
   providers: providersSchema,
   runners: runnersSchema,
   swarm: swarmSchema,
+  requests: requestSettingsSchema,
 };
 
 const save = fn();
@@ -344,5 +346,33 @@ export const Dashboard = {
       await userEvent.clear(count);
       await userEvent.type(count, String(previous));
     }
+  },
+};
+
+/** @type {StoryObj<typeof SettingsPage>} */
+export const StandingAnswers = {
+  args: { section: 'requests' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const empty = await canvas.findByText('No standing answers');
+    await expect(empty).toBeVisible();
+    await userEvent.type(
+      canvas.getByRole('textbox', { name: 'When a job asks' }),
+      'Where is the report?'
+    );
+    await userEvent.type(
+      canvas.getByRole('textbox', { name: 'Answer with' }),
+      'See the reports folder.'
+    );
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Add standing answer' })
+    );
+    const saved = await canvas.findByText('See the reports folder.');
+    await expect(saved).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: /Remove Where is the report/ })
+    );
+    const removed = await canvas.findByText('No standing answers');
+    await expect(removed).toBeVisible();
   },
 };

@@ -73,6 +73,15 @@ const collect = async fetch => {
   return rows;
 };
 
+/** @param {{id:string,title:string,createdAt:number}} request - Request waiting for this owner */
+const requestItem = request =>
+  item('request', request.id, [
+    request.title,
+    'Waiting for you',
+    request.createdAt,
+    `/requests/${request.id}`,
+  ]);
+
 /**
  * Attribute pending approvals in the owner's inbox.
  * @param {import('./types.d.ts').Approval} a - A visible approval
@@ -109,23 +118,16 @@ const derive = async (s, scope, now) => {
     collect(before =>
       s.approvals.list({ projectIds, state: 'pending', limit, before })
     ),
-    collect(before => s.requests.notices({ personId, before })),
+    scope.admin
+      ? collect(before => s.requests.notices({ personId, before }))
+      : [],
     collect(before => s.jobs.notices({ projectIds, before })),
     s.jobs.notices({ projectIds, finished: true }),
   ]);
   const rows = approvals
     .filter(a => a.expiresAt > now)
     .map(a => approvalNotice(a, scope.admin));
-  for (const r of requests) {
-    rows.push(
-      item('request', r.id, [
-        r.title,
-        'Waiting for a reply',
-        r.createdAt,
-        `/requests/${r.id}`,
-      ])
-    );
-  }
+  rows.push(...requests.map(requestItem));
   for (const j of [...jobs, ...finished]) {
     rows.push({
       projectId: j.projectId,

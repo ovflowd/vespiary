@@ -62,7 +62,9 @@ const rolesOf = tool => {
   const allowed = new Set(
     /** @type {readonly string[]} */ (ACCESS_ROLES[tool.access])
   );
-  const own = OWN_ONLY[tool.access];
+  const own = ['review_context', 'job_result'].includes(tool.name)
+    ? 'agent (job scope and review results)'
+    : OWN_ONLY[tool.access];
   const roles = ROLE_ORDER.filter(role => allowed.has(role)).filter(
     role => !(own && (role === 'agent' || role === 'runner'))
   );

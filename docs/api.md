@@ -230,14 +230,15 @@ Jobs in every state: details, output and logs, results, usage, samples, and dele
 
 Requests for the orchestrator, from people, agents and remote runners, with their replies.
 
-| Route                       | Who                              | What                           |
-| --------------------------- | -------------------------------- | ------------------------------ |
-| `GET /requests`             | read                             | List requests                  |
-| `GET /requests/:id`         | read                             | Read a request and its replies |
-| `POST /requests`            | orchestrator, agent, may request | Ask the orchestrator           |
-| `POST /requests/:id/reply`  | orchestrator                     | Answer a request               |
-| `POST /requests/:id/close`  | orchestrator                     | Close a request                |
-| `POST /requests/:id/reopen` | orchestrator                     | Reopen a closed request        |
+| Route                           | Who                              | What                                   |
+| ------------------------------- | -------------------------------- | -------------------------------------- |
+| `POST /requests/close-obsolete` | orchestrator                     | Close open requests from finished jobs |
+| `GET /requests`                 | read                             | List requests                          |
+| `GET /requests/:id`             | read                             | Read a request and its replies         |
+| `POST /requests`                | orchestrator, agent, may request | Ask the orchestrator                   |
+| `POST /requests/:id/reply`      | orchestrator                     | Answer a request                       |
+| `POST /requests/:id/close`      | orchestrator                     | Close a request                        |
+| `POST /requests/:id/reopen`     | orchestrator                     | Reopen a closed request                |
 
 ### Approvals
 

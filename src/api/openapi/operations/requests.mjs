@@ -6,7 +6,12 @@ import {
   refParams,
   waitQuery,
 } from '#api/routes/approvals.mjs';
-import { listQuery, postBody, replyBody } from '#api/routes/requests.mjs';
+import {
+  listQuery,
+  postBody,
+  replyBody,
+  cleanupBody,
+} from '#api/routes/requests.mjs';
 
 import { V1 } from '../constants.mjs';
 import { ADMIN, ORCHESTRATOR, ORCHESTRATOR_OR_AGENT, READ } from '../roles.mjs';
@@ -39,13 +44,22 @@ const decision = (action, summary) => ({
 /** @type {Operation[]} */
 export const REQUEST_OPERATIONS = [
   {
+    method: 'POST',
+    path: `${V1}/requests/close-obsolete`,
+    id: 'closeObsoleteRequests',
+    tag: 'Requests',
+    summary: 'Close open requests from finished jobs',
+    roles: ORCHESTRATOR,
+    body: cleanupBody,
+  },
+  {
     method: 'GET',
     path: `${V1}/requests`,
     id: 'listRequests',
     tag: 'Requests',
     summary: 'List requests',
     description:
-      'By status, newest first, use `offset` or `before` with `limit`. `total` counts all visible matches before paging.',
+      'Filter by status or queue group. Waiting groups are oldest first. Use `offset` or `before` with `limit`. `total` counts the filtered matches and `groups` counts each visible queue before paging.',
     roles: READ,
     projects: 'scoped',
     query: listQuery,
@@ -67,7 +81,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Requests',
     summary: 'Ask the orchestrator',
     description:
-      "At most 100 open requests per caller. An agent's request is filed under its token, with a priority of at most 0. A dashboard session that is not an owner's also gets a priority of at most 0, and its `sessionId` is dropped.",
+      "At most 100 open requests per caller. An agent's request is filed under its token with a priority capped at 0, raised to 1 for a blocker. Only admins, orchestrators and agents can file blockers or approvals. Approval options are the yes and no labels, in order. A dashboard session that is not an owner's also gets a priority of at most 0, and its `sessionId` is dropped.",
     roles: ORCHESTRATOR_OR_AGENT,
     action: 'request',
     body: postBody,

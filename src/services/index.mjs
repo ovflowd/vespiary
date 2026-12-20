@@ -63,6 +63,7 @@ export const createServices = options => {
   const approvals = createApprovalsService(deps, services, options.approvals);
   const kv = createKvService(deps);
   const audit = createAuditService(deps);
+  const requestServices = { paths, projects, settings, approvals, audit };
   const people = withAccessFeed(log, events, createPeopleService(deps));
 
   return {
@@ -71,7 +72,7 @@ export const createServices = options => {
     git,
     queue,
     jobs: createJobsService({ ...deps, paths }, { projects }),
-    requests: createRequestsService(deps),
+    requests: createRequestsService({ ...deps, ...requestServices }),
     board: createBoardService(deps),
     memories: createMemoriesService(deps, settings),
     people,

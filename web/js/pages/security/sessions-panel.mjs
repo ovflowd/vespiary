@@ -9,7 +9,7 @@ import { Card, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { refreshAuth } from '../../lib/session.mjs';
+import { endSession } from '../../lib/session.mjs';
 import { toast } from '../../lib/toast.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -31,7 +31,7 @@ const revokeAllSessions = async () => {
   }
 
   await api.post('/auth/sessions/revoke-all', {});
-  await refreshAuth();
+  await endSession();
 };
 
 /**
@@ -58,7 +58,7 @@ export const SessionsPanel = () => {
     toast('Session ended.', 'ok');
 
     if (session.current) {
-      await refreshAuth();
+      await endSession();
     } else {
       await sessions.reload();
     }

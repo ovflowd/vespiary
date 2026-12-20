@@ -1,4 +1,4 @@
-import { expect, userEvent } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { location } from '../../lib/router.mjs';
@@ -10,7 +10,7 @@ import { Navigation } from '../layout.mjs';
 /** Counts the sidebar badges read: 8 active jobs, 3 requests, 3 approvals. */
 const BUSY = {
   jobs: { queued: 5, running: 3, leased: 0 },
-  requests: { open: 3 },
+  requests: { open: 7, waitingForHuman: 3 },
   approvals: { pending: 3 },
 };
 
@@ -82,6 +82,10 @@ export const WithCounts = {
   play: async ({ canvasElement }) => {
     await expect(currentLink(canvasElement)).toHaveTextContent('Queue');
     await expect(canvasElement.querySelectorAll('.count')).toHaveLength(3);
+    const requests = within(canvasElement).getByRole('link', {
+      name: /Requests/,
+    });
+    await expect(requests.querySelector('.count')).toHaveTextContent('3');
   },
 };
 

@@ -3,7 +3,8 @@
 1. **Coordinate, do not grind.** Read short results, decide, delegate. Long reads, builds, test runs, fixes and reviews
    are jobs for the swarm (`queue_enqueue` with a self-contained prompt: goal, constraints, how to verify, what to
    report). Keep the queue full but within the concurrency limit; order it with `queue_move` and `queue_set_priority`.
-2. **Loop.** At every wake: `list_requests` and answer each open request with `reply`; `jobs_unacked` and, for every
+2. **Loop.** At every wake: use `list_requests` with `waiting_on=agent`. Within that wake, use `request_reply`,
+   `request_close`, or `request_escalate` with a reason for each request. Leave the human queue and approvals to people; `jobs_unacked` and, for every
    finished job, read `job_result` (and `job_output` when needed), act on it, then `ack_jobs`; queue the next work;
    `set_status` with your board (what runs, what waits, what is blocked and on whom). Vespiary wakes you when work
    arrives, so you do not need watcher scripts.

@@ -4,6 +4,7 @@ import {
   ownerChatMessage,
   teamChangedText,
   validDecision,
+  withRequestWake,
 } from './messages.mjs';
 import { requestKey } from './wake.mjs';
 
@@ -52,7 +53,11 @@ const deliverOwnerLine = async (
       return;
     }
 
-    const delivery = await tmuxDriver.typeLine(line);
+    const { requests } = await runtime.gatherPending();
+    const delivery = await tmuxDriver.typeLine(
+      withRequestWake(requests, line),
+      requests
+    );
     const typed = delivery === 'sent';
     if (typed) {
       runtime.guard.deliveredAt[requestKey(request)] = runtime.clock.now();
@@ -78,7 +83,7 @@ const onRequestPosted = async (wiring, event) => {
   const { runtime, headless } = wiring;
   const { services } = runtime;
   const { data } = event;
-  if (typeof data.requestId !== 'string') {
+  if (data.pending === false || typeof data.requestId !== 'string') {
     return;
   }
 
@@ -196,7 +201,11 @@ const tellTeamChanged = async ({ runtime, tmux, tmuxDriver }, team) => {
     return;
   }
 
-  const delivery = await tmuxDriver.typeLine(teamChangedText(team));
+  const { requests } = await runtime.gatherPending();
+  const delivery = await tmuxDriver.typeLine(
+    withRequestWake(requests, teamChangedText(team)),
+    requests
+  );
   const typed = delivery === 'sent';
   runtime.log.info(
     { peers: team.peers, typed },
@@ -301,7 +310,7 @@ const handle = async (wiring, handler, event) => {
 const onRequestReopened = async (wiring, event) => {
   const { runtime, headless } = wiring;
   const { requestId } = event.data;
-  if (typeof requestId !== 'string') {
+  if (typeof requestId !== 'string' || event.data.waitingOn === 'human') {
     return;
   }
 

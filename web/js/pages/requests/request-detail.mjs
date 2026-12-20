@@ -5,21 +5,23 @@ import { CheckField, TextField } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Markdown } from '../../components/markdown.mjs';
 import { PagingFooter, useWindowedList } from '../../components/paging.mjs';
+import { RequestState } from '../../components/request-state.mjs';
 import {
   Badge,
   Card,
   ErrorNotice,
   Loading,
-  StateBadge,
   Time,
 } from '../../components/ui.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { requestDraft } from '../../lib/request-drafts.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { setQuery } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { SingleView } from '../approvals/single.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -53,14 +55,23 @@ const Replies = ({ replies }) => {
 /**
  * Replies to an open request and optionally closes it.
  *
- * @param {{ id: string, onSent: (closed: boolean) => Promise<void> | void }}
+ * @param {{ id: string, readOnly?: boolean, onSent: (closed: boolean) => Promise<void> | void }}
  * props - The request id and a callback told whether the reply closed it
  * @returns {Markup} The form
  */
-export const ReplyForm = ({ id, onSent }) => {
-  const [text, setText] = useState('');
+export const ReplyForm = ({ id, onSent, readOnly }) => {
+  const { text, setText, discard } = requestDraft(`reply:${id}`);
   const [close, setClose] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  if (readOnly) {
+    return (
+      text &&
+      html`<h3>Unsent reply</h3>
+        <pre>${text}</pre>
+        <button type="button" onClick=${discard}>Discard draft</button>`
+    );
+  }
 
   /** @param {SubmitEvent} event - The form's submit */
   const reply = async event => {
@@ -78,7 +89,7 @@ export const ReplyForm = ({ id, onSent }) => {
         close,
       });
       toast(close ? 'Replied and closed.' : 'Reply sent.', 'ok');
-      setText('');
+      discard();
       setClose(false);
       await onSent(close);
     } catch (error) {
@@ -111,9 +122,17 @@ export const ReplyForm = ({ id, onSent }) => {
       >
         <${Icon} name="send" />Send reply
       </button>
+      ${text && html`<button type="button" onClick=${discard}>Discard draft</button>`}
     </div>
   </form>`;
 };
+
+/** @param {any} data - Request with its resolution */
+const canEdit = data =>
+  isAdmin() &&
+  !data.approvalRef &&
+  data.closeReason !== 'info' &&
+  data.closeReason !== 'obsolete';
 
 /**
  * A request as GET /requests/:id returns it: who sent it, its text, the
@@ -126,10 +145,11 @@ export const ReplyForm = ({ id, onSent }) => {
  */
 export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
   const closed = data.status === 'closed';
-  const actions = closed
-    ? html`<${StateBadge} state="closed" />`
-    : isAdmin() &&
-      html`<${ActionButton} class="small" onClick=${onClose}>Close<//>`;
+  const editable = canEdit(data);
+  const actions =
+    !closed &&
+    editable &&
+    html`<${ActionButton} class="small" onClick=${onClose}>Close<//>`;
 
   return html`<${Card} title=${data.title} actions=${actions}>
     <p class="muted small">
@@ -143,7 +163,10 @@ export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
       <${Time} at=${data.createdAt} />
       ${data.priority > 0 ? html` · <${Badge} tone="warn" plain=${true}>priority ${data.priority}<//>` : null}
     </p>
+    <p><${RequestState} request=${data} forYou=${isAdmin()} /></p>
     <${Markdown} text=${data.text} />
+    ${data.escalationReason && html`<p><strong>Escalation reason</strong> · ${data.escalationReason}</p>`}
+    ${data.approvalRef && html`<${SingleView} key=${data.approvalRef} reference=${data.approvalRef} />`}
     <hr />
     <h3>Replies</h3>
     <${Replies} key=${data.id} replies=${data.replies} />
@@ -151,21 +174,25 @@ export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
       closed
         ? html`<div class="row between">
             <p class="muted small">
-              Closed${data.closedAt ? html` <${Time} at=${data.closedAt} />` : null}${data.closedBy ? html` by <${UserLink} actor=${data.closedBy} />` : ''}.${isAdmin() ? ' Reopen it to reply.' : ''}
+              Closed${data.closedAt ? html` <${Time} at=${data.closedAt} />` : null}${data.closedBy ? html` by <${UserLink} actor=${data.closedBy} />` : ''}.${editable ? ' Reopen it to reply.' : ''}
             </p>
             ${
-              isAdmin() &&
+              editable &&
               html`<${ActionButton} onClick=${onReopen}>
                 <${Icon} name="refresh" />Reopen
               <//>`
             }
           </div>`
-        : isAdmin() &&
-          html`<${ReplyForm}
-            key=${data.id}
-            id=${data.id}
-            onSent=${onReplied}
-          />`
+        : null
+    }
+    ${
+      isAdmin() &&
+      html`<${ReplyForm}
+        key=${data.id}
+        id=${data.id}
+        readOnly=${closed || !editable}
+        onSent=${onReplied}
+      />`
     }
   <//>`;
 };
@@ -193,21 +220,19 @@ export const RequestDetail = ({ id, onChanged }) => {
   const closeRequest = async () => {
     await api.post(`/requests/${encodeURIComponent(id)}/close`, {});
     toast('Request closed.', 'ok');
-    setQuery({ page: null, status: 'closed' });
+    setQuery({ page: null, status: null, group: 'closed' });
     await changed();
   };
-  /** @param {boolean} closed - Whether the reply closed the request */
-  const replied = async closed => {
-    if (closed) {
-      setQuery({ page: null, status: 'closed' });
-    }
+  /** Move to the answered queue after replying. */
+  const replied = async () => {
+    setQuery({ page: null, status: null, group: 'answered' });
     await changed();
   };
   /** Reopens a closed request. */
   const reopenRequest = async () => {
     await api.post(`/requests/${encodeURIComponent(id)}/reopen`, {});
     toast('Request reopened.', 'ok');
-    setQuery({ page: null, status: null });
+    setQuery({ page: null, status: null, group: null });
     await changed();
   };
 

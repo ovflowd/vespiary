@@ -3,10 +3,10 @@ import {
   complete,
   fail,
   heartbeat,
-  lease,
   markRunning,
   reclaimExpired,
-} from './queue/lease.mjs';
+} from './queue/active.mjs';
+import { lease } from './queue/lease.mjs';
 import {
   cancel,
   clear,

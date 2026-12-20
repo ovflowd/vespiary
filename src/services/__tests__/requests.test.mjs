@@ -147,6 +147,7 @@ describe('requests service', () => {
     assert.deepEqual(t.eventsOf('request.reopened')[0]?.data, {
       requestId: posted.id,
       by: 'owner',
+      waitingOn: 'agent',
     });
     await assert.rejects(t.services.requests.reopen(posted.id, { by: 'x' }), {
       code: 'E_CONFLICT',

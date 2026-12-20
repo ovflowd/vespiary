@@ -479,3 +479,22 @@ longer ping interval reaches each satellite when its tunnel next reconnects.
 
 The largest frame each way and the calls in flight on a tunnel are fixed: they bound what a peer
 may send.
+
+### requests
+
+| Key                        | Default | Meaning                                                                                    |
+| -------------------------- | ------- | ------------------------------------------------------------------------------------------ |
+| `requests.standingAnswers` | `[]`    | Up to 100 owner-authored question and answer pairs for automatic replies to job questions. |
+
+Open **Settings → Requests → Standing answers** to manage these rules. To set the same list
+from the CLI, run:
+
+```sh
+vespiary config set requests.standingAnswers '[{"question":"Where are the reports?","answer":"In the reports directory."}]'
+```
+
+The first match wins. Matching ignores capitalization, spacing and one trailing question mark.
+Rules apply across projects to job questions eligible for a daemon answer. Approvals and
+permission, terms or credential requests still go to an owner. Replies are readable by the
+requesting job, so keep credentials and project-private information out of standing answers.
+The audit log records the settings version and position of the rule that answered a request.

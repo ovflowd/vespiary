@@ -630,6 +630,7 @@ export class OrchestratorRuntime {
       requests: requests.map(request => ({
         id: request.id,
         revision: request.revision,
+        ageMs: now - request.updatedAt,
         title: request.title,
       })),
       jobs: jobs.map(job => ({

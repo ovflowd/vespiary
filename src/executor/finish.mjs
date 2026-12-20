@@ -188,6 +188,7 @@ const saveBranch = async (runtime, item, metadata) => {
       commit: git.commit,
       subjectBody: git.subjectBody,
       commits: git.commits,
+      diffStat: git.diffStat,
       committed: git.committed,
       pushed: git.pushed,
       pushSkipped:

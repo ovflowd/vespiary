@@ -33,12 +33,12 @@ const activeJobs = current =>
   (current.jobs.leased ?? 0);
 
 /**
- * Requests waiting for the orchestrator.
+ * Requests waiting for the signed-in owner.
  *
  * @param {Status} current - GET /status
- * @returns {number} Open requests
+ * @returns {number} Requests awaiting their reply
  */
-const openRequests = current => current.requests.open;
+const waitingForHuman = current => current.requests.waitingForHuman ?? 0;
 
 /**
  * Approvals waiting for a human.
@@ -70,7 +70,7 @@ const NAV = [
     label: 'Requests',
     icon: 'requests',
     group: 'Operate',
-    count: openRequests,
+    count: waitingForHuman,
   },
   {
     path: '/approvals',

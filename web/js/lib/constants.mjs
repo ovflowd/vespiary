@@ -234,6 +234,7 @@ export const EVENT_TYPES = [
   'job.updated',
   'queue.cleared',
   'request.posted',
+  'request.escalated',
   'request.replied',
   'request.closed',
   'request.reopened',

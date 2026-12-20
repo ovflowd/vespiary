@@ -36,7 +36,7 @@ Existing group notifications are independent.
 | Queue        | Active jobs and a paged history, with every queue action ([below](#queue-and-jobs))                   |
 | Job          | One job's log, result, timeline, cost and resources ([below](#queue-and-jobs))                        |
 | Orchestrator | A tab per orchestrator (`#/orchestrator/<id>`): state, limits, controls, board and pane               |
-| Requests     | Requests from people and agents, replies, message the orchestrator                                    |
+| Requests     | Requests from people and agents, who needs to reply, and conversation history ([below](#requests))    |
 | Approvals    | Pending approvals and the history of decisions ([below](#approvals))                                  |
 | Logs         | Every event and alert, and an owner's daemon errors and audit log, filtered and live ([below](#logs)) |
 | Usage        | Tokens and cost by day, provider, account, model, job, node or role, and usage limits                 |
@@ -157,6 +157,22 @@ the tab or collapsing the pane also suspends the stream. If streaming is unavail
 
 The [snapshot API](api.md) still supports both the complete pane (`view=raw`) and a conversation
 view (`view=chat`) that hides the input box and status hints.
+
+## Requests
+
+**Needs you**, **Orchestrator**, **Answered** and **Closed** show how many visible requests are
+in each group. Use **Waiting for** to see either pending queue or both. Each pending request
+shows its assignee and how long it has been waiting. The Requests badge and request
+notifications count only requests that need a human. Approval requests still use the approval
+card.
+
+The orchestrator has one wake to answer, close or hand off each request. When a wake leaves
+requests pending, **Orchestrator is behind** shows the backlog and owners can use **Nudge**.
+After 10 minutes without an answer, Vespiary moves the request to **Needs you** with an
+explanation. The warning in `vespiary doctor` stays until the request is handled.
+
+Vespiary labels automatic replies **Answered by Vespiary**. Owners can add
+[Standing answers](configuration.md#requests) for recurring job questions in Settings.
 
 ## Approvals
 

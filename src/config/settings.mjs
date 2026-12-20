@@ -9,6 +9,7 @@ import { clusterSchema } from './sections/cluster.mjs';
 import { gitPolicySchema } from './sections/git-policy.mjs';
 import { mergeQueueSchema } from './sections/merge-queue.mjs';
 import { messagingSchema } from './sections/messaging.mjs';
+import { requestSettingsSchema } from './sections/requests.mjs';
 import { runnersSchema } from './sections/runners.mjs';
 import {
   dashboardSchema,
@@ -36,6 +37,7 @@ export const SECTION_SCHEMAS = Object.freeze({
   runners: runnersSchema,
   updates: updatesSchema,
   cluster: clusterSchema,
+  requests: requestSettingsSchema,
 });
 
 export const SETTINGS_SECTIONS = /** @type {SettingsSection[]} */ (

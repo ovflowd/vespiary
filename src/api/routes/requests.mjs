@@ -1,10 +1,13 @@
 import { z } from 'zod';
 
+import { forbidden } from '#core/errors.mjs';
+import { requestGroup } from '#services/request-query.mjs';
 import { postSchema, requestTextSchema } from '#services/requests.mjs';
 import { idCursor } from '#services/utils.mjs';
 
 import {
   callerRef,
+  jobFor,
   requireAction,
   requireRead,
   requireRole,
@@ -23,6 +26,7 @@ import {
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
 export const listQuery = z.object({
+  group: requestGroup.optional(),
   status: z.enum(['open', 'closed']).optional(),
   offset: z.coerce.number().int().min(0).max(2147483647).optional(),
   before: idCursor.optional(),
@@ -30,11 +34,16 @@ export const listQuery = z.object({
 });
 
 export const postBody = postSchema.pick({
+  kind: true,
+  options: true,
+  timeoutSec: true,
   title: true,
   text: true,
   priority: true,
   sessionId: true,
 });
+
+export const cleanupBody = z.strictObject({});
 
 export const replyBody = z.strictObject({
   text: requestTextSchema,
@@ -47,7 +56,6 @@ export const replyBody = z.strictObject({
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ requests: unknown[],total:number }>} The requests
  */
 const listRequests = async (ctx, request) => {
   const query = validate(listQuery, request.query, 'query');
@@ -57,7 +65,8 @@ const listRequests = async (ctx, request) => {
   };
   const requests = await ctx.services.requests.list(filters);
   const total = await ctx.services.requests.count(filters);
-  return { requests, total };
+  const groups = await ctx.services.requests.countGroups(filters.personId);
+  return { requests, total, groups };
 };
 
 /**
@@ -84,9 +93,12 @@ const getRequest = (ctx, request) => {
 const postRequest = async (ctx, request, reply) => {
   const body = validate(postBody, request.body, 'body');
   const auth = authOf(request);
-  // An agent's request is information for the orchestrator: it never
-  // outranks what people ask. Nor does that of a person who is not an owner,
-  // as in chat, who also may not file it under someone's MCP session.
+  if (
+    ['approval', 'blocker'].includes(body.kind) &&
+    !['admin', 'agent', 'orchestrator'].includes(auth.role)
+  ) {
+    throw forbidden('this role cannot request approval or raise priority');
+  }
   const nonOwner = auth.via === 'web' && auth.role !== 'admin';
   const capped = auth.role === 'agent' || nonOwner;
   const created = await ctx.services.requests.post({
@@ -97,6 +109,8 @@ const postRequest = async (ctx, request, reply) => {
     personId: auth.via === 'web' ? (auth.personId ?? null) : null,
     fromLabel: auth.actor,
     accountRef: callerRef(auth),
+    jobId: jobFor(auth, undefined),
+    requesterId: auth.personId ?? auth.principal ?? auth.actor,
   });
 
   await audit(ctx.services, request, {
@@ -124,6 +138,7 @@ const replyToRequest = async (ctx, request, reply) => {
   const created = await ctx.services.requests.reply(id, body.text, {
     ...actorOf(request),
     close: body.close,
+    agentOnly: authOf(request).role !== 'admin',
   });
 
   await audit(ctx.services, request, {
@@ -146,7 +161,10 @@ const replyToRequest = async (ctx, request, reply) => {
  */
 const closeRequest = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
-  const closed = await ctx.services.requests.close(id, actorOf(request));
+  const closed = await ctx.services.requests.close(id, {
+    ...actorOf(request),
+    agentOnly: authOf(request).role !== 'admin',
+  });
 
   await audit(ctx.services, request, { action: 'request.close', target: id });
 
@@ -169,8 +187,29 @@ const reopenRequest = async (ctx, request) => {
   return reopened;
 };
 
+/**
+ * Close only threads whose jobs have already ended.
+ * @param {RouteContext} ctx - Services
+ * @param {FastifyRequest} request - Caller
+ */
+const closeObsolete = async (ctx, request) => {
+  validate(cleanupBody, request.body ?? {}, 'body');
+  const closed = await ctx.services.requests.closeObsolete();
+  await audit(ctx.services, request, {
+    action: 'request.close_obsolete',
+    data: { closed },
+  });
+  return { closed };
+};
+
 /** @type {RouteSpec[]} */
 const ROUTES = [
+  {
+    method: 'POST',
+    url: '/requests/close-obsolete',
+    preHandler: requireRole('orchestrator'),
+    handler: closeObsolete,
+  },
   {
     method: 'GET',
     url: '/requests',

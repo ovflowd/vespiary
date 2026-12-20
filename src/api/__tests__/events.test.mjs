@@ -75,6 +75,38 @@ async function readEvents(response, count, received) {
 
 describe('SSE events', () => {
   it(
+    'streams escalation and resolution in order without reply bodies',
+    { timeout: 10000 },
+    async () => {
+      const marker = await d.services.eventsLog.maxId();
+      const response = await d.adminFetch(
+        `/api/v1/events?types=request.&since=${marker}`
+      );
+      const reading = readEvents(response, 4);
+      const r = await d.services.requests.post({
+        source: 'mcp',
+        fromLabel: 'worker',
+        text: 'Need guidance',
+      });
+      const approval = await d.services.requests.escalate(r.id, 'Publish?', {
+        by: 'orchestrator',
+      });
+      await d.services.approvals.cancel(approval.id, { by: 'admin' });
+      const events = await reading;
+      assert.deepEqual(
+        events.map(e => e.event),
+        [
+          'request.posted',
+          'request.escalated',
+          'request.replied',
+          'request.closed',
+        ]
+      );
+      assert.ok(events.every(e => e.data.subject.id === r.id));
+      assert.doesNotMatch(JSON.stringify(events), /Publish\?/);
+    }
+  );
+  it(
     'resumes filtered audit records after the last delivered ID',
     { timeout: 15000 },
     async () => {

@@ -24,6 +24,7 @@ import {
 import { DashboardSettings } from './settings/dashboard.mjs';
 import { MergeProjects } from './settings/merge-project.mjs';
 import { SectionEditor, useSectionTabs } from './settings/section-editor.mjs';
+import { StandingAnswers } from './settings/standing-answers.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import { SettingsMatches as Matches } from '../lib/settings-search.mjs' */
@@ -86,6 +87,19 @@ const SectionCard = ({ sections, current, tab, query, matches }) => {
 };
 
 /**
+ * @param {Parameters<typeof SectionCard>[0]} props - Active settings section
+ */
+const SelectedSettings = props => {
+  if (props.current === 'dashboard') {
+    return html`<${DashboardSettings} />`;
+  }
+  if (props.current === 'requests') {
+    return html`<${StandingAnswers} />`;
+  }
+  return html`<${SectionCard} key=${props.current} ...${props} />`;
+};
+
+/**
  * Every runtime setting, per section, with a search through all of them.
  *
  * @param {{ section?: string, tab?: string }} props - The open section and
@@ -142,18 +156,13 @@ export const SettingsPage = ({ section, tab }) => {
           link=${link}
         />
       </div>
-      ${
-        current === 'dashboard'
-          ? html`<${DashboardSettings} />`
-          : html`<${SectionCard}
-              key=${current}
-              sections=${sections}
-              current=${current}
-              tab=${tab}
-              query=${query}
-              matches=${matches}
-            />`
-      }
+      <${SelectedSettings}
+        sections=${sections}
+        current=${current}
+        tab=${tab}
+        query=${query}
+        matches=${matches}
+      />
     </div>`;
   }
 

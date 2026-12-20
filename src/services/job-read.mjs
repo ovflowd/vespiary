@@ -1,0 +1,251 @@
+import { notFound } from '#core/errors.mjs';
+import { readTailOrGzipped, readTextFile } from '#core/fs.mjs';
+import { JOB_LOG_FILE } from '#core/paths.mjs';
+
+import { JOB_STATES, OUTPUT_TAIL_LINES } from './constants.mjs';
+import { toJob } from './job-model.mjs';
+import {
+  clampLimit,
+  inProjects,
+  jobSearch,
+  sqlList,
+  whereClause,
+} from './utils.mjs';
+
+/** @import { Paths } from '#core/types.d.ts' */
+/** @import { Job, JobPage, JobQuery, JobsDeps, JobState, ServiceDeps, SqlCondition } from './types.d.ts' */
+
+/**
+ * A job by id, with its stored prompt and result fields.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} id - The job id
+ * @returns {Promise<Job>} The job
+ */
+export const get = async ({ store }, id) => {
+  const row = await store.get('SELECT * FROM jobs WHERE id = ?', [id]);
+
+  if (!row) {
+    throw notFound(`job ${id} not found`);
+  }
+
+  return toJob(row);
+};
+
+/**
+ * The WHERE conditions of a job query: states, projects, ids, parent,
+ * creator, search text and the page cursors.
+ *
+ * @param {JobsDeps} deps - The projects
+ * @param {JobQuery} query - The filters and cursors
+ * @param {{ idOnly?: boolean }} [options] - Require a resolved project id
+ * @returns {Promise<SqlCondition[] | null>} The conditions, or null when no
+ * job can match (only unknown states asked for)
+ */
+export const conditionsOf = async ({ projects }, query, options) => {
+  const states =
+    query.state === undefined
+      ? undefined
+      : [query.state].flat().filter(state => JOB_STATES.includes(state));
+
+  if (states?.length === 0 || query.ids?.length === 0) {
+    return null;
+  }
+
+  let projectId = null;
+
+  if (query.project) {
+    const project = await projects.get(query.project, options);
+
+    projectId = project.id;
+  }
+
+  return [
+    states && [`state IN ${sqlList(states)}`, ...states],
+    projectId && ['project_id = ?', projectId],
+    inProjects('project_id', query.projectIds),
+    query.ids && [`id IN ${sqlList(query.ids)}`, ...query.ids],
+    query.parentId && ['parent_id = ?', query.parentId],
+    query.createdBy && ['created_by = ?', query.createdBy],
+    jobSearch(query.q),
+    query.before && ['id < ?', query.before],
+    query.after && ['id > ?', query.after],
+  ];
+};
+
+/**
+ * Lists jobs, newest first. Ids grow with time, so `before` pages to older
+ * jobs and `after` to newer ones; with `after` the page is the one right
+ * above the cursor, not the newest jobs.
+ *
+ * @param {JobsDeps} deps - The store and projects
+ * @param {JobQuery} [query] - Filters and a page cursor; unknown states
+ * match nothing
+ * @returns {Promise<Job[]>} The jobs
+ */
+export const list = async (deps, query = {}) => {
+  const conditions = await conditionsOf(deps, query);
+
+  if (!conditions) {
+    return [];
+  }
+
+  const { where, params } = whereClause(conditions);
+  const order = query.after ? 'ASC' : 'DESC';
+  const rows = await deps.store.all(
+    `SELECT * FROM jobs ${where} ORDER BY id ${order} LIMIT ? OFFSET ?`,
+    [...params, clampLimit(query.limit), query.offset ?? 0]
+  );
+  const jobs = rows.map(toJob);
+
+  return query.after ? jobs.toReversed() : jobs;
+};
+
+/**
+ * How many jobs match a query, cursors included.
+ *
+ * @param {JobsDeps} deps - The store and projects
+ * @param {JobQuery} [query] - Filters and cursors; the limit is ignored
+ * @returns {Promise<number>} The count
+ */
+export const count = async (deps, query = {}) => {
+  const conditions = await conditionsOf(deps, query);
+
+  if (!conditions) {
+    return 0;
+  }
+
+  const { where, params } = whereClause(conditions);
+  const row = await deps.store.get(
+    `SELECT COUNT(*) AS n FROM jobs ${where}`,
+    params
+  );
+
+  return Number(row?.n ?? 0);
+};
+
+/**
+ * A page of jobs with where it sits: how many jobs match the filters, and how
+ * many of them are newer than the page.
+ *
+ * @param {JobsDeps} deps - The store and projects
+ * @param {JobQuery} [query] - Filters, a cursor and the page size
+ * @returns {Promise<JobPage>} The jobs, the total and the page's offset
+ */
+export const page = async (deps, query = {}) => {
+  const jobs = await list(deps, query);
+  const { before: _before, after: _after, limit: _limit, ...filters } = query;
+  const total = await count(deps, filters);
+  if (!query.before && !query.after) {
+    return { jobs, total, offset: Math.min(total, query.offset ?? 0) };
+  }
+  const newest = jobs[0];
+
+  if (!newest) {
+    return { jobs, total, offset: query.before ? total : 0 };
+  }
+
+  const offset = await count(deps, { ...filters, after: newest.id });
+
+  return { jobs, total, offset };
+};
+
+/**
+ * How many jobs are in each state.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {{ projectIds?: readonly string[] | null }} [query] - Only jobs of
+ * these projects
+ * @returns {Promise<Record<JobState, number>>} Counts by state, 0 for
+ * states without jobs
+ */
+export const counts = async ({ store }, query = {}) => {
+  const { where, params } = whereClause([
+    inProjects('project_id', query.projectIds),
+  ]);
+  const rows = await store.all(
+    `SELECT state, COUNT(*) AS n FROM jobs ${where} GROUP BY state`,
+    params
+  );
+  const byState = /** @type {Record<JobState, number>} */ (
+    Object.fromEntries(JOB_STATES.map(state => [state, 0]))
+  );
+
+  for (const row of rows) {
+    byState[/** @type {JobState} */ (row.state)] = Number(row.n);
+  }
+
+  return byState;
+};
+
+/**
+ * Where a job's files live on this node.
+ *
+ * @param {{ paths: Paths }} deps - The home's paths
+ * @param {string} id - The job id
+ * @returns {ReturnType<Paths['job']>} The job's file paths
+ */
+export const files = ({ paths }, id) => paths.job(id);
+
+/**
+ * The last lines of a job's output.
+ *
+ * @param {JobsDeps} deps - The store and paths
+ * @param {string} id - The job id
+ * @param {{ tail?: number, follow?:boolean, before?:number,maxBytes?:number }} [options] - How many lines
+ * @returns {ReturnType<typeof readTailOrGzipped>} The lines
+ */
+export const readOutput = (deps, id, options = {}) =>
+  readFile(deps, id, 'output', options);
+
+/**
+ * The last lines of one of a job's logs: its output, stderr or setup.
+ *
+ * @param {JobsDeps} deps - The store and paths
+ * @param {string} id - The job id
+ * @param {keyof typeof JOB_LOG_FILE} kind - Which log
+ * @param {{ tail?: number, follow?:boolean, before?:number,maxBytes?:number }} [options] - How many lines
+ * @returns {ReturnType<typeof readTailOrGzipped>} The lines
+ */
+export const readFile = async (deps, id, kind, options = {}) => {
+  await get(deps, id);
+
+  return readTailOrGzipped(
+    deps.paths.job(id)[JOB_LOG_FILE[kind]],
+    options.tail ?? OUTPUT_TAIL_LINES,
+    {
+      follow: options.follow,
+      before: options.before,
+      maxBytes: options.maxBytes,
+    }
+  );
+};
+
+/**
+ * The job's result.md: the file when this node ran the job (never through a
+ * symlink the agent planted), else the copy the store keeps once it
+ * succeeded.
+ *
+ * @param {JobsDeps} deps - The store and paths
+ * @param {string} id - The job id
+ * @returns {Promise<string | null>} The result, or null when there is none
+ */
+export const readResult = async (deps, id) => {
+  const job = await get(deps, id);
+  const note = job.pushSkipped
+    ? "Not pushed: this project keeps branches local. Turn on pushing in the project's settings.\n\n"
+    : '';
+
+  const text = await readTextFile(deps.paths.job(id).result);
+
+  if (text !== null) {
+    return note + text;
+  }
+
+  const row = await deps.store.get(
+    'SELECT text FROM job_results WHERE job_id = ?',
+    [id]
+  );
+
+  return row ? note + row.text : note.trim() || null;
+};

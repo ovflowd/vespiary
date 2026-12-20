@@ -148,6 +148,7 @@ describe('typed messages', () => {
       requests: Array.from({ length: 7 }, (_, index) => ({
         id: `r_000000000000000000000${index}`,
         from: 'Alice',
+        ageMs: 120000,
         title: 't',
       })),
       jobs: [
@@ -156,7 +157,7 @@ describe('typed messages', () => {
       approvals: [{ ref: 'A777', state: 'approved', summary: 'merge' }],
     });
     assert.match(text, /7 open request\(s\)/);
-    assert.match(text, /r_0000000000000000000004 and 2 more/);
+    assert.match(text, /r_0000000000000000000004 \[2 min ago\] and 2 more/);
     assert.match(text, /j_0000000000000000000001 failed/);
     assert.match(text, /A777 approved/);
     assert.match(text, /automatic nudge from Vespiary/);

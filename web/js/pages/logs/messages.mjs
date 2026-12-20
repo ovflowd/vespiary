@@ -130,6 +130,14 @@ const templates = new Map([
     'request.replied',
     ({ by, request, person }) => [by || person, ` replied to ${request}`],
   ],
+  [
+    'request.escalated',
+    ({ request, d }) => [
+      d.ref
+        ? `Requested approval for ${request}`
+        : `Handed off ${request} to an owner`,
+    ],
+  ],
   ['request.closed', ({ author, request }) => [request + author]],
   ['request.reopened', ({ author, request }) => [request + author]],
   [

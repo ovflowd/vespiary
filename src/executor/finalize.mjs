@@ -6,6 +6,7 @@ import { z } from 'zod';
 
 import { conflict } from '#core/errors.mjs';
 import { readTextFile } from '#core/fs.mjs';
+import { COMMIT_SUBJECT_MAX } from '#services/constants.mjs';
 import { assertJobBranch } from '#services/job-branch.mjs';
 import { scrubText } from '#services/logs.mjs';
 
@@ -55,7 +56,10 @@ const messageText = (raw, title, names) => {
   const subject = raw?.split('\n', 1)[0].trim() ?? '';
   const fallback =
     safeText(title) && title.trim() ? title.trim() : 'Job changes';
-  return raw && subject && [...subject].length <= 100 && safeText(raw)
+  return raw &&
+    subject &&
+    [...subject].length <= COMMIT_SUBJECT_MAX &&
+    safeText(raw)
     ? raw.trim()
     : fallback;
 };
@@ -106,6 +110,29 @@ export const commitMessage = async input => {
     throw new Error('Invalid or oversized commit message');
   }
   return message;
+};
+
+/** Summarize the committed changes without collecting patch text.
+ * @param {WorkspaceContext} context - Git runner
+ * @param {GitOptions} options - Worktree options
+ * @param {string} base - Recorded starting point
+ */
+const diffStat = async (context, options, base) => {
+  const stat = await context
+    .run(
+      [
+        'diff',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--shortstat',
+        base,
+        'HEAD',
+        '--',
+      ],
+      options
+    )
+    .catch(() => '');
+  return stat.trim() || undefined;
 };
 
 /**
@@ -230,6 +257,7 @@ export const finalizeWorkspace = async (context, input) => {
     result.subjectBody = await subjectBody(context, options, result.committed);
     if (workspace.baseCommit) {
       result.commits = await countAhead(context, options, workspace.baseCommit);
+      result.diffStat = await diffStat(context, options, workspace.baseCommit);
     }
 
     if (input.push && result.commits > 0) {
