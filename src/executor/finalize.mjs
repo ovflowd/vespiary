@@ -271,7 +271,7 @@ export const finalizeWorkspace = async (context, input) => {
         branchRules: input.branchRules,
         account: input.account,
         identity: recordedIdentity(workspace),
-        id: input.job.id,
+        id: input.job.autopilot?.root ?? input.job.id,
         recordedBranch: input.job.branch,
         branch: workspace.branch,
         commit: result.commit,

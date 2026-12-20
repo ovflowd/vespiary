@@ -1,5 +1,3 @@
-import { z } from 'zod';
-
 import { conflict, notFound } from '#core/errors.mjs';
 import { scrubText } from '#services/logs.mjs';
 
@@ -26,10 +24,11 @@ import {
   readFile,
   readResult,
 } from './job-read.mjs';
-import { checkJobs, jobDigest } from './job-set.mjs';
+import { checkJobs, jobDigest, removeSchema } from './job-set.mjs';
 import { latestReview, latestRound } from './merge-policy.mjs';
 import { jobNotices as notices } from './notification-query.mjs';
 import { reviewContext } from './review-context.mjs';
+import { outsideReview } from './review/state.mjs';
 import {
   bindOperations,
   clampLimit,
@@ -41,6 +40,7 @@ import {
   whereClause,
 } from './utils.mjs';
 
+/** @import { z } from 'zod' */
 /** @import { Paths } from '#core/types.d.ts' */
 /**
  * @import {
@@ -168,30 +168,7 @@ const ack = (deps, ids, actor) =>
     return { acked };
   });
 
-export const bulkFields = {
-  preview: z.literal(true).optional(),
-  expected: z
-    .string()
-    .regex(/^[a-f0-9]{64}$/)
-    .optional(),
-};
-
-export const removeSchema = z.union([
-  z.strictObject({
-    ...bulkFields,
-    ids: z.array(z.string().min(1).max(100)).min(1).max(MAX_DELETE_IDS),
-  }),
-  // A filter delete needs `all: true`, so a client that sends an empty body
-  // by mistake cannot wipe the whole history.
-  z.strictObject({
-    ...bulkFields,
-    all: z.literal(true),
-    project: z.string().min(1).optional(),
-    state: z
-      .union([z.enum(HISTORY_STATES), z.array(z.enum(HISTORY_STATES)).min(1)])
-      .optional(),
-  }),
-]);
+export { bulkFields, removeSchema } from './job-set.mjs';
 
 /**
  * Counts the complete target set without paging or resolving names.
@@ -212,7 +189,10 @@ const preview = async (deps, input) => {
               : (input.state ?? 'queued'),
         };
   const conditions = await conditionsOf(deps, query, { idOnly: true });
-  const { where, params } = whereClause(conditions ?? []);
+  const { where, params } = whereClause([
+    ...(conditions ?? []),
+    ('ids' in input || 'all' in input) && outsideReview,
+  ]);
   const rows = await deps.store.all(`SELECT id FROM jobs ${where}`, params);
   const ids = rows.map(row => /** @type {string} */ (row.id));
 
@@ -276,6 +256,7 @@ const remove = async (deps, input, actor, options) => {
   const ids = 'ids' in target ? [...new Set(target.ids)] : [];
   const { where, params } = whereClause([
     ...(conditions ?? []),
+    outsideReview,
     ids.length > 0 && [`id IN ${sqlList(ids)}`, ...ids],
   ]);
 

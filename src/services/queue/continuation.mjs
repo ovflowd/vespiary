@@ -1,10 +1,15 @@
 import { invalid } from '#core/errors.mjs';
 
+import { assertJobBranch, currentBranchRules } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
+import { startReview } from '../review/completion.mjs';
+import { transition } from '../review/state.mjs';
+import { forUpdate, fromJson } from '../utils.mjs';
+import { lockJob } from './rows.mjs';
 
 /** @import { z } from 'zod' */
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { Job, QueueDeps } from '../types.d.ts' */
+/** @import { Job, QueueDeps, ServiceDeps } from '../types.d.ts' */
 /** @import { enqueueSchema } from './manage.mjs' */
 
 /**
@@ -19,18 +24,18 @@ const parentWork = async ({ store }, projectId, parentId) => {
   if (!parentId) {
     return null;
   }
-  const parent = await store.get('SELECT * FROM jobs WHERE id = ?', [parentId]);
+  let parent = await store.get('SELECT * FROM jobs WHERE id = ?', [parentId]);
   if (!parent) {
     throw invalid(`parent job ${parentId} not found`);
   }
   if (parent.project_id !== projectId) {
     return null;
   }
-  if (parent.kind === 'review' && parent.parent_id) {
-    return store.get('SELECT * FROM jobs WHERE id = ? AND project_id = ?', [
-      parent.parent_id,
-      projectId,
-    ]);
+  while (parent?.kind === 'review' && parent.parent_id) {
+    parent = await store.get(
+      'SELECT * FROM jobs WHERE id = ? AND project_id = ?',
+      [parent.parent_id, projectId]
+    );
   }
 
   return parent;
@@ -73,6 +78,7 @@ const recordReview = (data, source) => {
         'Reviews with a parent are read-only (mode ro) and cannot specify an output branch'
       );
     }
+    data.parentId = source?.id ?? data.parentId;
     const commit = source && toJob(source).metadata.commit;
     data.metadata.reviewCommit = typeof commit === 'string' ? commit : null;
     data.baseRef = typeof commit === 'string' ? commit : null;
@@ -126,15 +132,30 @@ const resolveWork = async (deps, projectId, data) => {
  * @param {QueueDeps} deps - Services
  * @param {string} projectId - Destination project
  * @param {z.output<typeof enqueueSchema>} data - Validated job
+ * @param {boolean} [managed] - Continue the parent's published branch
  */
-export const linkWork = async (deps, projectId, data) => {
+export const linkWork = async (deps, projectId, data, managed = false) => {
   const requested = data.parentId;
   await resolveWork(deps, projectId, data);
+  if (managed && data.mode === 'rw' && data.parentId) {
+    const parent = await lockJob(deps, data.parentId);
+    if (
+      !parent.branch ||
+      parent.project_id !== projectId ||
+      parent.branch !== data.metadata.fixBranch
+    ) {
+      throw invalid('Review continuation requires the original work branch');
+    }
+    const project = await deps.projects.get(projectId, { idOnly: true });
+    const rules = await currentBranchRules(project, deps.settings);
+    assertJobBranch(parent.branch, rules);
+    data.branch = parent.branch;
+  }
   return new Set([requested, data.parentId, data.metadata.rerunOf]);
 };
 
 /** Preserve the restriction even if retention removes the parent first.
- * @param {QueueDeps} deps - Services
+ * @param {ServiceDeps} deps - Services
  * @param {string} id - New job
  * @param {Set<unknown>} sources - Work used by the new job
  */
@@ -148,3 +169,65 @@ export const inheritContext = async ({ store, clock }, id, sources) => {
     }
   }
 };
+
+/** Take locks in the same root, work, review order as the daemon.
+ * @param {QueueDeps} deps - Queue services
+ * @param {string} id - Job being retried or resumed */
+export async function lockForResume(deps, id) {
+  const { store } = deps;
+  const member = await store.get(
+    'SELECT review_root,kind,project_id,parent_id FROM jobs WHERE id=?',
+    [id]
+  );
+  let work;
+  if (member?.kind === 'review' && member.parent_id) {
+    work = await parentWork(deps, member.project_id, member.parent_id);
+  }
+  const rootId = member?.review_root ?? work?.review_root ?? work?.id;
+  let root;
+  if (rootId) {
+    root = await store.get(`SELECT * FROM jobs WHERE id=?${forUpdate(store)}`, [
+      rootId,
+    ]);
+  }
+  if (work && member) {
+    await lockJob(deps, work.id);
+    if (work.id !== member.parent_id) {
+      await store.run('UPDATE jobs SET parent_id=? WHERE id=?', [work.id, id]);
+    }
+  }
+  const row = await lockJob(deps, id);
+  if (row.kind === 'review') {
+    await startReview(deps, id, toJob(row));
+  }
+  if (root) {
+    await resumeSeries(deps, root, id);
+  }
+  return row;
+}
+
+/** @param {QueueDeps} deps - Queue services
+ * @param {Row} root - Locked series
+ * @param {string} id - Resuming child */
+async function resumeSeries(deps, root, id) {
+  const series = fromJson(root.review_data, {});
+  const paused = root.review_status === 'paused';
+  const status = paused ? series.pausedFrom : root.review_status;
+  let next;
+  if (status === 'fix failed' && series.workId === id) {
+    next = 'fixing';
+  } else if (
+    series.reviewId === id &&
+    ['review cancelled', 'review failed'].includes(status)
+  ) {
+    next = 'reviewing';
+  }
+  if (next) {
+    if (paused) {
+      series.pausedFrom = next;
+    }
+    await transition(deps, toJob(root), paused ? 'paused' : next, {
+      data: series,
+    });
+  }
+}

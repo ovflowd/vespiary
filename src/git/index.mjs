@@ -58,6 +58,18 @@ export const migrateExecutorIdentity = async ctx => {
   await ctx.services.kv.set(namespace, key, { at: ctx.clock.now() });
 };
 
+/** @param {ModuleContext} ctx - Daemon */
+const pollReviews = ctx =>
+  every(
+    5000,
+    async () => {
+      if (ctx.isLeader()) {
+        await ctx.services.reviews.tick();
+      }
+    },
+    err => ctx.log.warn({ err }, 'Review autopilot failed')
+  );
+
 /**
  * The `git` module: accounts, profiles and mappings for the dashboard and
  * CLI, device sign-ins, job signing, and the grants satellites ask for.
@@ -71,6 +83,7 @@ export const createGitModule = (options = {}) => {
   /** @type {NodeJS.Timeout | undefined} */
   let timer;
   /** @type {NodeJS.Timeout|undefined} */ let queueTimer;
+  /** @type {NodeJS.Timeout|undefined} */ let reviewTimer;
 
   return {
     name: 'git',
@@ -108,6 +121,7 @@ export const createGitModule = (options = {}) => {
           }
         };
         void resume();
+        reviewTimer = pollReviews(ctx);
         queueTimer = every(
           15000,
           () => tick(ctx),
@@ -123,6 +137,7 @@ export const createGitModule = (options = {}) => {
      */
     async stop() {
       clearInterval(queueTimer);
+      clearInterval(reviewTimer);
       devices?.stop();
       clearInterval(timer);
     },

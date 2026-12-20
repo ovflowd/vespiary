@@ -1,0 +1,252 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+
+import { createTestServices } from '#test/services.mjs';
+
+import {
+  setup,
+  finish,
+  by,
+  head,
+  next,
+  approved,
+  defect,
+  note,
+  changes,
+} from './review-fixtures.mjs';
+it('retries refused and malformed approvals without enrolling them', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t);
+  const { reviews, jobs, kv } = t.services;
+  await reviews.tick();
+  await finish(t, "APPROVED\nI'm unable to complete this review.");
+  await reviews.tick();
+  const retrying = await jobs.get(work.id);
+  assert.equal(retrying.autopilot?.status, 'reviewing');
+  await finish(
+    t,
+    `APPROVED\n1. Broken save\nRelease blocker: unknown\n${note}`
+  );
+  await reviews.tick();
+  const root = await jobs.get(work.id);
+  assert.equal(root.autopilot?.status, 'needs owner');
+  const keys = await kv.keys('merge.reviews');
+  assert.deepEqual(keys, []);
+});
+
+it('keeps shell reproductions and multiline locations with the correct defect', async () => {
+  await using t = await createTestServices();
+  await setup(t);
+  const { reviews, queue } = t.services;
+  await reviews.tick();
+  const blocker =
+    '1. Missing fallback\nsrc/x:1\nRelease blocker: yes\nReproduction: foo || bar\nSuggested fix: catch errors';
+  const minor =
+    '2. Naming\nsrc/y:2\nRelease blocker: no\nReproduction: read\nSuggested fix: rename';
+  await finish(t, `${blocker}\n${minor}\nVERDICT: CHANGES REQUESTED ${head}`);
+  await reviews.tick();
+  const [fix] = await queue.list();
+  assert.ok(fix.prompt.includes(blocker));
+  assert.ok(fix.prompt.includes(minor));
+});
+
+it('keeps blocker counts out of minor-only reports and the merge gate', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t);
+  const { reviews, jobs, queue } = t.services;
+  await reviews.tick();
+  const review = await finish(t, `${note}\nBlocker count: 0\n${approved}`);
+  await reviews.tick();
+  const root = await jobs.get(work.id);
+  assert.equal(root.autopilot?.status, 'approved');
+  assert.equal(review.metadata.reviewBlocked, false);
+  assert.deepEqual(review.metadata.minors, [note]);
+  const pending = await queue.list();
+  assert.deepEqual(pending, []);
+});
+
+it('allows a named full comparison base alongside the reviewed commit', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t);
+  await t.services.reviews.tick();
+  await finish(
+    t,
+    `Reviewed commit: ${head}\nBase commit: ${next}\n${approved}`
+  );
+  await t.services.reviews.tick();
+  const root = await t.services.jobs.get(work.id);
+  assert.equal(root.autopilot?.approvedSha, head);
+});
+
+it('limits project and swarm settings to seven rounds', async () => {
+  await using t = await createTestServices();
+  const { settings, projects } = t.services;
+  const work = await setup(t);
+  const swarm = await settings.get('swarm');
+  assert.equal(swarm.review.maxRounds, 7);
+  await assert.rejects(
+    projects.update(work.projectId, {
+      providerOverrides: { review: { maxRounds: 8 } },
+    })
+  );
+  await assert.rejects(
+    settings.update('swarm', { review: { maxRounds: 8 } }, by)
+  );
+});
+
+it('freezes the extended limit even when project settings later increase', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t, { maxRounds: 1 });
+  const { reviews, approvals, projects, jobs, queue } = t.services;
+  await reviews.tick();
+  await finish(t, changes);
+  await reviews.tick();
+  const [request] = await approvals.list({ jobId: work.id });
+  await approvals.decide(request.id, {
+    by: 'human',
+    via: 'web',
+    approve: true,
+    roles: ['owner'],
+  });
+  await reviews.tick();
+  await projects.update(work.projectId, {
+    providerOverrides: { review: { maxRounds: 7 } },
+  });
+  for (const digit of ['b']) {
+    const commit = digit.repeat(40);
+    await finish(t, 'B1 fixed: opens job safely', { commit });
+    await reviews.tick();
+    await finish(
+      t,
+      changes.replace(head, commit).replace('crash', 'different bug'),
+      { baseCommit: commit }
+    );
+    await reviews.tick();
+  }
+  const root = await jobs.get(work.id);
+  assert.equal(root.autopilot?.status, 'needs owner');
+  const pending = await queue.list();
+  assert.deepEqual(pending, []);
+});
+
+it('requests a full R00 and limits verification to the previous reviewed SHA', async () => {
+  await using t = await createTestServices();
+  await setup(t);
+  const { reviews, queue } = t.services;
+  await reviews.tick();
+  const [full] = await queue.list();
+  assert.match(full.prompt, /R00.*whole diff/i);
+  assert.match(full.prompt, /wrong result.*main path/i);
+  assert.match(full.prompt, /recorded decision/i);
+  await finish(t, changes);
+  await reviews.tick();
+  await finish(t, 'B1 fixed: opens job safely', {
+    commit: next,
+    baseCommit: 'c'.repeat(40),
+  });
+  await reviews.tick();
+  const [verify] = await queue.list();
+  assert.match(verify.prompt, /R01.*verify/i);
+  assert.ok(verify.prompt.includes(`changed since ${head}`));
+  assert.match(verify.prompt, /unchanged.*security/i);
+  assert.ok(verify.prompt.includes(defect));
+});
+
+it('protects completed dependencies until the series has consumed them', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t);
+  const { jobs, reviews } = t.services;
+  await reviews.tick();
+  const review = await finish(t, approved);
+  const removed = await jobs.remove({ ids: [review.id, work.id] }, by);
+  assert.equal(removed.deleted, 0);
+  await reviews.tick();
+  const root = await jobs.get(work.id);
+  assert.equal(root.autopilot?.status, 'approved');
+  const done = await jobs.remove({ ids: [review.id, work.id] }, by);
+  assert.equal(done.deleted, 2);
+});
+
+it('stops and alerts once when an attached review has disappeared', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t);
+  const { jobs, reviews } = t.services;
+  await reviews.tick();
+  const review = await finish(t, approved);
+  await t.store.run('DELETE FROM job_results WHERE job_id=?', [review.id]);
+  await t.store.run('DELETE FROM jobs WHERE id=?', [review.id]);
+  await reviews.tick();
+  await reviews.tick();
+  const root = await jobs.get(work.id);
+  assert.equal(root.autopilot?.status, 'stopped');
+  assert.equal(t.eventsOf('alert').length, 1);
+});
+
+it('continues a maximum length branch without a round suffix', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t, {}, 'x'.repeat(200));
+  const { jobs, reviews } = t.services;
+  await reviews.tick();
+  await finish(t, changes);
+  await reviews.tick();
+  await reviews.tick();
+  const root = await jobs.get(work.id);
+  assert.equal(root.autopilot?.status, 'fixing');
+  assert.equal(t.eventsOf('alert').length, 0);
+});
+
+it('stops at seven reviews and never enrolls cancelled work', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t);
+  const { reviews, jobs, approvals, kv, queue } = t.services;
+  await reviews.tick();
+  for (let round = 0; round < 7; round++) {
+    const commit = (10 + round).toString(16).padStart(40, 'a');
+    if (round > 0) {
+      await finish(t, 'B1 fixed: tests each form', { commit });
+      await reviews.tick();
+    }
+    const report = changes
+      .replace(head, commit)
+      .replace('crash', `failure in form ${round}`);
+    await finish(t, report, { baseCommit: commit });
+    await reviews.tick();
+  }
+  const root = await jobs.get(work.id);
+  assert.equal(root.autopilot?.round, 7);
+  assert.equal(root.autopilot?.status, 'needs owner');
+  const [request] = await approvals.list({ jobId: work.id });
+  assert.match(String(request.detail.history), /#7 /);
+  await approvals.decide(request.id, {
+    by: 'owner',
+    via: 'web',
+    roles: ['owner'],
+    approve: false,
+  });
+  await reviews.tick();
+  const stopped = await jobs.get(work.id);
+  assert.equal(stopped.autopilot?.status, 'stopped');
+  const pending = await queue.list();
+  assert.deepEqual(pending, []);
+  const requests = await kv.keys('merge.reviews');
+  assert.deepEqual(requests, []);
+});
+
+it('withdraws an outstanding owner decision when the published head changes', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t, { maxRounds: 1 });
+  const { reviews, jobs, approvals } = t.services;
+  await reviews.tick();
+  await finish(t, changes);
+  await reviews.tick();
+  const [request] = await approvals.list({ jobId: work.id });
+  await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+    JSON.stringify({ commit: head, pushed: true }),
+    work.id,
+  ]);
+  await reviews.observe(work.projectId, 'topic', next);
+  const stale = await approvals.get(request.id);
+  assert.equal(stale.state, 'cancelled');
+  const root = await jobs.get(work.id);
+  assert.equal(root.autopilot?.status, 'superseded');
+});

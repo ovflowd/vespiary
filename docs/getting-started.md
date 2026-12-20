@@ -146,8 +146,8 @@ vespiary jobs logs <job-id> -f
 ```
 
 A worker starts in its own worktree of `web`, on the branch `vespiary/<job-id>`. When it finishes,
-the orchestrator reads the result, may queue a review by another agent, and reports back. To skip
-the queue, ask the orchestrator directly:
+[review autopilot](review-autopilot.md) queues a review of its commit by default.
+You can also ask the orchestrator to plan work directly.
 
 ```sh
 vespiary requests add "Look at the open issues in web labelled bug and queue fixes for the easy ones."

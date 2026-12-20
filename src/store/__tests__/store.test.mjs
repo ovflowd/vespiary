@@ -62,7 +62,7 @@ for (const driver of DRIVERS) {
       }
       const review = first.indexOf('016_review_install');
       assert.ok(review >= 0);
-      assert.deepEqual(first.slice(review + 1, review + 23), [
+      assert.deepEqual(first.slice(review + 1), [
         '017_paging',
         '018_serial_queue',
         '019_account_verification',
@@ -85,6 +85,9 @@ for (const driver of DRIVERS) {
         '036_legacy_request_approvals',
         '037_review_report_privacy',
         '038_job_memory',
+        '039_review_autopilot',
+        '040_review_attempt',
+        '041_review_cutoff',
       ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
@@ -113,6 +116,9 @@ for (const driver of DRIVERS) {
         '036_legacy_request_approvals',
         '037_review_report_privacy',
         '038_job_memory',
+        '039_review_autopilot',
+        '040_review_attempt',
+        '041_review_cutoff',
       ]);
       await store.all('SELECT publication, actor_person_id FROM audit');
       await store.all('SELECT decider_person_id FROM approvals');
@@ -175,6 +181,33 @@ for (const driver of DRIVERS) {
       await store.run(insert, ['au_4']);
       const next = await store.get('SELECT publication FROM audit');
       assert.equal(next?.publication, 4);
+    });
+
+    it('preserves the review cutoff across an upgrade after job metadata changed', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      await migrate(fresh.store, { migrations: MIGRATIONS.slice(0, 40) });
+      for (const id of ['with-audit', 'without-audit']) {
+        await fresh.store.run(
+          `INSERT INTO jobs (id, project_id, title, prompt, kind, provider, mode,
+            state, rank, max_attempts, created_by, created_at, updated_at, review_status)
+           VALUES (?, 'p', 'work', 'edit', 'agent', 'codex', 'rw',
+            'succeeded', 0, 1, 'test', 1, 4, 'stopped')`,
+          [id]
+        );
+      }
+      await fresh.store.run(
+        `INSERT INTO audit (id, at, actor, via, action, target, data)
+         VALUES ('a1', 2, 'review-autopilot', 'daemon', 'review.transition', 'with-audit', ?)`,
+        [JSON.stringify({ status: 'stopped' })]
+      );
+      await migrate(fresh.store);
+      const rows = await fresh.store.all(
+        'SELECT review_cutoff_at FROM jobs ORDER BY id'
+      );
+      assert.deepEqual(
+        rows.map(row => Number(row.review_cutoff_at)),
+        [2, 4]
+      );
     });
 
     it('commits a transaction and rolls back on error', async () => {

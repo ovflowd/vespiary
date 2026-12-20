@@ -18,6 +18,7 @@ import { toast } from '../../lib/toast.mjs';
 import { ProjectPolicies } from '../settings/merge-project.mjs';
 import { SnapshotSummary, SyncFields } from './file-settings.mjs';
 import { AccountField, accountOnHost, saveAccount } from './project-git.mjs';
+import { ReviewSettings } from './review-settings.mjs';
 import { isFileProject, kindLabel, syncBody, syncDraft } from './sources.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -251,6 +252,10 @@ export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
       <${SourceFields} ...${source} />
       <${ChipsField} label="Labels" values=${labels} onChange=${setLabels} />
       <${ModelPreferences}
+        values=${draft.preferences}
+        onChange=${set('preferences')}
+      />
+      <${ReviewSettings}
         values=${draft.preferences}
         onChange=${set('preferences')}
       />

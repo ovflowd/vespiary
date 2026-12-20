@@ -242,6 +242,7 @@ describe(
                   pressureAvg10: 100,
                   loadPerCpu: 100,
                 },
+                review: { enabled: false },
               },
               executor: {
                 launcher: 'detached',

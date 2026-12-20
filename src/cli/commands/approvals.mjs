@@ -93,19 +93,34 @@ export const registerApprovalCommands = (io, program) => {
     ctx.out.result(approval);
   });
 
+  registerDecisions(io, approvals);
+};
+
+/** @param {Io} io - Streams
+ * @param {Command} approvals - Approval commands */
+function registerDecisions(io, approvals) {
   for (const [name, past] of DECISIONS) {
     const command = approvals
       .command(name)
       .argument('<ref>', APPROVAL_REF)
       .description(`${name} a pending approval`);
 
+    if (name === 'approve') {
+      command.option(
+        '--land-as-is',
+        'authorize this review head with MINOR follow-ups'
+      );
+    }
     bind(io, clientOptions(command), async (ctx, ref) => {
       const client = await ctx.client();
-      const approval = await client.post(`/approvals/${enc(ref)}/${name}`);
+      const approval = await client.post(
+        `/approvals/${enc(ref)}/${name}`,
+        ctx.opts.landAsIs ? { reviewChoice: 'land' } : undefined
+      );
 
       ctx.out.result(approval, () =>
         ctx.out.success(`${approval.ref} ${past}: ${approval.summary}`)
       );
     });
   }
-};
+}

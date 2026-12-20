@@ -89,6 +89,10 @@ const batch = ({ d, type, names, author }) => {
 /** @type {Map<string,(context:Context)=>Part[]>} */
 const templates = new Map([
   ['job.updated', batch],
+  [
+    'job.review',
+    ({ title, d }) => [title, ` · Autopilot ${d.status ?? 'updated'}`],
+  ],
   ['orchestrator.nudged', batch],
   [
     'job.leased',

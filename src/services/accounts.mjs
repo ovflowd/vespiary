@@ -424,7 +424,11 @@ const bestAccount = async (deps, provider, options) => {
     cooldownMs: options.cooldownMs,
   });
   const best =
-    ranked.find(candidate => candidate.id === options.prefer) ?? ranked[0];
+    ranked.find(candidate => candidate.id === options.prefer) ??
+    (options.preferSubscription
+      ? ranked.find(candidate => candidate.authKind !== 'api_key')
+      : undefined) ??
+    ranked[0];
 
   if (best) {
     return best;

@@ -1,12 +1,15 @@
 import { z } from 'zod';
 
 import { providerOverrides } from '#config/effort.mjs';
+import { providerId } from '#config/fields.mjs';
+import { storedReviewLimits } from '#config/sections/agents.mjs';
 import { projectPolicy } from '#config/sections/git-policy.mjs';
 import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
 
 import { patterns } from './job-branch.mjs';
 import { toJob } from './job-model.mjs';
 import { setValue } from './kv.mjs';
+import { reviewPolicy } from './review/policy.mjs';
 import { fromJson } from './utils.mjs';
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {Job,ServiceDeps} from './types.d.ts' */
@@ -28,11 +31,17 @@ export async function latestRound({ store }, job) {
   );
   return row ? toJob(row) : job;
 }
-/** @param {ServiceDeps} deps - Job store
+
+/** For legacy rows without attempt numbers, prefer active reviews, then
+ * completion order.
+ * @param {ServiceDeps} deps - Job store
  * @param {string} id - Reviewed job */
 export async function latestReview({ store }, id) {
   const row = await store.get(
-    "SELECT * FROM jobs WHERE parent_id = ? AND kind = 'review' ORDER BY id DESC LIMIT 1",
+    `SELECT * FROM jobs WHERE parent_id = ? AND kind = 'review'
+     ORDER BY review_attempt DESC,
+       CASE WHEN state IN ('queued','leased','running','parked') THEN 0 ELSE 1 END,
+       finished_at DESC NULLS FIRST, id DESC LIMIT 1`,
     [id]
   );
   return row ? toJob(row) : null;
@@ -62,19 +71,36 @@ export async function enrollReview(deps, row, result, now) {
   if (
     row.kind === 'review' &&
     row.parent_id &&
-    result.resultSummary?.startsWith('APPROVED')
+    !result.metadata?.reviewBlocked &&
+    (result.metadata?.verdict === 'APPROVED' ||
+      result.resultSummary?.startsWith('APPROVED'))
   ) {
     await setValue(deps, {
       namespace: 'merge.reviews',
       key: `${now}-${row.id}`,
-      value: { project: row.project_id, id: row.parent_id },
+      value: {
+        project: row.project_id,
+        id: row.parent_id,
+        head:
+          fromJson(row.metadata, {}).reviewCommit ??
+          result.metadata?.baseCommit,
+        review: row.id,
+      },
     });
   }
 }
 
 /** @param {unknown} raw - Sparse project overrides */
 export function storedOverrides(raw) {
-  const value = fromJson(raw, null);
+  const value = storedReviewLimits(fromJson(raw, null));
+  const legacy = providerId.nullable().safeParse(value?.review?.provider);
+  if (legacy.success) {
+    const { provider, ...review } = value.review;
+    value.review = {
+      ...(provider && { reviewer: { provider } }),
+      ...review,
+    };
+  }
   for (const key of ['mergeQueue', 'land']) {
     if (value?.[key]) {
       value[key] = storedPolicy(value[key]);
@@ -91,6 +117,7 @@ export const overrideSchema = providerOverrides
   )
   .optional();
 const projectSettings = z.looseObject({
+  review: reviewPolicy.optional(),
   gitPolicy: projectPolicy.optional(),
   protectedBranches: patterns.optional(),
   land: landPolicy.optional(),

@@ -37,6 +37,7 @@ import type { withAccessFeed } from './people-access.mjs';
 import type { createProjectsService } from './projects.mjs';
 import type { createQueueService } from './queue.mjs';
 import type { createRequestsService } from './requests.mjs';
+import type { createReviewService } from './review/autopilot.mjs';
 import type { createRunnersService } from './runners.mjs';
 import type { createSamplesService } from './samples.mjs';
 import type { createSecretsService } from './secrets.mjs';
@@ -51,6 +52,7 @@ export type * from './chat-models.d.ts';
 export type * from './models.d.ts';
 
 export interface ApprovalDecision {
+  reviewChoice?: 'land' | 'another';
   /** Only the REST guard can attest to an interactive confirmation. */
   passkeyConfirmed?: boolean;
   principal?: string;
@@ -266,6 +268,7 @@ export type PersonTarget =
     };
 
 export interface Services {
+  reviews: ReturnType<typeof createReviewService>;
   memories: ReturnType<typeof import('./memories.mjs').createMemoriesService>;
   terms: ReturnType<typeof import('./terms.mjs').createTermsService>;
   settings: SettingsService;
@@ -379,10 +382,12 @@ export interface JobsDeps extends ServiceDeps {
 
 export interface ApprovalsDeps extends ServiceDeps {
   settings: SettingsService;
+  projects: ProjectsService;
   pollMs: number;
 }
 
 export interface QueueDeps extends ServiceDeps {
+  approvals: ApprovalsService;
   accounts: AccountsService;
   settings: SettingsService;
   projects: ProjectsService;

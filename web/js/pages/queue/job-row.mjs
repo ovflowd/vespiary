@@ -1,4 +1,5 @@
 import { AgentLabel } from '../../components/agent-label.mjs';
+import { AutopilotBadge } from '../../components/autopilot.mjs';
 import { JobActions } from '../../components/job-actions.mjs';
 import { PriorityBadge } from '../../components/job-priority.mjs';
 import { MergeBadge } from '../../components/merge-badge.mjs';
@@ -21,6 +22,7 @@ const JobTitle = ({ job }) => {
   const attempt = attemptLabel(job);
 
   return html`<a href=${href(jobPath(job.id))}>${job.title}</a>
+    <${AutopilotBadge} job=${job} />
     ${job.kind === 'review' ? html` <${Badge} tone="info" plain=${true}>review<//>` : null}
     ${job.priority ? html` <${PriorityBadge} priority=${job.priority} />` : null}
     ${attempt ? html`<div class="muted small">${attempt}</div>` : null}`;

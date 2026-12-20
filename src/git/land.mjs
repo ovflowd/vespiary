@@ -42,9 +42,9 @@ export function approver(lane, entry, now, standing = true) {
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned remote
  * @param {Lane} lane - Target
- * @param {Entry} entry - Work
+ * @param {{entry:Entry,options:import('#executor/types.d.ts').GitOptions}} target - Leader transport
  */
-async function authorize(ctx, project, lane, entry) {
+async function authorize(ctx, project, lane, { entry, options }) {
   const { services } = ctx;
   const fresh = await services.projects.get(project.id);
   const state = await readLane(ctx, fresh, lane.base);
@@ -52,6 +52,14 @@ async function authorize(ctx, project, lane, entry) {
   const active = state.entries.find(e => e.id === entry.id);
   const job = await services.jobs.get(entry.id);
   const review = await reviewed(ctx, fresh, job);
+  if (job.autopilot) {
+    const branch = String(job.branch);
+    const tip = await readBase(fresh.source, branch, options);
+    if (tip !== entry.head) {
+      await services.reviews.observe(project.id, branch, tip);
+      throw conflict('Reviewed branch moved');
+    }
+  }
   await assertLease(ctx, leaseKey(project.source, lane.base), entry.inFlight);
   const leader = await ctx.verifyLeader();
   if (
@@ -146,7 +154,7 @@ export async function remote(ctx, project, { lane, entry, cleanup }) {
       verify: policy.requireSignature,
       publicKey: grant.signing?.publicKey ?? settings.signing.publicKey,
     },
-    () => authorize(ctx, project, lane, entry)
+    () => authorize(ctx, project, lane, { entry, options })
   );
   if (!result) {
     return current();

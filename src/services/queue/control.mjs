@@ -5,6 +5,7 @@ import { checkJobs } from '../job-set.mjs';
 import { closeObsolete } from '../request-maintenance.mjs';
 import { retainUsageLease } from '../usage-lease.mjs';
 import { forUpdate, fromJson, num, toJson } from '../utils.mjs';
+import { lockForResume } from './continuation.mjs';
 import {
   endRank,
   jobSubject,
@@ -145,7 +146,7 @@ export const resume = async (deps, id, actor, options = {}) => {
   const { store, tx, clock } = deps;
 
   await tx.run(async () => {
-    const row = await lockJob(deps, id);
+    const row = await lockForResume(deps, id);
 
     if (row.state !== 'parked' && row.state !== 'cancelled') {
       throw conflict(
@@ -187,7 +188,7 @@ export const retry = async (deps, id, actor, options = {}) => {
   const { store, tx, clock } = deps;
 
   await tx.run(async () => {
-    const row = await lockJob(deps, id);
+    const row = await lockForResume(deps, id);
 
     if (!['failed', 'parked', 'cancelled'].includes(row.state)) {
       throw conflict(

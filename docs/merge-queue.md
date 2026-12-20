@@ -24,11 +24,14 @@ remain protected from ordinary job pushes even if the queue is off.
 
 ## Queue and review
 
-Run a read-only review with the work job as its parent. Without a base override the
-review starts at the parent's commit. The latest review must succeed on that pushed
-commit, start its result with `APPROVED` alone on a line and contain no line beginning
-with `BLOCKER`. Review the newest fix round. Jobs without checkout evidence need a
-fresh run and review.
+[Review autopilot](review-autopilot.md) submits the latest pushed work with the
+review id and exact approved commit. Its read-only reviewer must use the
+[final verdict format](review-prompt.md). A new review or a changed branch invalidates
+the old decision. An explicit owner decision can accept outstanding findings on the
+recorded commit. Integration, checks, signatures and landing authorization still apply.
+Autopilot requests enrollment on the first base by default. To keep it manual, set
+`review.autoQueue` or the project's `mergeQueue.queueReviewedWork` to false, or set
+the lane to manual. For work outside autopilot, legacy manual reviews remain supported.
 
 Choose **Add to merge queue** on the job page. Enable automatic enrollment to queue
 newly approved work on the first configured base. Agents can use `merge_queue_add` to

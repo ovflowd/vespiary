@@ -21,6 +21,8 @@ import { parseInline } from './markdown/inline.mjs';
 
 /** What the dashboard calls each kind Vespiary files. */
 const KIND_LABELS = /** @type {Record<string, string>} */ ({
+  approval: 'Review loop decision',
+  'review-cap': 'Extend review rounds',
   'source.write': 'Write back files',
   'queue.clear': 'Clear the queue',
   'runner.job': 'Run a job for a runner session',
@@ -350,6 +352,11 @@ export const approvalEffect = (approval, context = {}) => {
   const detail = approval.detail ?? {};
   const node = context.nodeName ?? 'the node';
   switch (approval.kind) {
+    case 'approval':
+      return {
+        tone: 'warn',
+        text: 'The selected action applies to this commit. Only an owner can decide.',
+      };
     case 'source.write':
       return writeEffect(detail, context.write);
     case 'queue.clear':

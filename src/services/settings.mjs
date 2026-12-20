@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { storedReviewLimits } from '#config/sections/agents.mjs';
 import { storedMergeQueue } from '#config/sections/merge-queue.mjs';
 import {
   assertSection,
@@ -78,11 +79,12 @@ const read = async ({ store }, section, replace = false) => {
   }
 
   // Falling back to an empty list would silently unprotect stored bases.
+  const stored = fromJson(
+    row.value,
+    ['gitPolicy', 'mergeQueue'].includes(section) ? null : {}
+  );
   const parsed = schema.safeParse(
-    fromJson(
-      row.value,
-      ['gitPolicy', 'mergeQueue'].includes(section) ? null : {}
-    )
+    section === 'swarm' ? storedReviewLimits(stored) : stored
   );
   if (section === 'gitPolicy' && !parsed.success) {
     throw invalid('Cannot determine Git policy');

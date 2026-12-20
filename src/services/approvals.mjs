@@ -28,6 +28,7 @@ import {
 import { assertLandDecision } from './land-decision.mjs';
 import { may } from './permissions.mjs';
 import { settleRequest } from './request-thread.mjs';
+import { assertOwnerChoice } from './review/decision.mjs';
 import { bindOperations, parseInput, toJson } from './utils.mjs';
 
 /** @import { z } from 'zod' */
@@ -39,7 +40,6 @@ import { bindOperations, parseInput, toJson } from './utils.mjs';
  *   ApprovalsDeps,
  *   ApprovalsService,
  *   ServiceDeps,
- *   SettingsService,
  * } from './types.d.ts'
  */
 
@@ -176,7 +176,7 @@ const recordDecision = async (deps, approval, decision) => {
   const { store, tx, clock } = deps;
   const state = decision.approve ? 'approved' : 'denied';
   const result = await store.run(
-    `UPDATE approvals SET state = ?, decided_by = ?, decided_via = ?, decider_person_id = ?, decided_at = ?
+    `UPDATE approvals SET state = ?, decided_by = ?, decided_via = ?, decider_person_id = ?, decided_at = ?, detail = ?
      WHERE id = ? AND state = 'pending'`,
     [
       state,
@@ -184,6 +184,16 @@ const recordDecision = async (deps, approval, decision) => {
       decision.via,
       personId(decision.principal),
       clock.now(),
+      toJson(
+        approval.kind === 'approval'
+          ? {
+              ...approval.detail,
+              choice: decision.approve
+                ? (decision.reviewChoice ?? 'another')
+                : 'cancel',
+            }
+          : approval.detail
+      ),
       approval.id,
     ]
   );
@@ -239,7 +249,7 @@ const assertMayDecide = async (deps, approval, decision) => {
  * approvers, or whoever their own permissions allow); one found expired is
  * marked so and refused.
  *
- * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {ApprovalsDeps} deps - The store, transactor, clock and project settings
  * @param {string} ref - The ref (any case) or id
  * @param {ApprovalDecision} decision - The decision and who took it
  * @returns {Promise<Approval & { selfDecision: boolean }>} The decision and its audit flag
@@ -267,6 +277,7 @@ const decide = async (deps, ref, decision) => {
 
     const selfDecision = checkSelfDecision(approval, row, decision);
 
+    await assertOwnerChoice(deps, approval, decision);
     await recordDecision(deps, approval, decision);
 
     return { id: approval.id, selfDecision };
@@ -325,14 +336,18 @@ export const cancel = async (deps, idOrRef, actor) => {
  * agrees, over chat or the dashboard.
  *
  * @param {ServiceDeps} deps - The store, transactor, clock and event bus
- * @param {{ settings: SettingsService }} services - The settings service
+ * @param {Pick<ApprovalsDeps,'settings'|'projects'>} services - Current project and swarm settings
  * @param {{ pollMs?: number }} [options] - How often `waitFor` re-reads the
  * row
  * @returns The approvals service
  */
-export const createApprovalsService = (deps, { settings }, options = {}) =>
+export const createApprovalsService = (
+  deps,
+  { settings, projects },
+  options = {}
+) =>
   bindOperations(
-    { ...deps, settings, pollMs: options.pollMs ?? APPROVAL_POLL_MS },
+    { ...deps, settings, projects, pollMs: options.pollMs ?? APPROVAL_POLL_MS },
     {
       get,
       create,

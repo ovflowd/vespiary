@@ -118,7 +118,7 @@ export const queueTools = [
     title: 'Enqueue a job',
     description:
       'Queue a job for the swarm: a worker agent runs the prompt in its own git worktree of the project. Write the ' +
-      'prompt self-contained (goal, constraints, how to verify, what to report). kind=review queues an adversarial ' +
+      'prompt self-contained (goal, constraints, how to verify, what to report). kind=review queues a read-only ' +
       "review of parent_id's recorded commit. Reviews default to ro. With parent_id, omit branch and use ro. " +
       'Higher priority runs first. For work a chat request asked for, pass request_id.',
     access: 'steer',

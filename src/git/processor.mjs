@@ -300,7 +300,7 @@ async function discover(ctx) {
     try {
       const p = await projects.find(item.project);
       if (p?.sourceKind === 'git' && p.pushBranches) {
-        await autoAdd(ctx, p, item.id);
+        await autoAdd(ctx, p, item);
       }
     } catch (error) {
       if (
@@ -318,15 +318,24 @@ async function discover(ctx) {
 
 /** @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Git project
- * @param {string} id - Reviewed job */
-async function autoAdd(ctx, p, id) {
+ * @param {import('./merge.mjs').Enrollment} item - Approved work */
+async function autoAdd(ctx, p, item) {
   const policy = await policyFor(ctx, p);
   if (!policy.enabled || !policy.bases.length) {
     return;
   }
   const lane = await readLane(ctx, p);
-  if (lane.automatic ?? policy.queueReviewedWork) {
-    await control(ctx, { action: 'add', id }, 'merge-queue', false);
+  const overrides = /** @type {{queueReviewedWork?:boolean}|undefined} */ (
+    p.providerOverrides.mergeQueue
+  );
+  const requested = item.autopilot && overrides?.queueReviewedWork !== false;
+  if (lane.automatic ?? (requested || policy.queueReviewedWork)) {
+    await control(
+      ctx,
+      { action: 'add', id: item.id, enrollment: item },
+      'merge-queue',
+      false
+    );
   }
 }
 

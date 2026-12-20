@@ -52,6 +52,7 @@ COPY --from=agents /etc/claude-code /etc/claude-code
 COPY package.json LICENSE THIRD_PARTY_NOTICES README.md ./
 COPY bin ./bin
 COPY src ./src
+COPY docs/review-prompt.md ./docs/review-prompt.md
 COPY web ./web
 COPY scripts/healthcheck.mjs ./scripts/healthcheck.mjs
 RUN chmod 0755 bin/vespiary.mjs scripts/healthcheck.mjs \

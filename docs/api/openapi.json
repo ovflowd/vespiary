@@ -2216,6 +2216,106 @@
         "x-vespiary-action": "queue"
       }
     },
+    "/api/v1/jobs/{id}/review-loop": {
+      "post": {
+        "operationId": "controlReviewLoop",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Pause, resume or cancel a review loop",
+        "description": "Roles: `admin`.\n\nPause holds new rounds and queued children. Cancel also cancels the active review or fix.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "pause",
+                      "resume",
+                      "cancel"
+                    ]
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/jobs/{id}/stop-autopilot": {
+      "post": {
+        "operationId": "stopReviewAutopilot",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Stop review autopilot for a job",
+        "description": "Roles: `admin`.\n\nStop future automatic rounds for this work or one of its reviews or fixes. Existing jobs keep their queue state.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/jobs/{id}/recover-push": {
       "post": {
         "operationId": "recoverJobPush",
@@ -3912,6 +4012,13 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "reviewChoice": {
+                    "type": "string",
+                    "enum": [
+                      "land",
+                      "another"
+                    ]
+                  },
                   "confirm": {
                     "type": "string",
                     "minLength": 1,
@@ -3969,6 +4076,13 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "reviewChoice": {
+                    "type": "string",
+                    "enum": [
+                      "land",
+                      "another"
+                    ]
+                  },
                   "confirm": {
                     "type": "string",
                     "minLength": 1,
@@ -4841,11 +4955,15 @@
                               }
                             ]
                           },
+                          "paused": {
+                            "default": false,
+                            "type": "boolean"
+                          },
                           "maxRounds": {
-                            "default": 5,
+                            "default": 7,
                             "type": "integer",
                             "minimum": 1,
-                            "maximum": 20
+                            "maximum": 7
                           }
                         },
                         "additionalProperties": false

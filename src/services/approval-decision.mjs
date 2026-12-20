@@ -1,4 +1,4 @@
-import { forbidden } from '#core/errors.mjs';
+import { forbidden, invalid } from '#core/errors.mjs';
 
 import { SYSTEM_UPDATE_KIND } from './constants.mjs';
 
@@ -13,6 +13,7 @@ import { SYSTEM_UPDATE_KIND } from './constants.mjs';
  * @returns {boolean} Whether the requester is deciding
  */
 export const checkSelfDecision = (approval, row, decision) => {
+  checkReviewDecision(approval, decision);
   const principal = decision.principal ?? decision.by;
   const selfDecision =
     row.escalated_by === principal ||
@@ -37,3 +38,19 @@ export const checkSelfDecision = (approval, row, decision) => {
 
   return selfDecision;
 };
+/** @param {Approval} approval - Pending action
+ * @param {ApprovalDecision} decision - Authenticated choice */
+function checkReviewDecision(approval, decision) {
+  if (
+    ['approval', 'review-cap'].includes(approval.kind) &&
+    !decision.roles.includes('owner')
+  ) {
+    throw forbidden('Only owners can decide review escalations');
+  }
+  if (
+    decision.reviewChoice &&
+    (!decision.approve || approval.kind !== 'approval')
+  ) {
+    throw invalid('Review choices apply only to review loop approvals');
+  }
+}

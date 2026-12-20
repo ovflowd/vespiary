@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { writeFileAtomic } from '#core/fs.mjs';
+import { triage } from '#services/review/policy.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { Project } from '#services/types.d.ts' */
@@ -71,6 +72,7 @@ export const templateVars = settings => {
       ? ''
       : ' (automatic reviews are off in the settings; use it when asked)',
     reviewRounds: rounds,
+    triage,
     lastRound: String(rounds - 1).padStart(2, '0'),
     approvalTimeoutMin: Math.max(
       1,

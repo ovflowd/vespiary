@@ -11,6 +11,7 @@ import { readLane, saveLane, reviewed } from './queue-state.mjs';
 /** @import {Project, Job} from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /**
+ * @typedef {{project:string,id:string,head?:string,review?:string,autopilot?:boolean}} Enrollment
  * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,observedBase?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,retries?:number,fix?:string}} Entry
  * @typedef {{project:string,name:string,base:string,key:string,paused:boolean,automatic?:boolean,entries:Entry[],grant?:{actor:string,until:number,since:number}}} Lane
  */
@@ -101,8 +102,8 @@ export function nextEntry(lane) {
 }
 
 /** @param {ModuleContext} ctx - Daemon
- * @param {z.infer<typeof controls>} input - Command */
-async function resolveWork(ctx, { action, id }) {
+ * @param {z.infer<typeof controls> & {enrollment?:Enrollment}} input - Command */
+async function resolveWork(ctx, { action, id, enrollment }) {
   const { jobs } = ctx.services;
   let job = null;
   if (
@@ -111,7 +112,7 @@ async function resolveWork(ctx, { action, id }) {
     )
   ) {
     job = await jobs.get(id);
-    if (action === 'add') {
+    if (action === 'add' && !enrollment) {
       job = await jobs.latestRound(job);
     }
   }
@@ -163,7 +164,7 @@ async function fix(ctx, lane, job, actor) {
   e.fix = child.id;
 }
 /** @param {ModuleContext} ctx - Daemon
- * @param {z.infer<typeof controls>} input - Validated command
+ * @param {z.infer<typeof controls> & {enrollment?:Enrollment}} input - Validated command
  * @param {string} actor - Caller
  * @param {boolean} owner - Owner session or local socket */
 export async function control(ctx, input, actor, owner) {
@@ -203,7 +204,7 @@ export async function control(ctx, input, actor, owner) {
   } else if (action === 'fix') {
     await fix(ctx, lane, job, actor);
   } else if (action === 'add') {
-    const review = await reviewed(ctx, p, job);
+    const review = await reviewed(ctx, p, job, input.enrollment);
     if (owner) {
       forgetRemoval(entries, job.id);
     }

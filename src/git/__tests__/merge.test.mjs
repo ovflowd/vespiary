@@ -147,7 +147,10 @@ for (const scenario of [
     });
     const mergeSource = createHash('sha256').update(source).digest('hex');
     const input = { project: p.id, title: 'work', prompt: 'test' };
-    const job = await queue.enqueue(input, { by: 'test' });
+    const job = await queue.enqueue(
+      { ...input, branch: 'topic' },
+      { by: 'test' }
+    );
     const id = job.id;
     /** @param {string} resultSummary - Outcome
      * @param {object} metadata - Executor evidence */
@@ -160,12 +163,11 @@ for (const scenario of [
       });
     }
     await finish('Done', { commit: head, pushed: true });
-    const review = await queue.enqueue(
-      { ...input, parentId: id, kind: 'review', mode: 'ro' },
-      { by: 'test' }
-    );
+    await t.services.reviews.tick();
+    const [review] = await queue.list();
     assert.equal(review.baseRef, head);
-    await finish('APPROVED', { baseCommit: head });
+    await finish(`VERDICT: APPROVED ${head}`, { baseCommit: head });
+    await t.services.reviews.tick();
     await tick(ctx);
     const lane = await readLane(ctx, p);
     assert.equal(lane.entries[0]?.state, 'rebasing', lane.entries[0]?.reason);
@@ -650,7 +652,7 @@ it('rejects forged review data, applies a manual queue policy and picks the last
     source,
     defaultBranch: 'main',
     pushBranches: true,
-    providerOverrides: { land: { enabled: true } },
+    providerOverrides: { review: { enabled: false }, land: { enabled: true } },
   });
   const input = { project: p.id, title: 'work', prompt: 'edit' };
   const mergeSource = createHash('sha256').update(source).digest('hex');
@@ -700,3 +702,360 @@ it('rejects forged review data, applies a manual queue policy and picks the last
   const lane = await readLane(ctx, p);
   assert.equal(lane.entries[0].id, fix.id);
 });
+
+/** @param {import('#test/types.d.ts').TestServices} t - Queue with a manual clock
+ * @param {boolean} [autopilot] - Let the series handle enrollment
+ * @param {boolean} [stop] - Stop before work completes
+ * @param {boolean} [pushed] - Publish the work on completion */
+async function enrollment(t, autopilot = true, stop = false, pushed = true) {
+  const ctx = /** @type {ModuleContext} */ (
+    /** @type {unknown} */ ({ ...t, isLeader: () => true, log: console })
+  );
+  const { projects, queue } = t.services;
+  const source = 'https://example.org/repo.git';
+  const p = await projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source,
+    defaultBranch: 'main',
+    pushBranches: true,
+    providerOverrides: {
+      ...(autopilot
+        ? { mergeQueue: { enabled: true } }
+        : { land: { enabled: true } }),
+      review: { enabled: autopilot },
+    },
+  });
+  const mergeSource = createHash('sha256').update(source).digest('hex');
+  const input = { project: p.id, title: 'work', prompt: 'edit' };
+  const actor = { by: 'test' };
+  const head = 'a'.repeat(40);
+  /** @param {string} resultSummary - Verdict
+   * @param {object} metadata - Git evidence */
+  async function finish(resultSummary, metadata) {
+    const job = await queue.lease({ nodeId: 'node' });
+    assert.ok(job);
+    return queue.complete(job.id, job.leaseToken, {
+      resultSummary,
+      metadata: { mergeSource, ...metadata },
+    });
+  }
+  await control(ctx, { action: 'pause', id: p.id }, 'owner', true);
+  const work = await queue.enqueue({ ...input, branch: 'topic' }, actor);
+  if (stop) {
+    await t.services.reviews.stop(work.id);
+  }
+  await finish('Done', {
+    commit: head,
+    pushed,
+    pullRequest: { number: 1, state: 'open' },
+  });
+  const manual = () =>
+    queue.enqueue({ ...input, kind: 'review', parentId: work.id }, actor);
+  return { ctx, p, work, head, input, actor, manual, finish };
+}
+
+for (const autopilot of [true, false]) {
+  for (const count of [0, 1]) {
+    it(`checks blocker count ${count} before automatic enrollment (autopilot ${autopilot})`, async () => {
+      await using t = await createTestServices();
+      const { ctx, p, head, finish, manual } = await enrollment(t, autopilot);
+      const { reviews } = t.services;
+      if (autopilot) {
+        await reviews.tick();
+      } else {
+        await manual();
+      }
+      const review = await finish(
+        autopilot
+          ? `Blocker count: ${count}\nVERDICT: APPROVED ${head}`
+          : `APPROVED\nReviewed commit: ${head}\nBlocker count: ${count}`,
+        { baseCommit: head }
+      );
+      await reviews.tick();
+      const requests = await t.services.kv.keys('merge.reviews');
+      assert.equal(requests.length, count ? 0 : 1);
+      await tick(ctx);
+      const lane = await readLane(ctx, p);
+      assert.deepEqual(
+        lane.entries.map(entry => entry.review),
+        count ? [] : [review.id]
+      );
+      assert.equal(
+        review.metadata.verdict,
+        count ? 'review failed' : 'APPROVED'
+      );
+    });
+  }
+}
+
+it('enrolls the adopted retry even when the newer review finished at the same time', async () => {
+  await using t = await createTestServices();
+  const { ctx, p, work, head, actor, manual, finish } = await enrollment(t);
+  const { queue, reviews, jobs } = t.services;
+  const first = await manual();
+  const lease = await queue.lease({ nodeId: 'node' });
+  assert.ok(lease);
+  await queue.fail(first.id, lease.leaseToken, {
+    error: 'failed',
+    retryable: false,
+  });
+  await manual();
+  await finish(`VERDICT: APPROVED ${head}`, { baseCommit: head });
+  await queue.retry(first.id, actor);
+  await reviews.tick();
+  const adopted = await jobs.get(work.id);
+  assert.equal(adopted.autopilot?.reviewId, first.id);
+  await finish(`VERDICT: APPROVED ${head}`, { baseCommit: head });
+  await reviews.tick();
+  await tick(ctx);
+  await reviews.tick();
+  await tick(ctx);
+  const lane = await readLane(ctx, p);
+  assert.deepEqual(
+    lane.entries.map(entry => entry.review),
+    [first.id]
+  );
+});
+
+for (const replacement of ['work', 'review']) {
+  it(`discards automatic enrollment superseded by newer ${replacement}`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p, work, head, input, actor, finish } = await enrollment(t);
+    const { queue, kv, reviews } = t.services;
+    await reviews.tick();
+    const review = await finish(`VERDICT: APPROVED ${head}`, {
+      baseCommit: head,
+    });
+    await reviews.tick();
+    const [key] = await kv.keys('merge.reviews');
+    const request = await kv.get('merge.reviews', key);
+    if (replacement === 'work') {
+      const commit = 'b'.repeat(40);
+      await queue.enqueue({ ...input, branch: 'topic-r1' }, actor);
+      await finish('Done', { commit, pushed: true });
+      await reviews.tick();
+      await finish('APPROVED', { baseCommit: commit });
+    } else {
+      await queue.enqueue(
+        { ...input, kind: 'review', parentId: work.id },
+        actor
+      );
+      await finish(`VERDICT: APPROVED ${head}`, { baseCommit: head });
+    }
+    await tick(ctx);
+    const lane = await readLane(ctx, p);
+    assert.deepEqual(lane.entries, []);
+    const remaining = await kv.keys('merge.reviews');
+    assert.deepEqual(remaining, []);
+    assert.deepEqual(request, {
+      autopilot: true,
+      project: p.id,
+      id: work.id,
+      head,
+      review: review.id,
+    });
+    if (replacement === 'review') {
+      await reviews.tick();
+      await reviews.tick();
+      await tick(ctx);
+      const fresh = await readLane(ctx, p);
+      const latest = await t.services.jobs.latestReview(work.id);
+      assert.ok(latest && latest.id !== review.id);
+      assert.deepEqual(
+        fresh.entries.map(entry => entry.review),
+        [latest.id]
+      );
+    }
+  });
+}
+
+for (const scenario of ['pending', 'wrong SHA', 'unfinished review']) {
+  it(`rechecks legacy merge enrollment (${scenario})`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p, work, head, manual, finish } = await enrollment(t, false);
+    const queued = await manual();
+    const wrongHead = scenario === 'wrong SHA';
+    const baseCommit = wrongHead ? 'b'.repeat(40) : head;
+    await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+      '{}',
+      queued.id,
+    ]);
+    const review = await finish('APPROVED', { baseCommit });
+    const { kv } = t.services;
+    const [key] = await kv.keys('merge.reviews');
+    if (scenario !== 'unfinished review') {
+      await kv.set('merge.reviews', key, { project: p.id, id: work.id });
+      await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+        JSON.stringify({
+          baseCommit,
+          mergeSource: review.metadata.mergeSource,
+        }),
+        review.id,
+      ]);
+    }
+    await tick(ctx);
+    const lane = await readLane(ctx, p);
+    assert.deepEqual(
+      lane.entries.map(entry => entry.review),
+      wrongHead ? [] : [review.id]
+    );
+    const remaining = await kv.keys('merge.reviews');
+    assert.deepEqual(remaining, []);
+  });
+}
+
+for (const scenario of [
+  'matching',
+  'superseded',
+  'wrong SHA',
+  'wrong source',
+]) {
+  it(`validates the review on a legacy enrollment without a SHA (${scenario})`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p, work, head, manual, finish } = await enrollment(t, false);
+    const { kv } = t.services;
+    const first = await manual();
+    await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+      '{}',
+      first.id,
+    ]);
+    const finished = await finish('APPROVED', {
+      baseCommit: scenario === 'wrong SHA' ? 'b'.repeat(40) : head,
+      ...(scenario === 'wrong source' && { mergeSource: 'different remote' }),
+    });
+    assert.equal(finished.metadata.reviewCommit, undefined);
+    if (scenario === 'superseded') {
+      await manual();
+      await finish('APPROVED', { baseCommit: head });
+    }
+    const keys = await kv.keys('merge.reviews');
+    for (const key of keys) {
+      await kv.delete('merge.reviews', key);
+    }
+    await kv.set('merge.reviews', first.id, {
+      project: p.id,
+      id: work.id,
+      review: first.id,
+    });
+    await tick(ctx);
+    const lane = await readLane(ctx, p);
+    assert.deepEqual(
+      lane.entries.map(entry => entry.review),
+      scenario === 'matching' ? [first.id] : []
+    );
+    const remaining = await kv.keys('merge.reviews');
+    assert.deepEqual(remaining, []);
+  });
+}
+
+for (const wrongHead of [false, true]) {
+  it(`checks a fresh manual approval after stopping autopilot (wrong SHA ${wrongHead})`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p, work, head, manual, finish } = await enrollment(
+      t,
+      true,
+      true
+    );
+    await manual();
+    const review = await finish('APPROVED', {
+      baseCommit: wrongHead ? 'b'.repeat(40) : head,
+    });
+    const add = () =>
+      control(ctx, { action: 'add', id: work.id }, 'owner', true);
+    if (wrongHead) {
+      await assert.rejects(add(), /exact head/);
+    } else {
+      await add();
+      const lane = await readLane(ctx, p);
+      assert.deepEqual(
+        lane.entries.map(entry => entry.review),
+        [review.id]
+      );
+    }
+  });
+}
+
+for (const update of ['push', 'acknowledgement', 'pull request sync']) {
+  it(`keeps an exact manual approval eligible after a job ${update}`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p, work, head, manual, finish, actor } = await enrollment(
+      t,
+      true,
+      false,
+      update !== 'push'
+    );
+    const { jobs, reviews } = t.services;
+    await reviews.stop(work.id);
+    t.clock.advance(1);
+    await manual();
+    const review = await finish('APPROVED', { baseCommit: head });
+    t.clock.advance(1);
+    if (update === 'push') {
+      const current = await jobs.get(work.id);
+      await jobs.recordPush(current, null);
+      await reviews.observe(p.id, String(current.branch), head);
+    } else if (update === 'acknowledgement') {
+      await jobs.ack([work.id], actor);
+    } else {
+      await jobs.recordPullState(work.id, 1, 'closed');
+    }
+    const updated = await jobs.get(work.id);
+    assert.ok(updated.updatedAt > review.createdAt);
+    await control(ctx, { action: 'add', id: work.id }, 'owner', true);
+    const lane = await readLane(ctx, p);
+    assert.deepEqual(
+      lane.entries.map(entry => entry.review),
+      [review.id]
+    );
+  });
+}
+
+for (const status of ['stopped', 'blocked', 'superseded']) {
+  for (const auditRetained of [true, false]) {
+    it(`recovers a legacy ${status} cutoff after acknowledgement (audit retained ${auditRetained})`, async () => {
+      await using t = await createTestServices();
+      const { ctx, p, work, head, manual, finish, actor } = await enrollment(t);
+      const { jobs, audit } = t.services;
+      t.clock.advance(1);
+      const cutoff = t.clock.now();
+      // Migration 034 has already run, but the older daemon writes no cutoff.
+      await t.store.run(
+        'UPDATE jobs SET review_status=?, updated_at=? WHERE id=?',
+        [status, cutoff, work.id]
+      );
+      if (auditRetained) {
+        await audit.record({
+          actor: 'review-autopilot',
+          via: 'daemon',
+          action: 'review.transition',
+          target: work.id,
+          data: { status },
+        });
+      } else {
+        await t.store.run(
+          `INSERT INTO events (at, type, node_id, subject_kind, subject_id, data)
+           VALUES (?, 'job.review', ?, 'job', ?, ?)`,
+          [cutoff, t.nodeId, work.id, JSON.stringify({ status })]
+        );
+      }
+      t.clock.advance(1);
+      await manual();
+      const review = await finish('APPROVED', { baseCommit: head });
+      t.clock.advance(1);
+      await jobs.ack([work.id], actor);
+      const acknowledged = await jobs.get(work.id);
+      assert.ok(acknowledged.updatedAt > review.createdAt);
+      assert.equal(acknowledged.autopilot?.reviewCutoffAt, null);
+
+      await control(ctx, { action: 'add', id: work.id }, 'owner', true);
+      const lane = await readLane(ctx, p);
+      assert.deepEqual(
+        lane.entries.map(entry => entry.review),
+        [review.id]
+      );
+      const recovered = await jobs.get(work.id);
+      assert.equal(recovered.autopilot?.reviewCutoffAt, cutoff);
+    });
+  }
+}

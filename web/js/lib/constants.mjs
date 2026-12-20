@@ -222,6 +222,7 @@ export const PLATFORMS = [
  */
 export const EVENT_TYPES = [
   'job.queued',
+  'job.review',
   'job.leased',
   'job.started',
   'job.progress',
@@ -297,6 +298,8 @@ export const STATUS_EVENTS = [
  * own wording of the action, never a caller's.
  */
 export const SYSTEM_APPROVAL_KINDS = [
+  'review-cap',
+  'approval',
   'mcp-server',
   'unsigned-skill',
   'queue.clear',

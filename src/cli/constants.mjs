@@ -322,7 +322,6 @@ export const DEFAULT_PANE_LINES = 80;
 export const MAX_PANE_LINES = 10_000;
 
 export const MAX_TIMEOUT_MIN = 10_080;
-export const MAX_REVIEW_ROUNDS = 20;
 
 export const QUEUE_TITLE_LENGTH = 120;
 

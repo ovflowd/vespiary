@@ -162,7 +162,7 @@ const pushOnce = async (ctx, id, destination) => {
         branchRules: grant.branchRules,
         account: grant.transport,
         identity,
-        id,
+        id: job.autopilot?.root ?? id,
         recordedBranch: job.branch,
         branch: job.branch,
         commit,

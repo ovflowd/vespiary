@@ -20,6 +20,7 @@ import { createPeopleService } from './people.mjs';
 import { createProjectsService } from './projects.mjs';
 import { createQueueService } from './queue.mjs';
 import { createRequestsService } from './requests.mjs';
+import { createReviewService } from './review/autopilot.mjs';
 import { createRunnersService } from './runners.mjs';
 import { createSamplesService } from './samples.mjs';
 import { createSecretsService } from './secrets.mjs';
@@ -47,45 +48,32 @@ export const createServices = options => {
   const { store, events, log, clock, secrets, paths, nodeId } = options;
   const tx = createTransactor({ store, events, nodeId, clock });
   const deps = { store, events, log, clock, secrets, nodeId, tx };
-  const secretsService = createSecretsService(deps);
-  const settings = createSettingsService(deps, { secrets: secretsService });
-  const git = createGitService(deps, { secrets: secretsService });
-
-  const projects = createProjectsService({
-    ...deps,
-    paths,
-    git,
-    secretsService,
-  });
-  const accounts = createAccountsService(deps, { secrets: secretsService });
-  const services = { settings, projects, accounts };
-  const queue = createQueueService(deps, services, options.queue);
-  const approvals = createApprovalsService(deps, services, options.approvals);
+  const workflow = createWorkflowServices(deps, options);
+  const {
+    settings,
+    projects,
+    approvals,
+    queue,
+    secrets: secretsService,
+  } = workflow;
   const kv = createKvService(deps);
   const audit = createAuditService(deps);
   const requestServices = { paths, projects, settings, approvals, audit };
   const people = withAccessFeed(log, events, createPeopleService(deps));
 
   return {
-    ...services,
-    secrets: secretsService,
-    git,
-    queue,
+    ...workflow,
     jobs: createJobsService({ ...deps, paths }, { projects }),
     requests: createRequestsService({ ...deps, ...requestServices }),
     board: createBoardService(deps),
     memories: createMemoriesService(deps, settings),
     people,
-    approvals,
     runners: createRunnersService(deps, {
       secrets: secretsService,
       queue,
       approvals,
     }),
-    fileRemotes: createFileRemotesService({
-      ...deps,
-      secretsService,
-    }),
+    fileRemotes: createFileRemotesService({ ...deps, secretsService }),
     sourceWrites: createSourceWritesService(deps),
     integrationCache: createIntegrationCacheService(deps),
     webChat: createWebChatService({ ...deps, people }),
@@ -103,6 +91,41 @@ export const createServices = options => {
     leases: createLeasesService(deps),
     health: storeHealth(store),
     backup: createBackupService({ store, paths, clock }),
+  };
+};
+
+/**
+ * Wires the project, approval, queue and review services together.
+ * @param {import('./types.d.ts').ServiceDeps} deps - Shared service dependencies
+ * @param {CreateServicesOptions} options - Paths and workflow tuning
+ */
+const createWorkflowServices = (deps, options) => {
+  const { paths } = options;
+  const secretsService = createSecretsService(deps);
+  const settings = createSettingsService(deps, { secrets: secretsService });
+  const git = createGitService(deps, { secrets: secretsService });
+
+  const projects = createProjectsService({
+    ...deps,
+    paths,
+    git,
+    secretsService,
+  });
+  const accounts = createAccountsService(deps, { secrets: secretsService });
+  const services = { settings, projects, accounts };
+  const approvals = createApprovalsService(deps, services, options.approvals);
+  const queue = createQueueService(
+    deps,
+    { ...services, approvals },
+    options.queue
+  );
+  return {
+    ...services,
+    secrets: secretsService,
+    git,
+    approvals,
+    queue,
+    reviews: createReviewService({ ...deps, ...services, approvals, queue }),
   };
 };
 

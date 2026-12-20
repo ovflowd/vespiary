@@ -36,6 +36,9 @@ import * as requestWaiting from './035_request_waiting.mjs';
 import * as legacyRequestApprovals from './036_legacy_request_approvals.mjs';
 import * as reviewReportPrivacy from './037_review_report_privacy.mjs';
 import * as jobMemory from './038_job_memory.mjs';
+import * as reviewAutopilot from './039_review_autopilot.mjs';
+import * as reviewAttempt from './040_review_attempt.mjs';
+import * as reviewCutoff from './041_review_cutoff.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -79,4 +82,7 @@ export const MIGRATIONS = [
   legacyRequestApprovals,
   reviewReportPrivacy,
   jobMemory,
+  reviewAutopilot,
+  reviewAttempt,
+  reviewCutoff,
 ];

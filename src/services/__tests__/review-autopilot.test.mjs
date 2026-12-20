@@ -1,0 +1,713 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+
+import { createLogger } from '#core/logger.mjs';
+import { createSecrets } from '#core/secrets.mjs';
+import { createTestServices, TEST_KEY } from '#test/services.mjs';
+
+import { createServices } from '../index.mjs';
+import {
+  setup,
+  finish,
+  by,
+  head,
+  next,
+  approved,
+  defect,
+  note,
+  changes,
+} from './review-fixtures.mjs';
+/** @import {TestServices} from '#test/types.d.ts' */
+it('continues the exact branch through a restart, fixes only blockers and approves the new SHA', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t, {
+    reviewer: { provider: 'codex', model: 'gpt-5', effort: 'low' },
+    fix: { provider: 'claude' },
+    checks: 'npm test',
+  });
+  const { reviews, queue, jobs, kv } = t.services;
+  await reviews.tick();
+  const [review] = await queue.list();
+  assert.equal(review.parentId, work.id);
+  assert.equal(review.mode, 'ro');
+  assert.equal(review.baseRef, head);
+  assert.equal(review.effort, 'low');
+  assert.match(review.prompt, /Code review of our own project/);
+  const completed = await finish(t, changes);
+  assert.deepEqual(completed.metadata.blockers, [defect]);
+  const restarted = createServices({
+    ...t,
+    secrets: createSecrets(TEST_KEY),
+    log: createLogger({ level: 'silent' }),
+  });
+  await restarted.reviews.tick();
+  await reviews.tick();
+  const pending = await queue.list();
+  assert.equal(pending.length, 1);
+  const [fix] = pending;
+  assert.equal(fix.metadata.fixCommit, head);
+  assert.equal(fix.metadata.fixBranch, 'topic');
+  assert.equal(fix.mode, 'rw');
+  assert.equal(fix.provider, 'claude');
+  assert.ok(fix.priority > 0);
+  assert.ok(fix.prompt.includes(defect));
+  assert.ok(fix.prompt.includes(changes));
+  assert.equal(fix.branch, work.branch);
+  assert.match(fix.prompt, /npm test/);
+  await finish(t, 'B1 fixed: opens job safely', { commit: next });
+  await reviews.tick();
+  const [verify] = await queue.list();
+  assert.equal(verify.metadata.reviewCommit, next);
+  assert.equal(verify.parentId, fix.id);
+  await finish(t, `VERDICT: APPROVED ${next}`, { baseCommit: next });
+  await reviews.tick();
+  const done = await jobs.get(work.id);
+  assert.equal(done.autopilot?.approvedSha, next);
+  assert.deepEqual(done.autopilot?.history?.[0].minors, [note]);
+  const entries = await kv.keys('merge.reviews');
+  assert.equal(entries.length, 1);
+});
+
+it('attaches an existing review and refuses a concurrent duplicate', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t, { autoQueue: false });
+  const { queue, reviews, jobs, kv } = t.services;
+  const input = {
+    project: work.projectId,
+    kind: /** @type {const} */ ('review'),
+    title: 'manual',
+    prompt: 'inspect',
+    parentId: work.id,
+  };
+  const manual = await queue.enqueue(input, by);
+  await reviews.tick();
+  await assert.rejects(queue.enqueue(input, by), /already covers/);
+  const done = await finish(t, approved);
+  assert.equal(done.id, manual.id);
+  await reviews.tick();
+  const root = await jobs.get(work.id);
+  assert.equal(root.autopilot?.approvedSha, head);
+  const entries = await kv.keys('merge.reviews');
+  assert.deepEqual(entries, []);
+});
+
+it('alerts and retries a refusal only once', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t);
+  const { reviews, jobs, queue } = t.services;
+  await reviews.tick();
+  for (let i = 0; i < 2; i += 1) {
+    const job = await finish(t, 'I cannot review this.');
+    assert.equal(job.metadata.verdict, 'review failed');
+    await reviews.tick();
+  }
+  const done = await jobs.get(work.id);
+  assert.equal(done.autopilot?.status, 'needs owner');
+  const pending = await queue.list();
+  assert.deepEqual(pending, []);
+  assert.equal(t.eventsOf('alert').length, 2);
+});
+
+it('requires a reserved owner decision at the cap', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t, { maxRounds: 1 });
+  const { reviews, approvals, jobs, queue } = t.services;
+  await reviews.tick();
+  await finish(t, changes);
+  await reviews.tick();
+  await reviews.tick();
+  const root = await jobs.get(work.id);
+  assert.equal(root.autopilot?.status, 'needs owner');
+  const pending = await approvals.list({ jobId: work.id });
+  assert.equal(pending.length, 1);
+  await assert.rejects(
+    approvals.create({
+      kind: 'approval',
+      requestedBy: 'agent',
+      summary: 'extend',
+    }),
+    /reserved/
+  );
+  const decision = { by: 'human', via: 'web', approve: true };
+  await assert.rejects(
+    approvals.decide(pending[0].id, { ...decision, roles: ['approver'] }),
+    /owners/
+  );
+  await approvals.decide(pending[0].id, { ...decision, roles: ['owner'] });
+  await reviews.tick();
+  const [fix] = await queue.list();
+  assert.equal(fix.metadata.fixOf, work.id);
+});
+
+it('respects disabled projects, pauses, stops and manual fixes', async () => {
+  await using t = await createTestServices();
+  const { reviews, projects, jobs, queue } = t.services;
+  const work = await setup(t, { template: 'Read our code' });
+  await reviews.tick();
+  const [review] = await queue.list();
+  assert.match(review.prompt, /Read our code/);
+  await projects.update(work.projectId, {
+    providerOverrides: { review: { enabled: false } },
+  });
+  await finish(t, changes);
+  await reviews.tick();
+  const paused = await jobs.get(work.id);
+  assert.equal(paused.autopilot?.status, 'reviewing');
+  await reviews.stop(review.id);
+  await projects.update(work.projectId, { providerOverrides: {} });
+  await reviews.tick();
+  const stopped = await jobs.get(work.id);
+  assert.equal(stopped.autopilot?.status, 'stopped');
+  await assert.rejects(
+    projects.update(work.projectId, {
+      providerOverrides: { review: { maxRounds: 0 } },
+    })
+  );
+});
+
+it('leaves blockers for manual work when auto-fix is disabled', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t, { autoFix: false });
+  await t.services.reviews.tick();
+  await finish(t, changes);
+  await t.services.reviews.tick();
+  const root = await t.services.jobs.get(work.id);
+  assert.equal(root.autopilot?.status, 'blocked');
+});
+
+it('never runs another review against an unchanged fix', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t);
+  const { jobs, reviews, queue } = t.services;
+  await reviews.tick();
+  await finish(t, changes);
+  await reviews.tick();
+  await finish(t, 'B1 fixed: check', { commit: head });
+  await reviews.tick();
+  const root = await jobs.get(work.id);
+  assert.equal(root.autopilot?.status, 'needs owner');
+  const pending = await queue.list();
+  assert.deepEqual(pending, []);
+});
+
+it('does not start disabled projects or work stopped before completion', async () => {
+  await using t = await createTestServices();
+  const { jobs, reviews, queue, projects } = t.services;
+  const disabled = await setup(t, { enabled: false });
+  await projects.update(disabled.projectId, { providerOverrides: {} });
+  const other = await queue.enqueue(
+    {
+      project: disabled.projectId,
+      branch: 'other',
+      title: 'work',
+      prompt: 'edit',
+    },
+    by
+  );
+  await reviews.stop(other.id);
+  await finish(t, 'done', { commit: head });
+  await reviews.tick();
+  const root = await jobs.get(disabled.id);
+  assert.equal(root.autopilot, undefined);
+  const pending = await queue.list();
+  assert.deepEqual(pending, []);
+});
+
+/** @param {TestServices} t - Test store
+ * @param {import('../types.d.ts').Job} work - Requested parent */
+function manualReview(t, work) {
+  return t.services.queue.enqueue(
+    {
+      project: work.projectId,
+      kind: 'review',
+      title: 'manual',
+      prompt: 'inspect',
+      parentId: work.id,
+    },
+    by
+  );
+}
+
+/** @param {TestServices} t - Test store */
+async function fail(t) {
+  const { queue } = t.services;
+  const job = await queue.lease({ nodeId: 'node' });
+  assert.ok(job);
+  return queue.fail(job.id, job.leaseToken, {
+    error: 'failed',
+    retryable: false,
+  });
+}
+
+it('never retries a failed manual review by reusing an older approval', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t);
+  const { reviews, queue, jobs } = t.services;
+  const earlier = await manualReview(t, work);
+  await finish(t, approved);
+  const failed = await manualReview(t, work);
+  await fail(t);
+  await reviews.tick();
+  await reviews.tick();
+  await reviews.tick();
+  const root = await jobs.get(work.id);
+  assert.equal(root.autopilot?.history?.[0].reviewId, failed.id);
+  assert.equal(root.autopilot?.status, 'reviewing');
+  const [fresh] = await queue.list();
+  assert.ok(fresh && fresh.id !== earlier.id && fresh.id !== failed.id);
+});
+
+it('reconsiders a review superseded between completion and the decision', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t);
+  const { reviews, jobs } = t.services;
+  await reviews.tick();
+  await finish(t, approved);
+  const replacement = await manualReview(t, work);
+  await finish(t, changes);
+  await reviews.tick();
+  await reviews.tick();
+  const root = await jobs.get(work.id);
+  assert.equal(root.autopilot?.history?.[0].reviewId, replacement.id);
+  assert.equal(root.autopilot?.status, 'fixing');
+});
+
+for (const state of ['review cancelled', 'needs owner', 'paused']) {
+  it(`accepts a pinned replacement review when the loop is ${state}`, async () => {
+    await using t = await createTestServices();
+    const work = await setup(t, { maxRounds: 1, autoFix: false });
+    const { reviews, queue, jobs, approvals, kv } = t.services;
+    await reviews.tick();
+    const [first] = await queue.list();
+    if (state === 'review cancelled') {
+      await queue.cancel(first.id, by);
+    } else {
+      await finish(t, changes);
+    }
+    await reviews.tick();
+    if (state === 'paused') {
+      await reviews.control(work.id, 'pause');
+    }
+    const before = await jobs.get(work.id);
+    assert.equal(before.autopilot?.status, state);
+    assert.equal(before.autopilot?.reviewId, first.id);
+
+    const replacement = await manualReview(t, work);
+    if (state === 'paused') {
+      const paused = await jobs.get(work.id);
+      assert.equal(paused.autopilot?.status, 'paused');
+      const held = await queue.lease({ nodeId: 'node' });
+      assert.equal(held, null);
+      await reviews.control(work.id, 'resume');
+    }
+    const completed = await finish(t, approved);
+    assert.equal(completed.id, replacement.id);
+    assert.equal(completed.metadata.reviewedSha, head);
+    await reviews.tick();
+    await reviews.tick();
+
+    const root = await jobs.get(work.id);
+    assert.equal(root.autopilot?.status, 'approved');
+    assert.equal(root.autopilot?.reviewId, replacement.id);
+    assert.equal(root.autopilot?.approvedSha, head);
+    assert.equal(root.autopilot?.approvalId, undefined);
+    if (state !== 'review cancelled') {
+      assert.ok(before.autopilot?.approvalId);
+      const withdrawn = await approvals.get(before.autopilot.approvalId);
+      assert.equal(withdrawn.state, 'cancelled');
+    }
+    const [key] = await kv.keys('merge.reviews');
+    const enrollment = await kv.get('merge.reviews', key);
+    assert.equal(enrollment.review, replacement.id);
+    assert.equal(enrollment.head, head);
+  });
+}
+
+/** Arrange a loop whose tracked review is missing or out of date.
+ * @param {TestServices} t - Test store
+ * @param {string} scenario - How the loop reached its hold */
+async function prepareReplacement(t, scenario) {
+  const maxRounds = scenario === 'legacy owner request' ? 1 : 2;
+  const work = await setup(t, { maxRounds });
+  const { reviews, queue } = t.services;
+  await reviews.tick();
+  if (scenario === 'legacy cancellation') {
+    const [first] = await queue.list();
+    await queue.cancel(first.id, by);
+  } else {
+    await finish(t, changes);
+  }
+  await reviews.tick();
+  if (scenario.startsWith('legacy')) {
+    return { work, target: work, commit: head };
+  }
+  const unchanged = scenario === 'unchanged fix while paused';
+  const commit = unchanged ? head : next;
+  const target = await finish(t, unchanged ? 'B1 fixed: check' : 'fixed', {
+    commit,
+  });
+  await reviews.tick();
+  if (unchanged) {
+    await reviews.control(work.id, 'pause');
+  }
+  return { work, target, commit };
+}
+
+for (const scenario of [
+  'legacy cancellation',
+  'legacy owner request',
+  'incomplete fix',
+  'unchanged fix while paused',
+  'replacement with blockers',
+]) {
+  it(`reconciles an untracked pinned review after ${scenario}`, async () => {
+    await using t = await createTestServices();
+    const { work, target, commit } = await prepareReplacement(t, scenario);
+    const { reviews, queue, jobs, approvals } = t.services;
+    const prior = await jobs.get(work.id);
+    const legacy = scenario.startsWith('legacy');
+    if (legacy) {
+      // Simulate enqueue on a daemon that did not attach replacements.
+      await t.store.run('UPDATE jobs SET review_status=NULL WHERE id=?', [
+        work.id,
+      ]);
+    }
+    const replacement = await manualReview(t, target);
+    if (legacy) {
+      assert.ok(prior.autopilot?.status);
+      await t.store.run('UPDATE jobs SET review_status=? WHERE id=?', [
+        prior.autopilot.status,
+        work.id,
+      ]);
+    }
+    if (scenario === 'unchanged fix while paused') {
+      const held = await queue.lease({ nodeId: 'node' });
+      assert.equal(held, null);
+      await reviews.control(work.id, 'resume');
+    }
+    const hasBlockers = scenario === 'replacement with blockers';
+    const report = hasBlockers
+      ? changes.replace(head, commit)
+      : `VERDICT: APPROVED ${commit}`;
+    const completed = await finish(t, report, { baseCommit: commit });
+    assert.equal(completed.id, replacement.id);
+    const restarted = createServices({
+      ...t,
+      secrets: createSecrets(TEST_KEY),
+      log: createLogger({ level: 'silent' }),
+    });
+    await restarted.reviews.tick();
+    await restarted.reviews.tick();
+    const root = await jobs.get(work.id);
+    const pilot = root.autopilot;
+    assert.ok(pilot);
+    assert.equal(pilot.reviewId, replacement.id);
+    assert.equal(pilot.history?.at(-1)?.reviewId, replacement.id);
+    assert.equal(pilot.status, hasBlockers ? 'needs owner' : 'approved');
+    if (prior.autopilot?.approvalId) {
+      const withdrawn = await approvals.get(prior.autopilot.approvalId);
+      assert.equal(withdrawn.state, 'cancelled');
+    }
+    if (hasBlockers) {
+      assert.ok(pilot.approvalId);
+      const request = await approvals.get(pilot.approvalId);
+      assert.equal(request.detail.reviewId, replacement.id);
+      assert.deepEqual(request.detail.choices, ['land', 'another', 'cancel']);
+    } else {
+      assert.equal(pilot.approvalId, undefined);
+      assert.equal(pilot.approvedSha, commit);
+    }
+  });
+}
+
+for (const state of ['denied', 'expired', 'cancelled']) {
+  for (const legacy of [false, true]) {
+    it(`honors an owner request that was ${state} before adopting a ${legacy ? 'completed legacy' : 'queued'} replacement`, async () => {
+      await using t = await createTestServices();
+      const { work, target, commit } = await prepareReplacement(
+        t,
+        legacy ? 'legacy owner request' : 'incomplete fix'
+      );
+      const { reviews, jobs, approvals, kv } = t.services;
+      const prior = await jobs.get(work.id);
+      assert.equal(prior.autopilot?.status, 'needs owner');
+      const approvalId = prior.autopilot?.approvalId;
+      assert.ok(approvalId);
+
+      if (legacy) {
+        // The older daemon could complete a reviewer without attaching it.
+        await t.store.run('UPDATE jobs SET review_status=NULL WHERE id=?', [
+          work.id,
+        ]);
+        await manualReview(t, target);
+        await t.store.run(
+          "UPDATE jobs SET review_status='needs owner' WHERE id=?",
+          [work.id]
+        );
+        await finish(t, approved);
+      }
+
+      await reviews.control(work.id, 'pause');
+      if (state === 'denied') {
+        await approvals.decide(approvalId, {
+          by: 'owner',
+          via: 'web',
+          roles: ['owner'],
+          approve: false,
+        });
+      } else if (state === 'expired') {
+        t.clock.advance(86_400_000);
+        await approvals.expireDue();
+      } else {
+        await approvals.cancel(approvalId, { by: 'owner' });
+      }
+
+      if (!legacy) {
+        await manualReview(t, target);
+      }
+      const paused = await jobs.get(work.id);
+      if (paused.autopilot?.status === 'paused') {
+        await reviews.control(work.id, 'resume');
+      }
+      if (!legacy) {
+        await finish(t, `VERDICT: APPROVED ${commit}`, { baseCommit: commit });
+      }
+      await reviews.tick();
+      await reviews.tick();
+      const root = await jobs.get(work.id);
+      assert.equal(root.autopilot?.status, 'stopped');
+      assert.equal(root.autopilot?.approvalId, undefined);
+      const decision = await approvals.get(approvalId);
+      assert.equal(decision.state, state);
+      const entries = await kv.keys('merge.reviews');
+      assert.deepEqual(entries, []);
+    });
+  }
+}
+
+it('keeps owner control after both attempts fail despite a manual retry', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t);
+  const { reviews, queue, jobs } = t.services;
+  await reviews.tick();
+  await fail(t);
+  await reviews.tick();
+  const last = await fail(t);
+  await reviews.tick();
+  const failed = await jobs.get(work.id);
+  assert.equal(failed.autopilot?.status, 'needs owner');
+  await queue.retry(last.id, by);
+  await finish(t, approved);
+  await reviews.tick();
+  const root = await jobs.get(work.id);
+  assert.equal(root.autopilot?.status, 'needs owner');
+});
+
+it('prefers a reactivated review over a newer completed approval', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t);
+  const { reviews, queue, jobs } = t.services;
+  const first = await manualReview(t, work);
+  await fail(t);
+  await manualReview(t, work);
+  await finish(t, approved);
+  await queue.retry(first.id, by);
+  await reviews.tick();
+  const root = await jobs.get(work.id);
+  assert.equal(root.autopilot?.reviewId, first.id);
+});
+
+for (const action of /** @type {const} */ (['retry', 'resume'])) {
+  it(`continues the current automatic fix after ${action}`, async () => {
+    await using t = await createTestServices();
+    const work = await setup(t);
+    const { queue, reviews, jobs } = t.services;
+    await reviews.tick();
+    await finish(t, changes);
+    await reviews.tick();
+    const [fix] = await queue.list();
+    if (action === 'retry') {
+      await fail(t);
+    } else {
+      await queue.cancel(fix.id, by);
+    }
+    await reviews.tick();
+    await queue[action](fix.id, by);
+    const root = await jobs.get(work.id);
+    assert.equal(root.autopilot?.status, 'fixing');
+    await finish(t, 'B1 fixed: opens job safely', { commit: next });
+    await reviews.tick();
+    const [verify] = await queue.list();
+    assert.equal(verify.parentId, fix.id);
+    assert.equal(verify.metadata.reviewCommit, next);
+  });
+
+  it(`rejoins a cancelled review on ${action} unless permanently stopped`, async () => {
+    await using t = await createTestServices();
+    const work = await setup(t);
+    const { queue, reviews, jobs } = t.services;
+    await reviews.tick();
+    const [review] = await queue.list();
+    await queue.cancel(review.id, by);
+    await reviews.tick();
+    await queue[action](review.id, by);
+    const root = await jobs.get(work.id);
+    assert.equal(root.autopilot?.status, 'reviewing');
+    await queue.cancel(review.id, by);
+    await reviews.tick();
+    await reviews.stop(work.id);
+    await queue[action](review.id, by);
+    await finish(t, approved);
+    await reviews.tick();
+    const stopped = await jobs.get(work.id);
+    assert.equal(stopped.autopilot?.status, 'stopped');
+  });
+
+  it(`checks the underlying parent on review ${action} even for legacy rows`, async () => {
+    await using t = await createTestServices();
+    const work = await setup(t);
+    const { queue } = t.services;
+    const first = await manualReview(t, work);
+    await finish(t, approved);
+    const nested = await manualReview(t, first);
+    await queue.cancel(nested.id, by);
+    await t.store.run('UPDATE jobs SET parent_id=? WHERE id=?', [
+      first.id,
+      nested.id,
+    ]);
+    const direct = await manualReview(t, work);
+    await assert.rejects(queue[action](nested.id, by), /already covers/);
+    await queue.cancel(direct.id, by);
+    const resumed = await queue[action](nested.id, by);
+    assert.equal(resumed.parentId, work.id);
+  });
+}
+
+it('records and adopts a review of a review under the canonical work id', async () => {
+  await using t = await createTestServices();
+  const work = await setup(t);
+  const first = await manualReview(t, work);
+  await assert.rejects(manualReview(t, first), /already covers/);
+  await finish(t, changes);
+  const nested = await manualReview(t, first);
+  assert.equal(nested.parentId, work.id);
+  await assert.rejects(manualReview(t, work), /already covers/);
+  await t.services.reviews.tick();
+  const root = await t.services.jobs.get(work.id);
+  assert.equal(root.autopilot?.reviewId, nested.id);
+});
+
+for (const child of ['fix', 'review']) {
+  it(`continues a ${child} retried while the series is paused`, async () => {
+    await using t = await createTestServices();
+    const work = await setup(t);
+    const { queue, reviews, jobs } = t.services;
+    await reviews.tick();
+    if (child === 'fix') {
+      await finish(t, changes);
+      await reviews.tick();
+      await fail(t);
+    } else {
+      const [job] = await queue.list();
+      await queue.cancel(job.id, by);
+    }
+    await reviews.tick();
+    const before = await jobs.get(work.id);
+    const id =
+      child === 'fix' ? before.autopilot?.workId : before.autopilot?.reviewId;
+    assert.ok(id);
+    await reviews.control(work.id, 'pause');
+    await queue.retry(id, by);
+    const held = await queue.lease({ nodeId: 'node' });
+    assert.equal(held, null);
+    await reviews.control(work.id, 'resume');
+    if (child === 'fix') {
+      await finish(t, 'B1 fixed: opens job safely', { commit: next });
+      await reviews.tick();
+      const [verify] = await queue.list();
+      assert.equal(verify?.metadata.reviewCommit, next);
+      await finish(t, `VERDICT: APPROVED ${next}`, { baseCommit: next });
+    } else {
+      await finish(t, approved);
+    }
+    await reviews.tick();
+    const after = await jobs.get(work.id);
+    assert.equal(after.autopilot?.approvedSha, child === 'fix' ? next : head);
+  });
+}
+
+for (const [hold, legacy] of [
+  ['pause', false],
+  ['global pause', false],
+  ['cancel', false],
+  ['global pause', true],
+  ['cancel', true],
+]) {
+  it(`applies ${hold} to a matching manual reviewer before the first tick (legacy ${legacy})`, async () => {
+    await using t = await createTestServices();
+    const work = await setup(t);
+    const { queue, reviews, settings, jobs } = t.services;
+    const manual = await manualReview(t, work);
+    assert.equal(manual.autopilot?.root, work.id);
+    if (legacy) {
+      await t.store.run('UPDATE jobs SET review_root=NULL WHERE id=?', [
+        manual.id,
+      ]);
+    }
+    if (hold === 'global pause') {
+      await settings.update('swarm', { review: { paused: true } }, by);
+    } else {
+      await reviews.control(work.id, hold === 'cancel' ? 'cancel' : 'pause');
+    }
+    const held = await queue.lease({ nodeId: 'node' });
+    assert.equal(held, null);
+    if (hold === 'cancel') {
+      const cancelled = await jobs.get(manual.id);
+      assert.equal(cancelled.state, 'cancelled');
+    }
+  });
+}
+
+for (const provider of ['claude', null, 'invalid-provider']) {
+  it(`completes work with stored review provider ${provider}`, async () => {
+    await using t = await createTestServices();
+    const { queue, projects } = t.services;
+    const work = await setup(t, {}, 'first');
+    const job = await queue.enqueue(
+      {
+        project: work.projectId,
+        title: 'work',
+        prompt: 'edit',
+        branch: 'second',
+      },
+      by
+    );
+    const lease = await queue.lease({ nodeId: 'node' });
+    assert.equal(lease?.id, job.id);
+    await t.store.run('UPDATE projects SET provider_overrides=? WHERE id=?', [
+      JSON.stringify({ review: { enabled: false, provider } }),
+      work.projectId,
+    ]);
+    const result = await queue.complete(job.id, lease.leaseToken, {
+      resultText: 'done',
+      metadata: { commit: head },
+    });
+    assert.equal(result.state, 'succeeded');
+    assert.equal(result.autopilot, undefined);
+    if (provider === 'invalid-provider') {
+      const damaged = await projects.invalidSettings();
+      assert.deepEqual(damaged, ['demo']);
+    } else {
+      const [project] = await projects.list();
+      assert.equal(project?.id, work.projectId);
+      assert.deepEqual(project.providerOverrides.review, {
+        enabled: false,
+        ...(provider && { reviewer: { provider } }),
+      });
+      const edited = await projects.update(work.projectId, {
+        setupCommand: 'npm ci',
+      });
+      assert.equal(edited.setupCommand, 'npm ci');
+    }
+  });
+}

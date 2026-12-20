@@ -7,8 +7,8 @@ import {
 } from '../constants.mjs';
 import { completionOutcome } from '../job-model.mjs';
 import { suggestMemories } from '../memories.mjs';
-import { enrollReview } from '../merge-policy.mjs';
 import { closeObsolete } from '../request-maintenance.mjs';
+import { onCompletion } from '../review/completion.mjs';
 import { retainUsageLease, startUsage } from '../usage-lease.mjs';
 import { toJson } from '../utils.mjs';
 import { applyFailure } from './failure.mjs';
@@ -119,7 +119,7 @@ export const complete = async (deps, id, token, result = {}) => {
     const now = clock.now();
     const { metadata, pushError, pushSkipped } = completionOutcome(row, result);
     await recordMemory(deps, row, result.memory);
-    await enrollReview(deps, row, result, now);
+    await onCompletion(deps, row, { ...result, metadata }, now);
     await store.run(
       `UPDATE jobs SET state = 'succeeded', exit_code = ?, result_summary = ?, error = NULL, finished_at = ?,
          updated_at = ?, lease_token = NULL, lease_expires_at = NULL, metadata = ?

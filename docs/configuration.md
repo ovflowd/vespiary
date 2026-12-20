@@ -235,9 +235,10 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | `swarm.maxAttempts`            | `3`                     | Tries before a failing job is parked                                                                              |
 | `swarm.defaultMode`            | `rw`                    | `rw` (worktree on a branch) or `ro` (read-only)                                                                   |
 | `swarm.jobTimeoutMin`          | `240`                   | A job running longer is stopped and fails                                                                         |
-| `swarm.review.enabled`         | `true`                  | The orchestrator reviews finished work with a review job                                                          |
-| `swarm.review.provider`        | `null`                  | Provider for review jobs; `null` uses the job's own. A different one catches different mistakes.                  |
-| `swarm.review.maxRounds`       | `5`                     | Review rounds before the orchestrator stops and asks a human                                                      |
+| `swarm.review.paused`          | `false`                 | Pause all review loops and hold queued reviews and fixes, even on projects with overrides                         |
+| `swarm.review.enabled`         | `true`                  | The daemon starts [review autopilot](review-autopilot.md) for finished work                                       |
+| `swarm.review.provider`        | `null`                  | Provider for review jobs. `null` inherits the swarm provider.                                                     |
+| `swarm.review.maxRounds`       | `7`                     | Review rounds before the daemon asks the owner                                                                    |
 | `swarm.effort`                 | unset                   | Default reasoning effort for this provider                                                                        |
 | `swarm.nodeModels`             | unset                   | Node preferences, an array of `{ nodeId, provider, model, effort }` entries managed under Nodes → Model settings  |
 | `swarm.fallbackEfforts`        | unset                   | Effort by exact fallback target, for example `{"claude:opus":"max"}`                                              |

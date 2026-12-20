@@ -1,5 +1,6 @@
 import { idParams, samplesQuery } from '#api/helpers.mjs';
 import { recoverySchema } from '#api/routes/job-push.mjs';
+import { reviewControl } from '#api/routes/job-review.mjs';
 import { listQuery, tailQuery } from '#api/routes/jobs.mjs';
 import { controls } from '#git/merge.mjs';
 import { removeSchema } from '#services/jobs.mjs';
@@ -41,6 +42,30 @@ const jobFile = (file, summary, what = '') => ({
 
 /** @type {Operation[]} */
 export const JOB_OPERATIONS = [
+  {
+    method: 'POST',
+    path: `${V1}/jobs/:id/review-loop`,
+    id: 'controlReviewLoop',
+    body: reviewControl,
+    tag: 'Jobs',
+    summary: 'Pause, resume or cancel a review loop',
+    description:
+      'Pause holds new rounds and queued children. Cancel also cancels the active review or fix.',
+    roles: ADMIN,
+    params: idParams,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/jobs/:id/stop-autopilot`,
+    id: 'stopReviewAutopilot',
+    body: 'none',
+    tag: 'Jobs',
+    summary: 'Stop review autopilot for a job',
+    description:
+      'Stop future automatic rounds for this work or one of its reviews or fixes. Existing jobs keep their queue state.',
+    roles: ADMIN,
+    params: idParams,
+  },
   {
     method: 'POST',
     path: `${V1}/jobs/:id/recover-push`,

@@ -69,6 +69,8 @@ export interface PostgresStoreOptions {
 }
 
 export interface Migration {
+  /** Earlier id of the same migration on a development branch. */
+  previousId?: string;
   id: string;
   sqlite: string;
   postgres: string;

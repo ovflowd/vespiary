@@ -59,6 +59,7 @@
   "files": [
     "THIRD_PARTY_NOTICES",
     "bin/",
+    "docs/review-prompt.md",
     "src/",
     "web/",
     "!**/__tests__",

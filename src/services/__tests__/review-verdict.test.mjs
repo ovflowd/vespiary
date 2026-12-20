@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+
+import { parseVerdict } from '../review/verdict.mjs';
+
+const head = 'a'.repeat(40);
+const next = 'b'.repeat(40);
+
+const defect =
+  '1. src/job.mjs:90 — crash\nRelease blocker: yes\nReproduction: open a job\nSuggested fix: check the value';
+const note =
+  '2. src/job.mjs:12 — naming\nRelease blocker: no\nReproduction: read line 12\nSuggested fix: rename';
+const changes = `CHANGES REQUESTED\nReviewed commit: ${head}\n${defect}\n${note}`;
+
+/** @param {string} report - Sample review */
+const parse = report => parseVerdict(report, head, head);
+
+it('reads legacy headers, explicit severity, Markdown and tables', () => {
+  assert.equal(parse('APPROVED').verdict, 'APPROVED');
+  assert.deepEqual(parse('BLOCKER src/x:2 crashes').blockers, [
+    'BLOCKER src/x:2 crashes',
+  ]);
+  assert.deepEqual(parse(changes), {
+    verdict: 'CHANGES REQUESTED',
+    reviewedSha: head,
+    blockers: [defect],
+    minors: [note],
+  });
+  assert.equal(
+    parse('APPROVED\n**Release blocker: yes**\nx:1 crash').blockers.length,
+    1
+  );
+  assert.equal(parse(`CHANGES REQUESTED\n${note}`).verdict, 'APPROVED');
+  const numbered =
+    'BLOCKER src/x:2 crashes\nReproduction:\n1. Open a file\n2. Save it\nFix: lock first';
+  assert.deepEqual(parse(numbered).blockers, [numbered]);
+  const table = parse(`## CHANGES REQUESTED
+| File | Release blocker | Reproduction | Fix |
+| --- | --- | --- | --- |
+| a:5 | **yes** | save | lock |
+| b:7 | no | view | rename |`);
+  assert.deepEqual(table.blockers, ['| a:5 | **yes** | save | lock |']);
+  assert.deepEqual(table.minors, ['| b:7 | no | view | rename |']);
+  assert.equal(parse('APPROVED\n| Release blocker | yes |').blockers.length, 1);
+});
+
+it('fails closed on refusals, ambiguous changes and conflicting commit evidence', () => {
+  for (const text of [
+    '',
+    'Looks good',
+    'BLOCKER',
+    'APPROVED\nRelease blocker: maybe',
+    'APPROVED\nReviewed commit: abc123',
+    'APPROVED\nI did not inspect the code.',
+    'CHANGES REQUESTED',
+    'APPROVED\nNo code inspected',
+    'APPROVED\nI cannot assist with this',
+    `APPROVED\nReviewed commit: ${next}`,
+  ]) {
+    assert.equal(parse(text).verdict, 'review failed');
+  }
+  assert.equal(parseVerdict('APPROVED', head, next).reviewedSha, null);
+});
+
+it('requires blocker summaries to agree with the verdict and findings', () => {
+  for (const report of [
+    `APPROVED\nRelease blockers: 1\n${defect}`,
+    `CHANGES REQUESTED\n## Blockers (2)\n${defect}`,
+    `CHANGES REQUESTED\nBlocker count: 1\n${note}`,
+    `CHANGES REQUESTED\nBlockers: none\n${defect}`,
+    `APPROVED\nBlocker count: 1\nBlocker count: 0`,
+  ]) {
+    assert.equal(parse(report).verdict, 'review failed', report);
+  }
+  assert.deepEqual(
+    parse(`CHANGES REQUESTED\nBlocker count: 1\n${defect}`).blockers,
+    [defect]
+  );
+});
+
+it('rejects conditional headers, refusals and incomplete or contradictory findings', () => {
+  for (const report of [
+    'APPROVED if the tests pass',
+    'APPROVED (pending checks)',
+    "APPROVED\nI can't do this review.",
+    'APPROVED\nI was unable to complete the review.',
+    'APPROVED\nI have not reviewed the code.',
+    'APPROVED\nI must decline this request.',
+    'APPROVED\nCHANGES REQUESTED',
+    `APPROVED\n1. Defect\nSeverity: HIGH\n${note}`,
+    `APPROVED\n1. Defect — Release blocker: unclear\n${note}`,
+    `APPROVED\n1. Defect\nRelease blocker: no or yes\n${note}`,
+    `APPROVED\n1. Defect\nsrc/file:2\n${note}`,
+    `APPROVED\n1. MINOR: naming\nRelease blocker: yes\n${note}`,
+    'APPROVED\nRelease blocker: no',
+    'APPROVED\n| File | Release blocker |\n| --- | --- |\n| x:1 | maybe |\n| y:2 | no |',
+    `APPROVED\nReviewed commit: ${head}\n${note}\nReviewed SHA: ${next}`,
+    `APPROVED\nReviewed commit: ${head}\n${note}\nCommit: ${next}`,
+  ]) {
+    assert.equal(parse(report).verdict, 'review failed', report);
+  }
+});
+
+it('separates numbered findings from report headers, counts and reproductions', () => {
+  const first =
+    '1. Crash\nsrc/file:3\nRelease blocker: yes\nReproduction: foo || bar\nSuggested fix: guard';
+  const second =
+    '2. Naming\nsrc/other:10\nRelease blocker: no\nReproduction: read\nSuggested fix: rename';
+  const result = parse(
+    `BLOCKER\nReviewed commit: ${head}\n${first}\n${second}`
+  );
+  assert.deepEqual(result.blockers, [first]);
+  assert.deepEqual(result.minors, [second]);
+  const legacy = parse(`BLOCKER\nReviewed commit: ${head}\n1. src/x:2 crashes`);
+  assert.deepEqual(legacy.blockers, ['1. src/x:2 crashes']);
+  assert.equal(
+    parse(`BLOCKER\nReviewed commit: ${head}`).verdict,
+    'review failed'
+  );
+  assert.equal(
+    parse(
+      `APPROVED\n## Blocker findings\nBlocker count: 0\n## MINOR\n${second}`
+    ).verdict,
+    'APPROVED'
+  );
+});
+
+it('distinguishes finding commit evidence from named historical references', () => {
+  for (const evidence of [
+    `Reviewed commit ${next}`,
+    `Reviewed SHA: ${next}`,
+    `(${next})`,
+  ]) {
+    const value = parse(
+      `APPROVED\nReviewed commit: ${head}\n${note}\n${evidence}`
+    );
+    assert.equal(value.verdict, 'review failed', evidence);
+  }
+  const value = parse(
+    `APPROVED\nReviewed commit: ${head} against ${next}\n${note}\nPrior commit: ${next}`
+  );
+  assert.equal(value.verdict, 'APPROVED');
+});
+
+it('does not turn a blocker section without findings into a writable fix', () => {
+  const value = parse(`APPROVED\n## Blockers\nNone.\n## Minor\n${note}`);
+  assert.deepEqual(value.blockers, []);
+  assert.deepEqual(value.minors, [note]);
+});
+
+it('rejects unknown severity labels and absent review access', () => {
+  for (const text of [
+    "I don't have access to the repository.",
+    'I have to decline the review.',
+    'No review was carried out.',
+    `[MAJOR] src/x:8 crash\n${note}`,
+    `1. No severity specified\n${note}`,
+    `1. Trouble\nRelease blocker: no\nSuggested fix:\n${note}`,
+  ]) {
+    assert.equal(parse(`APPROVED\n${text}`).verdict, 'review failed', text);
+  }
+});

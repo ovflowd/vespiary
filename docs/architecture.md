@@ -171,10 +171,11 @@ The orchestrator agent runs in the tmux session `vespiary-orchestrator` on its o
 `AGENTS.md`) is built from Vespiary's prompt, `orchestrator.promptAppend` and the project list. It
 reaches Vespiary only through MCP, with an `orchestrator` token.
 
-It plans and delegates through MCP: it reads requests and finished jobs, queues jobs and reviews,
-publishes the board, and asks people with `notify_humans` or `request_approval`. Reviews are jobs of
-kind `review` with a parent. Its instructions cap the rounds at `swarm.review.maxRounds`, so a
-review never loops forever. A writable follow-up records the source job as its parent and in
+It plans and delegates through MCP, answers requests, handles failures, publishes the board
+and asks people with `notify_humans` or `request_approval`. The leader runs
+[review autopilot](review-autopilot.md) independently. It saves the series on the original work
+job and queues each new job in the same transaction as the round transition.
+A writable follow-up records the source job as its parent and in
 `metadata.fixOf`. Its branch starts at the source tip, or at the current base if that tip is
 already an ancestor. The recorded commit is the minimum history for a fix. Stale ancestors
 are skipped, divergent tips and occupied fix branches fail. A review defaults to read-only

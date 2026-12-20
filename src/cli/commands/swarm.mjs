@@ -3,11 +3,12 @@ import { InvalidArgumentError } from 'commander';
 import {
   MAX_CONCURRENT_JOBS,
   MAX_JOB_ATTEMPTS,
+  MAX_REVIEW_ROUNDS,
   PROVIDER_IDS,
 } from '#config/constants.mjs';
 
 import { choice, intArg } from '../arguments.mjs';
-import { MAX_REVIEW_ROUNDS, MAX_TIMEOUT_MIN } from '../constants.mjs';
+import { MAX_TIMEOUT_MIN } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { patchSection } from '../settings.mjs';
 import { parseProviderSpec } from '../values.mjs';
@@ -122,11 +123,10 @@ const SETTERS = [
   },
   {
     name: 'review',
-    description:
-      'adversarial review of job results: on, off, rounds <n>, provider <id|default>',
+    description: 'review autopilot: on, off, rounds <n>, provider <id|default>',
     args: [
       ['<action>', 'on|off|rounds|provider'],
-      ['[value]', 'rounds: 1-20; provider: an id or default'],
+      ['[value]', `rounds: 1-${MAX_REVIEW_ROUNDS}; provider: an id or default`],
     ],
     toPatch: reviewPatch,
   },

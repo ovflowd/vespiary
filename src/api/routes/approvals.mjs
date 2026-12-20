@@ -24,6 +24,7 @@ const STEP_UP_MAX_AGE_MS = 5 * MINUTE_MS;
 export const refParams = z.strictObject({ ref: z.string().min(1).max(100) });
 
 export const decisionBody = z.strictObject({
+  reviewChoice: z.enum(['land', 'another']).optional(),
   confirm: z.string().min(1).max(100).optional(),
 });
 
@@ -157,7 +158,11 @@ const decide = action =>
     const auth = authOf(request);
 
     const pending = await visibleApproval(ctx.services, auth, ref);
-    const { confirm } = validate(decisionBody, request.body ?? {}, 'body');
+    const { confirm, reviewChoice } = validate(
+      decisionBody,
+      request.body ?? {},
+      'body'
+    );
     const now = ctx.clock.now();
     const passkey =
       action === 'approve' &&
@@ -173,6 +178,7 @@ const decide = action =>
     const { selfDecision, ...approval } = await ctx.services.approvals.decide(
       pending.id,
       {
+        reviewChoice,
         passkeyConfirmed: Boolean(passkey),
         approve: action === 'approve',
         by: auth.actor,
@@ -187,6 +193,7 @@ const decide = action =>
       target: approval.ref,
       data: {
         kind: approval.kind,
+        reviewChoice,
         ...(selfDecision && {
           selfDecision,
           selfApproved: true,

@@ -105,7 +105,7 @@ The rest are groups of subcommands:
   `model`, `clear`. `rerun <id>` queues a finished job again as a new job and leaves the original as it is,
   and `ls --search <text>` keeps the jobs whose title, prompt, id or branch contains the text,
   ignoring case
-- `jobs`, in every state: `ls`, `show`, `push`, `logs`, `result`, `usage`, `samples`, `rm`. A job whose
+- `jobs`, in every state: `ls`, `show`, `push`, `logs`, `result`, `usage`, `samples`, `stop-autopilot`, `rm`. A job whose
   branch was not pushed shows `succeeded, not pushed` in `ls` and the reason in `show`.
   An admin can run `vespiary jobs push <id>` on the node that ran a successful read-write job.
   It pushes the saved commit with the current project credentials, even if automatic pushing

@@ -54,10 +54,11 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   ),
   'swarm.maxConcurrentJobs':
     'Per node. A node can override it with its own capacity.',
+  'swarm.review.paused':
+    'Pause all review loops, including projects with their own review settings.',
   'swarm.review.provider':
-    'Provider for adversarial review jobs. Leave empty to use the swarm provider.',
-  'swarm.review.maxRounds':
-    'Review rounds before the orchestrator must decide.',
+    'Provider for read-only review jobs. Leave empty to use the swarm provider.',
+  'swarm.review.maxRounds': 'Review rounds before the owner must decide.',
   'dashboard.rpId':
     'Passkey relying-party id (a host name). Changing it invalidates existing passkeys.',
   'dashboard.origins':

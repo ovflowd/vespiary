@@ -8,7 +8,12 @@ import { toast } from '../../lib/toast.mjs';
 /** @import { ApprovalFacts, Decision } from '../../components/approval-card.mjs' */
 
 /** What the toast says after each decision. */
-const DECIDED = { approve: 'approved', deny: 'denied', cancel: 'withdrawn' };
+const DECIDED = {
+  land: 'authorized for landing',
+  approve: 'approved',
+  deny: 'denied',
+  cancel: 'withdrawn',
+};
 
 /**
  * Asks before approving, with what approving does: an approval cannot be
@@ -59,6 +64,14 @@ const confirmed = (approval, decision, facts) => {
   if (decision === 'approve') {
     return confirmApprove(approval, facts);
   }
+  if (decision === 'land') {
+    return confirmAction({
+      title: `Land ${approval.detail.head} as is?`,
+      body: 'Accept the outstanding findings on this exact commit and record MINOR follow-ups. Merge queue checks and landing permissions still apply.',
+      confirmLabel: 'Land as is',
+      danger: true,
+    });
+  }
 
   return decision === 'cancel'
     ? confirmWithdraw(approval)
@@ -85,7 +98,12 @@ export const decideApproval = async (approval, decision, facts = {}) => {
   }
 
   const ref = encodeURIComponent(approval.ref);
-  if (decision === 'approve') {
+  if (decision === 'land') {
+    await api.post(`/approvals/${ref}/approve`, {
+      confirm: approval.ref,
+      reviewChoice: 'land',
+    });
+  } else if (decision === 'approve') {
     await api.post(`/approvals/${ref}/approve`, { confirm: approval.ref });
   } else if (decision === 'deny') {
     await api.post(`/approvals/${ref}/deny`, { confirm: approval.ref });

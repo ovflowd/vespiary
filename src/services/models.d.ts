@@ -18,6 +18,7 @@ export type QueueMove = (typeof QUEUE_MOVES)[number];
 export type NodeCapability = (typeof NODE_CAPABILITIES)[number];
 
 export interface Job {
+  autopilot?: import('./review/autopilot.mjs').Autopilot;
   id: string;
   projectId: string;
   title: string;
@@ -237,6 +238,7 @@ export interface AccountTestResult {
 export type { AccountTester } from '#providers/types.d.ts';
 
 export interface PickOptions {
+  preferSubscription?: boolean;
   /** An account the run must use. */
   pinned?: string | null;
   /** An account to keep while it is a candidate (a session to resume lives in its home). */

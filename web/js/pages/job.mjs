@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { ReviewHistory } from '../components/autopilot.mjs';
 import { ActionButton } from '../components/buttons.mjs';
 import { SelectField } from '../components/fields.mjs';
 import { JobActions } from '../components/job-actions.mjs';
@@ -170,6 +171,7 @@ const JobView = ({ job, reload, tab, setTab }) =>
             <//>`
           : null
       }
+      <${ReviewHistory} job=${job} reload=${reload} />
       <${JobApprovals} jobId=${job.id} />
       ${job.catalog ? html`<${JobCatalog} catalog=${job.catalog} />` : null}
       <${PushNotice} reason=${job.pushError} />

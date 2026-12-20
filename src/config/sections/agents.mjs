@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
-import { MAX_CONCURRENT_JOBS, MAX_JOB_ATTEMPTS } from '../constants.mjs';
+import {
+  MAX_CONCURRENT_JOBS,
+  MAX_JOB_ATTEMPTS,
+  MAX_REVIEW_ROUNDS,
+} from '../constants.mjs';
 import { effort, validEffort } from '../effort.mjs';
 import {
   envMap,
@@ -143,12 +147,31 @@ export const swarmSchema = z
       .strictObject({
         enabled: z.boolean().default(true),
         provider: providerId.nullable().default(null),
-        maxRounds: positiveInt.max(20).default(5),
+        paused: z.boolean().default(false),
+        maxRounds: positiveInt
+          .max(MAX_REVIEW_ROUNDS)
+          .default(MAX_REVIEW_ROUNDS),
       })
       .prefault({}),
   })
   .refine(validEffort, 'Unsupported swarm effort')
   .prefault({});
+
+/**
+ * rc.3 allowed up to twenty rounds. Keep sparse overrides sparse and let
+ * validation reject values that were never valid.
+ * @param {any} value - Stored swarm settings or project overrides
+ */
+export function storedReviewLimits(value) {
+  const limit = value?.review?.maxRounds;
+  if (Number.isInteger(limit) && limit > MAX_REVIEW_ROUNDS && limit <= 20) {
+    return {
+      ...value,
+      review: { ...value.review, maxRounds: MAX_REVIEW_ROUNDS },
+    };
+  }
+  return value;
+}
 
 const providerCommon = {
   preferredModels: z.array(modelId).default([]),

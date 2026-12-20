@@ -1,6 +1,8 @@
 import { modelId } from '#config/fields.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
+import { structuredVerdict } from './review/reports.mjs';
+import { parseVerdict } from './review/verdict.mjs';
 import { fromJson, num } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -53,6 +55,21 @@ const memoryOutcome = row => ({
   }),
 });
 
+/** Maps the persisted review series onto the job.
+ * @param {Row} row - Job data
+ */
+const reviewOutcome = row =>
+  row.review_root || row.review_status
+    ? {
+        autopilot: {
+          root: row.review_root ?? row.id,
+          status: row.review_status,
+          ...fromJson(row.review_data, {}),
+          reviewCutoffAt: num(row.review_cutoff_at),
+        },
+      }
+    : {};
+
 /**
  * Maps a `jobs` row. The lease token is a fencing capability: it is left out
  * here and only handed to the leasing node.
@@ -96,6 +113,7 @@ export const toJob = row => ({
   pid: num(row.pid),
   ...memoryOutcome(row),
   ...branchOutcome(fromJson(row.metadata, {})),
+  ...reviewOutcome(row),
 });
 
 /**
@@ -135,9 +153,20 @@ export function completionOutcome(row, result) {
   }
 
   if (row.kind === 'review') {
-    metadata.reviewBlocked = /^BLOCKER\b/im.test(
-      result.resultText ?? result.resultSummary ?? ''
-    );
+    const text = result.resultText || result.resultSummary || '';
+    metadata.reviewCommit = fromJson(row.metadata, {}).reviewCommit;
+    const parse =
+      row.review_root ||
+      row.created_by === 'review-autopilot' ||
+      /(?:^|\n)VERDICT: /.test(text)
+        ? structuredVerdict
+        : parseVerdict;
+    const parsed = parse(text, metadata.reviewCommit, metadata.baseCommit);
+    Object.assign(metadata, parsed);
+    metadata.reviewBlocked =
+      (!metadata.reviewCommit && /^BLOCKER\b/im.test(text)) ||
+      parsed.blockers.length > 0 ||
+      Boolean(metadata.reviewCommit && !parsed.reviewedSha);
   }
   return branchOutcome(metadata);
 }

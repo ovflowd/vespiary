@@ -1,17 +1,15 @@
-import { mkdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
-import { invalid } from '#core/errors.mjs';
 import { pathExists } from '#core/fs.mjs';
-import { safeSource } from '#git/remote.mjs';
 
 import { chooseBranch, resolveBase, resolveCommit } from './branches.mjs';
+import { mkdirShared } from './clone.mjs';
 import { GIT_TIMEOUTS } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
-import { chmodNoFollow } from './files.mjs';
-import { lockDown } from './repo-guard.mjs';
 
-/** @import { Job, Project } from '#services/types.d.ts' */
+export { syncClone, locateFolder, commonDirOf } from './clone.mjs';
+
+/** @import { Job } from '#services/types.d.ts' */
 /**
  * @import {
  *   AddedWorktree,
@@ -19,94 +17,6 @@ import { lockDown } from './repo-guard.mjs';
  *   WorktreeRequest,
  * } from './types.d.ts'
  */
-
-/**
- * Creates a directory the daemon owns; isolated, the agent's group may pass
- * through it.
- *
- * @param {WorkspaceContext} context - The workspace context
- * @param {string} dir - The directory
- * @returns {Promise<void>}
- */
-const mkdirShared = async (context, dir) => {
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-
-  if (context.isolated) {
-    await chmodNoFollow(dir, 0o710);
-  }
-};
-
-/**
- * Clones a git project's source into its shared clone, or fetches it when the
- * clone exists.
- *
- * @param {WorkspaceContext} context - The workspace context
- * @param {Project} project - A `git` project
- * @param {Record<string, string>} [auth] - The job's git credential, as
- * environment for the commands that reach the remote
- * @returns {Promise<string>} The shared clone's directory
- */
-export const syncClone = async (context, project, auth = {}) => {
-  if (!safeSource(project.source)) {
-    throw invalid('use a credential-free Git URL');
-  }
-  const { isolated, env } = context;
-  const repoDir = context.paths.repo(project.name);
-  const commonDir = join(repoDir, '.git');
-  context.gitDirs.set(repoDir, commonDir);
-  const cloned = await pathExists(commonDir);
-  if (cloned) {
-    // Isolated, the clone's own directory is closed to the group before git
-    // runs in it: an agent could swap its `.git` for one it wrote.
-    if (isolated) {
-      await chmodNoFollow(repoDir, 0o750);
-    }
-
-    const url = await context.probe(
-      ['remote', 'get-url', 'origin'],
-      context.at(repoDir)
-    );
-    if (url !== null && url.trim() !== project.source) {
-      await context.run(
-        ['remote', 'set-url', 'origin', project.source],
-        context.at(repoDir)
-      );
-    }
-
-    const at = context.at(repoDir, GIT_TIMEOUTS.fetch);
-    await context.run(['fetch', '--prune', 'origin'], {
-      ...at,
-      env: { ...at.env, ...auth },
-    });
-  } else {
-    await mkdirShared(context, dirname(repoDir));
-    // Blobless and without a checkout: worktrees fetch the blobs they need, the
-    // shared clone stays small.
-    const shared = isolated ? ['--config', 'core.sharedRepository=group'] : [];
-    await context.run(
-      [
-        'clone',
-        '--filter=blob:none',
-        '--no-checkout',
-        ...shared,
-        '--',
-        project.source,
-        repoDir,
-      ],
-      { env: { ...env, ...auth }, timeoutMs: GIT_TIMEOUTS.clone }
-    );
-
-    if (isolated) {
-      await chmodNoFollow(repoDir, 0o750);
-    }
-  }
-
-  if (isolated) {
-    await lockDown(context, commonDir);
-  }
-
-  return repoDir;
-};
 
 /**
  * The branch an existing worktree has checked out.
@@ -359,39 +269,38 @@ export const addWorktree = async (context, request) => {
   const pinned =
     job.kind === 'review' && typeof job.metadata?.reviewCommit === 'string';
   if (pinned) {
-    const baseCommit = await recordedCommit(
-      context,
-      repoDir,
-      job.metadata?.reviewCommit
-    );
-    if (!existing) {
-      await addDetached(context, request, baseCommit);
-    }
-    const branch = await checkedOutBranch(context, request, gitDir);
-    const options = {
-      cwd: worktree,
-      env: context.worktreeEnv({ root: worktree, commonDir, gitDir }),
-    };
-    const head = await context.run(['rev-parse', 'HEAD'], options);
-    if (branch || head.trim() !== baseCommit) {
-      throw new PermanentJobError(`expected detached review at ${baseCommit}`);
-    }
-    if (existing) {
-      const changes = await context.run(
-        ['status', '--porcelain', '--untracked-files=no'],
-        options
-      );
-      if (changes.trim()) {
-        throw new PermanentJobError('retained review has tracked changes');
-      }
-    }
-    return { branch, baseCommit, created: !existing, gitDir };
+    return pinnedReview(context, request, gitDir, existing);
   }
-
   const baseCommit = await resolveBase(context, repoDir, {
     baseRef: job.baseRef,
     remote,
   });
+  if (
+    job.autopilot &&
+    job.createdBy === 'review-autopilot' &&
+    job.mode === 'rw' &&
+    job.branch &&
+    job.branch === job.metadata.fixBranch
+  ) {
+    // The original worktree can still own the local ref. Keep this checkout
+    // private and publish its commit to the series branch by object ID.
+    const tip = await recordedCommit(context, repoDir, job.metadata.fixCommit);
+    if (!existing) {
+      await addDetached(context, request, tip);
+    } else {
+      const actual = await checkedOutBranch(context, request, gitDir);
+      if (actual) {
+        throw new PermanentJobError('Expected detached continuation');
+      }
+      await verifyFixRetry(context, request, {
+        branch: job.branch,
+        baseCommit: tip,
+        created: false,
+        gitDir,
+      });
+    }
+    return { branch: job.branch, baseCommit, created: !existing, gitDir };
+  }
   if (existing) {
     const branch = await checkedOutBranch(context, request, gitDir);
     const retained = { branch, baseCommit, created: false, gitDir };
@@ -412,53 +321,38 @@ export const addWorktree = async (context, request) => {
   return { branch, baseCommit, created: true, gitDir };
 };
 
-/**
- * Where a path project lives in git: its repository's top level and the folder
- * below it. A folder outside any repository, or not tracked by the one it sits
- * in, is a plain folder.
- *
- * @param {WorkspaceContext} context - The workspace context
- * @param {string} folder - The project's folder
- * @returns {Promise<{ toplevel: string, subdir: string } | null>} The location,
- * or null for a plain folder
- */
-export const locateFolder = async (context, folder) => {
-  const { env } = context;
-  const location = await context.probe(
-    ['rev-parse', '--show-toplevel', '--show-prefix'],
-    { cwd: folder, env }
-  );
-  const [toplevel = '', below = ''] = location?.split('\n') ?? [];
-  if (!toplevel) {
-    return null;
-  }
+/** @param {WorkspaceContext} context - Git runner
+ * @param {WorktreeRequest} request - Job checkout
+ * @param {string} gitDir - Private git directory
+ * @param {boolean} existing - Retained attempt */
+async function pinnedReview(context, request, gitDir, existing) {
+  const { job, repoDir, commonDir, worktree } = request;
 
-  const subdir = below.replace(/\/$/, '');
-  if (subdir) {
-    const tracked = await context.probe(
-      ['rev-parse', '--verify', '--quiet', `HEAD:${subdir}`],
-      { cwd: toplevel, env }
+  const baseCommit = await recordedCommit(
+    context,
+    repoDir,
+    job.metadata?.reviewCommit
+  );
+  if (!existing) {
+    await addDetached(context, request, baseCommit);
+  }
+  const branch = await checkedOutBranch(context, request, gitDir);
+  const options = {
+    cwd: worktree,
+    env: context.worktreeEnv({ root: worktree, commonDir, gitDir }),
+  };
+  const head = await context.run(['rev-parse', 'HEAD'], options);
+  if (branch || head.trim() !== baseCommit) {
+    throw new PermanentJobError(`expected detached review at ${baseCommit}`);
+  }
+  if (existing) {
+    const changes = await context.run(
+      ['status', '--porcelain', '--untracked-files=no'],
+      options
     );
-    if (!tracked?.trim()) {
-      return null;
+    if (changes.trim()) {
+      throw new PermanentJobError('retained review has tracked changes');
     }
   }
-
-  return { toplevel, subdir };
-};
-
-/**
- * The shared git dir of the repository a directory is in.
- *
- * @param {WorkspaceContext} context - The workspace context
- * @param {string} dir - A directory in the repository
- * @returns {Promise<string>} The absolute common git dir
- */
-export const commonDirOf = async (context, dir) => {
-  const out = await context.run(
-    ['rev-parse', '--path-format=absolute', '--git-common-dir'],
-    { cwd: dir, env: context.env }
-  );
-
-  return out.trim();
-};
+  return { branch, baseCommit, created: !existing, gitDir };
+}

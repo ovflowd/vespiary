@@ -36,7 +36,7 @@ const END_TONES = /** @type {Record<string, Tone>} */ ({
   denied: 'danger',
 });
 
-/** @typedef {'approve' | 'deny' | 'cancel'} Decision A pending approval's answer */
+/** @typedef {'land'|'approve' | 'deny' | 'cancel'} Decision A pending approval's answer */
 
 /**
  * @typedef {object} ApprovalFacts
@@ -191,40 +191,88 @@ const Facts = ({ approval, facts }) => {
  * @returns {Markup} The button row
  */
 const Decisions = ({ approval, onDecide, denied, withdraw = true }) =>
-  html`<div class="row between approval-actions">
-    ${
-      withdraw && approval.kind !== 'land'
-        ? html`<${ActionButton}
-            class="small ghost"
-            label=${`Withdraw ${approval.ref}`}
-            onClick=${() => onDecide('cancel')}
-            >Withdraw<//
+  approval.kind === 'approval'
+    ? html`<div class="row approval-actions">
+        <${ActionButton} denied=${denied} onClick=${() => onDecide('deny')}
+          >Cancel loop<//
+        >
+        ${
+          (approval.detail.choices?.includes('another') ?? true) &&
+          html`<${ActionButton}
+            denied=${denied}
+            onClick=${() => onDecide('approve')}
+            >Another round<//
           >`
-        : html`<span></span>`
-    }
-    <div class="row">
-      <${ActionButton}
-        class="danger"
-        label=${`Deny ${approval.ref}`}
-        onClick=${() => onDecide('deny')}
-        denied=${denied}
-        ><${Icon} name="close" />Deny<//
-      >
-      ${
-        approval.kind === 'land'
-          ? null
-          : html`
-              <${ActionButton}
-                class="primary"
-                label=${`Approve ${approval.ref}`}
-                onClick=${() => onDecide('approve')}
-                denied=${denied}
-                ><${Icon} name="check" />Approve<//
-              >
-            `
-      }
-    </div>
-  </div>`;
+        }
+        ${
+          (approval.detail.choices?.includes('land') ?? true) &&
+          html`<${ActionButton}
+            class="danger"
+            denied=${denied}
+            onClick=${() => onDecide('land')}
+            >Land as is with follow-ups<//
+          >`
+        }
+      </div>`
+    : html`<div class="row between approval-actions">
+        ${
+          withdraw && approval.kind !== 'land'
+            ? html`<${ActionButton}
+                class="small ghost"
+                label=${`Withdraw ${approval.ref}`}
+                onClick=${() => onDecide('cancel')}
+                >Withdraw<//
+              >`
+            : html`<span></span>`
+        }
+        <div class="row">
+          <${ActionButton}
+            class="danger"
+            label=${`Deny ${approval.ref}`}
+            onClick=${() => onDecide('deny')}
+            denied=${denied}
+            ><${Icon} name="close" />Deny<//
+          >
+          ${
+            approval.kind === 'land'
+              ? null
+              : html`
+                  <${ActionButton}
+                    class="primary"
+                    label=${`Approve ${approval.ref}`}
+                    onClick=${() => onDecide('approve')}
+                    denied=${denied}
+                    ><${Icon} name="check" />Approve<//
+                  >
+                `
+          }
+        </div>
+      </div>`;
+
+/** @param {{approval:any}} props - Evidence for the owner */
+const ReviewDetails = ({ approval: { kind, detail } }) =>
+  kind !== 'approval'
+    ? null
+    : html`
+        <div class="stack">
+          <strong>Review rounds</strong>
+          <pre>${detail.history}</pre>
+          ${
+            detail.report &&
+            html`<details>
+              <summary>Latest report</summary>
+              <pre>${detail.report}</pre>
+            </details>`
+          }
+          ${
+            detail.minors?.length > 0 &&
+            html`<details>
+              <summary>MINOR follow-ups</summary>
+              <pre>${detail.minors.join('\n\n')}</pre>
+            </details>`
+          }
+        </div>
+      `;
 
 /**
  * The approval's raw detail, for whoever wants every field.
@@ -241,6 +289,15 @@ const RawDetail = ({ approval }) =>
         />
       <//>`
     : null;
+
+/** @param {any} approval - Decision and its available actions */
+function hasApprovalAction(approval) {
+  const choices = approval.detail?.choices;
+  return (
+    approval.kind !== 'land' &&
+    (approval.kind !== 'approval' || !choices || choices.length > 1)
+  );
+}
 
 /**
  * One approval, laid out for a decision: what is asked and by whom, what
@@ -290,7 +347,7 @@ export const ApprovalCard = ({
       <div class="stack">
         ${disabled ? html`<p>Land is disabled</p>` : null}
         ${
-          open && !disabled
+          open && hasApprovalAction(approval)
             ? html`<${Notice} tone=${effect.tone} title="If you approve">
                 <p>${effect.text}</p>
               <//>`
@@ -299,6 +356,7 @@ export const ApprovalCard = ({
         <${Facts} approval=${approval} facts=${facts} />
       </div>
     </div>
+    <${ReviewDetails} approval=${approval} />
     <${RawDetail} approval=${approval} />
     ${open && onDecide ? html`<${Decisions} approval=${approval} onDecide=${onDecide} denied=${denied} withdraw=${withdraw} />` : null}
     ${pending && !open ? html`<p class="muted small">It timed out and counts as denied. It shows as expired shortly.</p>` : null}

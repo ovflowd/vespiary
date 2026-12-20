@@ -868,6 +868,7 @@ describe('swarm and orchestrator settings', () => {
     assert.equal(swarm.model, 'gpt-5.5');
     assert.equal(swarm.maxConcurrentJobs, 4);
     assert.deepEqual(swarm.review, {
+      paused: false,
       enabled: true,
       provider: null,
       maxRounds: 2,

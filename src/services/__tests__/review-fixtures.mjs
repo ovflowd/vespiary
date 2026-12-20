@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+
+import { createProject } from '#test/services.mjs';
+const head = 'a'.repeat(40);
+const next = 'b'.repeat(40);
+const by = { by: 'tester' };
+const defect =
+  '1. src/job.mjs:90 — crash\nRelease blocker: yes\nReproduction: open a job\nSuggested fix: check the value';
+const note =
+  '2. src/job.mjs:12 — naming\nRelease blocker: no\nReproduction: read line 12\nSuggested fix: rename';
+const approved = `VERDICT: APPROVED ${head}`;
+const changes = `${defect}\n${note}\nVERDICT: CHANGES REQUESTED ${head}`;
+/** @import {TestServices} from '#test/types.d.ts' */
+/** @param {TestServices} t - Test store
+ * @param {Record<string,unknown>} [review] - Project options
+ * @param {string} [branch] - Work branch */
+async function setup(t, review = {}, branch = 'topic') {
+  const { queue, projects } = t.services;
+  const project = await createProject(t.services);
+  await projects.update(project.id, { providerOverrides: { review } });
+  const job = await queue.enqueue(
+    { project: project.id, title: 'work', prompt: 'edit', branch },
+    by
+  );
+  await finish(t, 'done', { commit: head });
+  return job;
+}
+/** @param {TestServices} t - Test store
+ * @param {string} text - Full verdict
+ * @param {Record<string,unknown>} [metadata] - Checkout evidence */
+async function finish(t, text, metadata = { baseCommit: head }) {
+  const { queue } = t.services;
+  const job = await queue.lease({ nodeId: 'node' });
+  assert.ok(job);
+  return queue.complete(job.id, job.leaseToken, {
+    resultSummary: text.slice(0, 20),
+    resultText: text,
+    metadata,
+  });
+}
+
+export { setup, finish, by, head, next, approved, defect, note, changes };

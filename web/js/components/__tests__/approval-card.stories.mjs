@@ -72,6 +72,59 @@ export default {
 };
 
 /** @type {StoryObj<typeof ApprovalCard>} */
+export const ReviewLoop = {
+  args: {
+    approval: approval({
+      kind: 'approval',
+      summary: 'Review limit reached for the project settings fix.',
+      detail: {
+        head: 'a'.repeat(40),
+        history: '#7 Changes requested',
+        report: 'The concurrent edit still overwrites the new value.',
+        minors: ['Rename the local variable.'],
+      },
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('#7 Changes requested')).toBeVisible();
+    for (const name of [
+      'Another round',
+      'Cancel loop',
+      'Land as is with follow-ups',
+    ]) {
+      await expect(canvas.getByRole('button', { name })).toBeVisible();
+    }
+  },
+};
+
+/** @type {StoryObj<typeof ApprovalCard>} */
+export const ReviewLoopWithoutCurrentReview = {
+  args: {
+    approval: approval({
+      kind: 'approval',
+      summary: 'The fix report is incomplete.',
+      detail: {
+        history: '#7 Changes requested',
+        choices: ['another', 'cancel'],
+      },
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole('button', { name: 'Another round' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Cancel loop' })
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: /Land as is/ })
+    ).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof ApprovalCard>} */
 export const DisabledLand = {
   args: { approval: approval({ kind: 'land', summary: 'Land previous job' }) },
   play: async ({ canvasElement }) => {

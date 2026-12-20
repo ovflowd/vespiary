@@ -54,12 +54,13 @@ const creationId = async (get, branch, sha, since) => {
  * @param {{sha:string|null,maxMinutes:number,get?:Reader}} observation - Live tip or absence, maximum gap and optional activity check
  */
 export const observe = async (
-  { kv },
+  { kv, reviews },
   project,
   branch,
   { sha, maxMinutes, get }
 ) => {
   const key = JSON.stringify([project.id, project.source, branch]);
+  await reviews.observe(project.id, branch, sha);
   let event = null;
   if (get && sha) {
     event = await creationId(get, branch, sha);

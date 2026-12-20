@@ -11,10 +11,13 @@ import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
 import { createClient } from '#cli/client.mjs';
 import { runDoctor } from '#cli/doctor/index.mjs';
 import { createLogger } from '#core/logger.mjs';
+import { createSecrets } from '#core/secrets.mjs';
 import { pushJob } from '#executor/push-job.mjs';
 import { loadState } from '#executor/state.mjs';
+import { createServices } from '#services/index.mjs';
 import { startDaemon } from '#src/daemon.mjs';
-import { ISOLATED_GIT_ENV } from '#test/constants.mjs';
+import { migrate } from '#store/migrate.mjs';
+import { ISOLATED_GIT_ENV, TEST_KEY } from '#test/constants.mjs';
 import {
   claudeStream,
   createSourceRepo,
@@ -35,9 +38,8 @@ const tag = 'v0.3.0-rc.3';
  * metadata. The two versions have the same direct runtime dependencies.
  *
  * @param {string} dir - Empty release directory
- * @returns {Promise<typeof startDaemon>} Tagged daemon entry point
  */
-async function previousDaemon(dir) {
+async function extractRelease(dir) {
   const archive = join(dir, 'release.tar');
   git(ROOT, [
     '-c',
@@ -53,8 +55,7 @@ async function previousDaemon(dir) {
     timeout: 30000,
   });
   await symlink(join(ROOT, 'node_modules'), join(dir, 'node_modules'), 'dir');
-  const release = await import(pathToFileURL(join(dir, 'src/daemon.mjs')).href);
-  return release.startDaemon;
+  return pathToFileURL(join(dir, 'src/'));
 }
 
 /**
@@ -203,6 +204,64 @@ async function populate(services, origin, pid) {
   };
 }
 
+it(`upgrades ${tag} review limits without losing settings or projects`, async t => {
+  await using release = await mkdtempDisposable(join(tmpdir(), 'rc-'));
+  const src = await extractRelease(release.path);
+  const previous = await import(
+    new URL('__tests__/fixtures/services.mjs', src).href
+  );
+  await using old = await previous.createTestServices();
+  const saved = await old.services.settings.update('swarm', {
+    provider: 'claude',
+    maxConcurrentJobs: 0,
+    defaultMode: 'ro',
+    review: { enabled: false, maxRounds: 12 },
+  });
+  const limits = [8, 12, 20];
+  for (const maxRounds of limits) {
+    await old.services.projects.create({
+      name: `legacy-${maxRounds}`,
+      sourceKind: 'path',
+      source: '/srv/demo',
+      providerOverrides: { review: { enabled: false, maxRounds } },
+    });
+  }
+  await migrate(old.store);
+  const { settings, projects, queue } = createServices({
+    ...old,
+    log: createLogger({ level: 'silent' }),
+    secrets: createSecrets(TEST_KEY),
+  });
+  await t.test('preserves swarm settings and job defaults', async () => {
+    const swarm = await settings.get('swarm');
+    assert.partialDeepStrictEqual(swarm, {
+      ...saved.value,
+      review: { ...saved.value.review, paused: false, maxRounds: 7 },
+    });
+    const job = await queue.enqueue(
+      { project: 'legacy-12', title: 'work', prompt: 'inspect' },
+      { by: 'test' }
+    );
+    assert.equal(job.provider, 'claude');
+    assert.equal(job.mode, 'ro');
+  });
+  await t.test('keeps legacy projects visible and editable', async () => {
+    const listed = await projects.list();
+    assert.equal(listed.length, limits.length);
+    for (const limit of limits) {
+      const project = await projects.get(`legacy-${limit}`);
+      assert.deepEqual(project.providerOverrides.review, {
+        enabled: false,
+        maxRounds: 7,
+      });
+      const edited = await projects.update(project.id, {
+        providerOverrides: { review: { maxRounds: 4 } },
+      });
+      assert.deepEqual(edited.providerOverrides.review, { maxRounds: 4 });
+    }
+  });
+});
+
 for (const driver of ['sqlite', 'postgres']) {
   it(
     `upgrades ${tag} mid-job on ${driver}`,
@@ -220,7 +279,11 @@ for (const driver of ['sqlite', 'postgres']) {
       }
       await using home = await mkdtempDisposable(join(tmpdir(), 'up-'));
       await using release = await mkdtempDisposable(join(tmpdir(), 'rc-'));
-      const startPrevious = await previousDaemon(release.path);
+      const src = await extractRelease(release.path);
+      const { startDaemon: startPrevious } =
+        /** @type {typeof import('#src/daemon.mjs')} */ (
+          await import(new URL('daemon.mjs', src).href)
+        );
       const origin = join(home.path, 'origin.git');
       const source = await createSourceRepo();
       try {

@@ -190,6 +190,8 @@ export const CATALOG_APPROVAL_KINDS = Object.freeze([
 export const SYSTEM_APPROVAL_KINDS = Object.freeze([
   ...CATALOG_APPROVAL_KINDS,
   'land',
+  'review-cap',
+  'approval',
   QUEUE_CLEAR_KIND,
   RUNNER_JOB_KIND,
   NODE_FILES_FETCH_KIND,

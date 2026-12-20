@@ -41,6 +41,7 @@ export const ERROR_STATUS = Object.freeze({
 
 export const EVENT_TYPES = Object.freeze([
   'job.queued',
+  'job.review',
   'job.leased',
   'job.started',
   'job.progress',

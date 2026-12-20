@@ -16,6 +16,11 @@ export const initialMetadata = input => {
   delete metadata.usageLimitRequeues;
   delete metadata.fallback;
   delete metadata.model;
+  delete metadata.verdict;
+  delete metadata.reviewedSha;
+  delete metadata.blockers;
+  delete metadata.minors;
+  delete metadata.reviewBlocked;
   delete metadata.runnerHold;
   delete metadata.parkReason;
   delete metadata.pullRequest;

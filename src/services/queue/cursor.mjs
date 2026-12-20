@@ -12,7 +12,7 @@ import { invalid, VespiaryError } from '#core/errors.mjs';
 import { idCursor } from '../utils.mjs';
 
 /** @import {Row} from '#store/types.d.ts' */
-/** @import {QueueFilters} from './manage.mjs' */
+/** @import {QueueFilters} from './listing.mjs' */
 
 const signingKey = randomBytes(32);
 
