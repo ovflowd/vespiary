@@ -1,9 +1,11 @@
 import { useState } from 'preact/hooks';
 
-import { ActionButton, SubmitButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons.mjs';
 import { CliCommands } from '../../components/cli-commands.mjs';
-import { Modal } from '../../components/dialog.mjs';
-import { FormActions, SelectField } from '../../components/fields.mjs';
+import { Modal, useDialogSubmit } from '../../components/dialog.mjs';
+import { SelectField } from '../../components/fields.mjs';
+import { FormFooter } from '../../components/forms/form-footer.mjs';
+import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
@@ -12,12 +14,11 @@ import {
   Card,
   DataTable,
   Empty,
-  FormError,
   Loaded,
   SectionHeader,
 } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { useDraft, useSubmit } from '../../lib/hooks.mjs';
+import { useDraft } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
@@ -78,16 +79,17 @@ const MappingForm = ({ row, data, onDone }) => {
     update(current =>
       withAccount(current, value, { repo: row.repo, accounts: data.accounts })
     );
-  const submit = useSubmit(async () => {
-    await api.put(`/git/mappings/${encodeURIComponent(row.projectId)}`, {
-      account: draft.account || null,
-      profile: draft.profile || null,
-      tools: draft.tools,
-    });
-    onDone();
-  });
+  const submit = useDialogSubmit(
+    () =>
+      api.put(`/git/mappings/${encodeURIComponent(row.projectId)}`, {
+        account: draft.account || null,
+        profile: draft.profile || null,
+        tools: draft.tools,
+      }),
+    onDone
+  );
 
-  return html`<form class="stack" onSubmit=${submit.onSubmit}>
+  return html`<${SubmitForm} class="stack" submission=${submit}>
     <${SelectField}
       label="Account (clone and push)"
       value=${draft.account}
@@ -105,12 +107,13 @@ const MappingForm = ({ row, data, onDone }) => {
       checked=${draft.tools}
       onChange=${set('tools')}
     />
-    <${FormError} message=${submit.error} />
-    <${FormActions}>
-      <button type="button" onClick=${onDone}>Cancel</button>
-      <${SubmitButton} busy=${submit.busy}>Save<//>
-    <//>
-  </form>`;
+    <${FormFooter}
+      busy=${submit.busy}
+      error=${submit.error}
+      onCancel=${onDone}
+      label="Save"
+    />
+  <//>`;
 };
 
 /**
@@ -236,7 +239,7 @@ export const ProjectsPanel = ({ data, loading, reload }) => {
       title=${`Git for ${editing?.project ?? ''}`}
       onClose=${close}
     >
-      ${editing ? html`<${MappingForm} row=${editing} data=${data} onDone=${close} />` : null}
+      ${editing ? html`<${MappingForm} key=${editing.projectId} row=${editing} data=${data} onDone=${close} />` : null}
     <//>
   </div>`;
 };

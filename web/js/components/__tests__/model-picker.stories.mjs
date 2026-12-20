@@ -1,18 +1,29 @@
 import { useState } from 'preact/hooks';
-import { expect, within, userEvent } from 'storybook/test';
+import { expect, waitFor, within, userEvent } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
+import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { loadSection } from '../../lib/settings.mjs';
+import { SwitchForm } from '../../pages/orchestrator/switch-form.mjs';
+import { EditProject } from '../../pages/projects/edit-project.mjs';
+import { useProjectGit } from '../../pages/projects/project-git.mjs';
 import { ReviewSettings } from '../../pages/projects/review-settings.mjs';
+import { JobsTable } from '../../pages/queue.mjs';
+import { SectionEditor } from '../../pages/settings/section-editor.mjs';
 import { AgentsStep } from '../../pages/setup/agents-step.mjs';
-import { JobActions } from '../job-actions.mjs';
+import { EnqueueForm } from '../forms/enqueue-form.mjs';
+import { ModelMenu } from '../model-menu.mjs';
 import {
   ModelPicker,
-  JobModelDialog,
+  JobModelButton,
   PreferredModels,
   TargetFields,
   ModelPreferences,
   NodeModels,
 } from '../model-picker.mjs';
+import { ProviderChips } from '../provider-chips.mjs';
+import { policySettings } from './policy-settings.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 
@@ -21,7 +32,9 @@ export default {
   title: 'Forms/ModelPicker',
   component: ModelPicker,
   subcomponents: {
-    JobModelDialog,
+    ModelMenu,
+    ProviderChips,
+    JobModelButton,
     PreferredModels,
     TargetFields,
     ModelPreferences,
@@ -44,10 +57,10 @@ export const LocalModel = {
 /** @type {StoryObj<typeof ModelPicker>} */
 export const ChangeQueuedJob = {
   render: () =>
-    html`<${JobActions}
-      job=${{ id: 'j_1', state: 'queued', title: 'Fix checkout', provider: 'codex', model: 'gpt-5.5' }}
-      reload=${() => {}}
-    />`,
+    html`<${JobModelButton}
+        job=${{ title: 'Fix checkout', provider: 'codex', model: 'gpt-5.5' }}
+        reload=${() => {}}
+      /><input aria-label="Job title" />`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const menu = canvas.queryByRole('button', {
@@ -59,14 +72,16 @@ export const ChangeQueuedJob = {
     await userEvent.click(
       canvas.getByRole('button', { name: 'Model of Fix checkout' })
     );
-    const dialog = await within(document.body).findByRole('dialog', {
-      name: 'Job provider and model',
-    });
-    const form = within(dialog);
-    await expect(form.getByLabelText('Model')).toBeVisible();
-    await userEvent.selectOptions(form.getByLabelText('Provider'), 'claude');
-    await expect(form.getByLabelText('Model')).toHaveValue('');
-    await userEvent.click(form.getByRole('button', { name: 'Cancel' }));
+    await expect(canvas.getByRole('dialog')).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await expect(
+      canvas.getByRole('button', { name: 'Model of Fix checkout' })
+    ).toHaveFocus();
+    await userEvent.click(canvas.getByRole('button'));
+    const title = canvas.getByRole('textbox');
+    await userEvent.click(title);
+    await expect(canvas.queryByRole('dialog')).toBeNull();
+    await expect(title).toHaveFocus();
   },
 };
 
@@ -104,11 +119,15 @@ export const Listing = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole('option', { name: /Restricted/ })
-    ).toBeDisabled();
-    await userEvent.selectOptions(canvas.getByLabelText('Effort'), 'high');
-    await expect(canvas.getByLabelText('Effort')).toHaveValue('high');
+    await userEvent.click(canvas.getByRole('button'));
+    const range = canvas.getByRole('slider');
+    range.focus();
+    await userEvent.keyboard('{End}');
+    await expect(range).toHaveAttribute('aria-valuetext', 'High');
+    await userEvent.keyboard('{Home}{ArrowRight}');
+    await expect(range).toHaveAttribute('aria-valuetext', 'Low');
+    await userEvent.click(canvas.getByRole('button', { name: /Reset/ }));
+    await expect(range).toHaveAttribute('aria-valuetext', 'Default');
   },
 };
 
@@ -117,10 +136,17 @@ export const SearchAndHiddenEffort = {
   render: Listing.render,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button'));
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Provider default' })
+    );
+    await expect(
+      canvas.getByRole('option', { name: /Restricted/ })
+    ).toBeDisabled();
     await userEvent.type(canvas.getByLabelText('Search models'), '4.1');
     await expect(canvas.queryByRole('option', { name: /GPT 5/ })).toBeNull();
-    await userEvent.selectOptions(canvas.getByLabelText('Model'), 'gpt-4.1');
-    await expect(canvas.queryByLabelText('Effort')).toBeNull();
+    await userEvent.click(canvas.getByRole('option', { name: /GPT 4/ }));
+    await expect(canvas.queryByRole('slider')).toBeNull();
   },
 };
 
@@ -129,13 +155,259 @@ export const Other = {
   render: Listing.render,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.selectOptions(
-      canvas.getByLabelText('Model'),
-      canvas.getByRole('option', { name: 'Other…' })
+    await userEvent.click(canvas.getByRole('button'));
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Provider default' })
     );
-    const input = canvas.getByLabelText(/Custom model ID/);
-    await userEvent.type(input, 'custom:latest');
-    await expect(input).toHaveValue('custom:latest');
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Other model id…' })
+    );
+    await userEvent.type(
+      canvas.getByLabelText('Custom model ID'),
+      'custom:latest{Enter}'
+    );
+    await expect(
+      canvas.getByRole('button', { name: 'custom:latest' })
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const Claude = {
+  render: () => {
+    const [effort, set] = useState('xhigh');
+    return html`<${ModelPicker}
+      provider="claude"
+      value="opus"
+      catalogue=${{ efforts: ['low', 'medium', 'high', 'xhigh', 'max'], models: [{ name: 'opus', label: ['Claude Opus', 'Long'.repeat(22)].join(' ') }] }}
+      effort=${effort}
+      onEffort=${set}
+    />`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button'));
+    const range = canvas.getByRole('slider');
+    range.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    await expect(range).toHaveAttribute('aria-valuetext', 'Max');
+    const dialog = canvas.getByRole('dialog');
+    await expect(dialog.scrollWidth).toBe(dialog.clientWidth);
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const WithoutEffort = {
+  render: () =>
+    html`<div class="actions">
+      ${['ollama', 'mlx', 'opencode', 'grok', 'copilot', 'perplexity'].map(provider => html`<${ModelPicker} provider=${provider} label=${provider} value="" catalogue=${{ models: [], efforts: [] }} onEffort=${() => {}} />`)}
+    </div>`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const button of canvas.getAllByRole('button')) {
+      await userEvent.click(button);
+      await expect(canvas.getByRole('dialog')).toBeVisible();
+      await expect(canvas.queryByRole('slider')).toBeNull();
+      await userEvent.click(canvasElement);
+      await expect(canvas.queryByRole('dialog')).toBeNull();
+      await expect(button).toHaveFocus();
+    }
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const Scopes = {
+  render: () =>
+    html`<${JobModelButton}
+      job=${{ id: 'one', projectId: 'demo', provider: 'codex', title: 'Scoped job', model: 'gpt-5.5' }}
+      reload=${() => {}}
+    />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const real = globalThis.fetch;
+    const writes = /** @type {any[]} */ ([]);
+    const project = {
+      id: 'demo',
+      version: 'a'.repeat(64),
+      providerOverrides: { claude: 'opus', codex: { model: 'gpt-4.1' } },
+    };
+    globalThis.fetch = async (input, init) => {
+      const path = new URL(String(input), location.href).pathname;
+      if (init?.body) {
+        writes.push([path, JSON.parse(String(init.body))]);
+      }
+      if (path.endsWith('/jobs/one/model')) {
+        const body = JSON.parse(String(init?.body));
+        return Response.json({ ...body, model: body.model ?? 'gpt-4.1' });
+      }
+      if (path.endsWith('/projects/demo')) {
+        if (init?.body) {
+          project.providerOverrides = JSON.parse(
+            String(init.body)
+          ).providerOverrides;
+        }
+        return Response.json(project);
+      }
+      return Response.json(
+        path.endsWith('/models') ? catalogue : { nodes: [] }
+      );
+    };
+    try {
+      await userEvent.click(canvas.getByRole('button'));
+      const range = await canvas.findByRole('slider');
+      range.focus();
+      await userEvent.keyboard('{End}');
+      await expect(writes[0]).toEqual([
+        '/api/v1/jobs/one/model',
+        { provider: 'codex', model: 'gpt-5.5', effort: 'high' },
+      ]);
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Project default' })
+      );
+      const model = await canvas.findByRole('button', { name: 'GPT 4.1' });
+      await expect(model).toBeVisible();
+      await userEvent.click(canvas.getByRole('button', { name: /Reset/ }));
+      await expect(writes[1]).toEqual([
+        '/api/v1/projects/demo',
+        {
+          expectedVersion: project.version,
+          providerOverrides: {
+            claude: 'opus',
+            codex: { model: null, effort: null },
+          },
+        },
+      ]);
+      const reset = await canvas.findByRole('button', {
+        name: 'Provider default',
+      });
+      await expect(reset).toBeVisible();
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'This job only' })
+      );
+      await userEvent.click(canvas.getByRole('button', { name: /Reset/ }));
+      const inherited = await canvas.findByRole('button', { name: 'GPT 4.1' });
+      await expect(inherited).toBeVisible();
+      await expect(canvas.queryByRole('slider')).toBeNull();
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Claude Code' })
+      );
+      await expect(writes[3]).toEqual([
+        '/api/v1/jobs/one/model',
+        { provider: 'claude', model: null, effort: null },
+      ]);
+    } finally {
+      globalThis.fetch = real;
+    }
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const ProjectPickerUsesSavedVersion = {
+  render: Scopes.render,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const real = globalThis.fetch;
+    const versions = /** @type {string[]} */ ([]);
+    let version = 'a'.repeat(64);
+    globalThis.fetch = async (input, init) => {
+      const path = new URL(String(input), location.href).pathname;
+      if (!path.endsWith('/projects/demo')) {
+        return Response.json(
+          path.endsWith('/models') ? catalogue : { nodes: [] }
+        );
+      }
+      if (!init?.body) {
+        return versions.length
+          ? Response.json(
+              { error: { message: 'Project refresh unavailable' } },
+              { status: 503 }
+            )
+          : Response.json({
+              id: 'demo',
+              version,
+              providerOverrides: { codex: 'gpt-4.1' },
+            });
+      }
+      const { expectedVersion, providerOverrides } = JSON.parse(
+        String(init.body)
+      );
+      versions.push(expectedVersion);
+      if (expectedVersion !== version) {
+        return Response.json(
+          { error: { message: 'Project changed' } },
+          { status: 409 }
+        );
+      }
+      version = 'b'.repeat(64);
+      return Response.json({ id: 'demo', version, providerOverrides });
+    };
+    try {
+      await userEvent.click(canvas.getByRole('button'));
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Project default' })
+      );
+      const model = await canvas.findByRole('button', { name: 'GPT 4.1' });
+      await expect(model).toBeVisible();
+      await userEvent.click(canvas.getByRole('button', { name: /Reset/ }));
+      const reset = await canvas.findByRole('button', {
+        name: 'Provider default',
+      });
+      await userEvent.click(reset);
+      const gpt = await canvas.findByRole('option', { name: /GPT 5.5/ });
+      await userEvent.click(gpt);
+      await expect(versions).toEqual(['a'.repeat(64), 'b'.repeat(64)]);
+    } finally {
+      globalThis.fetch = real;
+    }
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const NodeDefault = {
+  render: () => html`<${NodeModels} node=${{ id: 'one', name: 'First' }} />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const real = globalThis.fetch;
+    const other = { nodeId: 'two', provider: 'codex', model: 'gpt-5.5' };
+    const selected = {
+      nodeId: 'one',
+      provider: 'claude',
+      model: 'opus',
+      effort: 'low',
+    };
+    let rows = [other, selected];
+    const versions = /** @type {(string|null)[]} */ ([]);
+    globalThis.fetch = async (input, init) => {
+      const path = new URL(String(input), location.href).pathname;
+      if (path.endsWith('/settings/swarm')) {
+        if (init?.body) {
+          versions.push(new Headers(init.headers).get('if-match'));
+          rows = JSON.parse(String(init.body)).nodeModels;
+        }
+        return Response.json({
+          value: { nodeModels: rows },
+          version: 7 + versions.length,
+        });
+      }
+      return Response.json(
+        path.endsWith('/models')
+          ? { models: [], efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }
+          : { nodes: [] }
+      );
+    };
+    try {
+      await userEvent.click(canvas.getByRole('button'));
+      const range = await canvas.findByRole('slider');
+      await expect(range).toHaveAttribute('aria-valuetext', 'Low');
+      range.focus();
+      await userEvent.keyboard('{End}');
+      await expect(rows).toEqual([other, { ...selected, effort: 'max' }]);
+      await userEvent.click(canvas.getByRole('button', { name: /Reset/ }));
+      await expect(rows).toEqual([other]);
+      await expect(versions).toEqual(['"7"', '"8"']);
+    } finally {
+      globalThis.fetch = real;
+    }
   },
 };
 
@@ -171,16 +443,34 @@ export const ReviewTargetsKeepSupportedEffort = {
     for (const role of ['Reviewer', 'Fix provider and model']) {
       const target = within(canvas.getByRole('group', { name: role }));
       await userEvent.selectOptions(target.getByLabelText('Provider'), 'codex');
-      const model = target.getByLabelText('Model');
-      const initial = await target.findByRole('option', { name: /GPT 5\.5/ });
-      await userEvent.selectOptions(model, initial);
-      await userEvent.selectOptions(target.getByLabelText('Effort'), 'high');
-      await userEvent.selectOptions(model, 'gpt-5.4');
-      await expect(target.getByLabelText('Effort')).toHaveValue('high');
-      await userEvent.selectOptions(model, 'gpt-4.1');
-      await expect(target.queryByLabelText('Effort')).toBeNull();
-      await userEvent.selectOptions(model, 'gpt-5.5');
-      await expect(target.getByLabelText('Effort')).toHaveValue('');
+      const trigger = target.getByRole('button', { name: /Model and effort/ });
+      /** @param {RegExp} name - Model label */
+      const pick = async name => {
+        await userEvent.click(
+          within(target.getByRole('dialog')).getByRole('button', {
+            name: /Provider default|GPT|gpt-/,
+          })
+        );
+        const option = await target.findByRole('option', { name });
+        await userEvent.click(option);
+      };
+      await userEvent.click(trigger);
+      await pick(/GPT 5\.5/);
+      target.getByRole('slider').focus();
+      await userEvent.keyboard('{End}');
+      await pick(/GPT 5\.4/);
+      await expect(target.getByRole('slider')).toHaveAttribute(
+        'aria-valuetext',
+        'High'
+      );
+      await pick(/GPT 4\.1/);
+      await expect(target.queryByRole('slider')).toBeNull();
+      await pick(/GPT 5\.5/);
+      await expect(target.getByRole('slider')).toHaveAttribute(
+        'aria-valuetext',
+        'Default'
+      );
+      await userEvent.keyboard('{Escape}');
     }
   },
 };
@@ -189,7 +479,7 @@ export const ReviewTargetsKeepSupportedEffort = {
 export const SetupKeepsSelections = {
   beforeEach: () => {
     const fetch = globalThis.fetch;
-    globalThis.fetch = async (input, init) => {
+    globalThis.fetch = async input => {
       if (
         input === '/api/v1/settings/orchestrator' ||
         input === '/api/v1/settings/swarm'
@@ -201,7 +491,7 @@ export const SetupKeepsSelections = {
       if (input === '/api/v1/providers/codex/models') {
         return Response.json(catalogue);
       }
-      return fetch(input, init);
+      return Response.json({ nodes: [] });
     };
     return () => {
       globalThis.fetch = fetch;
@@ -213,13 +503,826 @@ export const SetupKeepsSelections = {
     for (const name of ['Orchestrator', 'Swarm']) {
       const fieldset = await canvas.findByRole('group', { name });
       const group = within(fieldset);
-      const provider = group.getByLabelText('Provider');
-      await userEvent.selectOptions(provider, 'codex');
-      await expect(provider).toHaveValue('codex');
+      await userEvent.click(
+        group.getByRole('button', { name: /Model and effort/ })
+      );
+      const panel = within(group.getByRole('dialog'));
+      const codex = panel.getByRole('button', { name: /Codex/ });
+      await waitFor(() =>
+        expect(codex).toHaveAttribute('aria-disabled', 'false')
+      );
+      await userEvent.click(codex);
+      await expect(codex).toHaveAttribute('aria-pressed', 'true');
+      await userEvent.click(
+        panel.getByRole('button', { name: 'Provider default' })
+      );
       const option = await group.findByRole('option', { name: /GPT 5\.5/ });
-      const model = group.getByLabelText('Model');
-      await userEvent.selectOptions(model, option);
-      await expect(model).toHaveValue('gpt-5.5');
+      await userEvent.click(option);
+      await expect(
+        panel.getByRole('button', { name: /GPT 5\.5/ })
+      ).toBeVisible();
+      await expect(codex).toHaveAttribute('aria-pressed', 'true');
+      await userEvent.keyboard('{Escape}');
+    }
+  },
+};
+
+const demo = {
+  id: 'demo',
+  version: 'a'.repeat(64),
+  sourceKind: 'path',
+  source: '/srv/demo',
+  labels: [],
+  createdAt: 1,
+  providerOverrides: { claude: 'opus' },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const ProjectDraft = {
+  render: () => {
+    const [editing, edit] = useState(false);
+    const close = () => edit(false);
+    return editing
+      ? html`<${EditProject}
+          project=${demo}
+          icon="path"
+          git=${{ accounts: [], rows: new Map(), remotes: new Map(), accountReady: true }}
+          onCancel=${close}
+          onDone=${close}
+        />`
+      : html`<button onClick=${() => edit(true)}>Edit Project</button>`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const real = globalThis.fetch;
+    const writes = /** @type {any[]} */ ([]);
+    let project = demo;
+    globalThis.fetch = async (input, init) => {
+      const path = new URL(String(input), location.href).pathname;
+      const policy = policySettings(path);
+      if (policy) {
+        return policy;
+      }
+      if (path.endsWith('/projects/demo')) {
+        if (init?.body) {
+          const patch = JSON.parse(String(init.body));
+          writes.push(patch);
+          project = { ...project, ...patch };
+        }
+        return Response.json(project);
+      }
+      return Response.json(
+        path.endsWith('/models')
+          ? { models: [{ name: 'opus' }, { name: 'sonnet' }] }
+          : { nodes: [] }
+      );
+    };
+    /** @param {string|RegExp} name - Button label */
+    const click = async name => {
+      const button = await canvas.findByRole('button', { name });
+      await userEvent.click(button);
+    };
+    try {
+      await click('Edit Project');
+      await click(/^Model and effort/);
+      await click('opus');
+      await userEvent.click(canvas.getByRole('option', { name: 'sonnet' }));
+      await userEvent.keyboard('{Escape}');
+      await click('Cancel');
+      await click('Edit Project');
+      await userEvent.type(canvas.getByLabelText('Setup command'), 'npm ci');
+      await click('Save');
+      await expect(writes).toHaveLength(1);
+      await expect(writes[0].setupCommand).toBe('npm ci');
+      await expect(writes[0].providerOverrides).toBeUndefined();
+      await expect(project.providerOverrides.claude).toBe('opus');
+
+      await click('Edit Project');
+      await click(/^Model and effort/);
+      await click('opus');
+      await userEvent.click(canvas.getByRole('option', { name: 'sonnet' }));
+      await userEvent.keyboard('{Escape}');
+      await expect(writes).toHaveLength(1);
+      await click('Save');
+      await expect(writes[1]).toMatchObject({
+        expectedVersion: demo.version,
+        providerOverrides: { claude: { model: 'sonnet', effort: null } },
+      });
+    } finally {
+      globalThis.fetch = real;
+    }
+  },
+};
+
+const gitDemo = {
+  ...demo,
+  sourceKind: 'git',
+  source: 'https://github.com/org/demo.git',
+};
+
+/**
+ * Exercises the same project edit with either Git resource arriving last.
+ * @param {'accounts' | 'mappings'} delayed - The request held after opening
+ * @returns {StoryObj<typeof ModelPicker>} The project edit story
+ */
+const preserveProjectAccount = delayed => ({
+  render: () => {
+    const [closed, close] = useState(false);
+    const git = useProjectGit();
+    return closed
+      ? html`<p>Finished editing</p>`
+      : html`<${EditProject}
+            project=${gitDemo}
+            icon="github"
+            git=${git}
+            onCancel=${() => close(true)}
+            onDone=${() => close(true)}
+          />
+          <p>
+            ${git.rows.has('demo') && git.accounts.length ? 'Git data loaded' : 'Loading Git data'}
+          </p>`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const real = globalThis.fetch;
+    const gate = Promise.withResolvers();
+    const writes = /** @type {any[]} */ ([]);
+    const mapping = {
+      projectId: 'demo',
+      accountFrom: 'mapping',
+      accountId: 'ga_work',
+    };
+    globalThis.fetch = async (input, init) => {
+      const path = new URL(String(input), location.href).pathname;
+      const policy = policySettings(path);
+      if (policy) {
+        return policy;
+      }
+      if (path.endsWith(`/git/${delayed}`)) {
+        await gate.promise;
+      }
+      if (path.endsWith('/git/accounts')) {
+        return Response.json({
+          accounts: [{ id: 'ga_work', host: 'github.com', label: 'Work' }],
+        });
+      }
+      if (path.endsWith('/git/mappings')) {
+        return Response.json({ projects: [mapping] });
+      }
+      if (init?.body) {
+        writes.push({ path, ...JSON.parse(String(init.body)) });
+      }
+      return Response.json(
+        path.endsWith('/projects/demo') ? gitDemo : { nodes: [] }
+      );
+    };
+    try {
+      await userEvent.type(canvas.getByLabelText('Setup command'), 'npm ci');
+      gate.resolve(undefined);
+      await canvas.findByText('Git data loaded');
+      await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+      await canvas.findByText('Finished editing');
+      await expect(writes).toEqual([
+        expect.objectContaining({
+          path: expect.stringMatching(/\/projects\/demo$/),
+          setupCommand: 'npm ci',
+        }),
+      ]);
+    } finally {
+      gate.resolve(undefined);
+      globalThis.fetch = real;
+    }
+  },
+});
+
+export const PreserveAccountWhileAccountsLoad =
+  preserveProjectAccount('accounts');
+export const PreserveAccountWhileMappingsLoad =
+  preserveProjectAccount('mappings');
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const RetryProjectMapping = {
+  render: () => {
+    const [closed, close] = useState(false);
+    return closed
+      ? html`<p>Finished editing</p>`
+      : html`<${EditProject}
+          project=${gitDemo}
+          icon="github"
+          git=${{
+            accounts: [{ id: 'ga_work', host: 'github.com', label: 'Work' }],
+            rows: new Map(),
+            remotes: new Map(),
+            accountReady: true,
+          }}
+          onCancel=${() => close(true)}
+          onDone=${() => close(true)}
+        />`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const real = globalThis.fetch;
+    const methods = /** @type {string[]} */ ([]);
+    let version = gitDemo.version;
+    globalThis.fetch = async (input, init) => {
+      const path = new URL(String(input), location.href).pathname;
+      const policy = policySettings(path);
+      if (policy) {
+        return policy;
+      }
+      if (path.endsWith('/projects/demo') && init?.method === 'PATCH') {
+        methods.push('PATCH');
+        const patch = JSON.parse(String(init.body));
+        if (patch.expectedVersion !== version) {
+          return Response.json(
+            { error: { message: 'Project changed' } },
+            { status: 409 }
+          );
+        }
+        version = 'b'.repeat(64);
+        return Response.json({ ...gitDemo, ...patch, version });
+      }
+      if (path.endsWith('/git/mappings/demo') && init?.method === 'PUT') {
+        methods.push('PUT');
+        if (methods.length === 2) {
+          return Response.json(
+            { error: { message: 'Git mapping temporarily unavailable' } },
+            { status: 503 }
+          );
+        }
+        return Response.json(JSON.parse(String(init.body)));
+      }
+      return Response.json({ nodes: [] });
+    };
+    try {
+      const setup = canvas.getByLabelText('Setup command');
+      const account = canvas.getByLabelText('Git account');
+      const save = canvas.getByRole('button', { name: 'Save' });
+      await userEvent.type(setup, 'npm ci');
+      await userEvent.selectOptions(account, 'ga_work');
+      await userEvent.click(save);
+      const error = await canvas.findByText(
+        'Git mapping temporarily unavailable'
+      );
+      await expect(error).toBeVisible();
+      await expect(setup).toHaveValue('npm ci');
+      await expect(account).toHaveValue('ga_work');
+      await userEvent.click(save);
+      await expect(methods).toEqual(['PATCH', 'PUT', 'PUT']);
+      const finished = await canvas.findByText('Finished editing');
+      await expect(finished).toBeVisible();
+    } finally {
+      globalThis.fetch = real;
+    }
+  },
+};
+
+const longCatalogue = {
+  ...catalogue,
+  models: [
+    { ...catalogue.models[0], description: 'For complex coding tasks' },
+    catalogue.models[2],
+    { name: 'compact', label: 'Compact', efforts: ['low', 'medium'] },
+    ...Array.from({ length: 20 }, (_, i) => ({
+      name: `release-${20 - i}`,
+      label: `Release ${20 - i}`,
+      context: 128000,
+    })),
+    catalogue.models[1],
+  ],
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const ManyModels = {
+  render: () => {
+    const [model, select] = useState('gpt-5.5');
+    const [effort, setEffort] = useState('high');
+    const [provider, setProvider] = useState('codex');
+    return html`<${ModelPicker}
+      provider=${provider}
+      onProvider=${setProvider}
+      value=${model}
+      onInput=${select}
+      effort=${effort}
+      onEffort=${setEffort}
+      catalogue=${longCatalogue}
+    />`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button'));
+    await userEvent.keyboard('{Enter}');
+    await expect(canvas.getByRole('combobox')).toHaveFocus();
+    const latest = within(canvas.getByRole('group', { name: 'Latest' }));
+    const current = latest.getByRole('option', { selected: true });
+    await expect(current).toHaveTextContent('1M');
+    await expect(current).toHaveTextContent('For complex coding tasks');
+    await expect(current).not.toHaveTextContent('low/medium/high');
+    await expect(canvas.getByRole('group', { name: 'Older' })).toBeVisible();
+    const dialog = canvas.getByRole('dialog');
+    await expect(dialog.scrollWidth).toBe(dialog.clientWidth);
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const Filter = {
+  render: ManyModels.render,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button'));
+    await userEvent.keyboard('Release 12');
+    await expect(canvas.getByRole('combobox')).toHaveValue('Release 12');
+    await expect(canvas.getAllByRole('option')).toHaveLength(2);
+    await expect(canvas.queryByRole('group', { name: 'Latest' })).toBeNull();
+    await expect(canvas.getByRole('group', { name: 'Older' })).toBeVisible();
+    await userEvent.keyboard('{ArrowDown}');
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const NoMatch = {
+  render: ManyModels.render,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button'));
+    await userEvent.keyboard('nothing here{Enter}');
+    await expect(canvas.getByText('No matching models')).toBeVisible();
+    await expect(canvas.getByRole('option')).toHaveTextContent(
+      'Provider default'
+    );
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const UnsupportedEffort = {
+  render: ManyModels.render,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button'));
+    await userEvent.keyboard(
+      '{Enter}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowUp}'
+    );
+    const row = canvas.getByRole('option', { name: 'Compact' });
+    await expect(canvas.getByRole('combobox')).toHaveAttribute(
+      'aria-activedescendant',
+      row.id
+    );
+    await userEvent.keyboard('{Enter}');
+    await expect(canvas.getByRole('button', { name: 'Compact' })).toHaveFocus();
+    await expect(canvas.getByRole('slider')).toHaveAttribute(
+      'aria-valuetext',
+      'Medium'
+    );
+    await expect(canvas.getByText(/High effort is unavailable/)).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const UnavailableProvider = {
+  render: () => {
+    const [target, set] = useState({
+      provider: 'codex',
+      model: 'gpt-5.5',
+      effort: 'high',
+    });
+    return html`<${TargetFields} target=${target} onChange=${set} />`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const real = globalThis.fetch;
+    const reason = 'Unavailable for swarm jobs';
+    globalThis.fetch = async input => {
+      const path = new URL(String(input), location.href).pathname;
+      if (path.endsWith('/providers')) {
+        return Response.json({
+          providers: [
+            { id: 'codex' },
+            { id: 'claude' },
+            { id: 'grok', roles: { swarm: reason } },
+            { id: 'copilot', enabled: false },
+          ],
+        });
+      }
+      return Response.json(
+        path.endsWith('/models') ? catalogue : { nodes: [] }
+      );
+    };
+    try {
+      await userEvent.click(canvas.getByRole('button'));
+      const blocked = await canvas.findByText(reason);
+      const grok = canvas.getByRole('button', { name: /Grok/ });
+      await expect(grok).toHaveAttribute('aria-disabled', 'true');
+      await expect(
+        canvas.queryByRole('button', { name: /Copilot/ })
+      ).toBeNull();
+      await userEvent.click(grok);
+      await expect(blocked).toBeVisible();
+      await expect(
+        canvas.getByRole('button', { name: 'OpenAI Codex' })
+      ).toHaveAttribute('aria-pressed', 'true');
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Claude Code' })
+      );
+      await expect(
+        canvas.getByRole('button', { name: 'Provider default' })
+      ).toBeVisible();
+      await expect(canvas.getByRole('slider')).toHaveAttribute(
+        'aria-valuetext',
+        'Default'
+      );
+      await userEvent.hover(grok);
+    } finally {
+      globalThis.fetch = real;
+    }
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const DelayedPinnedNode = {
+  render: () =>
+    html`<${JobModelButton}
+      job=${{ id: 'one', title: 'Pinned', provider: 'ollama', nodeAffinity: 'mac' }}
+      reload=${() => {}}
+    />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const real = globalThis.fetch;
+    const nodes = Promise.withResolvers();
+    const writes = /** @type {unknown[]} */ ([]);
+    globalThis.fetch = async (input, init) => {
+      const path = new URL(String(input), location.href).pathname;
+      if (path.endsWith('/nodes')) {
+        return nodes.promise;
+      }
+      if (path.endsWith('/providers')) {
+        return Response.json({
+          providers: [
+            { id: 'ollama' },
+            { id: 'claude' },
+            { id: 'grok', roles: { swarm: 'Unavailable for jobs' } },
+          ],
+        });
+      }
+      if (init?.body) {
+        writes.push(init.body);
+      }
+      return Response.json({ models: [] });
+    };
+    try {
+      await userEvent.click(canvas.getByRole('button'));
+      await canvas.findByText('Unavailable for jobs');
+      const claude = canvas.getByRole('button', { name: 'Claude Code' });
+      await userEvent.click(claude);
+      await expect(writes).toHaveLength(0);
+      await expect(claude).toHaveAttribute('aria-disabled', 'true');
+      nodes.resolve(
+        Response.json({
+          nodes: [
+            { id: 'mac', name: 'Mac', platform: 'darwin' },
+            { id: 'linux', name: 'Linux', platform: 'linux' },
+          ],
+        })
+      );
+      await canvas.findAllByText('This node cannot run this provider');
+      await expect(
+        canvas.getByRole('button', { name: 'Claude Code' })
+      ).toHaveAttribute('aria-disabled', 'true');
+      await expect(
+        canvas.getByRole('button', { name: /Ollama/ })
+      ).toHaveAttribute('aria-disabled', 'false');
+    } finally {
+      globalThis.fetch = real;
+    }
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const ReorderedQueue = {
+  render: () => {
+    const job = { state: 'queued', projectId: 'demo', createdAt: Date.now() };
+    const [list, setList] = useState([
+      { ...job, id: 'a', title: 'A', provider: 'codex' },
+      { ...job, id: 'b', title: 'B', provider: 'claude' },
+    ]);
+    return html`<div onrefresh=${() => setList(list.toReversed())}>
+      <${JobsTable} active list=${list} projects=${[]} reload=${() => {}} />
+    </div>`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const real = globalThis.fetch;
+    const writes = /** @type {unknown[]} */ ([]);
+    globalThis.fetch = async (input, init) => {
+      const path = new URL(String(input), location.href).pathname;
+      if (init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        writes.push([path, body]);
+        return Response.json(body);
+      }
+      return Response.json(
+        path.endsWith('/models')
+          ? { models: [{ name: 'gpt-5.4' }] }
+          : { nodes: [] }
+      );
+    };
+    try {
+      const menu = canvas.queryByRole('button', { name: 'Actions for A' });
+      if (menu) {
+        await userEvent.click(menu);
+      }
+      const trigger = canvas.getByRole('button', { name: 'Model of A' });
+      await userEvent.click(trigger);
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Provider default' })
+      );
+      await canvas.findByRole('option', { name: 'gpt-5.4' });
+      trigger.dispatchEvent(new Event('refresh', { bubbles: true }));
+      await waitFor(() =>
+        expect(canvas.getAllByRole('link')[0]).toHaveTextContent('B')
+      );
+      await userEvent.click(canvas.getByRole('option', { name: 'gpt-5.4' }));
+      await expect(writes).toEqual([
+        [
+          '/api/v1/jobs/a/model',
+          { provider: 'codex', model: 'gpt-5.4', effort: null },
+        ],
+      ]);
+    } finally {
+      globalThis.fetch = real;
+    }
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const EnqueueNodes = {
+  beforeEach: () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async () =>
+      Response.json({
+        nodes: [
+          {
+            id: 'files',
+            name: 'Files',
+            platform: 'linux',
+            capabilities: ['files'],
+          },
+          {
+            id: 'worker',
+            name: 'Worker',
+            platform: 'linux',
+            capabilities: ['agents'],
+          },
+          { id: 'legacy', name: 'Legacy' },
+        ],
+      });
+    return () => {
+      globalThis.fetch = real;
+    };
+  },
+  render: () =>
+    html`<${EnqueueForm} projects=${[{ name: 'demo' }]} onDone=${() => {}} />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const select = await canvas.findByRole('combobox', { name: 'Node' });
+    const options = within(select).getAllByRole('option');
+    await expect(options.map(option => option.textContent)).toEqual([
+      'Any eligible node',
+      'Worker',
+      'Legacy',
+    ]);
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const OrchestratorDraft = {
+  render: () => {
+    const [status, refresh] = useState({
+      provider: 'codex',
+      model: '',
+      mode: 'tmux',
+      enabled: false,
+    });
+    return html`<${SwitchForm}
+      id="main"
+      status=${status}
+      onSaved=${async () => {
+        const saved = await api.get('/orchestrators/main');
+        refresh({ ...status, ...saved });
+      }}
+    />`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const real = globalThis.fetch;
+    const writes = /** @type {unknown[]} */ ([]);
+    globalThis.fetch = async (input, init) => {
+      if (String(input).endsWith('/orchestrators/main')) {
+        if (init?.method === 'PATCH') {
+          writes.push(JSON.parse(String(init.body)));
+        }
+        return Response.json(writes.at(-1));
+      }
+      return Response.json({ models: [{ name: 'gpt-5.4' }] });
+    };
+    try {
+      const mode = await canvas.findByRole('combobox', { name: 'Mode' });
+      await userEvent.selectOptions(mode, 'headless');
+      await userEvent.click(
+        canvas.getByRole('button', { name: /^Model and effort/ })
+      );
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Provider default' })
+      );
+      const model = await canvas.findByRole('option', { name: 'gpt-5.4' });
+      await userEvent.click(model);
+      await userEvent.keyboard('{Escape}');
+      await expect(mode).toHaveValue('headless');
+      await expect(writes).toHaveLength(0);
+      await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+      await expect(writes).toEqual([
+        {
+          provider: 'codex',
+          model: 'gpt-5.4',
+          effort: null,
+          mode: 'headless',
+          enabled: false,
+        },
+      ]);
+    } finally {
+      globalThis.fetch = real;
+    }
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const FallbackEffort = {
+  beforeEach: () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async () =>
+      Response.json({
+        version: 1,
+        value: {
+          fallbacks: ['claude'],
+          fallbackEfforts: { claude: 'high' },
+        },
+      });
+    return () => {
+      globalThis.fetch = real;
+    };
+  },
+  render: () => {
+    const schema = { properties: { model: {}, fallbacks: {} } };
+    const entry = useResource(() => loadSection('swarm'), []);
+    return html`<${SectionEditor}
+      section="swarm"
+      tabs=${{ path: 'swarm', target: { schema } }}
+      entry=${entry}
+    />`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const add = await canvas.findByRole('button', { name: 'Add fallback' });
+    const real = globalThis.fetch;
+    const writes = /** @type {unknown[]} */ ([]);
+    globalThis.fetch = async (_, init) => {
+      if (init?.method === 'PATCH') {
+        writes.push(JSON.parse(String(init.body)));
+      }
+      return Response.json({ nodes: [], value: writes[0] });
+    };
+    const rows = () =>
+      canvas.getAllByRole('button', { name: /^Model and effort/ });
+    try {
+      await userEvent.click(add);
+      await userEvent.click(rows()[1]);
+      const codex = canvas.getByRole('button', { name: 'OpenAI Codex' });
+      await waitFor(() =>
+        expect(codex).toHaveAttribute('aria-disabled', 'false')
+      );
+      await userEvent.click(codex);
+      await userEvent.keyboard('{Escape}');
+      await expect(rows()[1]).toHaveTextContent('OpenAI Codex');
+      await expect(rows()[0]).toHaveTextContent(/Claude Code.*High/);
+      await userEvent.click(add);
+      const save = canvas.getByRole('button', { name: /Save Swarm/i });
+      await userEvent.click(save);
+      await expect(
+        canvas.getByText(/claude is already in the list/)
+      ).toBeVisible();
+      await expect(writes).toHaveLength(0);
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Remove fallback 3' })
+      );
+      await expect(rows()[0]).toHaveTextContent(/Claude Code.*High/);
+      await userEvent.click(save);
+      await expect(writes).toEqual([
+        {
+          fallbacks: ['claude', 'codex'],
+          fallbackEfforts: { claude: 'high', codex: null },
+        },
+      ]);
+    } finally {
+      globalThis.fetch = real;
+    }
+  },
+};
+
+const placementNodes = [
+  {
+    id: 'plain',
+    name: 'Plain',
+    labels: [],
+    platform: 'linux',
+    capabilities: ['agents'],
+  },
+  {
+    id: 'gpu',
+    name: 'Accelerated',
+    labels: ['gpu'],
+    platform: 'linux',
+    capabilities: ['agents'],
+  },
+];
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const EnqueueLabels = {
+  beforeEach: () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async () => Response.json({ nodes: placementNodes });
+    return () => {
+      globalThis.fetch = real;
+    };
+  },
+  render: () =>
+    html`<${EnqueueForm}
+      projects=${[{ name: 'demo' }, { name: 'train', labels: ['gpu'] }]}
+      onDone=${() => {}}
+    />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const node = await canvas.findByRole('combobox', { name: 'Node' });
+    const project = canvas.getByRole('combobox', { name: 'Project' });
+    const gpu = canvas.getByRole('checkbox', { name: /GPU/ });
+    const submit = canvas.getByRole('button', { name: 'Queue job' });
+    await userEvent.selectOptions(node, 'plain');
+    await userEvent.selectOptions(project, 'train');
+    await expect(node).toHaveValue('plain');
+    await expect(submit).toBeDisabled();
+    await userEvent.selectOptions(project, 'demo');
+    await expect(node).toHaveValue('plain');
+    await expect(submit).toBeEnabled();
+
+    await userEvent.click(gpu);
+    await expect(node).toHaveValue('plain');
+    await expect(submit).toBeDisabled();
+    await userEvent.click(gpu);
+    await expect(node).toHaveValue('plain');
+    await expect(submit).toBeEnabled();
+
+    await userEvent.type(canvas.getByLabelText('Labels'), 'gpu{Enter}');
+    await expect(node).toHaveValue('plain');
+    await expect(submit).toBeDisabled();
+    await userEvent.selectOptions(node, 'gpu');
+    await expect(submit).toBeEnabled();
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const EnqueueKeepsPin = {
+  beforeEach: EnqueueLabels.beforeEach,
+  render: EnqueueLabels.render,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const node = await canvas.findByRole('combobox', { name: 'Node' });
+    const gpu = canvas.getByRole('checkbox', { name: /GPU/ });
+    const submit = canvas.getByRole('button', { name: 'Queue job' });
+    const real = globalThis.fetch;
+    const jobs = /** @type {unknown[]} */ ([]);
+    globalThis.fetch = async (input, init) => {
+      if (String(input).endsWith('/queue') && init?.method === 'POST') {
+        const job = JSON.parse(String(init.body));
+        jobs.push(job);
+        return Response.json(job);
+      }
+      return real(input, init);
+    };
+    try {
+      await userEvent.type(
+        canvas.getByRole('textbox', { name: 'Prompt' }),
+        'Keep the pin'
+      );
+      await userEvent.selectOptions(node, 'plain');
+      await userEvent.click(gpu);
+      await userEvent.click(submit);
+      await expect(jobs).toHaveLength(0);
+      await expect(node).toHaveAccessibleDescription(/requires gpu/);
+      await userEvent.click(gpu);
+      await userEvent.click(submit);
+      await expect(jobs).toEqual([
+        expect.objectContaining({ nodeAffinity: 'plain' }),
+      ]);
+    } finally {
+      globalThis.fetch = real;
     }
   },
 };

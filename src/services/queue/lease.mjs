@@ -10,10 +10,10 @@ import {
 } from '../constants.mjs';
 import { toLeasedJob } from '../job-model.mjs';
 import { getValue, setValue } from '../kv.mjs';
-import { runsProviderJobs } from '../nodes.mjs';
+import { runsAgents, runsProviderJobs } from '../nodes.mjs';
 import { withPreviousReview } from '../review-context.mjs';
 import { childRoot } from '../review/children.mjs';
-import { fromJson, sqlList, toJson } from '../utils.mjs';
+import { sqlList, toJson } from '../utils.mjs';
 import { parkTarget } from './failure.mjs';
 import { routeJob, recordFallback, fallbackPolicy } from './fallbacks.mjs';
 import { estimateMemory } from './memory.mjs';
@@ -115,7 +115,7 @@ const hasRoom = async ({ store }, { nodeId, capacity }, node) => {
     return false;
   }
 
-  if (node && !fromJson(node.capabilities, ['agents']).includes('agents')) {
+  if (node && !runsAgents(node)) {
     return false;
   }
 

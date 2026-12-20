@@ -217,7 +217,7 @@ const PROJECTS = [
     tag: 'Projects',
     summary: 'Change a project',
     description:
-      "A file project's `sync` is replaced whole, and it has no `defaultBranch`.",
+      "Pass the project's `version` as `expectedVersion` to reject a stale edit with 409. A file project's `sync` is replaced whole, and it has no `defaultBranch`.",
     roles: ADMIN,
     params: idParams,
     body: projectUpdate,

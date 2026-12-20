@@ -135,8 +135,8 @@ export const createProvidersModule = (options = {}) => {
       }
 
       cleanups.push(
-        services.settings.registerValidator((section, _value, all) =>
-          validateProviderRoles(section, all)
+        services.settings.registerValidator((section, _value, all, previous) =>
+          validateProviderRoles(section, all, previous)
         )
       );
 

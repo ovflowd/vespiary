@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { useProjectSubmit } from '../../components/dialog.mjs';
 import {
   ChipsField,
   SelectField,
@@ -7,10 +8,16 @@ import {
 } from '../../components/fields.mjs';
 import { FormFooter } from '../../components/forms/form-footer.mjs';
 import { PushSelect } from '../../components/forms/project-form.mjs';
+import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { api } from '../../lib/api.mjs';
-import { useDraft, useResource, useSubmit } from '../../lib/hooks.mjs';
+import {
+  useClearDraft,
+  useDraftValue,
+  useDiscardDraft,
+} from '../../lib/draft-scope.mjs';
+import { useDraft, useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { JobToolsField } from '../git/job-tools.mjs';
@@ -172,6 +179,19 @@ const SetupAndProfile = ({ draft, set }) =>
   </div>`;
 
 /**
+ * @param {string} path - Repository path
+ */
+const gitProjectDraft = path => ({
+  name: projectNameFrom(path),
+  branch: '',
+  setupCommand: '',
+  profile: '',
+  labels: /** @type {string[]} */ ([]),
+  push: /** @type {boolean | undefined} */ (undefined),
+  tools: false,
+});
+
+/**
  * Step 3 for a repository: name, branch, setup, profile, pushing and gh/glab,
  * then create. POST /projects/import.
  *
@@ -181,26 +201,17 @@ const SetupAndProfile = ({ draft, set }) =>
  * @returns {Markup} The form
  */
 const GitSettings = ({ account, repo, onDone, onBack }) => {
-  const [draft, set] = useDraft({
-    name: projectNameFrom(repo.path),
-    branch: '',
-    setupCommand: '',
-    profile: '',
-  });
-  const [labels, setLabels] = useState(/** @type {string[]} */ ([]));
-  const initial = /** @type {boolean | undefined} */ (undefined);
-  const [push, setPush] = useState(initial);
-  const [tools, setTools] = useState(false);
-  const form = useSubmit(async () => {
-    const project = await api.post(
-      '/projects/import',
-      gitImportBody(account, repo, { ...draft, labels, push, tools })
-    );
-    toast(`Project ${project.name} imported.`, 'ok');
-    onDone(project);
-  });
+  const [draft, set] = useDraft(gitProjectDraft(repo.path), 'project');
+  const cancel = useDiscardDraft(onBack);
+  const form = useProjectSubmit(
+    () => api.post('/projects/import', gitImportBody(account, repo, draft)),
+    project => {
+      toast(`Project ${project.name} imported.`, 'ok');
+      onDone(project);
+    }
+  );
 
-  return html`<form class="form" onSubmit=${form.onSubmit}>
+  return html`<${SubmitForm} submission=${form}>
     <p class="with-icon muted small">
       <${IntegrationIcon} kind=${accountIcon(account)} size="small" />
       <span
@@ -224,22 +235,25 @@ const GitSettings = ({ account, repo, onDone, onBack }) => {
       />
     </div>
     <${SetupAndProfile} draft=${draft} set=${set} />
-    <${ChipsField} label="Labels" values=${labels} onChange=${setLabels} />
+    <${ChipsField}
+      label="Labels"
+      values=${draft.labels}
+      onChange=${set('labels')}
+    />
     <${GitOptions}
       account=${account}
-      push=${push}
-      setPush=${setPush}
-      tools=${tools}
-      setTools=${setTools}
+      push=${draft.push}
+      setPush=${set('push')}
+      tools=${draft.tools}
+      setTools=${set('tools')}
     />
     <${FormFooter}
-      busy=${form.busy}
+      ...${form}
       label="Import project"
-      onCancel=${onBack}
+      onCancel=${cancel}
       cancelLabel="Back"
-      error=${form.error}
     />
-  </form>`;
+  <//>`;
 };
 
 /**
@@ -253,14 +267,18 @@ const GitSettings = ({ account, repo, onDone, onBack }) => {
  * @returns {Markup} The current step
  */
 export const GitFlow = ({ account, repo: picked, onDone, onBack }) => {
-  const [typed, setTyped] = useState(/** @type {any} */ (null));
+  const clear = useClearDraft();
+  const [typed, setTyped] = useDraftValue('typed', /** @type {any} */ (null));
   const repo = picked ?? typed;
 
   if (!repo) {
     return html`<${TypedRepo}
       account=${account}
       onPick=${setTyped}
-      onBack=${onBack}
+      onBack=${() => {
+        clear();
+        onBack();
+      }}
     />`;
   }
 

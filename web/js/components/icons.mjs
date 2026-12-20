@@ -11,6 +11,8 @@ const PATHS = /** @type {Record<string, string[]>} */ ({
   pin: ['M8 3h8l-1 7 4 4v1H5v-1l4-4z', 'M12 15v7'],
   archive: ['M3 4h18v5H3z', 'M5 9v11h14V9', 'M10 13h4'],
   upload: ['M12 16V3', 'M7 8l5-5 5 5', 'M4 15v5h16v-5'],
+  bolt: ['M14 2 4 14h7l-1 8 10-12h-7z'],
+  expandModel: ['M6 9l6 6 6-6'],
   memory: [
     'M5 3h14v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2',
     'M3 19a2 2 0 0 1 2-2h14',

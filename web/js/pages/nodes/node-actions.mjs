@@ -103,12 +103,19 @@ const IconAction = ({ label, icon, blocked, count, onClick }) => {
  * Anyone but an owner gets the info only.
  *
  * @param
- * {{ node: any, selfId: string | undefined, updates: number, open: (kind: NodeDialogKind) => void, reload: () => Promise<void> }}
+ * {{ node: any, selfId: string | undefined, updates: number, models?: any, open: (kind: NodeDialogKind) => void, reload: () => Promise<void> }}
  * props - The node, the node serving the dashboard, how many updates it has,
  * how to open one of its dialogs, and a reload
  * @returns {Markup} The button row and, for owners, model settings
  */
-export const NodeActions = ({ node, selfId, updates, open, reload }) => {
+export const NodeActions = ({
+  node,
+  selfId,
+  updates,
+  models,
+  open,
+  reload,
+}) => {
   const blocked = blockedActions(node, selfId);
 
   /** @param {(node: any) => Promise<boolean>} action - What to do with the node */
@@ -157,6 +164,6 @@ export const NodeActions = ({ node, selfId, updates, open, reload }) => {
       />
       ${node.id === selfId ? null : html`<${ActionButton} class="small danger" onClick=${() => run(removeNode)}><${Icon} name="trash" />Remove<//>`}
     <//>
-    <${NodeModels} node=${node} />
+    <${NodeModels} node=${node} initial=${models} />
   </div>`;
 };

@@ -57,7 +57,11 @@ export const offerRestart = async id => {
  */
 const SwitchFields = ({ draft, set, setDraft }) => {
   return html`<div class="form-grid">
-      <${TargetFields} target=${draft} onChange=${setDraft} />
+      <${TargetFields}
+        role="orchestrator"
+        target=${draft}
+        onChange=${setDraft}
+      />
       <${SelectField}
         label="Mode"
         value=${draft.mode}
@@ -74,14 +78,11 @@ const SwitchFields = ({ draft, set, setDraft }) => {
 };
 
 /**
- * Provider, model, mode and switch of one orchestrator; a change takes effect
- * on restart.
- *
- * @param {{ id: string, status: any, onSaved: () => void }} props - The
- * orchestrator, its status (for the current values) and a save handler
- * @returns {Markup} The form
+ * @param {string} id - Orchestrator id
+ * @param {any} status - Configured target
+ * @returns {ReturnType<typeof useState<any>>} Editable configuration
  */
-export const SwitchForm = ({ id, status, onSaved }) => {
+const useDraft = (id, status) => {
   const [draft, setDraft] = useState(/** @type {any} */ (null));
 
   const current = status?.configured ?? status;
@@ -104,6 +105,19 @@ export const SwitchForm = ({ id, status, onSaved }) => {
     status?.enabled,
   ]);
 
+  return [draft, setDraft];
+};
+
+/**
+ * Provider, model, mode and switch of one orchestrator; a change takes effect
+ * on restart.
+ *
+ * @param {{ id: string, status: any, onSaved: () => void }} props - The
+ * orchestrator, its status (for the current values) and a save handler
+ * @returns {Markup} The form
+ */
+export const SwitchForm = ({ id, status, onSaved }) => {
+  const [draft, setDraft] = useDraft(id, status);
   const form = useSubmit(async () => {
     await api.patch(`/orchestrators/${encodeURIComponent(id)}`, {
       provider: draft.provider,

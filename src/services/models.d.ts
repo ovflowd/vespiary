@@ -99,6 +99,7 @@ export type * from './queue/model-types.d.ts';
 
 export interface Project {
   id: string;
+  version: string;
   name: string;
   /** `sftp`, `scp` and `smb` are file projects, pulled into a snapshot. */
   sourceKind: 'git' | 'path' | 'sftp' | 'scp' | 'smb';

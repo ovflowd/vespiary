@@ -1,16 +1,18 @@
 import { useState } from 'preact/hooks';
 
 import { SubmitButton } from '../../components/buttons.mjs';
+import { useDialogSubmit } from '../../components/dialog.mjs';
 import {
   CheckField,
   FormActions,
   SelectField,
   TextField,
 } from '../../components/fields.mjs';
+import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { GitLoginTool } from '../../components/login-tool.mjs';
 import { FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { useDraft, useSubmit } from '../../lib/hooks.mjs';
+import { useDraft } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import {
   ClientIdField,
@@ -212,6 +214,21 @@ const send = async draft => {
 };
 
 /**
+ * @param {{ account: any, signIn: boolean, onDone: () => void }} props - The new account or sign-in session
+ * @returns {Markup} The sign-in flow or key to register
+ */
+const CreatedAccount = ({ account, signIn, onDone }) =>
+  signIn
+    ? html`<${DeviceProgress} session=${account} onDone=${onDone} />`
+    : html`<${PublicKey}
+          value=${account.publicKey}
+          what="a deploy key with write access (or a user SSH key)"
+        />
+        <${FormActions}>
+          <button type="button" class="primary" onClick=${onDone}>Done</button>
+        <//>`;
+
+/**
  * Adds a git account; an SSH account then shows its public key, and a
  * sign-in the code to enter.
  *
@@ -242,31 +259,27 @@ export const AccountForm = ({
   const draft = withValidMethod(raw);
   const signIn = SIGN_IN.has(draft.method);
   const [created, setCreated] = useState(/** @type {any} */ (null));
-  const submit = useSubmit(async () => {
-    const added = await send(draft);
-    if (signIn || added.publicKey) {
-      setCreated(added);
-    } else {
-      onDone();
+  const submit = useDialogSubmit(
+    () => send(draft),
+    added => {
+      if (signIn || added.publicKey) {
+        setCreated(added);
+      } else {
+        onDone();
+      }
     }
-  });
-  if (created && signIn) {
-    return html`<${DeviceProgress} session=${created} onDone=${onDone} />`;
-  }
-
+  );
   if (created) {
-    return html`<${PublicKey}
-        value=${created.publicKey}
-        what="a deploy key with write access (or a user SSH key)"
-      />
-      <${FormActions}>
-        <button type="button" class="primary" onClick=${onDone}>Done</button>
-      <//>`;
+    return html`<${CreatedAccount}
+      account=${created}
+      signIn=${signIn}
+      onDone=${onDone}
+    />`;
   }
 
-  return html`<form
+  return html`<${SubmitForm}
     class=${signIn ? 'stack device-dialog' : 'stack'}
-    onSubmit=${submit.onSubmit}
+    submission=${submit}
   >
     <${AccountFields} draft=${draft} set=${set} errors=${submit.errors} />
     <${FormError} message=${submit.error} />
@@ -280,5 +293,5 @@ export const AccountForm = ({
         ><//
       >
     <//>
-  </form>`;
+  <//>`;
 };

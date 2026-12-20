@@ -119,50 +119,80 @@ const fieldFor = (schema, name, value) => {
   }
 };
 
+/** @typedef {{provider:string,model?:string|null,effort?:string|null}} FallbackRow */
+
 /**
- * Edit ordered fallback targets, keeping the legacy provider:model strings.
+ * Duplicate targets can exist while editing, but the settings map has one
+ * effort per target. Only convert the rows when the user saves.
+ * @param {any} draft - Edited swarm settings
+ * @returns {Record<string, unknown>} Settings merge patch
+ */
+export const swarmPatch = draft => {
+  const { fallbackRows, ...settings } = draft;
+  if (!fallbackRows) {
+    return settings;
+  }
+  const fallbackEfforts = { ...settings.fallbackEfforts };
+  for (const spec of settings.fallbacks) {
+    if (Object.hasOwn(fallbackEfforts, spec)) {
+      fallbackEfforts[spec] = null;
+    }
+  }
+  /** @type {string[]} */
+  const fallbacks = [];
+  for (const { provider, model, effort } of fallbackRows) {
+    const spec = [provider, model].filter(Boolean).join(':');
+    if (fallbacks.includes(spec)) {
+      throw new Error(
+        `Choose a different fallback. ${spec} is already in the list.`
+      );
+    }
+    fallbacks.push(spec);
+    if (effort !== undefined) {
+      fallbackEfforts[spec] = effort;
+    }
+  }
+  return { ...settings, fallbacks, fallbackEfforts };
+};
+
+/**
+ * Edit ordered fallback targets independently until save.
  * @param {{value:any,onChange:(next:any)=>void}} props - Swarm draft
  * @returns {Markup} Ordered targets
  */
-const Fallbacks = ({ value, onChange }) =>
-  html`<${Fieldset} legend="Fallbacks">
-    ${value.fallbacks.map(
-      (/** @type {string} */ spec, /** @type {number} */ index) => {
-        const [provider, ...parts] = spec.split(':');
-        const target = {
-          provider,
-          model: parts.join(':'),
-          effort: value.fallbackEfforts?.[spec],
-        };
-        /** @param {any} next - Updated target */
-        const update = next => {
-          const key = [next.provider, next.model].filter(Boolean).join(':');
-          onChange({
-            ...value,
-            fallbacks: value.fallbacks.with(index, key),
-            fallbackEfforts: {
-              ...value.fallbackEfforts,
-              [spec]: null,
-              [key]: next.effort,
-            },
-          });
-        };
-        return html`<${TargetFields} target=${target} onChange=${update} />
-          <button
-            type="button"
-            onClick=${() => onChange({ ...value, fallbacks: value.fallbacks.toSpliced(index, 1), fallbackEfforts: { ...value.fallbackEfforts, [spec]: null } })}
-          >
+const Fallbacks = ({ value, onChange }) => {
+  /** @type {FallbackRow[]} */
+  const rows =
+    value.fallbackRows ??
+    value.fallbacks.map((/** @type {string} */ spec) => {
+      const [provider, ...parts] = spec.split(':');
+      return {
+        provider,
+        model: parts.join(':'),
+        effort: value.fallbackEfforts?.[spec],
+      };
+    });
+  /** @param {FallbackRow[]} fallbackRows - Updated targets */
+  const edit = fallbackRows => onChange({ ...value, fallbackRows });
+  return html`<${Fieldset} legend="Fallbacks">
+    ${rows.map(
+      (target, index) =>
+        html`<${TargetFields}
+            target=${target}
+            onChange=${(/** @type {FallbackRow} */ next) => edit(rows.with(index, next))}
+          />
+          <button type="button" onClick=${() => edit(rows.toSpliced(index, 1))}>
             Remove fallback ${index + 1}
-          </button> `;
-      }
+          </button>`
     )}
     <button
       type="button"
-      onClick=${() => onChange({ ...value, fallbacks: [...value.fallbacks, 'claude'] })}
+      onClick=${() => edit([...rows, { provider: 'claude', effort: null }])}
     >
       Add fallback
     </button>
   <//>`;
+};
 
 /**
  * One field per property of an object schema.
@@ -179,7 +209,11 @@ const PropertyFields = ({ path, schema, value, onChange }) =>
       schema.properties.model
     ) {
       if (key === 'provider') {
-        return html`<${TargetFields} target=${value} onChange=${onChange} />`;
+        return html`<${TargetFields}
+          role=${path}
+          target=${value}
+          onChange=${onChange}
+        />`;
       }
       if (['model', 'effort', 'nodeModels', 'fallbackEfforts'].includes(key)) {
         return null;
@@ -192,6 +226,7 @@ const PropertyFields = ({ path, schema, value, onChange }) =>
           (/** @type {any} */ item, /** @type {number} */ index) =>
             html` <${Fieldset} legend=${item.id}
               ><${TargetFields}
+                role="orchestrator"
                 target=${item}
                 onChange=${(/** @type {any} */ next) => onChange({ ...value, instances: value.instances.with(index, next) })}
             /><//>`

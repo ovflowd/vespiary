@@ -87,6 +87,200 @@ for (const driver of DRIVERS) {
     const high = { fallbacks: ['claude'], fallbackEfforts: { claude: 'high' } };
     const incompatible = /effort high not supported by claude-haiku-4-5/;
 
+    const opus = { provider: 'claude', model: 'opus', effort: 'high' };
+
+    it('rejects a node model that inherits unsupported swarm effort without fallbacks', async () => {
+      const { settings } = t.services;
+      await settings.update('swarm', opus);
+      await assert.rejects(
+        settings.update('swarm', {
+          nodeModels: [
+            {
+              nodeId: 'n1',
+              provider: 'claude',
+              model: 'claude-haiku-4-5',
+              effort: null,
+            },
+          ],
+        }),
+        incompatible
+      );
+      const job = await enqueue('unpinned');
+      assert.equal(job.model, 'opus');
+      assert.equal(job.effort, 'high');
+    });
+
+    it('checks existing project models when swarm effort changes without fallbacks', async () => {
+      const { settings, projects } = t.services;
+      await projects.update(project.id, haiku);
+      await assert.rejects(settings.update('swarm', opus), incompatible);
+    });
+
+    it('checks preferred models against inherited effort without fallbacks', async () => {
+      const { settings } = t.services;
+      await settings.update('swarm', opus);
+      await assert.rejects(
+        settings.update('providers', {
+          claude: { preferredModels: ['claude-haiku-4-5'] },
+        }),
+        incompatible
+      );
+    });
+
+    it('allows pauses, unrelated routing edits and independent repairs after an upgrade', async () => {
+      const { settings, projects } = t.services;
+      await settings.update('swarm', opus);
+      await t.store.run(
+        'UPDATE projects SET provider_overrides = ? WHERE id = ?',
+        [JSON.stringify(haiku.providerOverrides), project.id]
+      );
+
+      const paused = await settings.update('swarm', { maxConcurrentJobs: 0 });
+      assert.equal(paused.value.maxConcurrentJobs, 0);
+      await settings.update('providers', {
+        codex: { preferredModels: ['gpt-4.1'] },
+      });
+      const protectedProject = await projects.update(project.id, {
+        providerOverrides: {
+          ...haiku.providerOverrides,
+          protectedBranches: ['main'],
+        },
+      });
+      assert.deepEqual(protectedProject.providerOverrides.protectedBranches, [
+        'main',
+      ]);
+
+      await t.store.run('UPDATE settings SET value = ? WHERE key = ?', [
+        JSON.stringify({
+          codex: { preferredModels: ['gpt-4.1'] },
+          claude: { preferredModels: ['claude-haiku-4-5'] },
+        }),
+        'providers',
+      ]);
+      await settings.update('providers', {
+        claude: { preferredModels: ['opus'] },
+      });
+      await projects.update(project.id, {
+        providerOverrides: { claude: 'opus' },
+      });
+      const job = await enqueue('after repair');
+      assert.equal(job.model, 'opus');
+      assert.equal(job.effort, 'high');
+    });
+
+    for (const swarmFirst of [true, false]) {
+      it(`validates a routing batch with ${swarmFirst ? 'swarm' : 'providers'} first`, async () => {
+        const { settings } = t.services;
+        await settings.update('providers', {
+          codex: { preferredModels: ['gpt-5.4'] },
+          claude: { preferredModels: ['claude-haiku-4-5'] },
+        });
+        await settings.update('swarm', { provider: 'codex', effort: 'high' });
+
+        const swarm = { provider: 'claude' };
+        const providers = {
+          codex: { preferredModels: ['gpt-4.1'] },
+          claude: { preferredModels: ['opus'] },
+        };
+        await settings.updateMany(
+          swarmFirst ? { swarm, providers } : { providers, swarm }
+        );
+        const job = await enqueue('after switch');
+        assert.equal(job.provider, 'claude');
+        assert.equal(job.model, 'opus');
+        assert.equal(job.effort, 'high');
+      });
+    }
+
+    it('checks fallback effort changes that only affect a project', async () => {
+      const { settings } = t.services;
+      await settings.update('swarm', {
+        fallbacks: ['claude:claude-haiku-4-5'],
+        fallbackEfforts: { 'claude:claude-haiku-4-5': null },
+      });
+      await t.services.projects.update(project.id, {
+        providerOverrides: { claude: { model: 'opus', effort: 'high' } },
+      });
+
+      await assert.rejects(
+        settings.update(
+          'swarm',
+          {
+            fallbacks: ['claude:claude-haiku-4-5'],
+            fallbackEfforts: {},
+          },
+          { replace: true }
+        ),
+        incompatible
+      );
+    });
+
+    it('checks project models against inherited node effort on create and update', async () => {
+      const { settings, projects } = t.services;
+      await settings.update('swarm', {
+        nodeModels: [
+          { nodeId: 'n1', provider: 'claude', model: 'opus', effort: 'high' },
+        ],
+      });
+      await assert.rejects(
+        projects.create({
+          name: 'invalid',
+          sourceKind: 'path',
+          source: '/srv/invalid',
+          ...haiku,
+        }),
+        incompatible
+      );
+      await assert.rejects(projects.update(project.id, haiku), incompatible);
+      const current = await projects.get(project.id);
+      assert.deepEqual(current.providerOverrides, {});
+    });
+
+    for (const create of [false, true]) {
+      it(
+        `rechecks fallback effort after a concurrent project ${create ? 'creation' : 'update'}`,
+        { skip: driver === 'sqlite' && 'sqlite serializes writes' },
+        async () => {
+          const { settings, projects } = t.services;
+          const validated = Promise.withResolvers();
+          const resume = Promise.withResolvers();
+          settings.registerValidator(async section => {
+            if (section === 'swarm') {
+              validated.resolve(undefined);
+              await resume.promise;
+            }
+          });
+          const saving = create
+            ? settings.updateMany({ swarm: high })
+            : settings.update('swarm', high);
+          await validated.promise;
+          let target;
+          try {
+            if (create) {
+              target = await projects.create({
+                name: 'concurrent',
+                sourceKind: 'path',
+                source: '/srv/concurrent',
+                ...haiku,
+              });
+            } else {
+              target = await projects.update(project.id, haiku);
+            }
+          } finally {
+            resume.resolve(undefined);
+          }
+          await assert.rejects(saving, incompatible);
+          for (const provider of ['claude', 'codex', 'ollama']) {
+            const job = await enqueue(provider, {
+              project: target.id,
+              provider,
+            });
+            assert.equal(job.provider, provider);
+          }
+        }
+      );
+    }
+
     it('validates provider-only fallback effort against project and node models on save', async () => {
       const { settings, projects } = t.services;
       await assert.rejects(
@@ -118,7 +312,7 @@ for (const driver of DRIVERS) {
     for (const rejected of [false, true]) {
       for (const alternative of [false, true]) {
         it(`handles incompatible effort after ${rejected ? 'model rejection' : 'provider outage'} with ${alternative ? 'another fallback' : 'no fallback left'}`, async () => {
-          const { settings, projects, queue, jobs } = t.services;
+          const { settings, queue, jobs } = t.services;
           await settings.update(
             'swarm',
             alternative
@@ -127,7 +321,11 @@ for (const driver of DRIVERS) {
           );
           const first = await enqueue('stale fallback');
           const good = await enqueue('healthy', { provider: 'grok' });
-          await projects.update(project.id, haiku);
+          // Older releases allowed incompatible defaults to be stored.
+          await t.store.run(
+            'UPDATE projects SET provider_overrides = ? WHERE id = ?',
+            [JSON.stringify(haiku.providerOverrides), project.id]
+          );
           await assert.rejects(enqueue('invalid fallback'), incompatible);
           if (rejected) {
             const lease = await queue.lease({ nodeId: 'n1' });
@@ -598,6 +796,114 @@ for (const driver of DRIVERS) {
         providerLimits: { mlx: 1 },
       });
       assert.equal(mac?.title, 'mlx job');
+    });
+
+    it('keeps a Mac-pinned Ollama job leaseable when a client switches to Claude', async () => {
+      const { nodes, queue } = t.services;
+      await nodes.register({
+        id: 'mac',
+        name: 'mac',
+        role: 'member',
+        version: '0',
+        platform: 'darwin',
+        capabilities: ['agents'],
+      });
+      const job = await enqueue('pinned', {
+        nodeAffinity: 'mac',
+        provider: 'ollama',
+      });
+      await assert.rejects(
+        queue.setModel(
+          job.id,
+          { provider: 'claude', model: null, effort: null },
+          by
+        ),
+        { code: 'E_INVALID' }
+      );
+      const linux = await queue.lease({ nodeId: 'linux' });
+      assert.equal(linux, null);
+      const local = await queue.lease({ nodeId: 'mac' });
+      assert.equal(local?.id, job.id);
+      assert.equal(local?.provider, 'ollama');
+    });
+
+    it('rejects a default job pinned to a file-only node', async () => {
+      const { nodes, queue } = t.services;
+      for (const capability of /** @type {const} */ (['files', 'agents'])) {
+        await nodes.register({
+          id: capability,
+          name: capability,
+          role: 'member',
+          version: '0',
+          platform: 'linux',
+          capabilities: [capability],
+        });
+      }
+      await assert.rejects(enqueue('stuck', { nodeAffinity: 'files' }), {
+        code: 'E_INVALID',
+      });
+      await expectOrder([]);
+      const job = await enqueue('runnable', { nodeAffinity: 'agents' });
+      const files = await queue.lease({ nodeId: 'files' });
+      assert.equal(files, null);
+      const leased = await queue.lease({ nodeId: 'agents' });
+      assert.equal(leased?.id, job.id);
+    });
+
+    for (const source of ['project', 'job', 'GPU']) {
+      it(`checks ${source} labels before pinning a job`, async () => {
+        const { projects, nodes, queue } = t.services;
+        for (const id of ['plain', 'accelerated']) {
+          await nodes.register({
+            id,
+            name: id,
+            role: 'member',
+            version: '0',
+            platform: 'linux',
+            capabilities: ['agents'],
+            labels: id === 'plain' ? [] : ['gpu'],
+          });
+        }
+        if (source === 'project') {
+          await projects.update(project.id, { labels: ['gpu'] });
+        }
+        const options = {
+          labels: source === 'job' ? ['gpu'] : [],
+          gpu: source === 'GPU',
+        };
+        await assert.rejects(
+          enqueue('stuck', { ...options, nodeAffinity: 'plain' }),
+          { code: 'E_INVALID', message: /gpu/ }
+        );
+        await expectOrder([]);
+        const job = await enqueue('train', {
+          ...options,
+          nodeAffinity: 'accelerated',
+        });
+        const plain = await queue.lease({ nodeId: 'plain', labels: [] });
+        assert.equal(plain, null);
+        const leased = await queue.lease({
+          nodeId: 'accelerated',
+          labels: ['gpu'],
+          gpuCapacity: 1,
+        });
+        assert.equal(leased?.id, job.id);
+      });
+    }
+
+    it('rejects an MLX job pinned to Linux at enqueue', async () => {
+      await t.services.nodes.register({
+        id: 'linux',
+        name: 'linux',
+        role: 'member',
+        version: '0',
+        platform: 'linux',
+      });
+      await assert.rejects(
+        enqueue('pinned', { nodeAffinity: 'linux', provider: 'mlx' }),
+        { code: 'E_INVALID' }
+      );
+      await expectOrder([]);
     });
 
     it('leases a Mac local-model jobs only, whatever limits it sends', async () => {

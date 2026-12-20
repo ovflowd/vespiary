@@ -87,7 +87,7 @@ export const enqueue = async (deps, input, actor) => {
         data.mode,
         data.baseRef ?? project.defaultBranch,
         data.branch ?? null,
-        toJson(jobLabels(data, project.labels)),
+        toJson(data.labels),
         data.nodeAffinity ?? null,
         data.priority,
         rank,
@@ -124,6 +124,7 @@ async function prepare(deps, data) {
   const defaults = data.kind === 'review' ? swarm.review : swarm;
   const provider = data.provider ?? defaults.provider ?? swarm.provider;
   const prefs = project.providerOverrides;
+  data.labels = jobLabels(data, project.labels);
   const target = await resolveTarget(deps, prefs, provider, data);
   return { project, swarm, provider, target };
 }

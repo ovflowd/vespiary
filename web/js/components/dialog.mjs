@@ -1,12 +1,96 @@
 import { signal } from '@preact/signals';
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { createContext } from 'preact';
+import {
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'preact/hooks';
 
+import { useClearDraft, useDraftSlot } from '../lib/draft-scope.mjs';
+import { newSubmitState, useSubmit } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { FormActions, FormLock } from './fields.mjs';
 import { Icon } from './icons.mjs';
 import { usePrefixedId } from './ui.mjs';
 
-/** @import { ConfirmOptions, ConfirmRequest, Markup } from '../types.d.ts' */
+/** @import { Signal } from '@preact/signals' */
+/** @import { ConfirmOptions, ConfirmRequest, Markup, Submission } from '../types.d.ts' */
+
+const DialogPending = createContext(
+  /** @type {Signal<boolean> | null} */ (null)
+);
+
+/**
+ * Keeps the dialog open until its form settles, and only completes the
+ * submission if the form that started it is still mounted.
+ *
+ * @template T
+ * @param {() => Promise<T>} save - The work to complete
+ * @param {(value: T) => void} onSuccess - What to do with the result
+ * @param {(() => void)} [onSaved] - Clear a retained draft even if the dialog has closed
+ * @returns {Submission} The form's submit state
+ */
+export const useDialogSubmit = (save, onSuccess, onSaved) => {
+  const state = useDraftSlot(
+    onSaved ? 'submission' : undefined,
+    newSubmitState
+  );
+  const pending = useContext(DialogPending);
+  /** @param {boolean} value - Whether a submission is pending */
+  const setPending = value => {
+    if (pending) {
+      pending.value = value;
+    }
+  };
+  const updatePending = useCallback(setPending, [pending]);
+  return useSubmit(save, {
+    onSuccess,
+    setPending: updatePending,
+    retained: onSaved ? state.value : undefined,
+    onSaved,
+  });
+};
+
+/**
+ * Saves a project with draft state retained across routes.
+ * @template T
+ * @param {() => Promise<T>} save - The project request
+ * @param {(value: T) => void} onSuccess - What to do with the result on the current route
+ * @returns {Submission} The form's submit state
+ */
+export const useProjectSubmit = (save, onSuccess) =>
+  useDialogSubmit(save, onSuccess, useClearDraft(true));
+
+/**
+ * @param {{ title: string, titleId: string, actions?: Markup, focusTitle?: boolean, focusClose?: boolean, pending: boolean, dismiss: () => void }} props
+ * - Heading, actions, initial focus and dismissal
+ * @returns {Markup} The modal header
+ */
+const DialogHeader = ({
+  title,
+  titleId,
+  actions,
+  focusTitle,
+  focusClose,
+  pending,
+  dismiss,
+}) =>
+  html`<header>
+    <h2 id=${titleId} tabindex=${focusTitle ? '-1' : undefined}>${title}</h2>
+    ${actions ? html`<div class="row">${actions}</div>` : null}
+    <button
+      type="button"
+      class="small icon ghost"
+      autofocus=${focusClose}
+      aria-label="Close"
+      disabled=${pending}
+      onClick=${dismiss}
+    >
+      <${Icon} name="close" />
+    </button>
+  </header>`;
 
 const LOCKED_FORM = '.form-lock:disabled';
 
@@ -97,6 +181,7 @@ export const Modal = ({
   class: extra,
 }) => {
   const ref = useRef(/** @type {HTMLDialogElement | null} */ (null));
+  const [pending] = useState(() => signal(false));
   const titleId = usePrefixedId('dialog');
   const formLocked = useDialogFormLock(ref, open);
 
@@ -114,37 +199,30 @@ export const Modal = ({
     }
   }, [open]);
 
-  /** @param {Event} event - A request to close the dialog */
-  const cancel = event => {
-    event.preventDefault();
-    if (!busy && !ref.current?.querySelector(LOCKED_FORM)) {
+  /** Dismisses the dialog when its submission allows it. */
+  const dismiss = () => {
+    if (!busy && !pending.peek() && !ref.current?.querySelector(LOCKED_FORM)) {
       onClose();
     }
   };
+  const header = html`<${DialogHeader}
+    ...${{ title, titleId, actions, focusTitle, focusClose, pending: busy || formLocked || pending.value, dismiss }}
+  />`;
 
-  const header = html`<header>
-    <h2 id=${titleId} tabindex=${focusTitle ? '-1' : undefined}>${title}</h2>
-    ${actions ? html`<div class="row">${actions}</div>` : null}
-    <button
-      type="button"
-      class="small icon ghost"
-      autofocus=${focusClose}
-      aria-label="Close"
-      disabled=${busy || formLocked}
-      onClick=${cancel}
-    >
-      <${Icon} name="close" />
-    </button>
-  </header>`;
+  /** @param {Event} event - A request to close the dialog */
+  const cancel = event => {
+    event.preventDefault();
+    dismiss();
+  };
 
   return html`<dialog
     ref=${ref}
     class=${classes(wide && 'wide', wide === 'full' && 'full', extra)}
     aria-labelledby=${titleId}
-    onClose=${() => open && ref.current?.isConnected && !ref.current.open && onClose()}
+    onClose=${() => open && ref.current?.isConnected && !ref.current.open && dismiss()}
     onCancel=${cancel}
   >
-    ${open || keepMounted ? html`<${ModalBody} header=${header} onSubmit=${onSubmit} busy=${busy}>${children}<//>` : null}
+    ${open || keepMounted ? html`<${DialogPending.Provider} value=${pending}><${ModalBody} header=${header} onSubmit=${onSubmit} busy=${busy}>${children}<//><//>` : null}
   </dialog>`;
 };
 

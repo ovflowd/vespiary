@@ -104,9 +104,11 @@ const refreshDraft = (state, action) => {
       const fields = within(dialog);
       let input;
       if (action === 'Model') {
-        await userEvent.selectOptions(
-          fields.getByLabelText('Model'),
-          fields.getByRole('option', { name: 'Other…' })
+        await userEvent.click(
+          fields.getByRole('button', { name: 'Provider default' })
+        );
+        await userEvent.click(
+          fields.getByRole('button', { name: /Other model id/ })
         );
         input = fields.getByRole('textbox', { name: 'Custom model ID' });
         await userEvent.type(input, 'custom-queue-draft');
@@ -122,7 +124,11 @@ const refreshDraft = (state, action) => {
       await expect(input).toHaveValue(
         action === 'Model' ? 'custom-queue-draft' : 65
       );
-      await userEvent.click(fields.getByRole('button', { name: 'Cancel' }));
+      await userEvent.click(
+        fields.getByRole('button', {
+          name: action === 'Model' ? 'Close' : 'Cancel',
+        })
+      );
     },
   };
 };
@@ -188,7 +194,9 @@ const queueDialog = (action, scroll) => ({
         await expect(dialog.getBoundingClientRect().width).toBeGreaterThan(0);
         await expect(dialog).toBeVisible();
         await userEvent.click(
-          within(dialog).getByRole('button', { name: 'Cancel' })
+          within(dialog).getByRole('button', {
+            name: action === 'Model' ? 'Close' : 'Cancel',
+          })
         );
       } finally {
         window.scrollTo(0, 0);

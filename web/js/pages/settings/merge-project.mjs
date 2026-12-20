@@ -106,18 +106,19 @@ export function ProjectPolicies({ git, ...queue }) {
 /** Select a Git project without editing the global draft. */
 export function MergeProjects() {
   const projects = useResource(signal => api.get('/projects', { signal }), []);
-  const [id, select] = useState('');
+  const [project, select] = useState(/** @type {any} */ (null));
   const [invalid, setInvalid] = useState(false);
   const [patch, edit] = useState({});
   const options = /** @type {any[]} */ (projects.data?.projects ?? []).filter(
     p => p.sourceKind === 'git'
   );
-  const project = options.find(p => p.id === id);
+
   /** @param {string} next - Selected project */
   const choose = next => {
-    select(next);
+    const selected = options.find(p => p.id === next);
+    select(selected);
     setInvalid(false);
-    edit(options.find(p => p.id === next)?.providerOverrides?.mergeQueue ?? {});
+    edit(selected?.providerOverrides?.mergeQueue ?? {});
   };
   const requested = location.value.query.get('project');
   useLayoutEffect(() => {
@@ -128,10 +129,16 @@ export function MergeProjects() {
   }, [requested, projects.loading]);
   /** Save just the project policy. */
   const save = async () => {
-    const fresh = await api.get(`/projects/${encodeURIComponent(id)}`);
-    await api.patch(`/projects/${encodeURIComponent(id)}`, {
-      providerOverrides: { ...fresh.providerOverrides, mergeQueue: patch },
-    });
+    const updated = await api.patch(
+      `/projects/${encodeURIComponent(project.id)}`,
+      {
+        expectedVersion: project.version,
+        providerOverrides: { ...project.providerOverrides, mergeQueue: patch },
+      }
+    );
+    select((/** @type {any} */ current) =>
+      current === project ? updated : current
+    );
     await projects.reload();
     toast('Merge queue overrides saved.', 'ok');
   };
@@ -139,10 +146,10 @@ export function MergeProjects() {
     <${ErrorNotice} error=${projects.error} />
     <${SelectField}
       label="Git project"
-      value=${id}
+      value=${project?.id ?? ''}
       onChange=${choose}
       options=${[{ value: '', label: 'Choose a project' }, ...options.map(p => ({ value: p.id, label: p.name }))]}
     />
-    ${project && html`<${ProjectPolicies} onInvalid=${setInvalid} key=${id} project=${project} patch=${patch} edit=${edit} /><${ActionButton} disabled=${invalid} onClick=${save}>Save project overrides<//>`}
+    ${project && html`<${ProjectPolicies} onInvalid=${setInvalid} key=${project.id} project=${project} patch=${patch} edit=${edit} /><${ActionButton} disabled=${invalid} onClick=${save}>Save project overrides<//>`}
   <//> `;
 }

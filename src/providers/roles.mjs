@@ -160,24 +160,31 @@ const swarmProblems = all => {
 };
 
 /**
- * Settings validator: refuses a provider in a role it cannot do. Only the
- * roles the changed section touches are checked, so an unrelated edit is never
- * blocked by an older choice.
+ * Finds incompatible provider roles affected by a settings section.
+ *
+ * @param {string} section - The settings section being changed
+ * @param {Settings} all - Every settings section
+ * @returns {string[]} Provider role problems
+ */
+const providerRoleProblems = (section, all) => [
+  ...(section === 'orchestrator' || section === 'providers'
+    ? orchestratorProblems(all)
+    : []),
+  ...(section === 'swarm' || section === 'providers' ? swarmProblems(all) : []),
+];
+
+/**
+ * Rejects new role problems while allowing changes around legacy settings.
  *
  * @param {string} section - The settings section being changed
  * @param {Settings} all - Every settings section, with the change applied
- * @returns {string | undefined} The problems joined, or undefined when there
- * are none
+ * @param {Settings} [previous] - Settings before the write
+ * @returns {string | undefined} New problems joined, or undefined when there are none
  */
-export const validateProviderRoles = (section, all) => {
-  const problems = [
-    ...(section === 'orchestrator' || section === 'providers'
-      ? orchestratorProblems(all)
-      : []),
-    ...(section === 'swarm' || section === 'providers'
-      ? swarmProblems(all)
-      : []),
-  ];
-
+export const validateProviderRoles = (section, all, previous) => {
+  const prior = new Set(previous && providerRoleProblems(section, previous));
+  const problems = providerRoleProblems(section, all).filter(
+    problem => !prior.has(problem)
+  );
   return problems.length > 0 ? problems.join('; ') : undefined;
 };

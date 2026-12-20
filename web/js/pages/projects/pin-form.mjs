@@ -1,10 +1,12 @@
 import { useState } from 'preact/hooks';
 
+import { useDialogSubmit } from '../../components/dialog.mjs';
 import { TextField } from '../../components/fields.mjs';
 import { FormFooter } from '../../components/forms/form-footer.mjs';
+import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource, useSubmit } from '../../lib/hooks.mjs';
+import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { pickedKey, preferredKey } from './sources.mjs';
@@ -57,21 +59,26 @@ export const PinForm = ({ remote, onDone, onCancel }) => {
   const [chosen, setChosen] = useState('');
   const [pasted, setPasted] = useState('');
   const selected = chosen || preferredKey(keys);
-  const form = useSubmit(async () => {
-    const fingerprint = pickedKey(keys, { chosen: selected, pasted });
+  const form = useDialogSubmit(
+    async () => {
+      const fingerprint = pickedKey(keys, { chosen: selected, pasted });
 
-    if (!fingerprint) {
-      throw new Error(
-        `${remote.host} does not offer ${pasted.trim()}. Do not pin until you know why.`
-      );
+      if (!fingerprint) {
+        throw new Error(
+          `${remote.host} does not offer ${pasted.trim()}. Do not pin until you know why.`
+        );
+      }
+
+      await api.post(`/sources/remotes/${id}/pin`, { fingerprint });
+      return fingerprint;
+    },
+    fingerprint => {
+      toast(`Pinned ${fingerprint}.`, 'ok');
+      onDone();
     }
+  );
 
-    await api.post(`/sources/remotes/${id}/pin`, { fingerprint });
-    toast(`Pinned ${fingerprint}.`, 'ok');
-    onDone();
-  });
-
-  return html`<form class="form" onSubmit=${form.onSubmit}>
+  return html`<${SubmitForm} submission=${form}>
     <${ErrorNotice} error=${scan.error} retry=${scan.reload} />
     <${Loaded}
       loading=${scan.loading}
@@ -99,10 +106,9 @@ export const PinForm = ({ remote, onDone, onCancel }) => {
       />
     <//>
     <${FormFooter}
-      busy=${form.busy}
+      ...${form}
       label=${scan.data?.pinned ? 'Re-pin' : 'Pin'}
       onCancel=${onCancel}
-      error=${form.error}
     />
-  </form>`;
+  <//>`;
 };

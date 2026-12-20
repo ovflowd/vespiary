@@ -1,6 +1,17 @@
-import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
+import {
+  expect,
+  fireEvent,
+  spyOn,
+  userEvent,
+  waitFor,
+  within,
+} from 'storybook/test';
 
+import { DraftScope } from '../../lib/draft-scope.mjs';
 import { html } from '../../lib/html.mjs';
+import { location, navigate } from '../../lib/router.mjs';
+import { authState } from '../../lib/session.mjs';
+import { ProjectsPage } from '../../pages/projects.mjs';
 import { SetupPage } from '../../pages/setup.mjs';
 import { StepArt } from '../../pages/setup/art.mjs';
 import { FirstPasskeyPage } from '../../pages/setup/first-passkey.mjs';
@@ -602,13 +613,12 @@ export const ProjectSaved = {
   beforeEach: setup({
     ...FRESH,
     ...MADE,
-    'POST /projects': {
+    'POST /projects/import': {
       id: 'p_app',
       name: 'app',
       sourceKind: 'git',
       source: 'https://github.com/acme/app',
     },
-    'PUT /git/mappings/p_app': {},
   }),
   render: () => html`<${SetupPage} step="project" />`,
   play: async ({ canvasElement }) => {
@@ -631,9 +641,9 @@ export const ProjectSaved = {
         expect(canvas.queryByLabelText(/Repository URL/)).toBeNull()
       );
       await expect(requests).toHaveBeenCalledWith(
-        '/api/v1/git/mappings/p_app',
+        '/api/v1/projects/import',
         expect.objectContaining({
-          method: 'PUT',
+          method: 'POST',
           body: expect.stringContaining('"account":"ga_work"'),
         })
       );
@@ -821,3 +831,210 @@ export const RevisitingADoneStep = {
     await expect(color).not.toBe(backgroundColor);
   },
 };
+
+/**
+ * A save settles while its route is unmounted. Returning via the original route
+ * shows the values and the server error, and a successful retry clears them.
+ *
+ * @param {'setup' | 'edit' | 'import'} flow - How the project form opens
+ * @returns {StoryObj<typeof SetupFrame>} The regression scenario
+ */
+const projectDraftNavigation = flow => {
+  const setupFlow = flow === 'setup';
+  const edit = flow === 'edit';
+  const projectRoutes = {
+    setup: '/setup/project',
+    edit: '/projects?edit=p_web',
+    import: '/projects?import=1',
+  };
+  const route = projectRoutes[flow];
+  const away = setupFlow ? '/projects' : '/';
+  const label = edit ? 'Save' : 'Add project';
+  const failure = 'Project save temporarily unavailable';
+  const source = 'https://github.com/acme/draft.git';
+
+  /** Restores the form's route, as Back or Forward would. */
+  const backToForm = () => navigate(route, { replace: true });
+
+  /** Renders the project form through the dashboard's hash router. */
+  const RoutedProject = () => {
+    const { path } = location.value;
+    if (path === '/setup/project') {
+      return html`<button
+          type="button"
+          onClick=${() => navigate(away, { replace: true })}
+        >
+          Projects</button
+        ><${SetupPage} step="project" />`;
+    }
+    if (path === '/projects' && !setupFlow) {
+      return html`<${ProjectsPage} />`;
+    }
+    return html`<button
+      type="button"
+      onClick=${() => navigate(route, { replace: true })}
+    >
+      Open project form
+    </button>`;
+  };
+
+  return {
+    beforeEach: () => {
+      const current = window.location.hash;
+      const auth = authState.peek();
+      navigate(away, { replace: true });
+      authState.value = {
+        authenticated: true,
+        setup: { completed: true, codeActive: false },
+        user: {
+          actor: 'owner',
+          via: 'passkey',
+          role: 'owner',
+          credentialId: 'owner',
+          person: null,
+          rights: { admin: true, actions: [], projects: null },
+        },
+        session: null,
+        instance: { name: 'vespiary', rpName: 'Vespiary' },
+      };
+      const restore = setup({
+        ...FRESH,
+        ...MADE,
+        '/projects': {
+          projects: MADE['/projects'].projects.map(project => ({
+            ...project,
+            labels: [],
+          })),
+        },
+        '/git/mappings': { projects: [] },
+        'PUT /git/mappings/p_web': {},
+        '/sources/remotes': { remotes: [] },
+      })();
+      return () => {
+        restore();
+        authState.value = auth;
+        window.history.replaceState(null, '', current || '#');
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      };
+    },
+    render: () =>
+      html`<${DraftScope} name="dashboard"><${RoutedProject} /><//>`,
+    play: async ({ canvasElement }) => {
+      const canvas = within(canvasElement);
+      const real = globalThis.fetch;
+      let response = Promise.withResolvers();
+      const requests = spyOn(globalThis, 'fetch');
+      requests.mockImplementation((input, init) =>
+        (
+          edit
+            ? input === '/api/v1/projects/p_web' && init?.method === 'PATCH'
+            : input === '/api/v1/projects/import' && init?.method === 'POST'
+        )
+          ? response.promise
+          : real(input, init)
+      );
+
+      /** Leave through the wizard's Projects link or browser Back. */
+      const leave = async () => {
+        if (setupFlow) {
+          await userEvent.click(
+            canvas.getByRole('button', { name: 'Projects' })
+          );
+        } else {
+          navigate(away, { replace: true });
+        }
+        await canvas.findByRole('button', { name: 'Open project form' });
+      };
+
+      try {
+        await userEvent.click(
+          canvas.getByRole('button', { name: 'Open project form' })
+        );
+        if (setupFlow) {
+          const add = await canvas.findByRole('button', { name: label });
+          await userEvent.click(add);
+        } else if (!edit) {
+          const manual = await canvas.findByRole('button', {
+            name: 'Type a Git URL or local folder',
+          });
+          await userEvent.click(manual);
+        }
+        const field = await canvas.findByLabelText(/Repository URL/);
+        fireEvent.input(field, { target: { value: source } });
+        if (!edit) {
+          fireEvent.input(canvas.getByPlaceholderText('my-app'), {
+            target: { value: 'draft' },
+          });
+        }
+        const account = await canvas.findByLabelText('Git account');
+        await waitFor(() =>
+          expect(
+            canvas.getByRole('option', { name: 'Team GitHub' })
+          ).toBeInTheDocument()
+        );
+        await userEvent.selectOptions(account, 'ga_work');
+        await userEvent.click(canvas.getByRole('button', { name: label }));
+        await expect(field).toBeDisabled();
+
+        await leave();
+        backToForm();
+        const pending = await canvas.findByLabelText(/Repository URL/);
+        await expect(pending).toHaveValue(source);
+        await expect(pending).toBeDisabled();
+        await leave();
+        response.resolve(
+          Response.json({ error: { message: failure } }, { status: 503 })
+        );
+        backToForm();
+
+        const restored = await canvas.findByLabelText(/Repository URL/);
+        await expect(restored).toHaveValue(source);
+        const error = await canvas.findByText(failure);
+        await waitFor(() => expect(error).toBeVisible());
+        await waitFor(() =>
+          expect(canvas.getByLabelText('Git account')).toHaveValue('ga_work')
+        );
+        await expect(restored).toBeEnabled();
+
+        response = Promise.withResolvers();
+        await userEvent.click(canvas.getByRole('button', { name: label }));
+        await expect(restored).toBeDisabled();
+        response.resolve(
+          Response.json(
+            edit
+              ? { ...MADE['/projects'].projects[0], labels: [] }
+              : { id: 'p_web', name: 'draft' }
+          )
+        );
+        await waitFor(() =>
+          expect(canvas.queryByLabelText(/Repository URL/)).toBeNull()
+        );
+
+        if (!setupFlow) {
+          const reopen = await canvas.findByRole('button', {
+            name: edit ? 'Edit acme-web' : 'Import project',
+          });
+          await userEvent.click(reopen);
+        }
+        if (!edit) {
+          const reopen = await canvas.findByRole('button', {
+            name: setupFlow ? label : 'Type a Git URL or local folder',
+          });
+          await userEvent.click(reopen);
+        }
+        const fresh = await canvas.findByLabelText(/Repository URL/);
+        await expect(fresh).toHaveValue(
+          edit ? MADE['/projects'].projects[0]?.source : ''
+        );
+        await expect(canvas.queryByText(failure)).toBeNull();
+      } finally {
+        response.resolve(Response.json({}));
+        requests.mockRestore();
+      }
+    },
+  };
+};
+
+export const SetupProjectDraftNavigation = projectDraftNavigation('setup');
+export const EditProjectDraftNavigation = projectDraftNavigation('edit');
+export const ManualImportDraftNavigation = projectDraftNavigation('import');

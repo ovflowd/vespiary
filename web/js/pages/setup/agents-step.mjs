@@ -8,7 +8,6 @@ import { api } from '../../lib/api.mjs';
 import { numberInput } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { providerOptions, useNodes } from '../../lib/provider-hosts.mjs';
 import { navigate } from '../../lib/router.mjs';
 import { loadSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
@@ -83,32 +82,25 @@ const patchOf = draft => ({
 /**
  * The orchestrator's provider, model and mode.
  *
- * @param {{ draft: AgentsDraft, set: DraftSetter, nodes: any[] | null }}
- * props - The form values, a setter factory and the cluster's nodes
+ * @param {{ draft: AgentsDraft, set: DraftSetter }}
+ * props - The form values, a setter factory
  * @returns {Markup} The fieldset
  */
-const OrchestratorFields = ({ draft, set, nodes }) =>
+const OrchestratorFields = ({ draft, set }) =>
   html`<${Fieldset} legend="Orchestrator" grid=${true}>
-    <${SelectField}
-      label="Provider"
-      value=${draft.orchestratorProvider}
-      onChange=${(/** @type {string} */ id) => {
+    <${ModelPicker}
+      summary
+      role="orchestrator"
+      provider=${draft.orchestratorProvider}
+      onProvider=${(/** @type {string} */ id) => {
         set('orchestratorProvider')(id);
         set('orchestratorModel')('');
         set('orchestratorEffort')('');
       }}
-      options=${providerOptions(nodes, draft.orchestratorProvider)}
-    />
-    <${ModelPicker}
-      key=${draft.orchestratorProvider}
-      provider=${draft.orchestratorProvider}
       effort=${draft.orchestratorEffort}
       onEffort=${set('orchestratorEffort')}
       value=${draft.orchestratorModel}
-      onInput=${(/** @type {string} */ model, /** @type {string} */ effort) => {
-        set('orchestratorModel')(model);
-        set('orchestratorEffort')(effort);
-      }}
+      onInput=${set('orchestratorModel')}
     />
     <${SelectField}
       label="Runs as"
@@ -122,32 +114,25 @@ const OrchestratorFields = ({ draft, set, nodes }) =>
 /**
  * The swarm's provider, model and concurrency.
  *
- * @param {{ draft: AgentsDraft, set: DraftSetter, nodes: any[] | null }}
- * props - The form values, a setter factory and the cluster's nodes
+ * @param {{ draft: AgentsDraft, set: DraftSetter }}
+ * props - The form values, a setter factory
  * @returns {Markup} The fieldset
  */
-const SwarmFields = ({ draft, set, nodes }) =>
+const SwarmFields = ({ draft, set }) =>
   html`<${Fieldset} legend="Swarm" grid=${true}>
-    <${SelectField}
-      label="Provider"
-      value=${draft.swarmProvider}
-      onChange=${(/** @type {string} */ id) => {
+    <${ModelPicker}
+      summary
+      role="swarm"
+      provider=${draft.swarmProvider}
+      onProvider=${(/** @type {string} */ id) => {
         set('swarmProvider')(id);
         set('swarmModel')('');
         set('swarmEffort')('');
       }}
-      options=${providerOptions(nodes, draft.swarmProvider)}
-    />
-    <${ModelPicker}
-      key=${draft.swarmProvider}
-      provider=${draft.swarmProvider}
       effort=${draft.swarmEffort}
       onEffort=${set('swarmEffort')}
       value=${draft.swarmModel}
-      onInput=${(/** @type {string} */ model, /** @type {string} */ effort) => {
-        set('swarmModel')(model);
-        set('swarmEffort')(effort);
-      }}
+      onInput=${set('swarmModel')}
     />
     <${TextField}
       label="Jobs at once per node"
@@ -196,7 +181,6 @@ export const AgentsStep = () => {
   const [draft, setDraft] = useState(/** @type {AgentsDraft | null} */ (null));
   const [error, setError] = useState(/** @type {string | null} */ (null));
   const [saved, setSaved] = useState(false);
-  const nodes = useNodes();
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -239,8 +223,8 @@ export const AgentsStep = () => {
 
   return html`<form class="form" onSubmit=${save}>
     <${AgentsIntro} />
-    <${OrchestratorFields} draft=${draft} set=${set} nodes=${nodes} />
-    <${SwarmFields} draft=${draft} set=${set} nodes=${nodes} />
+    <${OrchestratorFields} draft=${draft} set=${set} />
+    <${SwarmFields} draft=${draft} set=${set} />
     <${ProviderStatus} />
     <${SignInNote} />
     <${FormError} message=${error} />

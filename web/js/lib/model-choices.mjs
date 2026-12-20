@@ -1,8 +1,63 @@
 import { api } from './api.mjs';
+import { useResource } from './hooks.mjs';
 import { loadSection } from './settings.mjs';
 
-/** @typedef {{name:string,label?:string,disabledReason?:string,efforts?:string[],context?:number}} Choice */
-/** @typedef {{models:Choice[],efforts:string[],preferredModels?:string[]}} Catalogue */
+/** @typedef {{name:string,label?:string,description?:string,disabledReason?:string,efforts?:string[],context?:number|null}} Choice */
+/** @typedef {{provider?:string,models:Choice[],efforts:string[],preferredModels?:string[]}} Catalogue */
+
+const LATEST_COUNT = 5;
+
+/**
+ * Split before searching so a match never changes groups. Saved custom IDs
+ * stay selectable even when discovery omits them.
+ * @param {Catalogue|undefined} list - Catalogue in provider order
+ * @param {string} value - Current ID
+ * @param {string} query - Filter
+ * @returns {{label:string,models:Choice[]}[]} Nonempty groups
+ */
+export const modelGroups = (list, value, query) => {
+  const rows = new Map(list?.models.map(model => [model.name, model]));
+  for (const name of [...(list?.preferredModels ?? []), value]) {
+    if (name && !rows.has(name)) {
+      rows.set(name, { name });
+    }
+  }
+  const models = [...rows.values()];
+  const search = query.trim().toLowerCase();
+  return [
+    { label: 'Latest', models: models.slice(0, LATEST_COUNT) },
+    { label: 'Older', models: models.slice(LATEST_COUNT) },
+  ]
+    .map(group => ({
+      ...group,
+      models: group.models.filter(model =>
+        [model.name, model.label, model.description].some(text =>
+          text?.toLowerCase().includes(search)
+        )
+      ),
+    }))
+    .filter(group => group.models.length);
+};
+
+/**
+ * Keep the requested effort when possible and avoid increasing it on a switch.
+ * @param {Catalogue|undefined} list - Provider capabilities
+ * @param {string} model - Destination ID
+ * @param {string} level - Current effort
+ * @returns {string} A supported effort or the default
+ */
+export const modelEffort = (list, model, level) => {
+  const { levels } = display(list, model, level);
+  if (levels.includes(level)) {
+    return level;
+  }
+  const order = ['low', 'medium', 'high', 'xhigh', 'max'];
+  return (
+    order
+      .slice(0, Math.max(0, order.indexOf(level)))
+      .findLast(item => levels.includes(item)) ?? ''
+  );
+};
 
 /**
  * Restrict installed models to the selected node when one is pinned.
@@ -61,8 +116,81 @@ const combine = (info, cluster, node, id) => {
     }
   }
   return {
+    provider: id,
     preferredModels: info.preferredModels,
     efforts: info.efforts ?? [],
     models: [...models.values()],
+  };
+};
+
+/**
+ * Custom ids have no catalogue row. Mirror the exclusions in config/effort,
+ * never adding levels the provider did not advertise.
+ * @param {Catalogue|undefined} list - Provider defaults
+ * @param {string} value - Custom id
+ * @returns {string[]} Permitted fallback levels
+ */
+const fallbackLevels = (list, value) => {
+  const levels = list?.efforts ?? [];
+  if (list?.provider === 'codex' && /^gpt-4/i.test(value)) {
+    return [];
+  }
+  if (list?.provider !== 'claude') {
+    return levels;
+  }
+  if (/haiku-4|claude-3|sonnet-4-5/i.test(value)) {
+    return [];
+  }
+  if (/opus-4-5/i.test(value)) {
+    return levels.filter(level => ['low', 'medium', 'high'].includes(level));
+  }
+  return /(?:opus|sonnet)-4-6/i.test(value)
+    ? levels.filter(level => level !== 'xhigh')
+    : levels;
+};
+
+/**
+ * @param {Catalogue|undefined} list - Discovered capabilities
+ * @param {string} value - Selected id
+ * @param {string} level - Current effort
+ * @returns {{name:string,levels:string[],index:number}} Visible choices
+ */
+export const display = (list, value, level) => {
+  const selected = list?.models.find(m => m.name === value);
+  const levels = ['', ...(selected?.efforts ?? fallbackLevels(list, value))];
+  return {
+    levels,
+    index: Math.max(0, levels.indexOf(level)),
+    name: selected?.label || value || 'Provider default',
+  };
+};
+
+/**
+ * @param {{open:boolean,catalogue?:Catalogue,provider:string,node:string,refresh:number,value:string,level:string}} state - Picker state
+ * @returns {{list?:Catalogue,loading:boolean,levels:string[],index:number,name:string}} Available controls
+ */
+export const useListing = ({
+  open,
+  catalogue,
+  provider,
+  node,
+  refresh,
+  value,
+  level,
+}) => {
+  const { data, loading } = useResource(async () => {
+    if (!open || catalogue) {
+      return undefined;
+    }
+    const result = await choices(provider, node, refresh > 0);
+    return { provider, node, result };
+  }, [open, provider, node, refresh, Boolean(catalogue)]);
+  const current = data && data.provider === provider && data.node === node;
+  const discovered = current ? data.result : undefined;
+  const list = catalogue ? { provider, ...catalogue } : discovered;
+  return {
+    list,
+    loading: !catalogue && loading,
+    ...display(list, value, level),
   };
 };

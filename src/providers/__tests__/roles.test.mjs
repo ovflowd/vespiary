@@ -66,6 +66,24 @@ describe('settings validation', () => {
     assert.match(validateProviderRoles('providers', all) ?? '', /disabled/);
   });
 
+  it('allows swarm controls and unrelated preferences with a legacy role problem', () => {
+    const previous = defaultSettings();
+    previous.swarm.provider = 'claude';
+    previous.providers.claude.enabled = false;
+    const all = structuredClone(previous);
+    all.swarm.maxConcurrentJobs = 0;
+    all.providers.codex.preferredModels = ['gpt-4.1'];
+    assert.equal(validateProviderRoles('swarm', all, previous), undefined);
+    assert.equal(validateProviderRoles('providers', all, previous), undefined);
+
+    all.swarm.provider = 'codex';
+    all.providers.codex.enabled = false;
+    assert.match(
+      validateProviderRoles('providers', all, previous) ?? '',
+      /Codex.*disabled/
+    );
+  });
+
   it('accepts the defaults', () => {
     const all = defaultSettings();
     for (const section of ['orchestrator', 'swarm', 'providers']) {

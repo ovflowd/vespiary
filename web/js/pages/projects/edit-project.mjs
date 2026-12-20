@@ -1,25 +1,33 @@
 import { useState } from 'preact/hooks';
 
-import { DialogActions } from '../../components/dialog.mjs';
-import {
-  CheckField,
-  ChipsField,
-  FormLock,
-  TextField,
-} from '../../components/fields.mjs';
+import { useProjectSubmit } from '../../components/dialog.mjs';
+import { CheckField, ChipsField, TextField } from '../../components/fields.mjs';
+import { FormFooter } from '../../components/forms/form-footer.mjs';
+import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { ModelPreferences } from '../../components/model-picker.mjs';
-import { FormError, Time } from '../../components/ui.mjs';
+import { Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { clusterPush, CLUSTER_PUSH_NOTE } from '../../lib/branch-push.mjs';
-import { useDraft, useSubmit } from '../../lib/hooks.mjs';
+import { useDraftValue } from '../../lib/draft-scope.mjs';
+import { useDraft } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { ProjectPolicies } from '../settings/merge-project.mjs';
 import { SnapshotSummary, SyncFields } from './file-settings.mjs';
-import { AccountField, accountOnHost, saveAccount } from './project-git.mjs';
+import {
+  EditAccountField,
+  accountOnHost,
+  saveAccount,
+} from './project-git.mjs';
 import { ReviewSettings } from './review-settings.mjs';
-import { isFileProject, kindLabel, syncBody, syncDraft } from './sources.mjs';
+import {
+  isFileProject,
+  kindLabel,
+  repoOf,
+  syncBody,
+  syncDraft,
+} from './sources.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 /** @import { ProjectGit } from './project-git.mjs' */
@@ -95,35 +103,63 @@ const BranchAndSync = ({ project, draft, set }) => {
  * @param {any} project - The project
  * @param {Record<string, any>} draft - The form values
  * @param {{ pushBranches: boolean, labels: string[],policy?:any }} options - The push
- * option and the labels
- * @returns {Record<string, unknown>} The PATCH body
+ * option, labels and merge queue policy
+ * @returns {Record<string, unknown>} The desired project fields
  */
-const patchBody = (project, draft, { pushBranches, labels, policy }) => ({
-  providerOverrides: draft.preferences,
-  ...(policy !== project.providerOverrides?.mergeQueue
-    ? {
-        providerOverrides: { ...draft.preferences, mergeQueue: policy },
-      }
-    : {}),
-  source: draft.source.trim(),
-  ...(draft.policy !==
-  JSON.stringify(project.providerOverrides?.gitPolicy ?? {}, null, 2)
-    ? {
-        providerOverrides: {
-          ...draft.preferences,
-          mergeQueue: policy,
-          gitPolicy: JSON.parse(draft.policy),
-        },
-      }
-    : {}),
-  // A file project's jobs start from its snapshot, never a branch.
-  ...(isFileProject(project)
-    ? { sync: syncBody(draft) }
-    : { defaultBranch: draft.defaultBranch.trim() || null }),
-  setupCommand: draft.setupCommand.trim() || null,
-  pushBranches,
-  labels,
-});
+const patchBody = (project, draft, { pushBranches, labels, policy }) => {
+  let overrides = draft.preferences;
+  if (policy !== draft.preferences.mergeQueue) {
+    overrides = { ...overrides, mergeQueue: policy };
+  }
+  if (
+    draft.policy !== JSON.stringify(draft.preferences.gitPolicy ?? {}, null, 2)
+  ) {
+    overrides = { ...overrides, gitPolicy: JSON.parse(draft.policy) };
+  }
+  return {
+    providerOverrides: overrides,
+    source: draft.source.trim(),
+    // A file project's jobs start from its snapshot, never a branch.
+    ...(isFileProject(project)
+      ? { sync: syncBody(draft) }
+      : { defaultBranch: draft.defaultBranch.trim() || null }),
+    setupCommand: draft.setupCommand.trim() || null,
+    pushBranches,
+    labels,
+  };
+};
+
+/** @typedef {{ body: string, project: any }} SavedProject */
+
+/**
+ * Checkpoint the saved draft so a failed account update can retry on its own.
+ * @param {any} project - The project as opened
+ * @param {SavedProject | null} saved - The last successful patch in this form
+ * @param {Record<string, unknown>} body - Project fields in the current draft
+ * @param {(project: any) => void} [onPatched] - Publish the successful PATCH
+ * @returns {Promise<SavedProject>} The draft and the project it persisted
+ */
+const saveProject = async (project, saved, body, onPatched) => {
+  const serialized = JSON.stringify(body);
+  if (serialized === saved?.body) {
+    return saved;
+  }
+  const persisted = saved?.project ?? project;
+  const updated = await api.patch(
+    `/projects/${encodeURIComponent(persisted.id)}`,
+    {
+      ...body,
+      providerOverrides:
+        JSON.stringify(body.providerOverrides) ===
+        JSON.stringify(persisted.providerOverrides ?? {})
+          ? undefined
+          : body.providerOverrides,
+      expectedVersion: persisted.version,
+    }
+  );
+  onPatched?.(updated);
+  return { body: serialized, project: updated };
+};
 
 /**
  * The repository URL a git project's form holds.
@@ -135,27 +171,6 @@ const patchBody = (project, draft, { pushBranches, labels, policy }) => ({
  */
 const gitSource = (project, source) =>
   project.sourceKind === 'git' ? source : null;
-
-/**
- * Saves the Git account a project uses when the form picked another one, or
- * its source moved off the host of the one it had.
- *
- * @param {any} project - The project
- * @param {ProjectGit} git - The accounts and what each project resolves to
- * @param {Record<string, any>} draft - The form values
- * @param {string} account - The account it had, '' for the default
- * @returns {Promise<void>}
- */
-const saveIfMoved = async (project, git, draft, account) => {
-  const picked = accountOnHost(
-    gitSource(project, draft.source),
-    git.accounts,
-    draft.account
-  );
-  if (picked !== account) {
-    await saveAccount(project, git.rows.get(project.id), picked);
-  }
-};
 
 /**
  * The head of the edit form: the source's icon and kind, and when it was
@@ -174,10 +189,9 @@ const SourceHeading = ({ project, icon }) =>
     </span>
   </p>`;
 
-/** @param {any} project - Saved project
- * @param {string} account - Selected account */
-const projectDraft = (project, account) => ({
-  account,
+/** @param {any} project - Saved project */
+const projectDraft = project => ({
+  account: /** @type {string | null} */ (null),
   preferences: project.providerOverrides ?? {},
   source: project.source,
   policy: JSON.stringify(project.providerOverrides?.gitPolicy ?? {}, null, 2),
@@ -187,10 +201,29 @@ const projectDraft = (project, account) => ({
 });
 
 /**
- * Show the source and the account that applies to its current host.
- * @param {{project:any, icon:string, git:ProjectGit, draft:ReturnType<typeof projectDraft>, set:(key:any)=>(text:string)=>void}} props - Project form
+/**
+ * Resolves the account before saving a choice or a move to a new Git host.
+ * @param {{git: ProjectGit, source: string | null, originalSource: string, choice: string | null, account: string}} options - The draft choice, sources and stored account
+ * @returns {string} The account to persist, '' for the host default
  */
-const SourceFields = ({ project, icon, git, draft, set }) => html`
+const accountForSave = ({ git, source, originalSource, choice, account }) => {
+  const host = source && repoOf(source)?.host;
+  if (choice === null && (!host || host === repoOf(originalSource)?.host)) {
+    return account;
+  }
+  if (!git.accountReady) {
+    throw new Error(
+      'Load Git accounts and mappings before saving this change.'
+    );
+  }
+  return accountOnHost(source, git.accounts, choice ?? account);
+};
+
+/**
+ * Show the source and the account that applies to its current host.
+ * @param {{project:any, icon:string, git:ProjectGit, account:string, draft:ReturnType<typeof projectDraft>, set:(key:any)=>(text:string)=>void}} props - Project form
+ */
+const SourceFields = ({ project, icon, git, account, draft, set }) => html`
   <${SourceHeading} project=${project} icon=${icon} />
   <${TextField}
     label=${SOURCE_LABELS[/** @type {'git' | 'path'} */ (project.sourceKind)] ?? 'Folder on the remote'}
@@ -198,14 +231,84 @@ const SourceFields = ({ project, icon, git, draft, set }) => html`
     onInput=${set('source')}
     mono=${true}
   />
-  <${AccountField}
-    source=${gitSource(project, draft.source)}
-    accounts=${git.accounts}
-    value=${draft.account}
+  <${EditAccountField}
+    source=${gitSource(project, draft.source.trim())}
+    git=${git}
+    value=${draft.account ?? account}
     onChange=${set('account')}
   />
   <${BranchAndSync} project=${project} draft=${draft} set=${set} />
 `;
+
+/**
+ * The draft a project edit keeps while its route is away, and the save that
+ * completes it.
+ *
+ * @param {{ project: any, git: ProjectGit, onPatched?: (project: any) => void, onDone: () => void }} props
+ * - The project, the Git data, the PATCH callback and the full save callback
+ * @returns The original project, the draft state and the submission
+ */
+const useProjectEdit = ({ project, git, onPatched, onDone }) => {
+  const [initial] = useDraftValue('original', project);
+  const row = git.rows.get(initial.id);
+  const account = row?.accountFrom === 'mapping' ? row.accountId : '';
+  const [draft, set] = useDraft(projectDraft(initial), 'project');
+  const [pushBranches, setPushBranches] = useDraftValue(
+    'pushBranches',
+    initial.pushBranches
+  );
+  const [labels, setLabels] = useDraftValue(
+    'labels',
+    /** @type {string[]} */ (initial.labels)
+  );
+  const { policy, invalid, panes } = useProjectPolicies(
+    initial,
+    draft.policy,
+    set('policy')
+  );
+  const [saved, setSaved] = useDraftValue(
+    'saved',
+    /** @type {SavedProject | null} */ (null)
+  );
+
+  const form = useProjectSubmit(
+    async () => {
+      if (invalid) {
+        throw new Error('Correct the project settings above before saving.');
+      }
+      const picked = accountForSave({
+        git,
+        source: gitSource(initial, draft.source.trim()),
+        originalSource: initial.source,
+        choice: draft.account,
+        account,
+      });
+      const body = patchBody(initial, draft, { pushBranches, labels, policy });
+      const updated = await saveProject(initial, saved, body, onPatched);
+      setSaved(updated);
+      if (picked !== account) {
+        await saveAccount(initial, row, picked);
+      }
+    },
+    () => {
+      toast('Project saved.', 'ok');
+      onDone();
+    }
+  );
+  return {
+    initial,
+    account,
+    draft,
+    set,
+    labels,
+    setLabels,
+    pushBranches,
+    setPushBranches,
+    invalid,
+    panes,
+    form,
+  };
+};
 
 /**
  * Edits the source, Git account, branch, setup command, labels and push option of a
@@ -213,64 +316,50 @@ const SourceFields = ({ project, icon, git, draft, set }) => html`
  * icon and kind head the form.
  *
  * @param
- * {{ project: any, icon: string, git: ProjectGit, onDone: () => void, onCancel: () => void }}
- * props - The project, its source's icon kind, what to do after saving, and
- * the cancel handler
+ * {{ project: any, icon: string, git: ProjectGit, onPatched?: (project: any) => void, onDone: () => void, onCancel: () => void }}
+ * props - The project, its source's icon kind, the project PATCH callback,
+ * the full save callback, and the cancel handler
  * @returns {Markup} The form
  */
-export const EditProject = ({ project, icon, git, onDone, onCancel }) => {
-  const row = git.rows.get(project.id);
-  const account = row?.accountFrom === 'mapping' ? row.accountId : '';
-  const [draft, set] = useDraft(projectDraft(project, account));
-  const [pushBranches, setPushBranches] = useState(project.pushBranches);
-  const [labels, setLabels] = useState(
-    /** @type {string[]} */ (project.labels)
-  );
-  const { policy, invalid, panes } = useProjectPolicies(
-    project,
-    draft.policy,
-    set('policy')
-  );
+export const EditProject = ({
+  project,
+  icon,
+  git,
+  onPatched,
+  onDone,
+  onCancel,
+}) => {
+  const edit = useProjectEdit({ project, git, onPatched, onDone });
+  const { initial, account, draft, set, labels, form } = edit;
 
-  const form = useSubmit(async () => {
-    if (invalid) {
-      return;
-    }
-    await api.patch(
-      `/projects/${encodeURIComponent(project.id)}`,
-      patchBody(project, draft, { pushBranches, labels, policy })
-    );
-    await saveIfMoved(project, git, draft, account);
-
-    toast('Project saved.', 'ok');
-    onDone();
-  });
-
-  const source = { project, icon, git, draft, set };
-  return html`<form class="form" onSubmit=${form.onSubmit}>
-    <${FormLock} busy=${form.busy}>
-      <${SourceFields} ...${source} />
-      <${ChipsField} label="Labels" values=${labels} onChange=${setLabels} />
-      <${ModelPreferences}
-        values=${draft.preferences}
-        onChange=${set('preferences')}
-      />
-      <${ReviewSettings}
-        values=${draft.preferences}
-        onChange=${set('preferences')}
-      />
-      <${PushOption}
-        project=${project}
-        checked=${pushBranches}
-        onChange=${setPushBranches}
-      />
-      ${panes}
-      <${FormError}
-        message=${invalid ? 'Correct the project settings above before saving.' : form.error}
-      />
-      <${DialogActions} onCancel=${onCancel} label="Save" disabled=${invalid} />
-    <//>
-  </form>`;
+  return html`<${SubmitForm} submission=${form}>
+    <${SourceFields}
+      ...${{ project: initial, icon, git, account, draft, set }}
+    />
+    <${ChipsField} label="Labels" values=${labels} onChange=${edit.setLabels} />
+    <${ModelPreferences}
+      labels=${labels}
+      values=${draft.preferences}
+      onChange=${set('preferences')}
+    />
+    <${ReviewSettings}
+      values=${draft.preferences}
+      onChange=${set('preferences')}
+    />
+    <${PushOption}
+      project=${initial}
+      checked=${edit.pushBranches}
+      onChange=${edit.setPushBranches}
+    />
+    ${edit.panes}
+    <${FormFooter}
+      busy=${form.busy}
+      disabled=${edit.invalid}
+      error=${edit.invalid ? 'Correct the project settings above before saving.' : form.error}
+      onCancel=${onCancel}
+      label="Save"
+    />
+  <//>`;
 };
 
 /**
@@ -283,7 +372,10 @@ function useProjectPolicies(project, value, onInput) {
   const [queueError, setQueueError] = useState(false);
   const [gitError, setGitError] = useState(false);
   const invalid = queueError || gitError;
-  const [policy, edit] = useState(project.providerOverrides?.mergeQueue);
+  const [policy, edit] = useDraftValue(
+    'mergeQueue',
+    project.providerOverrides?.mergeQueue
+  );
   const panes =
     !isFileProject(project) &&
     html`<${ProjectPolicies}

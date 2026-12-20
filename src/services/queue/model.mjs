@@ -4,7 +4,9 @@ import { PROVIDER_IDS } from '#config/constants.mjs';
 import { effort, validEffort } from '#config/effort.mjs';
 import { modelId } from '#config/fields.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
+import { MLX_PLATFORMS } from '#providers/local/constants.mjs';
 
+import { runsAgents, runsProviderJobs } from '../nodes.mjs';
 import { fromJson, parseInput, toJson } from '../utils.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { jobSubject, lockJob, reload } from './rows.mjs';
@@ -18,14 +20,13 @@ export const modelSchema = z.strictObject({
 });
 
 /**
- * Snapshot defaults so a later settings edit cannot change a queued job.
+ * Resolve the base and node choices before validating the effort.
  * @param {Pick<import('#config/types.d.ts').Settings, 'providers'|'swarm'>} config - Routing defaults
  * @param {Record<string, unknown>} overrides - Project overrides
  * @param {string} provider - Provider id
  * @param {{model?:string|null, effort?:string|null,nodeAffinity?:string|null}} input - Job fields
- * @returns {{model:string|null,effort:string|null,targets:string|null,problem?:string}} Snapshot and any incompatible selection
  */
-const candidateTarget = ({ providers, swarm }, overrides, provider, input) => {
+const targetChoices = ({ providers, swarm }, overrides, provider, input) => {
   const override = overrides[provider];
   const project =
     typeof override === 'string'
@@ -45,7 +46,6 @@ const candidateTarget = ({ providers, swarm }, overrides, provider, input) => {
         entry.provider === provider &&
         (!input.nodeAffinity || entry.nodeId === input.nodeAffinity)
     ) ?? [];
-  let problem;
   /** Resolve each field independently.
    * @param {{model?:string|null,effort?:string|null}} [node] - Node preference
    * @returns {{model:string|null,effort:string|null}} Effective choice
@@ -59,20 +59,49 @@ const candidateTarget = ({ providers, swarm }, overrides, provider, input) => {
       input.effort === undefined
         ? (project.effort ?? node.effort ?? defaults?.effort ?? null)
         : input.effort;
-    if (!validEffort({ provider, model, effort: level })) {
-      problem = `effort ${level} not supported by ${model ?? provider}`;
-      return { model, effort: null };
-    }
     return { model, effort: level };
   };
-  const base = choose(input.nodeAffinity ? nodes[0] : undefined);
-  const targets = nodes.length
-    ? toJson({
-        base,
-        nodes: nodes.map(entry => ({ nodeId: entry.nodeId, ...choose(entry) })),
-      })
-    : null;
-  return { ...base, targets, problem };
+  return {
+    base: choose(input.nodeAffinity ? nodes[0] : undefined),
+    nodes: nodes.map(entry => ({ nodeId: entry.nodeId, ...choose(entry) })),
+  };
+};
+
+/**
+ * Snapshot defaults so a later settings edit cannot change a queued job.
+ * @param {Parameters<typeof targetChoices>[0]} config - Routing defaults
+ * @param {Record<string, unknown>} overrides - Project preferences
+ * @param {string} provider - Provider id
+ * @param {Parameters<typeof targetChoices>[3]} input - Job fields
+ */
+const candidateTarget = (config, overrides, provider, input) => {
+  const { base, nodes } = targetChoices(config, overrides, provider, input);
+  let problem;
+  for (const choice of [base, ...nodes]) {
+    if (!validEffort({ provider, ...choice })) {
+      problem = `effort ${choice.effort} not supported by ${choice.model ?? provider}`;
+      choice.effort = null;
+    }
+  }
+  return {
+    ...base,
+    targets: nodes.length ? toJson({ base, nodes }) : null,
+    problem,
+  };
+};
+
+/**
+ * Extract the explicit overrides from a fallback spec.
+ * @param {Parameters<typeof targetChoices>[0]} config - Routing defaults
+ * @param {string} spec - Provider or provider:model
+ */
+const fallbackInput = (config, spec) => {
+  const [provider, ...parts] = spec.split(':');
+  return {
+    provider,
+    model: parts.join(':').trim() || undefined,
+    effort: config.swarm.fallbackEfforts?.[spec],
+  };
 };
 
 /**
@@ -83,10 +112,9 @@ const candidateTarget = ({ providers, swarm }, overrides, provider, input) => {
  * @param {string|null} [nodeAffinity] - Pinned node
  */
 export const fallbackTarget = (config, overrides, spec, nodeAffinity) => {
-  const [provider, ...parts] = spec.split(':');
+  const { provider, ...input } = fallbackInput(config, spec);
   const target = candidateTarget(config, overrides, provider, {
-    model: parts.join(':').trim() || undefined,
-    effort: config.swarm.fallbackEfforts?.[spec],
+    ...input,
     nodeAffinity,
   });
   return { provider, ...target };
@@ -98,7 +126,7 @@ export const fallbackTarget = (config, overrides, spec, nodeAffinity) => {
  * @param {Record<string, unknown>} overrides - Project preferences
  * @param {string|null} [nodeAffinity] - Pinned node
  */
-export const validateFallbacks = (config, overrides, nodeAffinity) => {
+const validateFallbacks = (config, overrides, nodeAffinity) => {
   const { swarm } = config;
   for (const spec of swarm.fallbacks) {
     const target = fallbackTarget(config, overrides, spec, nodeAffinity);
@@ -111,20 +139,160 @@ export const validateFallbacks = (config, overrides, nodeAffinity) => {
 };
 
 /**
- * Reject invalid snapshots before saving a job.
- * @param {QueueDeps} deps - Queue services
- * @param {Record<string, unknown>} overrides - Project preferences
- * @param {string} provider - Provider id
- * @param {Parameters<typeof candidateTarget>[3]} input - Job fields
+ * Read the routing defaults once for all targets in a write.
+ * @param {QueueDeps['settings']} settings - Current routing settings
  */
-export const resolveTarget = async (deps, overrides, provider, input) => {
-  const providers = await deps.settings.get('providers');
-  const swarm = await deps.settings.get('swarm');
-  const config = { providers, swarm };
+const routing = async settings => {
+  const providers = await settings.get('providers');
+  const swarm = await settings.get('swarm');
+  return { providers, swarm };
+};
+
+/**
+ * Reject incompatible base and node choices before persisting them.
+ * @type {typeof candidateTarget}
+ */
+const checkedTarget = (config, overrides, provider, input) => {
   const target = candidateTarget(config, overrides, provider, input);
   if (target.problem) {
     throw invalid(`Unsupported effort for ${provider}: ${target.problem}`);
   }
+  return target;
+};
+
+/**
+ * Check only changed effective model and effort pairs, so a saved
+ * incompatibility cannot prevent unrelated edits or repairs elsewhere.
+ * @param {string} provider - Provider id
+ * @param {string} where - Error prefix
+ * @param {ReturnType<typeof targetChoices>} after - Proposed choices
+ * @param {ReturnType<typeof targetChoices>} [before] - Current choices
+ */
+const validateChoices = (provider, where, after, before) => {
+  const previous = Map.groupBy(before?.nodes ?? [], node => node.nodeId);
+  for (const choice of [{ ...after.base, nodeId: null }, ...after.nodes]) {
+    const old = choice.nodeId
+      ? previous.get(choice.nodeId)?.shift()
+      : before?.base;
+    if (choice.model === old?.model && choice.effort === old?.effort) {
+      continue;
+    }
+    if (!validEffort({ provider, ...choice })) {
+      throw invalid(
+        `${where}: effort ${choice.effort} not supported by ${choice.model ?? provider}`
+      );
+    }
+  }
+};
+
+/**
+ * Check every changed job target, including provider-only fallbacks.
+ * @param {Parameters<typeof candidateTarget>[0]} config - Proposed routing defaults
+ * @param {Record<string, unknown>} overrides - Proposed project preferences
+ * @param {Parameters<typeof candidateTarget>[0]} previous - Current routing defaults
+ * @param {Record<string, unknown>} [previousOverrides] - Current project preferences
+ */
+export const validateTargets = (
+  config,
+  overrides,
+  previous,
+  previousOverrides = overrides
+) => {
+  for (const provider of PROVIDER_IDS) {
+    const after = targetChoices(config, overrides, provider, {});
+    const before = targetChoices(previous, previousOverrides, provider, {});
+    validateChoices(
+      provider,
+      `Unsupported effort for ${provider}`,
+      after,
+      before
+    );
+  }
+  const oldFallbacks = new Set(previous.swarm.fallbacks);
+  for (const spec of new Set(config.swarm.fallbacks)) {
+    const { provider, ...input } = fallbackInput(config, spec);
+    const after = targetChoices(config, overrides, provider, input);
+    const before = oldFallbacks.has(spec)
+      ? targetChoices(
+          previous,
+          previousOverrides,
+          provider,
+          fallbackInput(previous, spec)
+        )
+      : undefined;
+    validateChoices(
+      provider,
+      `Unsupported fallback effort for ${spec}`,
+      after,
+      before
+    );
+  }
+};
+
+/**
+ * Check proposed project preferences against the current routing defaults.
+ * @param {QueueDeps['settings']} settings - Current routing settings
+ * @param {Record<string, unknown>} current - Current project preferences
+ * @param {Record<string, unknown>} [overrides] - Proposed project preferences
+ */
+export const validateProjectTargets = async (settings, current, overrides) => {
+  if (overrides) {
+    const config = await routing(settings);
+    validateTargets(config, overrides, config, current);
+  }
+};
+
+/**
+ * A pinned job must be leaseable on its node even after a provider change.
+ * @param {QueueDeps} deps - Queue services
+ * @param {string} nodeId - Pinned node
+ * @param {string} provider - Requested provider
+ * @param {string[]} labels - Required job labels
+ */
+const validatePin = async ({ store }, nodeId, provider, labels) => {
+  const node = await store.get(
+    'SELECT platform, capabilities, labels FROM nodes WHERE id = ?',
+    [nodeId]
+  );
+  if (!node) {
+    return;
+  }
+  if (!runsAgents(node)) {
+    throw invalid(`Node ${nodeId} cannot run agent jobs`);
+  }
+  const available = fromJson(node.labels, []);
+  const missing = labels.filter(label => !available.includes(label));
+  if (missing.length) {
+    throw invalid(
+      `Node ${nodeId} lacks required labels: ${missing.join(', ')}`
+    );
+  }
+  const { platform } = node;
+  if (!platform) {
+    return;
+  }
+  if (
+    !runsProviderJobs(platform, provider) ||
+    (provider === 'mlx' &&
+      !MLX_PLATFORMS.some(host => host.startsWith(`${platform}-`)))
+  ) {
+    throw invalid(`Node ${nodeId} (${platform}) cannot run ${provider} jobs`);
+  }
+};
+
+/**
+ * Reject invalid snapshots before saving a job.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Record<string, unknown>} overrides - Project preferences
+ * @param {string} provider - Provider id
+ * @param {Parameters<typeof candidateTarget>[3] & {labels:string[]}} input - Job fields
+ */
+export const resolveTarget = async (deps, overrides, provider, input) => {
+  if (input.nodeAffinity) {
+    await validatePin(deps, input.nodeAffinity, provider, input.labels);
+  }
+  const config = await routing(deps.settings);
+  const target = checkedTarget(config, overrides, provider, input);
   validateFallbacks(config, overrides, input.nodeAffinity);
   return target;
 };
@@ -156,6 +324,7 @@ export const setModel = async (deps, id, input, actor) => {
       ...data,
       model: data.model ?? undefined,
       nodeAffinity: row.node_affinity,
+      labels: fromJson(row.labels, []),
     });
     const metadata = schedulingMetadata(row);
     let available = row.available_at;

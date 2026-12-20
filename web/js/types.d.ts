@@ -296,7 +296,7 @@ export interface Submission {
   error: string | null;
   onSubmit: (event: SubmitEvent) => Promise<void>;
   /** Runs a non-submit action under the same pending guard as a submit. */
-  run: (action: () => Promise<void>) => Promise<void>;
+  run: (action: () => Promise<unknown>) => Promise<void>;
 }
 
 /** What `confirmAction` asks. */

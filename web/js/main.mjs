@@ -7,6 +7,7 @@ import { TermsHost } from './components/terms.mjs';
 import { Toasts } from './components/toasts.mjs';
 import { Empty, Loading, PageHeader } from './components/ui.mjs';
 import { onUnauthenticated } from './lib/api.mjs';
+import { DraftScope } from './lib/draft-scope.mjs';
 import { html, render } from './lib/html.mjs';
 import { connectLive, disconnectLive } from './lib/live.mjs';
 import { pageRefusal } from './lib/rights.mjs';
@@ -249,7 +250,9 @@ const SignedIn = () => {
   }, [title]);
 
   return html`<${TunnelContext.Provider} value=${tunnel}
-    ><${Shell}>${view}<//><//
+    ><${DraftScope} key=${authState.value?.user?.credentialId} name="dashboard"
+      ><${Shell}>${view}<//><//
+    ><//
   >`;
 };
 

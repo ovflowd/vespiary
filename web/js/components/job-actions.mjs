@@ -7,7 +7,7 @@ import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { toast } from '../lib/toast.mjs';
 import { confirmAction } from './dialog.mjs';
 import { PriorityDialog } from './job-priority.mjs';
-import { JobModelDialog } from './model-picker.mjs';
+import { JobModelButton } from './model-picker.mjs';
 import { RowAction, RowActions } from './row-actions.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -274,6 +274,6 @@ export const JobActions = ({
       ${finished && isAdmin() ? html`<${RowAction} labelled=${labelled} danger opensDialog label=${`Delete ${job.title}`} onClick=${remove} icon="trash" title="Delete" />` : null}
       ${CANCELLABLE.has(job.state) ? html`<${RowAction} ...${action} danger opensDialog label=${cancelLabel} onClick=${cancel} icon="cancel" title=${cancelTitle} />` : null}
     <//>
-    ${queued ? html`<${JobModelDialog} key=${`model-${job.id}`} job=${job} reload=${reload} showRef=${model} />` : null}
+    ${queued ? html`<${JobModelButton} key=${`model-${job.id}`} job=${job} reload=${reload} showRef=${model} />` : null}
     ${WAITING.has(job.state) ? html`<${PriorityDialog} key=${`priority-${job.id}`} job=${job} reload=${reload} showRef=${priority} />` : null}`;
 };

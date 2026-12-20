@@ -1,20 +1,26 @@
-import { useState } from 'preact/hooks';
-
+import { useProjectSubmit } from '../../components/dialog.mjs';
 import { ChipsField, TextField } from '../../components/fields.mjs';
 import { FormFooter } from '../../components/forms/form-footer.mjs';
 import { ProjectForm } from '../../components/forms/project-form.mjs';
+import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { useDraft, useResource, useSubmit } from '../../lib/hooks.mjs';
+import {
+  DraftScope,
+  useClearDraft,
+  useDraftValue,
+  useDiscardDraft,
+} from '../../lib/draft-scope.mjs';
+import { useDraft, useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { toast, toastError } from '../../lib/toast.mjs';
+import { toast } from '../../lib/toast.mjs';
 import { SyncFields } from './file-settings.mjs';
 import { GitFlow } from './git-import.mjs';
 import { ImportSearch } from './import-search.mjs';
 import { ALL } from './import-sources.mjs';
-import { AccountField, accountOnHost, saveAccount } from './project-git.mjs';
+import { AccountField, accountOnHost } from './project-git.mjs';
 import {
   childPath,
   fileProjectBody,
@@ -55,7 +61,7 @@ const FolderBar = ({ remote, path, onBack, onUp }) =>
  * @returns {Markup} The step
  */
 const BrowseRemote = ({ remote, onPick, onBack }) => {
-  const [path, setPath] = useState('');
+  const [path, setPath] = useDraftValue('folder', '');
   const listing = useResource(
     signal =>
       api.get(
@@ -109,6 +115,21 @@ const BrowseRemote = ({ remote, onPick, onBack }) => {
 };
 
 /**
+ * @param {any} remote - The selected remote
+ * @param {string} path - The selected folder
+ */
+const fileProjectDraft = (remote, path) => ({
+  name: projectNameFrom(path || remote.name),
+  setupCommand: '',
+  exclude: '',
+  maxAgeMin: '',
+  maxBytes: '',
+  maxFiles: '',
+  timeoutSec: '',
+  labels: /** @type {string[]} */ ([...remote.labels]),
+});
+
+/**
  * Step 3: name, setup, labels and sync options, then create.
  *
  * @param {{ remote: any, path: string, onDone: (project: any) => void, onBack: () => void }}
@@ -116,28 +137,17 @@ const BrowseRemote = ({ remote, onPick, onBack }) => {
  * @returns {Markup} The step
  */
 const FileSettings = ({ remote, path, onDone, onBack }) => {
-  const [draft, set] = useDraft({
-    name: projectNameFrom(path || remote.name),
-    setupCommand: '',
-    exclude: '',
-    maxAgeMin: '',
-    maxBytes: '',
-    maxFiles: '',
-    timeoutSec: '',
-  });
-  const [labels, setLabels] = useState(
-    /** @type {string[]} */ ([...remote.labels])
+  const [draft, set] = useDraft(fileProjectDraft(remote, path), 'project');
+  const cancel = useDiscardDraft(onBack);
+  const form = useProjectSubmit(
+    () => api.post('/projects', fileProjectBody(remote, { ...draft, path })),
+    project => {
+      toast(`Project ${project.name} imported.`, 'ok');
+      onDone(project);
+    }
   );
-  const form = useSubmit(async () => {
-    const project = await api.post(
-      '/projects',
-      fileProjectBody(remote, { ...draft, path, labels })
-    );
-    toast(`Project ${project.name} imported.`, 'ok');
-    onDone(project);
-  });
 
-  return html`<form class="form" onSubmit=${form.onSubmit}>
+  return html`<${SubmitForm} submission=${form}>
     <p class="with-icon muted small">
       <${IntegrationIcon} kind=${remote.kind} size="small" />
       <span
@@ -163,15 +173,18 @@ const FileSettings = ({ remote, path, onDone, onBack }) => {
       />
     </div>
     <${SyncFields} draft=${draft} set=${set} />
-    <${ChipsField} label="Labels" values=${labels} onChange=${setLabels} />
-    <${FormFooter}
-      busy=${form.busy}
-      label="Import project"
-      onCancel=${onBack}
-      cancelLabel="Back"
-      error=${form.error}
+    <${ChipsField}
+      label="Labels"
+      values=${draft.labels}
+      onChange=${set('labels')}
     />
-  </form>`;
+    <${FormFooter}
+      ...${form}
+      label="Import project"
+      onCancel=${cancel}
+      cancelLabel="Back"
+    />
+  <//>`;
 };
 
 /**
@@ -182,13 +195,20 @@ const FileSettings = ({ remote, path, onDone, onBack }) => {
  * @returns {Markup} The current step
  */
 const RemoteFlow = ({ remote, onDone, onBack }) => {
-  const [path, setPath] = useState(/** @type {string | null} */ (null));
+  const clear = useClearDraft();
+  const [path, setPath] = useDraftValue(
+    'path',
+    /** @type {string | null} */ (null)
+  );
 
   return path === null
     ? html`<${BrowseRemote}
         remote=${remote}
         onPick=${setPath}
-        onBack=${onBack}
+        onBack=${() => {
+          clear();
+          onBack();
+        }}
       />`
     : html`<${FileSettings}
         remote=${remote}
@@ -207,6 +227,7 @@ const RemoteFlow = ({ remote, onDone, onBack }) => {
  * @returns {Markup} The form
  */
 const ManualImport = ({ onDone, onCancel }) => {
+  const cancel = useDiscardDraft(onCancel);
   const accounts = useResource(
     signal => api.get('/git/accounts', { signal }),
     []
@@ -214,7 +235,7 @@ const ManualImport = ({ onDone, onCancel }) => {
   return html`<${ProjectWithAccount}
     accounts=${accounts.data?.accounts ?? []}
     onDone=${onDone}
-    onCancel=${onCancel}
+    onCancel=${cancel}
   />`;
 };
 
@@ -225,24 +246,9 @@ const ManualImport = ({ onDone, onCancel }) => {
  * @returns {Markup} The project form
  */
 export const ProjectWithAccount = ({ accounts: list, onDone, onCancel }) => {
-  const [account, setAccount] = useState('');
-  /** @param {any} project - The project just added */
-  const created = async project => {
-    const picked = accountOnHost(project.source, list, account);
-
-    try {
-      if (picked && project.sourceKind === 'git') {
-        await saveAccount(project, null, picked);
-      }
-    } catch (error) {
-      toastError(error);
-    }
-
-    onDone(project);
-  };
-
+  const [account, setAccount] = useDraftValue('account', '');
   return html`<${ProjectForm}
-    onDone=${created}
+    onDone=${onDone}
     onCancel=${onCancel}
     accountFor=${(/** @type {string} */ source) => accountOnHost(source, list, account)}
     gitFields=${(/** @type {string | null} */ source) =>
@@ -267,38 +273,37 @@ export const ProjectWithAccount = ({ accounts: list, onDone, onCancel }) => {
  * @returns {Markup} The current step
  */
 export const ImportProject = ({ onDone, onCancel }) => {
-  const [query, setQuery] = useState('');
-  const [chip, setChip] = useState(ALL);
-  const [picked, setPicked] = useState(
+  const [query, setQuery] = useDraftValue('query', '');
+  const [chip, setChip] = useDraftValue('chip', ALL);
+  const [picked, setPicked] = useDraftValue(
+    'picked',
     /** @type {SourceEntry | null} */ (null)
   );
-  const [manual, setManual] = useState(false);
+  const [manual, setManual] = useDraftValue('manual', false);
   const sources = useImportSources(query);
   /** Back to the search, as it was. */
   const back = () => setPicked(null);
 
   if (manual) {
-    return html`<${ManualImport}
-      onDone=${onDone}
-      onCancel=${() => setManual(false)}
-    />`;
+    return html`<${DraftScope} name="manualForm" part=${true}
+      ><${ManualImport} onDone=${onDone} onCancel=${() => setManual(false)}
+    /><//>`;
   }
 
   if (picked?.type === 'remote') {
-    return html`<${RemoteFlow}
-      remote=${picked.remote}
-      onDone=${onDone}
-      onBack=${back}
-    />`;
+    return html`<${DraftScope} name="remoteFlow" part=${true}
+      ><${RemoteFlow} remote=${picked.remote} onDone=${onDone} onBack=${back}
+    /><//>`;
   }
 
   if (picked) {
-    return html`<${GitFlow}
-      account=${picked.account}
-      repo=${picked.repo ?? null}
-      onDone=${onDone}
-      onBack=${back}
-    />`;
+    return html`<${DraftScope} name="gitFlow" part=${true}
+      ><${GitFlow}
+        account=${picked.account}
+        repo=${picked.repo ?? null}
+        onDone=${onDone}
+        onBack=${back}
+    /><//>`;
   }
 
   return html`<${ImportSearch}

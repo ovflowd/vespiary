@@ -1,7 +1,9 @@
+import { useDialogSubmit } from '../../components/dialog.mjs';
 import { SelectField, TextField } from '../../components/fields.mjs';
 import { FormFooter } from '../../components/forms/form-footer.mjs';
+import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { api } from '../../lib/api.mjs';
-import { useDraft, useSubmit } from '../../lib/hooks.mjs';
+import { useDraft } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { REMOTE_KINDS, remoteBody } from './sources.mjs';
@@ -147,19 +149,21 @@ export const RemoteForm = ({ onDone, onCancel, kind = 'sftp' }) => {
     privateKey: '',
     password: '',
   });
-  const form = useSubmit(async () => {
-    const remote = await api.post('/sources/remotes', remoteBody(draft));
-    toast(
-      remote.kind === 'smb'
-        ? `${remote.name} added.`
-        : `${remote.name} added. Pin its host key before using it.`,
-      'ok'
-    );
-    onDone(remote);
-  });
+  const form = useDialogSubmit(
+    () => api.post('/sources/remotes', remoteBody(draft)),
+    remote => {
+      toast(
+        remote.kind === 'smb'
+          ? `${remote.name} added.`
+          : `${remote.name} added. Pin its host key before using it.`,
+        'ok'
+      );
+      onDone(remote);
+    }
+  );
   const fieldProps = { draft, set, errors: form.errors };
 
-  return html`<form class="form" onSubmit=${form.onSubmit}>
+  return html`<${SubmitForm} submission=${form}>
     <div class="form-grid">
       <${TextField}
         label="Name"
@@ -185,5 +189,5 @@ export const RemoteForm = ({ onDone, onCancel, kind = 'sftp' }) => {
       onCancel=${onCancel}
       error=${form.error}
     />
-  </form>`;
+  <//>`;
 };

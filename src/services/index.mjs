@@ -108,6 +108,7 @@ const createWorkflowServices = (deps, options) => {
 
   const projects = createProjectsService({
     ...deps,
+    settings,
     paths,
     git,
     secretsService,

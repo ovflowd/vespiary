@@ -110,7 +110,7 @@ export default {
 };
 
 /**
- * The owner's actions must clear Model settings even when Remove wraps.
+ * The owner's actions must clear the node's model picker even when Remove wraps.
  *
  * @type {StoryObj<typeof NodeCard>}
  */
@@ -130,7 +130,7 @@ export const ModelSettings = {
     );
     for (const card of canvas.getAllByRole('article')) {
       const settings = within(card).getByRole('button', {
-        name: 'Model settings',
+        name: /^Models on /,
       });
       const actions = /** @type {HTMLElement} */ (
         card.querySelector('.node-actions .row-actions')
@@ -205,7 +205,7 @@ export const Grid = {
     for (const card of [first, second]) {
       const actions = card.querySelector('.node-actions');
       await expect(actions).toContainElement(
-        within(card).getByRole('button', { name: 'Model settings' })
+        within(card).getByRole('button', { name: /^Models on / })
       );
       await expectCardPadding(card);
     }

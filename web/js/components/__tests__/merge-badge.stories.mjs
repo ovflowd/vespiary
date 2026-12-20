@@ -1,11 +1,14 @@
+import { useState } from 'preact/hooks';
 import { expect, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { mergeEntries, pending } from '../../lib/merge-queue.mjs';
 import { MergeList } from '../../pages/merge-queue.mjs';
+import { MergeProjects } from '../../pages/settings/merge-project.mjs';
 import { MergeBadge } from '../merge-badge.mjs';
 import { Tabs, TabPanel } from '../tabs.mjs';
 import { Badge, StateBadge } from '../ui.mjs';
+import { policySettings } from './policy-settings.mjs';
 
 export default {
   title: 'Pages/MergeQueue',
@@ -179,5 +182,93 @@ export const Selection = {
       await userEvent.click(buttons.at(-1) ?? buttons[0]);
     }
     await expect(canvas.getByRole('link', { name: '26dab48' })).toBeVisible();
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const ConcurrentPolicies = {
+  render: () => {
+    const [open, show] = useState(false);
+    const [closed, close] = useState(false);
+    return open
+      ? html`${!closed && html`<div><${MergeProjects} /><button onClick=${() => close(true)}>Close first editor</button></div>`}
+          <${MergeProjects} />`
+      : html`<button onClick=${() => show(true)}>Open editors</button>`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const real = globalThis.fetch;
+    const original = 'a'.repeat(64);
+    const project = {
+      id: 'demo',
+      name: 'Demo',
+      sourceKind: 'git',
+      version: original,
+      providerOverrides: { claude: 'opus' },
+    };
+    const writes = /** @type {any[]} */ ([]);
+    globalThis.fetch = async (input, init) => {
+      const path = new URL(String(input), location.href).pathname;
+      if (path.endsWith('/projects')) {
+        return Response.json({ projects: [project] });
+      }
+      if (path.includes('/settings/')) {
+        return policySettings(path) ?? Response.json({});
+      }
+      if (init?.body) {
+        const body = JSON.parse(String(init.body));
+        writes.push(body);
+        if (body.expectedVersion !== project.version) {
+          return Response.json(
+            { error: { code: 'E_CONFLICT', message: 'Project changed' } },
+            { status: 409 }
+          );
+        }
+        project.version = 'b'.repeat(64);
+        project.providerOverrides = body.providerOverrides;
+      }
+      return Response.json(project);
+    };
+    try {
+      await userEvent.click(canvas.getByRole('button'));
+      await canvas.findAllByRole('option', { name: 'Demo' });
+      for (const select of canvas.getAllByRole('combobox')) {
+        await userEvent.selectOptions(select, 'demo');
+      }
+      const [first, second] = canvas.getAllByRole('button', {
+        name: 'Save project overrides',
+      });
+      const [override] = await canvas.findAllByRole('button', {
+        name: /Override Wait for required/i,
+      });
+      await userEvent.click(override);
+      const [ci] = canvas.getAllByRole('switch', {
+        name: /Wait for required/i,
+      });
+      await userEvent.click(ci);
+      await userEvent.click(first);
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Close first editor' })
+      );
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Override Maximum retries' })
+      );
+      const retries = canvas.getByRole('spinbutton', {
+        name: 'Maximum retries',
+      });
+      await userEvent.clear(retries);
+      await userEvent.type(retries, '4');
+      await userEvent.click(second);
+      await expect(writes[1]).toMatchObject({
+        expectedVersion: original,
+        providerOverrides: { mergeQueue: { maxRetries: 4 } },
+      });
+      await expect(project.providerOverrides).toEqual({
+        claude: 'opus',
+        mergeQueue: { waitForRequiredCI: true },
+      });
+    } finally {
+      globalThis.fetch = real;
+    }
   },
 };

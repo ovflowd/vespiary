@@ -1,12 +1,12 @@
-import { useState } from 'preact/hooks';
-
 import { api } from '../../lib/api.mjs';
 import { clusterPush, CLUSTER_PUSH_NOTE } from '../../lib/branch-push.mjs';
-import { useDraft, useSubmit } from '../../lib/hooks.mjs';
+import { useDraft } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { useProjectSubmit } from '../dialog.mjs';
 import { ChipsField, SelectField, TextField } from '../fields.mjs';
 import { FormFooter } from './form-footer.mjs';
+import { SubmitForm } from './submit-form.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -140,58 +140,92 @@ export const PushSelect = ({ kind = 'git', value, onChange }) => {
 };
 
 /**
- * Registers a project (git URL or local folder). POST /projects.
+ * Uses the import operation when creation needs a Git account mapping.
+ * @param {ProjectDraft} draft - The project fields
+ * @param {string[]} labels - Placement labels
+ * @param {boolean | undefined} push - The requested push behavior
+ * @param {ProjectFormProps['accountFor']} accountFor - Account for the source URL
+ */
+const createProject = (draft, labels, push, accountFor) => {
+  const name = draft.name.trim();
+  const source = draft.source.trim();
+  const branch = draft.defaultBranch.trim() || null;
+  const setupCommand = draft.setupCommand.trim() || null;
+  const account = draft.sourceKind === 'git' ? accountFor?.(source) : '';
+  if (account) {
+    return api.post('/projects/import', {
+      name,
+      account,
+      repo: source,
+      branch,
+      setupCommand,
+      pushBranches: push,
+      labels,
+    });
+  }
+  return api.post('/projects', {
+    name,
+    sourceKind: draft.sourceKind,
+    source,
+    defaultBranch: branch,
+    setupCommand,
+    ...(push === undefined && draft.sourceKind === 'git'
+      ? { autoPush: true }
+      : { pushBranches: push ?? false }),
+    labels,
+  });
+};
+
+/**
+ * Registers a project, using Git import when an explicit account is selected.
  *
  * @param {ProjectFormProps} props - What to do with the new project, the
  * cancel handler and the page's own git fields
  * @returns {Markup} The form
  */
 export const ProjectForm = ({ onDone, onCancel, gitFields, accountFor }) => {
-  const [draft, set] = useDraft({
-    name: '',
-    sourceKind: 'git',
-    source: '',
-    defaultBranch: '',
-    setupCommand: '',
-  });
-  const [push, setPush] = useState(
-    /** @type {boolean|undefined} */ (undefined)
+  const [draft, set] = useDraft(
+    {
+      name: '',
+      sourceKind: 'git',
+      source: '',
+      defaultBranch: '',
+      setupCommand: '',
+      push: /** @type {boolean | undefined} */ (undefined),
+      labels: /** @type {string[]} */ ([]),
+    },
+    'project'
   );
-  const [labels, setLabels] = useState(/** @type {string[]} */ ([]));
 
-  const form = useSubmit(async () => {
-    const project = await api.post('/projects', {
-      name: draft.name.trim(),
-      sourceKind: draft.sourceKind,
-      source: draft.source.trim(),
-      defaultBranch: draft.defaultBranch.trim() || null,
-      setupCommand: draft.setupCommand.trim() || null,
-      ...(push === undefined && draft.sourceKind === 'git'
-        ? { autoPush: accountFor?.(draft.source.trim()) || true }
-        : { pushBranches: push ?? false }),
-      labels,
-    });
-    toast(`Project ${draft.name.trim()} added.`, 'ok');
-    await onDone(project);
-  });
+  const form = useProjectSubmit(
+    () => createProject(draft, draft.labels, draft.push, accountFor),
+    async project => {
+      toast(`Project ${project.name} added.`, 'ok');
+      await onDone(project);
+    }
+  );
 
-  return html`<form class="form" onSubmit=${form.onSubmit}>
+  return html`<${SubmitForm} submission=${form}>
     <${ProjectSource} draft=${draft} set=${set} errors=${form.errors} />
     ${gitFields?.(draft.sourceKind === 'git' ? draft.source : null)}
     <${BranchAndSetup} draft=${draft} set=${set} errors=${form.errors} />
     <${ChipsField}
       label="Labels"
-      values=${labels}
-      onChange=${setLabels}
+      values=${draft.labels}
+      onChange=${set('labels')}
       placeholder="gpu, large"
       hint="Jobs only run on nodes whose labels match."
     />
-    <${PushSelect} kind=${draft.sourceKind} value=${push} onChange=${setPush} />
+    <${PushSelect}
+      kind=${draft.sourceKind}
+      value=${draft.push}
+      onChange=${set('push')}
+    />
     <${FormFooter}
       busy=${form.busy}
       label="Add project"
       onCancel=${onCancel}
       error=${form.error}
     />
-  </form>`;
+  <//>`;
 };

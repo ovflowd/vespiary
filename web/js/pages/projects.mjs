@@ -20,6 +20,7 @@ import {
 } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { clusterPush, CLUSTER_PUSH_NOTE } from '../lib/branch-push.mjs';
+import { DraftScope, useClearDraft } from '../lib/draft-scope.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
@@ -190,28 +191,88 @@ const removeProject = async project => {
  * The add and edit dialogs of the projects page.
  *
  * @param
- * {{ adding: boolean, editing: any, iconOf: (project: any) => string, git: ProjectGit, close: () => void, saved: () => void }}
+ * {{ adding: boolean, editing: any, iconOf: (project: any) => string, git: ProjectGit, close: () => void, saved: () => void, patched: (project: any) => void }}
  * props - Which dialog is open and with what, each project's source icon, a
- * close handler, and what to do after a save
+ * close handler, and what to do after a save or a project PATCH
  * @returns {Markup} The dialogs
  */
-const ProjectDialogs = ({ adding, editing, iconOf, git, close, saved }) =>
-  html`<${Modal}
+const ProjectDialogs = ({
+  adding,
+  editing,
+  iconOf,
+  git,
+  close,
+  saved,
+  patched,
+}) => {
+  const clear = useClearDraft();
+  /** Discards the draft and closes the dialog. */
+  const cancel = () => {
+    clear();
+    close();
+  };
+
+  return html`<${Modal}
       open=${adding}
       title="Import a project"
-      onClose=${close}
+      onClose=${cancel}
       wide=${true}
     >
-      ${adding ? html`<${ImportProject} onDone=${saved} onCancel=${close} />` : null}
+      ${adding ? html`<${ImportProject} onDone=${saved} onCancel=${cancel} />` : null}
     <//>
     <${Modal}
       open=${Boolean(editing)}
       title=${`Edit ${editing?.name ?? ''}`}
-      onClose=${close}
+      onClose=${cancel}
       wide=${true}
     >
-      ${editing ? html`<${EditProject} project=${editing} icon=${iconOf(editing)} git=${git} onDone=${saved} onCancel=${close} />` : null}
+      ${editing ? html`<${EditProject} project=${editing} icon=${iconOf(editing)} git=${git} onPatched=${patched} onDone=${saved} onCancel=${cancel} />` : null}
     <//>`;
+};
+
+/**
+ * Keeps the add and edit drafts of one target while its route is away.
+ *
+ * @param
+ * {{ adding: boolean, editing: any, iconOf: (project: any) => string, git: ProjectGit, close: () => void, saved: () => void, patched: (project: any) => void }}
+ * props - The dialogs' props
+ * @returns {Markup} The dialogs inside their draft scope, or nothing
+ */
+const DraftedDialogs = props =>
+  (props.adding || props.editing) &&
+  html`<${DraftScope}
+    key=${props.adding ? 'import' : props.editing.id}
+    name=${props.adding ? 'import' : `edit:${props.editing.id}`}
+  >
+    <${ProjectDialogs} ...${props} />
+  <//>`;
+
+/**
+ * Which project the edit dialog shows and how to leave the dialogs.
+ *
+ * @param {any[]} list - The projects shown
+ * @param {() => Promise<void>} reload - Reloads the projects
+ * @returns {{ target: any, setEditing: (project: any) => void, close: () => void, saved: () => void }}
+ * The project being edited, a way to pick one, and the dialog handlers
+ */
+const useProjectDialogs = (list, reload) => {
+  const [editing, setEditing] = useState(/** @type {any} */ (null));
+  const target =
+    editing ??
+    (isAdmin() &&
+      list.find(item => item.id === location.value.query.get('edit')));
+  /** Closes both dialogs. */
+  const close = () => {
+    setQuery({ import: null, edit: null });
+    setEditing(null);
+  };
+  /** Closes the dialogs and reloads. */
+  const saved = () => {
+    close();
+    void reload();
+  };
+  return { target, setEditing, close, saved };
+};
 
 /**
  * The projects table, its empty state and its dialogs.
@@ -225,11 +286,14 @@ const ProjectsPanel = () => {
   const iconOf = project => sourceIcon(project, git.accounts);
   // At `?import=1`, so a link from elsewhere can open it.
   const adding = isAdmin() && location.value.query.get('import') === '1';
-  const [editing, setEditing] = useState(/** @type {any} */ (null));
   /** @type {any[]} */
   const all = projects.data?.projects ?? [];
   const selected = location.value.query.get('project');
   const list = all.filter(item => !selected || item.id === selected);
+  const { target, setEditing, close, saved } = useProjectDialogs(
+    list,
+    projects.reload
+  );
 
   /** @param {any} project - The project to remove */
   const remove = async project => {
@@ -237,16 +301,6 @@ const ProjectsPanel = () => {
     if (removed) {
       await projects.reload();
     }
-  };
-  /** Closes both dialogs. */
-  const close = () => {
-    setQuery({ import: null, edit: null });
-    setEditing(null);
-  };
-  /** Closes the dialogs and reloads. */
-  const saved = () => {
-    close();
-    void projects.reload();
   };
 
   return html`<div class="stack">
@@ -275,13 +329,14 @@ const ProjectsPanel = () => {
         ${list.map(project => html`<${ProjectRow} project=${project} icon=${iconOf(project)} git=${git} onEdit=${setEditing} onRemove=${remove} />`)}
       <//>
     <//>
-    <${ProjectDialogs}
+    <${DraftedDialogs}
       adding=${adding}
-      editing=${editing ?? (isAdmin() && list.find(item => item.id === location.value.query.get('edit')))}
+      editing=${target}
       iconOf=${iconOf}
       git=${git}
       close=${close}
       saved=${saved}
+      patched=${(/** @type {any} */ project) => projects.replace({ projects: all.map(item => (item.id === project.id ? project : item)) })}
     />
   </div>`;
 };

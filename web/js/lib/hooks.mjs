@@ -1,7 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { signal as createSignal } from '@preact/signals';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'preact/hooks';
 
 import { ApiError, fieldErrors } from './api.mjs';
 import { LIVE_RELOAD_DEBOUNCE_MS, TICK_MS } from './constants.mjs';
+import { useDraftValue } from './draft-scope.mjs';
 import { subscribe } from './live.mjs';
 
 /** @import { Resource, ResourceOptions, Submission } from '../types.d.ts' */
@@ -60,6 +68,35 @@ const usePolling = (intervalMs, reload) => {
 };
 
 /**
+ * Reloads on live events and polling, and keeps an event that arrived after a
+ * load started for the next refresh.
+ *
+ * @param {ResourceOptions} options - Live events and polling
+ * @param {{ controller: { current: AbortController | null }, refreshPending: { current: boolean } }} state - The running load and whether one is queued
+ * @param {() => Promise<void>} reload - Loads the resource
+ */
+const useReloadTriggers = (options, { controller, refreshPending }, reload) => {
+  /** Run now, or after the current load. */
+  const refresh = async () => {
+    if (controller.current) {
+      refreshPending.current = true;
+      return;
+    }
+    await reload();
+  };
+  useLiveReload(
+    options.events,
+    options.debounceMs ?? LIVE_RELOAD_DEBOUNCE_MS,
+    refresh
+  );
+  usePolling(options.intervalMs, async () => {
+    if (!controller.current) {
+      await reload();
+    }
+  });
+};
+
+/**
  * Loads data and keeps it fresh: reloads when `deps` change, when a matching
  * live event arrives (debounced), and optionally on an interval. Background
  * refreshes let the current load finish. Explicit reloads can supersede it.
@@ -70,8 +107,8 @@ const usePolling = (intervalMs, reload) => {
  * @param {unknown[]} deps - Values whose change starts over with a fresh load
  * @param {ResourceOptions} [options] - Live events and polling that trigger
  * reloads
- * @returns {Resource<T>} The data, the last error, whether the first load is
- * running, and `reload`
+ * @returns {Resource<T> & {replace: (value: T) => void}} The resource, with a
+ * way to adopt a successful write response
  */
 export const useResource = (loader, deps, options = {}) => {
   const [data, setData] = useState(/** @type {T | undefined} */ (undefined));
@@ -117,26 +154,17 @@ export const useResource = (loader, deps, options = {}) => {
     return () => controller.current?.abort();
   }, deps);
 
-  /** Keep an event that arrived after a load started for the next refresh. */
-  const refresh = async () => {
-    if (controller.current) {
-      refreshPending.current = true;
-      return;
-    }
-    await reload();
-  };
-  useLiveReload(
-    options.events,
-    options.debounceMs ?? LIVE_RELOAD_DEBOUNCE_MS,
-    refresh
-  );
-  usePolling(options.intervalMs, async () => {
-    if (!controller.current) {
-      await reload();
-    }
-  });
+  useReloadTriggers(options, { controller, refreshPending }, reload);
 
-  return { data, error, loading, reload };
+  /** @param {T} value - Data returned by a successful write */
+  const replace = value => {
+    controller.current?.abort();
+    setData(value);
+    setError(null);
+    setLoading(false);
+  };
+
+  return { data, error, loading, reload, replace };
 };
 
 /**
@@ -269,44 +297,78 @@ export const usePoll = (step, intervalMs, deps) => {
  */
 const messageOf = error => /** @type {Error} */ (error).message;
 
+/** @import { Signal } from '@preact/signals' */
+
+/** @typedef {Omit<Submission, 'onSubmit' | 'run'>} SubmitStatus */
+/** @typedef {{ status: Signal<SubmitStatus>, complete?: (result: any) => void | Promise<void>, setPending?: (pending: boolean) => void }} SubmitState */
+
+/**
+ * Creates the state for a form submission.
+ * @returns {SubmitState} The submission state
+ */
+export const newSubmitState = () => ({
+  status: createSignal({ busy: false, error: null, errors: {} }),
+});
+
 /**
  * Runs form actions under one pending guard, with inline field errors from
  * E_INVALID and a general error otherwise.
  *
- * @param {() => Promise<void>} action - Runs on submit, with the latest
- * render's values
- * @param {{ describe?: (error: unknown) => string }} [options] - Turns a thrown
- * error into the general error text
+ * @template T
+ * @param {() => Promise<T>} action - Runs on submit, with the latest render's values
+ * @param {{ describe?: (error: unknown) => string, onSuccess?: (value: T) => void | Promise<void>, setPending?: (pending: boolean) => void, retained?: SubmitState, onSaved?: () => void }} [options]
+ * - Error text, completion while mounted, the dialog's close lock and optional
+ * state kept outside the form
  * @returns {Submission} State to render and handlers for submit and other actions
  */
 export const useSubmit = (action, options = {}) => {
-  const [busy, setBusy] = useState(false);
-  const pending = useRef(false);
-  const [errors, setErrors] = useState(
-    /** @type {Record<string, string>} */ ({})
-  );
-  const [error, setError] = useState(/** @type {string | null} */ (null));
+  const [local] = useState(newSubmitState);
+  const { retained, onSaved, onSuccess, setPending } = options;
+  const state = retained ?? local;
+  const { status } = state;
+  const view = status.value;
   const describe = options.describe ?? messageOf;
+  const complete = useRef(onSuccess);
+  complete.current = onSuccess;
 
-  /** @param {() => Promise<void>} task - The action to run while locked */
+  useLayoutEffect(() => {
+    /** @param {T} result - The saved value */
+    state.complete = result => complete.current?.(result);
+    state.setPending = setPending;
+    if (status.peek().busy) {
+      setPending?.(true);
+    }
+    return () => {
+      if (status.peek().busy) {
+        setPending?.(false);
+      }
+      delete state.complete;
+      delete state.setPending;
+    };
+  }, [state, setPending]);
+
+  /** @param {() => Promise<unknown>} task - The action to run while locked */
   const run = async task => {
-    if (pending.current) {
+    if (status.peek().busy) {
       return;
     }
 
-    pending.current = true;
-    setBusy(true);
-    setErrors({});
-    setError(null);
-
+    state.setPending?.(true);
+    status.value = { busy: true, errors: {}, error: null };
     try {
-      await task();
+      const result = await task();
+      const finish = state.complete;
+      onSaved?.();
+      await finish?.(result);
     } catch (caught) {
-      setErrors(caught instanceof ApiError ? fieldErrors(caught.details) : {});
-      setError(describe(caught));
+      status.value = {
+        busy: true,
+        errors: caught instanceof ApiError ? fieldErrors(caught.details) : {},
+        error: describe(caught),
+      };
     } finally {
-      pending.current = false;
-      setBusy(false);
+      status.value = { ...status.peek(), busy: false };
+      state.setPending?.(false);
     }
   };
 
@@ -316,7 +378,7 @@ export const useSubmit = (action, options = {}) => {
     return run(action);
   };
 
-  return { busy, errors, error, onSubmit, run };
+  return { ...view, onSubmit, run };
 };
 
 /**
@@ -325,11 +387,12 @@ export const useSubmit = (action, options = {}) => {
  *
  * @template {Record<string, unknown>} T
  * @param {T} initial - The starting values
+ * @param {string} [slot] - Slot name if the draft survives navigation
  * @returns {[T, <K extends keyof T>(key: K) => (value: T[K]) => void, (change: (current: T) => T) => void]}
  * The values, a factory of field change handlers, and the update
  */
-export const useDraft = initial => {
-  const [draft, setDraft] = useState(initial);
+export const useDraft = (initial, slot) => {
+  const [draft, setDraft] = useDraftValue(slot, initial);
   /**
    * A change handler for one field.
    *

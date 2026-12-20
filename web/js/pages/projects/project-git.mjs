@@ -2,6 +2,7 @@ import { CopyButton } from '../../components/buttons.mjs';
 import { SelectField } from '../../components/fields.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { TruncatedText } from '../../components/truncated-text.mjs';
+import { ErrorNotice, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { DASH } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -16,6 +17,9 @@ import { isFileProject, kindLabel, repoOf } from './sources.mjs';
  * @property {Map<string, any>} rows - What each project uses, by project id,
  * as GET /git/mappings resolves it
  * @property {Map<string, any>} remotes - The file remotes, by id
+ * @property {boolean} accountReady - Both account and mapping data are available
+ * @property {Error | null} accountError - A failed account or mapping load
+ * @property {() => void} retryAccounts - Reload account and mapping data
  */
 
 /**
@@ -38,9 +42,17 @@ export const useProjectGit = () => {
     signal => api.get('/sources/remotes', { signal }),
     []
   );
+  /** Retry loading the account choices and existing mappings. */
+  const retryAccounts = () => {
+    void accounts.reload();
+    void mappings.reload();
+  };
 
   return {
     accounts: accounts.data?.accounts ?? [],
+    accountReady: Boolean(accounts.data && mappings.data),
+    accountError: accounts.error ?? mappings.error,
+    retryAccounts,
     rows: new Map(
       (mappings.data?.projects ?? []).map((/** @type {any} */ row) => [
         row.projectId,
@@ -210,6 +222,33 @@ export const AccountField = ({ source, accounts, value, onChange }) => {
       ...onHost.map(item => ({ value: item.id, label: item.label })),
     ]}
   />`;
+};
+
+/**
+ * Waits for the saved mapping and account choices before offering edits.
+ * @param {{source: string | null, git: ProjectGit, value: string, onChange: (value: string) => void}} props - The Git account field and its data
+ * @returns {Markup} The field or its load state
+ */
+export const EditAccountField = ({ source, git, value, onChange }) => {
+  if (!source) {
+    return null;
+  }
+  if (git.accountReady) {
+    return html`<${AccountField}
+      source=${source}
+      accounts=${git.accounts}
+      value=${value}
+      onChange=${onChange}
+    />`;
+  }
+  if (git.accountError) {
+    return html`<${ErrorNotice}
+      title="Could not load Git accounts or mappings"
+      error=${git.accountError}
+      retry=${git.retryAccounts}
+    />`;
+  }
+  return html`<${Loading} label="Loading Git accounts and mappings…" />`;
 };
 
 /**

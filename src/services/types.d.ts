@@ -326,7 +326,8 @@ export interface SettingsEntry {
 export type SettingsValidator = (
   section: SettingsSection,
   value: any,
-  all: Settings
+  all: Settings,
+  previous: Settings
 ) => string | void | Promise<string | void>;
 
 export interface SettingsWriteOptions {

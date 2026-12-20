@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 
 import { Loading } from '../components/ui.mjs';
+import { DraftScope } from '../lib/draft-scope.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { navigate } from '../lib/router.mjs';
@@ -112,6 +113,8 @@ export const SetupPage = ({ step = '' }) => {
     title=${head.title}
     why=${head.why}
   >
-    <${View} onChange=${reload} checks=${checks} skipped=${skipped} />
+    <${DraftScope} key=${step} name=${`setup:${step}`}>
+      <${View} onChange=${reload} checks=${checks} skipped=${skipped} />
+    <//>
   <//>`;
 };

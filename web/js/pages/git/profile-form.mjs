@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { SubmitButton } from '../../components/buttons.mjs';
+import { useDialogSubmit } from '../../components/dialog.mjs';
 import {
   CheckField,
   ChipsField,
@@ -8,9 +9,10 @@ import {
   SelectField,
   TextField,
 } from '../../components/fields.mjs';
+import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { useDraft, useSubmit } from '../../lib/hooks.mjs';
+import { useDraft } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { PublicKey } from './shared.mjs';
 
@@ -250,27 +252,32 @@ export const ProfileForm = ({ profile: source, accounts, onDone }) => {
   const [initial] = useState(source ?? {});
   const [draft, set] = useDraft(draftOf(initial));
   const [created, setCreated] = useState(/** @type {any} */ (null));
-  const submit = useSubmit(async () => {
-    const body = bodyOf(initial, draft);
-    let profile;
-    if (initial.id) {
-      profile = await api.patch(
-        `/git/profiles/${encodeURIComponent(initial.id)}`,
-        body
-      );
-    } else {
-      profile = await api.post('/git/profiles', body);
+  const submit = useDialogSubmit(
+    async () => {
+      const body = bodyOf(initial, draft);
+      let profile;
+      if (initial.id) {
+        profile = await api.patch(
+          `/git/profiles/${encodeURIComponent(initial.id)}`,
+          body
+        );
+      } else {
+        profile = await api.post('/git/profiles', body);
+      }
+      return profile;
+    },
+    profile => {
+      if (
+        profile.publicKey &&
+        profile.publicKey !== initial.publicKey &&
+        profile.signing !== 'signer'
+      ) {
+        setCreated(profile);
+      } else {
+        onDone();
+      }
     }
-    if (
-      profile.publicKey &&
-      profile.publicKey !== initial.publicKey &&
-      profile.signing !== 'signer'
-    ) {
-      setCreated(profile);
-    } else {
-      onDone();
-    }
-  });
+  );
   if (created) {
     const what = created.signing === 'gpg' ? 'a GPG key' : 'an SSH signing key';
 
@@ -283,7 +290,7 @@ export const ProfileForm = ({ profile: source, accounts, onDone }) => {
       <//>`;
   }
 
-  return html`<form class="stack" onSubmit=${submit.onSubmit}>
+  return html`<${SubmitForm} class="stack" submission=${submit}>
     <${ProfileFields}
       draft=${draft}
       set=${set}
@@ -298,5 +305,5 @@ export const ProfileForm = ({ profile: source, accounts, onDone }) => {
         >${initial.id ? 'Save' : 'Add'}<//
       >
     <//>
-  </form>`;
+  <//>`;
 };

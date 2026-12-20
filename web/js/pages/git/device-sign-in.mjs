@@ -2,17 +2,19 @@ import { useState } from 'preact/hooks';
 
 import { SubmitButton } from '../../components/buttons.mjs';
 import { DeviceSignInLayout } from '../../components/device-sign-in-layout.mjs';
+import { useDialogSubmit } from '../../components/dialog.mjs';
 import {
   CheckField,
   FormActions,
   SelectField,
   TextField,
 } from '../../components/fields.mjs';
+import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { GitLoginTool } from '../../components/login-tool.mjs';
 import { useQrCode } from '../../components/qr-code.mjs';
 import { FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
-import { useDraft, usePoll, useSubmit } from '../../lib/hooks.mjs';
+import { useDraft, usePoll } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { loginStatus } from '../../lib/login.mjs';
 import { toastError } from '../../lib/toast.mjs';
@@ -80,16 +82,13 @@ const Waiting = ({ session, onDone }) => {
         signal,
       })
   );
-  /** Cancels the sign-in and closes. */
-  const cancel = async () => {
+  const cancel = useDialogSubmit(async () => {
     try {
       await api.del(`/git/device/${encodeURIComponent(session.id)}`);
     } catch (error) {
       toastError(error);
     }
-
-    onDone();
-  };
+  }, onDone);
   const waiting = session.state === 'waiting';
   const status = loginStatus(session);
 
@@ -101,8 +100,10 @@ const Waiting = ({ session, onDone }) => {
   >
     ${session.state === 'done' ? html`<p>The account is saved.</p>` : null}
     ${session.detail ? html`<p class="muted small">${session.detail}</p>` : null}
-    <${FormActions}>
-      ${waiting ? html`<button type="button" onClick=${cancel}>Cancel</button>` : html`<button type="button" class="primary" onClick=${onDone}>Done</button>`}
+    <${SubmitForm} submission=${cancel}>
+      <${FormActions}>
+        ${waiting ? html`<button type="submit">Cancel</button>` : html`<button type="button" class="primary" onClick=${onDone}>Done</button>`}
+      <//>
     <//>
   <//>`;
 };
@@ -278,18 +279,15 @@ export const ready = draft =>
 export const DeviceSignIn = ({ account, onDone }) => {
   const [draft, set] = useDraft(initialDraft(account));
   const [session, setSession] = useState(/** @type {any} */ (null));
-  const submit = useSubmit(async () => {
-    const started = await api.post(
-      '/git/device',
-      startBody(draft, account?.apiUrl)
-    );
-    setSession(started);
-  });
+  const submit = useDialogSubmit(
+    () => api.post('/git/device', startBody(draft, account?.apiUrl)),
+    setSession
+  );
   if (session) {
     return html`<${DeviceProgress} session=${session} onDone=${onDone} />`;
   }
 
-  return html`<form class="stack device-dialog" onSubmit=${submit.onSubmit}>
+  return html`<${SubmitForm} class="stack device-dialog" submission=${submit}>
     <${DeviceFields} draft=${draft} set=${set} again=${Boolean(account)} />
     <${FormError} message=${submit.error} />
     <${FormActions}>
@@ -300,5 +298,5 @@ export const DeviceSignIn = ({ account, onDone }) => {
         ><//
       >
     <//>
-  </form>`;
+  <//>`;
 };

@@ -8091,7 +8091,7 @@
           "Projects"
         ],
         "summary": "Change a project",
-        "description": "Roles: `admin`.\n\nA file project's `sync` is replaced whole, and it has no `defaultBranch`.",
+        "description": "Roles: `admin`.\n\nPass the project's `version` as `expectedVersion` to reject a stale edit with 409. A file project's `sync` is replaced whole, and it has no `defaultBranch`.",
         "parameters": [
           {
             "name": "id",
@@ -8111,6 +8111,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "expectedVersion": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
                   "source": {
                     "type": "string",
                     "minLength": 1,

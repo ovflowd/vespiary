@@ -5,7 +5,11 @@ import { api } from '../../lib/api.mjs';
 import { numberInput } from '../../lib/format.mjs';
 import { useDraft, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { providerOptions, useNodes } from '../../lib/provider-hosts.mjs';
+import {
+  matchesLabels,
+  runsAgents,
+  useNodes,
+} from '../../lib/provider-hosts.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
 import {
@@ -41,43 +45,71 @@ const titleFromPrompt = prompt =>
   (prompt.trim().split('\n')[0] ?? '').slice(0, MAX_TITLE);
 
 /**
+ * Show eligible nodes while retaining the operator's pin during a conflict.
+ * @param {ReturnType<typeof useNodes>} nodes - The nodes
+ * @param {string[]} labels - Required placement labels
+ * @param {string} pin - Selected node
+ */
+const placement = (nodes, labels, pin) => {
+  const eligible =
+    nodes?.filter(node => runsAgents(node) && matchesLabels(node, labels)) ??
+    [];
+  const options = [
+    { value: '', label: 'Any eligible node' },
+    ...eligible.map(node => ({ value: node.id ?? '', label: node.name })),
+  ];
+  if (!pin || eligible.some(node => node.id === pin)) {
+    return { options, error: null };
+  }
+
+  const selected = nodes?.find(node => node.id === pin);
+  const name = selected?.name ?? pin;
+  options.push({ value: pin, label: name });
+  if (!nodes) {
+    return { options, error: null };
+  }
+
+  const missing =
+    selected && runsAgents(selected)
+      ? labels.filter(label => !matchesLabels(selected, [label]))
+      : [];
+  const reason = missing.length
+    ? `This job requires ${missing.join(', ')}, which ${name} lacks.`
+    : `${name} is unavailable for agent jobs.`;
+  return {
+    options,
+    error: `${reason} Change the requirements or choose another node.`,
+  };
+};
+
+/**
  * The optional fields of a job: agent, mode, priority and base ref.
  *
  * @param
- * {{ draft: Record<string, string>, set: (key: string) => (value: string) => void, errors: Record<string, string> }}
+ * {{ labels: string[], draft: Record<string, string>, set: (key: string) => (value: string) => void, errors: Record<string, string>, node: ReturnType<typeof placement> }}
  * props - Field values, a setter factory and the inline errors
  * @returns {Markup} The field grid
  */
-const JobOptions = ({ draft, set, errors }) => {
-  const nodes = useNodes();
-
-  return html`<div class="form-grid">
-    <${SelectField}
-      label="Provider"
-      value=${draft.provider}
-      onChange=${(/** @type {string} */ id) => {
+const JobOptions = ({ draft, set, errors, labels, node }) =>
+  html`<div class="form-grid">
+    ${node.options.length > 1 ? html`<${SelectField} label="Node" value=${draft.nodeAffinity} onChange=${set('nodeAffinity')} options=${node.options} error=${node.error} />` : null}
+    <${ModelPicker}
+      summary
+      inherit
+      label="Job provider and model"
+      role=${draft.mode === 'ro' ? 'research' : 'swarm'}
+      provider=${draft.provider}
+      value=${draft.model}
+      onProvider=${(/** @type {string} */ id) => {
         set('provider')(id);
         set('model')('');
         set('effort')('');
       }}
-      options=${[
-        { value: '', label: 'Swarm default' },
-        ...providerOptions(nodes, draft.provider),
-      ]}
-    />
-    ${nodes?.length ? html`<${SelectField} label="Node" value=${draft.nodeAffinity} onChange=${set('nodeAffinity')} options=${[{ value: '', label: 'Any eligible node' }, ...nodes.map((/** @type {any} */ n) => ({ value: n.id, label: n.name }))]} />` : null}
-    <${ModelPicker}
-      provider=${draft.provider}
-      label="Model"
-      value=${draft.model}
-      key=${draft.provider + draft.nodeAffinity}
+      labels=${labels}
       node=${draft.nodeAffinity}
       effort=${draft.effort}
       onEffort=${set('effort')}
-      onInput=${(/** @type {string} */ id, /** @type {string} */ effort) => {
-        set('model')(id);
-        set('effort')(effort);
-      }}
+      onInput=${set('model')}
       error=${errors.model}
     />
     <${SelectField}
@@ -104,7 +136,6 @@ const JobOptions = ({ draft, set, errors }) => {
       error=${errors.baseRef}
     />
   </div>`;
-};
 
 /**
  * Project, title and prompt of a job.
@@ -144,6 +175,18 @@ const JobBasics = ({ projects, draft, set, errors }) =>
     />`;
 
 /**
+ * An explicit model can rule out inherited effort, even at the default setting.
+ * @param {Record<string, string>} draft - Job fields
+ */
+const jobModel = ({ model, effort }) => {
+  const id = model?.trim();
+  if (id) {
+    return { model: id, effort: effort || null };
+  }
+  return effort ? { effort } : {};
+};
+
+/**
  * The POST /queue body of a draft: optional fields only when set.
  *
  * @param {Record<string, string>} draft - Field values
@@ -153,7 +196,6 @@ const JobBasics = ({ projects, draft, set, errors }) =>
  * @returns {Record<string, unknown>} The request body
  */
 export const jobBody = (draft, labels, gpu = false) => {
-  const model = draft.model?.trim();
   const baseRef = draft.baseRef?.trim();
 
   return {
@@ -163,13 +205,44 @@ export const jobBody = (draft, labels, gpu = false) => {
     priority: numberInput(draft.priority ?? '', 0),
     labels,
     ...(draft.provider ? { provider: draft.provider } : {}),
-    ...(model ? { model } : {}),
-    ...(draft.effort ? { effort: draft.effort } : {}),
+    ...jobModel(draft),
     ...(draft.nodeAffinity ? { nodeAffinity: draft.nodeAffinity } : {}),
     ...(draft.mode ? { mode: draft.mode } : {}),
     ...(baseRef ? { baseRef } : {}),
     ...(gpu ? { gpu: true } : {}),
   };
+};
+
+/**
+ * Shows the placement requirements owners can add to a job.
+ * @param {{labels:string[], setLabels:(labels:string[])=>void, gpu:boolean, setGpu:(gpu:boolean)=>void}} props - The current requirements and setters
+ * @returns {Markup} The placement fields
+ */
+const PlacementFields = ({ labels, setLabels, gpu, setGpu }) =>
+  isAdmin() &&
+  html`<${ChipsField}
+      label="Labels"
+      values=${labels}
+      onChange=${setLabels}
+      hint="Only nodes with these labels pick it up."
+    />
+    <${CheckField}
+      label="GPU"
+      checked=${gpu}
+      onChange=${setGpu}
+      hint="Runs on a node labelled gpu, one GPU job at a time, and gives its containers the GPU."
+    />`;
+
+const JOB_DEFAULTS = {
+  title: '',
+  prompt: '',
+  provider: '',
+  model: '',
+  effort: '',
+  nodeAffinity: '',
+  mode: '',
+  priority: '0',
+  baseRef: '',
 };
 
 /**
@@ -184,20 +257,26 @@ export const jobBody = (draft, labels, gpu = false) => {
 export const EnqueueForm = ({ projects, onDone, onCancel }) => {
   const [draft, set] = useDraft({
     project: projects[0]?.name ?? '',
-    title: '',
-    prompt: '',
-    provider: '',
-    model: '',
-    effort: '',
-    nodeAffinity: '',
-    mode: '',
-    priority: '0',
-    baseRef: '',
+    ...JOB_DEFAULTS,
   });
   const [labels, setLabels] = useState(/** @type {string[]} */ ([]));
   const [gpu, setGpu] = useState(false);
 
+  const nodes = useNodes();
+  const requiredLabels = [
+    ...(projects.find(project => project.name === draft.project)?.labels ?? []),
+    ...labels,
+    ...(gpu ? ['gpu'] : []),
+  ];
+  const node = placement(
+    nodes,
+    [...new Set(requiredLabels)],
+    draft.nodeAffinity
+  );
   const form = useSubmit(async () => {
+    if (node.error) {
+      return;
+    }
     const job = await api.post('/queue', jobBody(draft, labels, gpu));
     toast('Job queued.', 'ok');
     onDone(job);
@@ -211,24 +290,22 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
         set=${set}
         errors=${form.errors}
       />
-      <${JobOptions} draft=${draft} set=${set} errors=${form.errors} />
-      ${
-        isAdmin() &&
-        html`<${ChipsField}
-            label="Labels"
-            values=${labels}
-            onChange=${setLabels}
-            hint="Only nodes with these labels pick it up."
-          />
-          <${CheckField}
-            label="GPU"
-            checked=${gpu}
-            onChange=${setGpu}
-            hint="Runs on a node labelled gpu, one GPU job at a time, and gives its containers the GPU."
-          />`
-      }
+      <${JobOptions}
+        draft=${draft}
+        set=${set}
+        labels=${requiredLabels}
+        node=${node}
+        errors=${form.errors}
+      />
+      <${PlacementFields}
+        labels=${labels}
+        setLabels=${setLabels}
+        gpu=${gpu}
+        setGpu=${setGpu}
+      />
       <${FormFooter}
         busy=${form.busy}
+        disabled=${Boolean(node.error)}
         label="Queue job"
         onCancel=${onCancel}
         error=${form.error && html`<${StartFailure} source=${{ error: form.error, provider: draft.provider }} />`}

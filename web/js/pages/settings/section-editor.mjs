@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { confirmAction } from '../../components/dialog.mjs';
 import { FormActions, FormLock } from '../../components/fields.mjs';
-import { SchemaForm } from '../../components/schema-form.mjs';
+import { SchemaForm, swarmPatch } from '../../components/schema-form.mjs';
 import { TabBar, TabLabel } from '../../components/tab-bar.mjs';
 import { TabPanel } from '../../components/tabs.mjs';
 import { ErrorNotice, FormError, Loading, Time } from '../../components/ui.mjs';
@@ -416,7 +416,8 @@ export const SectionEditor = ({ section, tabs, matches, entry }) => {
   const { draft, dirty, edit, discard, saved } = useSectionDraft(entry);
   const form = useSubmit(
     async () => {
-      await saveSection(section, withoutManaged(section, draft), entry.data);
+      const patch = section === 'swarm' ? swarmPatch(draft) : draft;
+      await saveSection(section, withoutManaged(section, patch), entry.data);
       toast(`${humanize(section)} settings saved.`, 'ok');
       const previous = entry.data?.value;
       await saved();

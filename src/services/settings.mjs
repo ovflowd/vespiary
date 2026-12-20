@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { z } from 'zod';
 
 import { storedMergeQueue } from '#config/sections/merge-queue.mjs';
@@ -18,7 +20,7 @@ import {
 } from '#core/errors.mjs';
 import { getAt, setAt } from '#core/value-path.mjs';
 
-import { validateFallbacks } from './queue/model.mjs';
+import { validateTargets } from './queue/model.mjs';
 import { isSecretRef, refToId } from './secrets.mjs';
 import { bindOperations, fromJson, toJson } from './utils.mjs';
 
@@ -128,14 +130,14 @@ const load = async (deps, section) => {
  * Reads every section.
  *
  * @param {SettingsDeps} deps - The store and cache
- * @param {SettingsSection} [skip] - Section supplied by the writer
+ * @param {Set<SettingsSection>} [skip] - Sections supplied by the writer
  * @returns {Promise<Settings>} The settings
  */
 const loadAll = async (deps, skip) => {
   const all = /** @type {any} */ ({});
 
   for (const section of SETTINGS_SECTIONS) {
-    if (section === skip) {
+    if (skip?.has(section)) {
       continue;
     }
     const entry = await load(deps, section);
@@ -218,37 +220,64 @@ const parseSection = (section, value) => {
 };
 
 /**
- * Runs the cross-section validators on a section's new value. A validator
- * rejects by returning a message or throwing; Vespiary errors pass through
- * as they are.
- *
- * @param {SettingsDeps} deps - The store, cache and validators
- * @param {SettingsSection} section - The section
- * @param {any} value - The parsed value
- * @returns {Promise<void>}
+ * Sections whose writes must serialize with project model changes.
+ * @param {SettingsSection} section - The section being written
+ * @returns {boolean} Whether the section affects job targets
  */
-const runValidators = async (deps, section, value) => {
-  const stored = await loadAll(deps, section);
-  const all = /** @type {Settings} */ ({ ...stored, [section]: value });
+const affectsTargets = section =>
+  section === 'swarm' || section === 'providers';
 
+/**
+ * Validates inherited targets against the complete settings write.
+ *
+ * @param {SettingsDeps} deps - The store
+ * @param {Settings} previous - Stored settings
+ * @param {Settings} proposed - Proposed settings
+ */
+const validateRouting = async (deps, previous, proposed) => {
+  const keys = /** @type {const} */ ([
+    'provider',
+    'model',
+    'effort',
+    'nodeModels',
+    'fallbacks',
+    'fallbackEfforts',
+  ]);
   if (
-    (section === 'swarm' || section === 'providers') &&
-    all.swarm.fallbacks.length
+    keys.every(key =>
+      isDeepStrictEqual(previous.swarm[key], proposed.swarm[key])
+    ) &&
+    isDeepStrictEqual(previous.providers, proposed.providers)
   ) {
-    validateFallbacks(all, {});
-    const projects = await deps.store.all(
-      'SELECT provider_overrides FROM projects WHERE provider_overrides IS NOT NULL'
-    );
-    for (const project of projects) {
-      validateFallbacks(all, fromJson(project.provider_overrides, {}) ?? {});
-    }
+    return;
   }
+  validateTargets(proposed, {}, previous);
+  const projects = await deps.store.all(
+    'SELECT provider_overrides FROM projects WHERE provider_overrides IS NOT NULL'
+  );
+  for (const project of projects) {
+    validateTargets(
+      proposed,
+      fromJson(project.provider_overrides, {}) ?? {},
+      previous
+    );
+  }
+};
 
+/**
+ * Runs registered validators against the same snapshot for every section.
+ *
+ * @param {SettingsDeps} deps - The validators
+ * @param {{ current: SettingsEntry, value: any }} change - Proposed section
+ * @param {Settings} all - Proposed settings
+ * @param {Settings} previous - Stored settings
+ */
+const runValidators = async (deps, { current, value }, all, previous) => {
   for (const validator of deps.validators) {
     let message;
 
     try {
-      message = await validator(section, value, all);
+      message = await validator(current.section, value, all, previous);
     } catch (error) {
       if (isVespiaryError(error)) {
         throw error;
@@ -307,17 +336,15 @@ const persist = async ({ store, tx, clock, cache }, current, { value, by }) => {
 };
 
 /**
- * Merges, validates and stores one section, inside the caller's
- * transaction.
+ * Parses a section and prepares its secrets inside the write transaction.
  *
- * @param {SettingsDeps} deps - The store, transactor, clock, cache,
- * validators and secrets service
+ * @param {SettingsDeps} deps - The store and secrets service
  * @param {SettingsSection} section - The section
- * @param {{ patch: unknown, options: SettingsWriteOptions }} change - The
- * patch and how to apply it
- * @returns {Promise<SettingsEntry>} The new entry
+ * @param {unknown} patch - The patch
+ * @param {SettingsWriteOptions} options - How to apply the patch
+ * @returns {Promise<{current: SettingsEntry, value: any}>} The proposed change
  */
-const write = async (deps, section, { patch, options }) => {
+const prepare = async (deps, section, patch, options) => {
   if (!options.replace && !isPlainObject(patch)) {
     throw invalid(`settings patch for ${section} must be an object`);
   }
@@ -345,11 +372,51 @@ const write = async (deps, section, { patch, options }) => {
     next: merged,
   });
 
-  const value = parseSection(section, merged);
+  return { current, value: parseSection(section, merged) };
+};
 
-  await runValidators(deps, section, value);
+/**
+ * Resolves every patch before running cross-section validation and writing.
+ *
+ * @param {SettingsDeps} deps - The settings dependencies
+ * @param {SettingsSection[]} names - Sections to write, in result order
+ * @param {Record<string, unknown>} patches - Patches by section
+ * @param {SettingsWriteOptions} options - Who writes and how to apply the patches
+ * @returns {Promise<SettingsEntry[]>} The new entries
+ */
+const write = async (deps, names, patches, options) => {
+  if (!names.length) {
+    return [];
+  }
+  const changes = [];
+  for (const name of names) {
+    const change = await prepare(deps, name, patches[name], options);
+    changes.push(change);
+  }
 
-  return persist(deps, current, { value, by: options.by ?? null });
+  const previous = await loadAll(deps, new Set(names));
+  const proposed = { ...previous };
+  for (const { current, value } of changes) {
+    Object.assign(previous, { [current.section]: current.value });
+    Object.assign(proposed, { [current.section]: value });
+  }
+
+  if (names.some(affectsTargets)) {
+    await validateRouting(deps, previous, proposed);
+  }
+  for (const change of changes) {
+    await runValidators(deps, change, proposed, previous);
+  }
+
+  const entries = [];
+  for (const { current, value } of changes) {
+    const entry = await persist(deps, current, {
+      value,
+      by: options.by ?? null,
+    });
+    entries.push(entry);
+  }
+  return entries;
 };
 
 /**
@@ -424,8 +491,9 @@ const entries = async deps => {
  */
 const update = async (deps, section, patch, options = {}) => {
   const name = assertSection(section);
-  const written = await deps.tx.run(() =>
-    write(deps, name, { patch, options })
+  const [written] = await deps.tx.run(
+    () => write(deps, [name], { [name]: patch }, options),
+    { serializable: affectsTargets(name) }
   );
 
   return structuredClone(written);
@@ -442,18 +510,10 @@ const update = async (deps, section, patch, options = {}) => {
  */
 const updateMany = async (deps, patches, options = {}) => {
   const names = Object.keys(patches).map(assertSection);
-  const written = await deps.tx.run(async () => {
-    /** @type {SettingsEntry[]} */
-    const done = [];
-
-    for (const name of names) {
-      const next = await write(deps, name, { patch: patches[name], options });
-
-      done.push(next);
-    }
-
-    return done;
-  });
+  const written = await deps.tx.run(
+    () => write(deps, names, patches, options),
+    { serializable: names.some(affectsTargets) }
+  );
 
   return structuredClone(written);
 };

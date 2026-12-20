@@ -11,6 +11,7 @@ import { ProjectLink } from '../../components/project-link.mjs';
 import { Badge, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { AUTH_KIND_LABELS } from '../../lib/constants.mjs';
+import { useClearDraft, useDraftValue } from '../../lib/draft-scope.mjs';
 import { providerLabel } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
@@ -239,13 +240,36 @@ export const AccountsStep = ({ onChange }) => {
 };
 
 /**
+ * The projects added so far.
+ *
+ * @param {{ list: any[], accounts?: any[] }} props - The projects and the Git accounts their icons follow
+ * @returns {Markup} The list, or nothing while there are none
+ */
+const ProjectList = ({ list, accounts }) =>
+  list.length > 0 &&
+  html`<ul class="setup-list setup-projects">
+    ${list.map(
+      project =>
+        html`<li key=${project.id} class="row between">
+          <strong
+            ><${ProjectLink}
+              project=${project}
+              icon=${sourceIcon(project, accounts)}
+          /></strong>
+          <code class="small">${project.source}</code>
+        </li>`
+    )}
+  </ul>`;
+
+/**
  * Registers projects, listing the ones added so far.
  *
  * @param {{ onChange?: () => void }} props - Rechecks the steps after an add
  * @returns {Markup} The step
  */
 export const ProjectStep = ({ onChange }) => {
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useDraftValue('adding', false);
+  const clear = useClearDraft();
   const git = useResource(signal => api.get('/git/accounts', { signal }), []);
   const projects = useResource(signal => api.get('/projects', { signal }), []);
   /** @type {any[]} */
@@ -255,22 +279,7 @@ export const ProjectStep = ({ onChange }) => {
     <${ErrorNotice} error=${projects.error} retry=${projects.reload} />
     <${ErrorNotice} error=${git.error} retry=${git.reload} />
     <${Loaded} loading=${projects.loading}>
-      ${
-        list.length > 0 &&
-        html`<ul class="setup-list setup-projects">
-          ${list.map(
-            project =>
-              html`<li key=${project.id} class="row between">
-                <strong
-                  ><${ProjectLink}
-                    project=${project}
-                    icon=${sourceIcon(project, git.data?.accounts)}
-                /></strong>
-                <code class="small">${project.source}</code>
-              </li>`
-          )}
-        </ul>`
-      }
+      <${ProjectList} list=${list} accounts=${git.data?.accounts} />
       ${
         list.length > 0 && !adding
           ? html`<div class="row">
@@ -283,7 +292,14 @@ export const ProjectStep = ({ onChange }) => {
             >
               <${ProjectWithAccount}
                 accounts=${git.data?.accounts ?? []}
-                onCancel=${list.length ? () => setAdding(false) : undefined}
+                onCancel=${
+                  list.length
+                    ? () => {
+                        clear();
+                        setAdding(false);
+                      }
+                    : undefined
+                }
                 onDone=${() => {
                   setAdding(false);
                   void projects.reload();
