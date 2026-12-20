@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 import { policyFields } from '#config/sections/git-policy.mjs';
-import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { lenientWindowsSchema } from '#services/usage-windows.mjs';
+import { boundResultText } from '#src/review/contract.mjs';
 
 import {
   DEFAULT_CANCEL_GRACE_MS,
@@ -86,7 +86,7 @@ export const jobStatusSchema = z.object({
     .transform(text => text?.slice(0, STATUS_ERROR_MAX) ?? null),
   isError: z.boolean(),
   sessionId: z.string().max(200).nullable(),
-  resultText: z.string().transform(text => text.slice(0, RESULT_TEXT_MAX)),
+  resultText: z.string().transform(boundResultText),
   usage: z
     .array(
       z.object({

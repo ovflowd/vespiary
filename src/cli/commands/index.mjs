@@ -6,6 +6,7 @@ import { registerBoardCommands } from './board.mjs';
 import { registerCatalogCommands } from './catalog.mjs';
 import { registerConfigCommands } from './config.mjs';
 import { registerEventCommands } from './events.mjs';
+import { registerFollowupCommands } from './followups.mjs';
 import { registerGitCommands } from './git.mjs';
 import { registerInitCommand } from './init.mjs';
 import { registerIntegrationCommands } from './integrations.mjs';
@@ -49,6 +50,7 @@ const COMMAND_GROUPS = [
   registerSwarmCommands,
   registerQueueCommands,
   registerJobCommands,
+  registerFollowupCommands,
   registerRequestCommands,
   registerApprovalCommands,
   registerBoardCommands,

@@ -1,9 +1,9 @@
-import { invalid } from '#core/errors.mjs';
+import { conflict, invalid } from '#core/errors.mjs';
 
 import { assertJobBranch, currentBranchRules } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
 import { startReview } from '../review/completion.mjs';
-import { transition } from '../review/state.mjs';
+import { activeSeries, transition } from '../review/state.mjs';
 import { forUpdate, fromJson } from '../utils.mjs';
 import { lockJob } from './rows.mjs';
 
@@ -128,6 +128,35 @@ const resolveWork = async (deps, projectId, data) => {
   recordFix(data, toJob(source));
 };
 
+/** Serialize fixes with the controller before either caller can enqueue.
+ * @param {QueueDeps} deps - Queue
+ * @param {string} id - Continued work
+ * @param {boolean} managed - Daemon dispatch */
+async function assertFixSlot(deps, id, managed) {
+  const parent = await deps.store.get(
+    'SELECT review_root FROM jobs WHERE id=?',
+    [id]
+  );
+  const root = await lockJob(deps, parent?.review_root ?? id);
+  const data = fromJson(root.review_data, {});
+  if (
+    data.policy !== 'converge' ||
+    !activeSeries.includes(root.review_status)
+  ) {
+    return;
+  }
+  if (!managed || data.workId !== id) {
+    throw conflict('Review autopilot already manages this work item');
+  }
+  const active = await deps.store.get(
+    "SELECT id FROM jobs WHERE review_root=? AND mode='rw' AND state IN ('queued','leased','running','parked')",
+    [root.id]
+  );
+  if (active) {
+    throw conflict(`Fix ${active.id} is already active`);
+  }
+}
+
 /** A fix can name a review which resolves to a different parent.
  * @param {QueueDeps} deps - Services
  * @param {string} projectId - Destination project
@@ -137,6 +166,9 @@ const resolveWork = async (deps, projectId, data) => {
 export const linkWork = async (deps, projectId, data, managed = false) => {
   const requested = data.parentId;
   await resolveWork(deps, projectId, data);
+  if (data.mode === 'rw' && data.metadata.fixOf && data.parentId) {
+    await assertFixSlot(deps, data.parentId, managed);
+  }
   if (managed && data.mode === 'rw' && data.parentId) {
     const parent = await lockJob(deps, data.parentId);
     if (
@@ -197,6 +229,7 @@ export async function lockForResume(deps, id) {
     }
   }
   const row = await lockJob(deps, id);
+  assertRetryFix(root, row);
   if (row.kind === 'review') {
     await startReview(deps, id, toJob(row));
   }
@@ -204,6 +237,22 @@ export async function lockForResume(deps, id) {
     await resumeSeries(deps, root, id);
   }
   return row;
+}
+
+/** @param {Row|null|undefined} root - Locked work item
+ * @param {Row} row - Job being retried */
+function assertRetryFix(root, row) {
+  if (!root || row.mode !== 'rw') {
+    return;
+  }
+  const data = fromJson(root.review_data, {});
+  if (
+    data.policy === 'converge' &&
+    activeSeries.includes(root.review_status) &&
+    data.workId !== row.id
+  ) {
+    throw conflict('A newer fix is active for this work item');
+  }
 }
 
 /** @param {QueueDeps} deps - Queue services

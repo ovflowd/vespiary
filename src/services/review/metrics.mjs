@@ -1,0 +1,66 @@
+import { trend } from '#src/review/convergence.mjs';
+
+import { fromJson, inProjects, whereClause } from '../utils.mjs';
+import { waiting } from './state.mjs';
+
+/** @import {Series} from './autopilot.mjs' */
+/** @import {ServiceDeps} from '../types.d.ts' */
+
+/** @param {Partial<Series>} data - Stored work item */
+export function seriesMetrics(data) {
+  const counts = (data.history ?? [])
+    .filter(item => item.reviewedSha)
+    .map(item => item.blockers.length);
+  return { counts, trend: trend(counts) };
+}
+
+/** @param {ServiceDeps} deps - Services
+ * @param {readonly string[]|null} projects - Visible projects */
+export async function reviewMetrics(deps, projects) {
+  const { where, params } = whereClause([
+    ['review_status IS NOT NULL'],
+    inProjects('project_id', projects),
+  ]);
+  const rows = await deps.store.all(
+    `SELECT id, title, review_status, review_data FROM jobs ${where}`,
+    params
+  );
+  const items = rows.map(row => {
+    const data = /** @type {Series} */ (fromJson(row.review_data, {}));
+    return {
+      id: String(row.id),
+      title: String(row.title),
+      status: String(row.review_status),
+      policy: data.policy,
+      ...seriesMetrics(data),
+    };
+  });
+  const reviewed = items.filter(
+    item => item.counts.length > 0 || item.status === 'approved'
+  );
+  const approvals = items.filter(item => item.status === 'approved');
+  return {
+    items: items.filter(
+      item =>
+        waiting.includes(item.status) ||
+        ['stuck', 'fix failed', 'review cancelled'].includes(item.status)
+    ),
+    stuck: items.filter(item =>
+      ['stuck', 'needs owner', 'needs owner decision', 'fix failed'].includes(
+        item.status
+      )
+    ).length,
+    converging: items.filter(
+      item => waiting.includes(item.status) && item.trend === 'converging'
+    ).length,
+    roundsToApproval: approvals.map(item => item.counts.length),
+    blockersPerRound: items.flatMap(item => item.counts),
+    approvalRate: reviewed.length ? approvals.length / reviewed.length : null,
+  };
+}
+
+/** @param {Partial<Series>} data - Stored work item */
+export function seriesSummary(data) {
+  const { policy, round, limit } = data;
+  return { policy, round, limit, ...seriesMetrics(data) };
+}

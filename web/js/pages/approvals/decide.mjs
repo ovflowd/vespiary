@@ -11,6 +11,7 @@ import { toast } from '../../lib/toast.mjs';
 /** What the toast says after each decision. */
 const DECIDED = {
   three: 'extended by three rounds',
+  sweep: 'approved for a class sweep',
   land: 'authorized for landing',
   approve: 'approved',
   deny: 'denied',
@@ -73,6 +74,12 @@ const confirmed = (approval, decision, facts) => {
   if (decision === 'approve') {
     return confirmApprove(approval, facts);
   }
+  if (decision === 'sweep') {
+    return confirmAction({
+      title: 'Authorize a class sweep?',
+      confirmLabel: 'Class sweep',
+    });
+  }
   if (decision === 'land') {
     return confirmAction({
       title: `Land ${approval.detail.head} as is?`,
@@ -110,7 +117,7 @@ export const decideApproval = async (approval, decision, facts = {}) => {
   }
 
   const ref = encodeURIComponent(approval.ref);
-  if (decision === 'land' || decision === 'three') {
+  if (decision === 'land' || decision === 'three' || decision === 'sweep') {
     await api.post(`/approvals/${ref}/approve`, {
       confirm: approval.ref,
       reviewChoice: decision,

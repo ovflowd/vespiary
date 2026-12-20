@@ -63,6 +63,7 @@ export const commitAndPush = async (runtime, item, settings) => {
       account: grant.transport,
       job,
       push,
+      retryPush: runtime.ctx.config.cluster.mode === 'satellite',
       branchRules: grant.branchRules,
       messagePath: join(runtime.paths.job(item.id).scratch, 'commit-message'),
       trailers: job.project?.providerOverrides.commitTrailers,

@@ -69,6 +69,7 @@ export interface FinalizeInput {
   workspace: Workspace;
   job: Job;
   push: boolean;
+  retryPush?: boolean;
   gitUser: { name: string; email: string | null };
   /** git config pairs that sign commits, or null. */
   signing: GitConfigPair[] | null;

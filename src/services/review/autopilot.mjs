@@ -8,38 +8,49 @@ import { lockJob } from '../queue/rows.mjs';
 import { forUpdate, fromJson, sqlList } from '../utils.mjs';
 import { childRoot } from './children.mjs';
 import { attachReview, dismiss } from './completion.mjs';
-import { decide, resolveOwner, verifyFix } from './decision.mjs';
-import { latestPinnedReview, review } from './dispatch.mjs';
+import { decide, verifyFix } from './decision.mjs';
+import { latestPinnedReview, queueReview } from './dispatch.mjs';
+import { reviewMetrics } from './metrics.mjs';
+import { resolveOwner } from './owner.mjs';
 import { policyFor } from './policy.mjs';
 import {
+  expireLocalContinuation,
+  expireLocalFix,
+  needsPublication,
+  recoverPushes,
+  waitForPublication,
+} from './publication.mjs';
+import {
   activeSeries,
+  manualCutoff,
+  retireParked,
   save,
   transition,
   waiting,
   withdrawOwnerRequest,
   freshAfterLoop,
 } from './state.mjs';
+import { finishTriage } from './triage.mjs';
 import { sha } from './verdict.mjs';
 
 /** @import {ServiceDeps,AccountsService,QueueService,ApprovalsService,ProjectsService,SettingsService,Job,Project} from '../types.d.ts' */
 /** @import {Round,Policy} from './prompts.mjs' */
 /** @typedef {ServiceDeps & {accounts:AccountsService,queue:QueueService,approvals:ApprovalsService,projects:ProjectsService,settings:SettingsService}} Deps */
-/** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,automatic?:boolean,extensions?:{round:number,limit:number,reason:string,reviewId?:string,workId:string}[],roundLimit?:number,approvedSha?:string,ownerDecision?:string,followUps?:string[],reason?:string,failures?:number,pausedFrom?:string,limit?:number,round?:number}} Series */
+/** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,automatic?:boolean,extensions?:{round:number,limit:number,reason:string,reviewId?:string,workId:string}[],roundLimit?:number,approvedSha?:string,ownerDecision?:string,followUps?:string[],reason?:string,failures?:number,pausedFrom?:string,policy?:Policy['convergence'],triageId?:string,triageFailures?:number,triagedBy?:string,contractFailures?:number,retryAt?:number,fixFailures?:number,publication?:{workId:string,attempts:number,next:number},limit?:number,round?:number}} Series */
 /** @typedef {{deps:Deps,root:Job,work:Job,project:Project,policy:Policy,data:Series}} Context */
-/** @typedef {Partial<Series> & {root:string,rootTitle?:string,status:string|null,reviewCutoffAt?:number|null}} Autopilot */
+/** @typedef {Partial<Series> & {root:string,rootTitle?:string,status:string|null,reviewCutoffAt?:number|null,counts?:number[],trend?:string}} Autopilot */
 const polled = [...waiting, 'review cancelled'];
 /** @param {Context} ctx - Locked series */
 async function advance(ctx) {
   const { deps, work, data } = ctx;
-  if (['failed', 'cancelled'].includes(work.state)) {
-    return save(
-      ctx,
-      'fix failed',
-      'Fix did not complete. Retry or resume the fix to continue.'
-    );
+  if ((data.retryAt ?? 0) > deps.clock.now()) {
+    return;
+  }
+  if (failedFix(ctx)) {
+    return recoverFix(ctx);
   }
   if (work.state !== 'succeeded') {
-    return;
+    return expireLocalFix(ctx);
   }
   if (!work.branch || !sha.safeParse(work.metadata.commit).success) {
     return save(ctx, 'stopped', 'No branch or commit to review.');
@@ -47,11 +58,27 @@ async function advance(ctx) {
   if (data.approvalId) {
     return resolveOwner(ctx);
   }
+  if (data.triageId) {
+    const triage = await lockJob(deps, data.triageId);
+    const child = toJob(triage);
+    const expired = await expireLocalContinuation(ctx, child, work);
+    if (!expired) {
+      return finishTriage(ctx, child);
+    }
+    return;
+  }
+  if (needsPublication(ctx)) {
+    return waitForPublication(ctx);
+  }
   if (!data.reviewId) {
     return verifyFix(ctx);
   }
   const locked = await lockJob(deps, data.reviewId);
-  await checkReview(ctx, toJob(locked));
+  const child = toJob(locked);
+  const expired = await expireLocalContinuation(ctx, child, work);
+  if (!expired) {
+    await checkReview(ctx, child);
+  }
 }
 
 /** @param {Context} ctx - Locked series
@@ -61,10 +88,6 @@ async function checkReview(ctx, job) {
     job.state === 'parked' &&
     ['attempts', 'target'].includes(job.metadata.parkReason)
   ) {
-    await ctx.deps.queue.cancel(job.id, {
-      by: 'review-autopilot',
-      reason: 'Reviewer attempts exhausted',
-    });
     return decide(ctx, job);
   }
   if (!['succeeded', 'failed', 'cancelled'].includes(job.state)) {
@@ -73,7 +96,7 @@ async function checkReview(ctx, job) {
   // Another review can start between completion and the next poll.
   const latest = await latestPinnedReview(ctx.deps, ctx.work);
   if (latest && latest.id !== job.id) {
-    return review(ctx);
+    return queueReview(ctx);
   }
   if (job.state === 'cancelled') {
     return save(
@@ -101,6 +124,7 @@ async function step(deps, id) {
   }
   /** @type {Series} */
   const data = fromJson(row.review_data, { workId: id, history: [] });
+  policy.convergence = data.policy ?? 'strict';
   let source = row;
   if (data.workId !== id) {
     source = await lockJob(deps, data.workId);
@@ -115,7 +139,7 @@ async function step(deps, id) {
   }
   if (work.state === 'succeeded' && (data.reviewId || data.approvalId)) {
     const latest = await latestPinnedReview(deps, work);
-    if (latest && latest.id !== data.reviewId) {
+    if (latest && latest.id !== data.reviewId && !data.triageId) {
       await attachReview(deps, row, work, latest.id);
       return;
     }
@@ -223,7 +247,12 @@ async function control(deps, id, action) {
 async function cancelChild(deps, root, data) {
   const work = await lockJob(deps, data.workId);
   const manual = await latestPinnedReview(deps, toJob(work));
-  for (const id of new Set([data.workId, data.reviewId, manual?.id])) {
+  for (const id of new Set([
+    data.triageId,
+    data.reviewId,
+    data.workId,
+    manual?.id,
+  ])) {
     if (!id || id === root) {
       continue;
     }
@@ -250,6 +279,13 @@ export const createReviewService = deps => ({
    * @param {Job} candidate - Candidate review */
   freshAfterLoop: (root, work, candidate) =>
     freshAfterLoop(deps, root, work, candidate),
+  /** @param {readonly string[]|null} projects - Visible projects */
+  metrics: projects => reviewMetrics(deps, projects),
+  /** @param {string} node - Local executor node
+   * @param {(id:string)=>Promise<Job>} push - Verified daemon publication */
+  recoverPushes: (node, push) => recoverPushes(deps, node, push),
+  /** @param {string} id - Series root */
+  manualCutoff: id => manualCutoff(deps, id),
   /** @param {string} project - Project id
    * @param {string} branch - Observed ref
    * @param {string|null} head - Current head */
@@ -261,3 +297,55 @@ export const createReviewService = deps => ({
    * @param {'pause'|'resume'|'cancel'} action - Operation */
   control: (id, action) => control(deps, id, action),
 });
+
+/** @param {Context} ctx - Locked failed continuation */
+async function retryFix(ctx) {
+  const { deps, data, work } = ctx;
+  const failures = data.fixFailures ?? 0;
+  if (failures >= 2 && !data.retryAt) {
+    await retireParked(ctx, work);
+    return save(
+      ctx,
+      'stuck',
+      `Fix failed after two retries. ${work.error ?? work.id}`
+    );
+  }
+  if (!data.retryAt) {
+    data.fixFailures = failures + 1;
+    data.retryAt = deps.clock.now() + 15000 * 2 ** failures;
+    return save(
+      ctx,
+      'fixing',
+      `Fix failed. Scheduled retry ${data.fixFailures} of 2.`
+    );
+  }
+  delete data.retryAt;
+  await deps.queue.retry(work.id, { by: 'review-autopilot' });
+  await save(ctx, 'fixing');
+}
+
+/** @param {Context} ctx - Current work */
+function failedFix({ work, root }) {
+  return (
+    ['failed', 'cancelled'].includes(work.state) ||
+    (work.id !== root.id &&
+      work.state === 'parked' &&
+      ['attempts', 'target'].includes(String(work.metadata.parkReason)))
+  );
+}
+
+/** @param {Context} ctx - Locked work */
+function recoverFix(ctx) {
+  if (
+    ctx.policy.convergence === 'converge' &&
+    ctx.work.id !== ctx.root.id &&
+    ctx.work.state !== 'cancelled'
+  ) {
+    return retryFix(ctx);
+  }
+  return save(
+    ctx,
+    'fix failed',
+    'Fix did not complete. Retry or resume the fix to continue.'
+  );
+}

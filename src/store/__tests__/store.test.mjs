@@ -93,6 +93,7 @@ for (const driver of DRIVERS) {
         '042_personal_context_owners',
         '043_reply_project',
         '044_installation_history',
+        '045_review_followups',
       ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
@@ -155,7 +156,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '044_installation_history']
+        ['030_audit_publication', '045_review_followups']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -194,6 +195,7 @@ for (const driver of DRIVERS) {
         '042_personal_context_owners',
         '043_reply_project',
         '044_installation_history',
+        '045_review_followups',
       ]);
       await store.all('SELECT publication, actor_person_id FROM audit');
       await store.all('SELECT decider_person_id FROM approvals');

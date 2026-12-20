@@ -49,25 +49,64 @@ export async function startReview(deps, self, job, managed = false) {
     ) WHERE id=?`,
     [id, self]
   );
-  if (!sha.safeParse(head).success) {
+  const pinned = await checkReviewSlot(deps, self, root, { workId: id, head });
+  if (!pinned) {
     return;
-  }
-  const active = await store.all(
-    "SELECT id,metadata FROM jobs WHERE kind='review' AND parent_id=? AND state IN ('queued','leased','running','parked')",
-    [id]
-  );
-  const duplicate = active.find(
-    other =>
-      other.id !== self && fromJson(other.metadata, {}).reviewCommit === head
-  );
-  if (duplicate) {
-    throw conflict(`Review ${duplicate.id} already covers this head`);
   }
   if (!managed && root && work) {
     const source = toJob(work);
     if (pinnedTo(source, job)) {
       await attachReview(deps, root, source, self);
     }
+  }
+}
+
+/** @param {QueueDeps} deps - Queue
+ * @param {string} self - Review being started
+ * @param {Row|null|undefined} root - Locked work item
+ * @param {{workId:string,head:unknown}} slot - Candidate */
+async function checkReviewSlot(deps, self, root, slot) {
+  const policy = fromJson(root?.review_data, {});
+  const convergence =
+    policy.policy === 'converge' && activeSeries.includes(root?.review_status);
+  if (!sha.safeParse(slot.head).success) {
+    if (convergence) {
+      throw conflict(
+        'Wait for the current fix commit before requesting a review'
+      );
+    }
+    return false;
+  }
+  await assertReviewSlot(deps, self, {
+    ...slot,
+    rootId: convergence ? root?.id : null,
+    current: policy.workId,
+  });
+  return true;
+}
+
+/** @param {QueueDeps} deps - Queue
+ * @param {string} self - Review being started
+ * @param {{workId:string,rootId:string|null,head:unknown,current?:string}} slot - Locked work item */
+async function assertReviewSlot(
+  { store },
+  self,
+  { workId, rootId, head, current }
+) {
+  if (rootId && current !== workId) {
+    throw conflict('Review the current work item head');
+  }
+  const active = await store.all(
+    `SELECT id,metadata FROM jobs WHERE kind='review' AND (parent_id=? OR review_root=?) AND state IN ('queued','leased','running','parked')`,
+    [workId, rootId]
+  );
+  const duplicate = active.find(
+    other =>
+      other.id !== self &&
+      (rootId || fromJson(other.metadata, {}).reviewCommit === head)
+  );
+  if (duplicate) {
+    throw conflict(`Review ${duplicate.id} already covers this head`);
   }
 }
 
@@ -110,6 +149,11 @@ export async function attachReview(deps, root, work, id) {
   }
   delete data.approvedSha;
   delete data.ownerDecision;
+  delete data.triagedBy;
+  delete data.triageId;
+  delete data.triageFailures;
+  delete data.retryAt;
+  delete data.contractFailures;
   delete data.followUps;
   data.reviewId = id;
   const paused = root.review_status === 'paused';
@@ -231,6 +275,7 @@ async function startWork(deps, row, result) {
         history: [],
         round: 1,
         limit: Math.min(policy.maxRounds, policy.maxTotalRounds),
+        policy: policy.convergence,
       },
     });
   }
@@ -243,7 +288,7 @@ async function startWork(deps, row, result) {
  * @param {string|null} head - Observed commit */
 export async function dismiss(deps, project, branch, head) {
   const rows = await deps.store.all(
-    `SELECT * FROM jobs WHERE project_id=? AND branch=? AND review_status IN ('approved','needs owner','needs owner decision','reviewing','tie-break','paused','pending')${forUpdate(deps.store)}`,
+    `SELECT * FROM jobs WHERE project_id=? AND branch=? AND review_status IN ('approved','needs owner','needs owner decision','reviewing','tie-break','triage','paused','pending')${forUpdate(deps.store)}`,
     [project, branch]
   );
   for (const row of rows) {
@@ -259,6 +304,7 @@ export async function dismiss(deps, project, branch, head) {
       await withdrawOwnerRequest(deps, data);
       delete data.approvedSha;
       delete data.ownerDecision;
+      delete data.triagedBy;
       await transition(deps, toJob(row), 'superseded', {
         data,
         message: 'Branch moved. Review decision dismissed.',

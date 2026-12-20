@@ -1,0 +1,104 @@
+/** @import {Finding} from './contract.mjs' */
+
+const releaseClasses = new Set([
+  'access-control',
+  'data-loss',
+  'draft-loss',
+  'upgrade-break',
+  'crash-wedge',
+  'failing-check',
+]);
+
+/** @typedef {Finding & {blocks:boolean,rule:string}} FindingDecision */
+
+/** Apply the owner's release bar before considering whether an issue recurred.
+ * @param {Finding} item - Validated finding
+ * @param {boolean} first - Full initial review
+ * @param {ReadonlySet<string>} prior - Known blocker fingerprints
+ * @returns {FindingDecision} Auditable verdict */
+export function classify(item, first, prior) {
+  const { reachable, origin, severity, reproduction } = item;
+  /** @param {boolean} blocks - Daemon verdict
+   * @param {string} rule - Stable policy reason */
+  const result = (blocks, rule) => ({ ...item, blocks, rule });
+  if (origin === 'out-of-scope') {
+    return result(false, 'out-of-scope');
+  }
+  if (reachable === 'multi-actor race') {
+    return result(false, 'concurrent-actors');
+  }
+  if (first) {
+    return result(item.blocking, 'full-review');
+  }
+  if (prior.has(item.id) || origin === 'previous-unfixed') {
+    return result(true, 'previous-unfixed');
+  }
+  if (origin === 'introduced-by-fix') {
+    return result(true, 'introduced-by-fix');
+  }
+  if (
+    reproduction &&
+    releaseClasses.has(item.class) &&
+    reachable !== 'theoretical'
+  ) {
+    return result(true, 'reproduced-release-class');
+  }
+  if (
+    reachable === 'ordinary single-user flow' &&
+    ['critical', 'high'].includes(severity)
+  ) {
+    return result(true, 'high-impact-ordinary-flow');
+  }
+  return result(false, 'below-release-bar');
+}
+
+/** @param {number[]} counts - Blockers in completed rounds
+ * @param {number} softLimit - Maximum rounds before independent triage */
+export function needsTriage(counts, softLimit) {
+  return (
+    counts.length >= softLimit ||
+    (counts.length >= 3 && counts.slice(-3).every(n => n === 1 || n === 2))
+  );
+}
+
+/** @param {Finding} item - Finding with location */
+const groupKey = item => JSON.stringify([item.class, item.location.component]);
+
+/** Collect all known sites in recurring blocker classes within their component.
+ * @param {FindingDecision[][]} rounds - Valid review rounds
+ * @param {boolean} [forced] - Owner requested a sweep */
+export function sweepSites(rounds, forced = false) {
+  const current = rounds.at(-1)?.filter(item => item.blocks) ?? [];
+  const selected = new Set(
+    current
+      .map(groupKey)
+      .filter(
+        key =>
+          forced ||
+          rounds.filter(round =>
+            round.some(item => item.blocks && groupKey(item) === key)
+          ).length >= 2
+      )
+  );
+  return [
+    ...new Map(
+      rounds
+        .flat()
+        .filter(item => selected.has(groupKey(item)))
+        .map(item => [item.id, item])
+    ).values(),
+  ];
+}
+
+/** @param {Finding} item - Finding to render */
+export const describe = item =>
+  `${item.class} · ${item.location.file}:${item.location.line} (${item.location.symbol}): ${item.suggestion}\nReproduction: ${item.reproduction ?? 'Unavailable'}`;
+
+/** @param {number[]} counts - Completed rounds */
+export function trend(counts) {
+  const change = (counts.at(-1) ?? 0) - (counts[0] ?? 0);
+  if (change === 0) {
+    return 'flat';
+  }
+  return change < 0 ? 'converging' : 'diverging';
+}

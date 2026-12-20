@@ -11,7 +11,7 @@ import { assertJobBranch } from '#services/job-branch.mjs';
 import { scrubText } from '#services/logs.mjs';
 
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
-import { publish, UNKNOWN_REPOSITORY } from './publish.mjs';
+import { publishFinalCommit, UNKNOWN_REPOSITORY } from './publish.mjs';
 import { PushSecurityError } from './push.mjs';
 
 /**
@@ -261,23 +261,12 @@ export const finalizeWorkspace = async (context, input) => {
     }
 
     if (input.push && result.commits > 0) {
-      if (!input.project || !input.branchRules) {
-        throw conflict('missing project or branch rules for push');
-      }
-      const created = await publish({
-        observe: input.observe,
-        project: input.project,
+      const created = await publishWorkspaceCommit(
         context,
-        branchRules: input.branchRules,
-        account: input.account,
-        identity: recordedIdentity(workspace),
-        id: input.job.autopilot?.root ?? input.job.id,
-        recordedBranch: input.job.branch,
-        branch: workspace.branch,
-        commit: result.commit,
-        options,
-        env: context.worktreeEnv(workspace, input.pushEnv),
-      });
+        input,
+        result.commit,
+        options
+      );
       result.pushed = true;
       result.createdBranch = created ? workspace.branch : undefined;
     }
@@ -290,6 +279,34 @@ export const finalizeWorkspace = async (context, input) => {
 
   return result;
 };
+/** @param {WorkspaceContext} context - Git context
+ * @param {FinalizeInput} input - Work and grant
+ * @param {string} commit - Saved object
+ * @param {GitOptions} options - Worktree options */
+function publishWorkspaceCommit(context, input, commit, options) {
+  const { workspace } = input;
+  if (!input.project || !input.branchRules) {
+    throw conflict('missing project or branch rules for push');
+  }
+  return publishFinalCommit(
+    {
+      observe: input.observe,
+      project: input.project,
+      context,
+      branchRules: input.branchRules,
+      account: input.account,
+      identity: recordedIdentity(workspace),
+      id: input.job.autopilot?.root ?? input.job.id,
+      recordedBranch: input.job.branch,
+      branch: workspace.branch,
+      commit,
+      options,
+      env: context.worktreeEnv(workspace, input.pushEnv),
+    },
+    input.retryPush === true
+  );
+}
+
 /** Replay a reviewed linear range or make a two-parent commit, using executor signing.
  * @param {WorkspaceContext} context - Worktree Git access
  * @param {FinalizeInput} input - Commit identity and job

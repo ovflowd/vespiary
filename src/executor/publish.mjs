@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
-import { conflict } from '#core/errors.mjs';
+import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { parseRemote, safeSource } from '#git/remote.mjs';
 import {
   DEFAULT_BRANCH_PREFIX,
@@ -169,6 +170,27 @@ export const publish = async input => {
     await rm(cwd, { recursive: true, force: true });
   }
 };
+
+/** Repeat an interrupted transport while the satellite still holds its push grant.
+ * @param {Parameters<typeof publish>[0]} input - Verified publication inputs
+ * @param {boolean} enabled - Satellite recovery before reporting completion */
+export async function publishFinalCommit(input, enabled) {
+  for (const wait of enabled ? [1000, 2000, 0] : [0]) {
+    try {
+      return await publish(input);
+    } catch (error) {
+      if (
+        !wait ||
+        !isVespiaryError(error) ||
+        error.message !== 'git transport failed: network error'
+      ) {
+        throw error;
+      }
+      await delay(wait);
+    }
+  }
+  throw conflict('Publication retries exhausted');
+}
 
 /**
  * Change only the transport of the fingerprinted repository. Keep the

@@ -17,7 +17,9 @@ const changes = `${defect}\n${note}\nVERDICT: CHANGES REQUESTED ${head}`;
 async function setup(t, review = {}, branch = 'topic') {
   const { queue, projects } = t.services;
   const project = await createProject(t.services);
-  await projects.update(project.id, { providerOverrides: { review } });
+  await projects.update(project.id, {
+    providerOverrides: { review: { convergence: 'strict', ...review } },
+  });
   const job = await queue.enqueue(
     { project: project.id, title: 'work', prompt: 'edit', branch },
     by

@@ -65,3 +65,45 @@ export const Paused = {
     ).toBeChecked();
   },
 };
+
+/** @type {StoryObj} */
+export const Converging = {
+  render: () =>
+    html`<${ReviewHistory}
+      job=${{
+        id: 'j_work',
+        autopilot: {
+          root: 'j_work',
+          round: 3,
+          limit: 7,
+          status: 'approved',
+          policy: 'converge',
+          trend: 'converging',
+          counts: [2, 1, 0],
+          history: [
+            {
+              ...round,
+              blockers: [],
+              findings: [
+                {
+                  blocking: true,
+                  blocks: false,
+                  rule: 'concurrent-actors',
+                  location: { file: 'src/store.mjs', line: 12 },
+                },
+              ],
+              followUpIds: ['a'.repeat(64)],
+            },
+          ],
+        },
+      }}
+      reload=${() => {}}
+    />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole('img', { name: 'Blockers per round: 2, 1, 0' })
+    ).toBeVisible();
+    await expect(canvas.getByText(/Downgraded by policy/)).toBeVisible();
+  },
+};

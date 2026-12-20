@@ -19,6 +19,7 @@ import {
   readWrittenWindows,
 } from '#providers/usage-windows.mjs';
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
+import { boundResultText } from '#src/review/contract.mjs';
 
 import { checkOutput } from './check-output.mjs';
 import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
@@ -454,10 +455,7 @@ export const runExecWrapper = async options => {
     ...describeExit(run, ended, output),
     ...(run.mergeReport && { mergeReport: run.mergeReport }),
     ...resource,
-    resultText: (resultFile.trim() || output.finalText).slice(
-      0,
-      RESULT_TEXT_MAX
-    ),
+    resultText: boundResultText(resultFile.trim() || output.finalText),
     ...(windows.length > 0 && { windows }),
     startedAt,
     finishedAt: Date.now(),

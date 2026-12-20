@@ -12,8 +12,20 @@ export const loopLabel = pilot =>
 /** @param {{job:any}} props - Work, review or fix */
 export const AutopilotBadge = ({ job }) =>
   job.autopilot
-    ? html`<${Badge} tone="info" plain=${true}>${loopLabel(job.autopilot)}<//>`
+    ? html` <${Badge} tone="info" plain=${true}>${loopLabel(job.autopilot)}<//>
+        <${ReviewProgress} pilot=${job.autopilot} />`
     : null;
+
+/** @param {{pilot:any}} props - Work item progress */
+const ReviewProgress = ({ pilot }) => {
+  const counts = /** @type {number[]} */ (pilot.counts ?? []);
+  const high = Math.max(1, ...counts);
+  const bars = counts
+    .map(count => '▁▂▃▄▅▆▇█'[Math.round((count / high) * 7)])
+    .join('');
+  return html` ${pilot.policy && html`<span class="muted small">${pilot.policy}</span>`}
+  ${bars && html`<span class="small" role="img" aria-label=${`Blockers per round: ${counts.join(', ')}`}>${bars}</span> <span class="muted small">${pilot.trend}</span>`}`;
+};
 
 /** @param {{round:any}} props - Saved review attempt */
 const Attempt = ({ round }) =>
@@ -29,6 +41,27 @@ const Attempt = ({ round }) =>
           <pre>${text}</pre>
         </details>`
     )}
+    ${round.findings
+      ?.filter(
+        /** @param {any} item - Finding decision */ item =>
+          item.blocking && !item.blocks
+      )
+      .map(
+        /** @param {any} item - Downgraded finding */ item =>
+          html`<p>
+            Downgraded by policy · ${item.rule} ·
+            ${item.location.file}:${item.location.line}
+          </p>`
+      )}
+    ${round.followUpIds?.map(
+      /** @param {string} id - Filed finding */ id =>
+        html`<p>
+          <a href=${href(`/followups/${id}`)}
+            >Filed follow-up ${id.slice(0, 8)}</a
+          >
+        </p>`
+    )}
+    ${round.triage && html`<p><a href=${href(jobPath(round.triage.jobId))}>Independent triage</a></p>`}
     ${round.minors.map(
       (/** @type {string} */ text) =>
         html`<details>
@@ -47,6 +80,7 @@ const canStop = (job, pilot) =>
         'paused',
         'needs owner',
         'tie-break',
+        'triage',
         'pending',
         'reviewing',
         'fixing',

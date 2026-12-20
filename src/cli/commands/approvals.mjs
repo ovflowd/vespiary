@@ -108,6 +108,7 @@ function registerDecisions(io, approvals) {
     if (name === 'approve') {
       command
         .option('--three-rounds', 'allow three more review rounds')
+        .option('--class-sweep', 'authorize a review class sweep')
         .option(
           '--land-as-is',
           'authorize this review head with MINOR follow-ups'
@@ -115,10 +116,15 @@ function registerDecisions(io, approvals) {
     }
     bind(io, clientOptions(command), async (ctx, ref) => {
       const client = await ctx.client();
-      const landing = ctx.opts.landAsIs ? { reviewChoice: 'land' } : undefined;
+      const flags = /** @type {const} */ ([
+        ['landAsIs', 'land'],
+        ['threeRounds', 'three'],
+        ['classSweep', 'sweep'],
+      ]);
+      const reviewAction = flags.find(([flag]) => ctx.opts[flag])?.[1];
       const approval = await client.post(
         `/approvals/${enc(ref)}/${name}`,
-        ctx.opts.threeRounds ? { reviewChoice: 'three' } : landing
+        reviewAction ? { reviewChoice: reviewAction } : undefined
       );
 
       ctx.out.result(approval, () =>

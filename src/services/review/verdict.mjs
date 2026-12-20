@@ -39,7 +39,7 @@ const explicitDecline =
 
 /** Test the prose for refusals to inspect the source or finish the assignment.
  * @param {string} text - Review or triage report prose */
-function incompleteInspection(text) {
+export function incompleteInspection(text) {
   const prose = text
     .split(/\r?\n/)
     .map(plain)

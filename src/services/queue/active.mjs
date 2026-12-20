@@ -1,10 +1,7 @@
 import { conflict } from '#core/errors.mjs';
+import { boundResultText } from '#src/review/contract.mjs';
 
-import {
-  ACTIVE_STATES_SQL,
-  RESULT_SUMMARY_MAX,
-  RESULT_TEXT_MAX,
-} from '../constants.mjs';
+import { ACTIVE_STATES_SQL, RESULT_SUMMARY_MAX } from '../constants.mjs';
 import { completionOutcome } from '../job-model.mjs';
 import { suggestMemories } from '../memories.mjs';
 import { closeObsolete } from '../request-maintenance.mjs';
@@ -139,7 +136,7 @@ export const complete = async (deps, id, token, result = {}) => {
       await store.run(
         `INSERT INTO job_results (job_id, text, at) VALUES (?, ?, ?)
          ON CONFLICT (job_id) DO UPDATE SET text = excluded.text, at = excluded.at`,
-        [id, result.resultText.slice(0, RESULT_TEXT_MAX), now]
+        [id, boundResultText(result.resultText), now]
       );
     }
 

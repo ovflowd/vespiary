@@ -52,6 +52,7 @@ const pendingApprovals = current => current.approvals.pending;
 const NAV = [
   { path: '/', label: 'Overview', icon: 'overview', group: 'Operate' },
   { path: '/memory', label: 'Memory', icon: 'memory', group: 'Operate' },
+  { path: '/followups', label: 'Follow-ups', icon: 'memory', group: 'Operate' },
   {
     path: '/queue',
     label: 'Queue',

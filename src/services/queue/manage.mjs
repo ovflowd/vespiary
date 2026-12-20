@@ -6,6 +6,7 @@ import { modelId } from '#config/fields.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { newId } from '#core/ids.mjs';
 
+import { JOB_PROMPT_MAX } from '../constants.mjs';
 import { checkRequestedBranch } from '../job-branch.mjs';
 import { pinReview } from '../merge-policy.mjs';
 import { startReview } from '../review/completion.mjs';
@@ -20,7 +21,7 @@ import { endRank, jobSubject, reload } from './rows.mjs';
 export const enqueueSchema = z.strictObject({
   project: z.string().min(1),
   title: z.string().trim().min(1).max(200),
-  prompt: z.string().min(1).max(200_000),
+  prompt: z.string().min(1).max(JOB_PROMPT_MAX),
   kind: z.enum(['agent', 'review']).default('agent'),
   parentId: z.string().min(1).nullable().optional(),
   provider: z.enum(PROVIDER_IDS).optional(),
@@ -60,7 +61,7 @@ export const enqueue = async (deps, input, actor) => {
   const data = parseInput(enqueueSchema, input, 'job');
   const { project, swarm, provider, target } = await prepare(deps, data);
   const id = newId(ID_PREFIX.job);
-  const managed = actor.by === 'review-autopilot';
+  const managed = ['review-autopilot', 'review-triage'].includes(actor.by);
   await deps.tx.run(async () => {
     data.mode ??= data.kind === 'review' ? 'ro' : swarm.defaultMode;
     const sources = await linkWork(deps, project.id, data, managed);

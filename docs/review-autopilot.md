@@ -3,7 +3,9 @@
 The daemon queues a read-only review when a writable job succeeds with a branch and
 a commit. It also reviews each automatic fix. The orchestrator can be offline.
 The cluster leader checks for work every five seconds. The database keeps the round
-and the queued job together across restarts. Installing this version leaves past jobs alone.
+and the queued job together across restarts. Installing this version leaves past jobs alone. New work items use
+[convergence policy](review-convergence.md) by default. Choose strict mode to keep the
+text verdict and owner escalation rules described below.
 
 ## Configure a project
 
@@ -88,7 +90,7 @@ Missing or failed check evidence prevents an extension. Each grant and its reaso
 appear in the work history and the `review.extended` audit entry. The badge shows
 the current round and whether the daemon extended it.
 
-## Approval and owner decisions
+## Approval and owner decisions in strict mode
 
 Approval applies only to the reviewed SHA. The daemon dismisses it when it observes a
 branch change or a new review. The [merge queue](merge-queue.md#queue-and-review)

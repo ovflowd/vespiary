@@ -9,6 +9,7 @@ import { registerCapacityRoutes } from './capacity.mjs';
 import { registerCatalogRoutes } from './catalog.mjs';
 import { registerEnvironmentRoutes } from './environment.mjs';
 import { registerEventRoutes } from './events.mjs';
+import { registerFollowupRoutes } from './followups.mjs';
 import { registerJobRoutes } from './jobs.mjs';
 import { registerLogRoutes } from './logs.mjs';
 import { registerMemoryRoutes } from './memories.mjs';
@@ -31,6 +32,7 @@ const REGISTRARS = [
   registerStatusRoutes,
   registerCapacityRoutes,
   registerEventRoutes,
+  registerFollowupRoutes,
   registerSettingsRoutes,
   registerSecretRoutes,
   registerCatalogRoutes,

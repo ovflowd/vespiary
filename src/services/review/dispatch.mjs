@@ -1,26 +1,31 @@
+import { z } from 'zod';
+
 import { effort as level } from '#config/effort.mjs';
 import { providerId } from '#config/fields.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
+import { isVespiaryError } from '#core/errors.mjs';
 import { roleProblem } from '#providers/roles.mjs';
 import { reviewPrompt } from '#src/review/review-prompt.mjs';
+import { triagePrompt } from '#src/review/triage.mjs';
 
 import { MAX_PRIORITY } from '../constants.mjs';
 import { latestReview } from '../merge-policy.mjs';
 import { inheritContext } from '../queue/continuation.mjs';
 import { fallbackTarget } from '../queue/model.mjs';
 import { matchesReview } from './children.mjs';
+import { independentReviewer } from './convergence.mjs';
 import { fixPrompt } from './prompts.mjs';
-import { save } from './state.mjs';
+import { retireParked, save } from './state.mjs';
 
 /** @import {Context} from './autopilot.mjs' */
 
 /** Prefer independent configured targets without pinning an account or
  * overriding the normal lease-time availability checks.
- * @param {Context} ctx - Current work */
-async function reviewer({ data, policy, deps, project, work }) {
-  const prior = data.history.findLast(r => r.reviewedSha);
-  if (!prior?.responses?.some(item => item.status === 'disputed')) {
-    return policy.reviewer;
+ * @param {Context} ctx - Current work
+ * @param {import('./prompts.mjs').Round|undefined} prior - Original reviewer */
+async function reviewer({ deps, project, work }, prior) {
+  if (!prior) {
+    return;
   }
   const swarm = await deps.settings.get('swarm');
   const providers = await deps.settings.get('providers');
@@ -52,7 +57,7 @@ async function reviewer({ data, policy, deps, project, work }) {
     const { model, effort, problem } = target;
     if (
       !problem &&
-      (provider !== prior.provider || (model && model !== prior.model)) &&
+      independentReviewer(prior, { provider, model, accountId: null }) &&
       !roleProblem(provider, {
         providers,
         model,
@@ -63,16 +68,55 @@ async function reviewer({ data, policy, deps, project, work }) {
       return { provider, model, effort: level.parse(effort) };
     }
   }
-  return policy.reviewer;
+  return anotherAccount(deps, prior);
+}
+
+/** @param {Context['deps']} deps - Services
+ * @param {import('./prompts.mjs').Round} prior - Original reviewer */
+async function anotherAccount(deps, prior) {
+  if (prior.provider && prior.accountId) {
+    const provider = providerId.parse(prior.provider);
+    const candidates = await deps.accounts.candidates(provider);
+    const account = candidates.find(item =>
+      independentReviewer(prior, {
+        provider,
+        model: prior.model ?? null,
+        accountId: item.id,
+      })
+    );
+    if (account) {
+      return { provider, model: prior.model, accountId: account.id };
+    }
+  }
 }
 
 /** @param {Context} ctx - Locked series
- * @param {boolean} fix - Whether to continue the branch */
-async function queueChild(ctx, fix) {
+ * @param {'fix'|'review'|'triage'} kind - Next action */
+async function queueChild(ctx, kind) {
+  try {
+    return await enqueueChild(ctx, kind);
+  } catch (error) {
+    if (
+      error instanceof z.ZodError ||
+      (isVespiaryError(error) &&
+        ['E_INVALID', 'E_NOT_FOUND', 'E_FORBIDDEN'].includes(error.code))
+    ) {
+      await save(
+        ctx,
+        'stuck',
+        `Could not dispatch ${kind}. ${error instanceof z.ZodError ? 'Invalid project settings.' : error.message}`
+      );
+      return;
+    }
+    throw error;
+  }
+}
+
+/** @param {Context} ctx - Locked work
+ * @param {'fix'|'review'|'triage'} kind - Next action */
+async function childSpec(ctx, kind) {
   const { deps, work, policy, project, data } = ctx;
-  let prompt;
-  let target;
-  if (fix) {
+  if (kind === 'fix') {
     const defaults = await deps.settings.get('mergeQueue');
     const { mergeQueue, land } = project.providerOverrides;
     const checks = landPolicy.parse({
@@ -80,18 +124,50 @@ async function queueChild(ctx, fix) {
       .../** @type {object} */ (land),
       .../** @type {object} */ (mergeQueue),
     }).checks;
-    prompt = fixPrompt(work, policy, data.history, checks);
-    target = policy.fix;
-  } else {
-    prompt = reviewPrompt(work, policy, data.history);
-    target = await reviewer(ctx);
+    return {
+      prompt: fixPrompt(work, policy, data.history, checks),
+      target: policy.fix,
+    };
   }
+  const triage = kind === 'triage';
+  const prior = data.history.findLast(round => round.reviewedSha);
+  /** @type {Context['policy']['reviewer'] | Awaited<ReturnType<typeof reviewer>>} */
+  let target = policy.reviewer;
+  if (triage || prior?.responses?.some(item => item.status === 'disputed')) {
+    target = await reviewer(ctx, prior);
+    if (!target) {
+      return null;
+    }
+  }
+  return {
+    target,
+    prompt: triage
+      ? triagePrompt(data.history)
+      : reviewPrompt(
+          work,
+          policy,
+          data.history,
+          Boolean(data.contractFailures)
+        ),
+  };
+}
+
+/** @param {Context} ctx - Locked series
+ * @param {'fix'|'review'|'triage'} kind - Next action */
+async function enqueueChild(ctx, kind) {
+  const { deps, work, policy, project, data } = ctx;
+  const spec = await childSpec(ctx, kind);
+  if (!spec) {
+    return null;
+  }
+  const { target, prompt } = spec;
+  const fix = kind === 'fix';
   const child = await deps.queue.enqueue(
     {
       project: project.id,
       parentId: work.id,
       baseRef: work.branch,
-      title: `${fix ? 'Fix' : 'Review'} ${work.title}`.slice(0, 200),
+      title: childTitle(ctx, kind),
       prompt,
       labels: work.labels.filter(label => !project.labels.includes(label)),
       nodeAffinity: work.metadata.pushed ? work.nodeAffinity : work.leaseNode,
@@ -100,10 +176,13 @@ async function queueChild(ctx, fix) {
         : work.priority,
       ...target,
       ...(fix
-        ? { mode: 'rw' }
+        ? {
+            mode: 'rw',
+            ...(policy.convergence === 'converge' && { maxAttempts: 1 }),
+          }
         : { kind: 'review', mode: 'ro', maxAttempts: 1 }),
     },
-    { by: 'review-autopilot' }
+    { by: kind === 'triage' ? 'review-triage' : 'review-autopilot' }
   );
   // The prompt may quote the previous review and its fix outcomes.
   const source = data.history.findLast(round => round.reviewedSha);
@@ -111,7 +190,7 @@ async function queueChild(ctx, fix) {
     await inheritContext(
       deps,
       child.id,
-      new Set([source.reviewId, data.workId])
+      new Set([source.reviewId, data.workId, ctx.root.id])
     );
   }
   return child;
@@ -137,20 +216,26 @@ export async function latestPinnedReview(deps, work) {
 
 /** @param {Context} ctx - Current series
  * @param {boolean} [retry] - Fresh attempt */
-export async function review(ctx, retry = false) {
+export async function queueReview(ctx, retry = false) {
   const { data } = ctx;
+  /** @type {Awaited<ReturnType<typeof queueChild>>} */
   let child = await latestPinnedReview(ctx.deps, ctx.work);
   const tie = data.history
     .findLast(r => r.reviewedSha)
     ?.responses?.some(item => item.status === 'disputed');
-  if (
-    child?.state === 'cancelled' ||
-    (child && retry && ['failed', 'succeeded'].includes(child.state))
-  ) {
+  const replaced = retry ? ['cancelled', 'failed', 'succeeded'] : ['cancelled'];
+  if (child && replaced.includes(child.state)) {
+    child = undefined;
+  }
+  if (retry && child?.state === 'parked') {
+    await retireParked(ctx, child);
     child = undefined;
   }
   if (!child) {
-    child = await queueChild(ctx, false);
+    child = await queueChild(ctx, 'review');
+  }
+  if (!child) {
+    return child !== null;
   }
   await attach(ctx, child.id);
   data.reviewId = child.id;
@@ -159,6 +244,7 @@ export async function review(ctx, retry = false) {
     tie ? 'tie-break' : 'reviewing',
     retry ? 'Review failed. Retrying once.' : undefined
   );
+  return true;
 }
 
 /** @param {Context} ctx - Current series */
@@ -166,9 +252,40 @@ export async function queueFix(ctx) {
   if (!ctx.policy.autoFix) {
     return save(ctx, 'blocked', 'Blockers require a manual fix.');
   }
-  const child = await queueChild(ctx, true);
+  const child = await queueChild(ctx, 'fix');
+  if (!child) {
+    return;
+  }
   await attach(ctx, child.id);
   ctx.data.workId = child.id;
+  delete ctx.data.retryAt;
+  delete ctx.data.fixFailures;
+  delete ctx.data.triageId;
+  delete ctx.data.contractFailures;
   delete ctx.data.reviewId;
   await save(ctx, 'fixing');
+}
+
+/** Relations such as the round show in badges, never in titles.
+ * @param {Context} ctx - Current work
+ * @param {'fix'|'review'|'triage'} kind - Next action */
+function childTitle({ root }, kind) {
+  const prefix = { fix: 'Fix ', review: 'Review ', triage: 'Triage ' }[kind];
+  return (prefix + root.title).slice(0, 200);
+}
+
+/** @param {Context} ctx - Locked work item */
+export async function queueTriage(ctx) {
+  const child = await queueChild(ctx, 'triage');
+  if (child) {
+    await attach(ctx, child.id);
+    ctx.data.triageId = child.id;
+    await save(
+      ctx,
+      'triage',
+      'Review convergence triggered independent release triage.'
+    );
+  }
+  // An unavailable target is distinct from a dispatch failure recorded as stuck.
+  return child !== null;
 }

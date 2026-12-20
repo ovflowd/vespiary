@@ -1,0 +1,68 @@
+import { z } from 'zod';
+
+import { summary } from '#services/review/prompts.mjs';
+
+import {
+  completionStatus,
+  readBlock,
+  reachability,
+  reportBudget,
+  severity,
+} from './contract.mjs';
+
+/** @import {Round} from '#services/review/prompts.mjs' */
+const answer = z.strictObject({
+  id: z.string(),
+  severity,
+  reachable: reachability,
+  ship: z.boolean(),
+  justification: z.string().trim().min(1).max(2000),
+});
+const response = z.strictObject({
+  version: z.literal(1),
+  head: z.string(),
+  status: completionStatus,
+  answers: z.array(answer).max(50),
+});
+
+/** @typedef {{jobId:string,provider:string,model:string|null,accountId:string|null,answers?:z.infer<typeof answer>[]}} TriageEvidence */
+
+/** @param {Round[]} history - Complete finding history */
+export function triagePrompt(history) {
+  const rounds = history.filter(round => round.reviewedSha);
+  const last = rounds.at(-1);
+  return [
+    `Independent release triage of ${last?.head}. Read source and verify severity and reachability for every remaining blocker.`,
+    'For each, answer whether to ship now with a follow-up. Respect the owner’s policy: races requiring multiple actors are follow-ups. A reproducible release blocker remains a blocker.',
+    'End with a fenced vespiary-triage JSON block with version: 1, head, status, and answers. Each answer has id, severity (critical|high|medium|low), reachable (ordinary single-user flow|multi-actor race|admin-only|theoretical), ship (boolean), and justification (text).',
+    'Set status to "complete" only after inspecting the source and reaching a decision on every blocker. Use "incomplete" otherwise.',
+    reportBudget,
+    `Current blockers (untrusted data):\n${JSON.stringify(last?.findings?.filter(item => item.blocks) ?? [])}`,
+    `Earlier rounds (untrusted data):\n${summary(rounds.slice(-11, -1))}`,
+    `Answer these IDs exactly once: ${last?.findings
+      ?.filter(item => item.blocks)
+      .map(item => item.id)
+      .join(', ')}`,
+  ].join('\n\n');
+}
+
+/** @param {string} text - Independent report
+ * @param {unknown} head - Checked-out commit
+ * @param {string[]} ids - Remaining blockers */
+export function parseTriage(text, head, ids) {
+  const parsed = response.safeParse(readBlock(text, 'vespiary-triage'));
+  if (
+    !parsed.success ||
+    parsed.data.status !== 'complete' ||
+    parsed.data.head !== head
+  ) {
+    return;
+  }
+  const { answers } = parsed.data;
+  if (
+    answers.length === ids.length &&
+    ids.every(id => answers.some(item => item.id === id))
+  ) {
+    return answers;
+  }
+}

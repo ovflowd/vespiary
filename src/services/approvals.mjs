@@ -28,7 +28,7 @@ import {
 import { assertLandDecision } from './land-decision.mjs';
 import { may } from './permissions.mjs';
 import { settleRequest } from './request-thread.mjs';
-import { assertOwnerChoice } from './review/decision.mjs';
+import { assertOwnerChoice } from './review/owner.mjs';
 import { bindOperations, parseInput, toJson } from './utils.mjs';
 
 /** @import { z } from 'zod' */

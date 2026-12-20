@@ -1,5 +1,8 @@
 # Review prompt
 
+This page describes strict mode and legacy reviews. For the default converge mode, see the
+[structured findings contract](review-convergence.md#reviewer-contract).
+
 Version 1 lives in `src/review/review-prompt.mjs`. The daemon supplies the exact checkout,
 comparison base, project guidance, triage rules, previous report and any fix outcomes.
 The reviewer reads the checkout and uses scratch space for local tests. If the code

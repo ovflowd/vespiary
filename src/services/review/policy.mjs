@@ -20,7 +20,13 @@ const target = z
     'Choose a compatible provider and effort'
   );
 
+export const convergenceGuidance =
+  'Would you block this release? Block when an ordinary user can lose data, gain unauthorized access, hit a crash or wedge, break an upgrade, or a required check fails. Races requiring two tabs, simultaneous writers or precisely timed refreshes are follow-ups. Report every finding with evidence.';
+
 export const reviewPolicy = z.strictObject({
+  convergence: z.enum(['strict', 'converge']).optional(),
+  autoShipWhenTriaged: z.boolean().optional(),
+  softLimit: z.int().min(1).max(MAX_REVIEW_ROUNDS).optional(),
   enabled: z.boolean().optional(),
   maxRounds: z.int().min(1).max(MAX_REVIEW_ROUNDS).optional(),
   autoFix: z.boolean().default(true),
@@ -46,3 +52,8 @@ export async function policyFor(settings, project) {
     maxRounds: options.maxRounds ?? review.maxRounds,
   };
 }
+
+/** @param {{autoQueue:boolean}} policy - Project review policy
+ * @param {string|undefined} owner - Explicit land decision */
+export const enrollOnApproval = (policy, owner) =>
+  policy.autoQueue || Boolean(owner);

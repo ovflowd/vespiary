@@ -17,6 +17,7 @@ import { TunnelContext, useTunnel } from './lib/tunnel.mjs';
 import { AlertsPage } from './pages/alerts.mjs';
 import { ApprovalsPage } from './pages/approvals.mjs';
 import { InvitePage, LoginPage, UnreachablePage } from './pages/auth.mjs';
+import { FollowupsPage } from './pages/followups.mjs';
 import { IntegrationsPage } from './pages/integrations.mjs';
 import { CatalogPanel } from './pages/integrations/catalog.mjs';
 import { ModelsPanel } from './pages/integrations/models.mjs';
@@ -77,6 +78,12 @@ const ROUTES = [
   ],
   ['/help/markdown', 'Markdown guide', () => html`<${MarkdownHelpPage} />`],
   ['/memory', 'Memory', () => html`<${MemoryPage} />`],
+  ['/followups', 'Follow-ups', () => html`<${FollowupsPage} />`],
+  [
+    '/followups/:id',
+    'Follow-up',
+    params => html`<${FollowupsPage} id=${params.id} />`,
+  ],
   ['/requests', 'Requests', () => html`<${RequestsPage} />`],
   [
     '/requests/:id',

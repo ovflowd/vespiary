@@ -1,5 +1,6 @@
 import { QUEUE_LIST_LIMIT, QUEUE_STATES } from '../constants.mjs';
 import { toJob } from '../job-model.mjs';
+import { seriesSummary } from '../review/metrics.mjs';
 import {
   fromJson,
   inProjects,
@@ -108,11 +109,9 @@ const positioned = async (deps, rows, query) => {
   return rows.map(row => {
     const job = toJob(row);
     if (job.autopilot && row.loop_status) {
-      const { round, limit, automatic } = fromJson(row.loop_data, {});
-      Object.assign(job.autopilot, {
-        round,
-        limit,
-        automatic,
+      const data = fromJson(row.loop_data, {});
+      Object.assign(job.autopilot, seriesSummary(data), {
+        automatic: data.automatic,
         status: row.loop_status,
       });
     }

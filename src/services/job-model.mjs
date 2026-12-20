@@ -1,6 +1,7 @@
 import { modelId } from '#config/fields.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
+import { seriesMetrics } from './review/metrics.mjs';
 import { structuredVerdict } from './review/reports.mjs';
 import { parseVerdict } from './review/verdict.mjs';
 import { fromJson, num } from './utils.mjs';
@@ -68,6 +69,7 @@ const reviewOutcome = row =>
           ...(typeof row.root_title === 'string' && {
             rootTitle: row.root_title,
           }),
+          ...(row.review_data && seriesMetrics(fromJson(row.review_data, {}))),
           reviewCutoffAt: num(row.review_cutoff_at),
         },
       }
@@ -156,21 +158,32 @@ export function completionOutcome(row, result) {
   }
 
   if (row.kind === 'review') {
-    const text = result.resultText || result.resultSummary || '';
-    metadata.reviewCommit = fromJson(row.metadata, {}).reviewCommit;
-    const parsed = parseReview(
-      row,
-      text,
-      metadata.reviewCommit,
-      metadata.baseCommit
-    );
-    Object.assign(metadata, parsed);
-    metadata.reviewBlocked =
-      (!metadata.reviewCommit && /^BLOCKER\b/im.test(text)) ||
-      parsed.blockers.length > 0 ||
-      Boolean(metadata.reviewCommit && !parsed.reviewedSha);
+    recordReviewOutcome(row, result, metadata);
   }
   return branchOutcome(metadata);
+}
+
+/** @param {Row} row - Leased review
+ * @param {import('./types.d.ts').JobResult} result - Executor outcome
+ * @param {Record<string,unknown>} metadata - Output metadata */
+function recordReviewOutcome(row, result, metadata) {
+  const text = result.resultText || result.resultSummary || '';
+  metadata.reviewAccountId =
+    typeof result.metadata?.reviewAccountId === 'string'
+      ? result.metadata.reviewAccountId
+      : null;
+  metadata.reviewCommit = fromJson(row.metadata, {}).reviewCommit;
+  const parsed = parseReview(
+    row,
+    text,
+    metadata.reviewCommit,
+    metadata.baseCommit
+  );
+  Object.assign(metadata, parsed);
+  metadata.reviewBlocked =
+    (!metadata.reviewCommit && /^BLOCKER\b/im.test(text)) ||
+    parsed.blockers.length > 0 ||
+    Boolean(metadata.reviewCommit && !parsed.reviewedSha);
 }
 
 /** Use the same report format at completion and when reading persisted evidence.

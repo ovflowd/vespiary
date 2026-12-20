@@ -42,6 +42,7 @@ import * as reviewCutoff from './041_review_cutoff.mjs';
 import * as personalContextOwners from './042_personal_context_owners.mjs';
 import * as replyProject from './043_reply_project.mjs';
 import * as installationHistory from './044_installation_history.mjs';
+import * as reviewFollowups from './045_review_followups.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -91,4 +92,5 @@ export const MIGRATIONS = [
   personalContextOwners,
   replyProject,
   installationHistory,
+  reviewFollowups,
 ];

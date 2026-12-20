@@ -35,7 +35,7 @@ const END_TONES = /** @type {Record<string, Tone>} */ ({
   denied: 'danger',
 });
 
-/** @typedef {'three'|'land'|'approve' | 'deny' | 'cancel'} Decision A pending approval's answer */
+/** @typedef {'three'|'sweep'|'land'|'approve' | 'deny' | 'cancel'} Decision A pending approval's answer */
 
 /**
  * @typedef {object} ApprovalFacts
@@ -196,6 +196,12 @@ const ReviewDecisions = ({ approval, onDecide, denied }) =>
       approval.detail.choices?.includes('three') &&
       html`<${ActionButton} denied=${denied} onClick=${() => onDecide('three')}
         >Three more rounds<//
+      >`
+    }
+    ${
+      approval.detail.choices?.includes('sweep') &&
+      html`<${ActionButton} denied=${denied} onClick=${() => onDecide('sweep')}
+        >Class sweep<//
       >`
     }
     ${

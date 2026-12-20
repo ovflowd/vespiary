@@ -566,6 +566,11 @@ describe('CLI parity with the dashboard', () => {
       await run(['capacity'], { check: true });
       await run(['capacity', '--reset'], { check: true });
       await run(['notifications'], { check: true });
+      await run(['followups', 'metrics'], { check: true });
+      await run(['followups', 'ls'], { check: true });
+      await run(['followups', 'show', 'unfiled']);
+      await run(['followups', 'dismiss', 'unfiled']);
+      await run(['followups', 'export', 'unfiled']);
       await run(['notifications', '--action', 'readAll'], { check: true });
       await run(['events', '--since', '0', '--limit', '1'], { check: true });
       await run(

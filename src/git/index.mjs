@@ -1,5 +1,6 @@
 import { isVespiaryError } from '#core/errors.mjs';
 import { every } from '#core/schedule.mjs';
+import { pushJob } from '#executor/push-job.mjs';
 
 import { sweepBranches } from './cleanup.mjs';
 import { sweepCliLogins } from './cli-login.mjs';
@@ -63,6 +64,9 @@ const pollReviews = ctx =>
   every(
     5000,
     async () => {
+      await ctx.services.reviews.recoverPushes(ctx.nodeId, id =>
+        pushJob(ctx, id)
+      );
       if (ctx.isLeader()) {
         await ctx.services.reviews.tick();
       }

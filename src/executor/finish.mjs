@@ -208,6 +208,9 @@ const saveBranch = async (runtime, item, metadata) => {
 const succeed = async (runtime, item, { status, metadata }) => {
   item.state.model = status.usage.at(-1)?.model ?? item.state.model;
   metadata.model = item.state.model;
+  if (item.state.job.kind === 'review') {
+    metadata.reviewAccountId = item.state.accountId;
+  }
 
   metadata.baseCommit = item.state.workspace?.baseCommit;
   metadata.mergeBranch = item.state.workspace?.branch;

@@ -3,9 +3,11 @@ import { forUpdate, sqlList, toJson } from '../utils.mjs';
 import { limitFor } from './rounds.mjs';
 
 /** @import {ServiceDeps,Job,QueueDeps,SqlCondition} from '../types.d.ts' */
+/** @import {Context} from './autopilot.mjs' */
 
 export const waiting = [
   'tie-break',
+  'triage',
   'needs owner',
   'pending',
   'reviewing',
@@ -14,7 +16,12 @@ export const waiting = [
 ];
 const resumable = ['paused', 'fix failed', 'review cancelled'];
 export const activeSeries = [...waiting, ...resumable];
-export const manualReviewStatuses = ['stopped', 'blocked', 'superseded'];
+export const manualReviewStatuses = [
+  'stopped',
+  'blocked',
+  'superseded',
+  'stuck',
+];
 
 /** Recover the cutoff for a loop ended by a daemon that did not write it.
  * @param {ServiceDeps} deps - Services
@@ -98,15 +105,7 @@ export async function transition(deps, root, status, { data, message } = {}) {
     ]
   );
   const subject = { kind: 'job', id: root.id };
-  const fields = {
-    jobId: root.id,
-    projectId: root.projectId,
-    status,
-    round: data?.round,
-    workId: data?.workId,
-    reviewId: data?.reviewId,
-    approvalId: data?.approvalId,
-  };
+  const fields = transitionData(root, status, data);
   await createAuditService(deps).record({
     actor: 'review-autopilot',
     via: 'daemon',
@@ -125,6 +124,28 @@ export async function transition(deps, root, status, { data, message } = {}) {
       ...reviewDetails(status, data),
     });
   }
+}
+
+/** @param {Job} root - Work item
+ * @param {string} status - New state
+ * @param {Partial<import('./autopilot.mjs').Series>} [data] - Recorded decision */
+function transitionData(root, status, data) {
+  const round = data?.history?.at(-1);
+  return {
+    jobId: root.id,
+    projectId: root.projectId,
+    status,
+    round: data?.round,
+    workId: data?.workId,
+    reviewId: data?.reviewId,
+    approvalId: data?.approvalId,
+    policy: data?.policy,
+    triageId: data?.triageId,
+    reason: data?.reason,
+    triagedBy: data?.triagedBy,
+    verdict: round?.verdict,
+    blockerCount: round?.blockers.length,
+  };
 }
 
 // A manual review can finish before the daemon attaches it to the series.
@@ -147,6 +168,10 @@ export async function save({ deps, root, data, policy }, status, message) {
   if (status === 'stopped') {
     await withdrawOwnerRequest(deps, data);
   }
+  if (status === 'stuck' && message) {
+    data.reason = message;
+  }
+  data.policy = policy.convergence;
   data.limit = limitFor(data, policy);
   data.round =
     data.history.filter(r => r.reviewedSha).length +
@@ -202,4 +227,16 @@ export async function withdrawOwnerRequest(deps, data) {
     return false;
   }
   return Boolean(approval && approval.state !== 'approved');
+}
+
+/** Release the queue slot before replacing an exhausted attempt or ending its series.
+ * @param {Context} ctx - Locked work
+ * @param {Job} job - Exhausted attempt */
+export async function retireParked({ deps }, job) {
+  if (job.state === 'parked') {
+    await deps.queue.cancel(job.id, {
+      by: 'review-autopilot',
+      reason: 'Continuation attempts exhausted',
+    });
+  }
 }

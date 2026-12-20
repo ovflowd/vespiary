@@ -167,7 +167,10 @@ for (const scenario of [
     await t.services.reviews.tick();
     const [review] = await queue.list();
     assert.equal(review.baseRef, head);
-    await finish(`VERDICT: APPROVED ${head}`, { baseCommit: head });
+    await finish(
+      `Review complete.\n\n\`\`\`vespiary-review\n${JSON.stringify({ version: 1, head, status: 'complete', findings: [] })}\n\`\`\``,
+      { baseCommit: head }
+    );
     await t.services.reviews.tick();
     await tick(ctx);
     const lane = await readLane(ctx, p);
@@ -724,7 +727,7 @@ async function enrollment(t, autopilot = true, stop = false, pushed = true) {
       ...(autopilot
         ? { mergeQueue: { enabled: true } }
         : { land: { enabled: true } }),
-      review: { enabled: autopilot },
+      review: { enabled: autopilot, convergence: 'strict' },
     },
   });
   const mergeSource = createHash('sha256').update(source).digest('hex');
@@ -1146,9 +1149,9 @@ for (const update of ['push', 'acknowledgement', 'pull request sync']) {
   });
 }
 
-for (const status of ['stopped', 'blocked', 'superseded']) {
+for (const status of ['stopped', 'blocked', 'superseded', 'stuck']) {
   for (const auditRetained of [true, false]) {
-    it(`recovers a legacy ${status} cutoff after acknowledgement (audit retained ${auditRetained})`, async () => {
+    it(`recovers a missing ${status} cutoff after acknowledgement (audit retained ${auditRetained})`, async () => {
       await using t = await createTestServices();
       const { ctx, p, work, head, manual, finish, actor } = await enrollment(t);
       const { jobs, audit } = t.services;

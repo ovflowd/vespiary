@@ -1,0 +1,108 @@
+import { parseFindings } from '#src/review/contract.mjs';
+import {
+  classify,
+  describe,
+  needsTriage,
+  sweepSites,
+} from '#src/review/convergence.mjs';
+
+import { fileFollowups } from './followups.mjs';
+import { structuredVerdict } from './reports.mjs';
+
+/** @import {Context} from './autopilot.mjs' */
+/** @import {Round} from './prompts.mjs' */
+/** @import {Job} from '../types.d.ts' */
+
+/** @param {Context} ctx - Locked work
+ * @param {Job} job - Completed reviewer
+ * @param {string} report - Reviewer output
+ * @returns {Round} Attempt with daemon decision */
+export function readRound({ work, data, policy }, job, report) {
+  const head = work.metadata.commit;
+  const parsed = structuredVerdict(report, head, job.metadata.baseCommit);
+  /** @type {Round} */
+  const round = {
+    ...parsed,
+    reviewId: job.id,
+    workId: work.id,
+    head,
+    report,
+    ...reviewerEvidence(job),
+    policy: policy.convergence,
+  };
+  if (policy.convergence === 'strict') {
+    return round;
+  }
+  const valid = data.history.filter(item => item.reviewedSha);
+  const previous = valid.at(-1)?.findings ?? [];
+  const findings = parseFindings(report, head);
+  round.reviewedSha = null;
+  if (findings && head === job.metadata.baseCommit) {
+    const prior = new Set(
+      previous.filter(item => item.blocks).map(item => item.id)
+    );
+    const decisions = findings.map(item =>
+      classify(item, valid.length === 0, prior)
+    );
+    round.findings = decisions;
+    round.blockers = decisions.filter(item => item.blocks).map(describe);
+    round.minors = decisions.filter(item => !item.blocks).map(describe);
+    round.reviewedSha = String(head);
+    round.verdict = round.blockers.length ? 'CHANGES REQUESTED' : 'APPROVED';
+  }
+  return round;
+}
+
+/** Persist the decision and the sweep scope before dispatching more jobs.
+ * @param {Context} ctx - Locked work
+ * @param {Round} round - Valid attempt */
+export async function recordConvergence(ctx, round) {
+  if (!round.findings) {
+    return false;
+  }
+  const previous = ctx.data.history.filter(item => item.reviewedSha);
+  round.sweep = sweepSites(previous.map(item => item.findings ?? []));
+  await fileFollowups(ctx, round);
+  const counts = previous.map(item => item.blockers.length);
+  return (
+    needsTriage(counts, Math.min(ctx.policy.softLimit, ctx.policy.maxRounds)) &&
+    previous.at(-2)?.triage === undefined
+  );
+}
+
+/** @param {Job} job - Completed reviewer */
+export function reviewerEvidence(job) {
+  return {
+    provider: job.provider,
+    model: typeof job.metadata.model === 'string' ? job.metadata.model : null,
+    accountId:
+      typeof job.metadata.reviewAccountId === 'string'
+        ? job.metadata.reviewAccountId
+        : null,
+  };
+}
+
+/** @param {Partial<ReturnType<typeof reviewerEvidence>>} original - Executed review target
+ * @param {Partial<ReturnType<typeof reviewerEvidence>>} candidate - Other target */
+export function independentReviewer(original, candidate) {
+  return Boolean(
+    (original.provider &&
+      candidate.provider &&
+      original.provider !== candidate.provider) ||
+    (original.model && candidate.model && original.model !== candidate.model) ||
+    (original.accountId &&
+      candidate.accountId &&
+      original.accountId !== candidate.accountId)
+  );
+}
+
+/** @param {Round|undefined} round - Recorded review and triage */
+export function canShipAfterTriage(round) {
+  const evidence = round?.triage;
+  return (
+    evidence &&
+    independentReviewer(round, evidence) &&
+    evidence.answers?.length === round.blockers.length &&
+    evidence.answers.every(item => item.ship)
+  );
+}

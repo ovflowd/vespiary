@@ -3,6 +3,7 @@ import { CATALOG_OPERATIONS } from './catalog.mjs';
 import { CHAT_OPERATIONS } from './chat.mjs';
 import { CLUSTER_OPERATIONS } from './cluster.mjs';
 import { CONFIG_OPERATIONS } from './config.mjs';
+import { FOLLOWUP_OPERATIONS } from './followups.mjs';
 import { GIT_OPERATIONS } from './git.mjs';
 import { INTEGRATION_OPERATIONS } from './integrations.mjs';
 import { JOB_OPERATIONS } from './jobs.mjs';
@@ -30,6 +31,7 @@ export const OPERATIONS = [
   ...STATUS_OPERATIONS,
   ...QUEUE_OPERATIONS,
   ...JOB_OPERATIONS,
+  ...FOLLOWUP_OPERATIONS,
   ...REQUEST_OPERATIONS,
   ...CONFIG_OPERATIONS,
   ...CATALOG_OPERATIONS,

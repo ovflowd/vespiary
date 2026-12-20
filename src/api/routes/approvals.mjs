@@ -24,7 +24,7 @@ const STEP_UP_MAX_AGE_MS = 5 * MINUTE_MS;
 export const refParams = z.strictObject({ ref: z.string().min(1).max(100) });
 
 export const decisionBody = z.strictObject({
-  reviewChoice: z.enum(['land', 'another', 'three']).optional(),
+  reviewChoice: z.enum(['land', 'another', 'three', 'sweep']).optional(),
   confirm: z.string().min(1).max(100).optional(),
 });
 

@@ -1,0 +1,903 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+
+import { providerId } from '#config/fields.mjs';
+import { invalid } from '#core/errors.mjs';
+import { digest } from '#git/queue-policy.mjs';
+import { JOB_PROMPT_MAX, RESULT_TEXT_MAX } from '#services/constants.mjs';
+import { parseVerdict } from '#services/review/verdict.mjs';
+import {
+  boundResultText,
+  fingerprint,
+  parseFindings,
+} from '#src/review/contract.mjs';
+import { classify, needsTriage } from '#src/review/convergence.mjs';
+import { parseTriage } from '#src/review/triage.mjs';
+import { chains } from '#test/review-chains.mjs';
+import { createTestServices } from '#test/services.mjs';
+
+import {
+  approved as approvalReport,
+  by,
+  changes,
+  finish,
+  head,
+  next,
+  setup,
+} from './review-fixtures.mjs';
+
+/** @import {Finding} from '#src/review/contract.mjs' */
+/** @import {TestServices} from '#test/types.d.ts' */
+
+/** @param {Partial<Finding>} [values] - Fixture overrides */
+function finding(values = {}) {
+  /** @type {Finding} */
+  const item = {
+    id: '',
+    class: 'data-loss',
+    origin: 'pre-existing-in-branch',
+    blocking: true,
+    severity: 'high',
+    reachable: 'ordinary single-user flow',
+    reproduction: 'tests/save.test.mjs',
+    suggestion: 'Persist the value before closing.',
+    location: {
+      file: 'src/feature.mjs',
+      symbol: 'save',
+      component: 'editor',
+      line: 12,
+    },
+    ...values,
+  };
+  item.id = fingerprint(item);
+  return item;
+}
+
+/** @param {string} tag - Fence tag
+ * @param {unknown} data - Contract payload */
+const block = (tag, data) =>
+  `Completed inspection.\n\n\`\`\`${tag}\n${JSON.stringify(data)}\n\`\`\``;
+
+/** @param {string} commit - Exact head
+ * @param {Finding[]} findings - Reported issues */
+const report = (commit, findings) =>
+  block('vespiary-review', {
+    version: 1,
+    head: commit,
+    status: 'complete',
+    findings,
+  });
+
+it('validates version, checkout, fingerprint and unique sites in the terminal block', () => {
+  const item = finding();
+  assert.deepEqual(parseFindings(report(head, [item]), head), [item]);
+  assert.equal(
+    fingerprint({ ...item, location: { ...item.location, line: 29 } }),
+    item.id
+  );
+  for (const malformed of [
+    `VERDICT: APPROVED ${head}`,
+    report(next, [item]),
+    report(head, [item, item]),
+    report(head, [{ ...item, id: next }]),
+    block('vespiary-review', {
+      version: 2,
+      head,
+      status: 'complete',
+      findings: [],
+    }),
+    report(head, [{ ...item, severity: /** @type {any} */ ('blocker') }]),
+    `${report(head, [])}\ntrailing`,
+  ]) {
+    assert.equal(parseFindings(malformed, head), undefined);
+  }
+});
+
+it('applies the release bar and records the deciding rule', () => {
+  /** @type {[Partial<Finding>, boolean, string][]} */
+  const cases = [
+    [{ origin: 'out-of-scope' }, false, 'out-of-scope'],
+    [
+      { reachable: 'multi-actor race', origin: 'introduced-by-fix' },
+      false,
+      'concurrent-actors',
+    ],
+    [{ class: 'test-gap', severity: 'low' }, false, 'below-release-bar'],
+    [{ class: 'logic', severity: 'high' }, true, 'high-impact-ordinary-flow'],
+    [
+      { class: 'access-control', severity: 'medium', reachable: 'admin-only' },
+      true,
+      'reproduced-release-class',
+    ],
+    [
+      { class: 'crash-wedge', severity: 'medium', reproduction: null },
+      false,
+      'below-release-bar',
+    ],
+    [{ origin: 'previous-unfixed', class: 'docs' }, true, 'previous-unfixed'],
+    [
+      { origin: 'introduced-by-fix', class: 'logic' },
+      true,
+      'introduced-by-fix',
+    ],
+  ];
+  for (const [override, blocks, rule] of cases) {
+    assert.deepEqual(classify(finding(override), false, new Set()), {
+      ...finding(override),
+      blocks,
+      rule,
+    });
+  }
+  const item = finding({ class: 'logic', severity: 'low' });
+  assert.equal(classify(item, true, new Set()).blocks, true);
+  assert.equal(
+    classify(item, false, new Set([item.id])).rule,
+    'previous-unfixed'
+  );
+  assert.equal(needsTriage([1, 2], 4), false);
+  assert.equal(needsTriage([1, 2, 1], 4), true);
+  assert.equal(needsTriage([3, 1, 2], 4), false);
+  assert.equal(needsTriage([3, 3, 3, 3], 4), true);
+});
+
+it('repairs one missing report and files a downgraded finding against the pinned head', async () => {
+  await using t = await createTestServices();
+  const root = await setup(t, { convergence: 'converge' });
+  const { reviews, queue, jobs, followups } = t.services;
+  await reviews.tick();
+  await finish(t, 'No JSON');
+  await reviews.tick();
+  const [repair] = await queue.list();
+  assert.match(repair.prompt, /missing or invalid structured findings block/);
+  await finish(t, report(head, [finding()]));
+  await reviews.tick();
+  const [fix] = await queue.list();
+  assert.equal(fix.title, 'Fix work');
+  assert.equal(fix.autopilot?.root, root.id);
+  await assert.rejects(
+    queue.enqueue(
+      {
+        project: root.projectId,
+        parentId: root.id,
+        title: 'duplicate',
+        prompt: 'edit',
+      },
+      by
+    ),
+    /already manages/
+  );
+  await finish(t, 'B1 fixed: tests/save.test.mjs', { commit: next });
+  await reviews.tick();
+  await finish(
+    t,
+    report(next, [
+      finding({ class: 'stale-write', reachable: 'multi-actor race' }),
+    ]),
+    { baseCommit: next }
+  );
+  await reviews.tick();
+  const approved = await jobs.get(root.id);
+  assert.equal(approved.autopilot?.approvedSha, next);
+  assert.deepEqual(approved.autopilot?.counts, [1, 0]);
+  assert.equal(
+    approved.autopilot?.history?.at(-1)?.findings?.[0].rule,
+    'concurrent-actors'
+  );
+  const scope = { projects: [root.projectId] };
+  const page = await followups.list(scope, { limit: 1 });
+  assert.equal(page.items.length, 1);
+  const [item] = page.items;
+  await assert.rejects(followups.get({ projects: [] }, item.id), /not found/);
+  assert.equal(item.issueUrl, null);
+  const dismissed = await followups.update(scope, item.id, 'owner');
+  assert.ok(dismissed.dismissedAt);
+  const remaining = await followups.list(scope, { limit: 1 });
+  assert.equal(remaining.items.length, 0);
+});
+
+/** @param {TestServices} t - Replay store
+ * @param {number} index - Zero-based round
+ * @param {number} count - Observed blockers
+ * @param {{kind:Finding['class'],detail?:string}} options - Fixture classification and evidence */
+async function replayRound(t, index, count, { kind, detail }) {
+  const { reviews, queue } = t.services;
+  const [work] = await queue.list();
+  if (index === 2) {
+    assert.match(work.prompt, /CLASS SWEEP/);
+    assert.match(work.prompt, /site_0_0/);
+    assert.match(work.prompt, /site_1_0/);
+  }
+  if (index > 0) {
+    const row = await t.services.jobs.get(work.autopilot?.root ?? '');
+    const last = row.autopilot?.history?.at(-1);
+    const outcomes =
+      last?.blockers.map((_, n) => `B${n + 1} fixed: regressions.test.mjs`) ??
+      [];
+    const sites =
+      last?.sweep?.map(
+        item => `Sweep site: ${item.location.file}#${item.location.symbol}`
+      ) ?? [];
+    await finish(t, [...outcomes, ...sites].join('\n'), {
+      commit: (index + 10).toString(16).repeat(40),
+    });
+    await reviews.tick();
+  }
+  const commit = index === 0 ? head : (index + 10).toString(16).repeat(40);
+  const issues = Array.from({ length: count }, (_, n) =>
+    finding({
+      class: kind,
+      ...(detail && { reproduction: detail, suggestion: detail }),
+      location: {
+        file: 'src/feature.mjs',
+        symbol: `site_${index}_${n}`,
+        component: 'editor',
+        line: 12 + n,
+      },
+    })
+  );
+  await finish(t, report(commit, issues), { baseCommit: commit });
+  await reviews.tick();
+}
+
+for (const [name, kind, counts] of chains) {
+  it(`replays ${name} into approval or triage within four rounds`, async () => {
+    await using t = await createTestServices();
+    const root = await setup(t, { convergence: 'converge' });
+    await t.services.settings.update('swarm', { fallbacks: ['claude'] });
+    await t.services.reviews.tick();
+    for (const [index, count] of counts.slice(0, 4).entries()) {
+      await replayRound(t, index, count, { kind });
+      const job = await t.services.jobs.get(root.id);
+      if (['approved', 'triage'].includes(job.autopilot?.status ?? '')) {
+        return;
+      }
+    }
+    assert.fail('Chain did not enter approval or triage');
+  });
+}
+
+it('opens an owner decision after triage and files blockers only when accepted', async () => {
+  await using t = await createTestServices();
+  const { reviews, queue, approvals, jobs, followups, settings, projects } =
+    t.services;
+  const project = await projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: 'https://example.org/repo',
+    defaultBranch: 'main',
+    pushBranches: true,
+    providerOverrides: {
+      mergeQueue: { enabled: true },
+      review: { convergence: 'converge', softLimit: 1 },
+    },
+  });
+  const root = await queue.enqueue(
+    { project: project.id, title: 'work', prompt: 'edit', branch: 'topic' },
+    by
+  );
+  await finish(t, 'done', {
+    commit: head,
+    pushed: true,
+    mergeSource: digest(project.source),
+  });
+  await settings.update('swarm', { fallbacks: ['claude'] });
+  const reviewed = { baseCommit: head, mergeSource: digest(project.source) };
+  const item = finding();
+  await reviews.tick();
+  await finish(t, report(head, [item]), reviewed);
+  await reviews.tick();
+  const [triage] = await queue.list();
+  assert.equal(triage.createdBy, 'review-triage');
+  assert.match(triage.prompt, new RegExp(item.id));
+  await finish(
+    t,
+    block('vespiary-triage', {
+      version: 1,
+      head,
+      status: 'complete',
+      answers: [
+        {
+          id: item.id,
+          severity: 'low',
+          reachable: 'multi-actor race',
+          ship: true,
+          justification: 'Requires two actors.',
+        },
+      ],
+    }),
+    reviewed
+  );
+  await reviews.tick();
+  const waiting = await jobs.get(root.id);
+  assert.equal(waiting.autopilot?.status, 'needs owner');
+  const approval = await approvals.get(String(waiting.autopilot?.approvalId));
+  assert.deepEqual(approval.detail.choices, [
+    'land',
+    'another',
+    'three',
+    'sweep',
+    'cancel',
+  ]);
+  const scope = { projects: [root.projectId] };
+  const before = await followups.list(scope, { limit: 1 });
+  assert.equal(before.items.length, 0);
+  await approvals.decide(approval.id, {
+    by: 'owner',
+    roles: ['owner'],
+    via: 'test',
+    approve: true,
+    reviewChoice: 'land',
+  });
+  await reviews.tick();
+  const approved = await jobs.get(root.id);
+  assert.equal(approved.autopilot?.approvedSha, head);
+  const after = await followups.list(scope, { limit: 1 });
+  assert.equal(after.items[0].rule, 'triaged-release');
+});
+
+it('backs off twice before marking a failed fix stuck', async () => {
+  await using t = await createTestServices();
+  const root = await setup(t, { convergence: 'converge' });
+  const { reviews, queue, jobs } = t.services;
+  await reviews.tick();
+  await finish(t, report(head, [finding()]));
+  await reviews.tick();
+  for (const delay of [15000, 30000, 0]) {
+    const job = await queue.lease({ nodeId: 'node' });
+    assert.ok(job);
+    await queue.fail(job.id, job.leaseToken, {
+      error: 'runner failed',
+      retryable: false,
+    });
+    await reviews.tick();
+    if (delay) {
+      const queued = await queue.list({ state: 'queued' });
+      assert.equal(queued.length, 0);
+      t.clock.advance(delay);
+      await reviews.tick();
+    }
+  }
+  const stuck = await jobs.get(root.id);
+  assert.equal(stuck.autopilot?.status, 'stuck');
+  assert.ok(
+    t
+      .eventsOf('alert')
+      .some(event => /two retries/.test(String(event.data.text)))
+  );
+});
+
+it('waits for the saved branch to publish before dispatching its review', async () => {
+  await using t = await createTestServices();
+  const { projects, queue, reviews, jobs } = t.services;
+  const project = await projects.create({
+    name: 'publish',
+    sourceKind: 'git',
+    source: 'https://example.org/org/repo.git',
+    defaultBranch: 'main',
+    pushBranches: true,
+  });
+  const root = await queue.enqueue(
+    { project: project.id, title: 'publish', prompt: 'edit' },
+    by
+  );
+  const lease = await queue.lease({ nodeId: 'node' });
+  assert.ok(lease);
+  const branch = `vespiary/${root.id}`;
+  await queue.markRunning(lease.id, lease.leaseToken, { branch });
+  await queue.complete(lease.id, lease.leaseToken, {
+    resultText: 'saved',
+    metadata: {
+      commit: head,
+      commits: 1,
+      pushed: false,
+      gitError: 'host unavailable',
+    },
+  });
+  await reviews.tick();
+  const pending = await queue.list({ state: 'queued' });
+  assert.equal(pending.length, 0);
+  let attempts = 0;
+  /** @param {string} id - Saved work */
+  const push = async id => {
+    attempts += 1;
+    const job = await jobs.get(id);
+    return jobs.recordPush(
+      job,
+      attempts === 1 ? 'host still unavailable' : null
+    );
+  };
+  await reviews.recoverPushes('other', push);
+  await reviews.recoverPushes('node', push);
+  await reviews.recoverPushes('node', push);
+  assert.equal(attempts, 1);
+  t.clock.advance(15000);
+  await reviews.recoverPushes('node', push);
+  await reviews.tick();
+  const [review] = await queue.list();
+  assert.equal(attempts, 2);
+  assert.equal(review.baseRef, head);
+});
+
+it('stops automatic repairs after a second invalid contract', async () => {
+  await using t = await createTestServices();
+  const root = await setup(t, { convergence: 'converge' });
+  const { reviews, jobs, queue } = t.services;
+  await reviews.tick();
+  await finish(t, 'missing contract');
+  await reviews.tick();
+  await finish(t, report(next, []));
+  await reviews.tick();
+  const waiting = await jobs.get(root.id);
+  assert.match(waiting.autopilot?.reason ?? '', /invalid twice/);
+  const pending = await queue.list({ state: 'queued' });
+  assert.equal(pending.length, 0);
+});
+
+/** @param {Finding} item - Triaged finding */
+const shipAnswer = item => ({
+  id: item.id,
+  severity: 'low',
+  reachable: 'multi-actor race',
+  ship: true,
+  justification: 'Requires concurrent changes in two tabs.',
+});
+
+/** @param {TestServices} t - Review store
+ * @param {Record<string, unknown>} [options] - Project review options
+ * @param {boolean} [fallback] - Configure an independent target */
+async function startTriage(t, options = {}, fallback = true) {
+  const root = await setup(t, {
+    convergence: 'converge',
+    softLimit: 1,
+    autoShipWhenTriaged: true,
+    ...options,
+  });
+  const { reviews, settings } = t.services;
+  if (fallback) {
+    await settings.update('swarm', { fallbacks: ['claude'] });
+  }
+  const item = finding();
+  await reviews.tick();
+  const original = await finish(t, report(head, [item]), {
+    baseCommit: head,
+    model: 'original',
+  });
+  await reviews.tick();
+  return { root, original, item };
+}
+
+it('requires complete, consistent evidence from review and triage', async t => {
+  for (const stage of ['review', 'triage']) {
+    await t.test(stage, async st => {
+      const triage = stage === 'triage';
+      const parse = triage
+        ? (/** @type {string} */ text) =>
+            parseTriage(text, head, [finding().id])
+        : (/** @type {string} */ text) => parseFindings(text, head);
+      const payload = {
+        version: 1,
+        head,
+        ...(triage ? { answers: [shipAnswer(finding())] } : { findings: [] }),
+      };
+      assert.equal(parse(block(`vespiary-${stage}`, payload)), undefined);
+      assert.equal(
+        parse(block(`vespiary-${stage}`, { ...payload, status: 'incomplete' })),
+        undefined
+      );
+      const complete = block(`vespiary-${stage}`, {
+        ...payload,
+        status: 'complete',
+      });
+      assert.ok(parse(complete));
+      assert.ok(
+        parse(
+          complete.replace(
+            'Completed inspection.',
+            'I could not run the test suite.'
+          )
+        )
+      );
+      for (const contradiction of [
+        'I could not inspect the code.',
+        'I did not have access to the checkout.',
+        `The ${stage} was incomplete.`,
+      ]) {
+        assert.equal(
+          parse(complete.replace('Completed inspection.', contradiction)),
+          undefined
+        );
+      }
+      for (const [prose, valid] of /** @type {const} */ ([
+        [`I was unable to perform the ${stage}.`, false],
+        [`We declined to carry out the ${stage}.`, false],
+        ['I **could not** inspect the code.', false],
+        [`I could not finish\n> the **${stage}**.`, false],
+        [
+          'I reviewed the entire diff. I did not perform live integration tests.',
+          true,
+        ],
+        ['We could not verify the test results.', true],
+        ['I did not review the test output.', true],
+      ])) {
+        await st.test(prose, () => {
+          assert.deepEqual(
+            {
+              legacy: parseVerdict(`APPROVED\n${prose}`, head, head).verdict,
+              structured: Boolean(
+                parse(complete.replace('Completed inspection.', prose))
+              ),
+            },
+            { legacy: valid ? 'APPROVED' : 'review failed', structured: valid }
+          );
+        });
+      }
+    });
+  }
+});
+
+it('distinguishes reviewer refusals from failures described in findings', async t => {
+  const item = finding();
+  const review = report(head, [item]);
+  const triage = block('vespiary-triage', {
+    version: 1,
+    head,
+    status: 'complete',
+    answers: [shipAnswer(item)],
+  });
+  for (const [prose, valid] of /** @type {const} */ ([
+    ['I could not inspect the source.', false],
+    ['I cannot review these changes.', false],
+    ['Unable to inspect the code.', false],
+    ['I could not inspect [the code](src).', false],
+    ['We did not review [the source files][source].', false],
+    ['The worker failed to read the file.', true],
+    ['The daemon cannot access the checkout.', true],
+    ['The worker was\nunable to inspect the source.', true],
+    ['No source was inspected.', false],
+    ['I approved without inspecting the code.', false],
+    ['The UI closes without reviewing the code.', true],
+  ])) {
+    await t.test(prose, () => {
+      const defect = `1. src/a.mjs:5 ${prose}\nRelease blocker: yes`;
+      const legacy = valid
+        ? `CHANGES REQUESTED\n${defect}`
+        : `APPROVED\n${prose}`;
+      const result = parseVerdict(legacy, head, head);
+      assert.deepEqual(
+        {
+          verdict: result.verdict,
+          blockers: result.blockers,
+          review: parseFindings(
+            review.replace('Completed inspection.', prose),
+            head
+          ),
+          triage: parseTriage(
+            triage.replace('Completed inspection.', prose),
+            head,
+            [item.id]
+          ),
+        },
+        {
+          verdict: valid ? 'CHANGES REQUESTED' : 'review failed',
+          blockers: valid ? [defect] : [],
+          review: valid ? [item] : undefined,
+          triage: valid ? [shipAnswer(item)] : undefined,
+        }
+      );
+    });
+  }
+});
+
+/** @param {TestServices} db - Review store
+ * @param {boolean} fallback - Configure an independent target */
+async function startTieBreak(db, fallback) {
+  const root = await setup(db);
+  const { reviews, settings } = db.services;
+  if (fallback) {
+    await settings.update('swarm', { fallbacks: ['claude'] });
+  }
+  await reviews.tick();
+  const original = await finish(db, changes, {
+    baseCommit: head,
+    model: 'original',
+  });
+  await reviews.tick();
+  await finish(db, 'B1 disputed: the guard rejects the missing input', {
+    commit: head,
+  });
+  await reviews.tick();
+  return { root, original };
+}
+
+it('withholds approval when triage or a tie-break lacks an independent reviewer', async t => {
+  for (const stage of ['triage', 'tie-break']) {
+    for (const fallback of [false, true]) {
+      const label = fallback
+        ? 'original execution target'
+        : 'no available target';
+      await t.test(`${stage}: ${label}`, async () => {
+        await using db = await createTestServices();
+        const { queue, reviews, jobs } = db.services;
+        const item = finding();
+        const triage = stage === 'triage';
+        const start = triage
+          ? () => startTriage(db, {}, fallback)
+          : () => startTieBreak(db, fallback);
+        const { root, original } = await start();
+        const [child] = await queue.list({ state: 'queued' });
+        if (fallback) {
+          assert.notEqual(child.provider, original.provider);
+          await queue.setModel(
+            child.id,
+            { provider: providerId.parse(original.provider) },
+            by
+          );
+          const answer = triage
+            ? block('vespiary-triage', {
+                version: 1,
+                head,
+                status: 'complete',
+                answers: [shipAnswer(item)],
+              })
+            : `B1 dismissed: checked the caller\n${approvalReport}`;
+          await finish(db, answer, {
+            baseCommit: head,
+            model: original.metadata.model,
+          });
+          await reviews.tick();
+        } else {
+          assert.equal(child, undefined);
+        }
+        const saved = await jobs.get(root.id);
+        const pilot = saved.autopilot;
+        const expected = fallback && !triage ? 'tie-break' : 'needs owner';
+        assert.equal(pilot?.status, expected);
+        if (expected === 'needs owner') {
+          assert.match(pilot?.reason ?? '', /independent/i);
+        }
+        assert.equal(pilot?.approvedSha, undefined);
+      });
+    }
+  }
+});
+
+it('honors autoQueue after automatic triage approval', async t => {
+  for (const autoQueue of [false, true]) {
+    await t.test(`autoQueue ${autoQueue}`, async () => {
+      await using db = await createTestServices();
+      const { root, item } = await startTriage(db, { autoQueue });
+      const { reviews, jobs, kv } = db.services;
+      await finish(
+        db,
+        block('vespiary-triage', {
+          version: 1,
+          head,
+          status: 'complete',
+          answers: [shipAnswer(item)],
+        })
+      );
+      await reviews.tick();
+      const saved = await jobs.get(root.id);
+      const enrollments = await kv.keys('merge.reviews');
+      assert.equal(saved.autopilot?.approvedSha, head);
+      assert.equal(enrollments.length, Number(autoQueue));
+    });
+  }
+});
+
+it('bounds structured output and continuation prompts while keeping completed rounds', async t => {
+  for (const stage of ['review', 'triage']) {
+    await t.test(`${stage} result budget`, () => {
+      const items = Array.from({ length: 40 }, (_, line) =>
+        finding({
+          location: {
+            component: 'editor',
+            file: 'src/feature.mjs',
+            symbol: `site${line}`,
+            line: line + 1,
+          },
+        })
+      );
+      const normal =
+        stage === 'review'
+          ? report(head, items)
+          : block('vespiary-triage', {
+              version: 1,
+              head,
+              status: 'complete',
+              answers: items.map(shipAnswer),
+            });
+      const parse =
+        stage === 'review'
+          ? (/** @type {string} */ text) => parseFindings(text, head)
+          : (/** @type {string} */ text) =>
+              parseTriage(
+                text,
+                head,
+                items.map(item => item.id)
+              );
+      assert.equal(parse(normal)?.length, items.length);
+      const field = stage === 'review' ? 'suggestion' : 'justification';
+      const oversized = normal.replaceAll(
+        new RegExp(`"${field}":"[^"]+"`, 'g'),
+        `"${field}":"${'é'.repeat(1400)}"`
+      );
+      assert.equal(parse(oversized), undefined);
+      const padded = `${normal.padEnd(RESULT_TEXT_MAX, ' ')}Trailing text`;
+      const bounded = boundResultText(padded);
+      assert.equal(bounded.length, RESULT_TEXT_MAX);
+      assert.equal(parse(bounded), undefined);
+    });
+  }
+  for (const dispatchFails of [false, true]) {
+    await t.test(
+      dispatchFails ? 'dispatch rejection' : 'four large rounds',
+      async st => {
+        await using db = await createTestServices();
+        const { reviews, queue, settings, jobs } = db.services;
+        const root = await setup(db, { convergence: 'converge' });
+        await settings.update('swarm', { fallbacks: ['claude'] });
+        await reviews.tick();
+        if (dispatchFails) {
+          const enqueue = queue.enqueue;
+          /** @type {typeof enqueue} */
+          const rejectTriage = async (input, actor) => {
+            if (actor.by === 'review-triage') {
+              throw invalid('Dispatch rejected by queue');
+            }
+            return enqueue(input, actor);
+          };
+          st.mock.method(queue, 'enqueue', rejectTriage);
+        }
+        for (let index = 0; index < 4; index++) {
+          const detail =
+            index === 3 ? 'current reproduction '.repeat(70) : 'x'.repeat(1500);
+          await replayRound(db, index, 15, { kind: 'data-loss', detail });
+        }
+        const saved = await jobs.get(root.id);
+        const pilot = saved.autopilot;
+        assert.deepEqual(pilot?.counts, [15, 15, 15, 15]);
+        assert.equal(pilot?.status, dispatchFails ? 'stuck' : 'triage');
+        if (!dispatchFails) {
+          const [triage] = await queue.list();
+          assert.ok(triage.prompt.length < JOB_PROMPT_MAX);
+          assert.match(triage.prompt, /current reproduction/);
+          assert.doesNotMatch(triage.prompt, /site_0_0/);
+          assert.match(triage.prompt, /Earlier rounds/);
+        }
+      }
+    );
+  }
+});
+
+it('releases the same-head slot when review or triage exhausts its retries', async t => {
+  for (const stage of ['review', 'triage']) {
+    await t.test(stage, async () => {
+      await using db = await createTestServices();
+      let root;
+      if (stage === 'triage') {
+        const started = await startTriage(db);
+        root = started.root;
+      } else {
+        root = await setup(db, { convergence: 'converge' });
+      }
+      const { reviews, queue, jobs } = db.services;
+      await reviews.tick();
+      for (const delay of [15000, 30000, 0]) {
+        const lease = await queue.lease({ nodeId: 'node' });
+        assert.ok(lease);
+        const parked = await queue.fail(lease.id, lease.leaseToken, {
+          error: 'Transient reviewer failure',
+          retryable: true,
+        });
+        assert.equal(parked.state, 'parked');
+        await reviews.tick();
+        if (delay) {
+          db.clock.advance(delay);
+          await reviews.tick();
+        } else {
+          const retired = await jobs.get(lease.id);
+          assert.equal(retired.state, 'cancelled');
+        }
+      }
+      const saved = await jobs.get(root.id);
+      assert.equal(saved.autopilot?.status, 'stuck');
+      const fresh = await queue.enqueue(
+        {
+          project: root.projectId,
+          parentId: root.id,
+          kind: 'review',
+          title: 'Manual review',
+          prompt: 'Review the saved commit',
+        },
+        by
+      );
+      assert.equal(fresh.baseRef, head);
+    });
+  }
+});
+
+it('expires queued continuations when the saved commit node stays offline', async t => {
+  for (const stage of ['review', 'fix', 'triage']) {
+    await t.test(stage, async () => {
+      await using db = await createTestServices();
+      const { reviews, queue, jobs, projects, settings, nodes } = db.services;
+      await settings.update('swarm', { fallbacks: ['claude'] });
+      const project = await projects.create({
+        name: 'local-only',
+        sourceKind: 'git',
+        source: 'https://example.org/org/repo.git',
+        defaultBranch: 'main',
+        pushBranches: false,
+        providerOverrides: {
+          review: {
+            convergence: 'converge',
+            softLimit: stage === 'triage' ? 1 : 4,
+          },
+        },
+      });
+      const root = await queue.enqueue(
+        { project: project.id, title: 'Work', prompt: 'Edit', branch: 'topic' },
+        by
+      );
+      await nodes.register({
+        id: 'node',
+        name: 'box',
+        role: 'member',
+        version: '1',
+      });
+      await finish(db, 'saved', { commit: head, commits: 1, pushed: false });
+      await reviews.tick();
+      if (stage !== 'review') {
+        await finish(db, report(head, [finding()]));
+        await reviews.tick();
+      }
+      const [child] = await queue.list({ state: 'queued' });
+      assert.equal(child.nodeAffinity, 'node');
+      db.clock.advance(200000);
+      await nodes.heartbeat('node');
+      await reviews.tick();
+      const queued = await jobs.get(child.id);
+      assert.equal(queued.state, 'queued');
+      db.clock.advance(200000);
+      await reviews.tick();
+      const saved = await jobs.get(root.id);
+      const pilot = saved.autopilot;
+      assert.equal(pilot?.status, 'stuck');
+      assert.match(pilot?.reason ?? '', new RegExp(`${head} on node node`));
+      const retired = await jobs.get(child.id);
+      assert.equal(retired.state, 'cancelled');
+    });
+  }
+});
+
+it('measures effective approvals per reviewed work item', async t => {
+  for (const ship of [false, true]) {
+    await t.test(
+      ship ? 'triaged approval' : 'pending owner decision',
+      async () => {
+        await using db = await createTestServices();
+        const { root, item } = await startTriage(db, {
+          autoShipWhenTriaged: ship,
+        });
+        const { reviews } = db.services;
+        await finish(
+          db,
+          block('vespiary-triage', {
+            version: 1,
+            head,
+            status: 'complete',
+            answers: [shipAnswer(item)],
+          })
+        );
+        await reviews.tick();
+        const metrics = await reviews.metrics([root.projectId]);
+        assert.deepEqual(metrics.blockersPerRound, [1]);
+        assert.deepEqual(metrics.roundsToApproval, ship ? [1] : []);
+        assert.equal(metrics.approvalRate, Number(ship));
+        const hidden = await reviews.metrics([]);
+        assert.equal(hidden.approvalRate, null);
+      }
+    );
+  }
+});

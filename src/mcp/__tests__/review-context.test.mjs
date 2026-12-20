@@ -13,6 +13,7 @@ before(async () => {
   d = await startTestDaemon({ modules: [createMcpModule()] });
   await createProject(d.services);
   await createProject(d.services, 'other');
+  await d.services.settings.update('swarm', { review: { enabled: false } });
 });
 after(() => d.stop());
 

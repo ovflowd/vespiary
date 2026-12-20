@@ -296,6 +296,7 @@ export const BACKOFF_MAX_MS = 15 * MINUTE_MS;
 export const LEASE_REQUESTS = 'cluster-lease-requests';
 /** The most of a job's result.md the store keeps (characters). */
 export const RESULT_TEXT_MAX = 64 * 1024;
+export const JOB_PROMPT_MAX = 200_000;
 export const JOB_ERROR_MAX = 4000;
 export const RESULT_SUMMARY_MAX = 4000;
 export const QUEUE_LIST_LIMIT = 5000;

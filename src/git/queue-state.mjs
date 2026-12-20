@@ -1,6 +1,11 @@
 import { z } from 'zod';
 
 import { conflict } from '#core/errors.mjs';
+import { canShipAfterTriage } from '#services/review/convergence.mjs';
+import {
+  enrollOnApproval,
+  policyFor as reviewPolicyFor,
+} from '#services/review/policy.mjs';
 
 import { digest, laneFor } from './queue-policy.mjs';
 /** @import {Project, Job, Services} from '#services/types.d.ts' */
@@ -92,7 +97,12 @@ export async function reviewed(ctx, p, job, expected) {
   if (!review || review.projectId !== p.id || review.mode !== 'ro') {
     throw conflict('Missing read-only review');
   }
-  const owner = await ownerDecision(ctx, job, review);
+  const owner = await ownerDecision(
+    ctx,
+    job,
+    review,
+    expected?.autopilot ? p : undefined
+  );
   if (!owner && !approves(review, m)) {
     throw conflict('Latest review must approve this exact head');
   }
@@ -118,8 +128,9 @@ function checkEnrollment(expected, job, review) {
 
 /** @param {ModuleContext} ctx - Daemon
  * @param {Job} job - Work
- * @param {Job} review - Latest attempt */
-async function ownerDecision(ctx, job, review) {
+ * @param {Job} review - Latest attempt
+ * @param {Project} [enrolling] - Automatic enrollment request for this project */
+async function ownerDecision(ctx, job, review, enrolling) {
   const m = job.metadata;
   let root = job;
   if (job.autopilot && job.autopilot.root !== job.id) {
@@ -142,7 +153,36 @@ async function ownerDecision(ctx, job, review) {
   ) {
     throw conflict('Review loop has no current approval for this head');
   }
-  return pilot.ownerDecision;
+  if (enrolling) {
+    const policy = await reviewPolicyFor(ctx.services.settings, enrolling);
+    if (!enrollOnApproval(policy, pilot.ownerDecision)) {
+      throw conflict('Review approval requires manual queue enrollment');
+    }
+  }
+  return daemonDecision(pilot, job, review) ?? pilot.ownerDecision;
+}
+
+/** @param {NonNullable<Job['autopilot']>} pilot - Series decision
+ * @param {Job} job - Work
+ * @param {Job} review - Latest pinned reviewer */
+function daemonDecision(pilot, job, review) {
+  const round = pilot.history?.at(-1);
+  if (
+    pilot.policy !== 'converge' ||
+    round?.policy !== 'converge' ||
+    round.reviewId !== review.id ||
+    round.workId !== job.id ||
+    round.reviewedSha !== job.metadata.commit ||
+    review.state !== 'succeeded' ||
+    review.metadata.baseCommit !== job.metadata.commit ||
+    review.metadata.mergeSource !== job.metadata.mergeSource
+  ) {
+    return;
+  }
+  if (!round.blockers.length) {
+    return review.id;
+  }
+  return triageApproved(pilot, round);
 }
 
 /** @param {Job} review - Latest attempt
@@ -161,4 +201,16 @@ function approves(review, m) {
     review.metadata.verdict === 'APPROVED' &&
     review.metadata.reviewedSha === m.commit
   );
+}
+
+/** @param {NonNullable<Job['autopilot']>} pilot - Series decision
+ * @param {import('#services/review/prompts.mjs').Round} round - Head reviewed */
+function triageApproved(pilot, round) {
+  if (
+    pilot.triagedBy &&
+    round.triage?.jobId === pilot.triagedBy &&
+    canShipAfterTriage(round)
+  ) {
+    return pilot.triagedBy;
+  }
 }

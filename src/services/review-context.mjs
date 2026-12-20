@@ -2,6 +2,7 @@ import { forbidden } from '#core/errors.mjs';
 
 import { toJob } from './job-model.mjs';
 import { markPersonal } from './memory-access.mjs';
+import { fromJson } from './utils.mjs';
 
 /** @import { Job, ServiceDeps, LeasedJob } from './types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
@@ -134,11 +135,17 @@ export const withPreviousReview = async (deps, job) => {
     return job;
   }
   const target = await deps.store.get(
-    "SELECT id FROM jobs WHERE id = ? AND project_id = ? AND state = 'succeeded'",
+    `SELECT work.id, root.review_data FROM jobs work
+     LEFT JOIN jobs root ON root.id=COALESCE(work.review_root,work.id)
+     WHERE work.id=? AND work.project_id=? AND work.state='succeeded'`,
     [job.parentId, job.projectId]
   );
   if (!target) {
     return job;
+  }
+  if (job.autopilot) {
+    const { policy } = fromJson(target.review_data, {});
+    job.autopilot.policy = policy;
   }
   const previous = await prior(deps, job);
   const text = previous?.text || previous?.resultSummary;

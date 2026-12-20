@@ -3334,6 +3334,235 @@
         ]
       }
     },
+    "/api/v1/followups": {
+      "get": {
+        "operationId": "listReviewFollowups",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "List registered review follow-ups",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.",
+        "parameters": [
+          {
+            "name": "dismissed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ]
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/followups/{id}": {
+      "get": {
+        "operationId": "getReviewFollowup",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Read one review follow-up",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      }
+    },
+    "/api/v1/followups/{id}/dismiss": {
+      "post": {
+        "operationId": "dismissReviewFollowup",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Dismiss a review follow-up",
+        "description": "Roles: `admin`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/followups/{id}/export": {
+      "post": {
+        "operationId": "exportReviewFollowup",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Export a review follow-up to Markdown or the connected git host",
+        "description": "Roles: `admin`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "issue": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/review/metrics": {
+      "get": {
+        "operationId": "getReviewMetrics",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Read work item progress and convergence metrics",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      }
+    },
     "/api/v1/requests/close-obsolete": {
       "post": {
         "operationId": "closeObsoleteRequests",
@@ -4043,7 +4272,8 @@
                     "enum": [
                       "land",
                       "another",
-                      "three"
+                      "three",
+                      "sweep"
                     ]
                   },
                   "confirm": {
@@ -4108,7 +4338,8 @@
                     "enum": [
                       "land",
                       "another",
-                      "three"
+                      "three",
+                      "sweep"
                     ]
                   },
                   "confirm": {
@@ -5005,6 +5236,24 @@
                           },
                           "maxTotalRounds": {
                             "default": 12,
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 20
+                          },
+                          "convergence": {
+                            "default": "converge",
+                            "type": "string",
+                            "enum": [
+                              "strict",
+                              "converge"
+                            ]
+                          },
+                          "autoShipWhenTriaged": {
+                            "default": false,
+                            "type": "boolean"
+                          },
+                          "softLimit": {
+                            "default": 4,
                             "type": "integer",
                             "minimum": 1,
                             "maximum": 20

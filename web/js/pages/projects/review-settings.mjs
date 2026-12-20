@@ -60,6 +60,7 @@ export function ReviewSettings({ values, onChange }) {
         value=${String(review.maxRounds ?? '')}
         onInput=${(/** @type {string} */ v) => set('maxRounds')(v ? Number(v) : undefined)}
       />
+      <${ConvergenceSettings} review=${review} set=${set} />
       <${CheckField}
         label="Automatically fix release blockers"
         checked=${review.autoFix ?? true}
@@ -101,3 +102,36 @@ const Guidance = ({ review, set }) =>
         placeholder="Use default"
       />`
   );
+
+/** @param {{review:any,set:(key:string)=>(value:unknown)=>void}} props - Project convergence policy */
+const ConvergenceSettings = ({ review, set }) => html`
+  <${SelectField}
+    label="Convergence policy"
+    value=${review.convergence ?? ''}
+    options=${[
+      { value: '', label: 'Use swarm settings' },
+      { value: 'converge', label: 'Converge' },
+      { value: 'strict', label: 'Strict' },
+    ]}
+    onChange=${(/** @type {string} */ v) => set('convergence')(v || undefined)}
+  />
+  <${TextField}
+    label="Triage round limit"
+    type="number"
+    min=${1}
+    max=${7}
+    placeholder="Use swarm settings"
+    value=${String(review.softLimit ?? '')}
+    onInput=${(/** @type {string} */ v) => set('softLimit')(v ? Number(v) : undefined)}
+  />
+  <${SelectField}
+    label="Approve when triage recommends shipping"
+    value=${String(review.autoShipWhenTriaged ?? '')}
+    options=${[
+      { value: '', label: 'Use swarm settings' },
+      { value: 'true', label: 'Approve automatically' },
+      { value: 'false', label: 'Ask the owner' },
+    ]}
+    onChange=${(/** @type {string} */ v) => set('autoShipWhenTriaged')(v ? v === 'true' : undefined)}
+  />
+`;

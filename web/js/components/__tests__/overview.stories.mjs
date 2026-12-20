@@ -83,6 +83,22 @@ export default {
       usage: { today: { inputTokens: 175000, costUsd: 1.75 } },
     };
     const get = spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/review/metrics') {
+        return {
+          items: [
+            {
+              id: 'j_work',
+              title: 'Review publishing',
+              status: 'needs owner',
+              trend: 'flat',
+            },
+          ],
+          stuck: 1,
+          converging: 2,
+          roundsToApproval: [2, 4],
+          approvalRate: 0.75,
+        };
+      }
       if (path.startsWith('/queue?')) {
         return { jobs: path.includes('state=running') ? running : [] };
       }
@@ -124,6 +140,7 @@ export const Busy = {
   play: async ({ canvas, canvasElement: root }) => {
     await canvas.findByText(/Change 25 /);
     await canvas.findByText('build-2');
+    await expect(canvas.getByText('1 items stuck, 2 converging')).toBeVisible();
     const page = canvas.getByRole('main');
     const rem = Number.parseFloat(
       getComputedStyle(document.documentElement).fontSize

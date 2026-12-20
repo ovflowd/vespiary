@@ -21,6 +21,7 @@ import { createProjectsService } from './projects.mjs';
 import { createQueueService } from './queue.mjs';
 import { createRequestsService } from './requests.mjs';
 import { createReviewService } from './review/autopilot.mjs';
+import { createFollowupsService } from './review/followups.mjs';
 import { createRunnersService } from './runners.mjs';
 import { createSamplesService } from './samples.mjs';
 import { createSecretsService } from './secrets.mjs';
@@ -130,6 +131,7 @@ const createWorkflowServices = (deps, options) => {
     git,
     approvals,
     queue,
+    followups: createFollowupsService(deps),
     reviews: createReviewService({ ...deps, ...services, approvals, queue }),
   };
 };

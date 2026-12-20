@@ -4,8 +4,10 @@ import { JOB_LOG_FILE } from '#core/paths.mjs';
 
 import { JOB_STATES, OUTPUT_TAIL_LINES } from './constants.mjs';
 import { toJob } from './job-model.mjs';
+import { seriesSummary } from './review/metrics.mjs';
 import {
   clampLimit,
+  fromJson,
   inProjects,
   jobSearch,
   sqlList,
@@ -29,7 +31,21 @@ export const get = async ({ store }, id) => {
     throw notFound(`job ${id} not found`);
   }
 
-  return toJob(row);
+  const job = toJob(row);
+  if (row.review_root && job.autopilot) {
+    const root = await store.get(
+      'SELECT review_data,review_status FROM jobs WHERE id=? AND project_id=?',
+      [row.review_root, row.project_id]
+    );
+    if (root) {
+      Object.assign(
+        job.autopilot,
+        seriesSummary(fromJson(root.review_data, {})),
+        { status: root.review_status }
+      );
+    }
+  }
+  return job;
 };
 
 /**

@@ -37,7 +37,7 @@ export async function latestRound({ store }, job) {
  * @param {string} id - Reviewed job */
 export async function latestReview({ store }, id) {
   const row = await store.get(
-    `SELECT * FROM jobs WHERE parent_id = ? AND kind = 'review'
+    `SELECT * FROM jobs WHERE parent_id = ? AND kind = 'review' AND created_by <> 'review-triage'
      ORDER BY review_attempt DESC,
        CASE WHEN state IN ('queued','leased','running','parked') THEN 0 ELSE 1 END,
        finished_at DESC NULLS FIRST, id DESC LIMIT 1`,

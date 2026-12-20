@@ -100,6 +100,9 @@ describe('settings schema', () => {
         autoExtendRounds: 3,
         maxTotalRounds: 12,
         maxRounds: 7,
+        convergence: 'converge',
+        autoShipWhenTriaged: false,
+        softLimit: 4,
       },
     });
     assert.equal(settings.providers.claude.command, 'claude');
