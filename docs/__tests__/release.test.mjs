@@ -2,15 +2,17 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  chmod,
   copyFile,
   mkdtempDisposable,
   readFile,
   readdir,
   stat,
+  symlink,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { it } from 'node:test';
 
 import { codeBlocksOf } from '#scripts/docs/markdown.mjs';
@@ -105,10 +107,99 @@ cat() { write_backup; }
   }
 });
 
+const releaseStubs = {
+  curl: `asset=\${2##*/}
+[ "$asset" != "$RELEASE_FAILED_DOWNLOAD" ] || exit 1
+if [ "$asset" = SHA256SUMS ]; then
+  printf '%s' "$RELEASE_SUMS" > SHA256SUMS
+  printf '%s' "$RELEASE_CONTENT" > another.tgz
+else
+  printf '%s' "$RELEASE_CONTENT" > "$asset"
+fi`,
+  npm: String.raw`printf '%s\n' "$*"`,
+  'apt-get': ':',
+};
+
+/** @param {string} bin */
+async function writeReleaseBin(bin) {
+  for (const utility of ['mktemp', 'awk', 'sha256sum']) {
+    await symlink(join('/usr/bin', utility), join(bin, utility));
+  }
+  for (const [command, body] of Object.entries(releaseStubs)) {
+    await writeFile(
+      join(bin, command),
+      `#!/bin/sh\n[ "$1" != --probe ] || exit 0\n${body}\n`,
+      {
+        mode: 0o755,
+      }
+    );
+  }
+}
+
+/** @param {string} bin */
+function releaseOptions(bin) {
+  // A noexec mount can make the shell skip a stub and search later PATH entries.
+  assert.ok(!bin.includes(':'), 'release bin must be a single PATH entry');
+  const options = {
+    env: { PATH: bin },
+    encoding: /** @type {const} */ ('utf8'),
+    timeout: 5000,
+  };
+  for (const command of Object.keys(releaseStubs)) {
+    const probe = spawnSync(join(bin, command), ['--probe'], options);
+    assert.equal(
+      probe.status,
+      0,
+      `Cannot execute ${command} stub: ${probe.error ?? probe.stderr}`
+    );
+  }
+  return options;
+}
+
+it('isolates release commands and rejects unusable stubs before running snippets', async t => {
+  if (process.platform !== 'linux') {
+    t.skip('Linux install examples');
+    return;
+  }
+  for (const command of Object.keys(releaseStubs)) {
+    await t.test(command, async () => {
+      await using bin = await mkdtempDisposable(join(tmpdir(), 'release-bin-'));
+      await writeReleaseBin(bin.path);
+      assert.equal(releaseOptions(bin.path).env.PATH, bin.path);
+      await chmod(join(bin.path, command), 0o644);
+      assert.throws(
+        () => releaseOptions(bin.path),
+        new RegExp(`Cannot execute ${command} stub`)
+      );
+    });
+  }
+});
+
 it('installs only after successful downloads and verification of the exact tarball', async t => {
   if (process.platform !== 'linux') {
     t.skip('the examples use GNU sha256sum');
     return;
+  }
+  await using bin = await mkdtempDisposable(join(tmpdir(), 'release-bin-'));
+  await writeReleaseBin(bin.path);
+  const options = releaseOptions(bin.path);
+  /** @type {[string, string][]} */
+  const shells = [];
+  for (const name of ['sh', 'dash']) {
+    const lookup = spawnSync(
+      '/bin/sh',
+      ['-c', 'command -v "$1"', 'lookup', name],
+      {
+        ...options,
+        env: { PATH: process.env.PATH },
+      }
+    );
+    assert.ifError(lookup.error);
+    if (name === 'dash' && lookup.status) {
+      continue;
+    }
+    assert.equal(lookup.status, 0, lookup.stderr);
+    shells.push([name, resolve(lookup.stdout.trim())]);
   }
   const tarball = `vespiary-${version}.tgz`;
   const content = 'release asset';
@@ -139,53 +230,47 @@ it('installs only after successful downloads and verification of the exact tarba
               block.lang === 'sh' && block.code.includes(`version=${version}`)
           )?.code;
     assert.ok(script, source);
-    for (const [scenario, sums, failedDownload] of [
-      ['matching checksum', manifest, ''],
-      ['mismatched checksum', `${'0'.repeat(64)}  ${tarball}\n`, ''],
-      ['checksum for another asset', decoy, ''],
-      ['tarball download failed', manifest, tarball],
-      ['manifest download failed', manifest, 'SHA256SUMS'],
-    ]) {
-      await t.test(`${source}: ${scenario}`, async () => {
-        await using temp = await mkdtempDisposable(
-          join(tmpdir(), 'release-doc-')
-        );
-        const env = {
-          PATH: process.env.PATH,
-          TMPDIR: temp.path,
-          RELEASE_CONTENT: content,
-          RELEASE_SUMS: sums,
-          RELEASE_FAILED_DOWNLOAD: failedDownload,
-        };
-        const stubs = `
-curl() {
-  asset=\${2##*/}
-  [ "$asset" != "$RELEASE_FAILED_DOWNLOAD" ] || return 1
-  if [ "$asset" = SHA256SUMS ]; then
-    printf '%s' "$RELEASE_SUMS" > SHA256SUMS
-    printf '%s' "$RELEASE_CONTENT" > another.tgz
-  else
-    printf '%s' "$RELEASE_CONTENT" > "$asset"
-  fi
-}
-npm() { printf '%s\\n' "$*"; }
-apt-get() { :; }
-`;
-        const result = spawnSync('sh', ['-c', stubs + script], {
-          cwd: temp.path,
-          env,
-          encoding: 'utf8',
-          timeout: 5000,
-        });
-        assert.ifError(result.error);
-        if (scenario === 'matching checksum') {
-          assert.equal(result.status, 0, result.stderr);
-          assert.match(result.stdout, /^install --global \.\/vespiary-/m);
-        } else {
-          assert.notEqual(result.status, 0, result.stdout);
-          assert.doesNotMatch(result.stdout, /^install --global/m);
-        }
+    for (const [shell, executable] of shells) {
+      /** @type {import('node:child_process').SpawnSyncReturns<string>} */
+      const syntax = spawnSync(executable, ['-n'], {
+        ...options,
+        input: script,
       });
+      assert.ifError(syntax.error);
+      assert.equal(syntax.status, 0, `${source} (${shell}): ${syntax.stderr}`);
+      for (const [scenario, sums, failedDownload] of [
+        ['matching checksum', manifest, ''],
+        ['mismatched checksum', `${'0'.repeat(64)}  ${tarball}\n`, ''],
+        ['checksum for another asset', decoy, ''],
+        ['tarball download failed', manifest, tarball],
+        ['manifest download failed', manifest, 'SHA256SUMS'],
+      ]) {
+        await t.test(`${source} (${shell}): ${scenario}`, async () => {
+          await using temp = await mkdtempDisposable(
+            join(tmpdir(), 'release-doc-')
+          );
+          const env = {
+            ...options.env,
+            TMPDIR: temp.path,
+            RELEASE_CONTENT: content,
+            RELEASE_SUMS: sums,
+            RELEASE_FAILED_DOWNLOAD: failedDownload,
+          };
+          const result = spawnSync(executable, ['-c', script], {
+            ...options,
+            cwd: temp.path,
+            env,
+          });
+          assert.ifError(result.error);
+          if (scenario === 'matching checksum') {
+            assert.equal(result.status, 0, result.stderr);
+            assert.match(result.stdout, /^install --global \.\/vespiary-/m);
+          } else {
+            assert.notEqual(result.status, 0, result.stdout);
+            assert.doesNotMatch(result.stdout, /^install --global/m);
+          }
+        });
+      }
     }
   }
 });

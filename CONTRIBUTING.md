@@ -53,6 +53,9 @@ and any `master.key` or `*.db`, out of commits.
   every test, and on the dashboard's `web/js/` through `tsconfig.web.json`.
 - CI runs the lint, format and type checks. It also fails below 90% coverage of lines and functions
   or 80% of branches. `node --run test:coverage` shows the coverage.
+- For docs and tests that invoke `sh`, check each script with `dash -n` and run it under both
+  system `sh` and `dash` when available as part of `npm test`. Local `sh` can accept Bash syntax
+  that fails on CI runners.
 - Plain JavaScript ES modules with the `.mjs` extension, named exports only, small focused files.
 - Imports across the top-level folders of `src/` use the `#area/*` subpath imports in
   `package.json` (`#core/errors.mjs`), never `../../`. Shared test helpers are `#test/*`.
