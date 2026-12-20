@@ -157,7 +157,7 @@ const Installations = ({ inventory = [], remove }) =>
               (/** @type {any} */ m) =>
                 html`<div class="row">
                   <${TruncatedText} text=${m.name}><code>${m.name}</code><//
-                  ><${Badge} tone="ok"
+                  >${m.detail}<${Badge} tone="ok"
                     >${m.loaded ? 'In memory' : 'Installed'}<//
                   >
                   ${remove && r.runtime === 'ollama' ? html`<${ActionButton} class="small danger" label=${`Remove ${m.name} from ${entry.node.name}`} onClick=${() => remove(entry)(r.runtime, m)}>Remove<//>` : null}
@@ -197,7 +197,7 @@ export const ModelCard = ({
   const key = `${model.runtime}:${primary?.id}`;
   const source = model.sourceUrl;
   return html`<${MarketplaceDetail}
-    item=${{ name: model.family, icon: model.runtime, tags: [RUNTIME_LABELS[model.runtime], ...model.tags], description: model.description }}
+    item=${{ category: 'models', kindLabel: 'Model', source: RUNTIME_LABELS[model.runtime], license: model.license, updatedAt: model.updatedAt, name: model.family, icon: model.runtime, tags: [RUNTIME_LABELS[model.runtime], ...model.tags], description: model.description }}
     action=${html`${selector}
     ${primary && onInstall && !installed?.has(key) && !pulling?.has(key) ? html`<${ActionButton} class="primary" denied=${installDenied(model, primary, target)} onClick=${() => onInstall(primary)}>Install ${primary.label}<//>` : null}`}
     metadata=${html`<div class="stack">
@@ -210,7 +210,8 @@ export const ModelCard = ({
       <${Installations} inventory=${inventory} remove=${remove} />
     </div>`}
   >
-    <h3>Variants</h3>
+    <${ModelAccess} />
+    <h3>Versions and sizes</h3>
     <${DataTable} caption=${`${model.family} sizes`} columns=${VARIANT_COLUMNS}>
       ${model.variants.map(
         (/** @type {any} */ variant) =>
@@ -329,3 +330,12 @@ export const InstalledModels = ({ entry, onUse, onRemove }) => {
     }
   </div>`;
 };
+
+/** Describe runtime access separately from model features. */
+const ModelAccess = () => html`
+  <h3>Capabilities and permissions</h3>
+  <p>
+    Runs on the selected node. Pulls use network access and local storage. Tool
+    access depends on the agent configuration.
+  </p>
+`;

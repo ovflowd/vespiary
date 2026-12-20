@@ -27,6 +27,7 @@ export interface IntegrationUser {
 
 /** One connection to something outside, as every group shows it. */
 export interface Integration {
+  nodeId?: string;
   /** `<group>:<ref>`. */
   id: string;
   /** The record's id in the service that owns it. */

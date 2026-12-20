@@ -129,19 +129,21 @@ const getRemote = async (ctx, request) => {
  */
 const createRemote = async (ctx, request, reply) => {
   const receipt = await requireTerms(ctx.services, request, '/sources/remotes');
-  const remote = await ctx.services.fileRemotes.create(
-    /** @type {any} */ (request.body ?? {})
-  );
+  return ctx.services.kv.transaction(async () => {
+    const remote = await ctx.services.fileRemotes.create(
+      /** @type {any} */ (request.body ?? {})
+    );
 
-  await recordTerms(ctx.services, receipt, remote.id);
-  await audit(ctx.services, request, {
-    action: 'source.remote.create',
-    target: remote.id,
-    data: withoutSecrets(request.body),
+    await recordTerms(ctx.services, receipt, remote.id);
+    await audit(ctx.services, request, {
+      action: 'source.remote.create',
+      target: remote.id,
+      data: withoutSecrets(request.body),
+    });
+    reply.status(201);
+
+    return remote;
   });
-  reply.status(201);
-
-  return remote;
 };
 
 /**
@@ -153,18 +155,20 @@ const createRemote = async (ctx, request, reply) => {
  */
 const updateRemote = async (ctx, request) => {
   const { id } = validate(remoteParams, request.params, 'params');
-  const remote = await ctx.services.fileRemotes.update(
-    id,
-    /** @type {any} */ (request.body ?? {})
-  );
+  return ctx.services.kv.transaction(async () => {
+    const remote = await ctx.services.fileRemotes.update(
+      id,
+      /** @type {any} */ (request.body ?? {})
+    );
 
-  await audit(ctx.services, request, {
-    action: 'source.remote.update',
-    target: remote.id,
-    data: withoutSecrets(request.body),
+    await audit(ctx.services, request, {
+      action: 'source.remote.update',
+      target: remote.id,
+      data: withoutSecrets(request.body),
+    });
+
+    return remote;
   });
-
-  return remote;
 };
 
 /**
@@ -179,13 +183,15 @@ const removeRemote = async (ctx, request, reply) => {
   const { id } = validate(remoteParams, request.params, 'params');
   const remote = await ctx.services.fileRemotes.get(id);
 
-  await ctx.services.fileRemotes.remove(remote.id);
-  await audit(ctx.services, request, {
-    action: 'source.remote.delete',
-    target: remote.id,
-    data: { name: remote.name },
+  return ctx.services.kv.transaction(async () => {
+    await ctx.services.fileRemotes.remove(remote.id);
+    await audit(ctx.services, request, {
+      action: 'source.remote.delete',
+      target: remote.id,
+      data: { name: remote.name },
+    });
+    reply.status(204);
   });
-  reply.status(204);
 };
 
 /**

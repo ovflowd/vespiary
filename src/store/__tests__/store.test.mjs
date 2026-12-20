@@ -7,6 +7,7 @@ import { createTestStore, DRIVERS } from '#test/stores.mjs';
 import { readStoreTime } from '../index.mjs';
 import { migrate } from '../migrate.mjs';
 import { MIGRATIONS } from '../migrations/index.mjs';
+import * as legacyHistory from './legacy-installation-history.mjs';
 
 const TABLES = [
   'settings',
@@ -36,6 +37,7 @@ const TABLES = [
   'registration_invites',
   'api_tokens',
   'audit',
+  'installation_history',
   'kv',
 ];
 
@@ -90,6 +92,7 @@ for (const driver of DRIVERS) {
         '041_review_cutoff',
         '042_personal_context_owners',
         '043_reply_project',
+        '044_installation_history',
       ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
@@ -97,6 +100,73 @@ for (const driver of DRIVERS) {
         const row = await t.store.get(`SELECT COUNT(*) AS n FROM ${table}`);
         assert.equal(row?.n, 0, table);
       }
+    });
+
+    it('backfills installation events once across the audit publication upgrade', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const { store } = fresh;
+      await migrate(store, { migrations: MIGRATIONS.slice(0, 29) });
+      for (const action of [
+        'models.finished',
+        'git.account.signin',
+        'token.create',
+      ]) {
+        await store.run(
+          "INSERT INTO audit (id,at,actor,via,action) VALUES (?,1,'owner','cli',?)",
+          [action, action]
+        );
+      }
+      await migrate(store, { migrations: MIGRATIONS.slice(0, 30) });
+      await store.run(
+        "INSERT INTO audit (id,at,actor,via,action) VALUES ('new',2,'owner','cli','mcp-server.save')"
+      );
+      await migrate(store);
+      await migrate(store);
+      await store.run('DELETE FROM audit');
+      const history = await store.all(
+        'SELECT id FROM installation_history ORDER BY id'
+      );
+      assert.deepEqual(
+        history.map(row => row.id),
+        ['git.account.signin', 'models.finished', 'new']
+      );
+    });
+
+    it('upgrades 030_installation_history without losing or duplicating events', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const { store } = fresh;
+      await migrate(store, {
+        migrations: [...MIGRATIONS.slice(0, 29), legacyHistory],
+      });
+      const insert =
+        "INSERT INTO audit (id,at,actor,via,action) VALUES (?,1,'owner','cli',?)";
+      await store.run(insert, ['pruned', 'models.finished']);
+      await store.run("DELETE FROM audit WHERE id = 'pruned'");
+      await store.run(insert, ['existing', 'mcp-server.install']);
+      await store.run(insert, ['missing', 'git.account.signin']);
+      const before = await store.all(
+        'SELECT id FROM installation_history ORDER BY id'
+      );
+      assert.deepEqual(
+        before.map(row => row.id),
+        ['existing', 'pruned']
+      );
+
+      const applied = await migrate(store);
+      assert.deepEqual(
+        [applied[0], applied.at(-1)],
+        ['030_audit_publication', '044_installation_history']
+      );
+      await store.run(insert, ['new', 'git.account.signin']);
+      const repeated = await migrate(store);
+      assert.deepEqual(repeated, []);
+      const history = await store.all(
+        'SELECT id FROM installation_history ORDER BY id'
+      );
+      assert.deepEqual(
+        history.map(row => row.id),
+        ['existing', 'missing', 'new', 'pruned']
+      );
     });
 
     it('adds actor links after audit publication and chat projects', async () => {
@@ -123,6 +193,7 @@ for (const driver of DRIVERS) {
         '041_review_cutoff',
         '042_personal_context_owners',
         '043_reply_project',
+        '044_installation_history',
       ]);
       await store.all('SELECT publication, actor_person_id FROM audit');
       await store.all('SELECT decider_person_id FROM approvals');

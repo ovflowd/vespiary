@@ -242,35 +242,42 @@ export const auditLateResult = async (services, nodeId, result) => {
  * @returns {Promise<boolean>} Whether this call closed it
  */
 export const closeRequest = async (services, request, result, by) => {
-  const dropped = await replaceRequest(services, request, undefined);
+  return services.kv.transaction(async () => {
+    const dropped = await replaceRequest(services, request, undefined);
 
-  if (!dropped) {
-    if (result) {
-      await auditLateResult(services, request.nodeId, result);
+    if (!dropped) {
+      if (result) {
+        await auditLateResult(services, request.nodeId, result);
+      }
+
+      return false;
     }
 
-    return false;
-  }
+    await services.kv.delete(KV_NAMESPACE, `cancel:${request.nodeId}`);
 
-  await services.kv.delete(KV_NAMESPACE, `cancel:${request.nodeId}`);
+    if (request.drained) {
+      await services.nodes.setDraining(request.nodeId, false, {
+        by: 'updates',
+      });
+    }
 
-  if (request.drained) {
-    await services.nodes.setDraining(request.nodeId, false, {
-      by: 'updates',
+    await services.audit.record({
+      actor: by ?? request.requestedBy,
+      via: 'updates',
+      action: result ? 'updates.applied' : 'updates.cancel',
+      target: `${request.nodeId}:${request.target}`,
+      data: result
+        ? {
+            ok: result.ok,
+            from: result.from,
+            to: result.to,
+            error: result.error,
+          }
+        : { version: request.version },
     });
-  }
 
-  await services.audit.record({
-    actor: by ?? request.requestedBy,
-    via: 'updates',
-    action: result ? 'updates.applied' : 'updates.cancel',
-    target: `${request.nodeId}:${request.target}`,
-    data: result
-      ? { ok: result.ok, from: result.from, to: result.to, error: result.error }
-      : { version: request.version },
+    return true;
   });
-
-  return true;
 };
 
 /** Per node, the last read-then-write of its request: it settles when done. */

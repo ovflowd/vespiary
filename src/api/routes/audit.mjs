@@ -12,6 +12,7 @@ import { openSse } from '../sse.mjs';
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
 export const listQuery = z.object({
+  area: z.literal('integrations').optional(),
   search: z.string().trim().min(1).max(200).optional(),
   since: z.iso.date().optional(),
   until: z.iso.date().optional(),
@@ -53,7 +54,7 @@ const streamAudit = async (ctx, request, reply) => {
   const cursor = last ? validate(idCursor, last, 'header') : query.after;
   const holds = await accessHolds(ctx.services, authOf(request));
   const { audit } = ctx.services;
-  let after = await audit.resumePosition(cursor);
+  let after = await audit.resumePosition(cursor, query);
   const stream = openSse(request, reply, { streams: ctx.streams });
 
   /** Drain a burst without overlapping database reads. */

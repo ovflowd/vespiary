@@ -1,15 +1,9 @@
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
 import { isVendorUrl } from '#core/net.mjs';
-import { recordTerms } from '#integrations/terms.mjs';
 import { scrubText } from '#services/logs.mjs';
 
-import {
-  accountNamed,
-  checkCliLogin,
-  openCliLogin,
-  releaseCli,
-} from './cli-sessions.mjs';
+import { checkCliLogin, openCliLogin, releaseCli } from './cli-sessions.mjs';
 import {
   CLI_LOGIN_POLL_MS,
   CLI_LOGIN_TIMEOUT_MS,
@@ -18,18 +12,21 @@ import {
   DEVICE_MAX_ACTIVE,
   DEVICE_RETAIN_MS,
 } from './constants.mjs';
-import { assertOauthLabel, storeToken } from './device-accounts.mjs';
+import {
+  accountNamed,
+  assertOauthLabel,
+  storeToken,
+} from './device-accounts.mjs';
 import { endpoints, webBase } from './hosts.mjs';
 import { expectOk, hostRequest } from './http.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { SignInLink } from '#core/qr.mjs' */
+/** @import { recordTerms } from '#integrations/terms.mjs' */
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { CliRun } from './cli-login.mjs' */
-/**
- * @import { DeviceSessionView, GitAccountRecord, HostDeps } from './types.d.ts'
- */
+/** @import { DeviceSessionView, HostDeps } from './types.d.ts' */
 
 /**
  * @typedef {object} DeviceStart
@@ -71,7 +68,7 @@ import { expectOk, hostRequest } from './http.mjs';
 /**
  * @typedef {object} Manager
  * @property {Map<string, DeviceSession>} sessions - Sessions by id
- * @property {Pick<Services, 'git' | 'audit' | 'secrets' | 'terms'>} services - Where
+ * @property {Pick<Services, 'git' | 'audit' | 'secrets' | 'kv' | 'terms'>} services - Where
  * accounts and their secrets go
  * @property {HostDeps} host - fetch and the clock
  * @property {Pick<Logger, 'warn'>} log - Where poll failures go
@@ -139,30 +136,6 @@ const finish = (manager, session, { state, detail }) => {
 };
 
 /**
- * Records a finished sign-in and ends its session.
- *
- * @param {Manager} manager - The services
- * @param {DeviceSession} session - The session
- * @param {string} accountId - The account it signed in
- * @returns {Promise<void>}
- */
-const signedIn = async (manager, session, accountId) => {
-  if (session.owner.receipt) {
-    await recordTerms(manager.services, session.owner.receipt, accountId);
-  }
-  session.accountId = accountId;
-  const via = session.cli ? 'cli-login' : 'device-flow';
-  finish(manager, session, { state: 'done', detail: null });
-  await manager.services.audit.record({
-    actor: session.owner.actor,
-    via,
-    action: 'git.account.signin',
-    target: accountId,
-    data: { host: session.input.host, method: session.input.method ?? 'oauth' },
-  });
-};
-
-/**
  * Checks session ownership and expiry both before polling and after lookups.
  *
  * @param {Manager} manager - The sessions
@@ -211,6 +184,7 @@ const claimWrite = (manager, session) => {
  */
 const pollCli = async (manager, session, run) => {
   const outcome = await checkCliLogin(manager, session.input, run, {
+    owner: session.owner,
     /** Check before contacting the host. */
     wanted: () => stillWaiting(manager, session),
     /** Exclude cancellation once verification succeeds. */
@@ -221,7 +195,8 @@ const pollCli = async (manager, session, run) => {
   }
 
   if (outcome.state === 'done') {
-    await signedIn(manager, session, outcome.accountId);
+    session.accountId = outcome.accountId;
+    finish(manager, session, { state: 'done', detail: null });
   } else if (outcome.state === 'failed') {
     finish(manager, session, { state: 'failed', detail: outcome.detail });
   }
@@ -237,13 +212,14 @@ const pollCli = async (manager, session, run) => {
  */
 const handleAnswer = async (manager, session, { status, body }) => {
   if (typeof body.access_token === 'string') {
-    const accountId = await storeToken(manager, session.input, body, () =>
+    const accountId = await storeToken(manager, session, body, () =>
       claimWrite(manager, session)
     );
     if (!accountId) {
       return;
     }
-    await signedIn(manager, session, accountId);
+    session.accountId = accountId;
+    finish(manager, session, { state: 'done', detail: null });
   } else if (body.error === 'slow_down') {
     session.intervalMs += 5000;
   } else if (body.error === 'expired_token') {

@@ -19,6 +19,7 @@ import {
   skillSchema,
   suspicious,
 } from '../catalog.mjs';
+import { packIndex } from '../hub-bundle.mjs';
 
 const metadata = {
   name: 'manual',
@@ -83,8 +84,13 @@ it('binds server approval to the exact declaration', async t => {
   await services.approvals.decide(approval, decision);
   const approved = await readCatalog(services);
   assert.ok(approved?.servers.manual.approved);
+  await assert.rejects(
+    changeCatalog(services, { action: 'save', server }),
+    /changed during review/
+  );
   await changeCatalog(services, {
     action: 'save',
+    reviewedRevision: approved.servers.manual.revision,
     server: {
       ...server,
       tools: [...server.tools, { name: 'write', description: 'Edit' }],
@@ -261,6 +267,165 @@ it('checks signed publications, rotation, revocation and offline installs', asyn
   catalog.history[0].version = 'changed';
   await services.kv.set('agent-catalog', 'catalog', catalog);
   await assert.rejects(readCatalog(services), /history/);
+});
+
+it('keeps an imported offline bundle when unsigned trust changes', async () => {
+  await using fixture = await createTestServices();
+  const { services } = fixture;
+  const hub = { name: 'mirror', url: 'offline' };
+  const index = JSON.stringify([skill]);
+  const bundle = packIndex(index);
+  await changeCatalog(services, { action: 'hub', hub });
+  await changeCatalog(services, { action: 'import', name: hub.name, bundle });
+  for (const trustUnsigned of [true, false]) {
+    await changeCatalog(services, {
+      action: 'hub',
+      hub: { ...hub, trustUnsigned },
+    });
+    const catalog = await readCatalog(services);
+    assert.equal(catalog?.hubs.mirror.source.trustUnsigned, trustUnsigned);
+    assert.equal(catalog?.hubs.mirror.index, index);
+    assert.equal(catalog?.hubs.mirror.items[0].status, 'unsigned');
+    const exported = await changeCatalog(services, {
+      action: 'export',
+      name: hub.name,
+    });
+    assert.deepEqual(exported, { bundle });
+  }
+  await changeCatalog(services, {
+    action: 'hub',
+    hub: { ...hub, kind: 'servers' },
+  });
+  const revalidated = await readCatalog(services);
+  assert.deepEqual(revalidated?.hubs.mirror.items, []);
+  await assert.rejects(
+    changeCatalog(services, { action: 'export', name: hub.name }),
+    /Refresh before exporting/
+  );
+  await changeCatalog(services, { action: 'hub', hub });
+  const restored = await changeCatalog(services, {
+    action: 'export',
+    name: hub.name,
+  });
+  assert.deepEqual(restored, { bundle });
+});
+
+it('restores an imported snapshot after a source edit and failed replacement', async () => {
+  await using fixture = await createTestServices();
+  const {
+    services,
+    paths: { home },
+  } = fixture;
+  const hub = { name: 'mirror', url: 'offline' };
+  const bundle = packIndex(JSON.stringify([skill]));
+  const exportBundle = /** @type {const} */ ({
+    action: 'export',
+    name: hub.name,
+  });
+  const refresh = /** @type {const} */ ({ action: 'refresh', name: hub.name });
+  await changeCatalog(services, { action: 'hub', hub });
+  await changeCatalog(services, { action: 'import', name: hub.name, bundle });
+  const legacy = await services.kv.get('agent-catalog', 'catalog');
+  delete legacy.hubs.mirror.snapshot;
+  await services.kv.set('agent-catalog', 'catalog', legacy);
+  await changeCatalog(services, {
+    action: 'hub',
+    hub: { ...hub, url: 'https://manuals.example/index.json' },
+  });
+  const remote = await readCatalog(services);
+  assert.deepEqual(remote?.hubs.mirror.items, []);
+  await assert.rejects(
+    changeCatalog(services, exportBundle),
+    /Refresh before exporting/
+  );
+  await changeCatalog(services, { action: 'hub', hub: { ...hub, url: home } });
+  await writeFile(join(home, 'index.json'), 'invalid index');
+  await assert.rejects(changeCatalog(services, refresh), /Malformed hub index/);
+  await changeCatalog(services, { action: 'hub', hub });
+  const restored = await changeCatalog(services, exportBundle);
+  assert.deepEqual(restored, { bundle });
+
+  await changeCatalog(services, { action: 'hub', hub: { ...hub, url: home } });
+  await writeFile(join(home, 'index.json'), '[]');
+  await changeCatalog(services, refresh);
+  await changeCatalog(services, { action: 'hub', hub });
+  await assert.rejects(
+    changeCatalog(services, exportBundle),
+    /Refresh before exporting/
+  );
+});
+
+it('retains a legacy connected hub snapshot for its original source', async () => {
+  await using fixture = await createTestServices();
+  const { services } = fixture;
+  const hub = { name: 'mirror', url: 'https://github.com/example/manuals' };
+  const bundle = packIndex(JSON.stringify([skill]));
+  const exportBundle = /** @type {const} */ ({
+    action: 'export',
+    name: hub.name,
+  });
+  await changeCatalog(services, { action: 'hub', hub });
+  await changeCatalog(services, { action: 'import', name: hub.name, bundle });
+  const legacy = await services.kv.get('agent-catalog', 'catalog');
+  delete legacy.hubs.mirror.snapshot;
+  await services.kv.set('agent-catalog', 'catalog', legacy);
+
+  for (const trustUnsigned of [false, true]) {
+    await changeCatalog(services, {
+      action: 'hub',
+      hub: { ...hub, ref: 'new', trustUnsigned },
+    });
+    await assert.rejects(
+      changeCatalog(services, exportBundle),
+      /Refresh before exporting/
+    );
+  }
+  await changeCatalog(services, {
+    action: 'hub',
+    hub: { ...hub, url: 'offline' },
+  });
+  await assert.rejects(
+    changeCatalog(services, exportBundle),
+    /Refresh before exporting/
+  );
+  await changeCatalog(services, { action: 'hub', hub });
+  const restored = await changeCatalog(services, exportBundle);
+  assert.deepEqual(restored, { bundle });
+});
+
+it('keeps the active approval when applying scope to an identical skill pin', async () => {
+  await using fixture = await createTestServices();
+  const { services } = fixture;
+  const hub = { name: 'mirror', url: 'offline', trustUnsigned: true };
+  await changeCatalog(services, { action: 'hub', hub });
+  await changeCatalog(services, {
+    action: 'import',
+    name: hub.name,
+    bundle: packIndex(JSON.stringify([skill])),
+  });
+  const install = /** @type {const} */ ({
+    action: 'install',
+    name: skill.name,
+    checksum: skill.checksum,
+    hub: hub.name,
+  });
+  await changeCatalog(services, { ...install, global: true });
+  const before = await readCatalog(services);
+  const approvalId = before?.skills.manual.approvalId;
+  assert.ok(approvalId);
+  await services.approvals.decide(approvalId, {
+    approve: true,
+    by: 'owner',
+    via: 'cli',
+    roles: ['owner'],
+  });
+  await changeCatalog(services, { ...install, projects: { docs: false } });
+  const after = await readCatalog(services);
+  assert.equal(after?.skills.manual.approvalId, approvalId);
+  assert.equal(after?.skills.manual.approved, true);
+  assert.equal(after?.skills.manual.global, true);
+  assert.deepEqual(after?.skills.manual.projects, { docs: false });
+  assert.deepEqual(after?.history, before?.history);
 });
 
 it('rechecks the publication on update and can restrict an old pin offline', async t => {

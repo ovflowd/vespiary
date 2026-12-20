@@ -100,7 +100,7 @@ const ROUTES = [
   [
     '/integrations/catalogue',
     'Add integration',
-    () => html`<${IntegrationCatalogue} />`,
+    () => html`<${IntegrationsPage} section="marketplace" />`,
   ],
   [
     '/integrations/catalogue/:id',

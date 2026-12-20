@@ -750,3 +750,45 @@ it('keeps grandfathered accounts usable and asks again after the terms version c
   const changed = await pending();
   assert.ok(changed);
 });
+
+it('rolls back Disconnect and forced detachment when its audit write fails', async t => {
+  await using daemon = await startTestDaemon({
+    modules: [createIntegrationsModule()],
+  });
+  const { accounts, settings, audit } = daemon.services;
+  const account = await accounts.create({
+    provider: 'claude',
+    label: 'rollback',
+    authKind: 'api_key',
+    secret: 'sk-test',
+  });
+  const { record } = audit;
+  t.mock.method(
+    audit,
+    'record',
+    async (/** @type {Parameters<typeof record>[0]} */ entry) => {
+      if (entry.action === 'account.delete') {
+        throw new Error('audit unavailable');
+      }
+      return record(entry);
+    }
+  );
+  const path = `/api/v1/integrations/agent:${account.id}`;
+  const response = await daemon.adminFetch(path, { method: 'DELETE' });
+  assert.equal(response.status, 500);
+  const remaining = await accounts.list();
+  assert.ok(remaining.some(item => item.id === account.id));
+
+  await settings.update('orchestrator', { account: account.id });
+  const forced = await daemon.adminFetch(`${path}?force=1`, {
+    method: 'DELETE',
+  });
+  assert.equal(forced.status, 500);
+  const orchestrator = await settings.get('orchestrator');
+  assert.equal(orchestrator.account, account.id);
+  const history = await audit.list({
+    area: 'integrations',
+    action: 'account.delete',
+  });
+  assert.deepEqual(history, []);
+});

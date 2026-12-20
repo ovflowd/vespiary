@@ -4,7 +4,7 @@ import { PairingPanel } from '../../components/channels/pairing-panel.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { EmptyIntegrationCard } from '../../components/integration-card.mjs';
 import { Skeleton } from '../../components/skeleton.mjs';
-import { Card, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
+import { ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { useWindowsByAccount } from '../../components/usage-windows.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -195,24 +195,27 @@ const PairingDialog = ({ item, onClose, onPaired }) =>
     ${item ? html`<${PairingPanel} channelId=${item.ref} onPaired=${onPaired} />` : null}
   <//>`;
 
+/** @param {any[]} items - Listed integrations */
+const visibleGroups = items =>
+  Object.keys(GROUP_TITLES).filter(name =>
+    items.some(item => item.group === name)
+  );
+
 /**
  * Integrations as cards by group, with their status, what uses them, and
  * Pair, Set up, Sign in, Test and Manage; an unpaired channel pairs in a
  * dialog right here.
  *
  * @param
- * {{ group?: string, onConnect: (group: string) => void }}
+ * {{ list:any,items:any[],group?: string, onConnect: (group: string) => void }}
  * props - One group, or every group when unset, and what opens Add
  * integration at a group's kinds
  * @returns {Markup} The panel
  */
-export const IntegrationsList = ({ group, onConnect }) => {
-  const list = useIntegrations(group ?? null);
+export const IntegrationsList = ({ group, onConnect, list, items }) => {
   const [signing, setSigning] = useState(/** @type {any} */ (null));
   const [pairing, setPairing] = useState(/** @type {any} */ (null));
-  /** @type {any[]} */
-  const items = list.data?.integrations ?? [];
-  const groups = group ? [group] : Object.keys(GROUP_TITLES);
+  const groups = group ? [group] : visibleGroups(items);
   /** Reloads the list. */
   const reload = () => void list.reload();
 
@@ -222,7 +225,7 @@ export const IntegrationsList = ({ group, onConnect }) => {
       loading=${list.loading}
       skeleton=${html`<${Skeleton} grid="integration-grid" />`}
       empty=${false}
-      fallback=${html`<${Card}><${Empty} title="No integrations yet" /><//>`}
+      fallback=${null}
     >
       <div class=${group ? 'stack' : 'integration-groups'}>
         ${groups.map(

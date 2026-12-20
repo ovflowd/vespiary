@@ -487,6 +487,16 @@ describe('git sign-in with gh or glab', () => {
       assert.notEqual(left[0], old);
       const secret = await secretOf(t.services, accounts[0]);
       assert.equal(secret.accessToken, 'gho_second_token');
+      await t.services.audit.prune(Number.MAX_SAFE_INTEGER);
+      const history = await t.services.audit.list({ area: 'integrations' });
+      assert.deepEqual(
+        history.map(row => [row.action, row.target, row.via]),
+        [
+          ['git.account.update', accounts[0].id, 'cli-login'],
+          ['git.account.create', accounts[0].id, 'cli-login'],
+        ]
+      );
+      assert.doesNotMatch(JSON.stringify(history), /gho_/);
     } finally {
       devices.stop();
       await rm(home, { recursive: true, force: true });
@@ -733,7 +743,8 @@ describe('git sign-in with gh or glab', () => {
       wanted = false;
       return list();
     };
-    const guard = { wanted: () => wanted, claim: () => wanted };
+    const owner = { key: 'admin', actor: 'admin' };
+    const guard = { owner, wanted: () => wanted, claim: () => wanted };
     const pending = checkCliLogin(deps, input, cancelled, guard);
     const competing = await checkCliLogin(deps, input, cancelled, guard);
     assert.equal(competing.state, 'waiting');
@@ -753,6 +764,7 @@ describe('git sign-in with gh or glab', () => {
       secret: 'ghp_x',
     });
     const refused = await checkCliLogin(deps, input, raced, {
+      owner,
       wanted: () => true,
       claim: () => true,
     });

@@ -24,6 +24,17 @@ for (const driver of DRIVERS) {
       });
     });
 
+    it('preserves saved swarm concurrency and review pause', async () => {
+      const { settings } = t.services;
+      await settings.update('swarm', {
+        maxConcurrentJobs: 1,
+        review: { paused: true },
+      });
+      const { value } = await settings.entry('swarm');
+      assert.equal(value.maxConcurrentJobs, 1);
+      assert.equal(value.review.paused, true);
+    });
+
     it('merge-patches, validates and bumps the version', async () => {
       const first = await t.services.settings.update(
         'swarm',

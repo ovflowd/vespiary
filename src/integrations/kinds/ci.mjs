@@ -86,6 +86,7 @@ const list = async (services, { tests }) => {
       return integration({
         group: 'ci',
         ref: pool.id,
+        nodeId: pool.nodeId,
         kind: 'github-actions',
         name: pool.name,
         status,

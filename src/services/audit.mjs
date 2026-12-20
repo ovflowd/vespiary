@@ -66,9 +66,13 @@ const record = async ({ store, clock }, entry) => {
 };
 
 /**
- * @typedef {{ action?: string, actor?: string, search?: string,
+ * @typedef {{ area?: 'integrations', action?: string, actor?: string, search?: string,
  * since?: string, until?: string }} AuditFilters
  */
+
+/** @param {AuditFilters} query - History selection */
+const auditTable = query =>
+  query.area === 'integrations' ? 'installation_history' : 'audit';
 
 /**
  * Use the same filters and publication order for snapshots and live reads.
@@ -79,6 +83,7 @@ const record = async ({ store, clock }, entry) => {
  * @returns {Promise<Row[]>} Matching rows
  */
 const readRows = async ({ store }, query, limit, range) => {
+  const table = auditTable(query);
   const { where, params } = whereClause([
     textSearch(['actor', 'action', 'target'], query.search),
     query.since && ['at >= ?', Date.parse(query.since)],
@@ -89,14 +94,14 @@ const readRows = async ({ store }, query, limit, range) => {
       range.through,
     ],
     query.before && [
-      'publication < (SELECT publication FROM audit WHERE id = ?)',
+      `publication < (SELECT publication FROM ${table} WHERE id = ?)`,
       query.before,
     ],
     query.action && ['action = ?', query.action],
     query.actor && ['actor = ?', query.actor],
   ]);
   return store.all(
-    `SELECT * FROM audit ${where} ORDER BY publication ${range ? 'ASC' : 'DESC'} LIMIT ?`,
+    `SELECT * FROM ${table} ${where} ORDER BY publication ${range ? 'ASC' : 'DESC'} LIMIT ?`,
     [...params, limit]
   );
 };
@@ -129,20 +134,57 @@ const list = async (deps, query) => {
 };
 
 /**
+ * Finds an install whose request and completion bracket a legacy approval.
+ * @param {ServiceDeps} deps - Audit storage
+ * @param {string} target - Server name
+ * @param {string} approvalId - Approval for the current declaration
+ */
+const catalogInstall = async ({ store }, target, approvalId) => {
+  const cursor = `${ID_PREFIX.audit}_${approvalId.slice(ID_PREFIX.approval.length + 1)}`;
+  const completed = await store.get(
+    `SELECT * FROM installation_history
+     WHERE target = ? AND id > ? AND action IN ('mcp-server.install', 'mcp-server.save', 'mcp-server.remove')
+     ORDER BY id LIMIT 1`,
+    [target, cursor]
+  );
+  if (completed?.action !== 'mcp-server.install') {
+    return;
+  }
+  const requested = await store.get(
+    `SELECT * FROM audit
+     WHERE target = ? AND id < ? AND action = 'agent-catalog.request'
+     ORDER BY id DESC LIMIT 1`,
+    [target, completed.id]
+  );
+  if (
+    requested &&
+    requested.id < cursor &&
+    requested.actor === completed.actor &&
+    requested.via === completed.via &&
+    toEntry(requested).data.action === 'install'
+  ) {
+    return toEntry(completed);
+  }
+};
+
+/**
  * Resolve the last delivered ID once on connection. When retention removed
  * the cursor, replay retained matches so a late commit cannot be skipped.
  * @param {ServiceDeps} deps - Audit store
  * @param {string} [id] - Last delivered ID, omitted to start at the beginning
+ * @param {AuditFilters} [query] - History selection
  * @returns {Promise<number>} Publication position
  */
-const resumePosition = async ({ store }, id) => {
+const resumePosition = async ({ store }, id, query = {}) => {
+  const start = query.area === 'integrations' ? Number.MIN_SAFE_INTEGER : 0;
   if (!id) {
-    return 0;
+    return start;
   }
-  const row = await store.get('SELECT publication FROM audit WHERE id = ?', [
-    id,
-  ]);
-  return row?.publication ?? 0;
+  const row = await store.get(
+    `SELECT publication FROM ${auditTable(query)} WHERE id = ?`,
+    [id]
+  );
+  return row?.publication ?? start;
 };
 
 /**
@@ -192,6 +234,7 @@ export const createAuditService = deps =>
     record,
     list,
     page,
+    catalogInstall,
     resumePosition,
     latestPosition,
     published,

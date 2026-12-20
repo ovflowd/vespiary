@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { Card } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
+import { useCatalogDraft } from './catalog-draft.mjs';
 /** @param {{rows:any[]}} props - Verified chain */
 export const History = ({ rows }) =>
   html`<${Card} title="Installation history">
@@ -34,24 +35,27 @@ export function download(name, bundle) {
 }
 /** @param {{initial:any,apply:(input:any)=>void}} props - Owner action */
 export const Editor = ({ initial, apply }) => {
-  const [text, set] = useState(JSON.stringify(initial, null, 2));
+  const { text, action, editText, conflict } = useCatalogDraft(initial);
   const [error, fail] = useState('');
   /** Submit only valid JSON. */
   const submit = () => {
-    try {
-      apply(JSON.parse(text));
-    } catch {
+    if (action === undefined) {
       fail('Enter valid JSON');
+      return;
     }
+    fail('');
+    apply(action);
   };
   return html`<label
       >Catalog action (JSON)<textarea
         rows="12"
         value=${text}
-        onInput=${(/** @type {any} */ e) => set(e.target.value)}
+        onInput=${(/** @type {any} */ e) => editText(e.target.value)}
       ></textarea>
     </label>
-    ${error}<button onClick=${submit}>Apply action</button>`;
+    ${error}${conflict}<button disabled=${!!conflict} onClick=${submit}>
+      Apply action
+    </button>`;
 };
 
 export const unsignedWarning =
@@ -97,7 +101,7 @@ export const Mirror = ({ hub, apply }) => {
             </button>`
         : null
     }
-    ${url !== 'offline' ? html`<button onClick=${() => apply({ action: 'refresh', name })}>Refresh index</button>` : null}
+    ${url !== 'offline' ? html`<button onClick=${() => apply({ action: 'refresh', name })}>Refresh and verify index</button>` : null}
     ${hub.index ? html`<button onClick=${() => apply({ action: 'export', name })}>Export bundle</button>` : null}
     <label
       >Import bundle for ${name}<input
@@ -107,11 +111,7 @@ export const Mirror = ({ hub, apply }) => {
     >${error}
     <details>
       <summary>Edit trust and source</summary>
-      <${Editor}
-        key=${JSON.stringify(hub.source)}
-        initial=${{ action: 'hub', hub: hub.source }}
-        apply=${apply}
-      />
+      <${Editor} initial=${{ action: 'hub', hub: hub.source }} apply=${apply} />
     </details>
     <button onClick=${() => apply({ action: 'remove', kind: 'hubs', name })}>
       Remove hub

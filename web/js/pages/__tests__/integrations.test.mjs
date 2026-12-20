@@ -45,6 +45,28 @@ it('shows existing scope on another version without resubmitting it', () => {
   });
 });
 
+it('lists each pin once per hub and preserves other versions and hubs', () => {
+  const skill = { name: 'guide', checksum: 'v1' };
+  const server = { name: 'guide', checksum: 'v1', server: { name: 'guide' } };
+  const items = listings({
+    hubs: {
+      docs: {
+        items: [skill, skill, server, server, { ...skill, checksum: 'v2' }],
+      },
+      archive: { items: [skill] },
+    },
+  }).filter(row => row.name === 'guide');
+  assert.deepEqual(
+    items.map(row => row.id),
+    [
+      'skills_docs_guide_v1',
+      'servers_docs_guide_v1',
+      'skills_docs_guide_v2',
+      'skills_archive_guide_v1',
+    ]
+  );
+});
+
 describe('Integrations page sections', () => {
   it('has a section and a title for every group the server lists', () => {
     assert.deepEqual(
@@ -268,4 +290,79 @@ describe('Add integration', () => {
     assert.equal(counts.get('git:github'), 1);
     assert.equal(counts.get('chat:slack'), undefined);
   });
+});
+
+const { activityRow, mergeActivity } =
+  await import('../integrations/activity.mjs');
+it('joins legacy receipts and distinguishes rollbacks and failed pulls', () => {
+  const row = {
+    action: 'mcp-server.install',
+    target: 'guide',
+    data: { checksum: 'c' },
+  };
+  const entry = activityRow(row, [
+    { kind: 'skill', checksum: 'c', version: '2' },
+  ]);
+  assert.equal(entry.category, 'skills');
+  assert.equal(entry.after, '2');
+  const rollback = activityRow(
+    {
+      ...row,
+      data: { kind: 'skill', rollback: true, before: '2', after: '1' },
+    },
+    []
+  );
+  assert.equal(rollback.event, 'rollback');
+  const failed = activityRow(
+    {
+      target: 'laptop',
+      action: 'models.pull',
+      data: { error: 'offline', model: 'test' },
+    },
+    []
+  );
+  assert.equal(failed.node, 'laptop');
+  assert.equal(failed.event, 'failed pull');
+  assert.equal(activityRow({ action: 'job.delete', data: {} }, []), undefined);
+});
+
+it('shows verified receipts once and keeps older pins after audit retention', () => {
+  const old = {
+    at: 1,
+    hub: 'docs',
+    kind: 'skill',
+    name: 'guide',
+    version: '1',
+    checksum: 'c1',
+  };
+  const recent = { ...old, at: 2, version: '2', checksum: 'c2' };
+  const rows = [
+    {
+      at: 3,
+      actor: 'owner',
+      action: 'mcp-server.install',
+      target: 'guide',
+      data: { hub: 'docs', checksum: 'c2' },
+    },
+  ];
+  const merged = mergeActivity(rows, [old, recent], true);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].receipt, recent);
+  assert.equal(merged[1].after, '1');
+  assert.equal(mergeActivity(rows, [old, recent], false).length, 1);
+});
+
+it('shows legacy Git sign-ins without guessing whether they created the account', () => {
+  const row = activityRow(
+    {
+      action: 'git.account.signin',
+      target: 'git_1',
+      via: 'device-flow',
+      data: { method: 'oauth', host: 'github.com' },
+    },
+    []
+  );
+  assert.equal(row?.category, 'git');
+  assert.equal(row?.event, 'sign-in');
+  assert.equal(row?.name, 'git_1');
 });

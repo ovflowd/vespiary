@@ -1,11 +1,39 @@
 import { conflict } from '#core/errors.mjs';
+import { recordTerms } from '#integrations/terms.mjs';
 
-import { accountNamed } from './cli-sessions.mjs';
 import { accountSecret, parseOauthSecret } from './credentials.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
-/** @import { DeviceStart } from './device.mjs' */
+/** @import { DeviceOwner, DeviceStart } from './device.mjs' */
 /** @import { GitAccountRecord, HostDeps } from './types.d.ts' */
+
+/**
+ * The account of a label, if there is one.
+ *
+ * @param {Pick<Services, 'git'>} services - The accounts
+ * @param {DeviceStart} input - The sign-in and label
+ * @returns {Promise<GitAccountRecord | undefined>} The account
+ */
+export const accountNamed = async (services, input) => {
+  const accounts = await services.git.listAccounts();
+  const existing = accounts.find(account => account.label === input.label);
+
+  if (
+    existing &&
+    (existing.host !== input.host ||
+      existing.hostType !== input.hostType ||
+      existing.apiUrl !== (input.apiUrl ?? null) ||
+      (existing.method === 'oauth' &&
+        input.method !== 'cli' &&
+        existing.clientId !== input.clientId))
+  ) {
+    throw conflict(
+      `git account ${input.label} belongs to another host or app; pick another label`
+    );
+  }
+
+  return existing;
+};
 
 /**
  * The client secret an `oauth` account kept, for a sign-in again that gives
@@ -51,14 +79,20 @@ export const assertOauthLabel = (existing, label) => {
  * one of that label signed in again, which keeps its client secret unless
  * the sign-in gave another.
  *
- * @param {{ services: Pick<Services, 'git' | 'secrets'>, host: Pick<HostDeps, 'now'> }}
+ * @param {{ services: Pick<Services, 'git' | 'secrets' | 'kv' | 'terms' | 'audit'>,
+ * host: Pick<HostDeps, 'now'> }}
  * deps - The accounts and the clock
- * @param {DeviceStart} input - The account
+ * @param {{input:DeviceStart, owner:DeviceOwner}} session - Sign-in and owner
  * @param {any} body - The token response
  * @param {() => boolean} claim - Claims the pending write
  * @returns {Promise<string|null>} The account id unless cancelled
  */
-export const storeToken = async ({ services, host }, input, body, claim) => {
+export const storeToken = async (
+  { services, host },
+  { input, owner },
+  body,
+  claim
+) => {
   const existing = await accountNamed(services, input);
   assertOauthLabel(existing, input.label);
   let clientSecret = input.clientSecret ?? null;
@@ -77,26 +111,60 @@ export const storeToken = async ({ services, host }, input, body, claim) => {
   if (!claim()) {
     return null;
   }
-  if (existing) {
-    const updated = await services.git.updateAccount(existing.id, {
-      secret,
-      expiresAt,
-    });
-
-    return updated.id;
-  }
-
-  const created = await services.git.createAccount({
-    label: input.label,
-    host: input.host,
-    hostType: input.hostType,
-    apiUrl: input.apiUrl ?? null,
-    method: 'oauth',
-    clientId: input.clientId,
+  return saveSignIn(services, owner, input, {
+    id: existing?.id,
     secret,
     expiresAt,
-    isDefault: input.isDefault ?? false,
   });
-
-  return created.id;
 };
+
+/**
+ * Commit the account, terms and history before retiring an old CLI login.
+ *
+ * @param {Pick<Services, 'git' | 'kv' | 'terms' | 'audit'>} services - Account services
+ * @param {DeviceOwner} owner - Who started the sign-in
+ * @param {DeviceStart} input - Sign-in destination
+ * @param {{id?:string, expectedDir?:string, secret:string,
+ * expiresAt:number|null}} login - Verified credentials and prior account
+ * @returns {Promise<string>} The saved account id
+ */
+export const saveSignIn = (services, owner, input, login) =>
+  services.kv.transaction(async () => {
+    const { id, expectedDir, secret, expiresAt } = login;
+    const { label, host, hostType, method = 'oauth', apiUrl = null } = input;
+    let account;
+    if (id) {
+      account = await services.git.updateAccount(
+        id,
+        {
+          secret,
+          expiresAt,
+          ...(method === 'cli' && { apiUrl }),
+        },
+        expectedDir
+      );
+    } else {
+      account = await services.git.createAccount({
+        label,
+        host,
+        hostType,
+        apiUrl,
+        method,
+        clientId: method === 'oauth' ? input.clientId : undefined,
+        secret,
+        expiresAt,
+        isDefault: input.isDefault ?? false,
+      });
+    }
+    if (owner.receipt) {
+      await recordTerms(services, owner.receipt, account.id);
+    }
+    await services.audit.record({
+      actor: owner.actor,
+      via: method === 'cli' ? 'cli-login' : 'device-flow',
+      action: id ? 'git.account.update' : 'git.account.create',
+      target: account.id,
+      data: { label, host, method },
+    });
+    return account.id;
+  });

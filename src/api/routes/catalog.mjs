@@ -1,4 +1,12 @@
+import { z } from 'zod';
+
 import { forbidden } from '#core/errors.mjs';
+import {
+  acceptance,
+  requireTerms,
+  recordTerms,
+  termsBody,
+} from '#integrations/terms.mjs';
 import {
   catalogBody,
   changeCatalog,
@@ -6,12 +14,23 @@ import {
   suspicious,
   namespace,
 } from '#services/catalog.mjs';
+import { bundledSkills } from '#services/market-sources.mjs';
+import { compareVersions } from '#updates/versions.mjs';
+import { connectionKind } from '#web/lib/terms.mjs';
 
 import { requireAdmin } from '../auth/guard.mjs';
 import { authOf, audit, mountRoutes, validate } from '../helpers.mjs';
 
 /** @import {FastifyInstance} from 'fastify' */
 /** @import {RouteContext,RouteSpec} from '../types.d.ts' */
+
+export const catalogRequest = z.union(
+  catalogBody.options.map(schema =>
+    ['save', 'sync', 'install'].includes(schema.shape.action.value)
+      ? schema.safeExtend(acceptance.shape)
+      : schema
+  )
+);
 
 const admin = requireAdmin();
 /** @type {RouteSpec[]} */
@@ -36,7 +55,13 @@ const routes = [
               return { id, ...snapshot };
             })
         );
-        return { ...catalog, jobs, warning: suspicious(catalog ?? {}) };
+        return {
+          ...catalog,
+          bundled:
+            catalog?.sources?.vespiary === false ? undefined : bundledSkills(),
+          jobs,
+          warning: suspicious(catalog ?? {}),
+        };
       },
   },
   {
@@ -49,7 +74,14 @@ const routes = [
        * @param ctx - Services
        * @param request - Owner request
        */ async (ctx, request) => {
-        const input = validate(catalogBody, request.body, 'body');
+        const body = termsBody(request.body);
+        const input = validate(catalogRequest, body, 'body');
+        const kind = connectionKind('/mcp-servers', input);
+        /** @type {Awaited<ReturnType<typeof requireTerms>>|undefined} */
+        let receipt;
+        if (kind) {
+          receipt = await requireTerms(ctx.services, request, '/mcp-servers');
+        }
         if (
           input.action === 'hub' &&
           input.hub.trustUnsigned !== undefined &&
@@ -59,30 +91,42 @@ const routes = [
             'Changing unsigned trust requires an owner passkey session'
           );
         }
-        let data = {};
-        if (input.action === 'hub') {
-          data = { trustUnsigned: input.hub.trustUnsigned ?? false };
-        } else if (input.action === 'install') {
-          data = input;
-        }
-        let target;
-        if ('name' in input) {
-          target = input.name;
-        } else {
-          target = input.action === 'hub' ? input.hub.name : input.server.name;
-        }
+        const target = targetOf(input);
         await audit(ctx.services, request, {
           action: `${namespace}.request`,
           target,
           data: { action: input.action },
         });
-        const result = await changeCatalog(ctx.services, input);
-        await audit(ctx.services, request, {
-          action: `mcp-server.${input.action}`,
-          target,
-          data,
-        });
-        return { ok: true, ...result };
+        let details = {};
+        /** Commit local changes, approvals and their history together. */
+        const apply = async () => {
+          const result = await changeCatalog(ctx.services, input, state => {
+            details = transition(input, state);
+          });
+          if (receipt) {
+            await recordTerms(ctx.services, receipt, target);
+          }
+          await audit(ctx.services, request, {
+            action: `mcp-server.${input.action}`,
+            target,
+            data: { ...auditData(input), ...details },
+          });
+          return { ok: true, ...result };
+        };
+        try {
+          // Fetch remote publications outside a store transaction.
+          if (input.action === 'refresh' || input.action === 'sync') {
+            return await apply();
+          }
+          return await ctx.services.kv.transaction(apply);
+        } catch (error) {
+          await audit(ctx.services, request, {
+            action: 'mcp-server.failure',
+            target,
+            data: { ...details, attempt: input.action },
+          });
+          throw error;
+        }
       },
   },
 ];
@@ -91,4 +135,86 @@ const routes = [
  * @param {RouteContext} ctx - Services */
 export async function registerCatalogRoutes(app, ctx) {
   mountRoutes(app, ctx, routes);
+}
+
+/** Keep acknowledgement fields out of both audit and installation history.
+ * @param {import('#services/hub-index.mjs').Action} input - Catalog action */
+function auditData(input) {
+  if (input.action === 'hub') {
+    return { trustUnsigned: input.hub.trustUnsigned ?? false };
+  }
+  if (input.action === 'install') {
+    const { action, hub, name, checksum, global, projects } = input;
+    return { action, hub, name, checksum, global, projects };
+  }
+  return {};
+}
+
+/** @param {import('#services/hub-index.mjs').Action} input - Catalog action */
+function targetOf(input) {
+  if ('name' in input) {
+    return input.name;
+  }
+  return input.action === 'hub' ? input.hub.name : input.server.name;
+}
+
+/** @param {import('#services/hub-index.mjs').Action} input - Reviewed action
+ * @param {Awaited<ReturnType<typeof readCatalog>>} state - Prior declarations */
+function transition(input, state) {
+  if (input.action === 'source') {
+    return { enabled: input.enabled };
+  }
+  if (input.action === 'save') {
+    return {
+      kind: 'server',
+      before: state?.servers[input.server.name]?.server.version,
+      after: input.server.version,
+    };
+  }
+  if (input.action === 'remove') {
+    return {
+      kind: input.kind,
+      before:
+        input.kind === 'skills'
+          ? state?.skills[input.name]?.skill.version
+          : state?.servers[input.name]?.server.version,
+    };
+  }
+  if (input.action !== 'install' && input.action !== 'scope') {
+    return {};
+  }
+  return pinTransition(input, state ?? { servers: {}, skills: {}, hubs: {} });
+}
+/** @param {Extract<import('#services/hub-index.mjs').Action,{checksum:string}>} input - Pin
+ * @param {NonNullable<Awaited<ReturnType<typeof readCatalog>>>} state - Prior catalog */
+function pinTransition(input, state) {
+  if (input.action === 'scope') {
+    const version = state.skills[input.name]?.skill.version;
+    return { kind: 'skill', before: version, after: version, rollback: false };
+  }
+  const hub =
+    input.hub === 'vespiary' ? bundledSkills() : state.hubs[input.hub];
+  const pin = hub?.items.find(
+    row => row.name === input.name && row.checksum === input.checksum
+  );
+  const server = pin && 'server' in pin;
+  const before = server
+    ? state.servers[input.name]?.server.version
+    : state.skills[input.name]?.skill.version;
+  const after = server ? pin.server.version : pin?.version;
+  const rollback = state.history?.some(
+    row =>
+      row.hub === input.hub &&
+      row.name === input.name &&
+      row.checksum === input.checksum &&
+      before &&
+      after &&
+      compareVersions(after, before) < 0
+  );
+  return {
+    kind: server ? 'server' : 'skill',
+    before,
+    after,
+    rollback: Boolean(rollback),
+  };
 }

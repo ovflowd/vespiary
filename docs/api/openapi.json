@@ -923,8 +923,17 @@
           "Status"
         ],
         "summary": "Read the audit log",
-        "description": "Roles: `admin`.\n\nAdmin changes, most recently published first. `actorPersonId` identifies the person behind the actor label when recorded. Search actor, action or target. Dates are inclusive UTC days. Pass next as before until next is null.",
+        "description": "Roles: `admin`.\n\nAdmin changes, most recently published first. `actorPersonId` identifies the person behind the actor label when recorded. Set area=integrations to read installation history, which survives audit cleanup. Search actor, action or target. Dates are inclusive UTC days. Pass next as before until next is null.",
         "parameters": [
+          {
+            "name": "area",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "integrations"
+            }
+          },
           {
             "name": "search",
             "in": "query",
@@ -1021,6 +1030,15 @@
         "summary": "Follow the audit log",
         "description": "Roles: `admin`.\n\nSends matching audit entries as audit events in commit order. Pass the newest matching ID as after to follow a page, or omit it to replay all matches. If the cursor has expired, replay starts at the oldest retained match. Filters follow the audit list, including inclusive UTC dates.",
         "parameters": [
+          {
+            "name": "area",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "integrations"
+            }
+          },
           {
             "name": "search",
             "in": "query",
@@ -8878,13 +8896,72 @@
           "Settings"
         ],
         "summary": "Manage MCP policies, verified installs and hub bundles",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nFor save and sync include the MCP terms challenge. For install include a skill challenge for the bundled vespiary collection or a marketplace challenge for custom hubs. Supply challengeId, accepted and termsVersion alongside the action. To save, replace or remove an installed server, supply its current revision as reviewedRevision. Omit it only for a new server. To remove a skill, supply the installed hub and checksum. Missing or stale installation details return HTTP 409. Review source, launch and tool changes before installing another version. Existing scope and policies for matching tools are preserved.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "oneOf": [
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "source"
+                      },
+                      "name": {
+                        "type": "string",
+                        "enum": [
+                          "ollama",
+                          "vespiary",
+                          "registry"
+                        ]
+                      },
+                      "enabled": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "name",
+                      "enabled"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "sync"
+                      },
+                      "name": {
+                        "type": "string",
+                        "const": "registry"
+                      },
+                      "challengeId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "accepted": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "termsVersion": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "name",
+                      "challengeId",
+                      "accepted",
+                      "termsVersion"
+                    ],
+                    "additionalProperties": false
+                  },
                   {
                     "type": "object",
                     "properties": {
@@ -9149,11 +9226,30 @@
                             "additionalProperties": false
                           }
                         ]
+                      },
+                      "reviewedRevision": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "challengeId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "accepted": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "termsVersion": {
+                        "type": "string",
+                        "minLength": 1
                       }
                     },
                     "required": [
                       "action",
-                      "server"
+                      "server",
+                      "challengeId",
+                      "accepted",
+                      "termsVersion"
                     ],
                     "additionalProperties": false
                   },
@@ -9167,6 +9263,14 @@
                       "hub": {
                         "type": "object",
                         "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "servers",
+                              "skills",
+                              "mixed"
+                            ]
+                          },
                           "name": {
                             "type": "string",
                             "pattern": "^[a-z][a-z0-9-]{0,62}$"
@@ -9297,14 +9401,87 @@
                     "properties": {
                       "action": {
                         "type": "string",
-                        "enum": [
-                          "install",
-                          "scope"
-                        ]
+                        "const": "install"
                       },
                       "hub": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                          },
+                          {
+                            "type": "string",
+                            "const": "vespiary"
+                          }
+                        ]
+                      },
+                      "name": {
                         "type": "string",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                      },
+                      "checksum": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "global": {
+                        "type": "boolean"
+                      },
+                      "projects": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^[\\w-]{1,100}$"
+                        },
+                        "additionalProperties": {
+                          "type": "boolean"
+                        }
+                      },
+                      "reviewedRevision": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "challengeId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "accepted": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "termsVersion": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "hub",
+                      "name",
+                      "checksum",
+                      "challengeId",
+                      "accepted",
+                      "termsVersion"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "scope"
+                      },
+                      "hub": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                          },
+                          {
+                            "type": "string",
+                            "const": "vespiary"
+                          }
+                        ]
                       },
                       "name": {
                         "type": "string",
@@ -9354,6 +9531,26 @@
                       "name": {
                         "type": "string",
                         "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                      },
+                      "reviewedRevision": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "hub": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                          },
+                          {
+                            "type": "string",
+                            "const": "vespiary"
+                          }
+                        ]
+                      },
+                      "checksum": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
                       }
                     },
                     "required": [

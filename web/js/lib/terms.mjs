@@ -232,6 +232,8 @@ export const connectionKind = (path, body) => {
       return body.kind;
     case '/runners':
       return body.kind === 'github' ? 'github-actions' : body.kind;
+    case '/mcp-servers':
+      return catalogKind(body);
     case '/models/pull':
       return body.runtime ?? 'ollama';
     case '/messaging/channels':
@@ -286,6 +288,17 @@ export const settingsTerms = reviews => {
     ? { termsByKind: Object.fromEntries(reviews) }
     : undefined;
 };
+
+/** @param {any} body - Owner action */
+function catalogKind(body) {
+  if (body?.action === 'save' || body?.action === 'sync') {
+    return 'mcp';
+  }
+  if (body?.action === 'install') {
+    return body.hub === 'vespiary' ? 'skill' : 'marketplace';
+  }
+  return null;
+}
 
 /** Recognize older launch errors, including the CLI notice on its own.
  * @param {string} error - Start failure

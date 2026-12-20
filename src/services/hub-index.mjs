@@ -6,6 +6,8 @@ import { z } from 'zod';
 import { invalid } from '#core/errors.mjs';
 import { readTextFile } from '#core/fs.mjs';
 
+import { canonical } from './canonical.mjs';
+
 const name = z
   .string()
   .regex(/^[a-z][a-z0-9-]{0,62}$/)
@@ -61,6 +63,7 @@ export const serverSchema = z.discriminatedUnion('transport', [
   z.strictObject({ ...common, transport: z.literal('http'), url: https }),
 ]);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const reviewedRevision = digest.optional();
 const path = z
   .string()
   .max(200)
@@ -81,44 +84,51 @@ const signed = z.strictObject({
   entries: items,
   signature: z.base64().length(88),
 });
+const directory = z
+  .string()
+  .regex(/^\/[^\0]+$/)
+  .max(2048);
 const hub = z.strictObject({
+  kind: z.enum(['servers', 'skills', 'mixed']).optional(),
   name,
-  url: z.union([
-    https,
-    z
-      .string()
-      .regex(/^\/[^\0]+$/)
-      .max(2048),
-    z.literal('offline'),
-  ]),
+  url: z.union([https, directory, z.literal('offline')]),
   keys: z.array(z.string().min(1).max(1024)).min(1).max(16).optional(),
   revoked: z.array(digest).max(128).optional(),
   key: z.string().min(1).max(1024).optional(),
   ref: id.optional(),
   trustUnsigned: z.boolean().optional(),
 });
+const bundle = z.string().max(702000);
+const save = { server: serverSchema, reviewedRevision };
+const pin = {
+  hub: z.union([name, z.literal('vespiary')]),
+  name,
+  checksum: digest,
+  global: scope.global.optional(),
+  projects: scope.projects.optional(),
+};
+
 export const catalogBody = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('save'), server: serverSchema }),
+  z.strictObject({
+    action: z.literal('source'),
+    name: z.enum(['ollama', 'vespiary', 'registry']),
+    enabled: z.boolean(),
+  }),
+  z.strictObject({ action: z.literal('sync'), name: z.literal('registry') }),
+  z.strictObject({ action: z.literal('save'), ...save }),
   z.strictObject({ action: z.literal('hub'), hub }),
   z.strictObject({ action: z.literal('refresh'), name }),
-  z.strictObject({
-    action: z.literal('import'),
-    name,
-    bundle: z.string().max(702000),
-  }),
+  z.strictObject({ action: z.literal('import'), name, bundle }),
   z.strictObject({ action: z.literal('export'), name }),
-  z.strictObject({
-    action: z.enum(['install', 'scope']),
-    hub: name,
-    name,
-    checksum: digest,
-    global: scope.global.optional(),
-    projects: scope.projects.optional(),
-  }),
+  z.strictObject({ action: z.literal('install'), ...pin, reviewedRevision }),
+  z.strictObject({ action: z.literal('scope'), ...pin }),
   z.strictObject({
     action: z.literal('remove'),
     kind: z.enum(['servers', 'skills', 'hubs']),
     name,
+    reviewedRevision,
+    hub: pin.hub.optional(),
+    checksum: digest.optional(),
   }),
 ]);
 
@@ -241,20 +251,6 @@ export async function refresh(source) {
   return Buffer.concat(chunks).toString();
 }
 
-/** Sort object keys recursively for publisher-independent signatures.
- * @param {unknown} value - JSON data */
-export function canonical(value) {
-  return JSON.stringify(value, (_, v) =>
-    v && typeof v === 'object' && !Array.isArray(v)
-      ? Object.fromEntries(
-          Object.keys(v)
-            .toSorted()
-            .map(k => [k, v[k]])
-        )
-      : v
-  );
-}
-
 /** @param {Hub} source - Owner trust settings
  * @param {string} index - Complete publication */
 export function inspectIndex(source, index) {
@@ -281,6 +277,12 @@ export function inspectIndex(source, index) {
     throw invalid('Malformed hub entries');
   }
   const previews = result.data.map(row => {
+    if (
+      (source.kind === 'servers' && !('server' in row)) ||
+      (source.kind === 'skills' && 'server' in row)
+    ) {
+      throw invalid('Unexpected publication kind');
+    }
     if (!('server' in row)) {
       return checkSkill(row, key);
     }

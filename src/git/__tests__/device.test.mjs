@@ -126,6 +126,44 @@ describe('git device sign-in', () => {
     devices.stop();
   });
 
+  it('keeps device account creation and re-sign-in in Activity after audit pruning', async () => {
+    await using t = await createTestServices();
+    const host = github([
+      { access_token: 'ghu_first' },
+      { access_token: 'ghu_second' },
+    ]);
+    const devices = createDeviceFlows({
+      services: t.services,
+      host: { fetch: host.fetch, now: () => NOW },
+      log: { warn() {} },
+    });
+    try {
+      for (let i = 0; i < 2; i++) {
+        const start = await devices.start('admin', {
+          label: 'me',
+          host: 'github.com',
+          hostType: 'github',
+          clientId: 'Iv1.abc',
+        });
+        const done = await devices.pollNow(start.id, 'admin');
+        assert.equal(done.state, 'done');
+      }
+      const account = await t.services.git.getAccount('me');
+      await t.services.audit.prune(Number.MAX_SAFE_INTEGER);
+      const history = await t.services.audit.list({ area: 'integrations' });
+      assert.deepEqual(
+        history.map(row => [row.action, row.target, row.actor, row.via]),
+        [
+          ['git.account.update', account.id, 'admin', 'device-flow'],
+          ['git.account.create', account.id, 'admin', 'device-flow'],
+        ]
+      );
+      assert.doesNotMatch(JSON.stringify(history), /ghu_/);
+    } finally {
+      devices.stop();
+    }
+  });
+
   it('keeps the client secret of an account signed in again without one', async () => {
     await using t = await createTestServices();
     const host = github([

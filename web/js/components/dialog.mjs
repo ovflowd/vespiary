@@ -72,13 +72,14 @@ const ModalBody = ({ header, children, onSubmit, busy }) => {
  * natively.
  *
  * @param
- * {{ open: boolean, title: Markup, onClose: () => void, children: Markup, wide?: boolean | 'full', onSubmit?: (event: SubmitEvent) => void, busy?: boolean, actions?: Markup, focusTitle?: boolean, focusClose?: boolean, class?: string }}
+ * {{ open: boolean, title: Markup, onClose: () => void, children: Markup, wide?: boolean | 'full', onSubmit?: (event: SubmitEvent) => void, keepMounted?: boolean, busy?: boolean, actions?: Markup, focusTitle?: boolean, focusClose?: boolean, class?: string }}
  * props - Whether it is open, its title, close handler, content, width
  * (`full` for nearly the whole screen), `onSubmit` to make the body a form,
  * `busy` to lock that form during saves,
  * small buttons beside the title, `focusTitle` to focus the title on open
  * instead of the first control, for a dialog whose first control is a link
- * or a copy button that should not look picked, `focusClose` to start on Close, and extra classes
+ * or a copy button that should not look picked, `focusClose` to start on Close,
+ * `keepMounted` to preserve form state on close, and extra classes
  * @returns {Markup} The dialog element
  */
 export const Modal = ({
@@ -92,6 +93,7 @@ export const Modal = ({
   actions,
   focusTitle,
   focusClose,
+  keepMounted,
   class: extra,
 }) => {
   const ref = useRef(/** @type {HTMLDialogElement | null} */ (null));
@@ -107,9 +109,7 @@ export const Modal = ({
           dialog.querySelector(`#${CSS.escape(titleId)}`)
         )?.focus();
       }
-    }
-
-    if (!open && dialog?.open) {
+    } else if (!open && dialog?.open) {
       dialog.close();
     }
   }, [open]);
@@ -144,7 +144,7 @@ export const Modal = ({
     onClose=${() => open && ref.current?.isConnected && !ref.current.open && onClose()}
     onCancel=${cancel}
   >
-    ${open ? html`<${ModalBody} header=${header} onSubmit=${onSubmit} busy=${busy}>${children}<//>` : null}
+    ${open || keepMounted ? html`<${ModalBody} header=${header} onSubmit=${onSubmit} busy=${busy}>${children}<//>` : null}
   </dialog>`;
 };
 

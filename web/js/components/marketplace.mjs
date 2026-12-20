@@ -5,6 +5,7 @@ import { SearchField, SelectField } from './fields.mjs';
 import { FilterChips } from './filter-chips.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
 import { FilterBar } from './list-controls.mjs';
+import { Markdown } from './markdown.mjs';
 import { useRecords } from './pagination.mjs';
 import { Skeleton } from './skeleton.mjs';
 import { Badge, Card, Empty, Loaded } from './ui.mjs';
@@ -100,13 +101,13 @@ export const browseQuery = (raw, categories, filters) => {
  * @param {{items:Listing[],path:string,query:URLSearchParams}} props - Visible entries
  * @returns {Markup} Links back to the same catalogue state
  */
-const Results = ({ items, path, query }) => html`
+export const Results = ({ items, path, query }) => html`
   <div class="market-list">
     ${items.map(
       item =>
         html`<a
           class="market-entry"
-          href=${catalogueHref(`${path}/${encodeURIComponent(item.id)}`, query)}
+          href=${item.destination ? href(item.destination) : catalogueHref(`${item.path ?? path}/${encodeURIComponent(item.id)}`, query)}
         >
           <${IntegrationIcon} kind=${item.icon} group=${item.category} />
           <span class="market-copy"
@@ -198,20 +199,43 @@ export const Marketplace = ({
 };
 
 /**
- * @param {{item:Listing,action:Markup,metadata:Markup,children:Markup}} props - Item and controls
+ * @param {{item:any,action:Markup,metadata:Markup,children:Markup}} props - Item and controls
  * @returns {Markup} Detail header, variants and installation metadata
  */
 export const MarketplaceDetail = ({ item, action, metadata, children }) =>
-  html` <div class="row between">
-      <div class="row">
-        <${IntegrationIcon} kind=${item.icon} group=${item.category} />
-        <h2>${item.name}</h2>
-        <${Tags} item=${item} />
+  html`<header class="market-hero stack">
+      <div class="row between">
+        <div class="row">
+          <${IntegrationIcon} kind=${item.icon} group=${item.category} />
+          <div>
+            <h2>${item.name}</h2>
+            <span class="muted small"
+              >${item.publisher ?? item.source ?? 'Vespiary'} ·
+              ${item.status ?? (item.publisher ? 'Unverified' : 'Built-in catalogue')}
+              ${item.version}</span
+            >
+          </div>
+        </div>
+        <div class="row">${action}</div>
       </div>
-      <div class="row">${action}</div>
-    </div>
-    <p class="muted">${item.description}</p>
+      <div class="row">
+        <${Badge}>${item.kindLabel ?? item.category}<//><${Tags} item=${item} />
+      </div>
+      <div class="small muted">
+        ${[item.license ?? 'Check publisher license', item.hub, item.updatedAt, item.size, Number.isFinite(item.installCount) ? `${item.installCount} installs` : null].filter(Boolean).join(' · ')}
+      </div>
+    </header>
     <div class="market-detail">
-      <div class="stack">${children}</div>
+      <div class="stack">
+        <h3>Overview</h3>
+        <p>${item.description}</p>
+        ${item.files?.['SKILL.md'] ? html`<${Markdown} text=${item.files['SKILL.md']} />` : null}
+        ${children}
+        <h3>Related</h3>
+        <a
+          href=${href(`/integrations/marketplace?category=${encodeURIComponent(item.category)}`)}
+          >Browse similar integrations</a
+        >
+      </div>
       <${Card} title="Details">${metadata}<//>
     </div>`;

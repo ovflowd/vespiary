@@ -1,8 +1,7 @@
 import { useState } from 'preact/hooks';
 
-import { SelectField } from '../../components/fields.mjs';
+import { CheckField, SelectField } from '../../components/fields.mjs';
 import {
-  Marketplace,
   MarketplaceDetail,
   catalogueHref,
 } from '../../components/marketplace.mjs';
@@ -12,169 +11,58 @@ import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { location, href, jobPath } from '../../lib/router.mjs';
-import { History, download, Editor, Mirror, unsignedWarning } from './hubs.mjs';
+import { download, Editor, unsignedWarning } from './hubs.mjs';
+import { actionFor, listings, removalFor, starters } from './listings.mjs';
 import { Policies } from './policies.mjs';
 
 const path = '/integrations/marketplace';
-const categories = { servers: 'MCP servers', skills: 'Skills' };
-const starters = [
-  {
-    name: 'filesystem',
-    description: 'Browse files under an allowed directory.',
-    publisher: 'Model Context Protocol',
-    command: 'mcp-server-filesystem',
-    args: ['.'],
-    tools: [{ name: 'list_directory', description: 'List a directory' }],
-  },
-  {
-    name: 'git',
-    description: 'Inspect repository history.',
-    publisher: 'Model Context Protocol',
-    command: 'mcp-server-git',
-    args: [],
-    tools: [{ name: 'git_log', description: 'Read the commit log' }],
-  },
-].map(server => ({
-  ...server,
-  transport: 'stdio',
-  version: 'local',
-  env: {},
-  global: false,
-  projects: {},
-  jobs: {},
-  tags: ['local'],
-}));
-const examples = ['pdf', 'docx', 'xlsx'].map(name => ({
-  name,
-  publisher: 'Anthropic',
-  description: `Work with ${name.toUpperCase()} documents. Add an owner-reviewed hub to install.`,
-  tags: ['documents'],
-  version: 'Reference',
-}));
 
-/** @param {any} data - Owner catalog */
-export function listings(data) {
-  /** @type {any[]} */
-  const items = [];
-  /** @param {any} value - Declaration
-   * @param {string} category - Filter
-   * @param {any} entry - Installed state
-   * @param {string} [hub] - Index */
-  const add = (value, category, entry, hub = '') => {
-    const installed = !!entry;
-    items.push({
-      ...value,
-      entry,
-      scope: category === 'skills' ? data.skills?.[value.name] : undefined,
-      jobs: (data.jobs ?? []).filter((/** @type {any} */ job) =>
-        job[category]?.some((/** @type {any} */ row) => row.name === value.name)
-      ),
-      hub,
-      id: [category, hub, value.name, value.checksum].join('_'),
-      category,
-      icon: 'integrations',
-      count: Number(installed),
-      recent: 0,
-      meta: [
-        value.publisher,
-        value.version,
-        installed ? 'Installed' : value.status,
-      ]
-        .filter(Boolean)
-        .join(' · '),
-    });
-  };
-  for (const server of starters) {
-    if (!data.servers?.[server.name]) {
-      add(server, 'servers', null);
-    }
+export { actionFor, listings };
+/** @param {any} item - Selected publication
+ * @param {any} initial - Proposed action */
+function declaration(item, initial) {
+  if (item.registry) {
+    return { packages: item.packages, remotes: item.remotes };
   }
-  for (const entry of Object.values(data.servers ?? {})) {
-    add(entry.server, 'servers', entry);
-  }
-  for (const entry of Object.values(data.skills ?? {})) {
-    add(entry.skill, 'skills', entry, entry.hub);
-  }
-  for (const [hub, index] of Object.entries(data.hubs ?? {})) {
-    for (const skill of index.items) {
-      if (
-        !items.some(row => row.hub === hub && row.checksum === skill.checksum)
-      ) {
-        if (skill.server) {
-          add({ ...skill.server, ...skill }, 'servers', null, hub);
-        } else {
-          add(skill, 'skills', null, hub);
-        }
-      }
-    }
-  }
-  for (const skill of examples) {
-    if (
-      !items.some(row => row.category === 'skills' && row.name === skill.name)
-    ) {
-      add(skill, 'skills', null);
-    }
-  }
-  return items;
+  return (
+    item.entry?.server ??
+    item.update?.server ??
+    item.server ??
+    item.files ??
+    initial.server
+  );
 }
 
-/** @param {any} item - Selected version */
-export function actionFor(item) {
-  const { entry, hub, name, checksum, category } = item;
-  const server = category === 'servers';
-  const initial =
-    server && !hub
-      ? {
-          action: 'save',
-          server: entry?.server ?? starters.find(s => s.name === name),
-        }
-      : {
-          action: entry ? 'scope' : 'install',
-          hub,
-          name,
-          checksum,
-          ...(server ? { global: false, projects: {} } : {}),
-        };
-  return initial;
-}
 /** @param {{item:any,apply:(input:any)=>void}} props - Selected item */
 const Detail = ({ item, apply }) => {
-  const { entry, hub, name, category } = item;
+  const { entry, category } = item;
   const server = category === 'servers';
   const initial = actionFor(item);
+  const label = item.scope ? 'Update' : 'Install';
   return html`<a href=${catalogueHref(path, location.value.query)}
       >Back to marketplace</a
     >
     <${MarketplaceDetail}
       item=${item}
-      metadata=${html`<p>${item.meta}</p>
-        <p>${item.status}</p>
-        <strong>Available in recent jobs</strong>
-        ${item.jobs.map((/** @type {any} */ job) => html`<p><a href=${href(jobPath(job.id))}>${job.id}</a></p>`)}
-        <p>${entry?.approved ? 'Approved' : ''}</p>`}
-      action=${entry ? html`<button onClick=${() => apply({ action: 'remove', kind: category, name })}>Remove</button>` : null}
+      metadata=${html`<${Facts} item=${item} />`}
+      action=${html`<button class="primary" onClick=${review}>${entry || item.registry ? 'Manage' : label}</button>`}
     >
+      <h3>Capabilities and permissions</h3>
+      <p>
+        ${server ? 'Review commands, network endpoints, tools and secret references. File access depends on sandbox policy.' : 'Instructions can direct agents to use their existing file, network and tool access.'}
+      </p>
       <strong
         >Untrusted content. Review instructions, access and scope before
         approval.</strong
       >
+      <h3>Versions and changes</h3>
+      <p>${item.version} · ${item.changelog ?? 'No release notes supplied.'}</p>
+      ${item.related?.map((/** @type {any} */ row) => html`<a href=${href(`${path}/${encodeURIComponent(row.id)}`)}>Review ${row.version}</a>`)}
+      <h3 id="review-pin" tabindex="-1">Review installation</h3>
+      ${entry ? html`<button onClick=${() => apply(removalFor(item))}>Remove</button>` : null}
       <${PinApproval} item=${item} apply=${apply} />
-      <pre>
-${JSON.stringify(entry?.server ?? item.server ?? item.files ?? item.tools, null, 2)}</pre>
-      ${initial.server ? html`<${Policies} key=${entry?.revision} server=${initial.server} apply=${apply} />` : null}
-      ${
-        server || hub
-          ? html`<p>
-                Set global for all projects or map project IDs to true or false
-                in projects.
-              </p>
-              <${Scope} scope=${item.scope} initial=${initial} apply=${apply} />
-              <details>
-                <summary>Edit declaration</summary>
-                <${Editor} initial=${initial} apply=${apply} />
-              </details>`
-          : null
-      }
+      <pre>${JSON.stringify(declaration(item, initial), null, 2)}</pre>
+      <${InstallControls} item=${item} initial=${initial} apply=${apply} />
     <//>`;
 };
 
@@ -205,6 +93,12 @@ const Catalog = ({ id }) => {
   const data = resource.data ?? {};
   const items = listings(data);
   const item = items.find(row => row.id === id);
+  if (item) {
+    item.related = items.filter(
+      row =>
+        row !== item && row.name === item.name && row.category === item.category
+    );
+  }
   const [message, set] = useState('');
   /** @param {any} input - Owner action */
   const apply = async input => {
@@ -232,27 +126,8 @@ const Catalog = ({ id }) => {
     ${
       item
         ? html`<${Detail} item=${item} apply=${apply} />`
-        : html`
-            <${Marketplace}
-              items=${items}
-              categories=${categories}
-              path=${path}
-              loading=${resource.loading}
-            />
-            <${History} rows=${data.history ?? []} />
-            <${Card} title="Skill and MCP hubs">
-              ${Object.keys(data.hubs ?? {}).map(name => html`<${Mirror} key=${name} hub=${data.hubs[name]} apply=${apply} />`)}
-              <p>
-                Use an HTTPS index, absolute directory on the daemon, or offline
-                as the URL. Add trusted PEM keys in keys and revoked
-                fingerprints in revoked.
-              </p>
-              <${Editor}
-                initial=${{ action: 'hub', hub: { name: 'example', url: 'https://example.org/index.json' } }}
-                apply=${apply}
-              />
-            <//>
-          `
+        : !resource.loading &&
+          html`<a href=${href(path)}>Back to marketplace</a>`
     }
   </div>`;
 };
@@ -311,3 +186,65 @@ const Scope = ({ scope, initial, apply }) => {
       ${active ? 'Disable' : 'Enable'}${initial.server ? ' and request approval' : ' pinned version'}
     </button>`;
 };
+
+/** Move to the declaration before applying any changes. */
+const review = () => document.getElementById('review-pin')?.focus();
+/** @param {{item:any,initial:any,apply:(input:any)=>void}} props - Reviewed settings */
+function InstallControls({ item, initial, apply }) {
+  const { hub } = item;
+  const server = item.category === 'servers';
+  const [reviewed, setReviewed] = useState('');
+  if (item.update?.changes.length && reviewed !== item.update.revision) {
+    return html`<strong>Review changes to the saved configuration</strong>
+      <ul>
+        ${item.update.changes.map((/** @type {string} */ change) => html`<li>${change}</li>`)}
+      </ul>
+      <details>
+        <summary>Current configuration</summary>
+        <pre>${JSON.stringify(item.scope, null, 2)}</pre>
+      </details>
+      <${CheckField}
+        label="I reviewed these changes"
+        checked=${false}
+        onChange=${() => setReviewed(item.update.revision)}
+      />`;
+  }
+  if (item.registry) {
+    return html`<p>
+        Supply a local name, reviewed command and tools from the publisher. This
+        directory does not verify launch settings.
+      </p>
+      <${Editor}
+        initial=${{ action: 'save', server: { ...starters[0], name: '', command: '', args: [], tools: [], publisher: item.publisher, description: item.description, version: item.version } }}
+        apply=${apply}
+      />`;
+  }
+  return html`
+    ${initial.server ? html`<${Policies} initial=${initial} apply=${apply} />` : null}
+    ${
+      server || hub
+        ? html`<p>
+              Set global for all projects or map project IDs to true or false in
+              projects.
+            </p>
+            <${Scope} scope=${item.scope} initial=${initial} apply=${apply} />
+            <details>
+              <summary>Edit declaration</summary>
+              <${Editor} initial=${initial} apply=${apply} />
+            </details>`
+        : null
+    }
+  `;
+}
+
+/** @param {{item:any}} props - Source and recent usage */
+function Facts({ item }) {
+  const { hub, entry } = item;
+  return html`<p>${hub || 'Local declaration'}</p>
+    ${item.sourceUrl?.startsWith('https://') ? html`<a href=${item.sourceUrl}>Source ↗</a>` : null}
+    <p>${item.meta}</p>
+    <p>${item.status}</p>
+    <strong>Available in recent jobs</strong>
+    ${item.jobs.map((/** @type {any} */ job) => html`<p><a href=${href(jobPath(job.id))}>${job.id}</a></p>`)}
+    <p>${entry?.approved ? 'Approved' : ''}</p>`;
+}

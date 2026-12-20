@@ -1,13 +1,33 @@
 # Job MCP servers
 
-Open Integrations → MCP servers & Skills. Select a template and edit its JSON.
+Open Integrations → Marketplace → MCP servers. Select a template and edit its JSON.
 The executable must already exist in the sandbox. Save, then review the command,
 arguments, scope and tool descriptions before approving the exact revision.
 Every edit resets approval. Existing jobs keep their settings.
 
+When you install another version from a hub, the server keeps its global, project
+and job settings, its default policy and overrides for tools with matching names.
+Review the proposed declaration before installing. If the source, launch settings
+or tool list changes, confirm the differences first. Removed tools lose their
+overrides. For CLI updates, include the installed server's `revision` from
+`vespiary mcp-servers ls` as `reviewedRevision` in the install action after
+reviewing these changes. Omit `global` and `projects` to keep the current scope.
+
+Under **Manage hubs**, select **Refresh MCP Registry** to request up to 50 latest
+listings from the [official directory](https://registry.modelcontextprotocol.io/docs).
+The directory publishes metadata. Supply a local name, launch details and reviewed tools
+in the editor before requesting approval. No package is executed on refresh.
+
 The admin CLI uses `vespiary mcp-servers ls` and
 `vespiary mcp-servers apply action.json`. These call GET and POST on
-`/api/v1/mcp-servers`. Example action file for an HTTPS endpoint:
+`/api/v1/mcp-servers`. For save, install and registry sync actions the CLI asks for
+[terms acknowledgement](legal.md). In scripts use `--accept-terms` after reviewing the terms.
+When saving, replacing or removing an installed server, include its `revision` from
+`vespiary mcp-servers ls` as `reviewedRevision` alongside `action`. If the request
+returns HTTP 409, reload the declaration and reapply your edits to the current
+version. Omit `reviewedRevision` when creating a server.
+
+Here is an example action file for a new HTTPS endpoint.
 
 ```json
 {

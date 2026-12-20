@@ -1,5 +1,9 @@
 /**
  * @typedef {object} Listing
+ * @property {string} [path]
+ * @property {string} [kindLabel]
+ * @property {string} [license]
+ * @property {string} [destination]
  * @property {string} id
  * @property {string} name
  * @property {string} icon
@@ -72,7 +76,13 @@ export const browse = (items, query) => {
      * @returns {boolean} Whether all terms match
      */
     const matchesText = (tags, id) => {
-      const family = [item.id, item.name, item.description, item.category];
+      const family = [
+        item.id,
+        item.name,
+        item.description,
+        item.category,
+        item.meta,
+      ];
       const text = [...family, ...tags, id].join(' ').toLowerCase();
       return (
         (!tag || tags.includes(tag)) && words.every(word => text.includes(word))
@@ -95,6 +105,11 @@ export const browse = (items, query) => {
         ]
       : [];
   });
+  return rank(matches, sort);
+};
+/** @param {{item:Listing,minimum:number}[]} matches - Eligible items
+ * @param {string} sort - Ranking */
+function rank(matches, sort) {
   return matches
     .toSorted((a, b) => {
       if (sort === 'size') {
@@ -112,4 +127,4 @@ export const browse = (items, query) => {
       );
     })
     .map(row => row.item);
-};
+}

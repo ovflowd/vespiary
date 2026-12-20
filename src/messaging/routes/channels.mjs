@@ -104,33 +104,35 @@ const createChannel = async (ctx, request, reply) => {
   );
   const input = validate(createBody, request.body, 'channel');
   const { by } = actorOf(request);
-  let id = input.id;
-  const channels = await updateChannels(
-    ctx,
-    list => {
-      id ??= freeId(list, input.platform);
+  return ctx.services.kv.transaction(async () => {
+    let id = input.id;
+    const channels = await updateChannels(
+      ctx,
+      list => {
+        id ??= freeId(list, input.platform);
 
-      if (list.some(channel => channel.id === id)) {
-        throw conflict(`messaging channel ${id} already exists`);
-      }
+        if (list.some(channel => channel.id === id)) {
+          throw conflict(`messaging channel ${id} already exists`);
+        }
 
-      return [...list, { ...input, id: /** @type {string} */ (id) }];
-    },
-    by
-  );
-  const created = /** @type {ChannelConfig} */ (
-    channels.find(channel => channel.id === id)
-  );
+        return [...list, { ...input, id: /** @type {string} */ (id) }];
+      },
+      by
+    );
+    const created = /** @type {ChannelConfig} */ (
+      channels.find(channel => channel.id === id)
+    );
 
-  await recordTerms(ctx.services, receipt, created.id);
-  await audit(ctx.services, request, {
-    action: 'messaging.channel.create',
-    target: created.id,
-    data: { platform: created.platform },
+    await recordTerms(ctx.services, receipt, created.id);
+    await audit(ctx.services, request, {
+      action: 'messaging.channel.create',
+      target: created.id,
+      data: { platform: created.platform },
+    });
+    reply.status(201);
+
+    return created;
   });
-  reply.status(201);
-
-  return created;
 };
 
 /**
@@ -172,34 +174,36 @@ const getStatus = async (ctx, request) => {
 const patchChannel = async (ctx, request) => {
   const { id } = validate(channelParams, request.params, 'params');
   const patch = validate(patchBody, request.body, 'channel update');
-  const channels = await updateChannels(
-    ctx,
-    list => {
-      const index = list.findIndex(channel => channel.id === id);
-      const current = list[index];
+  return ctx.services.kv.transaction(async () => {
+    const channels = await updateChannels(
+      ctx,
+      list => {
+        const index = list.findIndex(channel => channel.id === id);
+        const current = list[index];
 
-      if (!current) {
-        throw notFound(`messaging channel ${id} not found`);
-      }
+        if (!current) {
+          throw notFound(`messaging channel ${id} not found`);
+        }
 
-      list[index] = patched(current, patch);
+        list[index] = patched(current, patch);
 
-      return list;
-    },
-    actorOf(request).by
-  );
-  const { secrets, ...visible } = patch;
+        return list;
+      },
+      actorOf(request).by
+    );
+    const { secrets, ...visible } = patch;
 
-  await audit(ctx.services, request, {
-    action: 'messaging.channel.update',
-    target: id,
-    data: {
-      ...visible,
-      replacedKeys: secrets ? Object.keys(secrets) : undefined,
-    },
+    await audit(ctx.services, request, {
+      action: 'messaging.channel.update',
+      target: id,
+      data: {
+        ...visible,
+        replacedKeys: secrets ? Object.keys(secrets) : undefined,
+      },
+    });
+
+    return channels.find(channel => channel.id === id);
   });
-
-  return channels.find(channel => channel.id === id);
 };
 
 /**
@@ -213,12 +217,14 @@ const patchChannel = async (ctx, request) => {
 const deleteChannel = async (ctx, request, reply) => {
   const { id } = validate(channelParams, request.params, 'params');
 
-  await removeChannel(ctx, id, actorOf(request).by);
-  await audit(ctx.services, request, {
-    action: 'messaging.channel.delete',
-    target: id,
+  return ctx.services.kv.transaction(async () => {
+    await removeChannel(ctx, id, actorOf(request).by);
+    await audit(ctx.services, request, {
+      action: 'messaging.channel.delete',
+      target: id,
+    });
+    reply.status(204);
   });
-  reply.status(204);
 };
 
 /**

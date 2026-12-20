@@ -1,16 +1,18 @@
-import { useState } from 'preact/hooks';
-
 import { SelectField } from '../../components/fields.mjs';
 import { html } from '../../lib/html.mjs';
+import { useCatalogDraft } from './catalog-draft.mjs';
 const choices = [
   { value: 'ask', label: 'Ask each time' },
   { value: 'once', label: 'Ask once per job' },
   { value: 'allow', label: 'Allow' },
   { value: 'deny', label: 'Deny' },
 ];
-/** @param {{server:any,apply:(input:any)=>void}} props - Reviewed declaration */
-export const Policies = ({ server, apply }) => {
-  const [draft, set] = useState(server);
+/** @param {{initial:any,apply:(input:any)=>void}} props - Reviewed declaration */
+export const Policies = ({ initial, apply }) => {
+  const { action, edit, conflict } = useCatalogDraft(initial);
+  const draft = action.server;
+  /** @param {any} server - Edited policies */
+  const set = server => edit({ ...action, server });
   return html`<fieldset class="stack">
     <legend>Tool approval policies</legend>
     <${SelectField}
@@ -22,6 +24,7 @@ export const Policies = ({ server, apply }) => {
     ${draft.tools.map(
       (/** @type {any} */ tool, /** @type {number} */ i) =>
         html`<${SelectField}
+          key=${tool.name}
           label=${tool.name}
           value=${tool.policy ?? ''}
           options=${[{ value: '', label: 'Use server default' }, ...choices]}
@@ -32,7 +35,7 @@ export const Policies = ({ server, apply }) => {
           }}
         />`
     )}
-    <button onClick=${() => apply({ action: 'save', server: draft })}>
+    ${conflict}<button disabled=${!!conflict} onClick=${() => apply(action)}>
       Save policies and request approval
     </button>
   </fieldset>`;

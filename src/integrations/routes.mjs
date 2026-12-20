@@ -118,25 +118,27 @@ const test = async (ctx, request) => {
 const remove = async (ctx, request) => {
   const { id } = validate(integrationIdParams, request.params, 'params');
   const { force } = validate(removeQuery, request.query, 'query');
-  const { removed, action, detached } = await removeIntegration(
-    ctx.services,
-    id,
-    { force, by: actorOf(request).by, now: ctx.clock.now() }
-  );
+  return ctx.services.kv.transaction(async () => {
+    const { removed, action, detached } = await removeIntegration(
+      ctx.services,
+      id,
+      { force, by: actorOf(request).by, now: ctx.clock.now() }
+    );
 
-  await audit(ctx.services, request, {
-    action,
-    target: removed.ref,
-    data: {
-      integration: removed.id,
-      kind: removed.kind,
-      name: removed.name,
-      force,
-      detached: detached.map(user => `${user.kind}:${user.id}`),
-    },
+    await audit(ctx.services, request, {
+      action,
+      target: removed.ref,
+      data: {
+        integration: removed.id,
+        kind: removed.kind,
+        name: removed.name,
+        force,
+        detached: detached.map(user => `${user.kind}:${user.id}`),
+      },
+    });
+
+    return { id: removed.id, detached };
   });
-
-  return { id: removed.id, detached };
 };
 
 /**

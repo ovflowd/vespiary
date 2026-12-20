@@ -1,6 +1,13 @@
 # Skills and hubs
 
-Use the [catalog CLI](mcp-servers.md) or Integrations → MCP servers & Skills.
+Use the [catalog CLI](mcp-servers.md) or Integrations → Marketplace → Add hub.
+Enter a name and a URL, select Skills, MCP servers or both, and paste the publisher's
+Ed25519 public key. Under **Manage hubs**, refresh and verify before selecting a pin.
+Vespiary ships a signed collection with a review-notes skill. Use **Disable** to hide
+a default source or apply `{"action":"source","name":"vespiary","enabled":false}`.
+The other default source names are `ollama` and `registry`.
+
+For custom hubs, the CLI accepts the same settings.
 Submit `{"action":"hub","hub":{"name":"manuals","url":"https://example.org/index.json"}}`.
 For a GitHub repository, use its HTTPS repository URL and include a ref field
 with a branch, commit or tag. Vespiary reads index.json at that revision.
@@ -11,6 +18,9 @@ pins the reviewed version and checksum. Refreshing only changes previews. Update
 other indexed versions. Removing a source leaves its pins in place. Use the same fields with
 `"action":"scope"` to change access to an existing pin offline. Both actions preserve the global
 setting and every project override you omit. A new skill starts disabled.
+To remove a skill, supply the installed hub and checksum from `vespiary mcp-servers ls`
+in `{"action":"remove","kind":"skills","name":"guide","hub":"manuals","checksum":"..."}`.
+If the pin has changed, the request returns HTTP 409.
 
 ## Trusting a skill
 
@@ -20,8 +30,8 @@ You can preview an unsigned index without enabling installs.
 
 For a hub without keys, an owner signed in with a passkey can select
 **Trust unsigned content** on that hub (`trustUnsigned` in the hub action).
-This audited exception starts off for every hub. Refresh or import again
-after changing trust. It also applies to signatures without a trusted key.
+This audited exception starts off for every hub. Changing it keeps the cached
+index and also applies to signatures without a trusted key.
 The dashboard still warns you at install time. Skills are instructions an
 agent will follow, and nobody vouches for unsigned content. Review the
 files, then approve the exact pin before jobs can use it. Each unsigned
@@ -66,12 +76,12 @@ Obtain publisher public keys separately. In **Edit trust and source**, set
 A configured key requires the signed envelope, including for previously
 configured hubs. Add the new key before rotating. To revoke a key, add its
 lowercase SHA-256 fingerprint of SPKI DER to the hub's `revoked` array.
-The verified hub displays this fingerprint. Saving trust clears the preview.
-Refresh or import again. Revocation blocks new installs and updates signed
-by that key. Remove existing pins separately if needed.
+The verified hub displays this fingerprint. Saving trust rechecks the preview.
+Refresh or import again if the preview fails verification. Revocation blocks
+new installs and updates signed by that key. Remove existing pins separately if needed.
 
 Every install rechecks the reviewed index, signatures and checksums.
-**Installation history** shows the hub, version, checksum, signer and
+**Installed → Activity** shows the hub, version, checksum, signer and
 SHA-256 chain. Each hash covers the sorted JSON receipt without its hash,
 including the previous hash (empty at the start). The daemon checks the
 chain on read and appends atomically with the pin. Removing a hub or pin

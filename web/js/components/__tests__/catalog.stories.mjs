@@ -1,7 +1,25 @@
+import { useState } from 'preact/hooks';
+import {
+  expect,
+  fireEvent,
+  spyOn,
+  within,
+  userEvent,
+  waitFor,
+} from 'storybook/test';
+
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
-import { listings } from '../../pages/integrations/catalog.mjs';
+import { Timeline } from '../../pages/integrations/activity.mjs';
+import { CatalogPanel, listings } from '../../pages/integrations/catalog.mjs';
 import { History, Mirror } from '../../pages/integrations/hubs.mjs';
+import { starters } from '../../pages/integrations/listings.mjs';
 import { Policies } from '../../pages/integrations/policies.mjs';
+import { Sources } from '../../pages/integrations/sources.mjs';
+import {
+  Installed as Inventory,
+  Store,
+} from '../../pages/integrations/store.mjs';
 import { JobCatalog } from '../../pages/job.mjs';
 import { Marketplace, MarketplaceDetail } from '../marketplace.mjs';
 
@@ -41,7 +59,7 @@ export const JobAvailability = {
 export const ToolPolicies = {
   render: () =>
     html`<${Policies}
-      server=${{ ...items[0], tools: [...items[0].tools, { name: 'write', policy: 'deny' }] }}
+      initial=${{ action: 'save', server: { ...items[0], tools: [...items[0].tools, { name: 'write', policy: 'deny' }] } }}
       apply=${() => {}}
     />`,
 };
@@ -54,4 +72,752 @@ export const OfflineHub = {
       /><${History}
         rows=${[{ hub: 'manuals', kind: 'skill', name: 'guide', version: '1', at: 1700000000000, signer: 'unsigned' }]}
       /> `,
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const Installed = {
+  render: () =>
+    html`<${Inventory}
+      nodes=${[{ node: { name: 'Laptop', id: 'local' }, runtimes: [{ runtime: 'ollama', models: [{ name: 'qwen3:8b' }] }] }]}
+      list=${{ loading: false }}
+      items=${[]}
+      pins=${[{ ...items[0], entry: { approved: true } }]}
+    />`,
+};
+/** @type {StoryObj<typeof Marketplace>} */
+export const Skill = {
+  render: () =>
+    html`<${MarketplaceDetail}
+      item=${{ name: 'Review notes', category: 'skills', publisher: 'Vespiary', icon: 'integrations', tags: ['review'], version: '1.0', description: 'Summarize review findings.', status: 'verified', files: { 'SKILL.md': 'List findings by severity.' } }}
+      metadata="Signed collection"
+      action=${html`<button>Install</button>`}
+      >Review agent access.<//
+    >`,
+};
+/** @type {StoryObj<typeof Marketplace>} */
+export const Hubs = {
+  render: () => html`<${Sources} data=${{}} reload=${async () => {}} />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'Add hub' }));
+  },
+};
+/** @type {StoryObj<typeof Marketplace>} */
+export const Activity = {
+  render: () =>
+    html`<${Timeline}
+      rows=${[{ at: 1700000000000, actor: 'Owner', name: 'guide', category: 'skills', event: 'update', before: '1', after: '2', node: 'Installation' }]}
+    />`,
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const AllKinds = {
+  beforeEach: () => {
+    const original = globalThis.fetch;
+    const entries = new Map(
+      /** @type {[string,unknown][]} */ ([
+        ['/integrations', { integrations: [] }],
+        [
+          '/integrations/kinds',
+          {
+            kinds: [
+              {
+                kind: 'codex',
+                group: 'agent',
+                label: 'OpenAI Codex',
+                signIn: true,
+              },
+            ],
+          },
+        ],
+        ['/models', { nodes: [] }],
+        [
+          '/models/catalogue',
+          {
+            models: [
+              {
+                name: 'qwen3',
+                family: 'Qwen3',
+                runtime: 'ollama',
+                description: 'Qwen3 for Ollama.',
+                tags: ['tools'],
+                downloads: 1200,
+                updatedAt: '2026-12-18',
+                variants: [{ id: 'qwen3:8b', sizeBytes: 5200000000, fits: [] }],
+              },
+            ],
+          },
+        ],
+        [
+          '/mcp-servers',
+          {
+            bundled: {
+              items: [
+                {
+                  name: 'review-notes',
+                  publisher: 'Vespiary',
+                  version: '1.0',
+                  checksum: 'example',
+                  description: 'Summarize findings.',
+                  tags: ['review'],
+                  status: 'verified',
+                },
+              ],
+            },
+          },
+        ],
+      ])
+    );
+    globalThis.fetch = async input => {
+      const path = String(input).split('/api/v1')[1] ?? '';
+      if (entries.has(path)) {
+        return Response.json(entries.get(path));
+      }
+      return original(input);
+    };
+    return () => {
+      globalThis.fetch = original;
+    };
+  },
+  render: () => html`<${Store} marketplace=${true} />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole('link', { name: /Qwen3/ });
+    canvas.getByRole('link', { name: /OpenAI Codex/ });
+    canvas.getByRole('link', { name: /review-notes/ });
+    canvas.getByRole('link', { name: /filesystem/ });
+  },
+};
+
+const installedServer = {
+  beforeEach: () => {
+    let server = { ...starters[0], name: 'manuals', global: true };
+    const get = spyOn(api, 'get').mockImplementation(async path =>
+      path === '/projects'
+        ? { projects: [] }
+        : {
+            servers: { manuals: { server, revision: JSON.stringify(server) } },
+          }
+    );
+    const post = spyOn(api, 'post').mockImplementation(async (_path, body) => {
+      server = /** @type {any} */ (body).server;
+      return {};
+    });
+    return () => {
+      get.mockRestore();
+      post.mockRestore();
+    };
+  },
+  render: () => html`<${CatalogPanel} id="servers__manuals_" />`,
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const EditDisabledServer = {
+  ...installedServer,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const disable = await canvas.findByRole('button', {
+      name: /Disable and request/,
+    });
+    await userEvent.click(disable);
+    await canvas.findByRole('button', { name: /Enable and request/ });
+    const enabled = { ...starters[0], name: 'manuals', global: true };
+    const disabled = { ...enabled, global: false };
+    await expect(api.post).toHaveBeenLastCalledWith('/mcp-servers', {
+      action: 'save',
+      reviewedRevision: JSON.stringify(enabled),
+      server: disabled,
+    });
+    await userEvent.click(canvas.getByText('Edit declaration'));
+    const editor = /** @type {HTMLTextAreaElement} */ (
+      canvas.getByLabelText('Catalog action (JSON)')
+    );
+    const action = JSON.parse(editor.value);
+    action.server.args = ['docs'];
+    await fireEvent.input(editor, {
+      target: { value: JSON.stringify(action) },
+    });
+    await userEvent.click(canvas.getByRole('button', { name: 'Apply action' }));
+    await expect(api.post).toHaveBeenLastCalledWith('/mcp-servers', {
+      action: 'save',
+      reviewedRevision: JSON.stringify(disabled),
+      server: {
+        ...starters[0],
+        name: 'manuals',
+        global: false,
+        args: ['docs'],
+      },
+    });
+    const edited = { ...disabled, args: ['docs'] };
+    await userEvent.selectOptions(
+      canvas.getByLabelText('Server default'),
+      'deny'
+    );
+    await userEvent.click(
+      canvas.getByRole('button', { name: /Save policies/ })
+    );
+    await expect(api.post).toHaveBeenLastCalledWith('/mcp-servers', {
+      action: 'save',
+      reviewedRevision: JSON.stringify(edited),
+      server: { ...edited, policy: 'deny' },
+    });
+  },
+};
+
+/** @param {'declaration'|'policies'} first - Which draft to save first
+ * @returns {StoryObj<typeof Marketplace>} Interaction with both editors */
+function preserveDrafts(first) {
+  return {
+    ...installedServer,
+    play: async ({ canvasElement }) => {
+      const canvas = within(canvasElement);
+      const disable = await canvas.findByRole('button', {
+        name: /Disable and request/,
+      });
+      await userEvent.click(canvas.getByText('Edit declaration'));
+      /** Find the current editor after each reload. */
+      const editor = () =>
+        /** @type {HTMLTextAreaElement} */ (
+          canvas.getByLabelText('Catalog action (JSON)')
+        );
+      const action = JSON.parse(editor().value);
+      const args = ['long human draft'];
+      action.server.args = args;
+      await fireEvent.input(editor(), {
+        target: { value: JSON.stringify(action) },
+      });
+      await userEvent.selectOptions(
+        canvas.getByLabelText('Server default'),
+        'deny'
+      );
+      await userEvent.selectOptions(
+        canvas.getByLabelText('list_directory'),
+        'once'
+      );
+      await userEvent.click(disable);
+      await canvas.findByRole('button', { name: /Enable and request/ });
+      const disabled = { ...starters[0], name: 'manuals', global: false };
+      const policies = {
+        policy: 'deny',
+        tools: [{ ...disabled.tools[0], policy: 'once' }],
+      };
+      let saved = disabled;
+      for (const form of [
+        first,
+        first === 'policies' ? 'declaration' : 'policies',
+      ]) {
+        await expect(JSON.parse(editor().value).server.args).toEqual(args);
+        await expect(canvas.getByLabelText('Server default')).toHaveValue(
+          'deny'
+        );
+        await expect(canvas.getByLabelText('list_directory')).toHaveValue(
+          'once'
+        );
+        const reviewedRevision = JSON.stringify(saved);
+        const declaration = form === 'declaration';
+        saved = { ...saved, ...(declaration ? { args } : policies) };
+        await userEvent.click(
+          canvas.getByRole('button', {
+            name: declaration ? 'Apply action' : /Save policies/,
+          })
+        );
+        await expect(api.post).toHaveBeenLastCalledWith('/mcp-servers', {
+          action: 'save',
+          reviewedRevision,
+          server: saved,
+        });
+      }
+    },
+  };
+}
+
+export const SaveDeclarationFirst = preserveDrafts('declaration');
+export const SavePoliciesFirst = preserveDrafts('policies');
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const PreservePolicyDraftOnToolEdit = {
+  ...installedServer,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const tool = await canvas.findByLabelText('list_directory');
+    await userEvent.selectOptions(tool, 'deny');
+    const editor = await openDraft(canvas);
+    const action = JSON.parse(editor.value);
+    const saved = action.server;
+    saved.tools[0].description = 'List files in the docs directory';
+    saved.tools.unshift({ name: 'read', description: 'Read a file' });
+    await fireEvent.input(editor, {
+      target: { value: JSON.stringify(action) },
+    });
+    await userEvent.click(canvas.getByRole('button', { name: 'Apply action' }));
+    await canvas.findByLabelText('read');
+    await expect(tool).toHaveValue('deny');
+    const policies = canvas.getByRole('button', { name: /Save policies/ });
+    await expect(policies).toBeEnabled();
+    const reviewedRevision = JSON.stringify(saved);
+    const applied = structuredClone(saved);
+    applied.tools[1].policy = 'deny';
+    await userEvent.click(policies);
+    await expect(api.post).toHaveBeenLastCalledWith('/mcp-servers', {
+      action: 'save',
+      reviewedRevision,
+      server: applied,
+    });
+  },
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const ConflictingDraft = {
+  ...installedServer,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const disable = await canvas.findByRole('button', {
+      name: /Disable and request/,
+    });
+    await userEvent.click(canvas.getByText('Edit declaration'));
+    const editor = /** @type {HTMLTextAreaElement} */ (
+      canvas.getByLabelText('Catalog action (JSON)')
+    );
+    const action = JSON.parse(editor.value);
+    action.server.policy = 'allow';
+    const incomplete = JSON.stringify(action).slice(0, -1);
+    await fireEvent.input(editor, { target: { value: incomplete } });
+    await userEvent.click(disable);
+    await canvas.findByRole('button', { name: /Enable and request/ });
+    await expect(editor).toHaveValue(incomplete);
+    const apply = canvas.getByRole('button', { name: 'Apply action' });
+    await expect(apply).toBeDisabled();
+    await fireEvent.input(editor, {
+      target: { value: JSON.stringify(action) },
+    });
+    await expect(apply).toBeEnabled();
+    await userEvent.selectOptions(
+      canvas.getByLabelText('Server default'),
+      'deny'
+    );
+    await userEvent.click(
+      canvas.getByRole('button', { name: /Save policies/ })
+    );
+    await expect(apply).toBeDisabled();
+    await expect(JSON.parse(editor.value).server.policy).toBe('allow');
+    await userEvent.click(
+      canvas.getByRole('button', { name: /Discard draft/ })
+    );
+    await expect(JSON.parse(editor.value).server).toMatchObject({
+      policy: 'deny',
+      global: false,
+    });
+    await expect(apply).toBeEnabled();
+  },
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const PreserveOtherProjectScopeDraft = {
+  ...installedServer,
+  beforeEach: () => {
+    let server = { ...starters[0], name: 'manuals', global: true };
+    const get = spyOn(api, 'get').mockImplementation(async path =>
+      path === '/projects'
+        ? {
+            projects: [
+              { id: 'alpha', name: 'Alpha' },
+              { id: 'beta', name: 'Beta' },
+            ],
+          }
+        : { servers: { manuals: { server, revision: JSON.stringify(server) } } }
+    );
+    const post = spyOn(api, 'post').mockImplementation(async (_path, body) => {
+      server = /** @type {any} */ (body).server;
+      return {};
+    });
+    return () => {
+      get.mockRestore();
+      post.mockRestore();
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole('option', { name: 'Alpha' });
+    const editor = await openDraft(canvas);
+    const draft = JSON.parse(editor.value);
+    draft.server.projects.beta = false;
+    await fireEvent.input(editor, { target: { value: JSON.stringify(draft) } });
+    await userEvent.selectOptions(canvas.getByLabelText('Scope'), 'alpha');
+    await userEvent.click(
+      canvas.getByRole('button', { name: /Disable and request/ })
+    );
+    await canvas.findByRole('button', { name: /Enable and request/ });
+    const apply = canvas.getByRole('button', { name: 'Apply action' });
+    await expect(apply).toBeEnabled();
+    await userEvent.click(apply);
+    await expect(api.post).toHaveBeenLastCalledWith(
+      '/mcp-servers',
+      expect.objectContaining({
+        server: expect.objectContaining({
+          projects: { alpha: false, beta: false },
+        }),
+      })
+    );
+
+    await waitFor(() => {
+      const current = JSON.parse(editor.value);
+      return expect(current.reviewedRevision).toBe(
+        JSON.stringify(current.server)
+      );
+    });
+    const conflicting = JSON.parse(editor.value);
+    delete conflicting.server.projects.alpha;
+    await fireEvent.input(editor, {
+      target: { value: JSON.stringify(conflicting) },
+    });
+    await userEvent.click(
+      canvas.getByRole('button', { name: /Enable and request/ })
+    );
+    await canvas.findByRole('button', { name: /Disable and request/ });
+    await expect(apply).toBeDisabled();
+  },
+};
+
+/** @param {ReturnType<typeof within>} canvas - Catalog detail or hub */
+async function openDraft(canvas) {
+  await userEvent.click(
+    canvas.getByText(/^Edit (declaration|trust and source)$/)
+  );
+  return /** @type {HTMLTextAreaElement} */ (
+    canvas.getByLabelText('Catalog action (JSON)')
+  );
+}
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const PreserveServerUpdateDraft = {
+  beforeEach: () => {
+    const old = {
+      ...starters[0],
+      name: 'manuals',
+      version: 'v1',
+      global: true,
+      projects: { existing: false },
+    };
+    const publication = { ...old, version: 'v2', args: ['new-docs'] };
+    let entry = {
+      server: old,
+      hub: 'manuals',
+      checksum: 'v1',
+      revision: 'old',
+    };
+    const get = spyOn(api, 'get').mockImplementation(async path =>
+      path === '/projects'
+        ? { projects: [] }
+        : {
+            servers: { manuals: entry },
+            hubs: {
+              manuals: {
+                source: { name: 'manuals', url: 'offline' },
+                items: [
+                  { name: 'manuals', server: publication, checksum: 'v2' },
+                ],
+              },
+            },
+          }
+    );
+    const post = spyOn(api, 'post').mockImplementation(async (_path, body) => {
+      const input = /** @type {any} */ (body);
+      if (input.action === 'install') {
+        entry = {
+          server: publication,
+          hub: 'manuals',
+          checksum: 'v2',
+          revision: 'new',
+        };
+      } else {
+        entry = { ...entry, server: input.server, revision: 'saved' };
+      }
+      return {};
+    });
+    return () => {
+      get.mockRestore();
+      post.mockRestore();
+    };
+  },
+  render: () => html`<${CatalogPanel} id="servers_manuals_manuals_v2" />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const review = await canvas.findByLabelText('I reviewed these changes');
+    await userEvent.click(review);
+    const editor = await openDraft(canvas);
+    const action = JSON.parse(editor.value);
+    action.projects = { ...action.projects, docs: true };
+    await fireEvent.input(editor, {
+      target: { value: JSON.stringify(action) },
+    });
+    await userEvent.click(
+      canvas.getByRole('button', {
+        name: 'Install version with current settings',
+      })
+    );
+    await canvas.findByText('Catalog updated');
+    await expect(canvas.getByLabelText('Catalog action (JSON)')).toBe(editor);
+    await expect(editor).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Apply action' }));
+    await expect(api.post).toHaveBeenLastCalledWith(
+      '/mcp-servers',
+      expect.objectContaining({
+        action: 'save',
+        reviewedRevision: 'new',
+        server: expect.objectContaining({
+          version: 'v2',
+          args: ['new-docs'],
+          projects: { existing: false, docs: true },
+        }),
+      })
+    );
+    await waitFor(() =>
+      expect(JSON.parse(editor.value).reviewedRevision).toBe('saved')
+    );
+  },
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const PreserveSkillScopeDraft = {
+  beforeEach: () => {
+    const action = { hub: 'manuals', name: 'guide', checksum: 'v1' };
+    const skill = {
+      ...action,
+      publisher: 'Example',
+      version: 'v1',
+      status: 'unsigned',
+      tags: [],
+      files: { 'SKILL.md': '# Guide' },
+    };
+    let installed = false;
+    let approved = false;
+    let global = false;
+    const get = spyOn(api, 'get').mockImplementation(async path =>
+      path === '/projects'
+        ? { projects: [] }
+        : {
+            hubs: {
+              manuals: {
+                source: {
+                  name: 'manuals',
+                  url: 'offline',
+                  trustUnsigned: true,
+                },
+                items: [skill],
+              },
+            },
+            skills: installed
+              ? {
+                  guide: {
+                    hub: 'manuals',
+                    skill,
+                    global,
+                    projects: {},
+                    approvalId: 'pin',
+                    approved,
+                  },
+                }
+              : {},
+          }
+    );
+    const post = spyOn(api, 'post').mockImplementation(async (path, body) => {
+      if (path === '/approvals/pin/approve') {
+        approved = true;
+      } else {
+        installed = true;
+        global = /** @type {any} */ (body).global;
+      }
+      return {};
+    });
+    return () => {
+      get.mockRestore();
+      post.mockRestore();
+    };
+  },
+  render: () => html`<${CatalogPanel} id="skills_manuals_guide_v1" />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const install = await canvas.findByRole('button', {
+      name: 'Enable pinned version',
+    });
+    const editor = await openDraft(canvas);
+    const action = JSON.parse(editor.value);
+    action.global = false;
+    action.projects = { docs: false };
+    await fireEvent.input(editor, {
+      target: { value: JSON.stringify(action) },
+    });
+    await userEvent.click(install);
+    const approve = await canvas.findByRole('button', {
+      name: 'Approve unsigned skill pin',
+    });
+    await userEvent.click(approve);
+    await canvas.findByText('Approved', { exact: true });
+    await expect(editor).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Apply action' }));
+    await expect(api.post).toHaveBeenLastCalledWith('/mcp-servers', {
+      ...action,
+      action: 'scope',
+    });
+    await canvas.findByRole('button', { name: 'Enable pinned version' });
+  },
+};
+
+const hubData = {
+  archive: { source: { name: 'archive', url: 'offline' }, items: [] },
+  manuals: {
+    source: { name: 'manuals', url: 'offline' },
+    items: [],
+    index: '[]',
+  },
+};
+const editableHubs = {
+  beforeEach: () => {
+    /** @type {{ archive?: typeof hubData.archive, manuals: typeof hubData.manuals }} */
+    const hubs = structuredClone(hubData);
+    const get = spyOn(api, 'get').mockImplementation(async () => ({
+      hubs: { ...hubs },
+    }));
+    const post = spyOn(api, 'post').mockImplementation(async (_path, body) => {
+      const input = /** @type {any} */ (body);
+      if (input.action === 'remove') {
+        delete hubs.archive;
+      } else if (input.action === 'hub') {
+        hubs.manuals.source = input.hub;
+      }
+      return {};
+    });
+    return () => {
+      get.mockRestore();
+      post.mockRestore();
+    };
+  },
+  render: function EditableHubs() {
+    const [hubs, setHubs] = useState(hubData);
+    /** Load the saved sources after a hub action. */
+    const reload = async () => {
+      const saved = await api.get('/mcp-servers');
+      setHubs(saved.hubs);
+    };
+    return html`<${Sources} data=${{ hubs }} reload=${reload} />`;
+  },
+};
+
+/** @param {ReturnType<typeof within>} canvas - Sources controls */
+async function draftHubUrl(canvas) {
+  await userEvent.click(canvas.getByRole('button', { name: 'Manage hubs' }));
+  const heading = await canvas.findByRole('heading', { name: 'manuals' });
+  const hub = within(/** @type {HTMLElement} */ (heading.closest('section')));
+  const editor = await openDraft(hub);
+  const draft = JSON.parse(editor.value);
+  draft.hub.url = 'https://manuals.example/index.json';
+  await fireEvent.input(editor, { target: { value: JSON.stringify(draft) } });
+  return { hub, editor, draft };
+}
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const PreserveHubDraftOnReopen = {
+  ...editableHubs,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const { editor, draft } = await draftHubUrl(canvas);
+    const manage = canvas.getByRole('button', { name: 'Manage hubs' });
+    const dialog = canvas.getByRole('dialog', { name: 'Manage hubs' });
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Close' })
+    );
+    await userEvent.click(manage);
+    const summary = canvas.getByText('Edit trust and source', {
+      selector: 'section:last-child summary',
+    });
+    if (!summary.closest('details')?.open) {
+      await userEvent.click(summary);
+    }
+    const reopened = within(
+      /** @type {HTMLElement} */ (summary.closest('section'))
+    );
+    await expect(reopened.getByLabelText('Catalog action (JSON)')).toHaveValue(
+      JSON.stringify(draft)
+    );
+
+    await fireEvent.input(editor, { target: { value: '{' } });
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(manage);
+    await expect(reopened.getByLabelText('Catalog action (JSON)')).toHaveValue(
+      '{'
+    );
+  },
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const PreserveHubDraftOnTrust = {
+  ...editableHubs,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const { hub, editor, draft } = await draftHubUrl(canvas);
+    await userEvent.click(
+      hub.getByRole('button', { name: 'Trust unsigned content for manuals' })
+    );
+    await hub.findByRole('button', {
+      name: 'Stop trusting unsigned content for manuals',
+    });
+    hub.getByRole('button', { name: 'Export bundle' });
+    await expect(hub.getByLabelText('Catalog action (JSON)')).toBe(editor);
+    await userEvent.click(hub.getByRole('button', { name: 'Apply action' }));
+    await expect(api.post).toHaveBeenLastCalledWith('/mcp-servers', {
+      ...draft,
+      hub: { ...draft.hub, trustUnsigned: true },
+    });
+    await hub.findByRole('button', { name: 'Refresh and verify index' });
+  },
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const PreserveHubDraftOnRemove = {
+  ...editableHubs,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const { hub, editor, draft } = await draftHubUrl(canvas);
+    const heading = canvas.getByRole('heading', { name: 'archive' });
+    const archive = within(
+      /** @type {HTMLElement} */ (heading.closest('section'))
+    );
+    await userEvent.click(archive.getByRole('button', { name: 'Remove hub' }));
+    await waitFor(() =>
+      expect(canvas.queryByRole('heading', { name: 'archive' })).toBeNull()
+    );
+    const remaining = canvas.getByRole('heading', { name: 'manuals' });
+    await expect(hub.getByLabelText('Catalog action (JSON)')).toBe(editor);
+    await expect(remaining.closest('section')).toContainElement(editor);
+    await expect(editor).toBeVisible();
+    await expect(editor).toHaveValue(JSON.stringify(draft));
+  },
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const PreserveHubDraftAcrossTabs = {
+  ...editableHubs,
+  render: function StoreTabs() {
+    const [marketplace, select] = useState(true);
+    return html`<button onClick=${() => select(!marketplace)}>
+        ${marketplace ? 'Installed' : 'Marketplace'}
+      </button>
+      <${Store} marketplace=${marketplace} />`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole('button', { name: 'Manage hubs' });
+    const { draft } = await draftHubUrl(canvas);
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(canvas.getByRole('button', { name: /^Installed$/ }));
+    await userEvent.click(
+      canvas.getByRole('button', { name: /^Marketplace$/ })
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Manage hubs' }));
+    const heading = canvas.getByRole('heading', { name: 'manuals' });
+    const hub = within(/** @type {HTMLElement} */ (heading.closest('section')));
+    await expect(hub.getByLabelText('Catalog action (JSON)')).toHaveValue(
+      JSON.stringify(draft)
+    );
+  },
 };
