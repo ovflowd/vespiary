@@ -37,6 +37,9 @@ const texts = node => {
   }
 
   // A copyable value shows its value as text and hands it to its button.
+  if (node.type?.name === 'TruncatedText') {
+    return texts(node.props.children);
+  }
   if (node.type === CopyValue) {
     return texts(CopyValue(node.props));
   }

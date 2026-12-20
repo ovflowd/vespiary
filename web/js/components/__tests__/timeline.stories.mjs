@@ -139,7 +139,14 @@ export default {
 export const EveryKind = {
   play: async ({ canvasElement }) => {
     const shown = await shownDetails(canvasElement);
-    await expect(shown).toHaveLength(0);
+    const clipped = [
+      ...canvasElement.querySelectorAll('.timeline-text'),
+    ].filter(
+      text =>
+        text.scrollWidth > text.clientWidth ||
+        text.scrollHeight - text.clientHeight > 1
+    );
+    await expect(shown).toHaveLength(clipped.length);
   },
 };
 
@@ -190,11 +197,12 @@ export const LongText = {
   play: async ({ canvasElement }) => {
     const details = await openDetails(canvasElement);
     await expect(details).toHaveTextContent(LONG_ERROR);
-    // A wide card fits the title in its two lines: then it is not repeated.
     const title = /** @type {HTMLElement} */ (
       canvasElement.querySelector('.timeline-text')
     );
-    const titleCut = title.scrollHeight - title.clientHeight > 1;
+    const titleCut =
+      title.scrollWidth > title.clientWidth ||
+      title.scrollHeight - title.clientHeight > 1;
     await expect(details.textContent?.includes(LONG_TITLE)).toBe(titleCut);
   },
 };

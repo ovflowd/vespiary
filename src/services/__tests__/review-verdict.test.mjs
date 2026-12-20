@@ -89,6 +89,37 @@ it('requires blocker summaries to agree with the verdict and findings', () => {
   }
 });
 
+for (const [name, cases] of Object.entries({
+  'validates blocker counts inside annotations': [
+    'Blockers: 0 (Blocker count: 1)',
+    'Summary: 0 minors (1 blocker)',
+    '0 blockers (see below, Release blockers = 2) (tests passed)',
+    '0 minors (notes (1 blocker))',
+  ],
+  'rejects incomplete and contradictory combined counts': [
+    'Blockers =',
+    'Summary: Blockers:',
+    'Blockers: / 0 minors',
+    'Blockers - unknown (see below)',
+    'Blocker count -',
+    'Summary: 1 blocker / 0 minors',
+    '0 minors/Release blockers = 1',
+  ],
+})) {
+  it(name, () => {
+    for (const body of cases) {
+      const legacy = parse(`APPROVED\n${body}`);
+      const pinned = structuredVerdict(
+        `${body}\nVERDICT: APPROVED ${head}`,
+        head,
+        head
+      );
+      assert.equal(legacy.verdict, 'review failed', body);
+      assert.equal(pinned.verdict, 'review failed', body);
+    }
+  });
+}
+
 it('distinguishes standalone blocker counts from prose in legacy and SHA-bound reviews', () => {
   for (const format of ['legacy', 'SHA-bound']) {
     /** @param {string} body - Report body */
@@ -121,6 +152,7 @@ it('distinguishes standalone blocker counts from prose in legacy and SHA-bound r
     }
     for (const body of [
       '0 blockers (see below)',
+      '0 blockers (Blocker count: 0) / 0 minors',
       'Blockers: 0 (unit tests passed)',
       'Blockers: (none) (unit tests passed)',
       'Summary: 0 blockers (all checks (including unit tests) passed)',

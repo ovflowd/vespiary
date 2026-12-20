@@ -1,7 +1,7 @@
 import { CopyButton } from '../../components/buttons.mjs';
 import { SelectField } from '../../components/fields.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
-import { Tooltip } from '../../components/tooltip.mjs';
+import { TruncatedText } from '../../components/truncated-text.mjs';
 import { api } from '../../lib/api.mjs';
 import { DASH } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -68,15 +68,16 @@ const GitSource = ({ project, icon }) => {
   const repo = repoOf(project.source);
   if (!repo) {
     return html`<span class="with-icon"
-      ><${IntegrationIcon} kind=${icon} size="small" /><code
-        >${project.source}</code
+      ><${IntegrationIcon} kind=${icon} size="small" /><${TruncatedText}
+        text=${project.source}
+        ><code>${project.source}</code><//
       ></span
     >`;
   }
 
   return html`<span class="with-icon nowrap">
     <${IntegrationIcon} kind=${icon} size="small" />
-    <${Tooltip} content=${html`<code>${project.source}</code>`}>
+    <${TruncatedText} text=${repo.path} detail=${project.source}>
       <a href=${repo.web} target="_blank" rel="noopener noreferrer"
         >${repo.path}</a
       >

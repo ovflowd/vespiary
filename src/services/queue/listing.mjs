@@ -64,8 +64,8 @@ export const page = async (deps, query = {}) => {
          SUM(CASE WHEN state = ? THEN 1 ELSE 0 END) OVER () AS waiting
        FROM jobs ${where}
      )
-     SELECT jobs.*, root.review_status AS loop_status,root.review_data AS loop_data, ranked.matched, ranked.waiting, ranked.bucket
-     FROM ranked JOIN jobs ON jobs.id = ranked.id LEFT JOIN jobs root ON root.id=jobs.review_root
+     SELECT jobs.*, root.title AS root_title, root.review_status AS loop_status,root.review_data AS loop_data, ranked.matched, ranked.waiting, ranked.bucket
+     FROM ranked JOIN jobs ON jobs.id = ranked.id LEFT JOIN jobs root ON root.id=jobs.review_root AND root.project_id=jobs.project_id
      ${key.length ? 'WHERE (bucket, -jobs.priority, jobs.rank, jobs.created_at, jobs.id) > (?, ?, ?, ?, ?)' : ''}
      ORDER BY bucket, jobs.priority DESC, jobs.rank, jobs.created_at, jobs.id LIMIT ?`,
     [

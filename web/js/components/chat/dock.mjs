@@ -1,6 +1,8 @@
 import { useEffect } from 'preact/hooks';
 
 import {
+  chatDraft,
+  chatGeneration,
   chatPreference,
   followChat,
   OPEN_KEY,
@@ -12,6 +14,7 @@ import {
   markChatRead,
   toggleChat,
 } from '../../lib/chat.mjs';
+import { requestDraft } from '../../lib/request-drafts.mjs';
 
 /**
  * Toggle chat from the keyboard, remembering the focused control.
@@ -47,6 +50,46 @@ const closeOnEscape = event => {
   }
 };
 
+/** @type {(() => void) | undefined} */
+let stopSaving;
+
+/** Keep a migrated draft recoverable on reload until sent or erased. */
+const restoreMessage = () => {
+  const legacy = requestDraft('compose');
+  const saved = requestDraft('migrated-chat');
+  if (!legacy.title && !legacy.text && !saved.text) {
+    return;
+  }
+  stopSaving?.();
+  chatDraft.value = [chatDraft.peek() || saved.text, legacy.title, legacy.text]
+    .filter(Boolean)
+    .join('\n\n');
+  const generation = chatGeneration;
+  // A send can finish after the dock closes. Follow the draft until
+  // it clears, without erasing a previous session's draft on reset.
+  stopSaving = chatDraft.subscribe(text => {
+    if (generation === chatGeneration) {
+      saved.setText(text);
+    }
+    if (!text || generation !== chatGeneration) {
+      stopSaving?.();
+      stopSaving = undefined;
+    }
+  });
+  legacy.discard();
+};
+
+let focusRequested = false;
+
+/** Open the dock even when it is already visible. */
+export const openConversation = () => {
+  focusRequested = !chatOpen.value;
+  toggleChat(true);
+  /** @type {HTMLTextAreaElement|null} */ (
+    document.querySelector('#chat-dock textarea')
+  )?.focus({ preventScroll: true });
+};
+
 let chatOpener = /** @type {HTMLElement | null} */ (null);
 
 /**
@@ -62,11 +105,13 @@ export const useOpenFocus = (open, input) => {
       return undefined;
     }
 
+    restoreMessage();
     void loadCommands();
     const opener = chatOpener ?? document.activeElement;
     chatOpener = null;
     const frame = requestAnimationFrame(() => {
-      if (!coarsePointer()) {
+      if (focusRequested || !coarsePointer()) {
+        focusRequested = false;
         input.current?.focus({ preventScroll: true });
       }
     });

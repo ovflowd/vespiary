@@ -310,12 +310,17 @@ const chain = (own, handlers) =>
  * description, open or not. The tooltip sits in the top layer, out of the
  * page's flow, so it never moves the layout, and stays inside the viewport.
  *
- * @param {{ content: Markup, children: Markup, toggleOnClick?: boolean }}
- * props - The text, whether a click toggles it, and the one
+ * @param {{ content: Markup, children: Markup, toggleOnClick?: boolean, description?: Markup }}
+ * props - The text, optional closed description, click behavior and the one
  * element it is about: focusable, like a button, so the keyboard reaches it
  * @returns {Markup} The element and its tooltip
  */
-export const Tooltip = ({ content, children, toggleOnClick = true }) => {
+export const Tooltip = ({
+  content,
+  children,
+  toggleOnClick = true,
+  description = content,
+}) => {
   const id = `tip-${useId()}`;
   const anchor = useRef(/** @type {HTMLElement | null} */ (null));
   const tip = useRef(/** @type {HTMLElement | null} */ (null));
@@ -329,11 +334,14 @@ export const Tooltip = ({ content, children, toggleOnClick = true }) => {
   }
 
   const own = /** @type {Record<string, any>} */ (element.props);
-  const described = [own['aria-describedby'], id].filter(Boolean).join(' ');
+  const body = state.open ? content : description;
+  const described = [own['aria-describedby'], body && id]
+    .filter(Boolean)
+    .join(' ');
 
   return html`${cloneElement(element, {
       ...chain(own, triggerHandlers(state, toggleOnClick)),
-      'aria-describedby': described,
+      'aria-describedby': described || undefined,
     })}<span
       ref=${tip}
       id=${id}
@@ -343,7 +351,7 @@ export const Tooltip = ({ content, children, toggleOnClick = true }) => {
       hidden=${!state.open}
       onPointerEnter=${state.enterTip}
       onPointerLeave=${state.leave}
-      >${content}</span
+      >${body}</span
     >`;
 };
 

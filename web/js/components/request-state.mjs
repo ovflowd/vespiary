@@ -5,10 +5,10 @@ import { Badge, StateBadge, Time } from './ui.mjs';
 /** @typedef {{waitingOn?: 'agent'|'human'|'none', status?: string, closeReason?: string|null, updatedAt: number, waitingForName?:string}} RequestStateData */
 
 /** Show who can act next and when their wait began.
- * @param {{request:RequestStateData, forYou:boolean}} props - Request and viewer
+ * @param {{request:RequestStateData, forYou:boolean, compact?:boolean}} props - Request and viewer
  * @returns {Markup} Request status
  */
-export const RequestState = ({ request, forYou }) => {
+export const RequestState = ({ request, forYou, compact }) => {
   const { waitingOn, closeReason, status, updatedAt } = request;
   if (waitingOn === 'human' || waitingOn === 'agent') {
     const human = waitingOn === 'human';
@@ -20,7 +20,7 @@ export const RequestState = ({ request, forYou }) => {
       >
         Waiting for ${assignee}
       <//>
-      <span class="muted small"> · Since <${Time} at=${updatedAt} /></span>`;
+      ${!compact && html`<span class="muted small"> · Since <${Time} at=${updatedAt} /></span>`}`;
   }
   if (closeReason === 'auto') {
     return html`<${Badge} icon="robot" tone="ok">Answered by Vespiary<//>`;

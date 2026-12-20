@@ -18,7 +18,10 @@ import { Time } from '../ui.mjs';
  * @returns {boolean} True when the test cannot call it
  */
 const needsRenderer = type =>
-  type === Time || type === Tooltip || type.name === 'EntryDetails';
+  type.name === 'TruncatedText' ||
+  type === Time ||
+  type === Tooltip ||
+  type.name === 'EntryDetails';
 
 const expand = renderer(type => !needsRenderer(type));
 
@@ -95,11 +98,11 @@ describe('Timeline', () => {
     );
   });
 
-  it('links an entry to what it is about, its full text as the title', () => {
+  it('links an entry to what it is about, with its text in the link', () => {
     const tree = expand(Timeline({ label: 'Events', entries: ENTRIES }));
     const links = elements(tree).filter(element => element.type === 'a');
     assert.deepEqual(
-      links.map(link => [link.props.href, link.props.title]),
+      links.map(link => [link.props.href, link.props.children]),
       [['#/jobs/j3', 'smoke test job-3']]
     );
   });

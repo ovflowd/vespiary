@@ -13,6 +13,8 @@ import {
   poolGroup,
 } from './pool-cgroup.mjs';
 import {
+  growing,
+  poolSlots,
   jobCeiling,
   poolHeadroom,
   rampingUp,
@@ -60,6 +62,7 @@ const observeJob = async (item, ceiling, now) => {
   item.memoryPeak = Math.max(item.memoryPeak ?? 0, current ?? 0, peak ?? 0);
   const max =
     cap ?? Math.max(item.limits?.memoryMax ?? 0, job.memoryCeiling ?? ceiling);
+  const estimate = job.memoryEstimate ?? Math.min(DEFAULT_JOB_MEMORY, max);
   return {
     id: job.id,
     projectId: job.projectId,
@@ -67,16 +70,17 @@ const observeJob = async (item, ceiling, now) => {
     current,
     anonymous: cap === null ? null : anonymous,
     peak: item.memoryPeak,
-    estimate: job.memoryEstimate ?? Math.min(DEFAULT_JOB_MEMORY, max),
+    estimate,
+    ramping: !item.pid || (current !== null && rampingUp(item, now)),
     ceiling: max,
     progress: stats?.cpuUsec ?? null,
     priority: job.priority,
-    ramping: !item.pid || (current !== null && rampingUp(item, now)),
+    growing: growing(item.state.launchedAt, now, item.memoryPeak, estimate),
     paused: item.state.memoryPausedAt !== undefined,
   };
 };
 
-/** @typedef {Omit<Awaited<ReturnType<typeof observeJob>>, 'anonymous'>} PoolJob */
+/** @typedef {Omit<Awaited<ReturnType<typeof observeJob>>, 'anonymous' | 'growing'>} PoolJob */
 
 /**
  * Read the host independently of the job pool, including pressure and CPU load.
@@ -121,6 +125,7 @@ const observeJobs = async (runtime, ceiling, now) => {
       ceiling: job.memoryCeiling ?? ceiling,
       progress: null,
       priority: job.priority,
+      growing: false,
       ramping: true,
       paused: false,
     });
@@ -160,6 +165,27 @@ const sampleSlice = async group =>
     : [null, null, null];
 
 /**
+ * Point operators to the manager responsible for the pool.
+ * @param {boolean} isolated - Separate agent user
+ * @param {string} launcher - Effective launcher when not isolated
+ */
+export const sliceHint = (isolated, launcher) => {
+  if (isolated) {
+    return 'Check vespiary-agents.slice and vespiary-memory.socket with systemctl. Reinstall the system units if missing.';
+  }
+  if (launcher === 'detached') {
+    return 'Detached jobs have no systemd memory slice.';
+  }
+  return 'Check systemctl --user status vespiary-agents.slice and cgroup v2 memory delegation.';
+};
+
+/**
+ * Keep host accounting details out of the public job snapshot.
+ * @param {Awaited<ReturnType<typeof observeJob>>} observation - Local sample
+ */
+const publicJob = ({ anonymous: _anonymous, growing: _growing, ...job }) => job;
+
+/**
  * A consistent snapshot for the scheduler and every presentation surface.
  * @param {ExecutorRuntime} runtime - Local executor
  * @param {number} limit - Effective concurrency limit
@@ -175,6 +201,7 @@ const poolSnapshot = async (runtime, limit) => {
   const requested = resolveMemory(memory.maxTotal, host.total);
   const reserve = resolveMemory(memory.reserveForHost, host.total);
   const group = await poolGroup(runtime, requested, executor.launcher);
+  const systemd = executor.launcher !== 'detached' && runtime.flags.systemd;
   const [enforcedMax, sliceUsage, poolPsi] = await sampleSlice(group);
   const max = Math.min(requested, enforcedMax ?? Infinity);
   const ceiling = jobCeiling(executor.limits.memoryMax, max);
@@ -185,7 +212,7 @@ const poolSnapshot = async (runtime, limit) => {
     { max, reserve, sliceUsage },
     observations
   );
-  const jobs = observations.map(({ anonymous: _anonymous, ...job }) => job);
+  const jobs = observations.map(publicJob);
   const pressure =
     (psi ?? 0) >= memory.pressureAvg10 ||
     (poolPsi ?? 0) >= memory.pressureAvg10 ||
@@ -193,17 +220,19 @@ const poolSnapshot = async (runtime, limit) => {
     headroom.used >= max;
   const cpu = Math.max(0, Math.ceil(cpus * memory.loadPerCpu - load));
   const ramping = jobs.some(job => job.ramping);
-  const slots = {
-    memory: pressure
-      ? 0
-      : Math.floor(headroom.free / Math.min(ceiling, DEFAULT_JOB_MEMORY)),
-    cpu,
-    limit: Math.max(0, limit - jobs.length),
-  };
+  const slots = poolSlots(
+    pressure ? 0 : headroom.poolFree,
+    Math.min(ceiling, DEFAULT_JOB_MEMORY),
+    { cpu, limit, running: jobs.length }
+  );
   return {
     max,
     requested,
     enforcedMax,
+    enforcementHint:
+      enforcedMax === null
+        ? sliceHint(runtime.isolated, systemd ? 'systemd' : 'detached')
+        : null,
     reserve,
     ...headroom,
     hostFree: host.available,

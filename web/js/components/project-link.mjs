@@ -3,7 +3,7 @@ import { inProjects, rights } from '../lib/rights.mjs';
 import { href } from '../lib/router.mjs';
 import { sourceIcon } from '../pages/projects/sources.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
-import { Tooltip } from './tooltip.mjs';
+import { TruncatedText } from './truncated-text.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @typedef {{id:string,name:string,source:string,sourceKind:string}} Project */
@@ -17,9 +17,14 @@ import { Tooltip } from './tooltip.mjs';
 export const ProjectLink = ({ project, fallback, icon, onClick }) => {
   const current = rights.value;
   if (!project?.id || (!current.admin && !inProjects(current, project))) {
-    return fallback ?? project?.name ?? '';
+    const name = fallback ?? project?.name ?? '';
+    return html`<${TruncatedText} text=${name}><span>${name}</span><//>`;
   }
-  return html`<${Tooltip} content=${project.source}>
+  return html`<${TruncatedText}
+    composite
+    text=${project.name}
+    detail=${project.source}
+  >
     <a
       class="project-link"
       href=${href(`/projects?project=${encodeURIComponent(project.id)}`)}
@@ -29,7 +34,7 @@ export const ProjectLink = ({ project, fallback, icon, onClick }) => {
         kind=${icon || sourceIcon(project) || 'git'}
         size="small"
       />
-      <span>${project.name}</span>
+      <span class="truncate">${project.name}</span>
     </a>
   <//>`;
 };

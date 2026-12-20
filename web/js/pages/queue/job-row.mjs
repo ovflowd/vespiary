@@ -1,9 +1,12 @@
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+
 import { AgentLabel } from '../../components/agent-label.mjs';
-import { AutopilotBadge } from '../../components/autopilot.mjs';
+import { AutopilotBadge, loopLabel } from '../../components/autopilot.mjs';
 import { JobActions } from '../../components/job-actions.mjs';
 import { PriorityBadge } from '../../components/job-priority.mjs';
 import { MergeBadge } from '../../components/merge-badge.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
+import { JobTitle } from '../../components/truncated-text.mjs';
 import { Badge, StateBadge, Time } from '../../components/ui.mjs';
 import { attemptLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
@@ -13,19 +16,63 @@ import { PushBadge } from './push-badge.mjs';
 /** @import { Markup } from '../../types.d.ts' */
 
 /**
- * Title, review and priority badges and attempt of a job.
- *
- * @param {{ job: any }} props - The job
- * @returns {Markup} The cell content
+ * Measure the badges at their natural width even while the summary is shown.
+ * @param {{labels:string[],children:Markup}} props - Status labels and badges
+ * @returns {Markup} Badges or their count
  */
-const JobTitle = ({ job }) => {
-  const attempt = attemptLabel(job);
+const JobChips = ({ labels, children }) => {
+  const ref = useRef(/** @type {HTMLElement|null} */ (null));
+  const [collapsed, setCollapsed] = useState(false);
+  useLayoutEffect(() => {
+    const chips = ref.current;
+    const line = chips?.closest('.job-line');
+    if (!chips || !line) {
+      return undefined;
+    }
+    const observer = new ResizeObserver(() => {
+      const reserve = 7 * Number.parseFloat(getComputedStyle(line).fontSize);
+      setCollapsed(chips.offsetWidth + reserve > line.clientWidth);
+    });
+    observer.observe(chips);
+    observer.observe(line);
+    return () => observer.disconnect();
+  }, []);
+  return html`<span class="job-status" data-collapsed=${collapsed}>
+    <span ref=${ref} class="job-chips">${children}</span>
+    ${collapsed ? html`<${Badge} plain=${true} detail=${labels.join(' · ')}>+${labels.length}<//>` : null}
+  </span>`;
+};
 
-  return html`<a href=${href(jobPath(job.id))}>${job.title}</a>
-    <${AutopilotBadge} job=${job} />
-    ${job.kind === 'review' ? html` <${Badge} tone="info" plain=${true}>review<//>` : null}
-    ${job.priority ? html` <${PriorityBadge} priority=${job.priority} />` : null}
-    ${attempt ? html`<div class="muted small">${attempt}</div>` : null}`;
+/**
+ * Keep every status available when the title column is too small for badges.
+ * @param {{job:any}} props - Current work
+ * @returns {Markup} Single line of work and status
+ */
+const JobLine = ({ job }) => {
+  const attempt = attemptLabel(job);
+  const child = job.parentId && job.kind !== 'review' ? 'child' : '';
+  const relation = job.metadata?.rerunOf ? 'rerun' : child;
+  const labels = [
+    job.autopilot && loopLabel(job.autopilot),
+    relation,
+    job.kind === 'review' && 'review',
+    job.priority ? `Priority ${job.priority}` : '',
+    attempt,
+  ].filter(Boolean);
+  return html`<div class="job-line">
+    <${JobTitle} job=${job} href=${href(jobPath(job.id))} />
+    ${
+      labels.length
+        ? html`<${JobChips} labels=${labels}>
+            <${AutopilotBadge} job=${job} />
+            ${relation && html`<${Badge} plain=${true}>${relation}<//>`}
+            ${job.kind === 'review' ? html`<${Badge} tone="info" plain=${true}>review<//>` : null}
+            ${job.priority ? html`<${PriorityBadge} priority=${job.priority} />` : null}
+            ${attempt ? html`<span class="muted small">${attempt}</span>` : null}
+          <//>`
+        : null
+    }
+  </div>`;
 };
 
 /**
@@ -48,7 +95,7 @@ const JobTitle = ({ job }) => {
  * @returns {Markup} The table row
  */
 export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
-  html`<tr>
+  html`<tr class="job-row">
     ${
       onSelect
         ? html`<td class="select-cell">
@@ -62,9 +109,11 @@ export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
         : null
     }
     ${active ? html`<td class="num">${job.position ?? ''}</td>` : null}
-    <td class="job-title"><${JobTitle} job=${job} /></td>
-    <td><${ProjectLink} project=${project} fallback=${job.projectId} /></td>
-    <td>
+    <td class="job-title nowrap"><${JobLine} job=${job} /></td>
+    <td class="job-project">
+      <${ProjectLink} project=${project} fallback=${job.projectId} />
+    </td>
+    <td class="nowrap">
       <${StateBadge} state=${job.state} /> <${MergeBadge} job=${job} />
       <${PushBadge}
         reason=${job.pushError ?? (job.pushSkipped ? 'Project keeps job branches local.' : null)}

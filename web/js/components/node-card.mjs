@@ -6,6 +6,7 @@ import { AgentLabel } from './agent-label.mjs';
 import { JobActions } from './job-actions.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
 import { Tooltip } from './tooltip.mjs';
+import { JobTitle } from './truncated-text.mjs';
 import { TunnelBadge } from './tunnel-status.mjs';
 import { Badge, Meter, Time } from './ui.mjs';
 
@@ -162,7 +163,7 @@ export const ActiveJobList = ({ jobs, label, reload }) => {
     ${jobs.map(
       job =>
         html`<li key=${job.id} class="active-job small">
-          <a href=${href(jobPath(job.id))}>${job.title}</a>
+          <${JobTitle} job=${job} href=${href(jobPath(job.id))} />
           <span class="muted"
             ><${AgentLabel} agent=${job} /> ·
             ${job.startedAt ? html`<${Time} at=${job.startedAt} />` : 'starting'}</span

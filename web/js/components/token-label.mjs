@@ -1,6 +1,7 @@
 import { actorOf } from '../lib/approvals.mjs';
 import { html } from '../lib/html.mjs';
 import { href, jobPath } from '../lib/router.mjs';
+import { JobTitle } from './truncated-text.mjs';
 import { Badge, StateBadge } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -32,13 +33,13 @@ export const TokenLabel = ({ token: { id, label, scope, job } }) => {
   if (job) {
     const purpose = commit ? 'commit' : label;
 
-    return html`<div class="row">
-        <a
-          class="token-name truncate"
+    return html`<div class="job-line">
+        <${JobTitle}
+          class="token-name"
+          description=${[job.id, id].filter(Boolean).join(' · ')}
+          job=${job}
           href=${href(jobPath(job.id))}
-          title=${`${job.title} (${job.id})${id ? ` · ${id}` : ''}`}
-          >${job.title}</a
-        >
+        />
         ${job.state && html`<${StateBadge} state=${job.state} />`}
       </div>
       ${

@@ -1,3 +1,5 @@
+import { expect, userEvent } from 'storybook/test';
+
 import { LogTable } from '../log-table.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -66,4 +68,24 @@ export const Default = { args: { rows: ROWS } };
 /** @type {StoryObj<typeof LogTable>} */
 export const Errors = {
   args: { rows: ROWS.filter(row => row.level === 'error'), caption: 'Errors' },
+};
+
+const jobs = ROWS.filter(row => row.category === 'Jobs').map(row => ({
+  ...row,
+  tooltip: `${row.description}\nJob: ${row.id}\nNode: n_${row.node}`,
+}));
+
+/** @type {StoryObj<typeof LogTable>} */
+export const DiagnosticDetails = {
+  args: { rows: jobs },
+  play: async ({ canvas }) => {
+    for (const row of jobs) {
+      const message = canvas.getByText(row.description, {
+        selector: '.log-text',
+      });
+      await userEvent.hover(message);
+      await expect(canvas.getByRole('tooltip').textContent).toBe(row.tooltip);
+      await userEvent.unhover(message);
+    }
+  },
 };

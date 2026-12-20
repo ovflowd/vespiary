@@ -18,6 +18,7 @@ import { Markdown } from './markdown.mjs';
 import { ProjectLink } from './project-link.mjs';
 import { Skeleton } from './skeleton.mjs';
 import { pendingReviews, reviewExisting } from './terms.mjs';
+import { TruncatedText, workTitle } from './truncated-text.mjs';
 import { ErrorNotice } from './ui.mjs';
 import { UserLink } from './user-link.mjs';
 
@@ -105,6 +106,10 @@ const details = (row, project) =>
     />${row.requestedBy ? html` · Asked by <${UserLink} personId=${row.requesterPersonId} actor=${row.requestedBy} onClick=${toggle} />` : null}${timing(row)}
   </p>`;
 
+/** @param {Entry} row - Notification summary */
+const noticeTitle = row =>
+  row.kind === 'job' ? workTitle(row.title) : row.title;
+
 /**
  * Show a summary and expand the existing decision form on demand.
  * @param {{row:Entry,project?:import('./project-link.mjs').Project,change:Change}} props - Notice and state writer
@@ -112,6 +117,7 @@ const details = (row, project) =>
  */
 const Row = ({ row, project, change }) => {
   const [review, setReview] = useState(false);
+  const title = noticeTitle(row);
   const target = row.review;
   const admin = isAdmin();
   return html`<article
@@ -120,8 +126,10 @@ const Row = ({ row, project, change }) => {
     data-exit=${row.leaving}
   >
     <div class="inbox-line">
-      <${Icon} name=${icons[row.kind] ?? 'bell'} /><strong title=${row.title}
-        >${row.title}</strong
+      <${Icon} name=${icons[row.kind] ?? 'bell'} /><${TruncatedText}
+        text=${title}
+        original=${row.title}
+        ><strong>${title}</strong><//
       ><span class="count" data-tone=${row.severity}>${row.severity}</span>
     </div>
     ${details(row, project)}

@@ -25,6 +25,7 @@ import { LogBox } from './log-box.mjs';
 import { Markdown } from './markdown.mjs';
 import { Notice } from './notice.mjs';
 import { ProjectLink } from './project-link.mjs';
+import { JobTitle } from './truncated-text.mjs';
 import { Badge, StateBadge, Time } from './ui.mjs';
 import { UserLink } from './user-link.mjs';
 
@@ -159,14 +160,15 @@ const Facts = ({ approval, facts }) => {
         />${via ? ` via ${via}` : ''}`
     : decisionText(approval);
   const jobLink = approval.jobId
-    ? html`<a href=${href(jobPath(approval.jobId))}
-        >${job?.title ?? html`<code>${approval.jobId}</code>`}</a
-      >`
+    ? html`<${JobTitle}
+        job=${job ?? { id: approval.jobId }}
+        href=${href(jobPath(approval.jobId))}
+      />`
     : null;
 
   return html`<${KeyValues} small=${true}>
     ${projectName ? html`<${Entry} term="Project"><${ProjectLink} project=${facts.project} fallback=${projectName} /><//>` : null}
-    ${jobLink ? html`<${Entry} term="Job">${jobLink} ${job ? html`<${StateBadge} state=${job.state} />` : null}<//>` : null}
+    ${jobLink ? html`<${Entry} term="Job"><span class="job-line">${jobLink} ${job ? html`<${StateBadge} state=${job.state} />` : null}</span><//>` : null}
     ${nodeName ? html`<${Entry} term="Node">${nodeName}<//>` : null}
     ${
       approval.state === 'pending'

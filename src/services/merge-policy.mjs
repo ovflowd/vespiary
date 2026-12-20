@@ -6,10 +6,9 @@ import { projectPolicy } from '#config/sections/git-policy.mjs';
 import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
 
 import { patterns } from './job-branch.mjs';
-import { toJob } from './job-model.mjs';
+import { parseReview, toJob } from './job-model.mjs';
 import { setValue } from './kv.mjs';
 import { reviewPolicy } from './review/policy.mjs';
-import { parseVerdict } from './review/verdict.mjs';
 import { fromJson } from './utils.mjs';
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {Job,ServiceDeps} from './types.d.ts' */
@@ -48,11 +47,12 @@ export async function latestReview({ store }, id) {
     return null;
   }
   const job = toJob(row);
-  // Reviews predating attempt numbers have no parsed verdict. Some also
-  // predate pinning, so compare the checkout with the parent in either case.
+  // Legacy reviews may lack verdicts or pins. Even numbered approvals
+  // may have been parsed before an upgrade while enrollment was pending.
   if (
     job.state === 'succeeded' &&
-    (Number(row.review_attempt) === 0 ||
+    (job.metadata.verdict === 'APPROVED' ||
+      Number(row.review_attempt) === 0 ||
       job.metadata.reviewCommit === undefined)
   ) {
     const evidence = await store.get(
@@ -60,8 +60,9 @@ export async function latestReview({ store }, id) {
        LEFT JOIN job_results ON job_results.job_id = ? WHERE jobs.id = ?`,
       [job.id, id]
     );
-    const parsed = parseVerdict(
-      evidence?.text ?? job.resultSummary,
+    const parsed = parseReview(
+      row,
+      evidence?.text ?? job.resultSummary ?? '',
       fromJson(evidence?.metadata, {}).commit,
       job.metadata.baseCommit
     );

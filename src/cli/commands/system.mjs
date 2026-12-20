@@ -225,6 +225,9 @@ const registerCapacity = (io, program) => {
       ctx.out.line(
         `${history.profiles} learned profiles, ${history.stale} stale · ${pool.reason ?? 'Ready to admit'}`
       );
+      if (pool.enforcementHint) {
+        ctx.out.line(pool.enforcementHint);
+      }
       if (pool.nextEstimate) {
         ctx.out.line(`Next job estimate ${formatBytes(pool.nextEstimate)}`);
       }

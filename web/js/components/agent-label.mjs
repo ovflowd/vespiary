@@ -7,6 +7,7 @@ import { authState } from '../lib/session.mjs';
 import { useCopy } from './buttons.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
 import { Tooltip } from './tooltip.mjs';
+import { TruncatedText } from './truncated-text.mjs';
 
 /** @import { Catalogue } from '../lib/model-choices.mjs' */
 /** @import { AuthState, Markup } from '../types.d.ts' */
@@ -97,7 +98,11 @@ const Model = ({ provider, model, effort, detail }) => {
   }, [session, provider]);
   const [copied, copy] = useCopy(model);
   const name = shortModel(model, labels?.get(model));
-  return html`<${Tooltip} content=${detail} toggleOnClick=${false}>
+  return html`<${TruncatedText}
+    composite
+    text=${copied ? 'Copied' : name}
+    detail=${detail}
+  >
     <button
       type="button"
       class="agent-label"
@@ -105,7 +110,7 @@ const Model = ({ provider, model, effort, detail }) => {
       aria-live="polite"
     >
       <${IntegrationIcon} kind=${provider} group="agent" size="small" />
-      <span class="agent-model">${copied ? 'Copied' : name}</span>
+      <span class="agent-model truncate">${copied ? 'Copied' : name}</span>
       ${effort ? html`<span class="agent-effort muted" data-effort=${effort}><span class="sr-only">Effort </span>${effort}</span>` : null}
       ${copied ? null : html`<span class="sr-only">Copy model ID</span>`}
     </button>

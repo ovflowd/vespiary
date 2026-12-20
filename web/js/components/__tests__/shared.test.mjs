@@ -116,9 +116,9 @@ describe('CopyValue', () => {
       CopyValue({ value: 'https://example.com/device', link: true })
     );
     const [link, button] = elements(value);
-    assert.equal(link.type, 'a');
-    assert.equal(link.props.target, '_blank');
-    assert.equal(link.props.rel, 'noopener noreferrer');
+    assert.equal(link.props.children.type, 'a');
+    assert.equal(link.props.children.props.target, '_blank');
+    assert.equal(link.props.children.props.rel, 'noopener noreferrer');
     assert.equal(button.props.text, 'https://example.com/device');
   });
 
@@ -127,7 +127,7 @@ describe('CopyValue', () => {
       CopyValue({ value: 'javascript:alert(1)', link: true })
     );
     const [text, button] = elements(value);
-    assert.equal(text.type, 'code');
+    assert.equal(text.props.children.type, 'code');
     assert.equal(button.props.text, 'javascript:alert(1)');
   });
 

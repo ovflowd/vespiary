@@ -295,7 +295,7 @@ const agentServiceLines = options => [
  */
 export const renderAgentUnits = options => ({
   ...renderCapacityUnits(options.user),
-  'vespiary-agents.slice': `[Unit]\nDescription=Vespiary job memory pool\n\n[Slice]\nMemoryMax=${options.poolMax ?? '75%'}\n`,
+  'vespiary-agents.slice': `[Unit]\nDescription=Vespiary job memory pool\n\n[Slice]\nMemoryMax=${options.poolMax ?? '75%'}\n\n[Install]\nWantedBy=multi-user.target\n`,
   [AGENT_SOCKET_UNIT]: agentSocketLines(options).join('\n'),
   [AGENT_SERVICE_UNIT]: agentServiceLines(options).join('\n'),
 });

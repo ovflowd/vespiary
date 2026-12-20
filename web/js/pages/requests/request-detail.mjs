@@ -22,6 +22,7 @@ import { isAdmin } from '../../lib/rights.mjs';
 import { setQuery } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { SingleView } from '../approvals/single.mjs';
+import { Requester } from './request-list.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -158,13 +159,8 @@ export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
   return html`<${Card} title=${data.title} actions=${actions}>
     <p class="muted small">
       From
-      <${UserLink}
-        personId=${data.personId}
-        actor=${data.fromLabel}
-        via=${data.source}
-      />
-      via ${data.source}${data.chatKind ? ` (${data.chatKind})` : ''} ·
-      <${Time} at=${data.createdAt} />
+      <${Requester} item=${data} />
+      · <${Time} at=${data.createdAt} />
       ${data.priority > 0 ? html` · <${Badge} tone="warn" plain=${true}>priority ${data.priority}<//>` : null}
     </p>
     <p><${RequestState} request=${data} forYou=${isAdmin()} /></p>

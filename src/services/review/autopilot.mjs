@@ -26,7 +26,7 @@ import { sha } from './verdict.mjs';
 /** @typedef {ServiceDeps & {accounts:AccountsService,queue:QueueService,approvals:ApprovalsService,projects:ProjectsService,settings:SettingsService}} Deps */
 /** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,roundLimit?:number,approvedSha?:string,ownerDecision?:string,followUps?:string[],reason?:string,failures?:number,pausedFrom?:string,limit?:number,round?:number}} Series */
 /** @typedef {{deps:Deps,root:Job,work:Job,project:Project,policy:Policy,data:Series}} Context */
-/** @typedef {Partial<Series> & {root:string,status:string|null,reviewCutoffAt?:number|null}} Autopilot */
+/** @typedef {Partial<Series> & {root:string,rootTitle?:string,status:string|null,reviewCutoffAt?:number|null}} Autopilot */
 const polled = [...waiting, 'review cancelled'];
 /** @param {Context} ctx - Locked series */
 async function advance(ctx) {

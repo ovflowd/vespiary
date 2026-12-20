@@ -8,6 +8,7 @@ import {
 
 import { LiveBadge } from '../../components/live-badge.mjs';
 import { Marker, TIMELINE_KINDS } from '../../components/timeline.mjs';
+import { TruncatedText, workTitle } from '../../components/truncated-text.mjs';
 import { Card, Empty, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { ago, dateTime } from '../../lib/format.mjs';
@@ -47,27 +48,31 @@ const readActivity = async (limit, signal) => {
  */
 const row = entry => {
   const { icon, tone } = TIMELINE_KINDS[entry.kind];
-  const title = entry.text || entry.label;
-  const tooltip = [entry.label, entry.text, entry.note]
-    .filter(Boolean)
-    .join(' — ');
+  const original = entry.text || entry.label;
+  const title = entry.href?.includes('/jobs/') ? workTitle(original) : original;
   return html`<li key=${entry.key}>
-    <a
-      class=${classes('timeline-entry', `tone-${tone}`, entry.fresh && 'fresh')}
-      href=${entry.href ?? href('/logs')}
-      title=${tooltip}
+    <${TruncatedText}
+      composite
+      text=${title}
+      original=${original}
+      detail=${[entry.label, entry.note].filter(Boolean).join(' · ')}
+      ><a
+        class=${classes('timeline-entry', `tone-${tone}`, entry.fresh && 'fresh')}
+        href=${entry.href ?? href('/logs')}
+        aria-description=${entry.note}
+      >
+        <${Marker} icon=${icon} />
+        <span class="truncate"
+          >${entry.text && html`<span class="sr-only">${entry.label} </span>`}${title}</span
+        >
+        <time
+          class="muted nowrap"
+          datetime=${new Date(entry.at).toISOString()}
+          title=${dateTime(entry.at)}
+          >${ago(entry.at)}</time
+        >
+      </a><//
     >
-      <${Marker} icon=${icon} />
-      <span class="truncate"
-        >${entry.text && html`<span class="sr-only">${entry.label} </span>`}${title}</span
-      >
-      <time
-        class="muted nowrap"
-        datetime=${new Date(entry.at).toISOString()}
-        title=${dateTime(entry.at)}
-        >${ago(entry.at)}</time
-      >
-    </a>
   </li>`;
 };
 

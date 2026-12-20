@@ -149,7 +149,7 @@ describe('dashboard rights', () => {
         '#/projects?project=p_1'
       );
       assert.equal(
-        tree.find(node => node.type?.name === 'Tooltip')?.props.content,
+        tree.find(node => node.type?.name === 'TruncatedText')?.props.detail,
         project.source
       );
       assert.equal(
@@ -158,9 +158,12 @@ describe('dashboard rights', () => {
       );
     }
     signInAs({ ...MEMBER, projects: [] });
-    assert.equal(ProjectLink({ project }), 'site');
+    assert.equal(nodes(ProjectLink({ project }))[0]?.props.text, 'site');
     signInAs(OWNER);
-    assert.equal(ProjectLink({ fallback: 'deleted' }), 'deleted');
+    assert.equal(
+      nodes(ProjectLink({ fallback: 'deleted' }))[0]?.props.text,
+      'deleted'
+    );
   });
 
   it('says why an action is refused, project by project', () => {

@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { classes, html } from '../lib/html.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { Icon } from './icons.mjs';
+import { TruncatedText, workTitle } from './truncated-text.mjs';
 import { Empty, Time } from './ui.mjs';
 
 /** @import { Markup, TimelineEntry, TimelineKind, TimelineStep } from '../types.d.ts' */
@@ -103,7 +104,9 @@ const History = ({ steps }) =>
  * @returns {boolean} True when its lines cut some off
  */
 const isCut = element =>
-  element !== null && element.scrollHeight - element.clientHeight > 1;
+  element !== null &&
+  (element.scrollHeight - element.clientHeight > 1 ||
+    element.scrollWidth > element.clientWidth);
 
 /**
  * What an entry shows only on request: the steps of a folded entry, and the
@@ -167,9 +170,12 @@ const TimelineItem = ({ entry }) => {
   const kind = TIMELINE_KINDS[entry.kind] ?? TIMELINE_KINDS.other;
   const steps = entry.steps ?? [];
   const folded = steps.length > 1;
+  const title = entry.href?.includes('/jobs/')
+    ? workTitle(entry.text ?? '')
+    : entry.text;
   const text = entry.href
-    ? html`<a class="timeline-text" href=${entry.href} title=${entry.text}
-        >${entry.text}</a
+    ? html`<${TruncatedText} text=${title} original=${entry.text}
+        ><a class="timeline-text" href=${entry.href}>${title}</a><//
       >`
     : html`<span class="timeline-text" title=${entry.text}
         >${entry.content ?? entry.text}</span

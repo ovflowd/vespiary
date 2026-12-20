@@ -2,6 +2,7 @@ import { bytes } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
+import { JobTitle } from './truncated-text.mjs';
 import { Card } from './ui.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
@@ -23,6 +24,7 @@ import { Card } from './ui.mjs';
  * @property {number} reserved - Memory reserved for ramp-up
  * @property {number} reserve - Host reserve
  * @property {number} hostFree - Current host headroom
+ * @property {string|null} [enforcementHint] - How to check the slice
  * @property {number|null} enforcedMax - Kernel limit
  * @property {string|null} reason - Next admission constraint
  * @property {number|null} [nextEstimate] - Reservation of the waiting job
@@ -101,7 +103,7 @@ export const CapacityPanel = ({ pool }) =>
               >
               <${Entry} term="Admission">${pool.reason ?? 'Ready to admit'}<//>
               ${pool.nextEstimate ? html`<${Entry} term="Next job estimate">${bytes(pool.nextEstimate)}<//>` : null}
-              ${pool.enforcedMax === null ? html`<${Entry} term="Pool enforcement">Slice unavailable<//>` : null}
+              ${pool.enforcedMax === null ? html`<${Entry} term="Pool enforcement">Slice unavailable. ${pool.enforcementHint ?? 'Check vespiary-agents.slice.'}<//>` : null}
             <//>
             ${
               pool.jobs.length
@@ -109,9 +111,10 @@ export const CapacityPanel = ({ pool }) =>
                     ${pool.jobs.map(
                       job =>
                         html`<li key=${job.id}>
-                          <a href=${href(jobPath(job.id))}
-                            >${job.title ?? job.id}</a
-                          >
+                          <${JobTitle}
+                            job=${job}
+                            href=${href(jobPath(job.id))}
+                          />
                           <span class="muted">
                             · ${bytes(job.current)} current ·
                             ${bytes(job.estimate)}

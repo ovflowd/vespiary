@@ -755,6 +755,44 @@ async function enrollment(t, autopilot = true, stop = false, pushed = true) {
   return { ctx, p, work, head, input, actor, manual, finish };
 }
 
+for (const structured of [false, true]) {
+  it(`revalidates persisted numbered approvals before enrollment (structured ${structured})`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p, head, manual, finish } = await enrollment(t, false);
+    await manual();
+    const approval = structured ? `VERDICT: APPROVED ${head}` : 'APPROVED';
+    const review = await finish(approval, { baseCommit: head });
+    assert.equal(review.metadata.verdict, 'APPROVED');
+    assert.equal(review.metadata.reviewCommit, head);
+    const pending = await t.services.kv.keys('merge.reviews');
+    assert.equal(pending.length, 1);
+    const row = await t.store.get(
+      'SELECT review_attempt FROM jobs WHERE id=?',
+      [review.id]
+    );
+    assert.ok(Number(row?.review_attempt) > 0);
+
+    // Keep the approval cached by the previous parser until enrollment.
+    const counts = 'Blockers: 1, Minors: 0';
+    if (structured) {
+      await t.store.run(
+        'INSERT INTO job_results (job_id, text, at) VALUES (?, ?, ?)',
+        [review.id, `${counts}\n${approval}`, review.finishedAt]
+      );
+    } else {
+      await t.store.run('UPDATE jobs SET result_summary=? WHERE id=?', [
+        `${approval}\n${counts}`,
+        review.id,
+      ]);
+    }
+    await tick(ctx);
+    const lane = await readLane(ctx, p);
+    const remaining = await t.services.kv.keys('merge.reviews');
+    assert.deepEqual(lane.entries, []);
+    assert.deepEqual(remaining, []);
+  });
+}
+
 for (const scenario of [
   'approved',
   'resolved blocker',

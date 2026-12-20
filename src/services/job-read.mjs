@@ -93,7 +93,9 @@ export const list = async (deps, query = {}) => {
   const { where, params } = whereClause(conditions);
   const order = query.after ? 'ASC' : 'DESC';
   const rows = await deps.store.all(
-    `SELECT * FROM jobs ${where} ORDER BY id ${order} LIMIT ? OFFSET ?`,
+    `SELECT jobs.*, (SELECT root.title FROM jobs root
+       WHERE root.id = jobs.review_root AND root.project_id = jobs.project_id) AS root_title
+     FROM jobs ${where} ORDER BY id ${order} LIMIT ? OFFSET ?`,
     [...params, clampLimit(query.limit), query.offset ?? 0]
   );
   const jobs = rows.map(toJob);

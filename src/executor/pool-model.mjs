@@ -16,21 +16,20 @@ export const resolveMemory = (value, total) =>
  * Calculate additional headroom without charging measured job memory twice.
  * @param {{total:number,available:number,creditAnonymous?:boolean}} host - Effective host reading
  * @param {{max:number,reserve:number,sliceUsage:number|null}} pool - Slice cap, reserve and measured usage
- * @param {{current:number|null,anonymous:number|null,estimate:number,ceiling:number,ramping:boolean}[]} jobs - Local leases
+ * @param {{current:number|null,anonymous:number|null,estimate:number,ceiling:number,growing:boolean}[]} jobs - Local leases
  */
 export const poolHeadroom = (host, { max, reserve, sliceUsage }, jobs) => {
   let measured = 0;
   let reserved = 0;
-  let hostReserved = 0;
-  for (const { current, anonymous, estimate, ceiling, ramping } of jobs) {
+  let cache = 0;
+  for (const { current, anonymous, estimate, ceiling, growing } of jobs) {
     if (current === null) {
       reserved += ceiling;
-    } else if (ramping) {
+    } else if (growing) {
       reserved += Math.max(0, estimate - current);
     }
     measured += current ?? 0;
     // The slice charges all memory, but MemAvailable can include file cache.
-    // Reserve room for a job to grow to its ceiling on the host.
     // A daemon's enclosing cgroup can be tighter and exclude some job units.
     const credit =
       host.creditAnonymous !== false &&
@@ -39,11 +38,11 @@ export const poolHeadroom = (host, { max, reserve, sliceUsage }, jobs) => {
       anonymous <= current
         ? anonymous
         : 0;
-    hostReserved += Math.max(0, ceiling - credit);
+    cache += (current ?? 0) - credit;
   }
   const used = Math.max(measured, sliceUsage ?? 0);
   const poolFree = Math.max(0, max - used - reserved);
-  const hostFree = Math.max(0, host.available - reserve - hostReserved);
+  const hostFree = Math.max(0, host.available - reserve - reserved - cache);
   return { used, reserved, poolFree, free: Math.min(poolFree, hostFree) };
 };
 
@@ -67,3 +66,28 @@ export const jobCeiling = (configured, max) =>
     1,
     Math.min(max, configured ? memoryBytes(configured) : Math.floor(max / 2))
   );
+
+/**
+ * Stop reserving growth once the attempt has reached its estimate.
+ * @param {number|null} launchedAt - Launch timestamp
+ * @param {number} now - Sampling time
+ * @param {number} peak - Highest measured usage
+ * @param {number} estimate - Launch estimate
+ */
+export const growing = (launchedAt, now, peak, estimate) =>
+  launchedAt !== null &&
+  now >= launchedAt &&
+  now - launchedAt < 120_000 &&
+  peak < estimate;
+
+/**
+ * Count pool slots independently of the host guard on the lease offer.
+ * @param {number} poolFree - Uncommitted pool bytes
+ * @param {number} estimate - Candidate size
+ * @param {{cpu:number,limit:number,running:number}} counts - Load budget, job limit and held leases
+ */
+export const poolSlots = (poolFree, estimate, { cpu, limit, running }) => ({
+  memory: Math.floor(poolFree / Math.max(1, estimate)),
+  cpu,
+  limit: Math.max(0, limit - running),
+});

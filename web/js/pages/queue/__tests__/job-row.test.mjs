@@ -22,7 +22,7 @@ const project = {
 };
 
 const expand = renderer(type =>
-  ['JobTitle', 'PriorityBadge'].includes(type.name)
+  ['JobLine', 'JobTitle', 'PriorityBadge'].includes(type.name)
 );
 
 /**
@@ -86,6 +86,16 @@ const cells = row =>
     .filter(Boolean);
 
 describe('queue job row', () => {
+  it('keeps long titles in a single non-wrapping cell', () => {
+    const title = `Fix Fix round 2: Fix round 1: Keep 🐝 ${'testing '.repeat(20)}`;
+    const cell = cells(job({ title })).find(item =>
+      item.props.class?.includes('job-title')
+    );
+    assert.match(cell.props.class, /\bnowrap\b/);
+    const value = nodes(cell).find(node => node.type?.name === 'TruncatedText');
+    assert.equal(value?.props.original, title);
+    assert.equal(value?.props.text, title.slice(title.indexOf('Keep')));
+  });
   it('uses the same agent and project for reviews as for other jobs', () => {
     const review = job({
       kind: 'review',

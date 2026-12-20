@@ -5,13 +5,14 @@ import { href, jobPath } from '../lib/router.mjs';
 import { ActionButton, CopyButton } from './buttons.mjs';
 import { Badge, Card } from './ui.mjs';
 
+/** @param {any} pilot - Current review loop */
+export const loopLabel = pilot =>
+  `Review loop${pilot.round ? `: round ${pilot.round}/${pilot.limit}` : ''}${pilot.status ? `, ${statusLabel(pilot.status)}` : ''}`;
+
 /** @param {{job:any}} props - Work, review or fix */
 export const AutopilotBadge = ({ job }) =>
   job.autopilot
-    ? html` <${Badge} tone="info" plain=${true}
-        >Review
-        loop${job.autopilot.round ? `: round ${job.autopilot.round}/${job.autopilot.limit}` : ''}${job.autopilot.status ? `, ${statusLabel(job.autopilot.status)}` : ''}<//
-      >`
+    ? html`<${Badge} tone="info" plain=${true}>${loopLabel(job.autopilot)}<//>`
     : null;
 
 /** @param {{round:any}} props - Saved review attempt */

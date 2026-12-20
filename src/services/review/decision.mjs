@@ -1,4 +1,5 @@
 import { conflict } from '#core/errors.mjs';
+import { assertIdle, enrollmentOptions } from '#git/edit-entry.mjs';
 import { digest } from '#git/queue-policy.mjs';
 import { landingHead, readLane } from '#git/queue-state.mjs';
 
@@ -112,16 +113,20 @@ export async function assertOwnerChoice(deps, approval, decision) {
   if (
     work.state !== 'succeeded' ||
     work.metadata.commit !== approval.detail.head ||
-    (work.metadata.mergeSource &&
-      work.metadata.mergeSource !== digest(project.source)) ||
-    (origin && origin !== digest(project.source)) ||
+    [work.metadata.mergeSource, origin].some(
+      value => value && value !== digest(project.source)
+    ) ||
     !offered
   ) {
     throw conflict('Review decision is unavailable for this head');
   }
-  if (choice === 'land') {
+  if (choice === 'land' && actions.land) {
     await landingHead(project, work, latestRound.bind(null, deps));
-    await readLane({ services: deps }, project, undefined, { autopilot: true });
+    const lane = await readLane({ services: deps }, project, undefined, {
+      autopilot: true,
+    });
+    assertIdle(lane.entries);
+    enrollmentOptions(lane.entries, work.id, actions.land.id);
   }
 }
 

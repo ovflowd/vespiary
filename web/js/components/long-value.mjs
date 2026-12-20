@@ -1,6 +1,6 @@
 import { html } from '../lib/html.mjs';
 import { CopyButton } from './buttons.mjs';
-import { Tooltip } from './tooltip.mjs';
+import { TruncatedText } from './truncated-text.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -53,10 +53,10 @@ export const LongValue = ({ value, label }) => {
   const [start, end] = splitTail(value);
 
   return html`<span class="long-value">
-    <${Tooltip} content=${value}>
-      <span class="long-value-text" tabindex="0" onCopy=${copySelection}>
-        ${start ? html`<span class="long-value-start">${start}</span>` : null}<span
-          class="long-value-end"
+    <${TruncatedText} composite text=${value}>
+      <span class="long-value-text" onCopy=${copySelection}>
+        ${start ? html`<span class="long-value-start truncate">${start}</span>` : null}<span
+          class="long-value-end truncate"
           >${end}</span
         >
       </span>

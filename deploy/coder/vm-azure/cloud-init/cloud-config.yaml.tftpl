@@ -151,6 +151,8 @@ write_files:
       Description=Vespiary job memory pool
       [Slice]
       MemoryMax=75%
+      [Install]
+      WantedBy=multi-user.target
   - path: /etc/systemd/system/vespiary-memory.socket
     permissions: "0644"
     content: |
@@ -324,7 +326,7 @@ runcmd:
     fi
   # Standalone installers need the owner socket for their terms challenges.
   - systemctl daemon-reload
-  - systemctl enable --now vespiary-agent.socket vespiary-memory.socket
+  - systemctl enable --now vespiary-agents.slice vespiary-agent.socket vespiary-memory.socket
   - systemctl enable --now vespiary.socket
   - systemctl enable --now vespiary
   - |

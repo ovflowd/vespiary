@@ -3,7 +3,13 @@ import { z } from 'zod';
 import { baseBranch } from '#config/sections/merge-queue.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 
-import { edit, needsReconciliation, waitingEntry } from './edit-entry.mjs';
+import {
+  assertIdle,
+  enrollmentOptions,
+  edit,
+  needsReconciliation,
+  waitingEntry,
+} from './edit-entry.mjs';
 import { inspectCandidate } from './land.mjs';
 import { saveOutcome, deliver } from './queue-audit.mjs';
 import { policyFor, commitRoot } from './queue-policy.mjs';
@@ -175,9 +181,7 @@ export async function control(ctx, input, actor, owner) {
   const p = await projects.get(job?.projectId ?? id);
   const old = await readLane(ctx, p, input.base, input.enrollment);
   authorize(old, input, id, owner);
-  if (old.entries.some(e => e.inFlight)) {
-    throw conflict('Landing in progress');
-  }
+  assertIdle(old.entries);
 
   if (action === 'reconcile' || action === 'inspect') {
     return resolveOutcome(ctx, p, old, { input, actor });
@@ -224,38 +228,20 @@ export async function control(ctx, input, actor, owner) {
   });
 }
 
-/** Invalidate prior checks and decisions on a new review, preserving explicit removals.
- * @param {Entry[]} entries - Queue
- * @param {string} id - Reviewed work
- * @param {string} review - Latest verdict */
-function replaceReview(entries, id, review) {
-  const index = entries.findIndex(e => e.id === id);
-  const existing = entries[index];
-  if (!existing) {
-    return;
-  }
-  if (
-    existing.review === review ||
-    ['removed', 'landed', 'landing'].includes(existing.state)
-  ) {
-    throw conflict('Already queued');
-  }
-  entries.splice(index, 1);
-  return existing;
-}
-
 /** @param {Entry[]} entries - Queue
  * @param {Job} job - Reviewed work
  * @param {Job} review - Latest verdict
  * @param {z.infer<typeof controls> & {requester:string}} input - Ordering */
 function addReviewed(entries, job, review, input) {
   const { id } = job;
-  const previous = replaceReview(entries, id, review.id);
-  const depends = input.depends ?? previous?.depends ?? [];
-  if (
-    depends.some(d => !entries.some(e => e.id === d && e.state !== 'removed'))
-  ) {
-    throw conflict('Queue dependencies first');
+  const { previous, depends } = enrollmentOptions(
+    entries,
+    id,
+    review.id,
+    input.depends
+  );
+  if (previous) {
+    entries.splice(entries.indexOf(previous), 1);
   }
   entries.push({
     id,

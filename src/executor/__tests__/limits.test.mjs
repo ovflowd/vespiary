@@ -111,8 +111,13 @@ describe('job limits', () => {
       user: 'daemon',
       userHome: '/home/daemon',
       group: 'daemon',
+      poolMax: '35G',
       limits,
     });
+    assert.match(
+      units['vespiary-agents.slice'],
+      /MemoryMax=35G\n\n\[Install\]\nWantedBy=multi-user.target/
+    );
     assert.ok(
       units['vespiary-agent@.service']?.includes(unitLimits(limits).join('\n'))
     );

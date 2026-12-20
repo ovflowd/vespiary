@@ -31,6 +31,11 @@ const PATHS = /** @type {Record<string, string[]>} */ ({
     'M3 18h.01',
   ],
   orchestrator: ['M12 2l8.5 5v10L12 22l-8.5-5V7z', 'M12 8v8', 'M8 12h8'],
+  question: [
+    'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
+    'M9 9a3 3 0 1 1 4 2.83Q12 12.2 12 14',
+    'M12 17h.01',
+  ],
   requests: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
   approvals: [
     'M9 11l3 3L22 4',

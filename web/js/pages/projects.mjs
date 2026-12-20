@@ -5,6 +5,7 @@ import { confirmAction, Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
 import { ProjectLink } from '../components/project-link.mjs';
 import { Tabs } from '../components/tabs.mjs';
+import { TruncatedText } from '../components/truncated-text.mjs';
 import {
   ACTIONS_COLUMN,
   Badge,
@@ -128,7 +129,7 @@ const ProjectRow = ({ project, icon, git, onEdit, onRemove }) =>
       />
     </td>
     <td>
-      ${project.defaultBranch ?? html`<span class="muted">default</span>`}
+      ${project.defaultBranch ? html`<${TruncatedText} text=${project.defaultBranch}><span>${project.defaultBranch}</span><//>` : html`<span class="muted">default</span>`}
     </td>
     <td>
       <div class="row">

@@ -459,7 +459,13 @@ it('retains personal exposure across deletion and derived jobs on every read pat
   }
 });
 
-for (const path of ['lease', 'review_context', 'job_result', 'auto-answer']) {
+for (const path of [
+  'lease',
+  'review_context',
+  'job_result',
+  'auto-answer',
+  'ancestor',
+]) {
   it(`keeps personal review evidence out of suggestions via ${path}`, async t => {
     await using test = await createTestServices();
     const s = test.services;
@@ -469,7 +475,16 @@ for (const path of ['lease', 'review_context', 'job_result', 'auto-answer']) {
     const input = { project: project.id, title: 'Build', prompt: 'Build' };
     const by = { by: 'cli' };
     const node = { nodeId: 'node' };
-    const target = await s.queue.enqueue(input, by);
+    const ancestor = await s.queue.enqueue(input, by);
+    const first = await s.queue.lease(node);
+    assert.ok(first);
+    await s.queue.complete(ancestor.id, first.leaseToken, {
+      resultText: 'ancestor report',
+    });
+    const target = await s.queue.enqueue(
+      { ...input, parentId: ancestor.id },
+      by
+    );
     const work = await s.queue.lease(node);
     assert.ok(work);
     await s.queue.complete(target.id, work.leaseToken);
@@ -497,11 +512,19 @@ for (const path of ['lease', 'review_context', 'job_result', 'auto-answer']) {
     assert.ok(prior);
     const context = await s.memories.context(prior);
     assert.match(context, /orchid/);
+    const second = await s.people.create({ name: 'Ben' });
+    const disclose = () =>
+      test.store.run('INSERT INTO job_personal_context VALUES (?,?,?)', [
+        path === 'ancestor' ? ancestor.id : prior.id,
+        second.id,
+        test.clock.now(),
+      ]);
     const finish = () =>
       s.queue.complete(prior.id, prior.leaseToken, {
         resultText: 'orchid report',
       });
     if (path === 'lease') {
+      await disclose();
       await finish();
     }
     await s.queue.enqueue(review, by);
@@ -517,7 +540,11 @@ for (const path of ['lease', 'review_context', 'job_result', 'auto-answer']) {
       assert.match(sibling.prompt, /orchid report/);
     } else {
       await finish();
-      if (path === 'auto-answer') {
+      await disclose();
+      if (path === 'ancestor') {
+        const result = await s.jobs.reviewContext(sibling.id);
+        assert.equal(result.ancestors[0]?.text, 'ancestor report');
+      } else if (path === 'auto-answer') {
         const answer = await s.requests.post({
           source: 'mcp',
           fromLabel: 'worker',
@@ -554,11 +581,14 @@ for (const path of ['lease', 'review_context', 'job_result', 'auto-answer']) {
     assert.equal(calls.length, 0);
     const later = await s.queue.enqueue(child, by);
     for (const job of [sibling, existing, later]) {
-      const row = await test.store.get(
+      const rows = await test.store.all(
         'SELECT person_id FROM job_personal_context WHERE job_id=?',
         [job.id]
       );
-      assert.equal(row?.person_id, person.id);
+      assert.deepEqual(
+        new Set(rows.map(row => row.person_id)),
+        new Set([person.id, second.id])
+      );
     }
   });
 }

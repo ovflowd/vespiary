@@ -1,4 +1,4 @@
-import { expect, waitFor, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { LoginProgress } from '../../pages/accounts/sign-in.mjs';
@@ -118,7 +118,7 @@ export const Waiting = {
         Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
     );
     const link = within(dialog).getByRole('link');
-    await expect(link).toHaveAttribute('title', LINK);
+    await expect(link).toHaveAttribute('href', LINK);
     await expect(
       within(dialog).getByRole('button', { name: 'Copy link' })
     ).toBeVisible();
@@ -149,7 +149,15 @@ export const LongLink = {
     const link = within(dialog).getByRole('link');
     await expect(link.scrollWidth).toBeGreaterThan(link.clientWidth);
     await expect(getComputedStyle(link).textOverflow).toBe('ellipsis');
-    await expect(link.title).toBe(link.getAttribute('href'));
+    await waitFor(() =>
+      expect(dialog.querySelector('[role="tooltip"]')).toBeInTheDocument()
+    );
+    await userEvent.hover(link);
+    await waitFor(() =>
+      expect(within(dialog).getByRole('tooltip').textContent).toBe(
+        link.getAttribute('href')
+      )
+    );
     await expect(dialog.scrollWidth).toBe(dialog.clientWidth);
   },
 };

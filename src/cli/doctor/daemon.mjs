@@ -209,7 +209,8 @@ const capacityChecks = async client => {
       Math.abs(body.pool.enforcedMax - body.pool.requested) >= 65536)
   ) {
     warnings.push(
-      'The configured pool maximum could not be verified in the job slice.'
+      body.pool.enforcementHint ??
+        'The configured pool maximum could not be verified in the job slice.'
     );
   }
   if (body?.history?.stale) {

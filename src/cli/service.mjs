@@ -6,6 +6,7 @@ import { invalid } from '#core/errors.mjs';
 import { isNotFound, writeFileAtomic } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
 import { commandFailure, runCommand } from '#core/process.mjs';
+import { POOL_SLICE } from '#executor/pool-cgroup.mjs';
 
 import {
   MEMORY_SOCKET_UNIT,
@@ -217,7 +218,7 @@ const installAgentLauncher = async ({
   const enabled = await runSystemctl(
     [
       ['daemon-reload'],
-      ['enable', '--now', AGENT_SOCKET_UNIT, MEMORY_SOCKET_UNIT],
+      ['enable', '--now', POOL_SLICE, AGENT_SOCKET_UNIT, MEMORY_SOCKET_UNIT],
     ],
     env
   );

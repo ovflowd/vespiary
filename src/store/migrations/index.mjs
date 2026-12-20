@@ -39,6 +39,7 @@ import * as jobMemory from './038_job_memory.mjs';
 import * as reviewAutopilot from './039_review_autopilot.mjs';
 import * as reviewAttempt from './040_review_attempt.mjs';
 import * as reviewCutoff from './041_review_cutoff.mjs';
+import * as personalContextOwners from './042_personal_context_owners.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -85,4 +86,5 @@ export const MIGRATIONS = [
   reviewAutopilot,
   reviewAttempt,
   reviewCutoff,
+  personalContextOwners,
 ];

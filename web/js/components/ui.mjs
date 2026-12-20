@@ -182,12 +182,14 @@ export const FormError = ({ message }) =>
 /**
  * Placeholder of an empty list.
  *
- * @param {{ title: string, children?: Markup }} props - Headline and
+ * @param {{ title: string, icon?: string, children?: Markup }} props - Headline and
  * explanation
  * @returns {Markup} The empty state
  */
-export const Empty = ({ title, children }) =>
-  html`<div class="empty"><strong>${title}</strong>${children}</div>`;
+export const Empty = ({ title, icon, children }) =>
+  html`<div class="empty">
+    ${icon && html`<${Icon} name=${icon} />`}<strong>${title}</strong>${children}
+  </div>`;
 
 /**
  * The three states of a loaded list: a placeholder while loading, the empty state,

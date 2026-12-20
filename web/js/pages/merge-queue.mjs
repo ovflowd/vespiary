@@ -1,6 +1,7 @@
 import { ActionButton } from '../components/buttons.mjs';
 import { confirmAction } from '../components/dialog.mjs';
 import { ProjectLink } from '../components/project-link.mjs';
+import { JobTitle, TruncatedText } from '../components/truncated-text.mjs';
 import { Card, ErrorNotice, Loaded } from '../components/ui.mjs';
 import { UserLink } from '../components/user-link.mjs';
 import { api } from '../lib/api.mjs';
@@ -30,6 +31,18 @@ export function MergeQueue({ approvals = false }) {
     approvals=${approvals}
   />`;
 }
+/** @param {any} lane - Project and target branch
+ * @param {any[]} projects - Visible projects */
+const laneTitle = (lane, projects) =>
+  html`<span class="job-line"
+    ><${ProjectLink}
+      project=${projects.find(p => p.id === lane.project)}
+      fallback=${lane.name}
+    />
+    →
+    <${TruncatedText} text=${lane.base}><span>${lane.base}</span><//></span
+  >`;
+
 /** @param {{resource:any,projects?:any[],approvals?:boolean}} props - Loaded queues */
 export function MergeList({ resource, projects = [], approvals = false }) {
   /** @param {string} action - Command
@@ -58,10 +71,7 @@ export function MergeList({ resource, projects = [], approvals = false }) {
         /** @type {typeof command} */
         const button = (action, id, label, extra) =>
           command(action, id, label, { base: lane.base, ...extra });
-        return html`<${Card}
-          key=${lane.key}
-          title=${html`<${ProjectLink} project=${projects.find(p => p.id === lane.project)} fallback=${lane.name} /> → ${lane.base}`}
-        >
+        return html`<${Card} key=${lane.key} title=${laneTitle(lane, projects)}>
           <p>
             ${paused ? 'Paused' : 'Active'} ·
             ${lane.grant?.until > Date.now() ? html`Approved by <${UserLink} actor=${lane.grant.actor} via="web" /> until ${new Date(lane.grant.until).toLocaleString()}` : 'Per-entry approval'}
@@ -116,10 +126,11 @@ function entryRow(e, button) {
       }
     }}
   >
-    <h3>
-      ${e.position ? `#${e.position} ` : null}<a href=${href(jobPath(e.id))}
-        >${e.id}</a
-      >
+    <h3 class="job-line">
+      ${e.position ? `#${e.position} ` : null}<${JobTitle}
+        job=${e}
+        href=${href(jobPath(e.id))}
+      />
       · ${entryState(e)}
     </h3>
     <p>

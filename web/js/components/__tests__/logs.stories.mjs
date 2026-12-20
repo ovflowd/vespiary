@@ -121,9 +121,8 @@ export const Mixed = {
     );
     const docs = await canvas.findByRole('link', { name: 'Update docs' });
     await expect(docs).toHaveAttribute('href', `#/jobs/${second}`);
-    await expect(docs.parentElement).toHaveAttribute(
-      'title',
-      expect.stringContaining('Repair login, Update docs')
+    await expect(docs.parentElement).toHaveTextContent(
+      'Repair login, Update docs'
     );
     await waitFor(() =>
       expect(canvasElement).toHaveTextContent(

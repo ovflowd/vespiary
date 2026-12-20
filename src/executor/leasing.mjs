@@ -6,6 +6,7 @@ import { accountReasons } from '#services/queue/fallbacks.mjs';
 
 import { ownJobCapacity } from './capacity.mjs';
 import { launch } from './launch.mjs';
+import { poolSlots } from './pool-model.mjs';
 import { setPoolReason, updatePool } from './pool.mjs';
 import { tryReady } from './readiness.mjs';
 import { hold, track } from './runtime.mjs';
@@ -152,11 +153,18 @@ export const fill = async runtime => {
         blocked = estimate;
       },
     });
+    const estimate = job?.memoryEstimate ?? blocked;
+    if (estimate) {
+      pool.nextEstimate = estimate;
+      pool.slots = poolSlots(pool.poolFree, estimate, {
+        cpu: pool.slots.cpu,
+        limit,
+        running: pool.jobs.length,
+      });
+    }
     if (job) {
       startLeased(runtime, job);
     } else if (blocked) {
-      pool.nextEstimate = blocked;
-      pool.slots.memory = 0;
       setPoolReason(runtime, 'Insufficient memory');
     }
   } catch (error) {

@@ -1,13 +1,22 @@
 import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api, onUnauthenticated } from '../../lib/api.mjs';
+import {
+  chatDraft,
+  chatMessages,
+  chatOpen,
+  chatSending,
+} from '../../lib/chat.mjs';
 import { html } from '../../lib/html.mjs';
 import { connectLive, disconnectLive } from '../../lib/live.mjs';
+import { requestDraft } from '../../lib/request-drafts.mjs';
 import { location as route, navigate } from '../../lib/router.mjs';
 import { authState, refreshAuth, signOut } from '../../lib/session.mjs';
 import { status } from '../../lib/status.mjs';
-import { RequestsPage } from '../../pages/requests.mjs';
+import { RequestsPage, RequestList } from '../../pages/requests.mjs';
 import { ReplyForm } from '../../pages/requests/request-detail.mjs';
+import { ChatDock } from '../chat/panel.mjs';
+import styles from './requests.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -40,7 +49,11 @@ const fixtures =
   (requests, group = 'waiting', behind = 0) =>
   () => {
     const priorStatus = status.value;
-    status.value = /** @type {any} */ ({ requests: { behind } });
+    status.value = /** @type {any} */ ({
+      requests: { behind },
+      node: { leader: true },
+      chat: { enabled: true },
+    });
     const priorRoute = route.value;
     const priorUrl = location.href;
     navigate(`/requests?group=${group}`, { replace: true });
@@ -51,6 +64,9 @@ const fixtures =
       const path = url.pathname.split('/api/v1/')[1];
       if (!path) {
         return real(input);
+      }
+      if (path === 'jobs/j_demo') {
+        return Response.json({ title: 'Fix license list' });
       }
       if (path === 'requests') {
         const queues = {
@@ -120,8 +136,11 @@ export const Kinds = {
       const heading = await canvas.findByRole('heading', { name });
       await expect(heading).toBeVisible();
     }
-    const filter = canvas.getByRole('combobox', { name: 'Waiting for' });
-    await userEvent.selectOptions(filter, 'human');
+    const first = canvas.getByText('Missing dependency').closest('a');
+    first?.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    await expect(canvas.getByText('Publish build').closest('a')).toHaveFocus();
+    await userEvent.click(canvas.getByRole('button', { name: 'Me (1)' }));
     const pending = await canvas.findByRole('tab', { name: 'Needs you (1)' });
     await expect(pending).toHaveAttribute('aria-selected', 'true');
     await expect(canvas.getByText('Waiting for you')).toBeVisible();
@@ -421,83 +440,155 @@ export const ExpiredReplySession = {
   },
 };
 
-/** Renders the composer on the signed-in side of the session boundary. */
-const SessionCompose = () =>
-  authState.value?.authenticated
-    ? html`<${RequestsPage} />`
-    : html`<p>Sign in again</p>`;
-
 /** @type {StoryObj<typeof RequestsPage>} */
-export const ExpiredComposeSession = {
-  render: SessionCompose,
+export const OpenChat = {
+  render: () => html`<${RequestsPage} /><${ChatDock} />`,
   beforeEach: fixtures([]),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const owner = authState.value;
-    const fetch = globalThis.fetch;
-    let current = owner;
-    const unsubscribe = onUnauthenticated(() => {
-      void refreshAuth();
+    chatDraft.value = 'Existing';
+    requestDraft('compose').setTitle('Draft title');
+    requestDraft('compose').setText('Draft message');
+    const button = canvas.getByRole('button', {
+      name: 'Message the orchestrator',
     });
-    globalThis.fetch = async (input, init) => {
-      if (String(input) === '/api/v1/auth/state') {
-        return Response.json(current);
-      }
-      if (String(input) === '/api/v1/requests' && init?.method === 'POST') {
-        current = owner ? { ...owner, authenticated: false, user: null } : null;
-        return new Response(null, { status: 401 });
-      }
-      return fetch(input, init);
-    };
-    /** Reopen the composer after sign-in. */
-    const open = async () => {
-      const button = await canvas.findByRole('button', {
-        name: 'Message the orchestrator',
-      });
+    await userEvent.click(button);
+    const box = await within(document.body).findByPlaceholderText(
+      'Message the orchestrator'
+    );
+    await waitFor(() => expect(box).toHaveFocus());
+    await expect(box).toHaveValue('Existing\n\nDraft title\n\nDraft message');
+    await expect(requestDraft('compose').text).toBe('');
+    await expect(requestDraft('migrated-chat').text).toContain('Draft message');
+    if (!box.closest('dialog')) {
       await userEvent.click(button);
-      return within(canvas.getByRole('dialog'));
-    };
+      await expect(box).toHaveFocus();
+    }
+    chatDraft.value = '';
+    await expect(requestDraft('migrated-chat').text).toBe('');
+    chatOpen.value = false;
+  },
+};
+
+/** @type {StoryObj<typeof RequestsPage>} */
+export const SendMigratedDraft = {
+  render: () => html`<${RequestsPage} /><${ChatDock} />`,
+  beforeEach: fixtures([]),
+  play: async ({ canvasElement }) => {
+    const open = within(canvasElement).getByRole('button', {
+      name: 'Message the orchestrator',
+    });
+    const body = within(document.body);
+    const post = spyOn(api, 'post');
+    const messages = chatMessages.peek();
     try {
-      const composer = await open();
-      await userEvent.type(
-        composer.getByRole('textbox', { name: /Title/ }),
-        'Draft title'
-      );
-      await userEvent.type(
-        composer.getByRole('textbox', { name: 'Message' }),
-        'Draft message'
-      );
-      await userEvent.click(composer.getByRole('button', { name: 'Send' }));
-      await canvas.findByText('Sign in again');
-      current = owner;
-      await refreshAuth();
-      const resumed = await open();
-      await expect(
-        resumed.getByRole('textbox', { name: 'Message' })
-      ).toHaveValue('Draft message');
-      await expect(resumed.getByRole('textbox', { name: /Title/ })).toHaveValue(
-        'Draft title'
-      );
-      await userEvent.click(resumed.getByRole('button', { name: 'Close' }));
-      const reopened = await open();
-      await expect(
-        reopened.getByRole('textbox', { name: 'Message' })
-      ).toHaveValue('Draft message');
-      await userEvent.click(
-        reopened.getByRole('button', { name: 'Discard draft' })
-      );
-      const discarded = await open();
-      await expect(
-        discarded.getByRole('textbox', { name: 'Message' })
-      ).toHaveValue('');
-      await expect(
-        discarded.getByRole('textbox', { name: /Title/ })
-      ).toHaveValue('');
+      for (const success of [false, true]) {
+        const pending = Promise.withResolvers();
+        post.mockReturnValueOnce(pending.promise);
+        requestDraft('compose').setText('Pending message');
+        await userEvent.click(open);
+        const box = await body.findByPlaceholderText(
+          'Message the orchestrator'
+        );
+        await waitFor(() => expect(box).toHaveValue('Pending message'));
+        await userEvent.click(body.getByRole('button', { name: 'Send' }));
+        await expect(chatSending.peek()).toBe(true);
+        chatOpen.value = false;
+        await waitFor(() => expect(box).not.toBeInTheDocument());
+        if (success) {
+          pending.resolve({
+            message: {
+              id: 1,
+              text: 'Pending message',
+              createdAt: now,
+              direction: 'in',
+            },
+          });
+        } else {
+          pending.reject(new Error('Offline'));
+        }
+        await waitFor(() => expect(chatSending.peek()).toBe(false));
+        const expected = success ? '' : 'Pending message';
+        await expect(requestDraft('migrated-chat').text).toBe(expected);
+        await userEvent.click(open);
+        const reopened = await body.findByPlaceholderText(
+          'Message the orchestrator'
+        );
+        await waitFor(() => expect(reopened).toHaveFocus());
+        await expect(reopened).toHaveValue(expected);
+        chatDraft.value = '';
+        chatOpen.value = false;
+        await waitFor(() => expect(reopened).not.toBeInTheDocument());
+      }
     } finally {
-      globalThis.fetch = fetch;
-      unsubscribe();
+      post.mockRestore();
+      chatMessages.value = messages;
+      chatOpen.value = false;
+      chatDraft.value = '';
     }
   },
+};
+
+/** @type {StoryObj<typeof RequestsPage>} */
+export const FilteredEmpty = {
+  beforeEach: fixtures([items[0]], 'human'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const clear = await canvas.findByRole('button', { name: 'Clear filter' });
+    await userEvent.click(clear);
+    await canvas.findByText('Missing dependency');
+  },
+};
+
+const unscoped = [
+  'Alice via token:client',
+  'Alice via token:job j_demo',
+  'token:job j_demo',
+];
+
+/** @type {StoryObj<typeof RequestsPage>} */
+export const Narrow = {
+  render: () => html`<div class=${styles.narrow}><${RequestsPage} /></div>`,
+  beforeEach: fixtures([
+    {
+      ...items[0],
+      title: 'A long build title '.repeat(15),
+      jobId: 'j_demo',
+      fromLabel: 'token:job j_demo',
+      text: 'Investigate '.repeat(50),
+    },
+    ...unscoped.map((fromLabel, i) => ({
+      ...items[1],
+      id: `r_actor_${i}`,
+      fromLabel,
+    })),
+  ]),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const actor of unscoped) {
+      const label = await canvas.findByText(actor);
+      await expect(label.closest('a')).toBeNull();
+    }
+    const job = await canvas.findByRole('link', {
+      name: 'job: Fix license list · token:job j_demo',
+    });
+    await expect(job).toHaveAttribute('href', '#/jobs/j_demo');
+  },
+};
+
+const combinations = items.flatMap(item =>
+  [
+    { waitingOn: 'agent' },
+    { waitingOn: 'human' },
+    { waitingOn: 'none', status: 'closed', closeReason: 'answered' },
+    { waitingOn: 'none', status: 'closed' },
+    { waitingOn: undefined },
+  ].map((state, index) => ({ ...item, ...state, id: `${item.id}_${index}` }))
+);
+
+/** @type {StoryObj<typeof RequestsPage>} */
+export const AllStates = {
+  render: () => html`<${RequestList} status="all" items=${combinations} />`,
 };
 
 /** @type {StoryObj<typeof RequestsPage>} */

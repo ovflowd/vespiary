@@ -1,4 +1,4 @@
-import { expect } from 'storybook/test';
+import { expect, userEvent } from 'storybook/test';
 
 import { TokenLabel } from '../token-label.mjs';
 
@@ -24,9 +24,11 @@ export const Job = {
   play: async ({ canvas, canvasElement }) => {
     const link = canvas.getByRole('link', { name: 'Review release notes' });
     await expect(link).toHaveAttribute('href', `#/jobs/${id}`);
-    await expect(link.title).toContain(id);
+    await expect(link).toHaveAttribute('aria-description', id);
     await expect(canvas.getByText('running')).toBeVisible();
     await expect(canvasElement.textContent).not.toContain(id);
+    await userEvent.hover(link);
+    await expect(canvas.getByRole('tooltip')).toHaveTextContent(id);
   },
 };
 
@@ -102,9 +104,8 @@ export const HostileTitle = {
     },
   },
   play: async ({ canvas, canvasElement }) => {
-    await expect(canvas.getByRole('link', { name: title })).toHaveAttribute(
-      'title',
-      `${title} (${id})`
+    await expect(canvas.getByRole('link', { name: title })).not.toHaveAttribute(
+      'title'
     );
     await expect(canvasElement.querySelector('img')).toBeNull();
   },

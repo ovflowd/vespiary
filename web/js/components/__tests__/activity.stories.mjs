@@ -1,4 +1,4 @@
-import { expect } from 'storybook/test';
+import { expect, userEvent } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { connection } from '../../lib/live.mjs';
@@ -170,5 +170,43 @@ export const Reconnected = {
     await expect(rows).toHaveLength(3);
     await expect(rows[0]).toHaveTextContent('Update invoice 33 ');
     await expect(rows[1]).toHaveTextContent('Update invoice 32 ');
+  },
+};
+
+/** @type {StoryObj<typeof Activity>} */
+export const EventDetails = {
+  args: {
+    read: async () => [
+      {
+        ...job(3),
+        type: 'job.failed',
+        data: { title: 'Build', error: 'Missing file' },
+      },
+      {
+        ...job(2),
+        type: 'job.failed',
+        data: { title: 'Fix round 2: Deploy', error: 'Timeout' },
+      },
+      {
+        ...job(1),
+        type: 'approval.decided',
+        subject: { kind: 'approval', id: 'K7QF' },
+        data: { ref: 'K7QF', state: 'approved', by: 'passkey:Demo laptop' },
+      },
+    ],
+  },
+  play: async ({ canvas }) => {
+    for (const [title, label, note] of [
+      ['Build', 'Job failed', 'Missing file'],
+      ['Deploy', 'Job failed', 'Timeout'],
+      ['K7QF', 'Approval approved', 'Approved by Demo laptop'],
+    ]) {
+      const target = await canvas.findByText(title, { selector: '.truncate' });
+      await userEvent.hover(target);
+      const tip = canvas.getByRole('tooltip');
+      await expect(tip).toHaveTextContent(label);
+      await expect(tip).toHaveTextContent(note);
+      await userEvent.unhover(target);
+    }
   },
 };

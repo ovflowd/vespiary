@@ -1,6 +1,7 @@
 import { LineChart } from '../components/chart.mjs';
 import { SelectField } from '../components/fields.mjs';
 import { StatGrid } from '../components/stat-grid.mjs';
+import { TruncatedText } from '../components/truncated-text.mjs';
 import {
   Card,
   DataTable,
@@ -174,7 +175,9 @@ const Limits = () => {
 const UsageRow = ({ row, by, total }) =>
   html`<tr>
     <th scope="row">
-      ${by === 'job' && row.key ? html`<a href=${href(jobPath(row.key))}>${row.key}</a>` : (row.key ?? 'unknown')}
+      <${TruncatedText} text=${row.key ?? 'unknown'}>
+        ${by === 'job' && row.key ? html`<a href=${href(jobPath(row.key))}>${row.key}</a>` : html`<span>${row.key ?? 'unknown'}</span>`}
+      <//>
     </th>
     <td>
       <${ShareBar}

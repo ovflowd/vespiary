@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
-import { createTestServices } from '#test/services.mjs';
+import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
 const DAY = 86_400_000;
@@ -14,6 +14,71 @@ for (const driver of DRIVERS) {
       t = await createTestServices({ driver });
     });
     afterEach(() => t.cleanup());
+
+    for (const reassigned of [false, true]) {
+      it(`locks legacy satellite usage through insertion (reassigned ${reassigned})`, async ctx => {
+        const { store, services } = t;
+        const project = await createProject(services);
+        const job = await services.queue.enqueue(
+          { project: project.id, title: 'work', prompt: 'work' },
+          { by: 'test' }
+        );
+        await services.queue.lease({ nodeId: 'original' });
+        if (reassigned) {
+          await store.run("UPDATE jobs SET lease_node='other' WHERE id=?", [
+            job.id,
+          ]);
+        }
+        const get = store.get.bind(store);
+        const run = store.run.bind(store);
+        /** @type {string[]} */
+        const operations = [];
+        ctx.mock.method(
+          store,
+          'get',
+          async (
+            /** @type {string} */ sql,
+            /** @type {import('#store/types.d.ts').SqlValue[]} */ params
+          ) => {
+            if (sql.includes('FROM jobs')) {
+              assert.ok(store.inTx());
+              if (driver === 'postgres') {
+                assert.match(sql, /FOR UPDATE/i);
+              }
+              operations.push('lease');
+            }
+            return get(sql, params);
+          }
+        );
+        ctx.mock.method(
+          store,
+          'run',
+          async (
+            /** @type {string} */ sql,
+            /** @type {import('#store/types.d.ts').SqlValue[]} */ params
+          ) => {
+            if (sql.includes('INSERT INTO usage')) {
+              assert.ok(store.inTx());
+              operations.push('usage');
+            }
+            return run(sql, params);
+          }
+        );
+        const write = services.usage.recordFromSatellite(
+          { provider: 'codex', role: 'swarm', jobId: job.id, inputTokens: 7 },
+          'original'
+        );
+        if (reassigned) {
+          await assert.rejects(write, { code: 'E_CONFLICT' });
+        } else {
+          await write;
+        }
+        assert.deepEqual(
+          operations,
+          reassigned ? ['lease'] : ['lease', 'usage']
+        );
+      });
+    }
 
     it('records and summarizes by provider, model and UTC day', async () => {
       const day0 = Date.UTC(2026, 5, 1, 23, 0);

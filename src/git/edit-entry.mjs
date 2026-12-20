@@ -6,6 +6,44 @@ export function needsReconciliation(entry) {
   return ['unknown: verify', 'needs verification'].includes(entry.state);
 }
 
+/** @param {Entry[]} entries - Current queue */
+export function assertIdle(entries) {
+  if (entries.some(e => e.inFlight)) {
+    throw conflict('Landing in progress');
+  }
+}
+
+/** Check whether a new review can replace an entry without changing the queue.
+ * @param {Entry[]} entries - Current queue
+ * @param {string} id - Reviewed work
+ * @param {string} review - Latest verdict
+ * @param {string[]} [requested] - Explicit dependencies */
+export function enrollmentOptions(entries, id, review, requested) {
+  const previous = entries.find(e => e.id === id);
+  if (previous && needsReconciliation(previous)) {
+    throw conflict('Entry needs reconciliation');
+  }
+  if (
+    previous &&
+    (previous.review === review ||
+      ['removed', 'landed', 'landing'].includes(previous.state))
+  ) {
+    throw conflict('Already queued');
+  }
+  const depends = requested ?? previous?.depends ?? [];
+  if (
+    depends.some(
+      d =>
+        !entries.some(
+          e => e !== previous && e.id === d && e.state !== 'removed'
+        )
+    )
+  ) {
+    throw conflict('Queue dependencies first');
+  }
+  return { previous, depends };
+}
+
 /** @param {Entry[]} entries - In queue order
  * @param {z.infer<typeof controls>} input - Requested edit
  * @param {string} actor - Caller */

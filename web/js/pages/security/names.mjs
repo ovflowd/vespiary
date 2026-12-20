@@ -1,4 +1,5 @@
 import { ProjectLink } from '../../components/project-link.mjs';
+import { JobTitle } from '../../components/truncated-text.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { DASH } from '../../lib/format.mjs';
@@ -230,6 +231,10 @@ const referencePath = id => {
   return undefined;
 };
 
+/** @param {string} id - Record identifier
+ * @param {Names} names - Visible names */
+const isNamedJob = (id, names) => id.startsWith('j_') && names.has(id);
+
 /**
  * Link a known record while retaining the original reference.
  *
@@ -254,6 +259,12 @@ export const Reference = ({ value, id, names, evidence, via }) => {
       name=${via && !names.has(id) ? value : label}
       actor=${via ? value : null}
       via=${via}
+    />`;
+  } else if (isNamedJob(id, names)) {
+    label = html`<${JobTitle}
+      job=${{ id, title: label }}
+      href=${href(jobPath(id))}
+      description=${value}
     />`;
   } else if (path) {
     label = html`<a href=${href(path)}>${label}</a>`;

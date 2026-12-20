@@ -2,6 +2,7 @@ import { classes, html } from '../lib/html.mjs';
 import { navigate } from '../lib/router.mjs';
 import { ProjectLink } from './project-link.mjs';
 import { SeverityMeter } from './severity-meter.mjs';
+import { TruncatedText, workTitle } from './truncated-text.mjs';
 import { DataTable, Time } from './ui.mjs';
 import { UserLink } from './user-link.mjs';
 
@@ -63,7 +64,9 @@ const renderPart = part => {
       name=${part.text}
     />`;
   }
-  return html`<a href=${part.href}>${part.text}</a>`;
+  return html`<a href=${part.href}
+    >${part.href.includes('/jobs/') ? workTitle(part.text) : part.text}</a
+  >`;
 };
 
 /**
@@ -83,8 +86,10 @@ const LogLine = ({ row }) =>
       <div class="muted small mono">${row.type}</div>
     </td>
     <td class="log-description">
-      <span class="log-text" title=${row.tooltip ?? row.description}
-        >${row.parts?.map(renderPart) ?? row.description}</span
+      <${TruncatedText} text=${row.description} detail=${row.tooltip}
+        ><span class="log-text" aria-description=${row.tooltip}
+          >${row.parts?.map(renderPart) ?? row.description}</span
+        ><//
       >
     </td>
     <td class="nowrap"><${SeverityMeter} level=${row.level} /></td>

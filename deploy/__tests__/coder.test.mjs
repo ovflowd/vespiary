@@ -193,7 +193,7 @@ describe('Coder template for Azure VMs', async () => {
     }
     assert.match(
       script,
-      /systemctl enable --now vespiary-agent\.socket vespiary-memory\.socket\nsystemctl enable --now vespiary\.socket\nsystemctl enable --now vespiary$/m
+      /systemctl enable --now vespiary-agents\.slice vespiary-agent\.socket vespiary-memory\.socket\nsystemctl enable --now vespiary\.socket\nsystemctl enable --now vespiary$/m
     );
   });
 

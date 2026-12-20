@@ -106,6 +106,10 @@ it('escalates a recurring defect even if line numbers and the SHA changed', asyn
   const [fix] = await queue.list();
   assert.match(fix.prompt, /parameterized regression test/);
   assert.equal(fix.autopilot?.round, 1);
+  assert.equal(fix.autopilot?.rootTitle, root.title);
+  const [history] = await jobs.list({ ids: [fix.id] });
+  assert.equal(history.autopilot?.rootTitle, root.title);
+  assert.equal(history.title, `Fix ${root.title}`);
   await finish(t, 'B1 fixed: opens job safely', { commit: next });
   await reviews.tick();
   const [verify] = await queue.list();
@@ -326,6 +330,53 @@ for (const [scenario, patch] of Object.entries({
   });
 }
 
+it('keeps unavailable queue entries pending for Land as is', async () => {
+  await using t = await createTestServices();
+  const { job, request } = await prepareLanding(t, true);
+  const { approvals, projects, kv, reviews } = t.services;
+  const project = await projects.get(job.projectId);
+  const lane = await readLane(t, project);
+  for (const state of [
+    'removed',
+    'landing',
+    'landed',
+    'waiting',
+    'failed',
+    'needs verification',
+    'approved',
+  ]) {
+    lane.entries = [
+      {
+        id: job.id,
+        head,
+        state,
+        priority: 0,
+        reviewedAt: 1,
+        inFlight: state === 'approved' ? 'push' : undefined,
+        depends: state === 'failed' ? ['missing'] : [],
+        review: state === 'waiting' ? String(request.detail.reviewId) : 'older',
+      },
+    ];
+    await kv.set('merge.queue', lane.key, lane);
+    await assert.rejects(
+      approvals.decide(request.id, {
+        approve: true,
+        reviewChoice: 'land',
+        roles: ['owner'],
+        by: 'human',
+        via: 'web',
+      }),
+      /Already queued|Queue dependencies first|needs reconciliation|Landing in progress/,
+      state
+    );
+    await reviews.tick();
+    const pending = await approvals.get(request.id);
+    assert.equal(pending.state, 'pending');
+    const requests = await kv.keys('merge.reviews');
+    assert.deepEqual(requests, []);
+  }
+});
+
 it('only enrolls at the cap on explicit owner authorization and files the MINOR list', async () => {
   await using t = await createTestServices();
   const { job, request } = await prepareLanding(t, true);
@@ -455,7 +506,7 @@ it('summarizes only minors under pressure and never clips a blocker', () => {
   assert.throws(() => includeReport('fix', round, 10), /exceed/);
 });
 
-for (const scenario of ['land', 'another', 'stop']) {
+for (const scenario of ['land', 'another', 'stop', 'stale rejection']) {
   it(`handles an unavailable owner action before recording it: ${scenario}`, async () => {
     await using t = await createTestServices();
     const job = await setup(
@@ -477,6 +528,22 @@ for (const scenario of ['land', 'another', 'stop']) {
       assert.equal(stopped.autopilot?.status, 'stopped');
       const withdrawn = await approvals.get(request.id);
       assert.equal(withdrawn.state, 'cancelled');
+    } else if (scenario === 'stale rejection') {
+      // A previous daemon stopped the series without withdrawing the request.
+      await t.store.run("UPDATE jobs SET review_status='stopped' WHERE id=?", [
+        job.id,
+      ]);
+      await assert.rejects(
+        approvals.decide(request.id, {
+          approve: false,
+          roles: ['owner'],
+          by: 'human',
+          via: 'web',
+        }),
+        /unavailable/
+      );
+      const pending = await approvals.get(request.id);
+      assert.equal(pending.state, 'pending');
     } else {
       await assert.rejects(
         approvals.decide(request.id, {

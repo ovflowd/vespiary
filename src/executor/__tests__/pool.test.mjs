@@ -11,9 +11,15 @@ import { createProject } from '#test/services.mjs';
 import { STOP_FILE } from '../constants.mjs';
 import { newTrackedJob } from '../job-files.mjs';
 import { heartbeat, monitor } from '../monitor.mjs';
-import { jobCeiling, poolHeadroom, resolveMemory } from '../pool-model.mjs';
+import {
+  growing,
+  poolSlots,
+  jobCeiling,
+  poolHeadroom,
+  resolveMemory,
+} from '../pool-model.mjs';
 import { pressureOrder, relievePressure } from '../pool-pressure.mjs';
-import { updatePool } from '../pool.mjs';
+import { sliceHint, updatePool } from '../pool.mjs';
 import { createRuntime } from '../runtime.mjs';
 import { freshState } from '../state.mjs';
 
@@ -56,7 +62,7 @@ it('admits more light jobs under the same pool cap', () => {
     anonymous: gib,
     estimate: 2 * gib,
     ceiling: 6 * gib,
-    ramping: false,
+    growing: false,
   };
   const heavy = { ...light, current: 5 * gib };
   const roomyHost = { total: 28 * gib, available: 26 * gib };
@@ -80,9 +86,9 @@ it('charges launch reservations and unknown cgroups while preserving host headro
     anonymous: gib,
     estimate: 2 * gib,
     ceiling: 6 * gib,
-    ramping: true,
+    growing: true,
   };
-  const unknown = { ...starting, current: null, ramping: false };
+  const unknown = { ...starting, current: null, growing: false };
   const reading = poolHeadroom(
     { ...host, available: 9 * gib },
     { max: pool, reserve: 2 * gib, sliceUsage: 2 * gib },
@@ -104,7 +110,7 @@ it('does not credit reclaimable cache against host memory reservations', () => {
     anonymous: 0,
     estimate: 6 * gib,
     ceiling: 6 * gib,
-    ramping: false,
+    growing: false,
   };
   assert.ok(poolHeadroom(reading, limits, [job]).free < job.estimate);
   assert.ok(
@@ -307,3 +313,77 @@ for (const timeout of [true, false]) {
     );
   });
 }
+
+it('admits a 3 GiB job with five measured jobs and no pool slice', () => {
+  const estimate = 3 * gib;
+  const jobs = [0.5, 0.6, 0.7, 0.7, 4.4].map(size => ({
+    current: Math.round(size * gib),
+    anonymous: Math.round(size * gib),
+    estimate,
+    ceiling: 17.5 * gib,
+    growing: false,
+  }));
+  const reading = poolHeadroom(
+    { total: 47 * gib, available: 25 * gib },
+    { max: 35 * gib, reserve: Math.floor(4.7 * gib), sliceUsage: null },
+    jobs
+  );
+  assert.equal(reading.reserved, 0);
+  assert.equal(Math.floor(reading.free / estimate), 6);
+  assert.deepEqual(
+    poolSlots(reading.poolFree, estimate, {
+      cpu: 19,
+      limit: 8,
+      running: jobs.length,
+    }),
+    {
+      memory: 9,
+      cpu: 19,
+      limit: 3,
+    }
+  );
+});
+
+it('holds growth only in the first two minutes before reaching the estimate', () => {
+  assert.equal(growing(0, 119999, gib, 3 * gib), true);
+  assert.equal(growing(0, 120000, gib, 3 * gib), false);
+  assert.equal(growing(0, 30000, 3 * gib, 3 * gib), false);
+  assert.equal(growing(null, 30000, 0, 3 * gib), false);
+});
+
+it('identifies the manager to check for missing slice enforcement', () => {
+  assert.match(
+    sliceHint(true, 'auto'),
+    /vespiary-agents.slice and vespiary-memory.socket/
+  );
+  assert.match(sliceHint(false, 'auto'), /systemctl --user/);
+  assert.match(sliceHint(false, 'detached'), /Detached/);
+});
+
+it('explains missing slice enforcement when auto falls back to detached jobs', async () => {
+  await using harness = await createExecutorHarness();
+  await harness.services.settings.update('executor', { launcher: 'auto' });
+  const bin = join(harness.paths.home, 'bin');
+  await writeFile(join(bin, 'systemd-run'), '#!/bin/sh\nexit 0\n', {
+    mode: 0o700,
+  });
+  await writeFile(join(bin, 'systemctl'), '#!/bin/sh\nexit 1\n', {
+    mode: 0o700,
+  });
+  const runtime = createRuntime(
+    harness.ctx,
+    {
+      env: { PATH: bin },
+      sampleCapacityHost: async () => ({
+        memory: host,
+        psi: 0,
+        cpus: 4,
+        load: 0,
+      }),
+    },
+    { /** No external lease to release. */ release() {} }
+  );
+  const snapshot = await updatePool(runtime, 8);
+  assert.equal(snapshot.enforcedMax, null);
+  assert.match(snapshot.enforcementHint ?? '', /Detached jobs/);
+});

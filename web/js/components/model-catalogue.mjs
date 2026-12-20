@@ -5,6 +5,7 @@ import { ActionButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { MarketplaceDetail } from './marketplace.mjs';
 import { ActionsCell } from './row-actions.mjs';
+import { TruncatedText } from './truncated-text.mjs';
 import { ACTIONS_COLUMN, Badge, DataTable, Meter } from './ui.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
@@ -155,7 +156,7 @@ const Installations = ({ inventory = [], remove }) =>
             r.models.map(
               (/** @type {any} */ m) =>
                 html`<div class="row">
-                  <code>${m.name}</code
+                  <${TruncatedText} text=${m.name}><code>${m.name}</code><//
                   ><${Badge} tone="ok"
                     >${m.loaded ? 'In memory' : 'Installed'}<//
                   >
@@ -309,7 +310,9 @@ export const InstalledModels = ({ entry, onUse, onRemove }) => {
               ({ runtime, model }) =>
                 html`<tr>
                   <td>
-                    <code>${model.name}</code>
+                    <${TruncatedText} text=${model.name}
+                      ><code>${model.name}</code><//
+                    >
                     ${model.loaded ? html` <${Badge} tone="info">in memory<//>` : null}
                   </td>
                   <td>${RUNTIME_LABELS[runtime] ?? runtime}</td>

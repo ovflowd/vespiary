@@ -65,6 +65,9 @@ const reviewOutcome = row =>
           root: row.review_root ?? row.id,
           status: row.review_status,
           ...fromJson(row.review_data, {}),
+          ...(typeof row.root_title === 'string' && {
+            rootTitle: row.root_title,
+          }),
           reviewCutoffAt: num(row.review_cutoff_at),
         },
       }
@@ -155,13 +158,12 @@ export function completionOutcome(row, result) {
   if (row.kind === 'review') {
     const text = result.resultText || result.resultSummary || '';
     metadata.reviewCommit = fromJson(row.metadata, {}).reviewCommit;
-    const parse =
-      row.review_root ||
-      row.created_by === 'review-autopilot' ||
-      /(?:^|\n)VERDICT: /.test(text)
-        ? structuredVerdict
-        : parseVerdict;
-    const parsed = parse(text, metadata.reviewCommit, metadata.baseCommit);
+    const parsed = parseReview(
+      row,
+      text,
+      metadata.reviewCommit,
+      metadata.baseCommit
+    );
     Object.assign(metadata, parsed);
     metadata.reviewBlocked =
       (!metadata.reviewCommit && /^BLOCKER\b/im.test(text)) ||
@@ -169,4 +171,19 @@ export function completionOutcome(row, result) {
       Boolean(metadata.reviewCommit && !parsed.reviewedSha);
   }
   return branchOutcome(metadata);
+}
+
+/** Use the same report format at completion and when reading persisted evidence.
+ * @param {Row} row - Review job
+ * @param {string} text - Full report or stored summary
+ * @param {unknown} expected - Reviewed head
+ * @param {unknown} actual - Executor checkout */
+export function parseReview(row, text, expected, actual) {
+  const parse =
+    row.review_root ||
+    row.created_by === 'review-autopilot' ||
+    /(?:^|\n)VERDICT: /.test(text)
+      ? structuredVerdict
+      : parseVerdict;
+  return parse(text, expected, actual);
 }

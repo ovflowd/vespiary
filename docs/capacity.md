@@ -13,10 +13,20 @@ samples use 1.5 GiB up to the job ceiling. The history holds up to 2,048 samples
 and ignores observations older than 30 days. Turn **Auto** off to use the default estimate.
 A job that retries after OOM still keeps its larger reservation.
 
-During launch, the scheduler holds memory up to the estimated usage and lets one measured job ramp
-up at a time for 15 seconds. After that it counts measured usage. An unreadable running job reserves
-its ceiling. When the pool or the host lacks headroom for the next eligible job, it stays queued.
-The scheduler also holds starts at high memory PSI or CPU load.
+Starts are spaced by 15 seconds while measured jobs launch. For the first two minutes, a job
+reserves the gap between its usage and estimate until its peak reaches the estimate. An unreadable
+job reserves its ceiling. Admission checks both the remaining pool and available host memory after
+the host reserve, growth reservations and potentially reclaimable job cache. High memory PSI or CPU
+load can also hold starts.
+
+**Slots by memory / CPU / limit** shows independent budgets. Memory divides remaining pool bytes
+by the candidate estimate, or the default when no candidate was evaluated. With 6.9 GiB used in a
+35 GiB pool and no reservations, nine 3 GiB estimates fit. With 25 GiB available and a 4.7 GiB
+host reserve, at most six fit on the host. Five running jobs leave three starts under
+`swarm.maxConcurrentJobs = 8`. A node's `cluster.capacity` overrides that setting and runner slots
+also consume capacity. Capacity reports zero memory slots when host or pool memory PSI reaches
+`swarm.memory.pressureAvg10`, host available memory drops below the reserve, or pool usage reaches
+its maximum. The scheduler checks all constraints again before each start.
 
 On cgroup v2 with a delegated systemd user manager, jobs run under `vespiary-agents.slice` with
 `MemoryMax` equal to the pool maximum. A transient job has a soft `MemoryHigh` at its estimate
@@ -45,6 +55,26 @@ limits. On a system installation using the separate agent user, rerun the system
 with the daemon available to install `vespiary-agents.slice` and update the template. With manual
 units, install the slice and service template together, then reload the system manager. Previously
 started units move into the slice on their next launch.
+
+If the panel reports **Slice unavailable**, check `systemctl status vespiary-agents.slice
+vespiary-memory.socket`. For a missing system unit, rerun `vespiary install service --systemd-system`
+as root with the original user and home options. It reads `swarm.memory.maxTotal` from the daemon.
+For manual installs, copy the units in `deploy/systemd/` and set a matching limit with
+`systemctl edit vespiary-agents.slice` before enabling the units.
+
+```ini
+[Slice]
+MemoryMax=35G
+```
+
+```sh
+systemctl daemon-reload
+systemctl enable --now vespiary-agents.slice vespiary-agent.socket vespiary-memory.socket
+systemctl show vespiary-agents.slice -p MemoryMax -p ControlGroup
+```
+
+For user units, check `systemctl --user status vespiary-agents.slice` and memory controller
+delegation. Without a verified slice the scheduler continues checking headroom.
 
 ## Inspect and reset
 

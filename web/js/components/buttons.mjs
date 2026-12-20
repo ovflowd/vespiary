@@ -6,6 +6,7 @@ import { toastError } from '../lib/toast.mjs';
 import { Icon } from './icons.mjs';
 import { safeHref } from './markdown/urls.mjs';
 import { Tooltip } from './tooltip.mjs';
+import { TruncatedText } from './truncated-text.mjs';
 import { Spinner } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -232,15 +233,16 @@ export const CopyValue = ({ value, label = 'Copy', name, link }) => {
   return html`<div class="secret-once">
     ${
       target
-        ? html`<a
-            class="mono"
-            title=${value}
-            href=${target}
-            target="_blank"
-            rel="noopener noreferrer"
-            >${value}</a
+        ? html`<${TruncatedText} text=${value}
+            ><a
+              class="mono"
+              href=${target}
+              target="_blank"
+              rel="noopener noreferrer"
+              >${value}</a
+            ><//
           >`
-        : html`<code>${value}</code>`
+        : html`<${TruncatedText} text=${value}><code>${value}</code><//>`
     }<${CopyButton} text=${value} label=${label} name=${name} />
   </div>`;
 };

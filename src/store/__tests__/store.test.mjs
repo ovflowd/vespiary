@@ -88,6 +88,7 @@ for (const driver of DRIVERS) {
         '039_review_autopilot',
         '040_review_attempt',
         '041_review_cutoff',
+        '042_personal_context_owners',
       ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
@@ -119,6 +120,7 @@ for (const driver of DRIVERS) {
         '039_review_autopilot',
         '040_review_attempt',
         '041_review_cutoff',
+        '042_personal_context_owners',
       ]);
       await store.all('SELECT publication, actor_person_id FROM audit');
       await store.all('SELECT decider_person_id FROM approvals');
@@ -212,7 +214,7 @@ for (const driver of DRIVERS) {
     it('preserves the review cutoff across an upgrade after job metadata changed', async () => {
       await using fresh = await createTestStore(driver, { migrate: false });
       await migrate(fresh.store, { migrations: MIGRATIONS.slice(0, 40) });
-      for (const id of ['with-audit', 'without-audit']) {
+      for (const id of ['with-audit', 'with-event', 'without-audit']) {
         await fresh.store.run(
           `INSERT INTO jobs (id, project_id, title, prompt, kind, provider, mode,
             state, rank, max_attempts, created_by, created_at, updated_at, review_status)
@@ -226,13 +228,44 @@ for (const driver of DRIVERS) {
          VALUES ('a1', 2, 'review-autopilot', 'daemon', 'review.transition', 'with-audit', ?)`,
         [JSON.stringify({ status: 'stopped' })]
       );
+      for (const [at, status] of [
+        [2, 'stopped'],
+        [3, 'blocked'],
+      ]) {
+        await fresh.store.run(
+          `INSERT INTO events (at, type, node_id, subject_kind, subject_id, data)
+           VALUES (?, 'job.review', 'node', 'job', 'with-event', ?)`,
+          [at, JSON.stringify({ status })]
+        );
+      }
+      await fresh.store.run(
+        `INSERT INTO audit (id, at, actor, via, action, target, data)
+         VALUES ('a2', 3, 'review-autopilot', 'daemon', 'review.transition', 'with-event', ?)`,
+        [JSON.stringify({ status: 'blocked' })]
+      );
+      await fresh.store.run(
+        "INSERT INTO job_personal_context VALUES ('with-event', '', 1)"
+      );
       await migrate(fresh.store);
+      await fresh.store.run(
+        "INSERT INTO job_personal_context VALUES ('with-event', 'second', 2)"
+      );
+      const markers = await fresh.store.all(
+        "SELECT person_id,first_seen FROM job_personal_context WHERE job_id='with-event' ORDER BY first_seen"
+      );
+      assert.deepEqual(
+        markers.map(row => [row.person_id, Number(row.first_seen)]),
+        [
+          ['', 1],
+          ['second', 2],
+        ]
+      );
       const rows = await fresh.store.all(
         'SELECT review_cutoff_at FROM jobs ORDER BY id'
       );
       assert.deepEqual(
         rows.map(row => Number(row.review_cutoff_at)),
-        [2, 4]
+        [2, 2, 4]
       );
     });
 

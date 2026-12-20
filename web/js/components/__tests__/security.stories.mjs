@@ -307,12 +307,16 @@ export const ScopedTokens = {
     await expect(rows[0]).not.toHaveTextContent('Build release');
     await expect(rows[0]).toHaveTextContent(`job ${job}`);
     await expect(rows[1]).not.toHaveTextContent(job);
-    await expect(rows[1].querySelector('a')?.title).toContain(job);
+    await expect(
+      rows[1].querySelector('a')?.getAttribute('aria-description')
+    ).toContain(job);
     for (const [index, row] of rows.entries()) {
       const id = `t_01ma4x5v3pxxekvtdmf97${index}`;
       await expect(row).not.toHaveTextContent(id);
       await expect(
-        row.querySelector('.token-name')?.getAttribute('title')
+        row
+          .querySelector('.token-name')
+          ?.getAttribute(index ? 'aria-description' : 'title')
       ).toContain(id);
       await expect(row.querySelector('.actions-cell')).toHaveAttribute(
         'data-label',
