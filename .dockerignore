@@ -5,12 +5,12 @@
 !LICENSE
 !THIRD_PARTY_NOTICES
 !README.md
-!docs/review-prompt.md
 !bin/
 !src/
 !web/
 !docs/
 docs/*
+!docs/review-prompt.md
 !docs/markdown.md
 !scripts/healthcheck.mjs
 **/__tests__

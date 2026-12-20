@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { glob, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
@@ -24,11 +24,71 @@ const run = promisify(execFile);
 const DIGEST = /@sha256:[0-9a-f]{64}$/;
 
 const dockerfile = await readText('Dockerfile');
-const instructions = dockerfile
-  .replaceAll('\\\n', ' ')
-  .split('\n')
-  .map(line => line.trim())
-  .filter(line => line && !line.startsWith('#'));
+const instructions = parseInstructions(dockerfile);
+
+/**
+ * Joins continued Dockerfile instructions before parsing their arguments.
+ *
+ * @param {string} content - Dockerfile text
+ * @returns {string[]} Logical instructions
+ */
+function parseInstructions(content) {
+  return content
+    .replaceAll('\\\n', ' ')
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line && !line.startsWith('#'));
+}
+
+const wildcards = new Map([
+  ['**/', '(?:.*/)?'],
+  ['**', '.*'],
+  ['*', '[^/]*'],
+  ['?', '[^/]'],
+]);
+
+/**
+ * Docker applies each rule to a path and its ancestors, including dotfiles.
+ *
+ * @param {string} path - Source relative to the build context
+ * @param {string[]} rules - Ignore rules in file order
+ * @returns {boolean} Whether the source reaches the builder
+ */
+function inContext(path, rules) {
+  let included = true;
+  for (const rule of rules) {
+    const negate = rule.startsWith('!');
+    const pattern = rule.replaceAll(/^!?\/?|\/$/g, '');
+    const expression = pattern.replaceAll(
+      /\*\*\/|\*\*|\*|\?|[.\\^$+(){}[\]|]/g,
+      token => wildcards.get(token) ?? `\\${token}`
+    );
+    if (new RegExp(`^${expression}(?:/|$)`).test(path)) {
+      included = negate;
+    }
+  }
+  return included;
+}
+
+/**
+ * Extracts local sources, skipping stage copies and remote ADD inputs.
+ *
+ * @param {string} line - One logical Dockerfile instruction
+ * @returns {string[]} Paths relative to the build context
+ */
+function localSources(line) {
+  const match = /^(COPY|ADD)\s+((?:--\S+\s+)*)(.+)$/i.exec(line);
+  if (!match || match[2]?.includes('--from=')) {
+    return [];
+  }
+  const args = match[3] ?? '';
+  /** @type {string[]} */
+  const paths = args.startsWith('[') ? JSON.parse(args) : args.split(/\s+/);
+  return paths
+    .slice(0, -1)
+    .filter(path => !/^(?:https?:\/\/|git@|git:\/\/)/i.test(path))
+    .map(path => posix.normalize(path).replaceAll(/^\/|\/$/g, ''));
+}
 
 describe('Dockerfile', () => {
   it('pins every stage to the same base image by digest', () => {
@@ -96,6 +156,20 @@ describe('Dockerfile', () => {
     );
   });
 
+  it('applies the last matching rule even below a re-included directory', () => {
+    const rules = [
+      '*',
+      '!docs/',
+      '!docs/file.md',
+      'docs/*',
+      '!docs/guide/',
+      '**/__tests__',
+    ];
+    assert.equal(inContext('docs/file.md', rules), false);
+    assert.equal(inContext('docs/guide/page.md', rules), true);
+    assert.equal(inContext('docs/guide/__tests__/file.md', rules), false);
+  });
+
   it('sends every file it copies through .dockerignore', async () => {
     const ignore = await readText('.dockerignore');
     const rules = ignore
@@ -110,16 +184,28 @@ describe('Dockerfile', () => {
     const included = rules
       .filter(rule => rule.startsWith('!'))
       .map(rule => rule.slice(1).replace(/\/$/, ''));
-    const sources = instructions
-      .filter(line => line.startsWith('COPY ') && !line.includes('--from='))
-      .flatMap(line => line.split(/\s+/).slice(1, -1))
-      .map(source => source.replace(/\/$/, ''));
-    assert.ok(sources.length > 0);
-    for (const source of sources) {
-      assert.ok(
-        included.includes(source),
-        `${source} is copied but excluded by .dockerignore`
-      );
+    const files = ['Dockerfile'];
+    for await (const file of glob(
+      'deploy/**/{Dockerfile,Dockerfile.*,*.dockerfile}',
+      { cwd: ROOT }
+    )) {
+      if (!file.endsWith('.dockerignore')) {
+        files.push(file);
+      }
+    }
+    for (const file of files) {
+      const content = await readText(file);
+      const sources = parseInstructions(content).flatMap(localSources);
+      if (file === 'Dockerfile') {
+        assert.ok(sources.length > 0);
+      }
+      for (const source of sources) {
+        assert.ok(
+          inContext(source, rules),
+          `${file} copies ${source} but .dockerignore excludes it`
+        );
+        await stat(join(ROOT, source));
+      }
     }
     for (const path of included) {
       assert.ok(!/(^|\/)(\.env|master\.key|test|\.git)$/.test(path), path);
