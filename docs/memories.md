@@ -1,10 +1,15 @@
 # Memories
 
-Open **Memory** in the dashboard. Choose **Shared** for install-wide reference
-notes, **Project** for one project or **Mine** for a personal note. Pick a
-project before creating a project note. Filter by text and comma-separated tags.
-Use **Pending review** to edit, approve or reject a proposal. Archive a note to
-stop using it. Hover over the job count for usage.
+Open **Memory** in the dashboard. **All** shows the notes you can read.
+Choose **Shared** for install-wide notes, **This project** to select a project
+or **Mine** for personal notes. Search by text or add tags one at a time.
+Each card shows how many jobs used the note and when it was last used.
+Archive a note to stop using it.
+
+Owners can open **Preview retrieval**, choose a project and describe a task
+to see which notes a job they request would receive. The token count uses
+the same conservative UTF-8 byte limit as jobs. Previewing leaves usage
+counts and last-used times unchanged.
 
 ## Context
 
@@ -35,6 +40,10 @@ milliseconds, plus projectId for projects), `export` or `import` (items array,
 up to 500 records per batch). Imports create copies. Supply an id for
 `update`, `pin` (pinned false to unpin), `archive`, `delete`, `approve` or
 `reject`. The CLI uses these action names too.
+
+Use `list` with `facets: true` to include counts by scope, project and status
+and the available tags across matching pages. Owners can send `retrieve` with
+`projectId` and the task description in `body` for a retrieval preview.
 
 See [security](security.md#memory-privacy) and [settings](configuration.md).
 
@@ -74,12 +83,13 @@ and their continuations, even after the notes are deleted.
 Suggestions are off by default and never target Shared or Mine. Generation
 runs in the background. If the model fails, the job still succeeds.
 
-Open **Project → Pending review** in Memory to follow the source job, edit,
-approve or reject a suggestion.
+Choose **This project** and **Suggested** in Memory to follow the source
+job, edit a suggestion, accept it or discard it.
 
 ## Markdown files
 
-Choose one destination in Memory. **Import Markdown** accepts individual
+Select a writable scope in Memory. In **All**, file actions use **Shared**
+for owners and **Mine** for other people. **Import Markdown** accepts individual
 files such as CLAUDE.md, AGENTS.md and MEMORY.md or a folder of notes.
 Review the preview, then select **Import for review**. **Export Markdown**
 downloads the selected scope and status as MEMORY.md. It includes titles

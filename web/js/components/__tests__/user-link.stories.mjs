@@ -131,3 +131,21 @@ export const Profile = {
     ).toHaveAttribute('href', '#/people');
   },
 };
+
+/** @type {StoryObj<typeof UserLink>} */
+export const Historical = {
+  args: { actor: 'local-model' },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('local-model')).toBeVisible();
+    await expect(canvas.queryByRole('link')).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof UserLink>} */
+export const Person = {
+  args: { personId: person.id },
+  play: async ({ canvas }) => {
+    const author = await canvas.findByRole('link', { name: person.name });
+    await expect(author).toHaveAttribute('href', path);
+  },
+};

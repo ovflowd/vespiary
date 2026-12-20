@@ -150,6 +150,7 @@ export const SEARCH_DELAY_MS = 300;
  * once typing pauses, and at once when the clear button empties it
  * @property {string} [placeholder] - Placeholder text
  * @property {number} [delayMs] - The pause, `SEARCH_DELAY_MS` by default
+ * @property {boolean} [showIcon] - Show a search icon
  * @property {number} [maxLength] - The longest text the input takes
  * @property {{ current: HTMLInputElement | null }} [inputRef] - Receives the
  * input, for focusing it from elsewhere
@@ -213,6 +214,7 @@ export const SearchField = ({
   value,
   onChange,
   placeholder,
+  showIcon,
   delayMs = SEARCH_DELAY_MS,
   maxLength,
   inputRef,
@@ -230,6 +232,7 @@ export const SearchField = ({
   return html`<${Field} label=${label}>
     ${(/** @type {Record<string, any>} */ wiring) =>
       html`<div class="search-input">
+        ${showIcon ? html`<${Icon} name="search" />` : null}
         <input
           ...${wiring}
           ref=${input}
@@ -335,11 +338,23 @@ const Chips = ({ label, values, onChange, describedBy, display, name }) => {
 const asTyped = draft => ({ value: draft.trim() || null });
 
 /**
+ * Appends a parsed chip if it is new.
+ *
+ * @param {string[]} values - Current chips
+ * @param {string | null} value - Candidate chip
+ * @returns {string[]} Chips including the candidate, if present
+ */
+export const appendChip = (values, value) =>
+  value && !values.includes(value) ? [...values, value] : values;
+
+/** @typedef {[string, (draft: string) => void]} ChipDraftState */
+
+/**
  * The input and Add button of a ChipsField. `parse` reads the typed text:
  * Add stays off until it gives a value, and its note shows under the input.
  *
  * @param
- * {{ id: string, values: string[], onChange: (values: string[]) => void, placeholder?: string, hintId?: string, parse?: (draft: string) => ChipDraft }}
+ * {{ id: string, values: string[], onChange: (values: string[]) => void, placeholder?: string, hintId?: string, parse?: (draft: string) => ChipDraft, suggestions?:string[], compact?:boolean, draftState?:ChipDraftState }}
  * props - The input's id, the values, change handler, placeholder, the id of
  * the field's hint, and how typed text reads
  * @returns {Markup} The row, and the note on the typed text
@@ -350,16 +365,21 @@ const ChipsInput = ({
   onChange,
   placeholder,
   hintId,
+  suggestions,
+  compact,
+  draftState,
   parse = asTyped,
 }) => {
-  const [draft, setDraft] = useState('');
+  const localDraft = useState('');
+  const [draft, setDraft] = draftState ?? localDraft;
   const parsed = parse(draft);
   const noteId = parsed.note ? `${id}-note` : undefined;
   /** Adds the draft as a chip unless it cannot be added or is listed. */
   const add = () => {
     const { value } = parsed;
-    if (value && !values.includes(value)) {
-      onChange([...values, value]);
+    const next = appendChip(values, value);
+    if (next !== values) {
+      onChange(next);
     }
 
     if (value || !draft.trim()) {
@@ -374,8 +394,9 @@ const ChipsInput = ({
     }
   };
 
-  return html`<div class="row">
+  return html`<div class=${compact ? 'chips-entry' : 'row'}>
       <input
+        list=${suggestions ? `${id}-options` : undefined}
         id=${id}
         value=${draft}
         placeholder=${placeholder}
@@ -392,6 +413,7 @@ const ChipsInput = ({
         <${Icon} name="plus" />Add
       </button>
     </div>
+    ${suggestions ? html`<datalist id=${`${id}-options`}>${suggestions.filter(v => !values.includes(v)).map(v => html`<option value=${v}></option>`)}</datalist>` : null}
     ${parsed.note ? html`<span class="hint" id=${noteId}>${parsed.note}</span>` : null}`;
 };
 
@@ -400,9 +422,10 @@ const ChipsInput = ({
  * its values can only be removed: the list and the hint stay, the input goes.
  * `display`, `name` and `parse` show, name and read values that are not
  * plain text, such as phone numbers stored as digits.
+ * A parent form can supply `draftState` to read the pending text on submit.
  *
  * @param
- * {{ label: string, values: string[], onChange: (values: string[]) => void, placeholder?: string, hint?: string, canAdd?: boolean, icon?: Markup, display?: (value: string) => Markup, name?: (value: string) => string, parse?: (draft: string) => ChipDraft }}
+ * {{ label: string, values: string[], onChange: (values: string[]) => void, placeholder?: string, hint?: string, canAdd?: boolean, icon?: Markup, display?: (value: string) => Markup, name?: (value: string) => string, parse?: (draft: string) => ChipDraft, suggestions?:string[], compact?:boolean, draftState?:ChipDraftState }}
  * props - Label, values, change handler, placeholder, hint, whether values
  * can be added (true by default), an icon before the label, how a value
  * shows and is named, and how typed text reads
@@ -419,6 +442,9 @@ export const ChipsField = ({
   display,
   name,
   parse,
+  suggestions,
+  compact,
+  draftState,
 }) => {
   const id = usePrefixedId('chips');
   const hintId = hint ? `${id}-hint` : undefined;
@@ -426,8 +452,7 @@ export const ChipsField = ({
     ? html`<span class="with-icon">${icon}${label}</span>`
     : label;
 
-  return html`<div class="field">
-    ${canAdd ? html`<label for=${id}>${text}</label>` : html`<span class="label">${text}</span>`}
+  const controls = html`
     <${Chips}
       label=${label}
       values=${values}
@@ -444,10 +469,17 @@ export const ChipsField = ({
             onChange=${onChange}
             placeholder=${placeholder}
             hintId=${hintId}
+            suggestions=${suggestions}
+            compact=${compact}
             parse=${parse}
+            draftState=${draftState}
           />`
         : null
     }
+  `;
+  return html`<div class="field">
+    ${canAdd ? html`<label for=${id}>${text}</label>` : html`<span class="label">${text}</span>`}
+    ${compact ? html`<div class="compact-chips">${controls}</div>` : controls}
     ${hint ? html`<span class="hint" id=${hintId}>${hint}</span>` : null}
   </div>`;
 };

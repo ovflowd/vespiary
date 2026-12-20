@@ -1,55 +1,137 @@
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+
 import { html } from '../lib/html.mjs';
+import { scopes } from '../lib/memory-filters.mjs';
 import { href, jobPath } from '../lib/router.mjs';
+import { authState } from '../lib/session.mjs';
+import { ActionButton } from './buttons.mjs';
 import { ProjectLink } from './project-link.mjs';
-import { Tooltip } from './tooltip.mjs';
-import { Card, Empty } from './ui.mjs';
+import { RowAction, RowActions } from './row-actions.mjs';
+import { Badge, Card, Time } from './ui.mjs';
 import { UserLink } from './user-link.mjs';
 
-/**
- * Render reference text literally, including markdown and links.
- * @param {{projects?:import('./project-link.mjs').Project[],items:any[],editable:boolean,edit:(item:any)=>void,change:(action:string,item:any)=>void}} props - Page of memories and allowed actions
+/** @typedef {{projects?:import('./project-link.mjs').Project[],items:any[],admin?:boolean,personal?:boolean,edit?:(item:any)=>void,change?:(action:string,item:any)=>unknown}} ListProps */
+
+/** Measure actual line overflow, including after a viewport resize.
+ * @param {{body:string}} props - Literal reference text
  */
-export const MemoryList = ({ projects = [], items, editable, edit, change }) =>
-  items.length
-    ? html`<div class="integration-grid">
-        ${items.map(
-          item =>
-            html` <${Card} key=${item.id} title=${item.title}>
-              <div class="stack">
-                <div class="row between small muted">
-                  <span
-                    >${item.pinned ? 'Pinned · ' : ''}${item.source}${item.author ? html` by <${UserLink} actor=${item.author} via="web" />` : null}
-                    · ${item.status}</span
-                  >
-                  <${Tooltip} content=${`Used in ${item.uses} jobs`}
-                    ><span tabindex="0">${item.uses} jobs</span><//
-                  >
-                </div>
-                ${item.projectName ? html`<strong><${ProjectLink} project=${projects.find(p => p.id === item.projectId)} fallback=${item.projectName} /></strong>` : null}
-                ${item.sourceJobId ? html`<a href=${href(jobPath(item.sourceJobId))}>Source job ${item.sourceJobId}</a>` : null}
-                ${item.needsReview ? html`<strong>Needs review. Edit and save this memory before it can appear in automatic context.</strong>` : null}
-                <pre>${item.body}</pre>
-                ${item.tags.length ? html`<div class="muted small">${item.tags.join(' · ')}</div>` : null}
-                ${
-                  editable
-                    ? html`<div class="actions">
-                        <button type="button" onClick=${() => edit(item)}>
-                          Edit
-                        </button>
-                        ${item.status === 'pending' ? html`<button class="primary" type="button" onClick=${() => change('approve', item)}>Approve</button><button type="button" onClick=${() => change('reject', item)}>Reject</button>` : null}${item.status === 'active' ? html`<button type="button" onClick=${() => change('pin', item)}>${item.pinned ? 'Unpin' : 'Pin'}</button><button type="button" onClick=${() => change('archive', item)}>Archive</button>` : null}
-                        <button
-                          type="button"
-                          onClick=${() => change('delete', item)}
-                        >
-                          Delete
-                        </button>
-                      </div>`
-                    : null
-                }
-              </div><//
-            >`
-        )}
-      </div>`
-    : html`<${Empty} title="No memories here"
-        >Try a different filter or scope.<//
-      >`;
+const Reference = ({ body }) => {
+  const [expanded, setExpanded] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  const ref = useRef(/** @type {HTMLParagraphElement|null} */ (null));
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node || expanded) {
+      return undefined;
+    }
+    const observer = new ResizeObserver(() =>
+      setClipped(node.scrollHeight > node.clientHeight + 1)
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [body, expanded]);
+  return html`<p
+      ref=${ref}
+      class=${expanded ? 'memory-text' : 'memory-text clamped'}
+    >
+      ${body}
+    </p>
+    ${expanded || clipped ? html`<button type="button" class="ghost small" aria-expanded=${expanded} onClick=${() => setExpanded(!expanded)}>${expanded ? 'Show less' : 'Show more'}</button>` : null}`;
+};
+
+/** @param {{item:any,edit:(item:any)=>void,change:(action:string,item:any)=>unknown}} props - Allowed row operations */
+const Actions = ({ item, edit, change }) => {
+  /** @param {string} command - Service command
+   * @param {string} label - Tooltip
+   * @param {string} icon - Action icon
+   */
+  const action = (command, label, icon = command) =>
+    html`<${RowAction}
+      label=${`${label} ${item.title}`}
+      title=${label}
+      icon=${icon}
+      danger=${command === 'delete'}
+      onClick=${() => (command === 'edit' ? edit(item) : change(command, item))}
+    />`;
+  return html`<${RowActions}>
+    ${
+      item.status === 'pending'
+        ? html`
+            <${ActionButton}
+              class="small primary"
+              onClick=${() => change('approve', item)}
+              >Accept<//
+            >
+            <button type="button" class="small" onClick=${() => edit(item)}>
+              Edit
+            </button>
+            <${ActionButton}
+              class="small ghost destructive"
+              onClick=${() => change('reject', item)}
+              >Discard<//
+            >
+          `
+        : action('edit', 'Edit')
+    }
+    ${item.status === 'active' ? html`${action('pin', item.pinned ? 'Unpin' : 'Pin')}${action('archive', 'Archive')}` : null}
+    ${action('delete', 'Delete', 'trash')}
+  <//>`;
+};
+
+/** @param {{author?:string,source:string}} props - Recorded author and source */
+const MemoryAuthor = ({ author, source }) => {
+  const viewer = authState.value?.user?.person;
+  const self = viewer && author === `person:${viewer.id}` ? viewer : null;
+  return html`<span
+    >By
+    <${UserLink}
+      actor=${author}
+      personId=${self?.id}
+      name=${self?.name ?? (author ? undefined : source)}
+      via="web"
+  /></span>`;
+};
+
+/** Render untrusted reference text literally, including Markdown and links.
+ * @param {ListProps} props - Visible records and allowed actions
+ */
+export const MemoryList = ({
+  items,
+  projects = [],
+  admin,
+  personal,
+  edit,
+  change,
+}) =>
+  html`<div class="memory-list">
+    ${items.map(item => {
+      const editable = item.scope === 'person' ? personal : admin;
+      const scope = scopes.find(s => s.value === item.scope)?.label;
+      return html`<${Card}
+        class="memory-card break-anywhere"
+        key=${item.id}
+        title=${item.title}
+        actions=${editable && edit && change ? html`<${Actions} item=${item} edit=${edit} change=${change} />` : null}
+      >
+        ${item.needsReview ? html`<strong>Needs review. Edit and save this memory before it can appear in automatic context.</strong>` : null}
+        <${Reference} body=${item.body} />
+        <div class="row small muted">
+          <${Badge}
+            plain=${true}
+            tone=${item.scope === 'project' ? 'info' : 'neutral'}
+            >${item.scope === 'project' ? 'Project' : scope}<//
+          >
+          ${item.pinned ? html`<${Badge} icon="pin" tone="warn">Pinned<//>` : null}
+          ${item.projectName ? html`<${ProjectLink} project=${projects.find(p => p.id === item.projectId)} fallback=${item.projectName} />` : null}
+          <${MemoryAuthor} author=${item.author} source=${item.source} />
+          ${item.source !== 'person' ? html`<span>${item.source}</span>` : null}
+          ${item.sourceJobId ? html`<a href=${href(jobPath(item.sourceJobId))}>Source job ${item.sourceJobId}</a>` : null}
+          ${item.tags.map((/** @type {string} */ tag) => html`<span class="chip">${tag}</span>`)}
+          <span class="memory-usage"
+            >${item.uses} ${item.uses === 1 ? 'job' : 'jobs'} · Last used
+            <${Time} at=${item.lastUsed}
+          /></span>
+        </div>
+      <//>`;
+    })}
+  </div>`;

@@ -24,6 +24,7 @@ const portable = fields.extend({
 export const memoryInput = z.strictObject({
   action: z.enum([
     'list',
+    'retrieve',
     'export',
     'import',
     'preview',
@@ -38,6 +39,7 @@ export const memoryInput = z.strictObject({
   ...portable.partial().shape,
   id: key.optional(),
   jobId: key.optional(),
+  facets: z.boolean().optional(),
   search: z.string().max(300).optional(),
   offset: z.number().int().nonnegative().optional(),
   limit: z.number().int().min(1).max(100).optional(),
@@ -158,4 +160,32 @@ export const rankContext = (items, query, budget, scores = new Map()) => {
     }
   }
   return { ids, text: ids.length ? block + end : '' };
+};
+
+/** Summarize the caller's visible notes independently of pagination.
+ * @param {Memory[]} rows - Authorized results
+ * @param {boolean} [requested] - Include filter metadata
+ * @param {string} [proposal] - Agent callers only see the current page
+ */
+export const facets = (rows, requested, proposal) => {
+  if (!requested || proposal) {
+    return {};
+  }
+  const groups = Map.groupBy(rows, m =>
+    JSON.stringify([m.scope, m.projectId, m.status])
+  );
+  return {
+    facets: {
+      counts: Array.from(groups.values(), group => {
+        const [item] = group;
+        return {
+          scope: item.scope,
+          projectId: item.projectId,
+          status: item.status,
+          count: group.length,
+        };
+      }),
+      tags: [...new Set(rows.flatMap(m => m.tags))].toSorted(),
+    },
+  };
 };

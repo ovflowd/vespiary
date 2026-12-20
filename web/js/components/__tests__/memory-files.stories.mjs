@@ -6,7 +6,12 @@ import { MemoryFiles } from '../memory-files.mjs';
 export default {
   title: 'Memory/Markdown',
   component: MemoryFiles,
-  args: { scope: 'shared', status: 'active', done: () => {} },
+  args: {
+    destination: 'Shared',
+    scope: 'shared',
+    status: 'active',
+    done: () => {},
+  },
 };
 
 /** @type {import('@storybook/preact-vite').StoryObj<typeof MemoryFiles>} */
