@@ -12,6 +12,12 @@ const project = {
   sourceKind: 'git',
   source: 'git@example.com:dashboard.git',
 };
+const other = {
+  ...project,
+  id: 'p_api',
+  name: 'API',
+  source: 'git@example.com:api.git',
+};
 const note = {
   id: 'one',
   title: 'Running tests',
@@ -101,7 +107,7 @@ const page = (records, admin = true, waitForSave) => ({
     let rows = [...records];
     globalThis.fetch = async (input, init) => {
       if (String(input).endsWith('/projects')) {
-        return Response.json({ projects: [project] });
+        return Response.json({ projects: [project, other] });
       }
       const q = JSON.parse(String(init?.body));
       if (q.action === 'retrieve') {
@@ -139,6 +145,7 @@ const page = (records, admin = true, waitForSave) => ({
         m =>
           (!q.status || m.status === q.status) &&
           (!q.scope || m.scope === q.scope) &&
+          (!q.projectId || m.projectId === q.projectId) &&
           (!q.search || m.title.includes(q.search)) &&
           (!q.tags ||
             q.tags.every((/** @type {string} */ t) => m.tags.includes(t)))
@@ -173,6 +180,43 @@ export const Empty = {
         canvas.getAllByRole('button', { name: 'New memory' })
       ).toHaveLength(2)
     );
+  },
+};
+
+/** @type {StoryObj<typeof MemoryPage>} */
+export const Projects = {
+  ...page([
+    note,
+    { ...suggestion, status: 'active' },
+    {
+      ...suggestion,
+      id: 'api',
+      status: 'active',
+      projectId: other.id,
+      projectName: other.name,
+      title: 'API conventions',
+    },
+  ]),
+  play: async ({ canvas }) => {
+    const projects = await canvas.findByRole('button', { name: /Projects 2/ });
+    await userEvent.click(projects);
+    const picker = await canvas.findByRole('combobox', { name: 'Project' });
+    await canvas.findByText('API conventions');
+    await expect(canvas.queryByText(note.title)).toBeNull();
+    await expect(
+      canvas.getAllByText('Projects', { selector: '.memory-card *' })
+    ).toHaveLength(2);
+    for (const { name } of [project, other]) {
+      await expect(
+        canvas.getByText(name, { selector: ':not(option)' })
+      ).toBeVisible();
+    }
+    await userEvent.selectOptions(picker, project.id);
+    await canvas.findByRole('button', { name: /Projects 1/ });
+    await canvas.findByText(suggestion.title);
+    await expect(canvas.queryByText('API conventions')).toBeNull();
+    await userEvent.selectOptions(picker, '');
+    await canvas.findByText('API conventions');
   },
 };
 
@@ -403,6 +447,10 @@ export const NewMemory = {
     const create = await canvas.findByRole('button', { name: 'New memory' });
     await userEvent.click(create);
     await canvas.findByText(/Keep credentials/);
+    const scope = canvas.getByRole('combobox', { name: /Scope/ });
+    await expect(
+      Array.from(scope.querySelectorAll('option'), option => option.textContent)
+    ).toEqual(['Shared', 'Projects', 'Mine']);
   },
 };
 

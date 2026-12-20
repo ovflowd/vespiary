@@ -123,7 +123,7 @@ export const MemoryList = ({
           <${Badge}
             plain=${true}
             tone=${item.scope === 'project' ? 'info' : 'neutral'}
-            >${item.scope === 'project' ? 'Project' : scope}<//
+            >${scope}<//
           >
           ${item.pinned ? html`<${Badge} icon="pin" tone="warn">Pinned<//>` : null}
           ${item.projectName ? html`<${ProjectLink} project=${projects.find(p => p.id === item.projectId)} fallback=${item.projectName} />` : null}

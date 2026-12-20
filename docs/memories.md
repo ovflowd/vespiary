@@ -1,8 +1,11 @@
 # Memories
 
 Open **Memory** in the dashboard. **All** shows the notes you can read.
-Choose **Shared** for install-wide notes, **This project** to select a project
-or **Mine** for personal notes. Search by text or add tags one at a time.
+Choose **Shared** for install-wide notes, **Projects** for notes across all
+projects you can access or **Mine** for personal notes. Each project note
+shows its project name. Use the **Project** filter to narrow the list to one
+project or choose **All projects** to see them together again.
+Search by text or add tags one at a time.
 Each card shows how many jobs used the note and when it was last used.
 Archive a note to stop using it.
 
@@ -40,6 +43,10 @@ milliseconds, plus projectId for projects), `export` or `import` (items array,
 up to 500 records per batch). Imports create copies. Supply an id for
 `update`, `pin` (pinned false to unpin), `archive`, `delete`, `approve` or
 `reject`. The CLI uses these action names too.
+
+Use `"scope":"project"` to list notes across accessible projects. Add
+`projectId` to narrow the list to one project. Creating a project note
+requires a `projectId`.
 
 Use `list` with `facets: true` to include counts by scope, project and status
 and the available tags across matching pages. Owners can send `retrieve` with
@@ -83,12 +90,13 @@ and their continuations, even after the notes are deleted.
 Suggestions are off by default and never target Shared or Mine. Generation
 runs in the background. If the model fails, the job still succeeds.
 
-Choose **This project** and **Suggested** in Memory to follow the source
+Choose **Projects** and **Suggested** in Memory to follow the source
 job, edit a suggestion, accept it or discard it.
 
 ## Markdown files
 
-Select a writable scope in Memory. In **All**, file actions use **Shared**
+Select a writable scope in Memory. In **Projects**, select one project
+for file actions. In **All**, file actions use **Shared**
 for owners and **Mine** for other people. **Import Markdown** accepts individual
 files such as CLAUDE.md, AGENTS.md and MEMORY.md or a folder of notes.
 Review the preview, then select **Import for review**. **Export Markdown**

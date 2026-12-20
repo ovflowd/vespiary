@@ -1,7 +1,7 @@
 export const scopes = [
   { value: 'all', label: 'All' },
   { value: 'shared', label: 'Shared' },
-  { value: 'project', label: 'This project' },
+  { value: 'project', label: 'Projects' },
   { value: 'person', label: 'Mine' },
 ];
 export const statuses = [

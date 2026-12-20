@@ -56,7 +56,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'Search, export, import or manage memories',
     description:
-      'Use action list with search, tags, scope or jobId. People can request facets for counts and tags. Owners can use retrieve with projectId and a task in body to preview job context and its conservative token count. For Markdown, preview then import files with name and text into one scope for review. Export with format markdown for heading sections. Writes require ownership or admin access. Agents and orchestrators propose changes.',
+      'Use action list with search, tags, scope or jobId. Scopes are shared (Shared), project (Projects) and person (Mine). For project scope, list covers all accessible projects unless projectId is supplied. Creating a project memory requires projectId. People can request facets for counts and tags. Owners can use retrieve with projectId and a task in body to preview job context and its conservative token count. For Markdown, preview then import files with name and text into one scope for review. Export with format markdown for heading sections. Writes require ownership or admin access. Agents and orchestrators propose changes.',
     roles: READ_OR_OWN_JOB,
     projects: 'scoped',
     body: memoryInput,

@@ -24,7 +24,11 @@ export const registerMemoryCommands = (io, program) => {
       'list, search, create, update, pin, archive, approve, reject, delete, export, preview or import'
     )
     .argument('[json]', 'JSON object, @file or - for stdin', '{}')
-    .argument('[path]', 'Markdown file or notes folder for preview or import');
+    .argument('[path]', 'Markdown file or notes folder for preview or import')
+    .addHelpText(
+      'after',
+      '\nScopes: shared (Shared), project (Projects), person (Mine).\nList or search with {"scope":"project"} for all accessible projects. Add projectId to filter by one project. Creating a project memory requires projectId.'
+    );
   bind(io, clientOptions(command), async (ctx, action, arg, path) => {
     const raw = await readValueArg(ctx.io, arg);
     let data;

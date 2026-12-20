@@ -51,6 +51,11 @@ it('counts active scopes and pending suggestions across projects independently',
     { scope: 'project', projectId: 'q', status: 'pending', count: 4 },
     { scope: 'shared', status: 'pending', count: 1 },
   ];
+  const projects = memoryFilters(new URLSearchParams('scope=project'));
+  assert.equal(memoryQuery(projects).scope, 'project');
+  assert.equal(memoryQuery(projects).projectId, undefined);
+  assert.equal(memoryCounts(projects, groups).project, 5);
+  assert.equal(memoryCounts(projects, groups).pending, 4);
   const filters = memoryFilters(new URLSearchParams('project=p'));
   assert.deepEqual(memoryCounts(filters, groups), {
     all: 6,
