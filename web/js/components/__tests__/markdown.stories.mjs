@@ -1,12 +1,19 @@
+import { render } from 'preact';
 import { useState } from 'preact/hooks';
-import { expect, waitFor, within } from 'storybook/test';
+import { expect, spyOn, waitFor, within } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { location, navigate } from '../../lib/router.mjs';
+import { ResultBody } from '../../pages/job.mjs';
+import { Retrieval } from '../../pages/memory-dialogs.mjs';
 import { BoardCard } from '../../pages/orchestrator/board-card.mjs';
 import { InlineCode, Markdown } from '../markdown.mjs';
 import { CodeBlock } from '../markdown/code.mjs';
 import { MARKDOWN_LIMITS } from '../markdown/limits.mjs';
 import { Mermaid } from '../markdown/mermaid.mjs';
+import { MemoryFiles } from '../memory-files.mjs';
+import { Inbox } from '../notifications.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -184,6 +191,99 @@ export const OrchestratorBoard = {
   },
 };
 
+const QUEUE_LINK = '[Open queue](#/queue)';
+const PROJECT = { id: 'p_app', name: 'Dashboard', sourceKind: 'git' };
+
+/** Mounts the three Markdown previews with drafts on their current page. */
+const DraftPreviews = () => {
+  const [retrieving, setRetrieving] = useState(false);
+  return html`<${MemoryFiles}
+      destination="Shared"
+      scope="shared"
+      status="active"
+      projects=${[PROJECT]}
+      importOnly
+      done=${() => {}}
+    />
+    <button type="button" onClick=${() => setRetrieving(true)}>
+      Preview retrieval
+    </button>
+    ${retrieving && html`<${Retrieval} projects=${[PROJECT]} project=${PROJECT.id} close=${() => setRetrieving(false)} />`}
+    <${Inbox}
+      items=${[
+        {
+          key: 'finished',
+          title: 'Work finished',
+          kind: 'job',
+          severity: 'info',
+          at: Date.now(),
+          detail: QUEUE_LINK,
+          path: '/queue',
+          read: false,
+        },
+      ]}
+      change=${() => {}}
+    />`;
+};
+
+/** @type {StoryObj<typeof Markdown>} */
+export const DraftPreviewRouteLinks = {
+  render: () => html`<${DraftPreviews} />`,
+  beforeEach: () => {
+    const note = { title: 'Queue', body: QUEUE_LINK };
+    const post = spyOn(api, 'post').mockResolvedValue({
+      results: [{ sections: [note], duplicates: 0 }],
+      matches: [{ ...note, id: 'one', scope: 'shared', tags: [], uses: 0 }],
+      tokens: 50,
+      budget: 2000,
+    });
+    return () => post.mockRestore();
+  },
+  play: async ({ canvas, userEvent }) => {
+    for (const [label, prepare] of /** @type {const} */ ([
+      [
+        'Import Markdown',
+        async () => {
+          await userEvent.upload(
+            canvas.getByLabelText('Choose files'),
+            new File([`# Queue\n\n${QUEUE_LINK}`], 'queue.md')
+          );
+          const note = await canvas.findByText('Queue');
+          await userEvent.click(note);
+        },
+      ],
+      [
+        'Preview retrieval',
+        async () => {
+          await userEvent.type(
+            canvas.getByRole('textbox', { name: 'Task description' }),
+            'Fix CI'
+          );
+          await userEvent.click(
+            canvas.getByRole('button', { name: 'Preview' })
+          );
+        },
+      ],
+      ['Work finished', null],
+    ])) {
+      if (prepare) {
+        await userEvent.click(canvas.getByRole('button', { name: label }));
+        await prepare();
+      }
+      const surface = prepare
+        ? within(canvas.getByRole('dialog'))
+        : within(canvas.getByRole('article'));
+      const link = await surface.findByRole('link', { name: 'Open queue' });
+      await expect(link).toHaveAttribute('href', '#/queue');
+      await expect(link).toHaveAttribute('target', '_blank');
+      await expect(link).toHaveAttribute('rel', 'noopener noreferrer nofollow');
+      if (prepare) {
+        await userEvent.click(surface.getByRole('button', { name: 'Cancel' }));
+      }
+    }
+  },
+};
+
 /** A controlled Markdown editor preview. */
 const Tasks = () => {
   const [source, setSource] = useState('- [ ] Update the lockfile');
@@ -335,6 +435,196 @@ export const LargeDocument = {
     await expect(canvas.getAllByText('A long result.').length).toBeGreaterThan(
       count
     );
+  },
+};
+
+/** @type {StoryObj<typeof Markdown>} */
+export const CopiedHeadingTargets = {
+  render: () => html`<div data-result></div>`,
+  play: async ({ canvasElement, userEvent }) => {
+    const root = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('[data-result]')
+    );
+    const canvas = within(root);
+    const original = window.location.href;
+    const originalRoute = location.value;
+    const copy = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(
+      undefined
+    );
+    const scroll = spyOn(Element.prototype, 'scrollIntoView');
+    const route = '/jobs/j_example?view=files&md=md-other-legacy';
+    const collapsed =
+      '<details>\n<summary>More detail</summary>\n\n# Hidden section\n\n</details>';
+    try {
+      for (const [source, title, batches, details] of /** @type {const} */ ([
+        ['# Step\n\n# Step\n\n# Step 2', 'Step 2', 0, false],
+        [
+          '# Footnote 1\n\nA reference.[^ref]\n\n[^ref]: A note.',
+          'Footnote 1',
+          0,
+          false,
+        ],
+        [
+          `${'A result.\n\n'.repeat(MARKDOWN_LIMITS.initialBlocks * 2)}# After many blocks`,
+          'After many blocks',
+          2,
+          false,
+        ],
+        [
+          `${`${'a'.repeat(1000)}\n\n`.repeat(25)}${collapsed}`,
+          'Hidden section',
+          1,
+          true,
+        ],
+      ])) {
+        navigate(route, { replace: true });
+        render(html`<${ResultBody} text=${source} />`, root);
+        for (let batch = 0; batch < batches; batch += 1) {
+          const more = await canvas.findByRole('button', { name: 'Show more' });
+          await userEvent.click(more);
+        }
+        if (details) {
+          const summary = await canvas.findByText('More detail');
+          await userEvent.click(summary);
+        }
+        const heading = await canvas.findByRole('heading', {
+          name: title,
+        });
+        const control = canvas.getByRole('button', {
+          name: `Copy link to ${title}`,
+        });
+        copy.mockClear();
+        await userEvent.click(control);
+        await waitFor(() => expect(copy).toHaveBeenCalledTimes(1));
+        const copied = new URL(String(copy.mock.lastCall?.[0]));
+        const query = new URLSearchParams(copied.hash.split('?')[1]);
+        await expect(copied.hash).toMatch(/^#\/jobs\/j_example\?/);
+        await expect(query.get('view')).toBe('files');
+        await expect(query.get('md-v2')).toBe(heading.id);
+        await expect(query.has('md')).toBe(false);
+        await expect(
+          [...root.querySelectorAll('[id]')].filter(
+            node => node.id === heading.id
+          )
+        ).toHaveLength(1);
+
+        render(null, root);
+        scroll.mockClear();
+        navigate(copied.hash.slice(1), { replace: true });
+        render(html`<${ResultBody} text=${source} />`, root);
+        const target = await canvas.findByRole('heading', {
+          name: title,
+        });
+        await expect(target.id).toBe(heading.id);
+        await waitFor(() => expect(scroll.mock.contexts).toContain(target));
+        render(null, root);
+      }
+    } finally {
+      render(null, root);
+      window.history.replaceState(null, '', original);
+      location.value = originalRoute;
+      copy.mockRestore();
+      scroll.mockRestore();
+    }
+  },
+};
+
+/** @type {StoryObj<typeof Markdown>} */
+export const LegacyHeadingTargets = {
+  render: () => html`<div data-legacy></div>`,
+  play: async ({ canvasElement }) => {
+    const root = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('[data-legacy]')
+    );
+    const canvas = within(root);
+    const original = window.location.href;
+    const originalRoute = location.value;
+    const scroll = spyOn(Element.prototype, 'scrollIntoView');
+    try {
+      for (const [path, anchorPrefix, slug, source, title] of [
+        [
+          '/jobs/j_example',
+          'result',
+          'heading-2',
+          '# Heading 2\n\n# Details',
+          'Heading 2',
+        ],
+        [
+          '/help/markdown',
+          'help',
+          'résumé',
+          `${'Text.\n\n'.repeat(MARKDOWN_LIMITS.initialBlocks)}# Résumé!`,
+          'Résumé!',
+        ],
+        [
+          '/jobs/j_example',
+          'result',
+          'release-notesrn',
+          `# [Release notes][rn]\n\n${'Introduction. '.repeat(1900)}\n\n[rn]: https://example.com/notes`,
+          'Release notes',
+        ],
+        [
+          '/',
+          'chat-example',
+          'step-2',
+          '# Step\n\n<details>\n<summary>Updates</summary>\n\n# STEP!\n\n</details>',
+          'STEP!',
+        ],
+      ]) {
+        const query = new URLSearchParams({ md: `md-${anchorPrefix}-${slug}` });
+        navigate(`${path}?${query}`, { replace: true });
+        scroll.mockClear();
+        render(
+          html`<${Markdown} anchorPrefix=${anchorPrefix} source=${source} />`,
+          root
+        );
+        const heading = await canvas.findByRole('heading', {
+          name: title,
+        });
+        await waitFor(() => expect(scroll.mock.contexts).toContain(heading));
+        render(null, root);
+      }
+    } finally {
+      render(null, root);
+      window.history.replaceState(null, '', original);
+      location.value = originalRoute;
+      scroll.mockRestore();
+    }
+  },
+};
+
+/** @type {StoryObj<typeof Markdown>} */
+export const HeadingLinkAvailability = {
+  render: () => html`
+    ${[
+      ['Diff preview', {}],
+      ['Memory preview', { variant: 'compact' }],
+      ['Confirmation preview', { openRouteLinksInNewTab: true }],
+      ['Chat update', { anchorPrefix: 'chat-example' }],
+      ['Job result', { anchorPrefix: 'result', copyHeadingLinks: true }],
+      ['Markdown help', { anchorPrefix: 'help', copyHeadingLinks: true }],
+    ].map(
+      ([title, props]) =>
+        html`<${Markdown} ...${props} source=${`# ${title}`} />`
+    )}
+  `,
+  play: async ({ canvas }) => {
+    for (const title of [
+      'Diff preview',
+      'Memory preview',
+      'Confirmation preview',
+      'Chat update',
+    ]) {
+      await expect(canvas.getByRole('heading', { name: title })).toBeVisible();
+      await expect(
+        canvas.queryByRole('button', { name: `Copy link to ${title}` })
+      ).toBeNull();
+    }
+    for (const title of ['Job result', 'Markdown help']) {
+      await expect(
+        canvas.getByRole('button', { name: `Copy link to ${title}` })
+      ).toBeVisible();
+    }
   },
 };
 

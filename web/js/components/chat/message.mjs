@@ -168,6 +168,7 @@ const Body = ({ message }) => {
         variant="compact"
         softBreaks
         source=${message.text}
+        openRouteLinksInNewTab
         resolveReference=${chatReference}
         anchorPrefix=${`chat-${message.id}`}
       />
@@ -178,6 +179,7 @@ const Body = ({ message }) => {
     variant="compact"
     softBreaks
     source=${message.text}
+    openRouteLinksInNewTab
   />`;
 };
 

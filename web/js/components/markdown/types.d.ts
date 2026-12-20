@@ -18,6 +18,8 @@ export type MarkdownProps = {
   wrapCode?: boolean;
   onTaskToggle?: (update: (source: string) => string) => void;
   anchorPrefix?: string;
+  /** Enable when the route can mount this document from its URL. */
+  copyHeadingLinks?: boolean;
 };
 export type Node = {
   kind: string;

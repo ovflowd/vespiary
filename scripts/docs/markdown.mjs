@@ -5,6 +5,8 @@
  * that works on GitHub works on the site too.
  */
 
+import { uniqueHeadingId } from '#web/components/markdown/heading-id.mjs';
+
 const FENCE = /^\s*```/;
 
 const HEADING = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
@@ -63,16 +65,11 @@ export const headingsOf = markdown => {
     }
 
     const text = match[2] ?? '';
-    const base = slugOf(text);
-    const count = seen.get(base) ?? 0;
-
-    seen.set(base, count + 1);
-
     return [
       {
         level: (match[1] ?? '').length,
         text,
-        anchor: count === 0 ? base : `${base}-${count}`,
+        anchor: uniqueHeadingId(seen, slugOf(text), 1),
         line: number,
       },
     ];

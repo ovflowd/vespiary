@@ -15,7 +15,7 @@ import { signal } from '@preact/signals';
  * @returns {Route} Path and query of the current hash
  */
 const read = () => {
-  const raw = window.location.hash.replace(/^#/, '') || '/';
+  const raw = globalThis.window?.location.hash.replace(/^#/, '') || '/';
   const [path = '/', search = ''] = raw.split('?');
 
   return {
@@ -30,7 +30,7 @@ const read = () => {
  */
 export const location = signal(read());
 
-window.addEventListener('hashchange', () => {
+globalThis.window?.addEventListener('hashchange', () => {
   location.value = read();
 });
 

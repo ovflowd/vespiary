@@ -236,5 +236,5 @@ const Matches = ({ result, projects }) => html`
     >What jobs see · ${result.tokens} / ${result.budget} tokens (upper
     bound)</strong
   >
-  ${result.matches.length ? html`<${MemoryList} items=${result.matches} projects=${projects} />` : html`<p>${result.budget ? 'No memories would be added.' : 'Memory retrieval is disabled.'}</p>`}
+  ${result.matches.length ? html`<${MemoryList} items=${result.matches} projects=${projects} openRouteLinksInNewTab />` : html`<p>${result.budget ? 'No memories would be added.' : 'Memory retrieval is disabled.'}</p>`}
 `;

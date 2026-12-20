@@ -113,7 +113,7 @@ const Asked = ({ approval, write }) => {
 
   return html`<div class="approval-asked">
     <p class="eyebrow">${summaryVoice(approval.kind)}</p>
-    <${Markdown} softBreaks source=${text} />
+    <${Markdown} softBreaks source=${text} openRouteLinksInNewTab />
     ${
       write
         ? html`<${WriteChanges}

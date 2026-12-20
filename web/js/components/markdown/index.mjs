@@ -2,10 +2,12 @@ import { h } from 'preact';
 import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
 
 import { classes, html } from '../../lib/html.mjs';
+import { location } from '../../lib/router.mjs';
 import { recallMarkdown, rememberMarkdown } from './cache.mjs';
+import { headingTarget } from './heading-links.mjs';
 import { boundMarkdown, MARKDOWN_LIMITS } from './limits.mjs';
 import { parseMarkdown } from './parse.mjs';
-import { renderNodes } from './render.mjs';
+import { findHeading, renderNodes } from './render.mjs';
 
 /** @import { MarkdownProps, Node } from './types.d.ts' */
 
@@ -107,30 +109,61 @@ const useParsed = (source, mode) => {
 };
 
 /**
- * Reads a route-safe link to a heading within this document.
- * @param {string} prefix - Current document namespace
- * @param {number} count - Rendered block count
+ * Resolves a legacy link against the first preview, where it was copied, before
+ * the full document. A reference definition beyond that preview can change a
+ * heading's text and so its legacy slug.
+ * @param {string} source - Markdown within the hard character cap
+ * @param {'inline' | 'block'} mode - Parser mode
+ * @param {string} prefix - Document namespace
+ * @param {ReturnType<typeof headingTarget>} target - Requested heading
+ * @returns {{ pending: boolean, target: ReturnType<typeof headingTarget> }} The target to resolve in the full document
  */
-const useSectionLink = (prefix, count) => {
+const useLegacyPreview = (source, mode, prefix, target) => {
+  const preview = boundMarkdown(source, MARKDOWN_LIMITS.initialChars).source;
+  const lookup = target?.legacy && preview !== source ? preview : '';
+  const { nodes, pending } = useParsed(lookup, mode);
+  return useMemo(() => {
+    const found =
+      target && lookup && !pending ? findHeading(nodes, prefix, target) : null;
+    return {
+      pending: Boolean(lookup) && pending,
+      target: found ? { id: found.id, legacy: false } : target,
+    };
+  }, [lookup, nodes, pending, prefix, target]);
+};
+
+/**
+ * Opens any collapsed details around the rendered heading before scrolling.
+ * @param {import('preact').RefObject<HTMLElement | null>} ref - Markdown root
+ * @param {ReturnType<typeof findHeading>} section - Resolved heading and block
+ */
+const useSectionLink = (ref, section) => {
   useEffect(() => {
-    if (!count) {
+    if (!section) {
       return;
     }
-    const hash = window.location.hash;
-    const target = new URLSearchParams(hash.split('?')[1]).get('md');
-    if (target?.startsWith(`${prefix}-`)) {
-      document.getElementById(target)?.scrollIntoView();
+    const heading = document.getElementById(section.id);
+    if (!heading || !ref.current?.contains(heading)) {
+      return;
     }
-  }, [prefix, count]);
+    for (
+      let details = heading.closest('details');
+      details;
+      details = details.parentElement?.closest('details') ?? null
+    ) {
+      details.open = true;
+    }
+    heading.scrollIntoView();
+  }, [ref, section]);
 };
 
 /**
  * Batches character and block growth independently.
  * @param {string} source - Current document revision
  * @param {number} [maxLength] - Surface cap
- * @returns {any} Current preview budget
+ * @param {boolean} [hasTarget] - Whether a heading was requested
  */
-const useBudget = (source, maxLength) => {
+const useBudget = (source, maxLength, hasTarget) => {
   const [limit, setLimit] = useState(
     /** @type {number} */ (MARKDOWN_LIMITS.initialChars)
   );
@@ -138,11 +171,17 @@ const useBudget = (source, maxLength) => {
     /** @type {number} */ (MARKDOWN_LIMITS.initialBlocks)
   );
   const hard = boundMarkdown(source, maxLength);
-  const shown = boundMarkdown(hard.source, limit);
-  /** @param {number} count - Parsed block count */
-  const reveal = count => {
-    if (count > blocks) {
-      setBlocks(blocks + MARKDOWN_LIMITS.initialBlocks);
+  const shown = hasTarget
+    ? { source: hard.source, truncated: false }
+    : boundMarkdown(hard.source, limit);
+  /**
+   * Continues expansion from the current visible slice.
+   * @param {number} count - Parsed block count
+   * @param {number} visibleBlocks - Current block budget
+   */
+  const reveal = (count, visibleBlocks) => {
+    if (count > visibleBlocks) {
+      setBlocks(visibleBlocks + MARKDOWN_LIMITS.initialBlocks);
     } else {
       setLimit(limit + MARKDOWN_LIMITS.initialChars);
     }
@@ -177,43 +216,91 @@ const markdownControls = ({
 };
 
 /**
+ * Parses the bounded document and reveals the blocks a heading link needs.
+ * @param {MarkdownProps} props - Source and per-surface display behavior
+ * @param {string} anchorPrefix - Stable or generated document namespace
+ * @param {string} prefix - Element ID namespace
+ */
+const useDocument = (props, anchorPrefix, prefix) => {
+  const { source = '', mode = 'block', maxLength, lazy = false } = props;
+  const { query } = location.value;
+  const target = useMemo(
+    () => headingTarget(query, anchorPrefix),
+    [query, anchorPrefix]
+  );
+  const { ref, ready } = useVisible(lazy && !target);
+  const { shown, hard, blocks, reveal } = useBudget(
+    source ?? '',
+    maxLength,
+    Boolean(target)
+  );
+  const { nodes, pending, failed } = useParsed(ready ? shown.source : '', mode);
+  const legacy = useLegacyPreview(
+    ready ? hard.source : '',
+    mode,
+    prefix,
+    target
+  );
+  const section = useMemo(
+    () =>
+      legacy.target && !pending && !legacy.pending
+        ? findHeading(nodes, prefix, legacy.target)
+        : null,
+    [nodes, pending, prefix, legacy]
+  );
+  const visibleBlocks = Math.max(blocks, (section?.block ?? -1) + 1);
+  useSectionLink(ref, section);
+  return {
+    ref,
+    ready,
+    shown,
+    hard,
+    nodes,
+    pending,
+    failed,
+    visibleBlocks,
+    reveal,
+  };
+};
+
+/**
  * Renders bounded Markdown as dashboard elements with progressively revealed blocks.
  * @param {MarkdownProps} props - Source and per-surface display behavior
  * @returns {import('../../types.d.ts').Markup} Safe rich text
  */
 export const Markdown = props => {
-  const {
-    source = '',
-    mode = 'block',
-    variant = 'full',
-    maxLength,
-    lazy = false,
-  } = props;
+  const { variant = 'full', mode = 'block' } = props;
   const generated = useId();
-  const prefix = `md-${props.anchorPrefix ?? generated}`;
-  const { ref, ready } = useVisible(lazy);
-  const { shown, hard, blocks, reveal } = useBudget(source ?? '', maxLength);
-  const { nodes, pending, failed } = useParsed(ready ? shown.source : '', mode);
-  const slice = nodes.slice(0, blocks);
-  useSectionLink(prefix, slice.length);
+  const anchorPrefix = props.anchorPrefix ?? generated;
+  const prefix = `md-${anchorPrefix}`;
+  const {
+    ref,
+    ready,
+    shown,
+    hard,
+    nodes,
+    pending,
+    failed,
+    visibleBlocks,
+    reveal,
+  } = useDocument(props, anchorPrefix, prefix);
   const body = useMemo(
     () =>
-      renderNodes(slice, {
+      renderNodes(nodes.slice(0, visibleBlocks), {
         props: pending ? { ...props, onTaskToggle: undefined } : props,
         prefix,
-        headings: new Map(),
         firstHeading: 3,
       }),
-    [nodes, blocks, pending, props, prefix]
+    [nodes, visibleBlocks, pending, props, prefix]
   );
-  const more = nodes.length > blocks || shown.truncated;
+  const more = nodes.length > visibleBlocks || shown.truncated;
   const controls = markdownControls({
     pending,
     empty: nodes.length === 0,
     more,
     ready,
     truncated: hard.truncated,
-    reveal: reveal.bind(null, nodes.length),
+    reveal: reveal.bind(null, nodes.length, visibleBlocks),
   });
   return h(
     mode === 'inline' ? 'span' : 'div',

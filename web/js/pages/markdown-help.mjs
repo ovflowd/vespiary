@@ -23,6 +23,6 @@ export const MarkdownHelpPage = () => {
     <${Card} title="Formatting guide">
       ${resource.loading ? html`<${Loading} />` : null}
       ${resource.error ? html`<${ErrorNotice} error=${resource.error} retry=${resource.reload} />` : null}
-      ${resource.data ? html`<${Markdown} source=${resource.data} anchorPrefix="help" />` : null}
+      ${resource.data ? html`<${Markdown} source=${resource.data} anchorPrefix="help" copyHeadingLinks />` : null}
     <//>`;
 };

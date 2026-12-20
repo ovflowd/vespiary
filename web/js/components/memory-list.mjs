@@ -11,12 +11,12 @@ import { RowAction, RowActions } from './row-actions.mjs';
 import { Badge, Card, Time } from './ui.mjs';
 import { UserLink } from './user-link.mjs';
 
-/** @typedef {{projects?:import('./project-link.mjs').Project[],items:any[],admin?:boolean,personal?:boolean,edit?:(item:any)=>void,change?:(action:string,item:any)=>unknown}} ListProps */
+/** @typedef {{projects?:import('./project-link.mjs').Project[],items:any[],admin?:boolean,personal?:boolean,edit?:(item:any)=>void,change?:(action:string,item:any)=>unknown,openRouteLinksInNewTab?:boolean}} ListProps */
 
 /** Measure the rendered reference after it loads and when its size changes.
- * @param {{body:string}} props - Markdown reference text
+ * @param {{body:string,openRouteLinksInNewTab?:boolean}} props - Markdown reference and navigation policy
  */
-const Reference = ({ body }) => {
+const Reference = ({ body, openRouteLinksInNewTab }) => {
   const [expanded, setExpanded] = useState(false);
   const [clipped, setClipped] = useState(false);
   const ref = useRef(/** @type {HTMLDivElement|null} */ (null));
@@ -38,7 +38,13 @@ const Reference = ({ body }) => {
       class=${expanded ? 'memory-text' : 'memory-text clamped'}
       inert=${!expanded && clipped}
     >
-      <${Markdown} source=${body} lazy softBreaks variant="compact" />
+      <${Markdown}
+        source=${body}
+        lazy
+        softBreaks
+        variant="compact"
+        openRouteLinksInNewTab=${openRouteLinksInNewTab}
+      />
     </div>
     ${expanded || clipped ? html`<button type="button" class="ghost small" aria-expanded=${expanded} onClick=${() => setExpanded(!expanded)}>${expanded ? 'Show less' : 'Show more'}</button>` : null}`;
 };
@@ -106,6 +112,7 @@ export const MemoryList = ({
   personal,
   edit,
   change,
+  openRouteLinksInNewTab,
 }) =>
   html`<div class="memory-list">
     ${items.map(item => {
@@ -118,7 +125,10 @@ export const MemoryList = ({
         actions=${editable && edit && change ? html`<${Actions} item=${item} edit=${edit} change=${change} />` : null}
       >
         ${item.needsReview ? html`<strong>Needs review. Edit and save this memory before it can appear in automatic context.</strong>` : null}
-        <${Reference} body=${item.body} />
+        <${Reference}
+          body=${item.body}
+          openRouteLinksInNewTab=${openRouteLinksInNewTab}
+        />
         <div class="row small muted">
           <${Badge}
             plain=${true}

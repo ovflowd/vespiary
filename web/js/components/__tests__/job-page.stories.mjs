@@ -1,8 +1,11 @@
+import { render } from 'preact';
 import { useState } from 'preact/hooks';
-import { expect, userEvent, within } from 'storybook/test';
+import { expect, spyOn, userEvent, within } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
-import { JobFileTabs, ResultBody } from '../../pages/job.mjs';
+import { jobPath, location, navigate } from '../../lib/router.mjs';
+import { JobFileTabs, JobPage, ResultBody } from '../../pages/job.mjs';
 import { JobDetailsCard, JobTimeline } from '../../pages/job/job-details.mjs';
 import { JobHeader, PromptCard } from '../../pages/job/job-header.mjs';
 import { LogPanel } from '../../pages/job/log-view.mjs';
@@ -247,6 +250,66 @@ const Files = ({ initial }) => {
 /** @type {StoryObj<typeof JobHeader>} */
 export const TabsResult = {
   render: () => html`<${Files} initial="result" />`,
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const ResultHeadingNavigation = {
+  render: () => html`<div data-job></div>`,
+  play: async ({ canvasElement }) => {
+    const root = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('[data-job]')
+    );
+    const canvas = within(root);
+    const original = window.location.href;
+    const originalRoute = location.value;
+    const path = jobPath(JOB.id);
+    const get = spyOn(api, 'get').mockImplementation(async endpoint => {
+      switch (endpoint.split('?')[0]) {
+        case path:
+          return JOB;
+        case `${path}/result`:
+          return RESULT;
+        case `${path}/output`:
+          return { text: 'Finished', next: 8 };
+        case '/approvals':
+          return { approvals: [] };
+        case `/projects/${PROJECT.id}`:
+          return PROJECT;
+        case `${path}/usage`:
+          return { totals: { records: 0 } };
+        case `${path}/samples`:
+          return { samples: [] };
+        default:
+          return [];
+      }
+    });
+    const post = spyOn(api, 'post').mockResolvedValue({ items: [] });
+    try {
+      navigate(path, { replace: true });
+      render(html`<${JobPage} id=${JOB.id} />`, root);
+      for (const search of [
+        'md=md-result-fixed',
+        'md-v2=md-result-heading-0',
+      ]) {
+        const output = await canvas.findByRole('tab', { name: 'Output' });
+        await expect(output).toHaveAttribute('aria-selected', 'true');
+
+        navigate(`${path}?${search}`);
+        const heading = await canvas.findByRole('heading', { name: 'Fixed' });
+        await expect(heading).toBeVisible();
+        await expect(
+          canvas.getByRole('tab', { name: 'Result' })
+        ).toHaveAttribute('aria-selected', 'true');
+        await userEvent.click(output);
+      }
+    } finally {
+      render(null, root);
+      window.history.replaceState(null, '', original);
+      location.value = originalRoute;
+      post.mockRestore();
+      get.mockRestore();
+    }
+  },
 };
 
 /**

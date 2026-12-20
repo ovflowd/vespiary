@@ -4,13 +4,15 @@ import { classes } from '../../lib/html.mjs';
 import { CopyButton } from '../buttons.mjs';
 import { CodeBlock } from './code.mjs';
 import { toggleTask } from './extensions.mjs';
+import { sectionUrl } from './heading-links.mjs';
 import { Mermaid } from './mermaid.mjs';
 import { anchor, resolved, words } from './references.mjs';
 import { imageTarget, safeHref } from './urls.mjs';
 
 /** @import { MarkdownProps, Node } from './types.d.ts' */
-/** @typedef {{ props: MarkdownProps, prefix: string, headings: Map<string, number>, firstHeading: number }} Context */
+/** @typedef {{ props: MarkdownProps, prefix: string, firstHeading: number }} Context */
 
+const headingTag = /^h[1-6]$/;
 const fixedTags = new Set([
   'p',
   'ul',
@@ -48,33 +50,62 @@ const label = nodes =>
   nodes.map(node => node.text || label(node.children)).join('');
 
 /**
- * Creates a predictable ID within the document's own namespace.
- * @param {string} text - The heading text
- * @returns {string} The local section name
+ * Keys a heading by its source line, which stays the same as the preview grows.
+ * @param {string} prefix - Document namespace
+ * @param {Node} node - A parsed heading
+ * @returns {string} The heading ID
  */
-const slugOf = text =>
-  text
-    .toLowerCase()
-    .trim()
-    .replaceAll(/[^\p{L}\p{N}\s_-]/gu, '')
-    .replaceAll(/\s+/gu, '-') || 'section';
+const headingId = (prefix, node) => `${prefix}-heading-${node.line}`;
 
 /**
- * Preserves hash routing and places the section in its query on the dashboard.
- * @param {string} id - The target element ID
- * @returns {string} The URL to copy
+ * Matches a legacy ID using the slug and occurrence order used to copy it.
+ * @param {Node} node - A parsed heading
+ * @param {string} prefix - Document namespace
+ * @param {Map<string, number>} occurrences - Headings already visited by slug
+ * @returns {string} The legacy heading ID
  */
-const sectionUrl = id => {
-  const url = new URL(window.location.href);
-  if (!url.hash.startsWith('#/')) {
-    url.hash = id;
-    return url.href;
-  }
-  const [path, query] = url.hash.split('?');
-  const next = new URLSearchParams(query);
-  next.set('md', id);
-  url.hash = `${path}?${next}`;
-  return url.href;
+const legacyHeadingId = (node, prefix, occurrences) => {
+  const slug =
+    label(node.children)
+      .toLowerCase()
+      .trim()
+      .replaceAll(/[^\p{L}\p{N}\s_-]/gu, '')
+      .replaceAll(/\s+/gu, '-') || 'section';
+  const seen = (occurrences.get(slug) ?? 0) + 1;
+  occurrences.set(slug, seen);
+  return `${prefix}-${slug}${seen > 1 ? `-${seen}` : ''}`;
+};
+
+/**
+ * Resolves a copied heading and the top-level preview block to reveal.
+ * @param {Node[]} nodes - Parsed document
+ * @param {string} prefix - Document namespace
+ * @param {{ id: string, legacy: boolean }} target - Copied heading ID and format
+ * @returns {{ id: string, block: number } | null} Current element ID and block
+ */
+export const findHeading = (nodes, prefix, target) => {
+  const occurrences = new Map();
+  let id = '';
+  /** @param {Node} node - A block or its descendant */
+  const contains = node => {
+    if (node.children.some(contains)) {
+      return true;
+    }
+    if (!headingTag.test(node.kind)) {
+      return false;
+    }
+    const current = headingId(prefix, node);
+    const copied = target.legacy
+      ? legacyHeadingId(node, prefix, occurrences)
+      : current;
+    if (copied !== target.id) {
+      return false;
+    }
+    id = current;
+    return true;
+  };
+  const block = nodes.findIndex(contains);
+  return block < 0 ? null : { id, block };
 };
 
 /**
@@ -85,23 +116,21 @@ const sectionUrl = id => {
  * @returns {any} Heading with its copy control
  */
 const heading = (node, context, children) => {
-  const text = label(node.children);
-  const slug = slugOf(text);
-  const seen = (context.headings.get(slug) ?? 0) + 1;
-  context.headings.set(slug, seen);
-  const id = `${context.prefix}-${slug}${seen > 1 ? `-${seen}` : ''}`;
+  const id = headingId(context.prefix, node);
   const level = Math.min(6, Number(node.kind[1]) + context.firstHeading - 1);
   return h(
     'div',
     { class: 'md-heading' },
     h(`h${level}`, { id }, children),
-    h(CopyButton, {
-      /** Copies a heading URL while preserving the dashboard route. */
-      text: () => sectionUrl(id),
-      name: `Copy link to ${text || 'section'}`,
-      label: 'Copy link',
-      compact: true,
-    })
+    context.props.anchorPrefix &&
+      context.props.copyHeadingLinks &&
+      h(CopyButton, {
+        /** Copies a heading URL while preserving the dashboard route. */
+        text: () => sectionUrl(id),
+        name: `Copy link to ${label(node.children) || 'section'}`,
+        label: 'Copy link',
+        compact: true,
+      })
   );
 };
 
@@ -213,7 +242,7 @@ const structure = (node, context, children) => {
       h('table', null, children)
     );
   }
-  if (/^h[1-6]$/.test(node.kind)) {
+  if (headingTag.test(node.kind)) {
     return heading(node, context, children);
   }
   if (node.kind === 'li' && node.checked !== undefined) {

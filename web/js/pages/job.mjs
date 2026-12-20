@@ -1,10 +1,11 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
 import { ReviewHistory } from '../components/autopilot.mjs';
 import { ActionButton } from '../components/buttons.mjs';
 import { SelectField } from '../components/fields.mjs';
 import { JobActions } from '../components/job-actions.mjs';
 import { Markdown } from '../components/markdown.mjs';
+import { headingTarget } from '../components/markdown/heading-links.mjs';
 import { Notice } from '../components/notice.mjs';
 import { Tabs } from '../components/tabs.mjs';
 import { StartFailure } from '../components/terms.mjs';
@@ -15,7 +16,7 @@ import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { mergeEntries } from '../lib/merge-queue.mjs';
 import { isAdmin } from '../lib/rights.mjs';
-import { jobPath, navigate } from '../lib/router.mjs';
+import { jobPath, location, navigate } from '../lib/router.mjs';
 import { JobApprovals } from './job/approval-notice.mjs';
 import { JobDetails, JobTimeline } from './job/job-details.mjs';
 import { JobHeader, PromptCard } from './job/job-header.mjs';
@@ -33,6 +34,7 @@ const FILE_TABS = [
   { id: 'setup', label: 'Setup' },
   { id: 'result', label: 'Result' },
 ];
+const RESULT_ANCHOR = 'result';
 
 /**
  * The result a job's agent wrote, or null before it wrote one.
@@ -64,7 +66,11 @@ const fetchResult = async (jobId, signal) => {
  */
 export const ResultBody = ({ text }) =>
   text
-    ? html`<${Markdown} anchorPrefix="result" source=${text} />`
+    ? html`<${Markdown}
+        anchorPrefix=${RESULT_ANCHOR}
+        copyHeadingLinks
+        source=${text}
+      />`
     : html`<p class="muted log-empty">
         No result yet. The agent writes it when it finishes.
       </p>`;
@@ -202,13 +208,15 @@ export const JobPage = ({ id }) => {
     [id],
     { events: ['job.*'], intervalMs: 15_000 }
   );
+  const { query } = location.value;
   const [tab, setTab] = useState(() =>
-    new URLSearchParams(window.location.hash.split('?')[1])
-      .get('md')
-      ?.startsWith('md-result-')
-      ? 'result'
-      : 'output'
+    headingTarget(query, RESULT_ANCHOR) ? 'result' : 'output'
   );
+  useEffect(() => {
+    if (headingTarget(query, RESULT_ANCHOR)) {
+      setTab('result');
+    }
+  }, [query]);
   if (job.loading) {
     return html`<${PageHeader} title="Job" /><${Loading} />`;
   }

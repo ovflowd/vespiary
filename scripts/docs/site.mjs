@@ -3,6 +3,8 @@ import { dirname, join, posix } from 'node:path';
 
 import { Marked, Renderer } from 'marked';
 
+import { uniqueHeadingId } from '#web/components/markdown/heading-id.mjs';
+
 import { DOCUMENT_FILE } from './api.mjs';
 import { pageSummaryOf, plainText, slugOf } from './markdown.mjs';
 import { navOf } from './nav.mjs';
@@ -101,12 +103,9 @@ export const renderMarkdown = (page, markdown) => {
        * @returns {string} The HTML
        */
       heading({ tokens, depth, text }) {
-        const base = slugOf(text);
-        const count = seen.get(base) ?? 0;
-        const id = count === 0 ? base : `${base}-${count}`;
+        const id = uniqueHeadingId(seen, slugOf(text), 1);
         const label = escapeHtml(`Link to this section: ${plainText(text)}`);
 
-        seen.set(base, count + 1);
         ids.add(id);
 
         return `<div class="heading"><h${depth} id="${id}">${this.parser.parseInline(tokens)}</h${depth}><a class="anchor" href="#${id}" aria-label="${label}">#</a></div>\n`;

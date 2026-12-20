@@ -103,6 +103,7 @@ const details = (row, project) =>
       source=${row.detail}
       mode="inline"
       variant="compact"
+      openRouteLinksInNewTab
     />${row.requestedBy ? html` · Asked by <${UserLink} personId=${row.requesterPersonId} at=${row.at} actor=${row.requestedBy} displayOnly=${row.detail === 'request'} onClick=${toggle} />` : null}${timing(row)}
   </p>`;
 

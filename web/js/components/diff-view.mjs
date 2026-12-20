@@ -125,7 +125,10 @@ const MarkdownDiff = ({ patch, markdown }) => {
       ${
         active === id
           ? patch
-          : html`<${Markdown} source=${markdown.source} />
+          : html`<${Markdown}
+                source=${markdown.source}
+                openRouteLinksInNewTab
+              />
               ${markdown.truncated ? html`<p class="muted small">Markdown preview limit reached.</p>` : null}`
       }
     <//>`;

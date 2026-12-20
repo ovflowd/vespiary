@@ -96,6 +96,7 @@ const confirmed = (approval, decision, facts) => {
         body: html`<${Markdown}
           source=${approval.summary}
           variant="compact"
+          openRouteLinksInNewTab
         />`,
         confirmLabel: 'Deny',
       });

@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { InlineCode } from '../markdown.mjs';
+import { anchorsOf } from '#scripts/docs/markdown.mjs';
+import { renderMarkdown } from '#scripts/docs/site.mjs';
+
 import { toggleTask } from '../markdown/extensions.mjs';
+import { headingTarget, sectionUrl } from '../markdown/heading-links.mjs';
+import { InlineCode } from '../markdown/inline-code.mjs';
 import { boundMarkdown, MARKDOWN_LIMITS } from '../markdown/limits.mjs';
 import { parseMarkdown, textOfMarkdown } from '../markdown/parse.mjs';
-import { renderNodes } from '../markdown/render.mjs';
+import { findHeading, renderNodes } from '../markdown/render.mjs';
 import { imageTarget, safeHref } from '../markdown/urls.mjs';
 
 /** @import { MarkdownProps, Node } from '../markdown/types.d.ts' */
@@ -24,9 +28,25 @@ const rendered = (source, props = {}) =>
   renderNodes(parseMarkdown(source), {
     props: { source, ...props },
     prefix: 'preview',
-    headings: new Map(),
     firstHeading: 3,
   });
+
+/**
+ * Reads the heading element IDs from rendered blocks.
+ * @param {string} source - Markdown document
+ * @param {MarkdownProps} [props] - Surface settings
+ * @returns {string[]} Heading IDs in document order
+ */
+const headingIds = (source, props) =>
+  rendered(source, props).map(node => node.props.children[0].props.id);
+
+/**
+ * Counts a heading's rendered children.
+ * @param {MarkdownProps} props - Surface settings
+ * @returns {number} Heading and copy control count
+ */
+const copies = props =>
+  rendered('# Notes', props)[0].props.children.filter(Boolean).length;
 
 describe('CommonMark and GFM', () => {
   it('caps nesting across block and inline tokens while preserving readable text', () => {
@@ -647,6 +667,127 @@ describe('Markdown trust boundaries', () => {
       assert.equal(image.props.children, 'Chart · Image unavailable', path);
       assert.equal(image.props.src, undefined, path);
       assert.equal(image.props.href, undefined, path);
+    }
+  });
+});
+
+describe('Markdown heading links', () => {
+  it('keys headings by source line so IDs survive duplicates and longer previews', () => {
+    const ids = headingIds('# Step\n\n# Step\n\n# Step 2\n\n## Last');
+    assert.equal(new Set(ids).size, ids.length);
+    assert.deepEqual(ids.slice(0, 3), [
+      'preview-heading-0',
+      'preview-heading-2',
+      'preview-heading-4',
+    ]);
+    assert.deepEqual(
+      headingIds('# Step\n\n# Step\n\n# Step 2'),
+      ids.slice(0, 3)
+    );
+    assert.deepEqual(headingIds('# [Release notes][rn]\n\n[rn]: /notes'), [
+      headingIds('# [Release notes][rn]')[0],
+    ]);
+  });
+
+  it('offers copy controls only to documents that opt in with a stable prefix', () => {
+    assert.equal(copies({}), 1);
+    assert.equal(copies({ anchorPrefix: 'result' }), 1);
+    assert.equal(copies({ anchorPrefix: 'result', copyHeadingLinks: true }), 2);
+  });
+
+  it('reads versioned and legacy heading targets for the document', () => {
+    assert.deepEqual(
+      headingTarget(
+        new URLSearchParams('md-v2=md-result-heading-3&md=md-result-notes'),
+        'result'
+      ),
+      { id: 'md-result-heading-3', legacy: false }
+    );
+    assert.deepEqual(
+      headingTarget(new URLSearchParams('md=md-result-notes'), 'result'),
+      { id: 'md-result-notes', legacy: true }
+    );
+    for (const query of [
+      'md-v2=md-help-heading-3',
+      'md=md-help-heading-3',
+      'md-v2=md-result-notes',
+      'keep=1',
+    ]) {
+      assert.equal(
+        headingTarget(new URLSearchParams(query), 'result'),
+        null,
+        query
+      );
+    }
+  });
+
+  it('writes the versioned link and drops a legacy one while keeping the route', () => {
+    const original = globalThis.window;
+    Object.assign(globalThis, {
+      window: {
+        location: {
+          href: 'https://vespiary.example/#/jobs/j_1?keep=1&md=md-result-old',
+        },
+      },
+    });
+    try {
+      const url = new URL(sectionUrl('md-result-heading-6'));
+      const [path, query] = url.hash.split('?');
+      assert.equal(path, '#/jobs/j_1');
+      const params = new URLSearchParams(query);
+      assert.equal(params.get('keep'), '1');
+      assert.equal(params.get('md-v2'), 'md-result-heading-6');
+      assert.equal(params.has('md'), false);
+    } finally {
+      Object.assign(globalThis, { window: original });
+    }
+  });
+
+  it('resolves current and legacy links to the heading and the block to reveal', () => {
+    const source = `Intro\n\n# Step\n\n- item\n\n  ## Step\n\n# Other`;
+    const nodes = parseMarkdown(source);
+    assert.deepEqual(
+      findHeading(nodes, 'md-result', {
+        id: 'md-result-heading-6',
+        legacy: false,
+      }),
+      { id: 'md-result-heading-6', block: 2 }
+    );
+    assert.deepEqual(
+      findHeading(nodes, 'md-result', {
+        id: 'md-result-step-2',
+        legacy: true,
+      }),
+      { id: 'md-result-heading-6', block: 2 }
+    );
+    assert.equal(
+      findHeading(nodes, 'md-result', {
+        id: 'md-result-heading-99',
+        legacy: false,
+      }),
+      null
+    );
+  });
+
+  it('gives docs headings unique anchors, including GitHub-style suffix clashes', () => {
+    for (const [headings, expected] of [
+      [
+        ['Setup', 'Setup', 'Setup-1'],
+        ['setup', 'setup-1', 'setup-1-1'],
+      ],
+      [
+        ['Setup', 'Setup-1', 'Setup'],
+        ['setup', 'setup-1', 'setup-2'],
+      ],
+    ]) {
+      const source = headings.map(title => `# ${title}`).join('\n\n');
+      const { html, ids } = renderMarkdown('sample.md', source);
+      assert.deepEqual(
+        [...html.matchAll(/<h1 id="([^"]+)"/g)].map(match => match[1]),
+        expected
+      );
+      assert.deepEqual([...ids], expected);
+      assert.deepEqual([...anchorsOf(source)], expected);
     }
   });
 });
