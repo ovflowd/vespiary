@@ -49,7 +49,7 @@ const env = { TG_TOKEN: 'tg-secret', OPENAI_KEY: 'sk-test' };
 
 describe('applySeed', () => {
   for (const scope of ['swarm', 'project']) {
-    it(`restores a twelve-round ${scope} export with the seven-round cap`, async () => {
+    it(`restores a twelve-round ${scope} export without changing the limit`, async () => {
       const review = { enabled: false, maxRounds: 12 };
       const services = t.services;
       const project = {
@@ -66,13 +66,13 @@ describe('applySeed', () => {
         await applySeed({ services, seed: input, force });
         if (scope === 'swarm') {
           const swarm = await services.settings.get('swarm');
-          assert.equal(swarm.review.maxRounds, 7);
+          assert.equal(swarm.review.maxRounds, 12);
           assert.equal(swarm.review.enabled, false);
         } else {
           const restored = await services.projects.get(project.name);
           assert.deepEqual(restored.providerOverrides.review, {
             enabled: false,
-            maxRounds: 7,
+            maxRounds: 12,
           });
         }
       }

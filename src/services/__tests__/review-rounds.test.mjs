@@ -86,12 +86,12 @@ for (const [legacy, expected] of [
       review: {
         enabled: false,
         reviewer: { provider: 'claude' },
-        maxRounds: 7,
+        maxRounds: 12,
       },
     },
   ],
   [{ provider: null, maxRounds: 5 }, { review: { maxRounds: 5 } }],
-  [{ maxRounds: 12 }, { review: { maxRounds: 7 } }],
+  [{ maxRounds: 12 }, { review: { maxRounds: 12 } }],
 ]) {
   it(`lists and repairs a project with legacy review ${JSON.stringify(legacy)}`, async () => {
     await using t = await createTestServices();
@@ -116,19 +116,28 @@ for (const [legacy, expected] of [
   });
 }
 
-it('limits project and swarm settings to seven rounds', async () => {
+it('allows up to twenty rounds for projects and the swarm', async () => {
   await using t = await createTestServices();
   const { settings, projects } = t.services;
   const work = await setup(t);
   const swarm = await settings.get('swarm');
   assert.equal(swarm.review.maxRounds, 7);
+  const updated = await settings.update(
+    'swarm',
+    { review: { maxRounds: 20 } },
+    by
+  );
+  assert.equal(updated.value.review.maxRounds, 20);
+  await assert.rejects(
+    settings.update('swarm', { review: { autoExtendRounds: 9 } }, by)
+  );
   await assert.rejects(
     projects.update(work.projectId, {
-      providerOverrides: { review: { maxRounds: 8 } },
+      providerOverrides: { review: { maxRounds: 21 } },
     })
   );
   await assert.rejects(
-    settings.update('swarm', { review: { maxRounds: 8 } }, by)
+    settings.update('swarm', { review: { maxRounds: 21 } }, by)
   );
 });
 

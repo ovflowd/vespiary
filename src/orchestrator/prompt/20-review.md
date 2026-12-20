@@ -2,8 +2,8 @@
 
 The daemon handles reviews, fixes and merge queue enrollment under each project's settings.
 Decide scope, answer requests and investigate failures. Check the work job's history before
-acting. Respect pauses and stops. Leave extensions of the {{reviewRounds}} round default
-to the owner through the review loop approval. Never merge blocked work.
+acting. Respect pauses and stops. The daemon may extend the {{reviewRounds}} round default
+while blockers converge. Leave review loop approvals to the owner. Never merge blocked work.
 
 {{triage}}
 

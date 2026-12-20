@@ -10,14 +10,52 @@ const legacy = /^(?:\[?(blocker|minor)\]?)(?:\s*[:.—-]\s*|\s+)(?=\S)/i;
 const field = /\b(release[ -]blocker|severity)\s*\??\s*[:=|-]\s*/gi;
 const reviewed =
   /\b(?:reviewed (?:commit|sha|head)|commit sha|head sha|commit|sha)(?:\s*[:=]\s*|\s+(?=[\da-f]{7,}\b))/gi;
-const refusal = [
-  /\b(?:i|we)\s+(?:can(?:not|['’]t)|won['’]t|could(?: not|n['’]t)|(?:have to |must )?(?:decline|refuse))\b/i,
-  /\b(?:do not|don['’]t|did not|didn['’]t) have access\b/i,
-  /\b(?:unable to|not able to|cannot) (?:perform|complete|review|verify|assist|inspect|conduct|access|provide|do|help|comply)\b/i,
-  /\b(?:i|we)\s+(?:did not|didn['’]t|have not|haven['’]t|never)\s+(?:actually )?(?:inspect|read|review|check|examine|access|perform|complete)(?:ed|d)?\b/i,
-  /\b(?:did not|didn['’]t|without) (?:actually )?(?:inspect|read|review)(?:ing)? (?:the |any )?(?:code|diff|files?)\b/i,
-  /\b(?:review (?:refused|declined|not performed|not completed|incomplete)|no (?:code|files?|diff|review) (?:was |were )?(?:inspected|reviewed|read|performed|done|carried out|conducted|completed))\b/i,
+const reviewerRefusal =
+  /\b(?:i|we)(?:['’](?:m|re))? (?:(?:do|did|have|can|could|will) not|(?:don|didn|haven|couldn|won|can)['’]t|cannot|never|(?:(?:(?:am|are|was|were) )?(?:unable|not able)|declin(?:e|ed)|refus(?:e|ed)|failed) to|approv(?:e|ed) without) (?:(?:actually|fully) )?/gi;
+const standaloneRefusal =
+  /(?:^(?:(?:verdict: )?(?:approved|changes requested) )?|[.!?] )(?:(?:unable|not able) to|cannot|could not) (?:(?:actually|fully) )?/gi;
+const article = /(?:(?:the|this|these|those|a|an|any|all) )?/;
+const source =
+  /(?:(?:actual|entire|full|source|changed) )?(?:code|source|checkout|diff|patch|changes|commit|files?|repo(?:sitory)?)\b(?! coverage\b)/;
+const work = /(?:(?:code|release|full) )?(?:review|triage|inspection)\b/;
+const unfinishedActions = [
+  /(?:inspect(?:ed|ing)?|read(?:ing)?|review(?:ed|ing)?|check(?:ed|ing)?|examin(?:e|ed|ing)|verify|access(?:ed|ing)?|have access to) /
+    .source +
+    article.source +
+    source.source,
+  /(?:perform(?:ed|ing)?|complet(?:e|ed|ing)|finish(?:ed|ing)?|conduct(?:ed|ing)?|carry out|carried out|do(?:ne|ing)?|provide) /
+    .source +
+    article.source +
+    work.source,
+  /(?:review(?:ed|ing)?|triag(?:e|ed|ing))(?: this)?(?=[.!?]|$)/.source,
+  /triag(?:e|ed|ing) (?:the |these |any )?(?:findings|blockers)\b/.source,
+  /(?:assist|help|comply) with this(?: request)?(?=[.!?]|$)/.source,
 ];
+const unfinishedAction = new RegExp(`^(?:${unfinishedActions.join('|')})`, 'i');
+const unfinishedReport =
+  /\b(?:review|triage|inspection)\s+(?:(?:was|is) )?(?:incomplete|not (?:completed|finished|performed|conducted)|refused|declined)\b|\bno (?:source(?: code| files?)?|code|files?|diff|review|triage|inspection) (?:(?:was|were) )?(?:inspected|reviewed|read|performed|done|carried out|conducted|completed)\b/i;
+const explicitDecline =
+  /\b(?:i|we) (?:(?:have to|must) )?(?:declin(?:e|ed)|refus(?:e|ed)) (?:this|the) (?:request|review|triage)\b/i;
+
+/** Test the prose for refusals to inspect the source or finish the assignment.
+ * @param {string} text - Review or triage report prose */
+function incompleteInspection(text) {
+  const prose = text
+    .split(/\r?\n/)
+    .map(plain)
+    .join(' ')
+    .replaceAll(/\[([^[\]]+)\](?:\([^()[\]]*\)|\[[^[\]]*\])/g, '$1')
+    .replaceAll(/\s+/g, ' ');
+  return (
+    unfinishedReport.test(prose) ||
+    explicitDecline.test(prose) ||
+    [reviewerRefusal, standaloneRefusal].some(pattern =>
+      [...prose.matchAll(pattern)].some(match =>
+        unfinishedAction.test(prose.slice(match.index + match[0].length))
+      )
+    )
+  );
+}
 
 /** Ignore Markdown decorations for matching, preserving original finding text.
  * @param {string} line - Raw report line */
@@ -319,7 +357,7 @@ export function parseVerdict(text, expected, actual) {
     !value ||
     !reviewedSha ||
     actual !== reviewedSha ||
-    refusal.some(pattern => pattern.test(value))
+    incompleteInspection(value)
   ) {
     return failed();
   }

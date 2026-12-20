@@ -24,7 +24,7 @@ import { sha } from './verdict.mjs';
 /** @import {ServiceDeps,AccountsService,QueueService,ApprovalsService,ProjectsService,SettingsService,Job,Project} from '../types.d.ts' */
 /** @import {Round,Policy} from './prompts.mjs' */
 /** @typedef {ServiceDeps & {accounts:AccountsService,queue:QueueService,approvals:ApprovalsService,projects:ProjectsService,settings:SettingsService}} Deps */
-/** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,roundLimit?:number,approvedSha?:string,ownerDecision?:string,followUps?:string[],reason?:string,failures?:number,pausedFrom?:string,limit?:number,round?:number}} Series */
+/** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,automatic?:boolean,extensions?:{round:number,limit:number,reason:string,reviewId?:string,workId:string}[],roundLimit?:number,approvedSha?:string,ownerDecision?:string,followUps?:string[],reason?:string,failures?:number,pausedFrom?:string,limit?:number,round?:number}} Series */
 /** @typedef {{deps:Deps,root:Job,work:Job,project:Project,policy:Policy,data:Series}} Context */
 /** @typedef {Partial<Series> & {root:string,rootTitle?:string,status:string|null,reviewCutoffAt?:number|null}} Autopilot */
 const polled = [...waiting, 'review cancelled'];

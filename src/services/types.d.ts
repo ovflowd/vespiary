@@ -52,7 +52,7 @@ export type * from './chat-models.d.ts';
 export type * from './models.d.ts';
 
 export interface ApprovalDecision {
-  reviewChoice?: 'land' | 'another';
+  reviewChoice?: 'land' | 'another' | 'three';
   /** Only the REST guard can attest to an interactive confirmation. */
   passkeyConfirmed?: boolean;
   principal?: string;

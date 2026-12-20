@@ -96,7 +96,7 @@ it('requires one outcome per blocker and refuses missing evidence', () => {
   }
 });
 
-it('escalates a recurring defect even if line numbers and the SHA changed', async () => {
+it('escalates after two claimed fixes of a recurring defect even if line numbers and the SHA changed', async () => {
   await using t = await createTestServices();
   const root = await setup(t);
   const { reviews, queue, jobs, approvals } = t.services;
@@ -124,12 +124,20 @@ it('escalates a recurring defect even if line numbers and the SHA changed', asyn
   await reviews.tick();
   const job = await jobs.get(root.id);
   assert.deepEqual(job.autopilot?.history?.at(-1)?.recurring, ['B1']);
-  assert.equal(job.autopilot?.status, 'needs owner');
+  assert.equal(job.autopilot?.status, 'fixing');
+  const commit = 'c'.repeat(40);
+  await finish(t, 'B1 fixed: regression', { commit });
+  await reviews.tick();
+  await finish(t, changes.replace(head, commit).replace(':90', ':128'), {
+    baseCommit: commit,
+  });
+  await reviews.tick();
   const [request] = await approvals.list({ jobId: root.id });
   assert.equal(request.kind, 'approval');
   assert.match(String(request.detail.report), /:128/);
   assert.ok(Array.isArray(request.detail.options));
-  assert.equal(request.detail.options.length, 3);
+  assert.equal(request.detail.options.length, 4);
+  assert.match(String(request.detail.rootCauses), /crash/);
   const pending = await queue.list();
   assert.deepEqual(pending, []);
 });
@@ -559,7 +567,9 @@ for (const scenario of ['land', 'another', 'stop', 'stale rejection']) {
       assert.equal(pending.state, 'pending');
       assert.deepEqual(
         request.detail.choices,
-        scenario === 'land' ? ['another', 'cancel'] : ['land', 'cancel']
+        scenario === 'land'
+          ? ['another', 'three', 'cancel']
+          : ['land', 'cancel']
       );
     }
   });

@@ -61,6 +61,7 @@ const ACTIONS = new Map([
   ['job.cancel', 'cancelled @'],
   ['job.delete', 'deleted @'],
   ['review.transition', 'updated the review loop for @'],
+  ['review.extended', 'automatically extended the review loop for @'],
   ['review.stop', 'stopped review autopilot for @'],
   ['job.model', 'changed the model for @'],
   ['job.move', 'moved @'],

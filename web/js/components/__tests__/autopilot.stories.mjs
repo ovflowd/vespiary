@@ -25,14 +25,16 @@ export const Waiting = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
-      canvas.getByText('Review loop: round 3/7, needs owner')
+      canvas.getByText(
+        'Review loop: round 9/12, extended automatically, needs owner'
+      )
     ).toBeVisible();
     await userEvent.click(canvas.getByText('MINOR follow-up'));
     await expect(canvas.getByText('Copy for issue')).toBeVisible();
   },
   render: () =>
     html`<${ReviewHistory}
-      job=${{ id: 'j_work', autopilot: { root: 'j_work', round: 3, limit: 7, status: 'needs owner', history: [round] } }}
+      job=${{ id: 'j_work', autopilot: { root: 'j_work', round: 9, limit: 12, automatic: true, status: 'needs owner', history: [round] } }}
       reload=${() => {}}
     />`,
 };

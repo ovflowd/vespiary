@@ -14,6 +14,7 @@ import { latestPinnedReview, queueFix, review } from './dispatch.mjs';
 import { policyFor } from './policy.mjs';
 import { summary } from './prompts.mjs';
 import { outcomes, structuredVerdict } from './reports.mjs';
+import { decisionDetails, roundDecision } from './rounds.mjs';
 import { save } from './state.mjs';
 import { sha } from './verdict.mjs';
 
@@ -139,25 +140,28 @@ async function escalate(ctx, reason) {
   const actions = await available(ctx);
   const choices = [
     ...(actions.land ? ['land'] : []),
-    ...(actions.another ? ['another'] : []),
+    ...(actions.another ? ['another', 'three'] : []),
     'cancel',
   ];
   const options = choices.map(
     choice =>
       ({
         land: 'land as is with the listed minors filed as follow-ups',
-        another: 'another round',
+        another: 'one more round',
+        three: 'three more rounds',
         cancel: 'cancel',
       })[choice]
   );
+  const details = decisionDetails(data, Boolean(actions.another));
   const approval = await deps.approvals.create(
     {
       kind: 'approval',
       requestedBy: 'review-autopilot',
       jobId: root.id,
       timeoutSec: 86400,
-      summary: `${reason} Review ${work.branch} at ${head}. Choices: ${options.join(', ')}.`,
+      summary: `${reason} Blockers: ${details.trend.slice(-20).join(' → ') || 'unknown'}. ${details.recommendation} Review ${work.branch} at ${head}. Choices: ${options.join(', ')}.`,
       detail: {
+        ...details,
         history,
         workId: work.id,
         head,
@@ -235,7 +239,10 @@ export async function resolveOwner(ctx) {
       'Another round is unavailable under the current review policy.'
     );
   }
-  data.roundLimit = data.history.filter(r => r.reviewedSha).length + 1;
+  data.automatic = false;
+  data.roundLimit =
+    data.history.filter(r => r.reviewedSha).length +
+    (approval.detail.choice === 'three' ? 3 : 1);
   data.failures = 0;
   if (actions.another === 'fix') {
     return queueFix(ctx);
@@ -273,6 +280,11 @@ export async function verifyFix(ctx) {
     );
   }
   prior.responses = responses;
+  const checks = text
+    .split(/\r?\n/)
+    .filter(line => /^checks:/i.test(line.trim()));
+  prior.checksPassed =
+    checks.length === 1 && checks[0].trim() === 'Checks: passed';
   if (
     !responses.some(item => item.status === 'disputed') &&
     data.history.some(r => r.reviewedSha === work.metadata.commit)
@@ -307,7 +319,7 @@ function validRulings({ data }, round) {
 /** @param {Context} ctx - Locked work
  * @param {Job} job - Latest review */
 export async function decide(ctx, job) {
-  const { work, data, policy, deps } = ctx;
+  const { work, data, deps } = ctx;
   const head = work.metadata.commit;
   const report = await resultText(ctx, job);
   const parsed = structuredVerdict(report, head, job.metadata.baseCommit);
@@ -355,15 +367,9 @@ export async function decide(ctx, job) {
   if (!round.blockers.length) {
     return approve(ctx, job);
   }
-  if (round.recurring.length) {
-    return escalate(
-      ctx,
-      `Recurring blocker after claimed fix: ${round.recurring.join(', ')}.`
-    );
-  }
-  const count = data.history.filter(r => r.reviewedSha).length;
-  if (count >= (data.roundLimit ?? policy.maxRounds)) {
-    return escalate(ctx, 'Review round limit reached.');
+  const reason = await roundDecision(ctx);
+  if (reason) {
+    return escalate(ctx, reason);
   }
   return queueFix(ctx);
 }

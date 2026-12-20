@@ -54,7 +54,7 @@ export function ReviewSettings({ values, onChange }) {
         label="Maximum rounds"
         type="number"
         min=${1}
-        max=${7}
+        max=${20}
         placeholder="Use swarm settings"
         value=${String(review.maxRounds ?? '')}
         onInput=${(/** @type {string} */ v) => set('maxRounds')(v ? Number(v) : undefined)}

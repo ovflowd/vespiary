@@ -80,7 +80,9 @@ export const ReviewLoop = {
       detail: {
         head: 'a'.repeat(40),
         history: '#7 Changes requested',
-        report: 'The concurrent edit still overwrites the new value.',
+        report: 'Saving still loses the draft.',
+        choices: ['land', 'another', 'three', 'cancel'],
+        rootCauses: ['Draft loss'],
         minors: ['Rename the local variable.'],
       },
     }),
@@ -90,6 +92,7 @@ export const ReviewLoop = {
     await expect(canvas.getByText('#7 Changes requested')).toBeVisible();
     for (const name of [
       'Another round',
+      'Three more rounds',
       'Cancel loop',
       'Land as is with follow-ups',
     ]) {

@@ -1,5 +1,6 @@
 import { createAuditService } from '../audit.mjs';
 import { forUpdate, sqlList, toJson } from '../utils.mjs';
+import { limitFor } from './rounds.mjs';
 
 /** @import {ServiceDeps,Job,QueueDeps,SqlCondition} from '../types.d.ts' */
 
@@ -146,7 +147,7 @@ export async function save({ deps, root, data, policy }, status, message) {
   if (status === 'stopped') {
     await withdrawOwnerRequest(deps, data);
   }
-  data.limit = data.roundLimit ?? policy.maxRounds;
+  data.limit = limitFor(data, policy);
   data.round =
     data.history.filter(r => r.reviewedSha).length +
     Number(

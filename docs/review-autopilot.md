@@ -8,7 +8,7 @@ and the queued job together across restarts. Installing this version leaves past
 ## Configure a project
 
 Open **Projects → Edit → Review**. The project inherits `swarm.review.enabled` (on),
-`swarm.review.maxRounds` (7, range 1–7) and `swarm.review.provider` (the swarm provider
+`swarm.review.maxRounds` (7, range 1–20) and `swarm.review.provider` (the swarm provider
 unless set). Choose a provider, model and reasoning effort separately for reviews and
 fixes. Fixes use the normal worker defaults unless you override them.
 
@@ -47,7 +47,9 @@ branches free to advance.
 ## What happens between rounds
 
 R00 covers the whole diff. Later rounds verify the previous blockers and check lines
-changed since that review. New findings in unchanged code are MINOR unless they concern
+changed since that review. Stale edits requiring simultaneous writers, two tabs or a
+refresh coinciding with a save are MINOR.
+New findings in unchanged code are MINOR unless they concern
 security. Access failures, data leaks or loss, upgrade breakage, wrong results, crashes
 or hangs on the main path, broken builds, failing checks and violations of recorded
 decisions remain blockers. MINOR findings alone never start another round.
@@ -70,6 +72,22 @@ daemon prefers a different configured provider or model when available. That rev
 verifies the fix and must rule on each dispute. The tie-break counts as a review round.
 A missing ruling, refusal, timeout or malformed verdict gets one retry.
 
+## Automatic extensions
+
+In **Settings → Swarm → Review**, `autoExtend` is on by default. At the initial
+limit the daemon can add `autoExtendRounds` (3 by default, range 1–8). It checks
+for convergence after every additional review and can extend again at the new limit.
+`maxTotalRounds` (12 by default, range 1–20) caps all
+unattended rounds, even if a project sets a higher initial limit. With defaults,
+the daemon can extend seven rounds to ten and then to twelve.
+
+Only completed reviews count. The blocker count must stay level or fall, at least
+one blocker reported fixed must be gone and no current class may appear for a
+third time. The successful fix job must explicitly report `Checks: passed`.
+Missing or failed check evidence prevents an extension. Each grant and its reason
+appear in the work history and the `review.extended` audit entry. The badge shows
+the current round and whether the daemon extended it.
+
 ## Approval and owner decisions
 
 Approval applies only to the reviewed SHA. The daemon dismisses it when it observes a
@@ -80,10 +98,16 @@ gets a **ready to land** notification and can use the recorded commit.
 A fresh manual review can approve the current pushed commit after a loop stops or
 waits for manual fixes.
 
-A recurring blocker immediately after a claimed fix, two failed reviews, or blockers at
-the limit put the item in **needs owner**. Open the approval to see the round summary and
-latest report. The owner has 24 hours to choose.
+A blocker that survives two claimed fixes triggers an owner decision before
+another fix, with related sites grouped by root cause. Two failed reviews or
+blockers at a limit without an automatic extension also put the item in **needs
+owner**. The decision request appears in Approvals, the notification center’s
+**Needs your action** section and configured approval channels. Check the blocker
+trend, recommendation and report. The daemon applies the owner's answer
+automatically. Owners have 24 hours to choose.
 
+- **Three more rounds** (`vespiary approvals approve REF --three-rounds`) grants
+  three rounds, even beyond the unattended ceiling.
 - **Another round** (`vespiary approvals approve REF`) allows one extra round for this item.
   If the next step is a fix, automatic fixes must be enabled.
 - **Land as is with follow-ups** (`vespiary approvals approve REF --land-as-is`) accepts the

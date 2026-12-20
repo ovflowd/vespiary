@@ -226,7 +226,12 @@ async function startWork(deps, row, result) {
   }
   if (policy.enabled) {
     await transition(deps, toJob(row), 'pending', {
-      data: { workId: row.id, history: [], round: 1, limit: policy.maxRounds },
+      data: {
+        workId: row.id,
+        history: [],
+        round: 1,
+        limit: Math.min(policy.maxRounds, policy.maxTotalRounds),
+      },
     });
   }
 }

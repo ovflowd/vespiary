@@ -236,7 +236,7 @@ it(`upgrades ${tag} review limits without losing settings or projects`, async t 
     const swarm = await settings.get('swarm');
     assert.partialDeepStrictEqual(swarm, {
       ...saved.value,
-      review: { ...saved.value.review, paused: false, maxRounds: 7 },
+      review: { ...saved.value.review, paused: false, maxRounds: 12 },
     });
     const job = await queue.enqueue(
       { project: 'legacy-12', title: 'work', prompt: 'inspect' },
@@ -252,7 +252,7 @@ it(`upgrades ${tag} review limits without losing settings or projects`, async t 
       const project = await projects.get(`legacy-${limit}`);
       assert.deepEqual(project.providerOverrides.review, {
         enabled: false,
-        maxRounds: 7,
+        maxRounds: limit,
       });
       const edited = await projects.update(project.id, {
         providerOverrides: { review: { maxRounds: 4 } },

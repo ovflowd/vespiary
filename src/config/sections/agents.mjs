@@ -149,9 +149,10 @@ export const swarmSchema = z
         enabled: z.boolean().default(true),
         provider: providerId.nullable().default(null),
         paused: z.boolean().default(false),
-        maxRounds: positiveInt
-          .max(MAX_REVIEW_ROUNDS)
-          .default(MAX_REVIEW_ROUNDS),
+        maxRounds: positiveInt.max(MAX_REVIEW_ROUNDS).default(7),
+        autoExtend: z.boolean().default(true),
+        autoExtendRounds: positiveInt.max(8).default(3),
+        maxTotalRounds: positiveInt.max(MAX_REVIEW_ROUNDS).default(12),
       })
       .prefault({}),
   })
@@ -159,28 +160,11 @@ export const swarmSchema = z
   .prefault({});
 
 /**
- * rc.3 allowed up to twenty rounds. Keep sparse overrides sparse and let
- * validation reject values that were never valid.
- * @param {any} value - Stored swarm settings or project overrides
- */
-export function storedReviewLimits(value) {
-  const limit = value?.review?.maxRounds;
-  if (Number.isInteger(limit) && limit > MAX_REVIEW_ROUNDS && limit <= 20) {
-    return {
-      ...value,
-      review: { ...value.review, maxRounds: MAX_REVIEW_ROUNDS },
-    };
-  }
-  return value;
-}
-
-/**
  * Older projects used null to inherit and a flat provider for the reviewer.
  * Swarm settings still use that flat shape.
- * @param {unknown} raw - Stored or exported project overrides
+ * @param {any} value - Stored or exported project overrides
  */
-export function storedProjectReview(raw) {
-  const value = storedReviewLimits(raw);
+export function storedProjectReview(value) {
   if (value?.review === null) {
     const { review: _review, ...rest } = value;
     return rest;

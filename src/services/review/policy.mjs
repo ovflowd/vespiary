@@ -5,7 +5,7 @@ import { effort, validEffort } from '#config/effort.mjs';
 import { modelId } from '#config/fields.mjs';
 
 export const triage =
-  'Release blockers include security or access-control flaws, data leaks or loss, upgrade breakage, wrong results, crashes or wedges on the main path, broken builds or tests, failing checks and violations of a recorded decision. Treat style, naming, rare edge hardening, extra tests and performance as MINOR follow-ups. MINOR findings never cause another round.';
+  'Release blockers include security or access-control flaws, data leaks or loss, upgrade breakage, wrong results, crashes or wedges on the main path, broken builds or tests, failing checks and violations of a recorded decision. Treat stale concurrent edits requiring two tabs, simultaneous writers or a refresh coinciding with save as MINOR. Treat style, naming, rare edge hardening, extra tests and performance as MINOR follow-ups. MINOR findings never cause another round.';
 
 const target = z
   .strictObject({

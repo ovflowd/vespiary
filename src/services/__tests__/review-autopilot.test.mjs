@@ -412,7 +412,12 @@ for (const scenario of [
       assert.ok(pilot.approvalId);
       const request = await approvals.get(pilot.approvalId);
       assert.equal(request.detail.reviewId, replacement.id);
-      assert.deepEqual(request.detail.choices, ['land', 'another', 'cancel']);
+      assert.deepEqual(request.detail.choices, [
+        'land',
+        'another',
+        'three',
+        'cancel',
+      ]);
     } else {
       assert.equal(pilot.approvalId, undefined);
       assert.equal(pilot.approvedSha, commit);

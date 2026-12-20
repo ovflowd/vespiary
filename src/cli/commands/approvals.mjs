@@ -106,16 +106,19 @@ function registerDecisions(io, approvals) {
       .description(`${name} a pending approval`);
 
     if (name === 'approve') {
-      command.option(
-        '--land-as-is',
-        'authorize this review head with MINOR follow-ups'
-      );
+      command
+        .option('--three-rounds', 'allow three more review rounds')
+        .option(
+          '--land-as-is',
+          'authorize this review head with MINOR follow-ups'
+        );
     }
     bind(io, clientOptions(command), async (ctx, ref) => {
       const client = await ctx.client();
+      const landing = ctx.opts.landAsIs ? { reviewChoice: 'land' } : undefined;
       const approval = await client.post(
         `/approvals/${enc(ref)}/${name}`,
-        ctx.opts.landAsIs ? { reviewChoice: 'land' } : undefined
+        ctx.opts.threeRounds ? { reviewChoice: 'three' } : landing
       );
 
       ctx.out.result(approval, () =>

@@ -71,6 +71,17 @@ const chatSummary = summary => {
 const answerLine = (approval, { timezone, reactions }) => {
   const expires = `Expires at ${stamp(approval.expiresAt, timezone)}.`;
 
+  if (
+    approval.kind === 'approval' &&
+    approval.detail.type === 'decision_request'
+  ) {
+    const yes =
+      Array.isArray(approval.detail.choices) &&
+      approval.detail.choices.includes('another')
+        ? `Use \`yes ${approval.ref}\` for one more round. `
+        : '';
+    return `${yes}Use \`no ${approval.ref}\` to cancel. All options are in Approvals. ${expires}`;
+  }
   if (!approvableInChat(approval)) {
     return `This list is cut here: read the whole of it, and approve it, on the dashboard's Approvals page or with \`vespiary approvals approve ${approval.ref}\`. Deny it with \`no ${approval.ref}\`. ${expires}`;
   }

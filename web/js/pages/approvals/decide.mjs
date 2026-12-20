@@ -10,6 +10,7 @@ import { toast } from '../../lib/toast.mjs';
 
 /** What the toast says after each decision. */
 const DECIDED = {
+  three: 'extended by three rounds',
   land: 'authorized for landing',
   approve: 'approved',
   deny: 'denied',
@@ -62,6 +63,13 @@ const confirmWithdraw = approval =>
  * @returns {Promise<boolean>} False when the user backed out
  */
 const confirmed = (approval, decision, facts) => {
+  if (decision === 'three') {
+    return confirmAction({
+      title: `Allow three more rounds for ${approval.ref}?`,
+      body: 'The review loop will resume automatically.',
+      confirmLabel: 'Three more rounds',
+    });
+  }
   if (decision === 'approve') {
     return confirmApprove(approval, facts);
   }
@@ -102,10 +110,10 @@ export const decideApproval = async (approval, decision, facts = {}) => {
   }
 
   const ref = encodeURIComponent(approval.ref);
-  if (decision === 'land') {
+  if (decision === 'land' || decision === 'three') {
     await api.post(`/approvals/${ref}/approve`, {
       confirm: approval.ref,
-      reviewChoice: 'land',
+      reviewChoice: decision,
     });
   } else if (decision === 'approve') {
     await api.post(`/approvals/${ref}/approve`, { confirm: approval.ref });

@@ -1,7 +1,7 @@
 import { invalid } from '#core/errors.mjs';
 import { getAt, setAt } from '#core/value-path.mjs';
 
-import { storedProjectReview, storedReviewLimits } from './sections/agents.mjs';
+import { storedProjectReview } from './sections/agents.mjs';
 import { isSettingsSection, secretPaths } from './settings.mjs';
 import { isPlainObject } from './utils.mjs';
 import { resolveValueRef } from './value-ref.mjs';
@@ -104,8 +104,7 @@ const seedSettings = async (settings, { seed, force, env, by }) => {
 
     const resolved = await resolveSettingSecrets(section, value, env);
 
-    const patch = section === 'swarm' ? storedReviewLimits(resolved) : resolved;
-    await settings.update(section, patch, { by });
+    await settings.update(section, resolved, { by });
     written.push(section);
   }
 

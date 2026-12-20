@@ -871,6 +871,9 @@ describe('swarm and orchestrator settings', () => {
       paused: false,
       enabled: true,
       provider: null,
+      autoExtend: true,
+      autoExtendRounds: 3,
+      maxTotalRounds: 12,
       maxRounds: 2,
     });
     const badProvider = await fails(['swarm', 'use', 'gemini']);

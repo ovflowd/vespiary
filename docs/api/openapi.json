@@ -4024,7 +4024,8 @@
                     "type": "string",
                     "enum": [
                       "land",
-                      "another"
+                      "another",
+                      "three"
                     ]
                   },
                   "confirm": {
@@ -4088,7 +4089,8 @@
                     "type": "string",
                     "enum": [
                       "land",
-                      "another"
+                      "another",
+                      "three"
                     ]
                   },
                   "confirm": {
@@ -4971,7 +4973,23 @@
                             "default": 7,
                             "type": "integer",
                             "minimum": 1,
-                            "maximum": 7
+                            "maximum": 20
+                          },
+                          "autoExtend": {
+                            "default": true,
+                            "type": "boolean"
+                          },
+                          "autoExtendRounds": {
+                            "default": 3,
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 8
+                          },
+                          "maxTotalRounds": {
+                            "default": 12,
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 20
                           }
                         },
                         "additionalProperties": false

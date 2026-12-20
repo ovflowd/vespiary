@@ -58,7 +58,12 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'Pause all review loops, including projects with their own review settings.',
   'swarm.review.provider':
     'Provider for read-only review jobs. Leave empty to use the swarm provider.',
-  'swarm.review.maxRounds': 'Review rounds before the owner must decide.',
+  'swarm.review.maxRounds': 'Initial review round limit (1–20).',
+  'swarm.review.autoExtend': 'Allow extra rounds while blockers converge.',
+  'swarm.review.autoExtendRounds':
+    'Extra rounds per automatic extension (1–8).',
+  'swarm.review.maxTotalRounds':
+    'Maximum rounds without owner approval (1–20).',
   'dashboard.rpId':
     'Passkey relying-party id (a host name). Changing it invalidates existing passkeys.',
   'dashboard.origins':

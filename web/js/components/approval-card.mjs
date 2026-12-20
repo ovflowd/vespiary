@@ -35,7 +35,7 @@ const END_TONES = /** @type {Record<string, Tone>} */ ({
   denied: 'danger',
 });
 
-/** @typedef {'land'|'approve' | 'deny' | 'cancel'} Decision A pending approval's answer */
+/** @typedef {'three'|'land'|'approve' | 'deny' | 'cancel'} Decision A pending approval's answer */
 
 /**
  * @typedef {object} ApprovalFacts
@@ -178,6 +178,36 @@ const Facts = ({ approval, facts }) => {
   <//>`;
 };
 
+/** @param {Parameters<typeof Decisions>[0]} props - Owner choices */
+const ReviewDecisions = ({ approval, onDecide, denied }) =>
+  html`<div class="row approval-actions">
+    <${ActionButton} denied=${denied} onClick=${() => onDecide('deny')}
+      >Cancel loop<//
+    >
+    ${
+      (approval.detail.choices?.includes('another') ?? true) &&
+      html`<${ActionButton}
+        denied=${denied}
+        onClick=${() => onDecide('approve')}
+        >Another round<//
+      >`
+    }
+    ${
+      approval.detail.choices?.includes('three') &&
+      html`<${ActionButton} denied=${denied} onClick=${() => onDecide('three')}
+        >Three more rounds<//
+      >`
+    }
+    ${
+      (approval.detail.choices?.includes('land') ?? true) &&
+      html`<${ActionButton}
+        class="danger"
+        denied=${denied}
+        onClick=${() => onDecide('land')}
+        >Land as is with follow-ups<//
+      >`
+    }
+  </div>`;
 /**
  * Withdraw, then deny and approve, for a pending approval: withdrawing only
  * when the person may, and the other two saying why when they may not.
@@ -190,28 +220,7 @@ const Facts = ({ approval, facts }) => {
  */
 const Decisions = ({ approval, onDecide, denied, withdraw = true }) =>
   approval.kind === 'approval'
-    ? html`<div class="row approval-actions">
-        <${ActionButton} denied=${denied} onClick=${() => onDecide('deny')}
-          >Cancel loop<//
-        >
-        ${
-          (approval.detail.choices?.includes('another') ?? true) &&
-          html`<${ActionButton}
-            denied=${denied}
-            onClick=${() => onDecide('approve')}
-            >Another round<//
-          >`
-        }
-        ${
-          (approval.detail.choices?.includes('land') ?? true) &&
-          html`<${ActionButton}
-            class="danger"
-            denied=${denied}
-            onClick=${() => onDecide('land')}
-            >Land as is with follow-ups<//
-          >`
-        }
-      </div>`
+    ? ReviewDecisions({ approval, onDecide, denied })
     : html`<div class="row between approval-actions">
         ${
           withdraw && approval.kind !== 'land'
@@ -255,6 +264,13 @@ const ReviewDetails = ({ approval: { kind, detail } }) =>
         <div class="stack">
           <strong>Review rounds</strong>
           <pre>${detail.history}</pre>
+          ${
+            detail.rootCauses?.length > 0 &&
+            html`<details open>
+              <summary>Consolidated root causes</summary>
+              <pre>${detail.rootCauses.join('\n')}</pre>
+            </details>`
+          }
           ${
             detail.report &&
             html`<details>

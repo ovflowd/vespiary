@@ -12,23 +12,47 @@ const classes = [
   ['lease/retry race', /\blease|retr(?:y|ied|ies)|requeue|fencing/i],
 ];
 
+// Bare DNS names can also be filenames, so require a URL scheme for those.
+const endpoint =
+  /(?<![\w@./-])(?:localhost|(?:\d{1,3}\.){3}\d{1,3}|(?:[a-z][\w+.-]*:\/\/)?\[[\da-f:.]+\]|[a-z][\w+.-]*:\/\/[\w.-]+):\d+(?!\w|[:–-]\d)(?:[/?#][^\s),;<>]*)?/;
+const fileLocation =
+  /(?<![\w@.-])([\w@.-]+(?:\/[\w@.-]+)+(?=:\d+|\b)|[\w@.-]+(?=:\d+))(?::\d+(?::\d+)?(?:[-–]\d+(?::\d+)?)?)?/;
+const locations = new RegExp(`${endpoint.source}|${fileLocation.source}`, 'gi');
+
 /** Ignore locations that drift between commits and group related component sites.
  * @param {string} text - One complete blocker */
-function identity(text) {
-  const file =
-    text.match(
-      /(?<![\w@.-])(?:[\w@.-]+(?:\/[\w@.-]+)+(?=:\d+|\b)|[\w.-]+\.\w+(?=:\d+))/
-    )?.[0] ?? '';
+export function identity(text) {
+  const plain = text
+    .replaceAll(/[*`]/g, '')
+    .replaceAll(/\[([^\]\n]+)\]\([^\s)]+\)/g, '$1')
+    .replaceAll(/(?<![\w/])(__?)(\S[^\n]*?)\1(?![\w/])/g, '$2');
+  let file = '';
+  /** @type {Set<string>} */
+  const endpoints = new Set();
+  // The key already includes the first file. Keep other paths without coordinates.
+  const normalized = plain.replaceAll(locations, (match, path) => {
+    if (!path) {
+      endpoints.add(match.toLowerCase().replace(/[.:]+$/, ''));
+      return match;
+    }
+    if (file) {
+      return path;
+    }
+    file = path;
+    return '';
+  });
   const component = file.includes('/')
     ? file.slice(0, file.lastIndexOf('/'))
     : file;
-  const title = text
+  const title = normalized
     .split('\n')[0]
-    .replaceAll(/^[\d.)\s]+|[a-f0-9]{40,64}|:\d+/gi, '')
-    .trim()
+    .replaceAll(/^\s*\d+[.)](?:\s+|$)|[a-f0-9]{40,64}|\(\s*\)|\[\s*\]/gi, '')
+    .replaceAll(/^[\s:—–,-]+|[\s:—–,.-]+$/g, '')
+    .replaceAll(/\s+/g, ' ')
     .toLowerCase();
-  const cause = classes.find(([, pattern]) => pattern.test(text))?.[0] ?? title;
-  return { file, component, cause };
+  const cause =
+    classes.find(([, pattern]) => pattern.test(plain))?.[0] ?? title;
+  return { file, component, cause, endpoints };
 }
 
 /** @param {string[]} blockers - Report order establishes stable blocker ids */
@@ -47,19 +71,23 @@ export function consolidate(blockers) {
   );
 }
 
+/** @param {string} text - Finding with a possibly shifted line number */
+export function findingKey(text) {
+  const { file, cause, endpoints } = identity(text);
+  return JSON.stringify([file, cause, ...Array.from(endpoints).toSorted()]);
+}
+
 /** @param {string[]} blockers - Current report
  * @param {import('./prompts.mjs').Round} [previous] - Last completed review */
 export function recurring(blockers, previous) {
   const fixed = new Set(
     previous?.blockers.flatMap((text, i) => {
-      const { file, cause } = identity(text);
       return previous.responses?.[i]?.status === 'fixed'
-        ? [JSON.stringify([file, cause])]
+        ? [findingKey(text)]
         : [];
     })
   );
   return blockers.flatMap((text, i) => {
-    const { file, cause } = identity(text);
-    return fixed.has(JSON.stringify([file, cause])) ? [`B${i + 1}`] : [];
+    return fixed.has(findingKey(text)) ? [`B${i + 1}`] : [];
   });
 }

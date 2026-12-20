@@ -108,8 +108,13 @@ const positioned = async (deps, rows, query) => {
   return rows.map(row => {
     const job = toJob(row);
     if (job.autopilot && row.loop_status) {
-      const { round, limit } = fromJson(row.loop_data, {});
-      Object.assign(job.autopilot, { round, limit, status: row.loop_status });
+      const { round, limit, automatic } = fromJson(row.loop_data, {});
+      Object.assign(job.autopilot, {
+        round,
+        limit,
+        automatic,
+        status: row.loop_status,
+      });
     }
     const position = order.get(job.id);
 

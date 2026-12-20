@@ -92,7 +92,15 @@ describe('settings schema', () => {
       maxAttempts: 3,
       defaultMode: 'rw',
       jobTimeoutMin: 240,
-      review: { paused: false, enabled: true, provider: null, maxRounds: 7 },
+      review: {
+        paused: false,
+        enabled: true,
+        provider: null,
+        autoExtend: true,
+        autoExtendRounds: 3,
+        maxTotalRounds: 12,
+        maxRounds: 7,
+      },
     });
     assert.equal(settings.providers.claude.command, 'claude');
     assert.equal(settings.providers.claude.permissionMode, 'auto');

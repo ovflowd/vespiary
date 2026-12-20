@@ -7,7 +7,7 @@ import { Badge, Card } from './ui.mjs';
 
 /** @param {any} pilot - Current review loop */
 export const loopLabel = pilot =>
-  `Review loop${pilot.round ? `: round ${pilot.round}/${pilot.limit}` : ''}${pilot.status ? `, ${statusLabel(pilot.status)}` : ''}`;
+  `Review loop${pilot.round ? `: round ${pilot.round}/${pilot.limit}` : ''}${pilot.automatic ? ', extended automatically' : ''}${pilot.status ? `, ${statusLabel(pilot.status)}` : ''}`;
 
 /** @param {{job:any}} props - Work, review or fix */
 export const AutopilotBadge = ({ job }) =>
@@ -109,6 +109,7 @@ const Controls = ({ pilot, change, stop }) =>
 
 /** @param {{pilot:any}} props - Persisted reports */
 const History = ({ pilot }) => html`
+  ${pilot?.extensions?.map((/** @type {any} */ grant) => html`<p>Round ${grant.round} extended automatically to ${grant.limit}. ${grant.reason}</p>`)}
   ${pilot?.reason && html`<p>${pilot.reason}</p>`}
   ${
     pilot?.followUps?.length > 0 &&

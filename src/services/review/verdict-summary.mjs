@@ -1,6 +1,45 @@
 const summary =
   /^(?:release[ -])?(blockers?|minors?)(?:\s+(?:count|summary|findings?))?\s*[:=-]?\s*(?:(\d+|none|\((?:\d+|none)\)))?[.:]?$/i;
 const total = /^(\d+)\s+(?:release[ -])?(blockers?|minors?)[.:]?$/i;
+const explainedTotal =
+  /^(\d+)\s+(?:release[ -])?blockers?(?:\s*[:.—–-]|\s+(?:(?:is|are)\s+)?(?:still\s+)?(?:remains?|open|outstanding|unresolved|left|pending)\b).*$/i;
+const resolvedTotal =
+  /^\d+\s+(?:release[ -])?blockers?\s+(?:open|outstanding|unresolved|pending)\s+in\s+R\d+\s+(?:was|were)\s+(?:fixed|resolved)\s+in\s+R\d+\.?$/i;
+const blockerPath = /^blockers?\/(?:[\w.-]+\/)*[\w.-]+\.[a-z]\w*\b/i;
+const extensionlessPath =
+  /^blockers?\/((?:[\w.-]+\/)*)([a-z][\w-]*)(?::\d+){0,2}(?=\s*(?:[,;|)]|and\b|$))/i;
+
+/** A word after "Blockers/" can be a count or status, even with :digits.
+ * Require directory context, a conventional filename or a compound name
+ * in a file list.
+ * @param {string} body - Summary or annotation
+ * @param {number} start - Start of the current clause */
+function isBlockerPath(body, start) {
+  const rest = body.slice(start).trimStart();
+  if (blockerPath.test(rest)) {
+    return true;
+  }
+  const match = extensionlessPath.exec(rest);
+  if (!match) {
+    return false;
+  }
+  const [path, directories, name] = match;
+  return (
+    !!directories ||
+    /[\w.-]\/$/.test(body.slice(0, start)) ||
+    /^(?:readme|dockerfile|makefile|license)$/i.test(name) ||
+    (/[-_]/.test(name) &&
+      /^\s*(?:[,;|]|and\b)\s*[\w.-]+\//i.test(rest.slice(path.length)))
+  );
+}
+
+const explainedBlockers =
+  /^0*[1-9]\d*\s+(?:release[ -])?blockers?\s*[:=.–—-]\s*\S/i;
+const annotatedCount = /^0*[1-9]\d*\s+(?:release[ -])?blockers?\b/i;
+const resolvedFinding =
+  /^0*[1-9]\d*\s+(?:release[ -])?(?:blockers?|minors?)(?:\s+(?:from|in)\s+(?:R\d+|(?:the\s+)?(?:prior|previous|last|earlier)\s+(?:review|round)|round\s+\d+))?\s+(?:was|were|is|are|has been|have been)\s+(?:now\s+)?(?:fixed|resolved)(?:\s+before review)?(?:\s+and\s+verified)?\.?$/i;
+const blockerAnnotation =
+  /\b(?:severity\s*\??\s*[:=|-]\s*blocker|release[ -]blocker\s*\??\s*[:=|-]\s*yes)\b|^\[?blocker\]?(?:\s*[:.—-]|\s+|$)/i;
 const declaration =
   /^(?:release[ -])?(?:blockers|blockers?\s+(?:count|summary|findings?))\s*[:=-]/i;
 const namedTotal = /^\w+\s+(?:release[ -])?blockers?[.:]?$/i;
@@ -10,6 +49,7 @@ const namedTotal = /^\w+\s+(?:release[ -])?blockers?[.:]?$/i;
  * @param {string[]} pending - Annotations still to check */
 function summaryParts(body, pending) {
   const parts = [];
+  const slashes = [];
   let start = 0;
   let depth = 0;
   let noteStart = 0;
@@ -33,6 +73,12 @@ function summaryParts(body, pending) {
         }
       }
     } else if (depth === 0) {
+      if (match[0].startsWith('/')) {
+        slashes.push({
+          index: parts.length,
+          path: isBlockerPath(body, start),
+        });
+      }
       parts.push(withoutNotes(body, start, match.index, notes));
       notes.length = 0;
       start = match.index + match[0].length;
@@ -42,7 +88,7 @@ function summaryParts(body, pending) {
     notes.push({ start: noteStart, end: body.length });
   }
   parts.push(withoutNotes(body, start, body.length, notes));
-  return { parts, invalidNote: depth > 0 || unmatchedClose };
+  return { parts, slashes, invalidNote: depth > 0 || unmatchedClose };
 }
 
 /** Strip trailing annotations to expose the summary. A parenthetical after
@@ -83,9 +129,23 @@ function withoutNotes(body, start, end, notes) {
 export function readSummary(line, counts) {
   /** @type {string[]} */
   const pending = [];
-  const result = readClauses(line, counts, pending);
+  const result = readClauses(line, counts, pending, false);
   for (const note of pending) {
-    if (readClauses(note, counts, pending) === 'invalid') {
+    // Keep "and verified" with its finding. An ambiguous continuation
+    // such as "and 1 remains" must fail the whole resolution check.
+    const findings = note.split(
+      /[,;|/](?:\s*and\b)?|\band\b(?!\s+verified\b)/i
+    );
+    if (
+      findings.every(
+        finding =>
+          resolvedFinding.test(finding.trim()) ||
+          resolvedTotal.test(finding.trim())
+      )
+    ) {
+      continue;
+    }
+    if (readClauses(note, counts, pending, true) === 'invalid') {
       return 'invalid';
     }
   }
@@ -94,32 +154,82 @@ export function readSummary(line, counts) {
 
 /* A standalone "Blockers:" can introduce a section of findings. */
 /** @param {string} text - Label without a value
- * @param {boolean} combined - Part of an explicit or combined summary */
-function missingCount(text, combined) {
+ * @param {boolean} combined - Part of an explicit or combined summary
+ * @param {boolean} annotation - Inside a parenthetical note */
+function missingCount(text, combined, annotation) {
   return (
+    annotation ||
     /\bcount\b|[=-][.:]?$|(?:summary|findings?)\s*:/i.test(text) ||
     (combined && text.endsWith(':'))
+  );
+}
+
+/** A slash joining summary clauses requires a count on both sides.
+ * @param {(string|null)[]} parts - Clauses without notes
+ * @param {{index:number,path:boolean}[]} slashes - Slash positions and file paths */
+function summaryLabels(parts, slashes) {
+  const labels = parts.map(text =>
+    text === null || resolvedTotal.test(text)
+      ? null
+      : summary.exec(
+          text.replace(total, '$2: $1').replace(explainedTotal, 'Blockers: $1')
+        )
+  );
+  for (const { index } of slashes) {
+    const left = labels[index];
+    const right = labels[index + 1];
+    const joined = left?.[2] || right?.[2] || (left && right);
+    if (joined && (!left?.[2] || !right?.[2])) {
+      return null;
+    }
+  }
+  // Check joined counts before ignoring directory names in file paths.
+  for (const { index, path } of slashes) {
+    if (path) {
+      labels[index] = null;
+    }
+  }
+  return labels;
+}
+
+/** A clause outside the count grammar may still declare a blocker.
+ * @param {string} text - Unrecognized clause
+ * @param {boolean} explicit - Under a summary heading
+ * @param {boolean} annotation - Inside a parenthetical note */
+function invalidDeclaration(text, explicit, annotation) {
+  return (
+    (annotation &&
+      (annotatedCount.test(text) ||
+        (blockerAnnotation.test(text) && !/^blockers?$/i.test(text)))) ||
+    explainedBlockers.test(text) ||
+    declaration.test(text) ||
+    (explicit && namedTotal.test(text))
   );
 }
 
 /** Validate annotation counts without letting prose in a note change the section.
  * @param {string} line - Report line or annotation
  * @param {number[]} counts - Reported blocker counts
- * @param {string[]} pending - Annotations still to check */
-function readClauses(line, counts, pending) {
+ * @param {string[]} pending - Annotations still to check
+ * @param {boolean} annotation - Inside a parenthetical note */
+function readClauses(line, counts, pending, annotation) {
   const body = line.replace(/^(?:review )?(?:summary|findings):\s*/i, '');
   const explicit = body !== line;
-  const { parts, invalidNote } = summaryParts(body, pending);
+  const { parts, slashes, invalidNote } = summaryParts(body, pending);
   let complete = true;
   let hasSummary = explicit;
   const combined = explicit || parts.length > 1;
-  for (const text of parts) {
+  const labels = summaryLabels(parts, slashes);
+  if (!labels) {
+    return 'invalid';
+  }
+  for (const [index, text] of parts.entries()) {
     if (text === null) {
       return 'invalid';
     }
-    const label = summary.exec(text.replace(total, '$2: $1'));
+    const label = labels[index];
     if (!label) {
-      if (declaration.test(text) || (explicit && namedTotal.test(text))) {
+      if (invalidDeclaration(text, explicit, annotation)) {
         return 'invalid';
       }
       complete = false;
@@ -131,7 +241,7 @@ function readClauses(line, counts, pending) {
       if (value) {
         const count = value.replaceAll(/[()]/g, '');
         counts.push(/^none$/i.test(count) ? 0 : Number(count));
-      } else if (missingCount(text, combined)) {
+      } else if (missingCount(text, combined, annotation)) {
         return 'invalid';
       }
     }

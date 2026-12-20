@@ -90,6 +90,41 @@ it('requires blocker summaries to agree with the verdict and findings', () => {
 });
 
 for (const [name, cases] of Object.entries({
+  'rejects slash-separated blocker annotations that are not file paths': [
+    'Summary: 0 minors (Blockers / 1 outstanding)',
+    'Summary: 0 minors (Blockers/1 outstanding)',
+    '0 minors (1 outstanding/Blocker)',
+    '0 minors (Blockers/1)',
+    '0 minors (Blockers/none)',
+    '0 minors (Blockers/one outstanding)',
+    'Summary: 0 minors (Blockers/open:1)',
+    'Summary: 0 minors (Blockers/outstanding:2)',
+    'Summary: 0 minors (Blockers/one)',
+    'Summary: 0 minors (Blockers/still-open:1)',
+    'Summary: 0 minors (Blockers/twenty-one)',
+  ],
+  'requires complete counts on both sides of summary slashes': [
+    'Blockers: 0/1 resolved',
+    'Blockers: 0/1',
+    '0 / 0 blockers',
+    '0 blockers /',
+    '0 blockers / Minors:',
+    'Summary: Blockers / Minors',
+    'Summary: 0 minors (Blockers: 0/1 resolved)',
+  ],
+  'rejects outstanding blocker totals in annotated summaries': [
+    'Summary: 0 minors (1 blocker remains: tests fail)',
+    'Summary: 0 minors (1 blocker. Tests fail.)',
+    '0 blockers (notes (2 release blockers still open))',
+    '0 minors (1 blocker is unresolved)',
+  ],
+  'rejects incomplete or contradictory annotated blocker totals': [
+    'Summary: 0 minors (1 blocker: tests fail)',
+    'Summary: 0 blockers (Blockers:)',
+    '0 blockers (notes (2 release blockers — broken build))',
+    '0 minors (see below, Blocker:)',
+    '0 minors (Release blockers)',
+  ],
   'validates blocker counts inside annotations': [
     'Blockers: 0 (Blocker count: 1)',
     'Summary: 0 minors (1 blocker)',
@@ -152,6 +187,11 @@ it('distinguishes standalone blocker counts from prose in legacy and SHA-bound r
     }
     for (const body of [
       '0 blockers (see below)',
+      'Reviewed src/blocker/index.mjs',
+      'Reviewed files (src/blocker/index.mjs)',
+      'Summary: 0 minors (blockers/tests/index.mjs)',
+      'Summary: 0 minors (1 blocker open in R01 was fixed in R02)',
+      'Summary: 0 minors (1 blocker was resolved before review.)',
       '0 blockers (Blocker count: 0) / 0 minors',
       'Blockers: 0 (unit tests passed)',
       'Blockers: (none) (unit tests passed)',
@@ -164,6 +204,24 @@ it('distinguishes standalone blocker counts from prose in legacy and SHA-bound r
     }
   }
 });
+
+for (const format of ['legacy', 'SHA-bound']) {
+  it(`accepts extensionless file paths in ${format} review annotations`, () => {
+    for (const body of [
+      'Reviewed files (src/blocker/README)',
+      'Reviewed files (src/blocker/README:10:2)',
+      'Reviewed files (src/blocker/README and src/index.mjs)',
+      'Summary: 0 minors (blockers/tests/Dockerfile:12)',
+      'Reviewed files (blocker/entry-point, src/index.mjs)',
+    ]) {
+      const result =
+        format === 'legacy'
+          ? parse(`APPROVED\n${body}`)
+          : structuredVerdict(`${body}\nVERDICT: APPROVED ${head}`, head, head);
+      assert.equal(result.verdict, 'APPROVED', body);
+    }
+  });
+}
 
 it('rejects conditional headers, refusals and incomplete or contradictory findings', () => {
   for (const report of [
@@ -245,5 +303,43 @@ it('rejects unknown severity labels and absent review access', () => {
     `1. Trouble\nRelease blocker: no\nSuggested fix:\n${note}`,
   ]) {
     assert.equal(parse(`APPROVED\n${text}`).verdict, 'review failed', text);
+  }
+});
+
+it('distinguishes reviewer refusals from skipped tests and application failures', () => {
+  for (const [prose, valid] of /** @type {const} */ ([
+    ['I was unable to perform the review.', false],
+    ['We declined to carry out the review.', false],
+    ['I **could not** inspect the code.', false],
+    ['I could not finish\n> the **review**.', false],
+    [
+      'I reviewed the entire diff. I did not perform live integration tests.',
+      true,
+    ],
+    ['We could not verify the test results.', true],
+    ['I did not review the test output.', true],
+    ['I could not inspect the source.', false],
+    ['I cannot review these changes.', false],
+    ['Unable to inspect the code.', false],
+    ['I could not inspect [the code](src).', false],
+    ['We did not review [the source files][source].', false],
+    ['The worker failed to read the file.', true],
+    ['The daemon cannot access the checkout.', true],
+    ['The worker was\nunable to inspect the source.', true],
+    ['No source was inspected.', false],
+    ['I approved without inspecting the code.', false],
+    ['The UI closes without reviewing the code.', true],
+  ])) {
+    const body = valid
+      ? `1. src/a.mjs:5 ${prose}\nRelease blocker: yes`
+      : prose;
+    const verdict = valid ? 'CHANGES REQUESTED' : 'APPROVED';
+    for (const result of [
+      parse(`${verdict}\n${body}`),
+      structuredVerdict(`${body}\nVERDICT: ${verdict} ${head}`, head, head),
+    ]) {
+      assert.equal(result.verdict, valid ? verdict : 'review failed', prose);
+      assert.deepEqual(result.blockers, valid ? [body] : [], prose);
+    }
   }
 });
