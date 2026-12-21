@@ -19329,7 +19329,7 @@
                                   "anyOf": [
                                     {
                                       "type": "string",
-                                      "maxLength": 2000
+                                      "maxLength": 4096
                                     },
                                     {
                                       "type": "null"

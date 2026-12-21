@@ -8,6 +8,7 @@ import { readText } from '#test/repo.mjs';
 
 import { inspectNode } from '../inspect.mjs';
 import { cachedLatest, githubRetryAt, vespiaryLatest } from '../latest.mjs';
+import { syncBody } from '../schemas.mjs';
 import { composeUpdateCommand, manualUpdateAction } from '../system.mjs';
 import {
   aheadOfRelease,
@@ -581,17 +582,18 @@ describe('inspectNode', () => {
       { name: 'equal prerelease', latest: installed, state: 'current' },
       { name: 'newer prerelease', latest: '0.3.0-rc.5', state: 'outdated' },
     ];
-    for (const deployment of ['Compose', 'Helm']) {
+    for (const [deployment, env] of /** @type {const} */ ([
+      ['Compose', {}],
+      ['Cluster Compose', { VESPIARY_COMPOSE_FILE: 'compose.cluster.yaml' }],
+      ['Helm', { KUBERNETES_SERVICE_HOST: 'cluster' }],
+    ])) {
       for (const { name, latest, state } of cases) {
         await t.test(`${deployment}: ${name}`, async () => {
           const items = await scan(
             fakeSystem({
               diskVersion: installed,
               existing: ['/.dockerenv'],
-              env:
-                deployment === 'Helm'
-                  ? { KUBERNETES_SERVICE_HOST: 'cluster' }
-                  : {},
+              env,
               registry: latest
                 ? {
                     [RELEASES_URL]: [
@@ -610,6 +612,16 @@ describe('inspectNode', () => {
           assert.equal(self?.latest, latest);
           if (state === 'outdated') {
             assert.ok(latest && self?.command?.includes(latest));
+            const sync = syncBody.safeParse({
+              report: {
+                nodeId: 'satellite',
+                checkedAt: 1000,
+                latestCheckedAt: 1000,
+                items: [self],
+                last: null,
+              },
+            });
+            assert.ok(sync.success, sync.error?.message);
           } else {
             assert.equal(self?.command, null);
           }

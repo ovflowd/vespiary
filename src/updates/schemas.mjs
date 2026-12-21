@@ -27,6 +27,9 @@ const targetSchema = z
   .max(64)
   .regex(/^(?:agent|system):[a-z][a-z0-9-]*$|^vespiary$/);
 
+// Cluster Compose needs about 3,230 characters for project selection and pin checks.
+const MAX_COMMAND_LENGTH = 4096;
+
 const itemSchema = z.strictObject({
   id: targetSchema,
   kind: z.enum(['agent', 'system', 'vespiary']),
@@ -47,7 +50,7 @@ const itemSchema = z.strictObject({
   ]),
   path: text(4096).nullable(),
   applicable: z.boolean(),
-  command: text(2000).nullable(),
+  command: text(MAX_COMMAND_LENGTH).nullable(),
   docsUrl: z
     .url({ protocol: /^https$/ })
     .max(500)
