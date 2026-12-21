@@ -32,6 +32,7 @@ import { createSourceWritesService } from './source-writes.mjs';
 import { createTermsService, verifyDecisionTerms } from './terms.mjs';
 import { createTokensService } from './tokens.mjs';
 import { createTransactor } from './transactor.mjs';
+import { createTunnelSessions } from './tunnel-sessions.mjs';
 import { createUsageWindowsService } from './usage-windows.mjs';
 import { createUsageService } from './usage.mjs';
 import { createWebChatService } from './web-chat.mjs';
@@ -90,6 +91,7 @@ export const createServices = options => {
     usageWindows: createUsageWindowsService(deps),
     samples: createSamplesService(deps),
     nodes: createNodesService(deps),
+    tunnelSessions: createTunnelSessions(deps),
     tokens: createTokensService(deps),
     audit,
     terms: createTermsService(deps, { kv, audit }),

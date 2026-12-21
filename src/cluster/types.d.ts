@@ -351,6 +351,9 @@ export interface NodeTunnel {
   lastPongAt: number | null;
   /** Why the hub is closing it, when it knows better than the close code. */
   closing: string | null;
+  historyId: string;
+  minMs: number | null;
+  maxMs: number | null;
   stats: LinkStats;
 }
 
@@ -402,14 +405,15 @@ export interface TunnelHub {
   info(nodeId: string): TunnelInfo;
   /** Everything the hub saw of a node's tunnel since this daemon started. */
   stats(nodeId: string): Promise<HubTunnelView>;
-  summary(): {
+  history: import('#services/types.d.ts').Services['tunnelSessions']['page'];
+  summary(): Promise<{
     listening: boolean;
-    trackedSince: number;
+    trackedSince: number | null;
     traffic: ReturnType<
       ReturnType<typeof import('./tunnel-traffic.mjs').createTraffic>['view']
     >;
     events: import('./tunnel-hub-state.mjs').HubState['events'];
-  };
+  }>;
   lastReconnect(nodeId: string): number | null;
   /**
    * Asks a node something over its tunnel; waits for a dropped tunnel to come

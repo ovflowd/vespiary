@@ -1,5 +1,6 @@
 import { SkeletonRow } from '../../components/skeleton.mjs';
 import { TunnelDetails } from '../../components/tunnel-status.mjs';
+import { Connections } from '../../components/tunnel-summary.mjs';
 import { ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -27,7 +28,7 @@ export const NodeTunnel = ({ node }) => {
 
   return html`<div class="card-flow">
     <${ErrorNotice} error=${tunnel.error} retry=${tunnel.reload} />
-    ${tunnel.data ? html`<${TunnelDetails} view=${tunnel.data} />` : null}
+    ${tunnel.data ? html`<${TunnelDetails} view=${tunnel.data} history=${html`<${Connections} key=${node.id} fixed=${node.id} nodes=${[node]} />`} />` : null}
     ${tunnel.loading && !tunnel.data ? html`<${SkeletonRow} />` : null}
   </div>`;
 };

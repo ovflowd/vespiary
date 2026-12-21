@@ -115,3 +115,10 @@ export const samplesBody = z.strictObject({
 export const nodeBody = z.strictObject({
   stats: z.record(z.string(), z.unknown()).optional(),
 });
+
+export const tunnelQuery = z.strictObject({
+  node: z.string().min(1).max(100).optional(),
+  hours: z.coerce.number().int().min(0).max(168).default(24),
+  limit: z.coerce.number().int().min(1).max(100).default(8),
+  offset: z.coerce.number().int().min(0).max(2147483647).default(0),
+});

@@ -53,6 +53,7 @@ const mountTunnelHub = async (app, ctx, timings) => {
 
   /** @type {import('./types.d.ts').TunnelHubOptions['inject']} */
   const inject = request => app.inject(request);
+  await ctx.services.tunnelSessions.recover();
   const hub = createTunnelHub(ctx, { ...timings, inject });
 
   /**

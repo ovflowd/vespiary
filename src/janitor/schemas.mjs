@@ -36,7 +36,14 @@ export const reportSchema = z.object({
     )
     .max(MAX_ACTIONS),
   reclaimableBytes: bytes,
-  pruned: z.object({ events: rows, samples: rows, audit: rows }).nullable(),
+  pruned: z
+    .object({
+      events: rows,
+      samples: rows,
+      audit: rows,
+      tunnelSessions: rows.optional(),
+    })
+    .nullable(),
   alert: z.string().max(1000),
 });
 

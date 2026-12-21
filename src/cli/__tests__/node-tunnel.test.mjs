@@ -140,6 +140,12 @@ describe('vespiary nodes tunnel', () => {
     assert.equal(own.code, 0, own.stderr);
     assert.match(own.stdout, /listening/);
     assert.match(own.stdout, /Last hour/);
+    const sessions = await cli(
+      ['nodes', 'tunnel', 'n_clitunnel', '--history'],
+      { env }
+    );
+    assert.equal(sessions.code, 0, sessions.stderr);
+    assert.match(sessions.stdout, /n_clitunnel/);
   });
 
   it("prints a satellite's own end, and the https transport", () => {

@@ -537,23 +537,24 @@ Files on nodes that share them, fetched and dropped through the primary.
 
 The protocol satellites speak to the primary, and the state of the cluster.
 
-| Route                       | Who        | What                                           |
-| --------------------------- | ---------- | ---------------------------------------------- |
-| `POST /cluster/git/grant`   | node       | Get a satellite job's git grant                |
-| `POST /cluster/git/release` | node       | Revoke the tokens minted for a satellite's job |
-| `GET /cluster/status`       | read       | Read the cluster                               |
-| `GET /cluster/info`         | read, node | Read this instance                             |
-| `GET /cluster/tunnel`       | admin      | Read the local tunnel endpoint                 |
-| `POST /cluster/join`        | node       | Join as a satellite                            |
-| `POST /cluster/node`        | node       | Report a satellite's stats                     |
-| `POST /cluster/lease`       | node       | Lease a job                                    |
-| `GET /cluster/leased`       | node       | List the jobs this satellite holds             |
-| `POST /cluster/heartbeat`   | node       | Renew a lease                                  |
-| `POST /cluster/running`     | node       | Mark a leased job running                      |
-| `POST /cluster/complete`    | node       | Complete a leased job                          |
-| `POST /cluster/fail`        | node       | Fail a leased job                              |
-| `POST /cluster/usage`       | node       | Record token usage                             |
-| `POST /cluster/samples`     | node       | Record resource samples                        |
+| Route                          | Who        | What                                           |
+| ------------------------------ | ---------- | ---------------------------------------------- |
+| `POST /cluster/git/grant`      | node       | Get a satellite job's git grant                |
+| `POST /cluster/git/release`    | node       | Revoke the tokens minted for a satellite's job |
+| `GET /cluster/status`          | read       | Read the cluster                               |
+| `GET /cluster/info`            | read, node | Read this instance                             |
+| `GET /cluster/tunnel/sessions` | admin      | List local tunnel sessions                     |
+| `GET /cluster/tunnel`          | admin      | Read the local tunnel endpoint                 |
+| `POST /cluster/join`           | node       | Join as a satellite                            |
+| `POST /cluster/node`           | node       | Report a satellite's stats                     |
+| `POST /cluster/lease`          | node       | Lease a job                                    |
+| `GET /cluster/leased`          | node       | List the jobs this satellite holds             |
+| `POST /cluster/heartbeat`      | node       | Renew a lease                                  |
+| `POST /cluster/running`        | node       | Mark a leased job running                      |
+| `POST /cluster/complete`       | node       | Complete a leased job                          |
+| `POST /cluster/fail`           | node       | Fail a leased job                              |
+| `POST /cluster/usage`          | node       | Record token usage                             |
+| `POST /cluster/samples`        | node       | Record resource samples                        |
 
 ### Runners
 

@@ -23,6 +23,7 @@ const TABLES = [
   'usage',
   'samples',
   'nodes',
+  'tunnel_sessions',
   'leases',
   'requests',
   'replies',
@@ -106,6 +107,7 @@ for (const driver of DRIVERS) {
         '055_decision_recipient',
         '056_reconcile_review_grants',
         '057_project_revision',
+        '058_tunnel_sessions',
       ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
@@ -168,7 +170,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '057_project_revision']
+        ['030_audit_publication', '058_tunnel_sessions']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -220,6 +222,7 @@ for (const driver of DRIVERS) {
         '055_decision_recipient',
         '056_reconcile_review_grants',
         '057_project_revision',
+        '058_tunnel_sessions',
       ]);
       await store.all('SELECT publication, actor_person_id FROM audit');
       await store.all('SELECT decider_person_id FROM approvals');
@@ -256,12 +259,14 @@ for (const driver of DRIVERS) {
         if (hasRevision) {
           assert.deepEqual(
             applied,
-            MIGRATIONS.slice(count, 56).map(m => m.id)
+            MIGRATIONS.slice(count)
+              .filter(m => m.id !== '057_project_revision')
+              .map(m => m.id)
           );
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '057_project_revision');
+          assert.equal(applied.at(-1), '058_tunnel_sessions');
         }
         await store.all('SELECT revision FROM projects');
         await store.all(

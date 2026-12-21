@@ -1,4 +1,4 @@
-import { enc, examples } from '../arguments.mjs';
+import { enc, examples, intArg } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { formatBytes, formatTime } from '../format.mjs';
 
@@ -266,6 +266,12 @@ export const printTunnel = (out, view) => {
 export const registerNodeTunnel = (io, nodes) => {
   const command = nodes
     .command('tunnel')
+    .option('--history', 'show retained sessions on this listener')
+    .option(
+      '--offset <n>',
+      'skip this many sessions with --history',
+      intArg({ min: 0, max: 2147483647 })
+    )
     .argument(
       '[id]',
       "a satellite's node id, on its primary; omit for the local hub or satellite"
@@ -281,6 +287,30 @@ export const registerNodeTunnel = (io, nodes) => {
 
   bind(io, clientOptions(command), async (ctx, id) => {
     const client = await ctx.client();
+    if (ctx.opts.history) {
+      const page = await client.get('/cluster/tunnel/sessions', {
+        node: id,
+        hours: 0,
+        limit: 20,
+        offset: ctx.opts.offset,
+      });
+      ctx.out.result(page, data =>
+        ctx.out.table(
+          data.sessions,
+          [
+            { key: 'nodeId' },
+            { key: 'connectedAt', format: 'time' },
+            { key: 'disconnectedAt', format: 'time' },
+            { key: 'durationMs' },
+            { key: 'reason' },
+            { key: 'remoteKind' },
+            { key: 'version' },
+          ],
+          { empty: 'No sessions' }
+        )
+      );
+      return;
+    }
     const path = id ? `/nodes/${enc(id)}/tunnel` : '/cluster/tunnel';
     const view = await client.get(path);
 

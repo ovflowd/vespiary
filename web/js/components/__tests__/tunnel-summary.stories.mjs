@@ -1,6 +1,10 @@
 import { expect, userEvent, within } from 'storybook/test';
 
-import { TunnelSettings, TunnelSummary } from '../tunnel-summary.mjs';
+import {
+  Connections,
+  TunnelSettings,
+  TunnelSummary,
+} from '../tunnel-summary.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -28,16 +32,18 @@ const view = {
 /** @type {Meta<typeof TunnelSummary>} */
 export default {
   title: 'Pages/Tunnel',
-  beforeEach: () => {
+  beforeEach: ({ args }) => {
     const real = globalThis.fetch;
-    globalThis.fetch = async () =>
-      Response.json({ calls: day.calls, requests: {}, traffic: day });
+    globalThis.fetch = async url =>
+      String(url).includes('/sessions')
+        ? Response.json(args.view?.history ?? { sessions: [], activity: [] })
+        : Response.json({ calls: day.calls, requests: {}, traffic: day });
     return () => {
       globalThis.fetch = real;
     };
   },
   component: TunnelSummary,
-  subcomponents: { TunnelSettings },
+  subcomponents: { TunnelSettings, Connections },
   args: { onAdd: () => {}, view },
 };
 
@@ -73,14 +79,32 @@ const satellites = [
   },
   { id: 'n3', name: 'Laptop', state: 'down', version: '0.3.0' },
 ];
-const events = [
+const live = {
+  id: 'a',
+  nodeId: 'n1',
+  connectedAt: now - 90000,
+  disconnectedAt: null,
+  durationMs: 90000,
+  remoteKind: 'IPv4',
+  minMs: 8,
+  maxMs: 22,
+  version: '0.3.0',
+};
+const ended = {
+  ...live,
+  id: 'b',
+  nodeId: 'n2',
+  connectedAt: now - 660000,
+  disconnectedAt: now - 180000,
+  durationMs: 480000,
+  reason: 'network lost',
+};
+const activity = [
   {
-    nodeId: 'n2',
-    at: now - 5000,
-    event: 'disconnected',
-    reason: 'missed-pong',
+    nodeId: 'n1',
+    uptime: [1, 1, 1, 0, 0.2, 1, 1, 0.5, 0, 1, 1, 1],
+    reconnects: 3,
   },
-  { nodeId: 'n1', at: now - 90000, event: 'connected', reason: 'resumed' },
 ];
 const day = {
   ...empty,
@@ -97,6 +121,9 @@ export const Errors = {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('reconnecting')).toBeVisible();
     await expect(canvas.getByText('down')).toBeVisible();
+    const removed = await canvas.findByText('Retired worker');
+    await expect(removed).toBeVisible();
+    await expect(canvas.getByText('lasted 8 min')).toBeVisible();
     await userEvent.click(
       canvas.getByText('Calls by operation or path · last day')
     );
@@ -109,7 +136,16 @@ export const Errors = {
       ...view,
       connected: 1,
       satellites,
-      events,
+      history: {
+        sessions: [
+          {
+            ...ended,
+            nodeId: 'retired',
+            nodeName: 'Retired worker',
+            reason: 'drained and removed',
+          },
+        ],
+      },
       traffic: { hour: day, day },
     },
   },
@@ -124,20 +160,19 @@ export const Healthy = {
     );
     const totals = await table.findAllByText('15');
     await expect(totals[0]).toBeVisible();
-    const log = canvas.getByRole('region', { name: 'Connection history' });
-    log.scrollIntoView();
-    log.scrollTop = log.scrollHeight;
-    const older = await within(log).findByText('Loaded 8 more');
-    await expect(older).toBeInTheDocument();
+    const log = await canvas.findByRole('list', { name: 'Connection history' });
+    await expect(within(log).getByText('Connected now')).toBeVisible();
+    await expect(
+      canvas.getByRole('link', { name: 'View all' })
+    ).toHaveAttribute('href', '#/tunnel?history=all&node=');
+    await userEvent.selectOptions(canvas.getByLabelText('Time range'), '0');
+    await expect(canvas.getByLabelText('Time range')).toHaveValue('0');
   },
   args: {
     view: {
       ...view,
       connected: 2,
-      events: Array.from({ length: 20 }, (_, i) => ({
-        ...events[1],
-        at: now - i * 60000,
-      })),
+      history: { sessions: [live] },
       satellites: [
         satellites[0],
         { ...satellites[0], id: 'n2', name: 'Build' },
@@ -162,3 +197,42 @@ export const Healthy = {
 
 /** @type {StoryObj<typeof TunnelSummary>} */
 export const Loading = { args: { view: null } };
+
+/** @type {StoryObj<typeof TunnelSummary>} */
+export const Flapping = {
+  args: {
+    view: {
+      ...view,
+      satellites,
+      connected: 1,
+      history: { sessions: [live, ended], activity },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const badge = await canvas.findByText('3 reconnects in the last hour');
+    await expect(badge).toBeVisible();
+    await expect(canvas.getByText('network lost')).toBeVisible();
+  },
+};
+const many = Array.from({ length: 25 }, (_, i) => ({
+  ...satellites[0],
+  id: String(i),
+  name: `Worker ${i}`,
+}));
+/** @type {StoryObj<typeof TunnelSummary>} */
+export const ManyNodes = {
+  args: {
+    view: {
+      ...view,
+      connected: 25,
+      satellites: many,
+      history: {
+        sessions: many
+          .slice(0, 8)
+          .map(node => ({ ...live, id: node.id, nodeId: node.id })),
+        more: true,
+      },
+    },
+  },
+};

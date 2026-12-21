@@ -43,6 +43,7 @@ import type { createSamplesService } from './samples.mjs';
 import type { createSecretsService } from './secrets.mjs';
 import type { createSourceWritesService } from './source-writes.mjs';
 import type { createTokensService } from './tokens.mjs';
+import type { createTunnelSessions } from './tunnel-sessions.mjs';
 import type { createUsageWindowsService } from './usage-windows.mjs';
 import type { createUsageService } from './usage.mjs';
 import type { createWebChatService } from './web-chat.mjs';
@@ -146,14 +147,10 @@ export interface QueueOptions {
   backoffMs?: (attempt: number) => number;
 }
 
-export interface CreateServicesOptions {
-  store: Store;
-  events: EventBus;
+export interface CreateServicesOptions extends TransactorDeps {
   log: Logger;
-  clock: Clock;
   secrets: Secrets;
   paths: Paths;
-  nodeId: string;
   queue?: QueueOptions;
   approvals?: { pollMs?: number };
 }
@@ -293,6 +290,7 @@ export interface Services extends ReviewServices {
   usageWindows: UsageWindowsService;
   samples: SamplesService;
   nodes: NodesService;
+  tunnelSessions: ReturnType<typeof createTunnelSessions>;
   tokens: TokensService;
   audit: AuditService;
   eventsLog: EventsLogService;

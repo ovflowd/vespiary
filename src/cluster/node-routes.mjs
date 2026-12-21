@@ -6,6 +6,7 @@ import { conflict, unavailable } from '#core/errors.mjs';
 import { nodeHealth } from './health.mjs';
 import { createNodeOps } from './node-ops.mjs';
 import { getRemoteQueue } from './queue.mjs';
+import { tunnelQuery } from './schemas.mjs';
 import { bareUrl } from './tunnel-client-state.mjs';
 import { tunnelUrl } from './tunnel-client.mjs';
 import { getTunnelHub } from './tunnel-hub.mjs';
@@ -103,6 +104,7 @@ const ownTunnel = async (ctx, request) => {
     const nodes = await ctx.services.nodes.list();
     const now = ctx.clock.now();
     const hub = getTunnelHub(ctx);
+    const summary = await hub?.summary();
     const satellites = nodes
       .filter(node => node.role === 'satellite')
       .map(node => ({
@@ -119,11 +121,11 @@ const ownTunnel = async (ctx, request) => {
       authentication: 'Bearer token bound to the joined node',
       connected: satellites.filter(node => node.connected).length,
       satellites,
-      ...(hub?.summary() ?? {
+      ...(summary ?? {
+        trackedSince: null,
         listening: false,
         events: [],
         traffic: null,
-        trackedSince: null,
       }),
     };
   }
@@ -152,6 +154,23 @@ export const nodeRoutes = () => [
     url: '/nodes/:id/tunnel',
     preHandler: requireAdmin(),
     handler: nodeTunnel,
+  },
+  {
+    method: 'GET',
+    url: '/cluster/tunnel/sessions',
+    preHandler: requireAdmin(),
+    /** List sessions for the local listener.
+     * @param ctx - Module context
+     * @param request - Filters
+     * @returns Session history
+     */
+    handler: (ctx, request) => {
+      const hub = getTunnelHub(ctx);
+      if (!hub) {
+        throw unavailable('this node holds no tunnels');
+      }
+      return hub.history(validate(tunnelQuery, request.query, 'query'));
+    },
   },
   {
     method: 'GET',

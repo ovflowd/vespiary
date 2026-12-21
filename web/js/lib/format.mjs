@@ -30,7 +30,7 @@ const relativeFormat = new Intl.RelativeTimeFormat(undefined, {
 });
 const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
-  timeStyle: 'short',
+  timeStyle: 'long',
 });
 const timeFormat = new Intl.DateTimeFormat(undefined, {
   hour: '2-digit',
@@ -299,3 +299,15 @@ export const providerLabel = id =>
  */
 export const platformLabel = id =>
   PLATFORMS.find(platform => platform.id === id)?.label ?? id;
+
+/** Express elapsed time in at most two units.
+ * @param {number} ms - Session duration
+ * @returns {string} Compact duration
+ */
+export const spacedDuration = ms =>
+  duration(ms)
+    .replaceAll(
+      /(\d)([dhms])/gu,
+      (_, n, unit) => `${n} ${unit === 'm' ? 'min' : unit}`
+    )
+    .replace(/ 0 (min|s|h)$/u, '');

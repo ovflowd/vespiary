@@ -20,7 +20,10 @@ export const useTunnel = () => {
     signal =>
       admin ? api.get('/cluster/tunnel', { signal }) : Promise.resolve(null),
     [admin],
-    { intervalMs: admin ? TUNNEL_REFRESH_MS : undefined }
+    {
+      events: ['node.tunnel', 'node.left', 'node.joined'],
+      intervalMs: admin ? TUNNEL_REFRESH_MS : undefined,
+    }
   );
 };
 

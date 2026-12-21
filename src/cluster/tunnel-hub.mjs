@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { WebSocketServer } from 'ws';
 
 import { createFailureThrottle } from '#api/auth/throttle.mjs';
@@ -15,9 +17,9 @@ import {
   refuseUpgrade,
   tunnelStillValid,
 } from './tunnel-auth.mjs';
+import { opened, ended, history, snapshot } from './tunnel-history.mjs';
 import {
   hubState,
-  rememberChange,
   rememberClosed,
   nextPingIn,
   refreshTimings,
@@ -26,7 +28,6 @@ import {
   tunnelInfo,
   tunnelView,
 } from './tunnel-hub-state.mjs';
-import { recordTunnel } from './tunnel-log.mjs';
 import {
   BASE_TUNNEL_OPS,
   errorResponse,
@@ -208,6 +209,7 @@ const register = (state, { ws, peer }, hello) => {
 
   if (previous) {
     previous.closing = 'replaced';
+    unregister(state, previous, CLOSE.replaced);
     previous.ws.close(CLOSE.replaced, 'replaced by a newer tunnel');
   }
 
@@ -216,6 +218,9 @@ const register = (state, { ws, peer }, hello) => {
     nodeId,
     ws,
     peer,
+    historyId: randomUUID(),
+    minMs: null,
+    maxMs: null,
     session: hello.session,
     version: hello.version,
     // The hello's schema kept only the ops this primary knows. A node that
@@ -231,11 +236,7 @@ const register = (state, { ws, peer }, hello) => {
     stats: statsOf(state, nodeId),
   };
 
-  const reason = lastSession ? 'new session' : 'first connection';
-  if (lastSession) {
-    state.reconnects.set(nodeId, tunnel.since);
-  }
-  rememberChange(state, nodeId, 'connected', resumed ? 'resumed' : reason);
+  opened(state, tunnel, resumed);
   tunnel.stats.connected();
   state.tunnels.set(nodeId, tunnel);
   state.closed.delete(nodeId);
@@ -250,7 +251,6 @@ const register = (state, { ws, peer }, hello) => {
     { nodeId, version: hello.version, resumed },
     'node tunnel up'
   );
-  void recordTunnel(state.ctx, state.log, nodeId, { state: 'up', resumed });
 
   return tunnel;
 };
@@ -265,26 +265,24 @@ const register = (state, { ws, peer }, hello) => {
  * @returns {void}
  */
 const unregister = (state, tunnel, code) => {
-  if (!tunnel) {
+  if (!tunnel || state.tunnels.get(tunnel.nodeId) !== tunnel) {
     return;
   }
-
+  ended(state, tunnel, code, tunnel.closing === 'replaced');
   const reason = tunnel.closing ?? closeReason(code);
-  rememberChange(state, tunnel.nodeId, 'disconnected', reason);
   tunnel.stats.disconnected({
     reason,
     code,
     since: tunnel.since,
   });
 
-  if (state.tunnels.get(tunnel.nodeId) !== tunnel) {
+  if (tunnel.closing === 'replaced') {
     return;
   }
 
   state.tunnels.delete(tunnel.nodeId);
   rememberClosed(state, tunnel);
   state.log.info({ nodeId: tunnel.nodeId }, 'node tunnel down');
-  void recordTunnel(state.ctx, state.log, tunnel.nodeId, { state: 'down' });
 };
 
 /**
@@ -317,6 +315,10 @@ const attach = (state, ws, peer) => {
       return;
     }
 
+    if (state.stopped) {
+      ws.terminate();
+      return;
+    }
     if (frame.type === 'hello') {
       clearTimeout(helloTimer);
       tunnel = register(state, { ws, peer }, frame);
@@ -338,7 +340,10 @@ const attach = (state, ws, peer) => {
     tunnel.lastPongAt = state.ctx.clock.now();
 
     if (tunnel.pingAt !== null) {
-      tunnel.stats.roundTrip(performance.now() - tunnel.pingAt);
+      const latency = performance.now() - tunnel.pingAt;
+      tunnel.stats.roundTrip(latency);
+      tunnel.minMs = Math.min(tunnel.minMs ?? Infinity, Math.round(latency));
+      tunnel.maxMs = Math.max(tunnel.maxMs ?? 0, Math.round(latency));
       tunnel.pingAt = null;
     }
   });
@@ -382,7 +387,7 @@ const tick = async state => {
       const valid = await tunnelStillValid(state.ctx, tunnel);
 
       if (!valid) {
-        tunnel.closing = 'revoked';
+        tunnel.closing ??= 'revoked';
         tunnel.ws.close(CLOSE.revoked, 'token revoked or node removed');
       }
     } catch (error) {
@@ -551,15 +556,15 @@ export const createTunnelHub = (ctx, options) => {
      * @returns {Promise<HubTunnelView>} The view
      */
     stats: nodeId => tunnelView(state, nodeId),
+    /** Read persisted sessions.
+     * @param query - Filters
+     * @returns Session page
+     */
+    history: query => history(state, query),
     /** Local listener and aggregate activity.
      * @returns The hub snapshot
      */
-    summary: () => ({
-      listening: !state.stopped,
-      trackedSince: state.startedAt,
-      traffic: state.traffic.view(),
-      events: state.events.slice(),
-    }),
+    summary: () => snapshot(state),
     /** When a known satellite returned.
      * @param {string} nodeId - The satellite
      * @returns {number|null} Reconnect time, if any
@@ -591,12 +596,14 @@ export const createTunnelHub = (ctx, options) => {
       // listener open for ws's 30 s close timeout. Nodes just reconnect.
       for (const tunnel of tunnels.values()) {
         tunnel.closing = 'shutdown';
+        unregister(state, tunnel, 1006);
         tunnel.ws.terminate();
       }
 
       state.calls.rejectAll(unavailable('the primary is shutting down'));
       tunnels.clear();
       server.wss.close();
+      await state.writes;
     },
   };
 

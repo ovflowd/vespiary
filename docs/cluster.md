@@ -337,7 +337,22 @@ Search for “tunnel” there and use **View Tunnel** to return.
 The [Nodes screenshot](dashboard.md#screenshots) predates the move. Look just below
 **Nodes** in the sidebar for the listener, traffic chart and recent connections.
 
-Both ends keep what they see of the tunnel in memory, from their daemon's start: never a payload, a
+**Recent connections** on Tunnel and in the satellite's Tunnel dialog shows one row per
+session. Filter by node and time range or choose **View all** to page through retained sessions.
+Hover over a relative time for the local date, time and time zone. The bars show uptime in
+five-minute intervals over the last hour. Three or more reconnects in that hour get a warning.
+
+Run `vespiary nodes tunnel --history` for the latest 20 sessions. Add a node id to filter
+or `--offset 20` for the next page. Owners can also read `GET /api/v1/cluster/tunnel/sessions`.
+Each listener stores the node name, session times, duration, version, address kind, latency
+range and close cause. A version change after a node
+restart marks an update. After an abrupt primary exit, the next startup supplies the end time.
+Tracking starts at the oldest retained connection. The janitor keeps ended sessions for
+`janitor.eventRetentionDays` (30 days by default) and caps history at 5,000 sessions per node,
+preserving open connections. History begins with the upgrade. Only new enrollments get a
+first-connection label because earlier connections may have expired from the event log.
+
+Both ends keep the following counters in memory from their daemon's start: never a payload, a
 token or a frame's body. The primary keeps, for each satellite:
 
 - its state: `connected`, `reconnecting` while calls wait for it within the grace period, or

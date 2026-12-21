@@ -554,6 +554,15 @@ describe('tunnel status', () => {
           entry.event === 'disconnected' && entry.reason === 'missed-pong'
       )
     );
+    const response = await primary.adminFetch(
+      '/api/v1/cluster/tunnel/sessions?node=n_status&limit=1'
+    );
+    const page = await response.json();
+    assert.equal(page.sessions.length, 1);
+    assert.equal(page.more, true);
+    assert.equal(page.sessions[0].reason, 'heartbeat timeout');
+    assert.equal(page.sessions[0].firstConnection, false);
+    assert.ok(summary.trackedSince <= page.sessions[0].connectedAt);
     await closedSecond;
     assert.equal(second.readyState, WebSocket.CLOSED);
   });
@@ -579,10 +588,32 @@ describe('tunnel status', () => {
       token: observer.token,
     });
     assert.equal(denied.status, 403);
+    const history = await primary.httpFetch('/api/v1/cluster/tunnel/sessions', {
+      token: observer.token,
+    });
+    assert.equal(history.status, 403);
 
     const missing = await primary.adminFetch('/api/v1/nodes/n_nope/tunnel');
 
     assert.equal(missing.status, 404);
+  });
+
+  it('flushes active sessions before the hub stops', async t => {
+    const socket = await rawTunnel(primary.url, {
+      token,
+      nodeId: 'n_status',
+      session: 'shutdown-test',
+    });
+    t.after(() => socket.terminate());
+    await hub.close();
+    const page = await primary.services.tunnelSessions.page({
+      node: 'n_status',
+      hours: 0,
+      limit: 1,
+      offset: 0,
+    });
+    assert.equal(page.sessions[0].reason, 'primary restarted');
+    assert.ok(page.sessions[0].disconnectedAt);
   });
 });
 

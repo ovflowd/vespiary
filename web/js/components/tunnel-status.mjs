@@ -259,10 +259,10 @@ const CallErrors = ({ failed, timedOut }) =>
  * where the node connects from, round trips, heartbeat, reconnects and
  * traffic, then the recent disconnects and the calls both ways.
  *
- * @param {{ view: any }} props - GET /nodes/:id/tunnel
+ * @param {{ view: any, history?:Markup }} props - GET /nodes/:id/tunnel and retained history
  * @returns {Markup} The details
  */
-export const TunnelDetails = ({ view }) => {
+export const TunnelDetails = ({ view, history }) => {
   const changedAt = view.state === 'connected' ? view.since : view.downSince;
   const { timings } = view;
 
@@ -295,8 +295,11 @@ export const TunnelDetails = ({ view }) => {
       >
       <${Entry} term="Counted since"><${Time} at=${view.trackedSince} /><//>
     <//>
-    <h3>Recent disconnects</h3>
-    <${Disconnects} disconnects=${view.disconnects} />
+    ${
+      history ??
+      html`<h3>Recent disconnects</h3>
+        <${Disconnects} disconnects=${view.disconnects} />`
+    }
     <h3>Calls</h3>
     <${Calls} view=${view} />
     <p class="muted small">

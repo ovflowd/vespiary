@@ -136,6 +136,9 @@ export const tunnelStillValid = async (ctx, tunnel) => {
     );
 
     if (gone) {
+      if (hasErrorCode(error, 'E_NOT_FOUND')) {
+        tunnel.closing = 'removed';
+      }
       return false;
     }
 

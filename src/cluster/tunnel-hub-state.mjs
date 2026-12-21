@@ -40,6 +40,7 @@ import { createTraffic } from './tunnel-traffic.mjs';
  * @property {ReturnType<typeof createTraffic>} traffic - Rolling totals
  * @property {{nodeId:string,at:number,event:string,reason:string}[]} events - Recent changes
  * @property {Map<string,number>} reconnects - Last reconnect by node
+ * @property {Promise<void>} writes - Ordered session changes
  * @property {number} startedAt - When the hub started
  * @property {HubTimings} timings - The ping interval (told to nodes), the
  * grace period and the calls' timeout, from the settings
@@ -362,6 +363,7 @@ export const hubState = (ctx, options) => {
     startedAt: ctx.clock.now(),
     traffic,
     events: [],
+    writes: Promise.resolve(),
     reconnects: new Map(),
     calls: createCallBook(
       /**

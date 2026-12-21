@@ -8,6 +8,7 @@ import {
   runningBody,
   samplesBody,
   usageBody,
+  tunnelQuery,
 } from '#cluster/schemas.mjs';
 import { releaseParams } from '#updates/releases.mjs';
 import {
@@ -62,6 +63,17 @@ const CLUSTER = [
     description:
       "Its name, version, node id and mode, whether it leads, and a `node` token's own node.",
     roles: NODE_OR_READ,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/cluster/tunnel/sessions`,
+    id: 'listTunnelSessions',
+    tag: 'Cluster',
+    summary: 'List local tunnel sessions',
+    description:
+      'Newest connections first, including sessions active during the requested hours (zero for all retained history), with last-hour activity per node.',
+    roles: ADMIN,
+    query: tunnelQuery,
   },
   {
     method: 'GET',

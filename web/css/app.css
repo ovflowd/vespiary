@@ -5838,11 +5838,6 @@ tbody.sk-outgoing {
 .tunnel-bar[data-direction='Out'] svg {
   fill: var(--chart-2);
 }
-.tunnel-log {
-  position: relative;
-  max-height: 12rem;
-  overflow: auto;
-}
 
 .merge-toolbar,
 .merge-lane > details > summary {

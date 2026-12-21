@@ -11,6 +11,12 @@ import { DAY_MS } from '#core/constants.mjs';
  */
 const TABLES = /** @type {const} */ ([
   {
+    name: 'tunnelSessions',
+    service: 'tunnelSessions',
+    setting: 'eventRetentionDays',
+    rows: 'tunnel sessions (also capped at 5000 per node)',
+  },
+  {
     name: 'events',
     service: 'eventsLog',
     setting: 'eventRetentionDays',
