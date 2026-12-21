@@ -482,28 +482,58 @@ export const FiltersActive = {
 
 /** @type {StoryObj<typeof ModelCard>} */
 export const ReviewRemoval = {
-  beforeEach: BrowseModels.beforeEach,
+  beforeEach: () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      if (String(input).endsWith('/models')) {
+        return Response.json({
+          nodes: ['n1', 'n2'].map(id => ({
+            ...NODE,
+            node: { ...NODE.node, id },
+            pulls: [],
+          })),
+        });
+      }
+      if (String(input).endsWith('/models/catalogue')) {
+        return Response.json({ models: [QWEN3] });
+      }
+      return real(input, init);
+    };
+    return () => {
+      globalThis.fetch = real;
+    };
+  },
   render: () => html`<div><${ModelsPanel} /><${ConfirmHost} /></div>`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const more = await canvas.findByRole('button', {
-      name: 'More actions for qwen3:8b',
-    });
-    await userEvent.click(more);
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Remove from a node…' })
-    );
-    const picker = await canvas.findByRole('combobox', { name: 'Remove from' });
-    await expect(picker).toHaveValue('n1');
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Review removal' })
-    );
-    const confirm = await canvas.findByRole('dialog', {
-      name: 'Remove qwen3:8b?',
-    });
-    await expect(confirm).toHaveTextContent('deleted from node-1');
-    await userEvent.click(
-      within(confirm).getByRole('button', { name: 'Cancel' })
-    );
+    for (const id of ['n1', 'n2']) {
+      const more = await canvas.findByRole('button', {
+        name: 'More actions for qwen3:8b',
+      });
+      await userEvent.click(more);
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Remove from a node…' })
+      );
+      const picker = await canvas.findByRole('combobox', {
+        name: 'Remove from',
+      });
+      const label = `node-1 (${id})`;
+      await userEvent.selectOptions(
+        picker,
+        within(picker).getByRole('option', { name: label })
+      );
+      await expect(picker).toHaveValue(id);
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Review removal' })
+      );
+      const confirm = await canvas.findByRole('dialog', {
+        name: 'Remove qwen3:8b?',
+      });
+      await expect(confirm).toHaveTextContent(`deleted from ${label}`);
+      await userEvent.click(
+        within(confirm).getByRole('button', { name: 'Cancel' })
+      );
+      await waitFor(() => expect(confirm).not.toHaveAttribute('open'));
+    }
   },
 };

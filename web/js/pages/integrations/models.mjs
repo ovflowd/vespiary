@@ -11,6 +11,7 @@ import {
 } from '../../components/marketplace.mjs';
 import {
   ModelCard,
+  modelNodeLabel,
   RUNTIME_LABELS,
 } from '../../components/model-catalogue.mjs';
 import { InstalledModels } from '../../components/model-inventory.mjs';
@@ -88,7 +89,7 @@ const useForSwarm = async (nodes, runtime, model) => {
 const remover = (entry, reload) => async (runtime, model) => {
   const sure = await confirmAction({
     title: `Remove ${model.name}?`,
-    body: `It is deleted from ${entry.node.name}. Jobs that ask for it fail until it is pulled again.`,
+    body: `It is deleted from ${modelNodeLabel(entry.node)}. Jobs that ask for it fail until it is pulled again.`,
     confirmLabel: 'Remove',
     danger: true,
   });
@@ -148,7 +149,7 @@ const FILTERS = {
 const installer = (node, model, reload) => async variant => {
   const sure = await confirmAction({
     title: `Install ${variant.id}?`,
-    body: `Download ${bytes(variant.sizeBytes)} to ${node.node.name} (${node.node.id}).`,
+    body: `Download ${bytes(variant.sizeBytes)} to ${modelNodeLabel(node.node)}.`,
     confirmLabel: 'Install',
   });
   if (!sure) {
@@ -159,7 +160,7 @@ const installer = (node, model, reload) => async variant => {
     runtime: model.runtime,
     model: variant.id,
   });
-  toast(`Pulling ${variant.id} onto ${node.node.name}.`, 'ok');
+  toast(`Pulling ${variant.id} onto ${modelNodeLabel(node.node)}.`, 'ok');
   await reload();
 };
 
@@ -173,7 +174,7 @@ const NodeSelector = ({ reachable, node }) =>
         label="Install on"
         value=${node?.node.id ?? ''}
         onChange=${changeFilter('node')}
-        options=${[...(node ? [] : [{ value: '', label: 'Target unavailable. Choose a node' }]), ...reachable.map(entry => ({ value: entry.node.id, label: entry.node.name }))]}
+        options=${[...(node ? [] : [{ value: '', label: 'Target unavailable. Choose a node' }]), ...reachable.map(entry => ({ value: entry.node.id, label: modelNodeLabel(entry.node) }))]}
       />`
     : html`<span class="muted">No reachable node</span>`;
 

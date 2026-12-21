@@ -10,6 +10,9 @@ import { ACTIONS_COLUMN, Badge, DataTable, Meter } from './ui.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
 
+/** @param {{name:string,id:string}} node - A display name may be shared by multiple nodes. */
+export const modelNodeLabel = node => `${node.name} (${node.id})`;
+
 /** How each fit reads on its badge, and its tone. */
 const FITS = /** @type {Record<string, { text: string, tone: Tone }>} */ ({
   gpu: { text: 'GPU', tone: 'ok' },
@@ -150,7 +153,7 @@ const Installations = ({ inventory = [], remove }) =>
     ${inventory.map(
       entry =>
         html`<div class="stack">
-          <strong>${entry.node.name}</strong>
+          <strong>${modelNodeLabel(entry.node)}</strong>
           ${entry.error ?? (entry.runtimes.some((/** @type {any} */ r) => r.models.length) ? null : 'Not installed')}
           ${entry.runtimes.flatMap((/** @type {any} */ r) =>
             r.models.map(
@@ -160,7 +163,7 @@ const Installations = ({ inventory = [], remove }) =>
                   >${m.detail}<${Badge} tone="ok"
                     >${m.loaded ? 'In memory' : 'Installed'}<//
                   >
-                  ${remove && r.runtime === 'ollama' ? html`<${ActionButton} class="small danger" label=${`Remove ${m.name} from ${entry.node.name}`} onClick=${() => remove(entry)(r.runtime, m)}>Remove<//>` : null}
+                  ${remove && r.runtime === 'ollama' ? html`<${ActionButton} class="small danger" label=${`Remove ${m.name} from ${modelNodeLabel(entry.node)}`} onClick=${() => remove(entry)(r.runtime, m)}>Remove<//>` : null}
                 </div>`
             )
           )}

@@ -4,7 +4,11 @@ import { ActionButton } from './buttons.mjs';
 import { FilterChips } from './filter-chips.mjs';
 import { Icon } from './icons.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
-import { PullProgress, RUNTIME_LABELS } from './model-catalogue.mjs';
+import {
+  PullProgress,
+  modelNodeLabel,
+  RUNTIME_LABELS,
+} from './model-catalogue.mjs';
 import { ActionsCell } from './row-actions.mjs';
 import { Toggletip } from './tooltip.mjs';
 import { TruncatedText } from './truncated-text.mjs';
@@ -104,7 +108,7 @@ const ModelRow = ({ row, admin, choose }) => {
     <td>
       <div class="model-nodes">
         ${copies.length > 1 && html`<strong>${plural(copies.length, 'node')}</strong>`}
-        ${copies.map(({ entry, model }) => html`<${Badge} plain detail=${`${bytes(model.sizeBytes)} · Pulled ${ago(model.modifiedAt)}`}>${entry.node.name}<//>`)}
+        ${copies.map(({ entry, model }) => html`<${Badge} plain detail=${`${bytes(model.sizeBytes)} · Pulled ${ago(model.modifiedAt)}`}>${modelNodeLabel(entry.node)}<//>`)}
       </div>
     </td>
     <td>${last ? ago(last) : 'never'}</td>
@@ -136,9 +140,9 @@ export const InstalledModels = ({
       label="Nodes"
       value=${nodeId}
       onChange=${select}
-      chips=${[{ value: '', label: 'All nodes' }, ...nodes.map(({ node }) => ({ value: node.id, label: node.name }))]}
+      chips=${[{ value: '', label: 'All nodes' }, ...nodes.map(({ node }) => ({ value: node.id, label: modelNodeLabel(node) }))]}
     />
-    ${visible.map(entry => (entry.error ? html`<p class="muted">${entry.node.name} · ${entry.error}</p>` : entry.pulls.map((/** @type {any} */ pull) => html`<div><strong>${entry.node.name}</strong><${PullProgress} pull=${pull} /></div>`)))}
+    ${visible.map(entry => (entry.error ? html`<p class="muted">${modelNodeLabel(entry.node)} · ${entry.error}</p>` : entry.pulls.map((/** @type {any} */ pull) => html`<div><strong>${modelNodeLabel(entry.node)}</strong><${PullProgress} pull=${pull} /></div>`)))}
     ${
       rows.length
         ? html`<${DataTable}

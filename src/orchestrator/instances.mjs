@@ -159,6 +159,14 @@ export const updateInstancePatch = (section, id, patch) => {
       patch[key],
     ])
   );
+  // Account pins belong to a single provider.
+  if (
+    patch.provider !== undefined &&
+    patch.account === undefined &&
+    patch.provider !== settingsFor(section, id).provider
+  ) {
+    own.account = null;
+  }
   if (id === MAIN_ORCHESTRATOR) {
     return own;
   }

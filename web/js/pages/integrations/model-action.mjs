@@ -3,7 +3,10 @@ import { useState } from 'preact/hooks';
 import { ActionButton } from '../../components/buttons.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { SelectField, TextField } from '../../components/fields.mjs';
-import { RUNTIME_LABELS } from '../../components/model-catalogue.mjs';
+import {
+  modelNodeLabel,
+  RUNTIME_LABELS,
+} from '../../components/model-catalogue.mjs';
 import { saveProjectModel } from '../../components/model-picker.mjs';
 import { Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
@@ -89,7 +92,7 @@ export const ModelAction = props => {
         row.copies.map(
           ({ entry, model }) =>
             html`<div>
-              <strong>${entry.node.name}</strong>
+              <strong>${modelNodeLabel(entry.node)}</strong>
               <p>
                 ${model.detail} · ${bytes(model.sizeBytes)} · Pulled
                 ${ago(model.modifiedAt)} · Last used
@@ -150,7 +153,7 @@ const Transfer = ({ action, row, nodes, nodeId, close, reload, remove }) => {
       runtime,
       model: name.trim(),
     });
-    toast(`Pulling ${name.trim()} onto ${target.node.name}.`, 'ok');
+    toast(`Pulling ${name.trim()} onto ${modelNodeLabel(target.node)}.`, 'ok');
     close();
     await reload();
   };
@@ -175,7 +178,7 @@ const Transfer = ({ action, row, nodes, nodeId, close, reload, remove }) => {
             label=${removing ? 'Remove from' : 'Install on'}
             value=${target.node.id}
             onChange=${setSelected}
-            options=${targets.map(({ node }) => ({ value: node.id, label: node.name }))}
+            options=${targets.map(({ node }) => ({ value: node.id, label: modelNodeLabel(node) }))}
           />
           <${ActionButton}
             class="primary"

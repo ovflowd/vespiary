@@ -77,6 +77,30 @@ describe('orchestrator instances', () => {
     assert.equal(orchestratorOfActor('passkey:alice'), null);
   });
 
+  it('clears inherited account pins on provider changes', () => {
+    const pinned = { provider: 'claude', account: 'old' };
+    const value = section({
+      ...pinned,
+      instances: [{ id: 'night', ...pinned }],
+    });
+    for (const id of ['main', 'night']) {
+      for (const [provider, account, expected] of /** @type {const} */ ([
+        ['ollama', undefined, null],
+        ['mlx', undefined, null],
+        ['claude', undefined, 'old'],
+        ['codex', 'new', 'new'],
+      ])) {
+        const patch = updateInstancePatch(value, id, { provider, account });
+        const updated = section({ ...value, ...patch });
+        assert.equal(settingsFor(updated, id).account, expected);
+        assert.equal(
+          settingsFor(updated, id === 'main' ? 'night' : 'main').account,
+          'old'
+        );
+      }
+    }
+  });
+
   it('adds, changes and removes orchestrators as section patches', () => {
     const value = section({});
     const added = addInstancePatch(value, { id: 'night', provider: 'codex' });
