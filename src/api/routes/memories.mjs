@@ -4,7 +4,7 @@ import { memoryInput } from '#services/memories.mjs';
 import { requireRole } from '../auth/guard.mjs';
 import { readScope } from '../auth/scope.mjs';
 import { READ_ROLES } from '../constants.mjs';
-import { authOf, mountRoutes, validate } from '../helpers.mjs';
+import { authOf, batchAudit, mountRoutes, validate } from '../helpers.mjs';
 
 /** @import {Auth,RouteContext} from '../types.d.ts' */
 /** @import {Services} from '#services/types.d.ts' */
@@ -13,7 +13,7 @@ import { authOf, mountRoutes, validate } from '../helpers.mjs';
 /**
  * Never accept a person id, author or agent job from command arguments.
  * @param {Services} services - Application services
- * @param {Auth} auth - Authenticated principal
+ * @param {Auth & {batch?:ReturnType<typeof batchAudit>}} auth - Authenticated principal
  * @param {unknown} input - Command
  * @param {boolean} [tool] - Limit MCP writes to proposals
  */
@@ -44,6 +44,7 @@ export const memoryCommand = async (services, auth, input, tool = false) => {
       projects,
       job,
       actor,
+      batch: auth.batch,
       tokenId,
       via: tool ? 'mcp' : auth.via,
       admin: role === 'admin',
@@ -73,7 +74,7 @@ export const registerMemoryRoutes = async (app, ctx) => {
       handler: (context, request) =>
         memoryCommand(
           context.services,
-          authOf(request),
+          { ...authOf(request), batch: batchAudit(request) },
           validate(memoryInput, request.body)
         ),
     },

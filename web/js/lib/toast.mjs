@@ -23,11 +23,15 @@ export const dismiss = id => {
  *
  * @param {string} text - The message
  * @param {Toast['kind']} [kind] - `info`, `ok` or `danger`
+ * @param {Toast['undo']} [undo] - Reverse a completed edit
  * @returns {void}
  */
-export const toast = (text, kind = 'info') => {
+export const toast = (text, kind = 'info', undo) => {
   const id = nextId++;
-  toasts.value = [...toasts.value.slice(1 - TOASTS_KEPT), { id, kind, text }];
+  toasts.value = [
+    ...toasts.value.slice(1 - TOASTS_KEPT),
+    { id, kind, text, ...(undo ? { undo } : {}) },
+  ];
   setTimeout(() => dismiss(id), kind === 'danger' ? TOAST_ERROR_MS : TOAST_MS);
 };
 

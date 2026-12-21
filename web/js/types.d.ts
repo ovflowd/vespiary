@@ -266,6 +266,7 @@ export interface ChannelActions {
 
 /** A toast notification. */
 export interface Toast {
+  undo?: () => Promise<void>;
   id: number;
   kind: 'info' | 'ok' | 'danger';
   text: string;

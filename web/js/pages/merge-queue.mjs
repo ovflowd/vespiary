@@ -6,6 +6,7 @@ import { TruncatedText } from '../components/truncated-text.mjs';
 import { Badge, Empty, Card, ErrorNotice, Loaded } from '../components/ui.mjs';
 import { UserLink } from '../components/user-link.mjs';
 import { api } from '../lib/api.mjs';
+import { batchOptions } from '../lib/bulk.mjs';
 import { plural } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
@@ -117,8 +118,9 @@ export const MergePanel = ({ resource, projects }) =>
  * @param {string} action - Queue command
  * @param {string} id - Project or job
  * @param {object} extra - Target and command arguments
+ * @param {ReturnType<typeof batchOptions>} [options] - Selection audit
  */
-async function applyCommand(action, id, extra) {
+async function applyCommand(action, id, extra, options) {
   let outcome;
   if (action === 'reconcile') {
     outcome = await confirmOutcome(id, extra);
@@ -129,7 +131,7 @@ async function applyCommand(action, id, extra) {
   if (['approve', 'grant', 'reconcile'].includes(action)) {
     await signIn();
   }
-  await api.post('/merge-queue', { action, id, ...extra, outcome });
+  await api.post('/merge-queue', { action, id, ...extra, outcome }, options);
   return true;
 }
 
@@ -173,14 +175,31 @@ function commands(lane, reload) {
       }
     }
     try {
+      const options = [
+        'removeConfirmed',
+        'restorePriority',
+        'raiseSelected',
+      ].includes(action)
+        ? batchOptions(items.length)
+        : undefined;
       for (const item of items) {
+        const restore = action === 'restorePriority';
+        const command =
+          restore || action === 'raiseSelected' ? 'priority' : action;
         const args =
-          action === 'priority' ? { priority: item.priority + 1 } : {};
-        await applyCommand(action, item.id, {
-          base: lane.base,
-          ...args,
-          ...extra,
-        });
+          command === 'priority'
+            ? { priority: item.priority + Number(!restore) }
+            : {};
+        await applyCommand(
+          command === 'removeConfirmed' ? 'remove' : command,
+          item.id,
+          {
+            base: lane.base,
+            ...args,
+            ...extra,
+          },
+          options
+        );
       }
     } finally {
       await reload();

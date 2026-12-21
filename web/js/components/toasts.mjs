@@ -1,5 +1,5 @@
 import { html } from '../lib/html.mjs';
-import { dismiss, toasts } from '../lib/toast.mjs';
+import { dismiss, toasts, toastError } from '../lib/toast.mjs';
 import { Icon } from './icons.mjs';
 import { StartFailure } from './terms.mjs';
 
@@ -20,6 +20,22 @@ export const Toasts = () =>
           <p role=${item.kind === 'danger' ? 'alert' : undefined}>
             ${item.kind === 'danger' ? html`<${StartFailure} source=${{ error: item.text }} />` : item.text}
           </p>
+          ${
+            item.undo &&
+            html`<button
+              class="small"
+              onClick=${async () => {
+                dismiss(item.id);
+                try {
+                  await item.undo?.();
+                } catch (error) {
+                  toastError(error);
+                }
+              }}
+            >
+              Undo
+            </button>`
+          }
           <button
             type="button"
             class="ghost icon small"

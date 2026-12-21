@@ -79,6 +79,8 @@ export const STATUS_OPERATIONS = [
     id: 'changeNotifications',
     tag: 'Status',
     summary: 'Manage personal notifications and test delivery',
+    description:
+      'Use readSelected with up to 1000 visible keys and a read boolean to mark them read or undo that change. Required reviews are excluded.',
     roles: READ,
     projects: 'scoped',
     body: notificationChange,

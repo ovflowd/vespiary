@@ -11,6 +11,7 @@ import { PagingFooter, useCursorList } from '../components/paging.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
 import { PageHeader, Card, Empty, ErrorNotice } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
+import { batchOptions } from '../lib/bulk.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import {
@@ -271,9 +272,24 @@ const Results = ({ page }) => {
   return html`<${MemoryList}
     projects=${projects}
     items=${list.items}
+    pages=${list.pages}
     admin=${admin}
     personal=${personal}
     edit=${setEditing}
+    remove=${async (/** @type {any[]} */ items) => {
+      try {
+        const options = batchOptions(items.length);
+        for (const item of items) {
+          await api.post(
+            '/memories',
+            { action: 'delete', id: item.id },
+            options
+          );
+        }
+      } finally {
+        await page.refresh();
+      }
+    }}
     change=${page.change}
   />`;
 };

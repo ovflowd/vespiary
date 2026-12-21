@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { chatOpen, inboxOpen as open, toggleChat } from '../lib/chat.mjs';
 import { html } from '../lib/html.mjs';
+import { useInboxSelection } from '../lib/inbox-selection.mjs';
 import { useFeed } from '../lib/notification-feed.mjs';
 import { dockButton, useNarrow, useDockTransition } from './chat/dock.mjs';
 import { Modal } from './dialog.mjs';
@@ -23,7 +24,7 @@ import { ErrorNotice } from './ui.mjs';
 /** @import {Markup} from '../types.d.ts' */
 /** @typedef {{key:string,title:string,detail:string,at:number,path:string}} Line */
 /** @typedef {Line & {account?:{authKind:string,provider:string,lastErrorClass?:string,cooldownUntil?:number},requestedBy?:string,requesterPersonId?:string,kind:string,severity:string,projectId?:string,projectName?:string,personId?:string,personName?:string,read:boolean,review?:unknown,actionable?:boolean,occurrences?:number,summary?:string,history?:Line[]}} Entry */
-/** @typedef {(action:string,key?:string)=>void} Change */
+/** @typedef {(action:string,key?:string|string[],read?:boolean)=>unknown} Change */
 export const notificationTotals = observable({
   count: 0,
   critical: 0,
@@ -82,16 +83,15 @@ const day = at => {
 /** @param {{items:Entry[],change:Change,count?:number}} props - Visible rows and priority total
  * @returns {Markup} Priority notices and recent activity */
 export const Inbox = ({ items, change, count }) => {
+  const bulk = useInboxSelection(items, change, row => row.title);
   const byId = useInboxProjects(items);
   const attention = items.filter(row => row.actionable);
   const buckets = Map.groupBy(
     items.filter(row => !row.actionable),
     row => day(row.at)
   );
-  return html`<section
-      class="inbox-section inbox-attention"
-      aria-label="Needs attention"
-    >
+  return html`${bulk.bar}
+    <section class="inbox-section inbox-attention" aria-label="Needs attention">
       <h3>
         Needs attention
         <span class="count"
@@ -101,7 +101,7 @@ export const Inbox = ({ items, change, count }) => {
       ${
         attention.length
           ? html`<ul class="inbox-list" role="list">
-              ${attention.map(row => html`<${Row} key=${row.key} row=${row} project=${row.projectId && byId.get(row.projectId)} change=${change} />`)}
+              ${attention.map(row => html`<${Row} check=${bulk.check(row)} key=${row.key} row=${row} project=${row.projectId && byId.get(row.projectId)} change=${change} />`)}
             </ul>`
           : html`<p class="muted inbox-empty">Nothing needs your attention.</p>`
       }
@@ -115,7 +115,7 @@ export const Inbox = ({ items, change, count }) => {
                 html`<div key=${label}>
                   <h4 class="inbox-day">${label}</h4>
                   <ul class="inbox-list" role="list">
-                    ${rows.map(row => html`<${Row} key=${row.key} row=${row} project=${row.projectId && byId.get(row.projectId)} change=${change} />`)}
+                    ${rows.map(row => html`<${Row} check=${bulk.check(row)} key=${row.key} row=${row} project=${row.projectId && byId.get(row.projectId)} change=${change} />`)}
                   </ul>
                 </div>`
             )

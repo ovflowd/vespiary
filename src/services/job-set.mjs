@@ -4,7 +4,11 @@ import { z } from 'zod';
 
 import { conflict } from '#core/errors.mjs';
 
-import { HISTORY_STATES, MAX_DELETE_IDS } from './constants.mjs';
+import {
+  HISTORY_STATES,
+  MAX_DELETE_IDS,
+  MAX_JOB_SEARCH,
+} from './constants.mjs';
 
 export const bulkFields = {
   preview: z.literal(true).optional(),
@@ -24,6 +28,7 @@ export const removeSchema = z.union([
   z.strictObject({
     ...bulkFields,
     all: z.literal(true),
+    q: z.string().trim().min(1).max(MAX_JOB_SEARCH).optional(),
     project: z.string().min(1).optional(),
     state: z
       .union([z.enum(HISTORY_STATES), z.array(z.enum(HISTORY_STATES)).min(1)])

@@ -201,7 +201,7 @@ Counting costs one extra query per call, and a second one for a page asked for w
     summary: 'Delete finished jobs from the history',
     description: `\`{ "ids": [...] }\` (at most 1000) deletes the jobs named; \`{ "all": true, "project", "state" }\` deletes every one that matches, where \`all\` must be there so an empty body cannot delete the whole history, and \`state\` is one or more of \`succeeded\`, \`failed\` and \`cancelled\` (all three by default). Queued, running and parked jobs are never deleted. The answer is \`{ "deleted", "ids" }\`, with at most 1000 of the deleted ids.
 
-The optional project must be an ID. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).
+The optional project must be an ID. The optional q uses the same text search as the job list. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).
 
 A deleted job's stored result and samples go with it; its token usage stays in the usage totals, and its events and audit entries age out as usual. The janitor of the node that ran it removes the job's folder and its idle, clean worktree on its next full pass; a satellite, whose store does not know the job, only drops its logs after the retention. A review's \`parentId\` or a rerun's \`metadata.rerunOf\` that named a deleted job then names a job that is not found.`,
     roles: ADMIN,

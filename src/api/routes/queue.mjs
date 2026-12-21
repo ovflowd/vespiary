@@ -19,6 +19,7 @@ import {
   actorOf,
   audit,
   authOf,
+  batchAudit,
   idParams,
   jobSearchQuery,
   mountRoutes,
@@ -261,7 +262,7 @@ const cancelJob = async (ctx, request) => {
   await audit(ctx.services, request, {
     action: 'job.cancel',
     target: id,
-    data: body,
+    data: { ...body, batch: batchAudit(request) },
   });
 
   return mutationResult(ctx, request, job);
@@ -287,7 +288,11 @@ const control = action =>
         : ctx.services.queue[action](id, actorOf(request), { release });
     const job = await pending;
 
-    await audit(ctx.services, request, { action: `job.${action}`, target: id });
+    await audit(ctx.services, request, {
+      action: `job.${action}`,
+      target: id,
+      data: { batch: batchAudit(request) },
+    });
 
     return mutationResult(ctx, request, job);
   };
@@ -324,6 +329,7 @@ const rerunJob = async (ctx, request, reply) => {
     target: job.id,
     data: {
       rerunOf: id,
+      batch: batchAudit(request),
       project: job.projectId,
       title: job.title,
       approvalRef,
@@ -412,7 +418,7 @@ const setPriority = async (ctx, request) => {
   await audit(ctx.services, request, {
     action: 'job.priority',
     target: id,
-    data: { priority },
+    data: { priority, batch: batchAudit(request) },
   });
 
   return mutationResult(ctx, request, job);

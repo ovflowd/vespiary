@@ -68,10 +68,10 @@ export const useInboxProjects = items => {
 };
 
 /**
- * @param {{row:Entry,project?:import('./project-link.mjs').Project,change:Change}} props - Notice, its resolved project and state writer
+ * @param {{row:Entry,check?:import('../types.d.ts').Markup,project?:import('./project-link.mjs').Project,change:Change}} props - Notice, its resolved project and state writer
  * @returns {Markup} A single destination with independent controls
  */
-export const Row = ({ row, project, change }) => {
+export const Row = ({ row, project, change, check }) => {
   const [expanded, expand] = useState(false);
   /** Follow the target even when saving the read state fails. */
   const visit = () => {
@@ -90,6 +90,7 @@ export const Row = ({ row, project, change }) => {
     /></span>
     <div class="inbox-copy">
       <div class="inbox-line">
+        ${check}
         <strong
           ><span class="sr-only"
             >${row.read ? 'Read' : 'Unread'}, ${row.severity}, ${row.kind}. </span

@@ -151,7 +151,14 @@ const deleteJobs = async (ctx, request) => {
     action: 'jobs.delete',
     target: 'project' in body ? (body.project ?? null) : null,
     data: {
-      ...('ids' in body ? {} : body),
+      ...('ids' in body
+        ? { scope: 'selected', selected: body.ids }
+        : {
+            scope: 'matching',
+            project: body.project,
+            state: body.state,
+            q: body.q,
+          }),
       deleted: result.deleted,
       ids: result.ids.slice(0, AUDIT_DELETED_IDS),
     },

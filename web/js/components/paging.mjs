@@ -345,7 +345,13 @@ export const useCursorList = (key, read, events) => {
     },
     base?.budget
   );
-  return { ...resource, data: base, items, paging };
+  return {
+    ...resource,
+    data: base,
+    items,
+    paging,
+    pages: { items, key, next: paging.next, read, total: base?.total },
+  };
 };
 
 /**

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { groupAlerts, plain } from '../lib/alerts.mjs';
+import { useBulk } from '../lib/bulk.mjs';
 import { bytes, dateTime } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
@@ -135,8 +136,8 @@ const Action = ({ group, bulk }) => {
   return html`<a class="button small" href=${href(destination)}>${label}</a>`;
 };
 
-/** @param {{group:AlertGroup,names:Names}} props - A single disclosure */
-const Row = ({ group, names }) => {
+/** @param {{group:AlertGroup,names:Names,check?:import("../types.d.ts").Markup}} props - A single disclosure */
+const Row = ({ group, names, check }) => {
   const { events, severity, title, ready, resolved } = group;
   const [event] = events;
   const [open, toggle] = useState(false);
@@ -149,6 +150,7 @@ const Row = ({ group, names }) => {
     class=${`alert-item ${severity}${resolved ? ' resolving' : ''}`}
   >
     <div class="alert-line">
+      ${check}
       <${TruncatedText} composite text=${label}
         ><button
           class="ghost alert-toggle"
@@ -219,18 +221,24 @@ export const Alerts = ({ events, names, full = false }) => {
       : (!g.resolved || fading.has(g.events[0].id)) &&
         (filter === 'All' || Boolean(g.action) === (filter === 'Needs action'))
   );
+  const bulk = useBulk(
+    'alerts',
+    visible,
+    g => g.key,
+    g => g.title
+  );
   return html`<${Card}
     class="alerts"
     title=${html`Alerts <${Badge}>${active.length}<//>`}
     actions=${html`<${FilterChips} label="Filter alerts" chips=${(full ? ['All', 'Needs action', 'Info', 'History'] : ['All', 'Needs action', 'Info']).map(value => ({ value, label: value }))} value=${filter} onChange=${setFilter} />`}
   >
     ${full ? html`<label>Search alerts<input type="search" value=${query} onInput=${(/** @type {any} */ e) => search(e.currentTarget.value)} /></label>` : null}
-    ${
+    ${full && bulk.bar()}${
       visible.length
         ? html`<ul
             class=${filter === 'History' ? 'alert-list history' : 'alert-list'}
           >
-            ${visible.slice(0, full ? undefined : 6).map(group => html`<${Row} key=${group.key} group=${group} names=${names} />`)}
+            ${visible.slice(0, full ? undefined : 6).map(group => html`<${Row} check=${full && bulk.check(group)} key=${group.key} group=${group} names=${names} />`)}
           </ul>`
         : html`<p class="muted">
             No alerts${filter === 'All' && !query ? '' : ' match this filter'}.

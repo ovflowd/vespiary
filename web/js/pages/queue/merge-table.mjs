@@ -1,5 +1,6 @@
 import { useRef, useState } from 'preact/hooks';
 
+import { BulkActionBar } from '../../components/bulk-action-bar.mjs';
 import { CopyButton } from '../../components/buttons.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
@@ -15,7 +16,7 @@ import { duration } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { approval } from '../../lib/merge-queue.mjs';
 import { href, jobPath, location } from '../../lib/router.mjs';
-import { toastError } from '../../lib/toast.mjs';
+import { toast, toastError } from '../../lib/toast.mjs';
 import { sourceIcon } from '../projects/sources.mjs';
 import { useSelection } from './selection.mjs';
 
@@ -49,7 +50,7 @@ export function MergeTable(props) {
   const move = mover(waiting, run);
   const eligible = entries.filter(removable);
   const extra = 'merge-extra';
-  return html`${bulkActions(selected, run)}
+  return html`${bulkActions(selected, { run, lane }, eligible, selection)}
     <${DataTable}
       caption=${`${(history ? 'Landed on ' : 'Merge queue for ') + lane.name} → ${lane.base}`}
       columns=${[
@@ -168,27 +169,43 @@ function mover(waiting, run) {
 }
 
 /** @param {any[]} selected - Editable entries
- * @param {TableProps['run']} run - Apply commands */
-function bulkActions(selected, run) {
+ * @param {Pick<TableProps,'run'|'lane'>} props - Lane commands
+ * @param {any[]} eligible - Removable entries
+ * @param {ReturnType<typeof useSelection>} selection - Lane selection
+ */
+function bulkActions(selected, { run, lane }, eligible, selection) {
   const raise = selected.filter(
     e => e.state === 'waiting' && e.priority < 1000
   );
-
-  return html`${
-    selected.length > 0 &&
-    html`<div class="row merge-toolbar">
-      <span role="status">${selected.length} selected</span>
-      ${raise.length > 0 && html`<${RowAction} labelled icon="top" title=${`Raise priority (${raise.length})`} label="Raise priority of selected waiting entries" onClick=${() => run('priority', raise)} />`}
-      <${RowAction}
-        labelled
-        danger
-        icon="trash"
-        title="Remove selected"
-        label="Remove selected"
-        onClick=${() => run('remove', selected)}
-      />
-    </div>`
-  } `;
+  /** Clears this lane. */
+  const clear = () => selection.pickAll([...selection.ids], false);
+  /** Raises only waiting entries below the maximum. */
+  async function increase() {
+    await run('raiseSelected', raise);
+    clear();
+    toast('Priority raised.', 'ok', async () => {
+      await run('restorePriority', raise);
+    });
+  }
+  return html`<${BulkActionBar}
+    count=${selected.length}
+    total=${eligible.length}
+    clear=${clear}
+    selectAll=${() =>
+      selection.pickAll(
+        eligible.map(e => e.id),
+        true
+      )}
+    actions=${[{ icon: 'top', label: 'Raise priority', count: raise.length, reason: raise.length ? null : 'Select waiting entries below maximum priority.', run: increase }]}
+    remove=${{
+      description: `Remove entries from the merge queue for ${lane.name} → ${lane.base}. Jobs and branches are kept.`,
+      /** @param {boolean} all - Entire lane */
+      run: async all => {
+        await run('removeConfirmed', all ? eligible : selected);
+        clear();
+      },
+    }}
+  />`;
 }
 
 /** @param {RowProps} props - Waiting work and drop target */

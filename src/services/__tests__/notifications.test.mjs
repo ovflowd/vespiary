@@ -68,6 +68,23 @@ it('scopes before counting, keeps decisions separate and drops resolved approval
   });
   assert.equal(read.items[0]?.read, true);
   assert.equal(read.count, 0);
+  const undone = await notifications(s, all, now, {
+    ...page,
+    change: { action: 'readSelected', keys: [key], read: false },
+  });
+  assert.equal(undone.items[0]?.read, false);
+  await assert.rejects(
+    notifications(s, limited, now, {
+      ...page,
+      change: { action: 'readSelected', keys: [key], read: true },
+    }),
+    { code: 'E_NOT_FOUND' }
+  );
+  const selected = await notifications(s, all, now, {
+    ...page,
+    change: { action: 'readSelected', keys: [key], read: true },
+  });
+  assert.equal(selected.items[0]?.read, true);
   const muted = await notifications(s, all, now, {
     ...page,
     change: { action: '1h', key },

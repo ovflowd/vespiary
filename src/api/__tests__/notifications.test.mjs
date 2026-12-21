@@ -117,3 +117,31 @@ it('counts only human requests in the sidebar and bell and protects standing ans
   const entry = await expectJson(saved, 200);
   assert.deepEqual(entry.value, update);
 });
+
+it('audits the selected notification keys and undoes only their read state', async () => {
+  await using d = await startTestDaemon();
+  await d.services.requests.post({
+    text: 'May I have the access token?',
+    fromLabel: 'Reviewer',
+    source: 'mcp',
+  });
+  const response = await d.adminFetch('/api/v1/notifications');
+  const inbox = await expectJson(response, 200);
+  const key = inbox.items[0].key;
+  for (const read of [true, false]) {
+    const result = await d.adminFetch('/api/v1/notifications', {
+      method: 'POST',
+      body: { action: 'readSelected', keys: [key], read },
+    });
+    const changed = await expectJson(result, 200);
+    assert.equal(changed.items[0].read, read);
+    const entries = await d.services.audit.list({
+      action: read ? 'notifications.read' : 'notifications.unread',
+    });
+    assert.deepEqual(entries[0]?.data, {
+      scope: 'selected',
+      ids: [key],
+      count: 1,
+    });
+  }
+});

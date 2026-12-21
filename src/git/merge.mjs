@@ -170,7 +170,7 @@ async function fix(ctx, lane, job, actor) {
   e.fix = child.id;
 }
 /** @param {ModuleContext} ctx - Daemon
- * @param {z.infer<typeof controls> & {enrollment?:Enrollment}} input - Validated command
+ * @param {z.infer<typeof controls> & {enrollment?:Enrollment,batch?:{id:string,requested:number}}} input - Validated command
  * @param {string} actor - Caller
  * @param {boolean} owner - Owner session or local socket */
 export async function control(ctx, input, actor, owner) {

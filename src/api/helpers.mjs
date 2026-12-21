@@ -149,3 +149,18 @@ export const samplesQuery = z.object({
   since: z.coerce.number().int().min(0).optional(),
   limit: z.coerce.number().int().min(1).max(MAX_SAMPLES).optional(),
 });
+
+const batchHeader = z
+  .string()
+  .regex(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/[1-9]\d{0,7}$/);
+/** Client correlation only. Each successful audit target identifies the actual
+ * record changed, even when a batch stops partway through.
+ * @param {FastifyRequest} request - Individual authorized command */
+export function batchAudit(request) {
+  const parsed = batchHeader.safeParse(request.headers?.['x-vespiary-batch']);
+  if (!parsed.success) {
+    return undefined;
+  }
+  const [id, count] = parsed.data.split('/');
+  return { id, requested: Number(count) };
+}

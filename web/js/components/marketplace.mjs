@@ -1,3 +1,4 @@
+import { useBulk } from '../lib/bulk.mjs';
 import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { browse } from '../lib/marketplace.mjs';
@@ -101,28 +102,37 @@ export const browseQuery = (raw, categories, filters) => {
 };
 
 /**
- * @param {{items:Listing[],path:string,query:URLSearchParams}} props - Visible entries
+ * @param {{items:Listing[],all?:Listing[],path:string,query:URLSearchParams}} props - Visible entries
  * @returns {Markup} Links back to the same catalogue state
  */
-export const Results = ({ items, path, query }) => html`
-  <div class="market-list">
-    ${items.map(
-      item =>
-        html`<a
-          class="market-entry"
-          href=${item.destination ? href(item.destination) : catalogueHref(`${item.path ?? path}/${encodeURIComponent(item.id)}`, query)}
-        >
-          <${IntegrationIcon} kind=${item.icon} group=${item.category} />
-          <span class="market-copy"
-            ><strong>${item.name}</strong
-            ><span class="muted small">${item.description}</span
-            ><${Tags} item=${item}
-          /></span>
-          <span class="small muted market-meta">${item.meta}</span></a
-        >`
-    )}
-  </div>
-`;
+export const Results = ({ items, all = items, path, query }) => {
+  const bulk = useBulk(
+    'marketplace',
+    all,
+    i => [i.path, i.id].join('/'),
+    i => i.name
+  );
+  return html`${bulk.bar()}
+    <div class="market-list">
+      ${items.map(
+        item =>
+          html`<div class="bulk-card">
+            ${bulk.check(item)}<a
+              class="market-entry"
+              href=${item.destination ? href(item.destination) : catalogueHref(`${item.path ?? path}/${encodeURIComponent(item.id)}`, query)}
+            >
+              <${IntegrationIcon} kind=${item.icon} group=${item.category} />
+              <span class="market-copy"
+                ><strong>${item.name}</strong
+                ><span class="muted small">${item.description}</span
+                ><${Tags} item=${item}
+              /></span>
+              <span class="small muted market-meta">${item.meta}</span></a
+            >
+          </div>`
+      )}
+    </div> `;
+};
 
 /**
  * @param {number} limit - Current page boundary
@@ -205,6 +215,17 @@ const ActiveFilters = ({ query, filters, categories, categoryLabel, path }) => {
     }
   `;
 };
+const defaultFilters = {
+  state: {
+    label: 'Status',
+    values: { '': 'All', installed: 'Installed', available: 'Available' },
+  },
+  sort: {
+    label: 'Sort',
+    values: { '': 'Popular locally', newest: 'Newest checks', name: 'Name' },
+  },
+};
+
 /**
  * Compact, searchable catalogue with shareable filters.
  * @param {BrowseProps} props - Entries and available filters
@@ -218,16 +239,7 @@ export const Marketplace = ({
   paginated = false,
   compact,
   categoryLabel = 'Category',
-  filters = {
-    state: {
-      label: 'Status',
-      values: { '': 'All', installed: 'Installed', available: 'Available' },
-    },
-    sort: {
-      label: 'Sort',
-      values: { '': 'Popular locally', newest: 'Newest checks', name: 'Name' },
-    },
-  },
+  filters = defaultFilters,
   query: raw = location.value.query,
 }) => {
   const query = browseQuery(raw, categories, filters);
@@ -262,6 +274,7 @@ export const Marketplace = ({
       fallback=${html`<${Empty} title="No matches"><a href=${href(path)}>Clear filters</a><//>`}
     >
       ${paginated ? page.anchor : null}<${Results}
+        all=${results}
         items=${paginated ? page.items : results.slice(0, limit)}
         path=${path}
         query=${query}

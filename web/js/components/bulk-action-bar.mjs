@@ -1,0 +1,385 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+
+import { html } from '../lib/html.mjs';
+import { toastError } from '../lib/toast.mjs';
+import { Modal } from './dialog.mjs';
+import { Icon } from './icons.mjs';
+
+/** @typedef {{label:string,icon:string,run:()=>unknown,reason?:string|null,count?:number|null}} BulkAction */
+/** @typedef {{count:number,expected:string}} Preview */
+/** @typedef {{description:string,preview?:(all:boolean)=>Promise<Preview>,run:(all:boolean,expected?:string)=>Promise<void>,selectedReason?:string,allReason?:string}} Removal */
+/** @typedef {{count:number,total:number,clear:()=>void,selectAll:()=>unknown,actions:BulkAction[],remove?:Removal,busy?:boolean,more?:boolean}} Props */
+
+/** @param {number} count - Number of records */
+const format = count => count.toLocaleString('en-US');
+
+/** @param {boolean} all - Entire filtered set
+ * @param {number} count - Affected records */
+export const confirmationText = (all, count) =>
+  all && count > 100 ? String(count) : '';
+
+/** Capture the server snapshot while the user is reviewing the scope.
+ * @param {Removal} remove - Permitted deletion
+ * @param {boolean} all - Entire result
+ * @param {number} count - Live size */
+function usePreview(remove, all, count) {
+  const [result, set] = useState(
+    /** @type {{key:string,data?:Preview,error?:string}|null} */ (null)
+  );
+  const key = JSON.stringify([all, count]);
+  const blocked = all ? remove.allReason : remove.selectedReason;
+  useEffect(() => {
+    let current = true;
+    /** Read only the active segment, discarding late responses. */
+    async function load() {
+      if (!remove.preview || blocked) {
+        return;
+      }
+      set(null);
+      try {
+        const data = await remove.preview(all);
+        if (current) {
+          set({ key, data });
+        }
+      } catch (error) {
+        if (current) {
+          set({ key, error: /** @type {Error} */ (error).message });
+        }
+      }
+    }
+    void load();
+    return () => {
+      current = false;
+    };
+  }, [key, blocked]);
+  if (!remove.preview || blocked) {
+    return { size: count, blocked };
+  }
+  const snapshot = result?.key === key ? result : null;
+  if (!snapshot?.data) {
+    return {
+      size: count,
+      blocked: true,
+      note: snapshot?.error ?? 'Checking scope…',
+    };
+  }
+  const { count: size, expected } = snapshot.data;
+  const note =
+    size === count
+      ? ''
+      : `Only ${size} jobs are eligible. Jobs under review are kept.`;
+  return {
+    size,
+    expected,
+    blocked: false,
+    note,
+  };
+}
+
+/** @param {Removal} remove - Scope restrictions
+ * @param {string} [note] - Preview status */
+function scopeNotes(remove, note) {
+  return html`${[remove.allReason, remove.selectedReason, note].filter(Boolean).map(text => html`<p>${text}</p>`)}`;
+}
+
+/** @param {Props & {remove:Removal,close:()=>void}} props - Live scope and deletion command */
+function DeleteDialog({ count, total, remove, close }) {
+  const [all, setAll] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const target = all ? total : count;
+  const { size, expected, blocked, note } = usePreview(remove, all, target);
+  const required = confirmationText(all, size);
+  const disabled = !size || blocked || (required && typed !== required);
+  /** Executes the scope shown in the dialog. */
+  async function submit() {
+    if (disabled || saving) {
+      return;
+    }
+    setSaving(true);
+    try {
+      await remove.run(all, expected);
+      close();
+    } catch (err) {
+      setError(/** @type {Error} */ (err).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return html`<${Modal}
+    open
+    title="Delete records?"
+    busy=${saving}
+    onSubmit=${submit}
+    onClose=${close}
+  >
+    <div class="bulk-scope" role="group" aria-label="Delete scope">
+      ${[false, true].map(
+        value =>
+          html`<button
+            type="button"
+            aria-pressed=${String(value === all)}
+            disabled=${value ? Boolean(remove.allReason) : Boolean(remove.selectedReason)}
+            onClick=${() => {
+              setAll(value);
+              setTyped('');
+              setError('');
+            }}
+          >
+            ${value ? `All ${format(total)} matching the current filters` : `${format(count)} selected`}
+          </button>`
+      )}
+    </div>
+    ${scopeNotes(remove, note)}
+    <p>${remove.description}</p>
+    ${required && html`<label>Type ${required} to confirm<input inputmode="numeric" autocomplete="off" value=${typed} onInput=${(/** @type {any} */ e) => setTyped(e.currentTarget.value)} /></label>`}
+    ${error && html`<p role="alert">${error}</p>`}
+    <div class="row">
+      <button type="button" onClick=${close}>Cancel</button
+      ><button type="submit" class="danger" disabled=${Boolean(disabled)}>
+        Delete ${format(size)}
+      </button>
+    </div>
+  <//>`;
+}
+
+/** @param {KeyboardEvent} event - Page shortcut
+ * @param {{current:HTMLElement|null}} root - Active bar */
+function ignoreShortcut(event, root) {
+  if (
+    !root.current?.isConnected ||
+    event.defaultPrevented ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    document.querySelector('dialog[open]')
+  ) {
+    return true;
+  }
+  const target = /** @type {HTMLElement} */ (event.target);
+  if (
+    target.closest?.(
+      'textarea,select,input:not([type=checkbox]),[contenteditable=true]'
+    )
+  ) {
+    return true;
+  }
+  if (
+    document.querySelectorAll('.bulk-bar').length > 1 &&
+    !root.current?.parentElement?.contains(target)
+  ) {
+    return true;
+  }
+  return false;
+}
+/** Coordinates trigger focus and arrow navigation. */
+function useNavigation() {
+  const [open, show] = useState(false);
+  const root = useRef(/** @type {HTMLDivElement|null} */ (null));
+  const trigger = useRef(/** @type {HTMLButtonElement|null} */ (null));
+  const last = useRef(false);
+
+  /** Returns the current menu's keyboard stops. */
+  const buttons = () =>
+    Array.from(root.current?.querySelectorAll('button[role=menuitem]') ?? [])
+      .filter(b => b.getClientRects().length)
+      .map(b => /** @type {HTMLButtonElement} */ (b));
+  useLayoutEffect(() => {
+    if (open) {
+      buttons()
+        .at(last.current ? -1 : 0)
+        ?.focus();
+    }
+  }, [open]);
+  /** @param {KeyboardEvent} e - Arrow navigation */
+  function navigate(e) {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+      return;
+    }
+    e.preventDefault();
+    last.current = ['ArrowUp', 'End'].includes(e.key);
+    if (!open) {
+      show(true);
+      return;
+    }
+    const items = buttons();
+    const i = items.indexOf(
+      /** @type {HTMLButtonElement} */ (document.activeElement)
+    );
+    const edge = e.key === 'Home' ? 0 : -1;
+    const index =
+      e.key === 'Home' || e.key === 'End'
+        ? edge
+        : (i + (last.current ? -1 : 1)) % items.length;
+    items.at(index)?.focus();
+  }
+  return { root, trigger, last, navigate, open, show };
+}
+/** @param {ReturnType<typeof useNavigation>} nav - Menu focus
+ * @param {Props} props - Selection
+ * @param {boolean} disabled - Action or dialog in progress
+ * @param {(value:boolean)=>void} confirm - Open deletion */
+function useShortcuts(
+  { root, trigger, open, show },
+  { clear, remove },
+  disabled,
+  confirm
+) {
+  useLayoutEffect(() => {
+    /** @param {KeyboardEvent} event - Page shortcut */
+    function key(event) {
+      if (disabled || ignoreShortcut(event, root)) {
+        return;
+      }
+      if (event.key === 'Escape') {
+        if (open) {
+          show(false);
+          trigger.current?.focus();
+        } else {
+          clear();
+        }
+      } else if (event.key === 'Delete' && remove) {
+        show(false);
+        confirm(true);
+      } else {
+        return;
+      }
+      event.preventDefault();
+    }
+    /** @param {Event} e - Click or focus leaving the bar */
+    function outside(e) {
+      if (!root.current?.contains(/** @type {Node} */ (e.target))) {
+        show(false);
+      }
+    }
+    document.addEventListener('keydown', key);
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    return () => {
+      document.removeEventListener('keydown', key);
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+    };
+  });
+}
+/** @param {BulkAction} action - Menu entry
+ * @param {number} count - Selection size
+ * @param {(action:BulkAction)=>Promise<void>} invoke - Activate item */
+function menuItem(action, count, invoke) {
+  return html`<button
+    type="button"
+    role="menuitem"
+    class="ghost"
+    tabindex="-1"
+    aria-description=${action.reason || undefined}
+    aria-disabled=${String(Boolean(action.reason))}
+    onClick=${() => invoke(action)}
+  >
+    <${Icon} name=${action.icon} />${action.label}<span
+      >${action.count === null ? '' : format(action.count ?? count)}</span
+    >
+  </button>`;
+}
+/** @param {Props & {nav:ReturnType<typeof useNavigation>,disabled:boolean,lock:(value:boolean)=>void,confirm:(value:boolean)=>void}} props - Commands and menu controls */
+function Menu({
+  count,
+  total,
+  more,
+  actions,
+  remove,
+  selectAll,
+  nav,
+  disabled,
+  lock,
+  confirm,
+}) {
+  const { trigger, last, navigate, open, show } = nav;
+  /** Opens the scope chooser. */
+  const choose = () => confirm(true);
+  /** @param {BulkAction} action - Chosen operation */
+  async function invoke(action) {
+    if (action.reason || disabled) {
+      return;
+    }
+    show(false);
+    trigger.current?.focus();
+    lock(true);
+    try {
+      await action.run();
+    } catch (error) {
+      toastError(error);
+    } finally {
+      lock(false);
+    }
+  }
+  /** @param {BulkAction} action - Visible command */
+  const item = action => menuItem(action, count, invoke);
+  return html`
+    <div class="bulk-trigger" onKeyDown=${navigate}>
+      <button
+        type="button"
+        ref=${trigger}
+        disabled=${disabled}
+        aria-label="Actions"
+        aria-haspopup="menu"
+        aria-expanded=${String(open)}
+        onClick=${() => {
+          last.current = false;
+          show(!open);
+        }}
+      >
+        <span>Actions</span><${Icon} name="down" /><i
+          ><${Icon} name="more"
+        /></i>
+      </button>
+      ${
+        open &&
+        html`<div role="menu" aria-label="Selection actions" class="bulk-menu">
+          ${(more || total > count) && html`<div class="bulk-mobile">${item({ label: 'Select all matching', icon: 'check', count: more ? null : total, run: selectAll })}</div>`}
+          ${actions.map(item)}
+          ${remove && html`<div class="bulk-delete">${item({ label: 'Delete…', icon: 'trash', run: choose, count: remove.selectedReason ? total : count })}</div>`}
+        </div>`
+      }
+    </div>
+  `;
+}
+/** @param {Props} props - Selection and permitted operations */
+function Bar(props) {
+  const { count, total, remove, clear, selectAll, busy, more } = props;
+
+  const [dialog, confirm] = useState(false);
+  const [running, lock] = useState(false);
+  const nav = useNavigation();
+  const { root } = nav;
+  const disabled = busy || running;
+  const label = more
+    ? 'Select all matching'
+    : `Select all ${format(total)} matching`;
+  useShortcuts(nav, props, Boolean(disabled || dialog), confirm);
+  return html`<div
+    class="bulk-bar"
+    ref=${root}
+    role="group"
+    aria-label="Bulk actions"
+  >
+    <span class="bulk-chip"
+      ><span role="status">${format(count)} selected</span
+      ><button
+        type="button"
+        class="small ghost icon"
+        disabled=${disabled}
+        aria-label="Clear selection"
+        onClick=${clear}
+      >
+        <${Icon} name="close" /></button
+    ></span>
+    ${(more || total > count) && html`<button type="button" class="ghost small bulk-all" disabled=${disabled} onClick=${selectAll}>${label}</button>`}
+    <${Menu} ...${props} ...${{ nav, disabled, lock, confirm }} />
+    ${dialog && remove && html`<${DeleteDialog} ...${props} close=${() => confirm(false)} />`}
+  </div>`;
+}
+
+/** @param {Props} props - Only mount shortcuts while rows are selected. */
+export const BulkActionBar = props =>
+  props.count ? html`<${Bar} ...${props} />` : null;

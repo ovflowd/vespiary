@@ -16,7 +16,7 @@ import {
 import { inboxOwner } from '../auth/event-filter.mjs';
 import { requireRead } from '../auth/guard.mjs';
 import { readScope, requestPosterOf } from '../auth/scope.mjs';
-import { authOf, mountRoutes, validate } from '../helpers.mjs';
+import { audit, authOf, mountRoutes, validate } from '../helpers.mjs';
 
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
@@ -272,6 +272,18 @@ const getStatus = async (ctx, request) => {
   };
 };
 
+/** @param {FastifyRequest} request - Caller and notification change */
+function inboxAction(request) {
+  const change =
+    request.method === 'POST'
+      ? validate(notificationChange, request.body, 'body')
+      : undefined;
+  if (change?.action === 'test' && !authOf(request).personId) {
+    throw forbidden('Sign in with a linked profile to test delivery.');
+  }
+  return change;
+}
+
 /**
  * Resolve visibility before reading personal state.
  * @param {RouteContext} ctx - Daemon
@@ -285,13 +297,7 @@ const inbox = async (ctx, request) => {
     ? ctx.services.people.get(personId, { idOnly: true })
     : Promise.resolve(undefined));
   const projectIds = await readScope(ctx.services, auth);
-  const change =
-    request.method === 'POST'
-      ? validate(notificationChange, request.body, 'body')
-      : undefined;
-  if (change?.action === 'test' && !auth.personId) {
-    throw forbidden('Sign in with a linked profile to test delivery.');
-  }
+  const change = inboxAction(request);
   const page = await notifications(
     ctx.services,
     {
@@ -311,6 +317,13 @@ const inbox = async (ctx, request) => {
       change: change?.action === 'test' ? undefined : change,
     }
   );
+  if (change?.action === 'readSelected') {
+    const ids = [...new Set(change.keys)];
+    await audit(ctx.services, request, {
+      action: change.read ? 'notifications.read' : 'notifications.unread',
+      data: { scope: 'selected', ids, count: ids.length },
+    });
+  }
   if (!auth.personId) {
     return page;
   }

@@ -99,7 +99,7 @@ const feedOptions = {
  * @returns Data and paging controls */
 export const useFeed = filters => {
   const visible = open.value;
-  const queue = useRef(Promise.resolve());
+  const queue = useRef(/** @type {Promise<unknown>} */ (Promise.resolve()));
   const sequence = useRef(0);
   const committed = useRef(0);
   const [pending, setPending] = useState(/** @type {Decision[]} */ ([]));
@@ -117,20 +117,19 @@ export const useFeed = filters => {
     [visible, filters],
     feedOptions
   );
-  useEffect(() => {
-    const stop = subscribe('notification.read', () => void reload());
-    return () => {
-      stop();
-    };
-  }, [reload]);
+  useReadEvents(reload);
   const { items, paging } = useOlderPages(
     data ?? filters,
     data,
     (cursor, signal) => read(filters, cursor, signal)
   );
   /** @param {string} action - Personal change
-   * @param {string} [key] - Notice or kind */
-  const change = (action, key) => {
+   * @param {string|string[]} [key] - Notice, selection or kind
+   * @param {boolean} [desired] - Desired read state */
+  const change = (action, key, desired) => {
+    if (Array.isArray(key)) {
+      return writeSelection(queue, key, desired, reload);
+    }
     sequence.current += 1;
     const decision = { action, key, revision: sequence.current };
     if (['read', 'unread', 'readAll'].includes(action)) {
@@ -161,3 +160,34 @@ export const useFeed = filters => {
   const view = optimisticFeed(data, items, pending, filters);
   return { ...view, error, reload, paging, change };
 };
+
+/** @param {()=>Promise<void>} reload - Refresh the feed */
+function useReadEvents(reload) {
+  useEffect(() => {
+    const stop = subscribe('notification.read', () => void reload());
+    return () => {
+      stop();
+    };
+  }, [reload]);
+}
+
+/** @param {{current:Promise<unknown>}} queue - Pending changes
+ * @param {string[]} keys - Selected notices
+ * @param {boolean|undefined} desired - Desired read state
+ * @param {()=>Promise<void>} reload - Refresh the feed */
+function writeSelection(queue, keys, desired, reload) {
+  const previous = queue.current;
+  /** Keep later changes running if this selection fails. */
+  async function write() {
+    await previous;
+    await api.post('/notifications', {
+      action: 'readSelected',
+      keys,
+      read: desired,
+    });
+    await reload();
+  }
+  const result = write();
+  queue.current = Promise.allSettled([result]);
+  return result;
+}

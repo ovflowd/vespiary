@@ -22,6 +22,7 @@ import {
   kindsLabelled,
   stateLabel,
 } from '../../lib/approvals.mjs';
+import { useBulk } from '../../lib/bulk.mjs';
 import { DECIDED_APPROVAL_STATES } from '../../lib/constants.mjs';
 import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
@@ -51,12 +52,12 @@ const DECISION_OPTIONS = [
 /**
  * One decided approval in the history table.
  *
- * @param {{ approval: any }} props - The approval
+ * @param {{ approval: any,check:Markup }} props - The approval
  * @returns {Markup} The row
  */
-const HistoryRow = ({ approval }) => {
+const HistoryRow = ({ approval, check }) => {
   return html`<tr>
-    <td><${ApprovalState} state=${approval.state} /></td>
+    <td>${check}<${ApprovalState} state=${approval.state} /></td>
     <th scope="row">
       <a href=${href(approvalPath(approval.ref))}
         ><${ApprovalKind} kind=${approval.kind} /></a
@@ -175,6 +176,12 @@ export const HistoryView = ({ state }) => {
     ['approval.*']
   );
   const { items, paging } = history;
+  const bulk = useBulk(
+    'approvals',
+    history.pages,
+    i => i.id,
+    i => `${i.kind} ${i.ref}`
+  );
   return html`<${FilterBar}
       label="Filter decisions"
       summary=${html`<${Count} shown=${items.length} more=${Boolean(paging.next)} />`}
@@ -201,14 +208,14 @@ export const HistoryView = ({ state }) => {
         onClear=${() => setQuery({ state: null, q: null })}
       />`}
     >
-      <${DataTable}
+      ${bulk.bar()}<${DataTable}
         busy=${history.loading}
         paging=${history.loading ? null : paging}
         card=${true}
         caption="Decided approvals, newest first"
         columns=${COLUMNS}
       >
-        ${items.map(approval => html`<${HistoryRow} key=${approval.id} approval=${approval} />`)}
+        ${items.map(approval => html`<${HistoryRow} check=${bulk.check(approval)} key=${approval.id} approval=${approval} />`)}
       <//>
     <//>`;
 };

@@ -197,6 +197,7 @@ const write = async (deps, p, q) => {
     via: p.via,
     action: `memory.${action}`,
     target: id,
+    data: p.batch ? { batch: p.batch } : undefined,
   });
   return id;
 };

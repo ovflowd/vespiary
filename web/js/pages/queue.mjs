@@ -23,7 +23,8 @@ import { deniedReason, isAdmin, isProjectLimited } from '../lib/rights.mjs';
 import { location, setQuery } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
 import { useMergeQueue, MergePanel } from './merge-queue.mjs';
-import { DeleteButtons, HISTORY_STATES } from './queue/history.mjs';
+import { JobBulk } from './queue/bulk.mjs';
+import { HISTORY_STATES } from './queue/history.mjs';
 import { JobRow } from './queue/job-row.mjs';
 import { useJobs } from './queue/jobs.mjs';
 import {
@@ -32,7 +33,7 @@ import {
   readQuery,
 } from './queue/query.mjs';
 import { QueueFilters } from './queue/queue-filters.mjs';
-import { useMatching, useSelection } from './queue/selection.mjs';
+import { useSelection } from './queue/selection.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import { Selection } from './queue/selection.mjs' */
@@ -236,6 +237,9 @@ const JobsPanel = ({ query, jobs, projects, selection }) => {
       <${MatchCount} view=${view} data=${jobs.data} />
     <//>
     <${ErrorNotice} error=${jobs.error} retry=${jobs.reload} />
+    <${JobBulk}
+      ...${{ query, list, selection, total: jobs.data?.total ?? 0, reload: jobs.reload }}
+    />
     <${Loaded}
       empty=${!jobs.loading && !list.length}
       fallback=${html`<${Card}
@@ -248,7 +252,7 @@ const JobsPanel = ({ query, jobs, projects, selection }) => {
         list=${list}
         projects=${projects}
         reload=${jobs.reload}
-        selection=${active || !isAdmin() ? undefined : selection}
+        selection=${selection}
       /> <//
     >${jobs.footer}
   </div>`;
@@ -335,8 +339,7 @@ const switchView = next =>
   });
 
 /**
- * The page header's bulk actions: clearing the queue in the active view,
- * deleting finished jobs in the history. Both are an owner's.
+ * Keep the owner's queue-wide clear control outside selection mode.
  *
  * @param
  * {{ query: QueueQuery, projects:any[], jobs: { data: any, reload: () => Promise<void> }, selection: Selection }}
@@ -346,7 +349,7 @@ const switchView = next =>
 const HeaderActions = ({ query, projects, jobs, selection }) => {
   const { view, state, q } = query;
 
-  if (!isAdmin()) {
+  if (!isAdmin() || selection.ids.size || view !== 'active') {
     return null;
   }
 
@@ -358,50 +361,14 @@ const HeaderActions = ({ query, projects, jobs, selection }) => {
   if (query.project && !project) {
     return null;
   }
-  if (view === 'active') {
-    return html`<${ClearButton}
-      name=${name}
-      clearable=${jobs.data?.waiting ?? 0}
-      project=${project}
-      state=${state}
-      searching=${Boolean(q)}
-      reload=${jobs.reload}
-    />`;
-  }
-
-  return html`<${HistoryActions}
-    ...${{ query, jobs, selection, name, project }}
+  return html`<${ClearButton}
+    name=${name}
+    clearable=${jobs.data?.waiting ?? 0}
+    project=${project}
+    state=${state}
+    searching=${Boolean(q)}
+    reload=${jobs.reload}
   />`;
-};
-
-/**
- * @param {{query:QueueQuery,jobs:{data:any,reload:()=>Promise<void>},selection:Selection,name:string,project:string}} props - Matching history and its selection
- */
-const HistoryActions = ({ query, jobs, selection, name, project }) => {
-  const { busy, selectAll } = useMatching(query, selection);
-  const { state, q } = query;
-  const selected = [...selection.ids];
-  const total = jobs.data?.total ?? 0;
-  /** Drops the selection and reloads after a delete. */
-  const deleted = () => {
-    selection.pickAll(selected, false);
-    void jobs.reload();
-  };
-
-  return html`<div class="row" role="group" aria-label="History selection">
-    <span role="status">${selected.length} selected</span>
-    ${selected.length < total ? html`<button type="button" disabled=${busy} onClick=${selectAll}>Select all ${total} matching</button>` : null}
-    ${selected.length ? html`<button type="button" onClick=${() => selection.pickAll(selected, false)}>Clear selection</button>` : null}
-    <${DeleteButtons}
-      selected=${selected}
-      name=${name}
-      total=${total}
-      project=${project}
-      state=${state}
-      searching=${Boolean(q)}
-      onDeleted=${deleted}
-    />
-  </div>`;
 };
 
 /**

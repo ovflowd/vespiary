@@ -65,6 +65,11 @@ const inboxChange = z.discriminatedUnion('action', [
     .extend({ revision: z.string().length(64).optional() }),
   z.strictObject({ action: z.literal('readAll') }),
   z.strictObject({
+    action: z.literal('readSelected'),
+    keys: z.array(z.string().length(32)).min(1).max(1000),
+    read: z.boolean(),
+  }),
+  z.strictObject({
     action: z.enum(['mute', 'unmute']),
     kind: deliverySchema.shape.kinds.element,
   }),
@@ -249,28 +254,8 @@ const saveChanges = async (
       } else {
         muted.delete(change.kind);
       }
-    } else if (change.action === 'readAll') {
-      for (const [key, value] of state) {
-        if (!value || value <= now) {
-          state.set(key, -1);
-        }
-      }
     } else {
-      if (!state.has(change.key)) {
-        throw notFound('Notification no longer available');
-      }
-      for (const { key } of groups.get(change.key) ?? [change]) {
-        state.set(
-          key,
-          {
-            read: -1,
-            unread: 0,
-            dismiss: Number.MAX_SAFE_INTEGER,
-            '1h': now + hour,
-            '1d': now + 24 * hour,
-          }[change.action]
-        );
-      }
+      updateReadState(state, groups, change, now);
     }
     await s.kv.transaction(async () => {
       const saved = await s.kv.compareAndSet(namespace, scope.owner, previous, {
@@ -280,7 +265,9 @@ const saveChanges = async (
       if (!saved) {
         throw conflict('Notifications changed, refresh and try again');
       }
-      if (['read', 'unread', 'readAll'].includes(change.action)) {
+      if (
+        ['read', 'unread', 'readAll', 'readSelected'].includes(change.action)
+      ) {
         await s.eventsLog.append('notification.read', {
           data: { recipient: inboxRecipient(scope.owner) },
         });
@@ -288,3 +275,43 @@ const saveChanges = async (
     });
   }
 };
+
+/** @param {Map<string,number|undefined>} state - Personal state
+ * @param {Map<string,Item[]>} groups - Grouped notices
+ * @param {Exclude<z.infer<typeof inboxChange>,{kind:string}|{action:'delivery'}>} change - Notice operation
+ * @param {number} now - Clock */
+function updateReadState(state, groups, change, now) {
+  if (change.action === 'readSelected') {
+    for (const id of change.keys) {
+      const group = groups.get(id);
+      if (!state.has(id) || !group) {
+        throw notFound('Notification no longer available');
+      }
+      for (const { key } of group) {
+        state.set(key, change.read ? -1 : 0);
+      }
+    }
+  } else if (change.action === 'readAll') {
+    for (const [key, value] of state) {
+      if (!value || value <= now) {
+        state.set(key, -1);
+      }
+    }
+  } else {
+    if (!state.has(change.key)) {
+      throw notFound('Notification no longer available');
+    }
+    for (const { key } of groups.get(change.key) ?? [change]) {
+      state.set(
+        key,
+        {
+          read: -1,
+          unread: 0,
+          dismiss: Number.MAX_SAFE_INTEGER,
+          '1h': now + hour,
+          '1d': now + 24 * hour,
+        }[change.action]
+      );
+    }
+  }
+}

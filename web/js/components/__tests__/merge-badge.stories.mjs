@@ -171,9 +171,10 @@ export const Selection = {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByLabelText('Select all editable entries'));
     await expect(canvas.getByText('6 selected')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
     await expect(
-      canvas.getByRole('button', {
-        name: 'Raise priority of selected waiting entries',
+      canvas.getByRole('menuitem', {
+        name: /Raise priority/,
       })
     ).toBeVisible();
     await userEvent.click(canvas.getByText('Landed (1)'));

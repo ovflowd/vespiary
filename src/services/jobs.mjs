@@ -206,6 +206,7 @@ const preview = async (deps, input) => {
       ? { ids: input.ids, state: [...HISTORY_STATES] }
       : {
           project: input.project,
+          q: 'all' in input ? input.q : undefined,
           state:
             'all' in input
               ? [input.state ?? HISTORY_STATES].flat()
@@ -274,6 +275,7 @@ const remove = async (deps, input, actor, options) => {
     {
       state: [states].flat(),
       project: 'ids' in target ? undefined : target.project,
+      q: 'ids' in target ? undefined : target.q,
     },
     options
   );

@@ -195,7 +195,12 @@ const RequestPanel = ({ group, id, list, items, anchor, footer }) => {
             empty=${items.length === 0}
             fallback=${html`<${EmptyRequests} group=${group} counts=${list.data?.groups} />`}
           >
-            <${RequestList} items=${items} status=${group} selected=${id} />
+            <${RequestList}
+              total=${list.data?.total}
+              items=${items}
+              status=${group}
+              selected=${id}
+            />
             ${footer}
           <//>
         <//><//

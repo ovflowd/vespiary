@@ -458,10 +458,14 @@ describe('API server', () => {
       body: '{}',
     });
     await expectJson(watched, 403);
+    const batch = crypto.randomUUID();
     const rerun = await d.httpFetch(`/api/v1/jobs/${ids[0]}/rerun`, {
       token: orchestrator.token,
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        'x-vespiary-batch': `${batch}/3`,
+      },
       body: '{}',
     });
     const copy = await expectJson(rerun, 201);
@@ -504,6 +508,12 @@ describe('API server', () => {
       body: {},
     });
     await expectJson(empty, 400);
+    const preview = await d.adminFetch('/api/v1/jobs/delete', {
+      method: 'POST',
+      body: { all: true, project: history.id, q: ids[1], preview: true },
+    });
+    const match = await expectJson(preview, 200);
+    assert.equal(match.count, 1);
     const bulk = await d.adminFetch('/api/v1/jobs/delete', {
       method: 'POST',
       body: { all: true, project: history.id },
@@ -519,12 +529,67 @@ describe('API server', () => {
     const audit = await d.adminFetch('/api/v1/audit?action=jobs.delete');
     const entries = await expectJson(audit, 200);
     assert.equal(entries.entries[0].data.deleted, 2);
+    assert.equal(entries.entries[0].data.scope, 'matching');
     assert.equal(entries.entries[0].target, history.id);
     const single = await d.services.audit.list({ action: 'job.delete' });
     assert.equal(single[0]?.target, ids[0]);
     const reran = await d.services.audit.list({ action: 'job.rerun' });
     assert.equal(reran[0]?.data.rerunOf, ids[0]);
+    assert.deepEqual(reran[0]?.data.batch, { id: batch, requested: 3 });
     await d.services.queue.clear({ project: 'hist' }, { by: 'test' });
+  });
+
+  it('deletes only the previewed text matches and audits explicit ids separately', async () => {
+    const project = await d.services.projects.create({
+      name: 'filtered-history',
+      sourceKind: 'path',
+      source: d.home,
+    });
+    const ids = [];
+    for (const title of ['match 100%', 'match 1000']) {
+      const job = await d.services.queue.enqueue(
+        { project: project.id, title, prompt: title },
+        { by: 'test' }
+      );
+      ids.push(job.id);
+    }
+    await d.services.queue.clear({ project: project.id }, { by: 'test' });
+    const filter = {
+      all: true,
+      project: project.id,
+      state: 'cancelled',
+      q: '100%',
+    };
+    /** @param {object} body - Deletion request */
+    const post = body =>
+      d.adminFetch('/api/v1/jobs/delete', { method: 'POST', body });
+    const preview = await post({ ...filter, preview: true });
+    const snapshot = await expectJson(preview, 200);
+    assert.equal(snapshot.count, 1);
+    const mismatch = await post({
+      ...filter,
+      q: 'match',
+      expected: snapshot.expected,
+    });
+    await expectJson(mismatch, 409);
+    const matched = await post({ ...filter, expected: snapshot.expected });
+    const removed = await expectJson(matched, 200);
+    assert.deepEqual(removed.ids, [ids[0]]);
+    const selected = await post({ ids: [ids[1]] });
+    const picked = await expectJson(selected, 200);
+    assert.deepEqual(picked.ids, [ids[1]]);
+    const entries = await d.services.audit.list({ action: 'jobs.delete' });
+    assert.ok(
+      entries.some(
+        e =>
+          e.data.scope === 'matching' &&
+          e.data.q === '100%' &&
+          e.data.deleted === 1
+      )
+    );
+    const item = entries.find(e => e.data.scope === 'selected');
+    assert.deepEqual(item?.data.selected, [ids[1]]);
+    assert.equal(item?.data.deleted, 1);
   });
 
   it('validates bodies and queries with zod', async () => {

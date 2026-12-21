@@ -2,6 +2,7 @@ import { ApprovalCard } from '../../components/approval-card.mjs';
 import { PagingFooter } from '../../components/paging.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { Card, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
+import { useBulk } from '../../lib/bulk.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';
 import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
@@ -49,6 +50,12 @@ const NothingPending = () =>
 export const PendingView = () => {
   const pending = usePending();
   const list = pending.items;
+  const bulk = useBulk(
+    'approvals',
+    pending.pages,
+    i => i.id,
+    i => `${i.kind} ${i.ref}`
+  );
   const factsOf = useApprovalFacts(
     list,
     list.some(item => item.kind === 'source.write') ? 'pending' : ''
@@ -78,27 +85,31 @@ export const PendingView = () => {
       <p class="muted small">
         ${plural(list.length, 'approval')} shown, the soonest to expire first.
       </p>
+      ${bulk.bar()}
       <div class="grid wide approvals">
-        ${list.map(approval =>
-          approval.kind === DECISION_KIND
-            ? html`<${ChooseDecision}
-                key=${approval.id}
-                approval=${approval}
-                onDone=${async () => {
-                  await pending.reload();
-                  focusPageTitle();
-                }}
-              />`
-            : html`<${ApprovalCard}
-                key=${approval.id}
-                approval=${approval}
-                facts=${factsOf(approval)}
-                onDecide=${decide(approval)}
-                denied=${deniedReason('approve', {
-                  name: factsOf(approval).projectName ?? undefined,
-                })}
-                withdraw=${isAdmin()}
-              />`
+        ${list.map(
+          approval =>
+            html`<div class="bulk-card" key=${approval.id}>
+              ${bulk.check(approval)}${
+                approval.kind === DECISION_KIND
+                  ? html`<${ChooseDecision}
+                      approval=${approval}
+                      onDone=${async () => {
+                        await pending.reload();
+                        focusPageTitle();
+                      }}
+                    />`
+                  : html`<${ApprovalCard}
+                      approval=${approval}
+                      facts=${factsOf(approval)}
+                      onDecide=${decide(approval)}
+                      denied=${deniedReason('approve', {
+                        name: factsOf(approval).projectName ?? undefined,
+                      })}
+                      withdraw=${isAdmin()}
+                    />`
+              }
+            </div>`
         )}
       </div>
       <${PagingFooter} grid="grid wide approvals" paging=${pending.paging} />
