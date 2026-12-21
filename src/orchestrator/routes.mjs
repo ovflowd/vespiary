@@ -44,6 +44,12 @@ const SESSION_ACTIONS = /** @type {const} */ (['start', 'stop', 'restart']);
 export const nudgeBody = z.strictObject({
   text: z.string().trim().min(1).max(4000).optional(),
 });
+export const paneStreamQuery = z
+  .object({
+    columns: z.coerce.number().int().positive(),
+    rows: z.coerce.number().int().positive(),
+  })
+  .partial();
 export const paneQuery = z.object({
   lines: z.coerce.number().int().min(1).max(10_000).default(PANE_VIEW_LINES),
   view: z.enum(['raw', 'chat']).default('raw'),
@@ -196,6 +202,12 @@ const mainId = () => MAIN_ORCHESTRATOR;
 const idOfParams = request =>
   validate(orchestratorIdParams, request.params, 'params').id;
 
+/** @param {FastifyRequest} request - Stream handshake */
+const viewerSize = request => {
+  const { columns, rows } = validate(paneStreamQuery, request.query, 'query');
+  return columns && rows ? { columns, rows } : undefined;
+};
+
 /**
  * Mounts the status, pane, session and nudge routes of one orchestrator
  * under a prefix: `/orchestrator` for `main`, as before there were several,
@@ -224,8 +236,12 @@ const registerControls = (app, ctx, fleet, { prefix, idOf }) => {
     { preHandler: requireAdmin() },
     async (request, reply) => {
       const id = idOf(request);
+      const size = viewerSize(request);
       runningOf(fleet, id);
       await streamPane(request, reply, ctx, {
+        size,
+        /** @param {import('#web/lib/console-size.mjs').ConsoleSize} [requested] - Viewer dimensions */
+        resize: requested => runningOf(fleet, id).resizeConsole(requested),
         id,
         /** Capture the current session even after a restart. */
         capture: () => runningOf(fleet, id).pane({ ansi: true, lines: 2000 }),

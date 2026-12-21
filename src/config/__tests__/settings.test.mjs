@@ -62,6 +62,10 @@ describe('settings schema', () => {
       enabled: true,
       promptAppend: '',
       statusLine: true,
+      console: {
+        resizeToFitViewer: true,
+        defaultSize: { columns: 160, rows: 50 },
+      },
       guard: {
         nudgeAfterIdleSec: 300,
         nudgeCooldownSec: 900,

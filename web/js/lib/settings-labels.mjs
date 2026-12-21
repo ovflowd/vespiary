@@ -148,6 +148,7 @@ export const MANAGED_ELSEWHERE =
   });
 
 const LABELS = /** @type {Record<string, string>} */ ({
+  resizeToFitViewer: 'Resize to fit the viewer',
   mergeQueue: 'Merge queue',
   queueReviewedWork: 'Add reviewed work automatically',
   waitForRequiredCI: 'Wait for required host CI checks',

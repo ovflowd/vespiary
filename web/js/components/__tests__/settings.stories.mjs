@@ -354,6 +354,20 @@ export const SwarmResetPending = resetPending(
   '2600',
   1500
 );
+/** @type {StoryObj<typeof SettingsPage>} */
+export const ConsoleSettings = {
+  args: { section: 'orchestrator', tab: 'console' },
+  play: async ({ canvas }) => {
+    const toggle = await canvas.findByRole('checkbox', {
+      name: 'Resize to fit the viewer',
+    });
+    await expect(toggle).toBeChecked();
+    await expect(canvas.getByLabelText('Columns')).toHaveValue(160);
+    await expect(canvas.getByLabelText('Rows')).toHaveValue(50);
+    await userEvent.click(toggle);
+    await expect(toggle).not.toBeChecked();
+  },
+};
 export const OrchestratorResetPending = resetPending(
   'orchestrator',
   'Prompt Append',

@@ -1,17 +1,20 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { CliCommands } from '../../components/cli-commands.mjs';
+import { IconButton } from '../../components/buttons.mjs';
+import { LiveBadge } from '../../components/live-badge.mjs';
 import { TerminalConsole } from '../../components/terminal-console.mjs';
-import { Card, ErrorNotice, Loading } from '../../components/ui.mjs';
+import { Card, ErrorNotice, Badge } from '../../components/ui.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
+import { providerLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { paneLines } from '../../lib/pane-lines.mjs';
+import { authState } from '../../lib/session.mjs';
 import { terminalColumns, terminalRows } from '../../lib/terminal.mjs';
 
 /** @import { TerminalRow } from '../../lib/terminal.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
 
-const RAW_ATTACH = 'tmux -L vespiary attach -r -t =vespiary-orchestrator';
+/** @import { ConsoleSize } from '../../lib/console-size.mjs' */
 
 /**
  * Why there is no pane: a 503 says so in plain words, anything else is an
@@ -30,20 +33,20 @@ const PaneError = ({ error, retry }) =>
         title="No pane snapshot"
       />`;
 
-/** @typedef {{rows:TerminalRow[],columns?:number,height?:number}} Screen */
+/** @typedef {{attached?:boolean,rows:TerminalRow[],columns?:number,height?:number}} Screen */
 
 /**
  * Start with an independent screen so a reconnect cannot reuse stale rows.
- * @param {string} id - Orchestrator id
+ * @param {{id:string,size:ConsoleSize}} viewer - Desired console
  * @param {AbortSignal} signal - Visibility or manual pause
  * @param {(screen:Screen)=>void} display - Render a frame
  * @param {()=>void} fallback - Switch to manual snapshots
  */
-const follow = (id, signal, display, fallback) => {
+const follow = ({ id, size }, signal, display, fallback) => {
   let rows = /** @type {TerminalRow[]} */ ([]);
   try {
     const source = api.stream(
-      `/orchestrators/${encodeURIComponent(id)}/pane/stream`
+      `/orchestrators/${encodeURIComponent(id)}/pane/stream?columns=${size.columns}&rows=${size.rows}`
     );
     /** Stop automatic reconnects when the server lacks streaming support. */
     const failed = () => {
@@ -61,7 +64,9 @@ const follow = (id, signal, display, fallback) => {
       }
       clearTimeout(timeout);
       try {
-        const { lines, columns, height, keep } = JSON.parse(event.data);
+        const { lines, columns, height, keep, attached } = JSON.parse(
+          event.data
+        );
         if (
           !Array.isArray(lines) ||
           !lines.every(line => typeof line === 'string') ||
@@ -75,6 +80,7 @@ const follow = (id, signal, display, fallback) => {
         }
         rows = terminalRows(lines, rows.slice(0, keep));
         display({
+          attached: attached === true,
           rows,
           height: Number.isInteger(height) && height > 0 ? height : undefined,
           columns:
@@ -98,8 +104,9 @@ const follow = (id, signal, display, fallback) => {
  * replace a newer frame after switching tabs or resuming.
  * @param {string} id - Orchestrator id
  * @param {boolean} active - Expanded and following
+ * @param {ConsoleSize|null} size - Measured viewport
  */
-const usePane = (id, active) => {
+const usePane = (id, active, size) => {
   const [visible, setVisible] = useState(!document.hidden);
   const [fallback, setFallback] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -112,7 +119,7 @@ const usePane = (id, active) => {
     return () => document.removeEventListener('visibilitychange', change);
   }, []);
   useEffect(() => {
-    if (!active || !visible) {
+    if (!active || !visible || !size) {
       return;
     }
     const controller = new AbortController();
@@ -148,9 +155,9 @@ const usePane = (id, active) => {
       void snapshot();
       return () => controller.abort();
     }
-    follow(id, signal, setScreen, () => setFallback(true));
+    follow({ id, size }, signal, setScreen, () => setFallback(true));
     return () => controller.abort();
-  }, [active, visible, id, fallback, revision]);
+  }, [active, visible, id, fallback, revision, size]);
   return {
     screen,
     error,
@@ -164,45 +171,112 @@ const usePane = (id, active) => {
 };
 
 /**
- * One owner's live view. A new id starts with an empty local history.
- * @param {{ id: string, attach?: { socket: string, session: string } }} props - Session and attach target
- * @returns {Markup} Console card
+ * @param {any} item - Current orchestrator status
+ * @returns {Markup} Compact summary, including prompts that need attention
  */
-export const PaneSnapshot = ({ id, attach }) => {
+const stateChip = item => {
+  let text = 'Idle';
+  let tone = 'ok';
+  if (item.enabled === false || ['stopped', 'failed'].includes(item.state)) {
+    text = 'Not running';
+    tone = 'neutral';
+  } else if (
+    item.dialog ||
+    item.screen ||
+    ['needs_login', 'needs_setup', 'nudge pending submit'].includes(item.state)
+  ) {
+    text = 'Waiting for you';
+    tone = 'warn';
+  } else if (item.state === 'stale') {
+    text = 'Stale';
+    tone = 'warn';
+  } else if (item.busy || ['starting', 'working'].includes(item.state)) {
+    text = 'Working';
+    tone = 'info';
+  }
+  return html`<${Badge} plain tone=${tone}>${text}<//>`;
+};
+
+/** @param {string} id - Orchestrator name */
+const useDisclosure = id => {
+  const owner = authState.value?.user?.person?.id ?? 'local';
+  const key = `vespiary.console.${owner}.${id}`;
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(key) === 'open';
+    } catch {
+      return false;
+    }
+  });
+  /** Keep a temporary full-screen visit separate from the disclosure preference. */
+  const toggle = () => {
+    setOpen(!open);
+    try {
+      localStorage.setItem(key, open ? 'closed' : 'open');
+    } catch {
+      // Storage may be disabled in a private window.
+    }
+  };
+  return { open, toggle };
+};
+
+/** @param {{id:string,item:any}} props - Name and status */
+const ConsoleTitle = ({ id, item }) => {
+  const model =
+    item.model ||
+    (item.provider ? `${providerLabel(item.provider)} default` : '');
+  return html`<span class="row">Orchestrator console ${stateChip(item)}</span>
+    <span class="muted small console-subtitle"
+      >${[id, model].filter(Boolean).join(' · ')}</span
+    >`;
+};
+/**
+ * @param {{id:string,item:any}} props - Orchestrator and live status
+ * @returns {Markup} Console disclosure
+ */
+export const PaneSnapshot = ({ id, item }) => {
+  const { open, toggle } = useDisclosure(id);
+  const title = html`<${ConsoleTitle} id=${id} item=${item} />`;
+  const [full, setFull] = useState(false);
   const [paused, setPaused] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
+  const [size, report] = useState(/** @type {ConsoleSize|null} */ (null));
+  const expanded = open || full;
+  useEffect(() => {
+    if (!expanded) {
+      report(null);
+    }
+  }, [expanded]);
   const { screen, error, visible, fallback, refresh, retry } = usePane(
     id,
-    !paused && !collapsed
+    !paused && expanded,
+    size
   );
-  const status = screen ? 'Following live' : 'Connecting…';
-  const actions = html`<span class="small"
-      >${paused || !visible || fallback ? 'Paused' : status}</span
-    >
-    ${
-      fallback
-        ? html`<button type="button" class="small" onClick=${refresh}>
-              Refresh
-            </button>
-            <button type="button" class="small" onClick=${retry}>
-              Retry live
-            </button>`
-        : html`<button
-            type="button"
-            class="small"
-            onClick=${() => setPaused(!paused)}
-          >
-            ${paused ? 'Resume' : 'Pause'}
-          </button>`
-    }`;
-  return html`<${Card}
-    title=${`Pane of ${id}`}
-    actions=${html`<${CliCommands} label="Console commands" hint="Read-only. On the server, use the first command to type into the session or the second to watch." commands=${[`vespiary orchestrators attach ${id}`, attach ? `tmux -L ${attach.socket} attach -r -t =${attach.session}` : RAW_ATTACH]} /><button type="button" class="small" aria-expanded=${!collapsed} onClick=${() => setCollapsed(!collapsed)}>${collapsed ? 'Expand pane' : 'Collapse pane'}</button>`}
-  >
-    ${
-      !collapsed &&
-      html`<${PaneError} error=${error} retry=${refresh} />
-        ${screen ? html`<${TerminalConsole} ...${screen} actions=${actions} />` : html`<div class="row">${actions}${!error && !paused && html`<${Loading} />`}</div>`} `
-    }
+  const actions = html`<${IconButton}
+      icon="terminal"
+      label="Open console in full screen"
+      onClick=${() => setFull(true)}
+    />
+    <${IconButton}
+      icon=${open ? 'collapseConsole' : 'expandModel'}
+      label=${open ? 'Collapse console' : 'Expand console'}
+      expanded=${open}
+      onClick=${toggle}
+    /> `;
+  const live = html`<${LiveBadge}
+    state="open"
+    paused=${paused || !visible || fallback}
+    toggle=${() => {
+      setPaused(!paused);
+      if (fallback) {
+        setPaused(false);
+        retry();
+      }
+    }}
+  />`;
+  const notice = html`${fallback && html`<div class="row"><button type="button" class="small" onClick=${refresh}>Refresh</button><button type="button" class="small" onClick=${retry}>Retry live</button></div>`}
+    <${PaneError} error=${error} retry=${refresh} />
+    ${screen?.attached && html`<p class="muted small">A tmux client is attached and controls the window size.</p>`} `;
+  return html`<${Card} class="console-card" title=${title} actions=${actions}>
+    ${expanded && html`<${TerminalConsole} name=${id} rows=${screen?.rows ?? []} columns=${screen?.columns} actions=${live} notice=${notice} full=${full} onFull=${setFull} report=${report} />`}
   <//>`;
 };

@@ -67,7 +67,12 @@ export const entryKeys = (schema, section) => {
     return null;
   }
 
-  return groups.length === children.length ? groups : [...groups, 'general'];
+  if (groups.length === children.length) {
+    return groups;
+  }
+  return section === 'orchestrator'
+    ? ['general', ...groups]
+    : [...groups, 'general'];
 };
 
 /**

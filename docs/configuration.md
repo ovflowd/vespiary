@@ -194,6 +194,9 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | `orchestrator.enabled`                     | `true`               | `false` keeps the orchestrator stopped; jobs still run                                                                                                                                     |
 | `orchestrator.promptAppend`                | `''`                 | Your text, added to the built-in instructions (house rules, project notes)                                                                                                                 |
 | `orchestrator.statusLine`                  | `true`               | Vespiary's status line in a Claude Code `tmux` session, which records its [usage windows](providers.md#usage-windows); `false` keeps your own status line there                            |
+| `orchestrator.console.resizeToFitViewer`   | `true`               | Fit the detached tmux window to the [dashboard console](dashboard.md#orchestrator-console)                                                                                                 |
+| `orchestrator.console.defaultSize.columns` | `160`                | Detached width in cells, from 80 to 240                                                                                                                                                    |
+| `orchestrator.console.defaultSize.rows`    | `50`                 | Detached height in lines, from 24 to 80                                                                                                                                                    |
 | `orchestrator.guard.nudgeAfterIdleSec`     | `300`                | Idle time before a reminder. Fresh work wakes a ready tmux prompt on the next guard pass.                                                                                                  |
 | `orchestrator.guard.nudgeCooldownSec`      | `900`                | Minimum interval between reminders for the same work                                                                                                                                       |
 | `orchestrator.guard.restartAfterIdleSec`   | `2100`               | Idle this long with work waiting: restart it, continuing the session                                                                                                                       |
@@ -204,7 +207,7 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | `orchestrator.routing`                     | `least-loaded`       | How new requests and finished jobs are shared out: `least-loaded` or `round-robin`                                                                                                         |
 
 - The section's own `provider`, `model`, `effort`, `account`, `mode` and `enabled` are the orchestrator
-  `main`. The prompt, `statusLine`, the guard and the routing are shared by every orchestrator. An
+  `main`. The prompt, `statusLine`, the console settings, the guard and the routing are shared by every orchestrator. An
   `id` is a lowercase letter and up to 23 lowercase letters, digits or dashes, and `main` is taken.
   `vespiary orchestrators add|set|rm` edits the list.
 - Changes to provider, model, effort or mode take effect on restart. Choose **Restart now**

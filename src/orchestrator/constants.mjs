@@ -150,7 +150,7 @@ export const TMUX_PASTE_BUFFER = 'vespiary-message';
 export const TMUX_TIMEOUT_MS = 10_000;
 
 /** The tmux window a new session gets. */
-export const TMUX_WIDTH = 220;
+export const TMUX_WIDTH = 160;
 export const TMUX_HEIGHT = 50;
 
 /**

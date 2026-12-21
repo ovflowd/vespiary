@@ -30,6 +30,7 @@ export interface Tmux {
     width?: number;
     height?: number;
   }) => Promise<void>;
+  resize?: (size: { columns: number; rows: number }) => Promise<boolean>;
   killSession: () => Promise<void>;
   captureWithCursor?: () => Promise<CursorCapture>;
   capture: (options?: { lines?: number; ansi?: boolean }) => Promise<string>;

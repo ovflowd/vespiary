@@ -1,6 +1,8 @@
 import { createConnection } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
+import { consoleSize } from '#web/lib/console-size.mjs';
 
 import {
   PANE_LINES,
@@ -239,6 +241,83 @@ const captureWithCursor = async (run, pane) => {
 };
 
 /**
+ * Let tmux follow real clients again immediately after a detached resize.
+ * @param {TmuxRunner} run - Socket runner
+ * @param {string} pane - Exact session target
+ * @param {import('#web/lib/console-size.mjs').ConsoleSize} size - Desired cells
+ */
+const resizeWindow = async (run, pane, size) => {
+  const { columns, rows } = consoleSize(size.columns, size.rows);
+  const info = await run([
+    'display-message',
+    '-p',
+    '-t',
+    pane,
+    '#{session_attached} #{window_width} #{window_height} #{pane_dead}',
+  ]);
+  const [attached, width, height, dead] = info.trim().split(' ');
+  if (attached !== '0') {
+    return true;
+  }
+  if (dead === '0' && (Number(width) !== columns || Number(height) !== rows)) {
+    await run([
+      'resize-window',
+      '-t',
+      pane,
+      '-x',
+      String(columns),
+      '-y',
+      String(rows),
+      ';',
+      'set-option',
+      '-w',
+      '-t',
+      pane,
+      'window-size',
+      'smallest',
+    ]);
+    await sleep(150);
+  }
+  return false;
+};
+
+/**
+ * Serialize changes and let capture (including prompt detection) wait for redraw.
+ * @param {TmuxRunner} run - Socket runner
+ * @param {string} pane - Exact session target
+ */
+const windowAccess = (run, pane) => {
+  let settled = Promise.resolve();
+  /** Share the redraw barrier with cursor-based prompt checks.
+   * @type {TmuxRunner}
+   */
+  const read = async (args, input) => {
+    await settled;
+    return run(args, input);
+  };
+  return {
+    read,
+    /** @param {import('#web/lib/console-size.mjs').ConsoleSize} size - Requested cells */
+    async resize(size) {
+      const previous = settled;
+      let attached = false;
+      /** Keep a missing session from blocking future captures. */
+      const apply = async () => {
+        await previous;
+        try {
+          attached = await resizeWindow(run, pane, size);
+        } catch {
+          // A stopped session can still serve its saved exit frame.
+        }
+      };
+      settled = apply();
+      await settled;
+      return attached;
+    },
+  };
+};
+
+/**
  * The orchestrator's tmux session, driven through `run`.
  *
  * @param {{ run?: TmuxRunner, socket?: string, session?: string }} [options]
@@ -251,6 +330,7 @@ export const createTmux = (options = {}) => {
   // `=` makes tmux match the session name exactly instead of as a prefix.
 
   const pane = `=${session}:`;
+  const { read, resize } = windowAccess(run, pane);
   const buffer = `${TMUX_PASTE_BUFFER}-${session}`;
 
   return {
@@ -319,9 +399,10 @@ export const createTmux = (options = {}) => {
       await run(['kill-session', '-t', `=${session}`]).catch(() => '');
     },
 
-    capture: capturePane.bind(null, run, pane),
+    resize,
+    capture: capturePane.bind(null, read, pane),
 
-    captureWithCursor: captureWithCursor.bind(null, run, pane),
+    captureWithCursor: captureWithCursor.bind(null, read, pane),
 
     /**
      * Types literal text without submitting it.

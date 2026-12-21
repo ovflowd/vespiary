@@ -3,6 +3,7 @@ import {
   orchestratorIdParams,
   nudgeBody,
   paneQuery,
+  paneStreamQuery,
   updateBody,
 } from '#orchestrator/routes.mjs';
 
@@ -10,6 +11,9 @@ import { V1 } from '../constants.mjs';
 import { ADMIN, READ } from '../roles.mjs';
 
 /** @import { Operation } from '../types.d.ts' */
+
+const PANE_STREAM =
+  'Supply both columns and rows to request a window size. attached indicates a tmux client controls sizing. Server-sent JSON frames with mode, terminal `columns` and `height` in cells when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero. Returns 429 when the per-principal or server-wide stream limit is reached.';
 
 const SESSION = {
   start: ['Start', 'Start the orchestrator session'],
@@ -57,11 +61,11 @@ const controls = named => {
     {
       method: 'GET',
       path: `${base}/pane/stream`,
+      query: paneStreamQuery,
       id: `streamOrchestratorPane${suffix}`,
       ...common,
       summary: `Follow the terminal of ${which}`,
-      description:
-        'Server-sent JSON frames with mode, terminal `columns` and `height` in cells when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero. Returns 429 when the per-principal or server-wide stream limit is reached.',
+      description: PANE_STREAM,
       produces: 'sse',
     },
     ...Object.entries(SESSION).map(([action, [verb, summary]]) => ({

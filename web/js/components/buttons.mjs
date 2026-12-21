@@ -263,3 +263,28 @@ export const SecretOnce = ({
     <${CopyValue} value=${value} />
     <p class="muted small">${note}</p>
   </div>`;
+
+/**
+ * @param {{label:string,icon?:string,children?:Markup,onClick:()=>void,disabled?:boolean,expanded?:boolean}} props - Compact toolbar action
+ * @returns {Markup} A labelled button with the same keyboard and pointer hint
+ */
+export const IconButton = ({
+  label,
+  icon,
+  children,
+  onClick,
+  disabled,
+  expanded,
+}) =>
+  html` <${Tooltip} content=${label} toggleOnClick=${false}>
+    <button
+      type="button"
+      class="small icon ghost icon-button"
+      aria-label=${label}
+      aria-expanded=${expanded}
+      disabled=${disabled}
+      onClick=${onClick}
+    >
+      ${icon ? html`<${Icon} name=${icon} />` : children}
+    </button>
+  <//>`;

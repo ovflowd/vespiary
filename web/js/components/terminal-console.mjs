@@ -1,14 +1,9 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'preact/hooks';
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 
+import { consoleSize } from '../lib/console-size.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { atEnd, screenRows } from '../lib/terminal.mjs';
-import { CopyButton } from './buttons.mjs';
+import { IconButton, useCopy } from './buttons.mjs';
 
 /** @import { TerminalRow, Ink } from '../lib/terminal.mjs' */
 /** @import { Markup } from '../types.d.ts' */
@@ -67,72 +62,70 @@ const useSelection = box => {
   return selected;
 };
 
+/** @import { ConsoleSize } from '../lib/console-size.mjs' */
+/** @typedef {(size:ConsoleSize)=>void} Report */
+
 /**
- * Keep a tmux grid within the measured content width as the card resizes.
+ * Measure the actual monospace font independently of the received frame.
  * @param {import('preact').RefObject<HTMLDivElement|null>} box - Viewport
- * @param {{columns?:number,fit:boolean,size:number,rows:TerminalRow[]}} settings - Width, font and rendered lines
+ * @param {number} size - Font size
+ * @param {Report|undefined} report - Request a new stream geometry
+ * @param {number} revision - Explicit fit requests
  */
-const useFit = (box, { columns, fit, size, rows }) => {
+const useFit = (box, size, report, revision) => {
   useLayoutEffect(() => {
     const view = box.current;
     if (!view) {
       return;
     }
-    view.style.setProperty('--cols', String(columns ?? 80));
     view.style.setProperty('--console-size', `${size}px`);
-    const grid = view.firstElementChild;
-    if (!fit || !columns || !grid) {
+    const cell = view.querySelector('.console-cell');
+    if (!cell || !report) {
       return;
     }
-    /** Measure actual glyph advances, including fallback fonts and rounding. */
-    const adjust = () => {
-      const style = getComputedStyle(view);
-      const width =
+    let timer = 0;
+    /** Coalesce drag and font layout events before reconnecting. */
+    const measure = () => {
+      const { width, height } = cell.getBoundingClientRect();
+      const css = getComputedStyle(view);
+      const w =
         view.clientWidth -
-        Number.parseFloat(style.paddingLeft) -
-        Number.parseFloat(style.paddingRight);
-      if (width <= 0) {
+        Number.parseFloat(css.paddingLeft) -
+        Number.parseFloat(css.paddingRight);
+      const h =
+        view.clientHeight -
+        Number.parseFloat(css.paddingTop) -
+        Number.parseFloat(css.paddingBottom);
+      if (!width || !height || w <= 0 || h <= 0) {
         return;
       }
-      const height = view.matches(
-        '.console-full .console-view:not(.console-history)'
-      )
-        ? view.clientHeight -
-          Number.parseFloat(style.paddingTop) -
-          Number.parseFloat(style.paddingBottom)
-        : Infinity;
-      let font = Math.min(size, width / (columns * 0.61));
-      view.style.setProperty('--console-size', `${font}px`);
-      for (let i = 0; i < 3; i++) {
-        const actual = grid.getBoundingClientRect();
-        const scale = Math.min(width / actual.width, height / actual.height);
-        if (scale >= 1 || scale <= 0) {
-          break;
-        }
-        font = Math.max(0.1, font * scale - 0.02);
-        view.style.setProperty('--console-size', `${font}px`);
-      }
+      clearTimeout(timer);
+      timer = window.setTimeout(
+        () => report(consoleSize(w / width, h / height)),
+        180
+      );
     };
-    adjust();
-    const observer = new ResizeObserver(adjust);
+    const observer = new ResizeObserver(measure);
     observer.observe(view);
-    return () => observer.disconnect();
-  }, [columns, size, fit, rows]);
+    observer.observe(cell);
+    measure();
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [size, report, revision]);
 };
 
 /**
- * Track display controls independently of live frame changes.
- * @param {TerminalRow[]} rows - Current screen and history
- * @param {number} [columns] - Screen width
+ * @param {boolean|undefined} full - Full screen requested by the header
+ * @param {((value:boolean)=>void)|undefined} onFull - Notify the header
  */
-const useViewport = (rows, columns) => {
-  const box = useRef(/** @type {HTMLDivElement|null} */ (null));
-  const [size, setSize] = useState(14);
-  const [fit, setFit] = useState(true);
-  const [full, setFull] = useState(false);
-  const [pinned, setPinned] = useState(true);
-  useEffect(() => {
-    if (!full) {
+const useFullscreen = (full, onFull) => {
+  const [local, setLocal] = useState(false);
+  const expanded = full ?? local;
+  const setFull = onFull ?? setLocal;
+  useLayoutEffect(() => {
+    if (!expanded) {
       return;
     }
     /** @param {KeyboardEvent} event - Document key */
@@ -141,153 +134,115 @@ const useViewport = (rows, columns) => {
         setFull(false);
       }
     };
-    document.addEventListener('keydown', escape);
-    return () => document.removeEventListener('keydown', escape);
-  }, [full]);
-  useFit(box, { columns, fit, size, rows });
+    document.addEventListener('keydown', escape, true);
+    return () => document.removeEventListener('keydown', escape, true);
+  }, [expanded, setFull]);
+  return { expanded, setFull };
+};
+
+/**
+ * @param {{size:number,setSize:(size:number)=>void,fit:()=>void}} props - Font controls
+ * @returns {Markup} Font and grid actions
+ */
+const FontControls = ({ size, setSize, fit }) => html`
+  <span role="group" aria-label="Font size" class="console-font">
+    <${IconButton}
+      label=${`A− Decrease font size (${size}px)`}
+      disabled=${size <= 12}
+      onClick=${() => setSize(size - 1)}
+      >A−<//
+    >
+    <${IconButton}
+      label=${`A+ Increase font size (${size}px)`}
+      disabled=${size >= 28}
+      onClick=${() => setSize(size + 1)}
+      >A+<//
+    >
+    <${IconButton}
+      label=${`Fit to viewer (${size}px)`}
+      icon="fitConsole"
+      onClick=${fit}
+    />
+  </span>
+`;
+/**
+ * @param {{rows:TerminalRow[],box:import('preact').RefObject<HTMLDivElement|null>}} props - Capture and selection
+ * @returns {Markup} Clipboard action
+ */
+const CopyScreen = ({ rows, box }) => {
+  const selected = useSelection(box);
+  const [copied, copy] = useCopy(
+    () =>
+      selected ||
+      rows.map(row => row.runs.map(run => run.text).join('')).join('\n')
+  );
+  const copyLabel = selected
+    ? 'Copy selection'
+    : 'Copy visible screen and scrollback';
+  return html`
+    <${IconButton}
+      icon=${copied ? 'check' : 'copy'}
+      label=${copied ? 'Copied' : copyLabel}
+      onClick=${copy}
+    />
+  `;
+};
+
+/**
+ * @param {{rows:TerminalRow[],columns?:number,height?:number,actions?:Markup,report?:Report,full?:boolean,onFull?:(full:boolean)=>void,name?:string,notice?:Markup}} props - Redacted output and stream controls
+ * @returns {Markup} Read-only terminal with native scrollback
+ */
+export const TerminalConsole = props => {
+  const { rows, columns, actions, report, full, onFull, name, notice } = props;
+  const box = useRef(/** @type {HTMLDivElement|null} */ (null));
+  const [size, setSize] = useState(14);
+  const [revision, refit] = useState(0);
+  const { expanded, setFull } = useFullscreen(full, onFull);
+  const [pinned, setPinned] = useState(true);
+  const shown = useMemo(
+    () => (columns ? screenRows(rows, columns) : rows),
+    [rows, columns]
+  );
+  useFit(box, size, report, revision);
   useLayoutEffect(() => {
     const view = box.current;
-    if (!view) {
-      return;
-    }
-    if (pinned) {
+    if (view && pinned) {
       view.scrollTop = view.scrollHeight;
     }
-  }, [rows, columns, size, fit, full, pinned]);
-
-  /** @param {number} delta - Font step in pixels */
-  const resize = delta => {
-    setSize(size + delta);
-  };
-
-  return {
-    box,
-    size,
-    fit,
-    setFit,
-    full,
-    setFull,
-    pinned,
-    setPinned,
-    resize,
-  };
-};
-
-/**
- * Set a preferred font size and optionally shrink it for narrow panes.
- * @param {{viewport:ReturnType<typeof useViewport>,columns?:number}} props - Display settings
- */
-const FontControls = ({ viewport, columns }) => {
-  const { size, fit, setFit, resize } = viewport;
-  return html`<button
-      type="button"
-      class="small"
-      aria-label="A− Decrease font size"
-      disabled=${size <= 12}
-      onClick=${() => resize(-1)}
-    >
-      A−
-    </button>
-    <button
-      type="button"
-      class="small"
-      aria-label="A+ Increase font size"
-      disabled=${size >= 28}
-      onClick=${() => resize(1)}
-    >
-      A+
-    </button>
-    ${!!columns && html`<button type="button" class="small" aria-pressed=${fit} onClick=${() => setFit(!fit)}>Fit</button>`}`;
-};
-
-/**
- * Show only the live screen until the reader asks for scrollback.
- * @param {TerminalRow[]} rows - Joined logical rows
- * @param {number} [columns] - Terminal width
- * @param {number} [height] - Visible rows, with a fallback for older servers
- */
-const useScreen = (rows, columns, height) => {
-  const [history, setHistory] = useState(false);
-  const visible = height ?? 40;
-  const lines = useMemo(() => {
-    // Keep one extra row to detect history without measuring all 2,000 lines.
-    const tail = history ? rows : rows.slice(-visible - 1);
-    return columns ? screenRows(tail, columns) : tail;
-  }, [rows, columns, history, visible]);
-  const scrollback = history && lines.length > visible;
-  const shown = useMemo(
-    () => (scrollback ? lines : lines.slice(-visible)),
-    [lines, scrollback, visible]
-  );
-  return {
-    shown,
-    scrollback,
-    history,
-    setHistory,
-    hasHistory: lines.length > visible,
-  };
-};
-
-/**
- * A focusable read-only terminal. Selection and scrolling stay local.
- * @param {{rows:TerminalRow[],columns?:number,height?:number,actions?:Markup}} props - Redacted output, with tmux width when known
- * @returns {Markup} Viewport and display controls
- */
-export const TerminalConsole = ({ rows, columns, height, actions }) => {
-  const { shown, scrollback, history, setHistory, hasHistory } = useScreen(
-    rows,
-    columns,
-    height
-  );
-  const viewport = useViewport(shown, columns);
-  const { box, full, setFull, pinned, setPinned } = viewport;
-  const selected = useSelection(box);
-  /** Preserve joined lines when copying the full capture. */
-  const copy = () =>
-    selected ||
-    rows.map(row => row.runs.map(run => run.text).join('')).join('\n');
-  return html`<div class=${classes('console', full && 'console-full')}>
+  }, [shown, size, expanded, pinned]);
+  return html`<div class=${classes('console', expanded && 'console-full')}>
     <div class="row console-tools">
       ${actions}
-      <${FontControls} viewport=${viewport} columns=${columns} />
-      ${
-        hasHistory &&
-        html`<button
-          type="button"
-          class="small"
-          aria-pressed=${history}
-          onClick=${() => {
-            setHistory(!history);
-            setPinned(true);
-          }}
-        >
-          Scrollback
-        </button>`
-      }
-      <button type="button" class="small" onClick=${() => setFull(!full)}>
-        ${full ? 'Exit full screen' : 'Show the full screen'}
-      </button>
-      <${CopyButton}
-        label=${selected ? 'Copy selection' : 'Copy all'}
-        text=${copy}
+      <${FontControls}
+        size=${size}
+        setSize=${setSize}
+        fit=${() => refit(revision + 1)}
       />
-      ${scrollback && !pinned && html`<button type="button" class="small primary" onClick=${() => setPinned(true)}>Jump to live</button>`}
+      <${CopyScreen} rows=${rows} box=${box} />
+      <${IconButton}
+        icon=${expanded ? 'exitFullscreen' : 'fullscreen'}
+        label=${expanded ? 'Exit full screen' : 'Show the full screen'}
+        onClick=${() => setFull(!expanded)}
+      />
     </div>
+    ${notice}
     <div
       ref=${box}
       role="region"
-      aria-label="Orchestrator pane (read-only)"
+      aria-label=${['Orchestrator pane (read-only)', name].filter(Boolean).join(' ')}
       tabindex="0"
-      class=${classes('log', 'console-view', !!columns && 'console-grid', scrollback && 'console-history')}
+      class=${classes('log', 'console-view', !!columns && 'console-grid')}
       onScroll=${() => {
         if (box.current) {
           setPinned(atEnd(box.current));
         }
       }}
     >
+      <span class="console-cell" aria-hidden="true"></span>
       <div class="console-screen">
         ${shown.map(row => html`<${Line} row=${row} />`)}
       </div>
     </div>
+    ${!pinned && html`<button type="button" class="small primary console-jump" onClick=${() => setPinned(true)}>Jump to live</button>`}
   </div>`;
 };

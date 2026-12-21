@@ -5766,13 +5766,51 @@ button.chat-thumb {
   container-type: inline-size;
   min-width: 0;
 }
+.console-card > header h2 {
+  min-width: 0;
+}
+.console-subtitle {
+  font-weight: normal;
+  overflow-wrap: anywhere;
+}
+.console-card > header > .row,
 .console-tools {
+  flex-wrap: nowrap;
+  gap: 0.125rem;
+}
+.console-font {
+  display: inline-flex;
+}
+button.icon-button.icon.small {
+  width: var(--control-sm);
+  height: var(--control-sm);
+  padding: 0;
+}
+.console-tools button.live-indicator {
+  cursor: pointer;
+  margin-right: 0.25rem;
+}
+.console-tools {
+  justify-content: flex-end;
   margin-bottom: 0.65rem;
 }
-.console-tools [aria-pressed='true'] {
-  border-color: currentColor;
+.console:not(.console-full) {
+  position: relative;
+}
+.console-jump {
+  position: absolute;
+  bottom: 1rem;
+  right: 2rem;
+}
+.console-cell {
+  position: absolute;
+  width: 1ch;
+  height: 1lh;
+  visibility: hidden;
 }
 .console-view {
+  height: min(60vh, 36rem);
+  scrollbar-gutter: stable;
   max-height: none;
   font-size: var(--console-size, 14px);
   font-variant-ligatures: none;
@@ -5784,13 +5822,9 @@ button.chat-thumb {
 }
 .console-grid .console-screen {
   width: max-content;
-  min-width: calc(var(--cols, 80) * 1ch);
   white-space: pre;
   word-break: normal;
   overflow-wrap: normal;
-}
-.console-history {
-  max-height: 65vh;
 }
 .console-full {
   position: fixed;

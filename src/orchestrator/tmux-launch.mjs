@@ -108,7 +108,7 @@ const seedSession = async (runtime, adapter, env) => {
  */
 export const startTmuxSession = async (
   { runtime, tmux, launcher },
-  { adapter, envFor },
+  { adapter, envFor, settings },
   invocation
 ) => {
   const { paths } = runtime.ctx;
@@ -126,6 +126,8 @@ export const startTmuxSession = async (
   }
 
   await tmux.newSession({
+    width: settings.console.defaultSize.columns,
+    height: settings.console.defaultSize.rows,
     cwd: runtime.dir,
     argv: [...launcher, envFile, invocation.command, ...invocation.args],
   });

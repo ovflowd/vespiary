@@ -173,3 +173,45 @@ it('ends an owner stream immediately on demotion while idle', async () => {
   assert.equal(ctx.streams.size, 0);
   assert.ok(c.response.writableEnded);
 });
+
+it('debounces viewer changes and restores only after the last disconnect', async t => {
+  await using fixture = await createTestServices();
+  const ctx = /** @type {RouteContext} */ (
+    /** @type {unknown} */ ({ ...fixture, streams: new Set() })
+  );
+  const { id } = await fixture.services.tokens.create({
+    label: 'reader',
+    role: 'admin',
+  });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  /** @type {(number|undefined)[]} */
+  const widths = [];
+  /** @param {number} columns - Requested width */
+  const join = async columns => {
+    const c = client(id);
+    await streamPane(c.request, c.reply, ctx, {
+      id: 'main',
+      size: { columns, rows: 30 },
+      resize: async size => {
+        widths.push(size?.columns);
+        return true;
+      },
+      capture: async () => ({ text: 'ready', mode: 'tmux' }),
+    });
+    return c;
+  };
+  const first = await join(120);
+  first.raw.emit('close');
+  const next = await join(140);
+  t.mock.timers.tick(150);
+  await flush();
+  assert.match(next.writes.join(''), /"attached":true/);
+  const second = await join(150);
+  next.raw.emit('close');
+  t.mock.timers.tick(400);
+  assert.deepEqual(widths, [140]);
+  second.raw.emit('close');
+  t.mock.timers.tick(350);
+  await flush();
+  assert.deepEqual(widths, [140, undefined]);
+});

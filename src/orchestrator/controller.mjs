@@ -468,6 +468,20 @@ export class Orchestrator {
   }
 
   /**
+   * @param {import('#web/lib/console-size.mjs').ConsoleSize} [size] - Omit to restore the detached size
+   * @returns {Promise<boolean>} Whether a human controls the window
+   */
+  async resizeConsole(size) {
+    this.#ensureActive();
+    const settings = await this.runtime.activeSettings();
+    if (settings.mode !== 'tmux' || !this.tmux.resize) {
+      return false;
+    }
+    const { resizeToFitViewer, defaultSize } = settings.console;
+    return this.tmux.resize(resizeToFitViewer && size ? size : defaultSize);
+  }
+
+  /**
    * The session's terminal (tmux) or the last turn's text (headless); once a
    * tmux session has ended, what it showed when it exited. The chat view
    * leaves out the CLI's input box and what it shows around it.

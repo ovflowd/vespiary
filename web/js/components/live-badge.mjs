@@ -19,15 +19,25 @@ const DETAILS = Object.freeze({
  * for the same state, so the state never rests on colour or motion alone. What
  * the state means is its tooltip, which a tap and the keyboard reach too.
  *
- * @param {{ state?: ConnectionState }} props - The state of the event stream
+ * @param {{ state?: ConnectionState, paused?:boolean, toggle?:()=>void }} props - The state of the event stream
  * @returns {Markup} The indicator
  */
-export const LiveBadge = ({ state = connection.value }) => {
+export const LiveBadge = ({ state = connection.value, paused, toggle }) => {
   const known = Object.hasOwn(CONNECTION_TEXT, state) ? state : 'connecting';
 
-  return html`<${Tooltip} content=${DETAILS[known]}>
-    <button type="button" class=${classes('live-indicator', known)}>
-      <span class="live-dot" aria-hidden="true"></span>${CONNECTION_TEXT[known]}
+  const hint = paused ? 'Paused – resume live updates' : 'Pause live updates';
+  const action = toggle ? hint : undefined;
+  return html`<${Tooltip}
+    content=${action ?? DETAILS[known]}
+    toggleOnClick=${!toggle}
+  >
+    <button
+      type="button"
+      aria-label=${action}
+      onClick=${toggle}
+      class=${classes('live-indicator', paused ? 'muted' : known)}
+    >
+      ${paused ? 'Paused' : html`<span class="live-dot" aria-hidden="true"></span>${CONNECTION_TEXT[known]}`}
     </button>
   <//>`;
 };

@@ -144,6 +144,28 @@ describe('orchestrator controller (tmux mode)', () => {
     await h.close();
   });
 
+  it('uses the configured default when viewers leave or fitting is disabled', async () => {
+    const viewer = { columns: 100, rows: 30 };
+    const defaultSize = { columns: 175, rows: 48 };
+    /** @type {typeof viewer[]} */
+    const sizes = [];
+    h.tmux.resize = async size => {
+      sizes.push(size);
+      return false;
+    };
+    await h.services.settings.update('orchestrator', {
+      console: { defaultSize },
+    });
+    await h.orchestrator.tick();
+    await h.orchestrator.resizeConsole(viewer);
+    await h.orchestrator.resizeConsole();
+    await h.services.settings.update('orchestrator', {
+      console: { resizeToFitViewer: false },
+    });
+    await h.orchestrator.resizeConsole(viewer);
+    assert.deepEqual(sizes, [viewer, defaultSize, defaultSize]);
+  });
+
   it('starts a session through the launcher with a private env file and the resume prompt', async () => {
     await h.orchestrator.tick();
     assert.equal(h.tmux.sessions.length, 1);

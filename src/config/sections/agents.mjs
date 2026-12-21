@@ -62,6 +62,17 @@ export const orchestratorSchema = z
     // Vespiary's status line in a Claude Code TUI session, which records its
     // usage windows; off leaves the owner's own status line there.
     statusLine: z.boolean().default(true),
+    console: z
+      .strictObject({
+        resizeToFitViewer: z.boolean().default(true),
+        defaultSize: z
+          .strictObject({
+            columns: z.number().int().min(80).max(240).default(160),
+            rows: z.number().int().min(24).max(80).default(50),
+          })
+          .prefault({}),
+      })
+      .prefault({}),
     guard: z
       .strictObject({
         nudgeAfterIdleSec: positiveInt.default(300),

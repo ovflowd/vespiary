@@ -161,17 +161,27 @@ credentials that the transcript masks.
 ## Orchestrator
 
 Each orchestrator's tab shows its state and its part of the board. Admins also see the controls
-and a read-only live console. The console keeps up to 2,000 lines and masks credentials like the
-job transcript. Select text to copy just that selection, or use **Copy all**. To send a message,
-use the separate orchestrator controls.
+and a read-only live console. Use the separate orchestrator controls to send a message.
 
-**Fit** keeps every tmux column in view as you resize the page. **A−** and **A+** set the
-preferred font size. Turn off **Fit** to use that size even on a narrow screen. Open the console
-icon to copy the commands to attach or watch from the server. **Show the full screen** fills the
-viewport until you exit or press Escape. Choose **Scrollback** to read older output and
-choose **Jump to live** to follow the end again. **Pause** stops updates until you resume. Hiding
-the tab or collapsing the pane also suspends the stream. If streaming is unavailable, use
-**Refresh** for a snapshot or **Retry live** to reconnect.
+### Orchestrator console
+
+The console starts collapsed. Its header shows the orchestrator, model and current state.
+The chevron remembers your choice in this browser for each account and orchestrator.
+The terminal icon opens full screen directly. Press Escape to return.
+
+Click **LIVE** to pause and **PAUSED** to resume. Hiding the tab or closing the console also
+suspends updates. Scroll up to read older output and choose **Jump to live** to follow the end.
+The copy icon copies the selection or the whole capture, including scrollback. The console keeps
+up to 2,000 lines and masks credentials like the job transcript. If streaming is unavailable,
+use **Refresh** for a snapshot or **Retry live** to reconnect.
+
+Use **A−** and **A+** to change the font. **Fit** measures the viewport again. The latest live
+viewer sets the detached tmux window size, between 80×24 and 240×80 cells. Scroll horizontally
+if the minimum width exceeds the viewport. An attached tmux client takes precedence.
+After the last viewer leaves, the detached window returns to 160×50 by default.
+In Settings → Orchestrator → Console, turn off **Resize to fit the viewer** to keep the
+configured default size. To type from the server, run `vespiary orchestrators attach main`,
+substituting the orchestrator name for `main`.
 
 The [snapshot API](api.md) still supports both the complete pane (`view=raw`) and a conversation
 view (`view=chat`) that hides the input box and status hints.

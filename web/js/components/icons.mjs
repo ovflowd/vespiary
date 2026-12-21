@@ -12,6 +12,10 @@ const PATHS = /** @type {Record<string, string[]>} */ ({
   archive: ['M3 4h18v5H3z', 'M5 9v11h14V9', 'M10 13h4'],
   upload: ['M12 16V3', 'M7 8l5-5 5 5', 'M4 15v5h16v-5'],
   bolt: ['M14 2 4 14h7l-1 8 10-12h-7z'],
+  collapseConsole: ['M6 15l6-6 6 6'],
+  fitConsole: ['M3 5v14M21 5v14M6 12h12M9 9l-3 3 3 3M15 9l3 3-3 3'],
+  fullscreen: ['M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6'],
+  exitFullscreen: ['M10 4v6H4M14 4v6h6M14 20v-6h6M10 20v-6H4'],
   expandModel: ['M6 9l6 6 6-6'],
   memory: [
     'M5 3h14v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2',

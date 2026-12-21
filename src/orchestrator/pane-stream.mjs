@@ -4,9 +4,11 @@ import { openSse } from '#api/sse.mjs';
 import { VespiaryError } from '#core/errors.mjs';
 
 /** @import { Auth, RouteContext, SseStream } from '#api/types.d.ts' */
-/** @typedef {{text:string,columns?:number,height?:number,mode:string}} Frame */
-/** @typedef {{stream:SseStream, principal:string, allowed?:()=>boolean, version:number}} Reader */
-/** @typedef {{readers:Set<Reader>, timer?:NodeJS.Timeout, running:boolean}} Feed */
+/** @import { ConsoleSize } from '#web/lib/console-size.mjs' */
+/** @typedef {(size?:ConsoleSize)=>Promise<boolean>} Resize */
+/** @typedef {{attached?:boolean,text:string,columns?:number,height?:number,mode:string}} Frame */
+/** @typedef {{size?:ConsoleSize,stream:SseStream, principal:string, allowed?:()=>boolean, version:number}} Reader */
+/** @typedef {{sized?:boolean, readers:Set<Reader>, timer?:NodeJS.Timeout, running:boolean}} Feed */
 
 /** @type {WeakMap<Set<SseStream>, Map<string, Feed>>} */
 const servers = new WeakMap();
@@ -66,15 +68,63 @@ const differs = (last, frame) =>
   last?.text !== frame.text ||
   last.height !== frame.height ||
   last.columns !== frame.columns ||
+  last.attached !== frame.attached ||
   last.mode !== frame.mode;
+
+/**
+ * @param {Feed} feed - Readers of a shared window
+ * @param {Resize|undefined} resize - Guarded resize operation
+ */
+const negotiate = async (feed, resize) => {
+  const viewer = [...feed.readers].findLast(
+    reader => reader.size && reader.allowed?.()
+  );
+  let attached;
+  if (resize && (viewer || feed.sized)) {
+    feed.sized = !!viewer;
+    attached = await resize(viewer?.size);
+  }
+  return attached;
+};
+
+/**
+ * @param {Feed} feed - Shared window
+ * @param {Frame} frame - Current masked frame
+ * @param {{changed:boolean,version:number,keep:number,previous:string[]}} delta - Incremental output
+ */
+const publish = (feed, frame, { changed, version, keep, previous }) => {
+  for (const reader of feed.readers) {
+    const { stream } = reader;
+    if (!reader.allowed) {
+      continue;
+    }
+    if (!reader.allowed()) {
+      stream.close();
+    } else if (reader.version !== version && stream.ready()) {
+      const prefix = changed && reader.version === version - 1 ? keep : 0;
+      stream.send({
+        data: {
+          attached: frame.attached,
+          mode: frame.mode,
+          columns: frame.columns,
+          height: frame.height,
+          keep: prefix,
+          lines: previous.slice(prefix),
+        },
+      });
+      reader.version = version;
+    }
+  }
+};
 
 /**
  * Only the latest masked frame is retained. A reader that missed a delta
  * gets a full refresh once its socket drains.
  * @param {Feed} feed - Readers of one orchestrator
  * @param {()=>Promise<Frame>} capture - Masked controller snapshot
+ * @param {Resize|undefined} resize - Negotiate before capture
  */
-const follow = (feed, capture) => {
+const follow = (feed, capture, resize) => {
   let version = 0;
   let delay = 800;
   /** @type {Frame | undefined} */
@@ -85,8 +135,13 @@ const follow = (feed, capture) => {
   /** Schedule after capture so a slow tmux can never queue more work. */
   const update = async () => {
     try {
-      const frame = await capture();
-      const { text, mode, columns } = frame;
+      let attached;
+      if (resize) {
+        attached = await negotiate(feed, resize);
+      }
+      const snapshot = await capture();
+      const frame = { ...snapshot, attached };
+      const { text } = frame;
       const changed = differs(last, frame);
       let keep = 0;
       if (changed) {
@@ -99,27 +154,7 @@ const follow = (feed, capture) => {
         last = frame;
         version++;
       }
-      for (const reader of feed.readers) {
-        const { stream } = reader;
-        if (!reader.allowed) {
-          continue;
-        }
-        if (!reader.allowed()) {
-          stream.close();
-        } else if (reader.version !== version && stream.ready()) {
-          const prefix = changed && reader.version === version - 1 ? keep : 0;
-          stream.send({
-            data: {
-              mode,
-              columns,
-              height: frame.height,
-              keep: prefix,
-              lines: previous.slice(prefix),
-            },
-          });
-          reader.version = version;
-        }
-      }
+      publish(feed, frame, { changed, version, keep, previous });
       delay = changed ? 800 : Math.min(delay * 2, 5000);
       if (feed.readers.size) {
         feed.timer = setTimeout(update, delay);
@@ -130,16 +165,61 @@ const follow = (feed, capture) => {
       }
     }
   };
-  void update();
+  if (resize && [...feed.readers].some(reader => reader.size)) {
+    feed.timer = setTimeout(update, 150);
+  } else {
+    void update();
+  }
+};
+
+/**
+ * @param {Map<string,Feed>} feeds - Active windows
+ * @param {{id:string,feed:Feed,reader:Reader,resize?:Resize}} subscription - Reader lifetime
+ */
+const subscribe = (feeds, { id, feed, reader, resize }) => {
+  if (!feed.readers.size) {
+    clearTimeout(feed.timer);
+  }
+  feed.readers.add(reader);
+  reader.stream.onClose(() => {
+    feed.readers.delete(reader);
+    if (!feed.readers.size) {
+      clearTimeout(feed.timer);
+      if (!feed.sized || !resize) {
+        feeds.delete(id);
+      } else {
+        // Retire this capture loop even if a command is still in flight.
+        /** @type {Feed} */
+        const pending = { readers: new Set(), running: false, sized: true };
+        feeds.set(id, pending);
+        // A size change reconnects EventSource. Avoid bouncing via the default.
+        pending.timer = setTimeout(async () => {
+          if (feeds.get(id) === pending) {
+            feeds.delete(id);
+            try {
+              await resize();
+            } catch {
+              // The controller may already have stopped.
+            }
+          }
+        }, 350).unref();
+      }
+    }
+  });
 };
 
 /**
  * @param {import('fastify').FastifyRequest} request - Authenticated reader
  * @param {import('fastify').FastifyReply} reply - Event response
  * @param {RouteContext} ctx - Server resources
- * @param {{id:string,capture:()=>Promise<Frame>}} source - Canonical id and masked snapshot
+ * @param {{size?:ConsoleSize,resize?:Resize,id:string,capture:()=>Promise<Frame>}} source - Canonical id and masked snapshot
  */
-export const streamPane = async (request, reply, ctx, { id, capture }) => {
+export const streamPane = async (
+  request,
+  reply,
+  ctx,
+  { id, capture, size, resize }
+) => {
   const auth = authOf(request);
   const principal = `${auth.via}:${auth.personId ?? auth.tokenId ?? auth.actor}`;
   const limits = await ctx.services.settings.get('dashboard');
@@ -165,22 +245,15 @@ export const streamPane = async (request, reply, ctx, { id, capture }) => {
   const feed = feeds.get(id) ?? { readers: new Set(), running: false };
   feeds.set(id, feed);
   /** @type {Reader} */
-  const reader = { stream, principal, version: -1 };
-  feed.readers.add(reader);
-  stream.onClose(() => {
-    feed.readers.delete(reader);
-    if (!feed.readers.size) {
-      clearTimeout(feed.timer);
-      feeds.delete(id);
-    }
-  });
+  const reader = { stream, principal, version: -1, size };
+  subscribe(feeds, { id, feed, reader, resize });
   try {
     reader.allowed = await watchAdmin(ctx, auth, stream);
     if (!reader.allowed()) {
       stream.close();
     } else if (!feed.running) {
       feed.running = true;
-      follow(feed, capture);
+      follow(feed, capture, resize);
     }
   } catch {
     stream.close();
