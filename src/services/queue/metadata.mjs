@@ -1,4 +1,5 @@
 import { GPU_LABEL } from '#config/constants.mjs';
+import { conflict } from '#core/errors.mjs';
 
 import { fromJson } from '../utils.mjs';
 
@@ -81,4 +82,23 @@ export const jobLabels = ({ labels, gpu }, projectLabels) => {
     required.add(GPU_LABEL);
   }
   return [...required];
+};
+
+/** @param {Row} row - Job
+ * @param {Row} metadata - Persisted routing restrictions */
+export const providerPinned = (row, metadata) =>
+  Boolean(row.account_id) || metadata.providerLocked === true;
+
+/** @param {Row} row - Job
+ * @param {Row} metadata - Persisted routing restrictions
+ * @param {string} provider - Requested provider */
+export const assertProviderEditable = (row, metadata, provider) => {
+  if (!providerPinned(row, metadata) || row.provider === provider) {
+    return;
+  }
+  throw conflict(
+    row.account_id
+      ? 'Job is pinned to an account'
+      : 'Worker job is pinned to its provider'
+  );
 };

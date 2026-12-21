@@ -23,7 +23,7 @@ import {
  *
  * @param {QueueDeps} deps - The store, transactor and clock
  * @param {string} id - The job id
- * @param {Actor & { reason?: string }} actor - Who cancelled it, and why
+ * @param {Actor & { reason?: string, cascade?:boolean }} actor - Who cancelled it, and why
  * @returns {Promise<Job>} The cancelled job
  */
 export const cancel = async (deps, id, actor) => {
@@ -38,6 +38,15 @@ export const cancel = async (deps, id, actor) => {
 
     const now = clock.now();
 
+    if (actor.cascade) {
+      const children = await store.all(
+        "SELECT j.id FROM jobs j JOIN job_relations r ON j.id=r.job_id WHERE r.related_id=? AND r.relation='parent' AND j.project_id=? AND j.state='queued'",
+        [id, row.project_id]
+      );
+      for (const child of children) {
+        await cancel(deps, child.id, actor);
+      }
+    }
     await retainUsageLease(deps, row);
     await store.run(
       `UPDATE jobs SET state = 'cancelled', finished_at = ?, updated_at = ?, error = ?, lease_token = NULL,

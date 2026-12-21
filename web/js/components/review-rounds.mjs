@@ -4,6 +4,8 @@ import { href, jobPath } from '../lib/router.mjs';
 import { CopyButton } from './buttons.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { RelatedRunAgain } from './job-actions.mjs';
+import { SpawnAction } from './relations.mjs';
+import { findingKey } from './review-history.mjs';
 import { Timeline } from './timeline.mjs';
 import { Badge, Card } from './ui.mjs';
 
@@ -30,9 +32,29 @@ function Evidence({ item }) {
     <p><strong>Suggestion</strong> ${item.suggestion}</p>`;
 }
 
-/** @param {{row:ReturnType<typeof findingRows>['rows'][number]}} props - One finding */
-function Finding({ row }) {
+/** @param {any} job - Work item
+ * @param {any} round - Saved review
+ * @param {{position:number}} row - Finding row */
+const filedKey = (job, round, row) =>
+  job?.followUps?.some(
+    (/** @type {any} */ related) =>
+      related.findingKey === findingKey(round, row.position)
+  );
+
+/** @param {{job:any,round:any,row:ReturnType<typeof findingRows>['rows'][number]}} props - Open finding */
+const SpawnFinding = ({ job, round, row }) =>
+  !row.followUp && !filedKey(job, round, row)
+    ? html`<${SpawnAction}
+        job=${job}
+        findingKey=${findingKey(round, row.position)}
+        finding=${`${row.text}\nReview #${round.reviewId}`}
+      />`
+    : null;
+
+/** @param {{row:ReturnType<typeof findingRows>['rows'][number],round:any,job?:any}} props - One finding */
+function Finding({ row, round, job }) {
   const { item, blocker, title, path, text, response } = row;
+
   const label = html`<span class="row review-summary">
     <${Badge} tone=${blocker ? 'danger' : 'neutral'} plain
       >${blocker ? 'Blocker' : 'Minor'}<//
@@ -53,13 +75,14 @@ function Finding({ row }) {
         text=${text}
         label=${blocker ? 'Copy blocker' : 'Copy for issue'}
       />
+      ${job && html`<${SpawnFinding} job=${job} row=${row} round=${round} />`}
     <//>
-    ${row.followUp ? html`<${FollowUp} id=${row.followUp} />` : html`<span class="small muted">${row.status}</span>`}
+    ${row.followUp ? html`<${FollowUp} id=${row.followUp} />` : html`<span class="small muted">${filedKey(job, round, row) ? 'Follow-up filed' : row.status}</span>`}
   </div>`;
 }
 
-/** @param {{round:any,next:any,index:number,commitRoot?:string}} props - Saved review attempt */
-function Attempt({ round, next, index, commitRoot }) {
+/** @param {{round:any,next:any,index:number,commitRoot?:string,job?:any}} props - Saved review attempt */
+function Attempt({ round, next, index, commitRoot, job }) {
   const { rows, links } = findingRows(round, next);
   const approved = round.verdict === 'APPROVED';
   return html`<${Card} class="review-attempt" label=${`Review round ${index}`}>
@@ -82,14 +105,14 @@ function Attempt({ round, next, index, commitRoot }) {
     </div>
     ${round.recurring?.length > 0 && html`<p>Recurring blockers ${round.recurring.join(', ')}</p>`}
     ${round.rulings?.map((/** @type {any} */ item) => html`<p>${item.id} ${item.status} · ${item.detail}</p>`)}
-    ${rows.map(row => html`<${Finding} row=${row} />`)}
+    ${rows.map(row => html`<${Finding} row=${row} round=${round} job=${job} />`)}
     ${links.map(id => html`<${FollowUp} id=${id} />`)}
     ${round.triage && html`<p><a href=${href(jobPath(round.triage.jobId))}>Independent triage</a><${RelatedRunAgain} id=${round.triage.jobId} /></p>`}
   <//>`;
 }
 
-/** @param {{pilot:any,commitRoot?:string}} props - Persisted reports */
-export const ReviewRounds = ({ pilot, commitRoot }) => html`
+/** @param {{pilot:any,commitRoot?:string,job?:any}} props - Persisted reports */
+export const ReviewRounds = ({ pilot, commitRoot, job }) => html`
   ${!pilot.history?.length && html`<p>No completed rounds yet.</p>`}
   ${pilot?.extensions?.map((/** @type {any} */ grant) => html`<p>Round ${grant.round} extended automatically to ${grant.limit}. ${grant.reason}</p>`)}
   ${
@@ -114,6 +137,7 @@ export const ReviewRounds = ({ pilot, commitRoot }) => html`
             next=${pilot.history.slice(i + 1).find((/** @type {any} */ later) => later.reviewedSha)}
             index=${i + 1}
             commitRoot=${commitRoot}
+            job=${job}
           />`,
         })
       )}

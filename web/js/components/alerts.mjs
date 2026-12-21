@@ -4,6 +4,7 @@ import { groupAlerts, plain } from '../lib/alerts.mjs';
 import { useBulk } from '../lib/bulk.mjs';
 import { bytes, dateTime, reviewVerdictLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
+import { previewLink } from '../lib/job-references.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { NudgeDialog } from '../pages/orchestrator/controls.mjs';
@@ -36,9 +37,12 @@ const Reference = ({ event: { subject, data }, names }) => {
     names.get(id) || data.subjectTitle || data.provider || kind
   );
   if (kind === 'job') {
-    return html`<a class="alert-ref" href=${href(jobPath(id))}
-      ><${Badge}>${data.status ? 'Work' : 'Job'}<//><span>${label}</span></a
-    >`;
+    return previewLink(
+      id,
+      html`<a class="alert-ref" href=${href(jobPath(id))}
+        ><${Badge}>${data.status ? 'Work' : 'Job'}<//><span>${label}</span></a
+      >`
+    );
   }
   return html`<span class="alert-ref"><span>${label}</span></span>`;
 };

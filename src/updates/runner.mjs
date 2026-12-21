@@ -1,10 +1,13 @@
+import { ROLLOUT_FEATURE } from '#cluster/constants.mjs';
 import { getRemoteQueue } from '#cluster/queue.mjs';
+import { VERSION } from '#core/version.mjs';
 
 import { alertAdvisories } from './advisories/alerts.mjs';
 import { scanAdvisories } from './advisories/scan.mjs';
 import { runPendingRequest } from './apply.mjs';
 import { inspectNode } from './inspect.mjs';
 import { releaseFeed } from './releases.mjs';
+import { channel, runRelease } from './rollout-node.mjs';
 import {
   dropRequest,
   getLatestCache,
@@ -28,6 +31,8 @@ import { inspectSystemUpdates } from './system-updates.mjs';
  */
 export class UpdatesRunner {
   #deps;
+  /** @type {import('./rollout-node.mjs').ReleaseReport|undefined} */
+  #progress;
 
   /** @type {Promise<NodeReport> | null} */
   #scanning = null;
@@ -97,6 +102,12 @@ export class UpdatesRunner {
     }
   }
 
+  /** @param {import('#cluster/types.d.ts').RemoteQueueClient} client - Primary */
+  #releaseReport(client) {
+    return client.supports(ROLLOUT_FEATURE)
+      ? (this.#progress ?? { channel: channel(), version: VERSION })
+      : undefined;
+  }
   /**
    * Sends this satellite's report to the primary, and takes the request and
    * the check it hands back. A request this node already finished is not
@@ -118,12 +129,19 @@ export class UpdatesRunner {
     // two reads then shows in the report's outcome, never as neither.
     const local = await getRequest(ctx.services, ctx.nodeId);
     const report = await getReport(ctx.services, ctx.nodeId);
+    const rollout = this.#releaseReport(client);
     const reply = await client.syncUpdates({
+      rollout,
       report,
       request: local
         ? { id: local.id, state: local.state, detail: local.detail ?? null }
         : null,
     });
+    if (reply.rollout) {
+      this.#progress = await runRelease(ctx, reply.rollout);
+    } else {
+      this.#progress = undefined;
+    }
     const handed = reply.request;
 
     if (handed && handed.id !== report?.last?.requestId) {

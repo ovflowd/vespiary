@@ -55,6 +55,12 @@ function findingStatus(response, next, item, text) {
   return fixed ? 'Fixed in next round' : 'Open';
 }
 
+/** @param {any} round - Saved review
+ * @param {boolean} blocker - Severity
+ * @param {number} index - Position in severity group */
+const findingPosition = (round, blocker, index) =>
+  blocker ? index : (round.blockers?.length ?? 0) + index;
+
 /** Follow-ups are filed for non-blockers first, then for any blockers
  * accepted at triage. Keep unmatched links at round level for old reports.
  * @param {any} round - Saved review
@@ -74,6 +80,7 @@ export function findingRows(round, next) {
       const response = responseFor(round, blocker, index);
       rows.push({
         blocker,
+        position: findingPosition(round, blocker, index),
         item,
         ...describe(item, text),
         text,

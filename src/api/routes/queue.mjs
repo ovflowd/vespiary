@@ -2,17 +2,19 @@ import { z } from 'zod';
 
 import { forbidden } from '#core/errors.mjs';
 import { enqueueFor } from '#runners/hold.mjs';
-import { JOB_STATES, QUEUE_LIST_LIMIT } from '#services/constants.mjs';
+import {
+  JOB_STATES,
+  QUEUE_LIST_LIMIT,
+  RELATION_FILTERS,
+} from '#services/constants.mjs';
 import { bulkFields } from '#services/jobs.mjs';
 import { modelPatchSchema, modelSchema } from '#services/queue/model.mjs';
-import { runAgain } from '#services/queue/rerun.mjs';
 import { prioritySchema } from '#services/utils.mjs';
 
 import { requireAction, requireAdmin, requireRead } from '../auth/guard.mjs';
 import { assertMayIn } from '../auth/rights.mjs';
 import {
   readScope,
-  visibleJob,
   visibleProject,
   withVisibleParents,
 } from '../auth/scope.mjs';
@@ -27,27 +29,20 @@ import {
   validate,
 } from '../helpers.mjs';
 import { expectedVersion } from '../revision.mjs';
+import {
+  againJob,
+  assertMayChangeJob,
+  mutationResult,
+} from './queue-again.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
 
-/**
- * A queue action can return a job whose parent belongs to another project.
- * @param {RouteContext} ctx - Services
- * @param {FastifyRequest} request - Caller
- * @param {import('#services/types.d.ts').Job} job - Updated job
- */
-const mutationResult = async (ctx, request, job) => {
-  const [visible] = await withVisibleParents(ctx.services, authOf(request), [
-    job,
-  ]);
-  return visible;
-};
-
 export const listQuery = z.object({
   state: z.enum(JOB_STATES).optional(),
   project: z.string().min(1).optional(),
+  relation: z.enum(RELATION_FILTERS).optional(),
   q: jobSearchQuery,
   after: z.string().min(1).max(512).optional(),
   limit: z.coerce.number().int().min(1).max(QUEUE_LIST_LIMIT).optional(),
@@ -60,35 +55,11 @@ export const clearBody = z.strictObject({
 });
 
 export const cancelBody = z.strictObject({
+  cascade: z.boolean().optional(),
   reason: z.string().max(500).optional(),
 });
 
-export const againBody = z.strictObject({ sameCommit: z.boolean().optional() });
-
-/** Run a job again within the caller's project scope.
- * @param {RouteContext} ctx - Services
- * @param {FastifyRequest} request - Caller
- */
-const againJob = async (ctx, request) => {
-  const { id } = validate(idParams, request.params, 'params');
-  const body = validate(againBody, request.body ?? {}, 'body');
-  await assertMayChangeJob(ctx, request, id);
-  const auth = authOf(request);
-  const actor = actorOf(request);
-  const { mode, job, approvalRef } = await runAgain(
-    ctx.services,
-    id,
-    { actor, ...body, release: auth.role === 'admin' },
-    input => enqueueFor(ctx.services, auth, input, actor)
-  );
-  await audit(ctx.services, request, {
-    action: 'job.run-again',
-    target: job.id,
-    data: { source: id, mode, approvalRef, ...body },
-  });
-  const visible = await mutationResult(ctx, request, job);
-  return { mode, job: visible };
-};
+export { againBody } from './queue-again.mjs';
 
 export const rerunBody = z.strictObject({});
 
@@ -97,29 +68,6 @@ export const moveBody = z.strictObject({
 });
 
 export const priorityBody = z.strictObject({ priority: prioritySchema });
-
-/**
- * Throws unless the caller may change the queue in a job's project: a
- * dashboard session's person may be limited to some projects, and a job out
- * of them is answered as a missing one.
- *
- * @param {RouteContext} ctx - The route context
- * @param {FastifyRequest} request - The request
- * @param {string} id - The job id
- * @returns {Promise<void>}
- */
-const assertMayChangeJob = async (ctx, request, id) => {
-  const auth = authOf(request);
-
-  if (auth.via !== 'web' || auth.role === 'admin') {
-    return;
-  }
-
-  const job = await visibleJob(ctx.services, auth, id);
-  const project = await ctx.services.projects.get(job.projectId);
-
-  assertMayIn(auth, 'queue', project);
-};
 
 /**
  * The queue in scheduling order, each job with its position; of the caller's
@@ -161,6 +109,9 @@ const OWNER_FIELDS = /** @type {const} */ ([
   'labels',
   'gpu',
   'parentId',
+  'parent',
+  'followUpOf',
+  'dependsOn',
   'metadata',
 ]);
 
@@ -237,6 +188,8 @@ const enqueue = async (ctx, request, reply) => {
       title: job.title,
       priority: job.priority,
       approvalRef,
+      origin: body.parent ?? body.followUpOf,
+      reason: body.reason,
     },
   });
 
@@ -287,6 +240,7 @@ const cancelJob = async (ctx, request) => {
   const job = await ctx.services.queue.cancel(id, {
     ...actorOf(request),
     reason: body.reason,
+    cascade: body.cascade,
   });
 
   await audit(ctx.services, request, {

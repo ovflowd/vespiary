@@ -48,7 +48,7 @@ export const matchingIds = async (query, signal) => {
  */
 export const useJobs = query => {
   const { view, project, state, q } = query;
-  const key = JSON.stringify([view, project, state, q]);
+  const key = JSON.stringify([view, project, state, q, query.relation]);
   const { size, offset } = readPage(location.value.query);
   const resource = useResource(
     signal => {

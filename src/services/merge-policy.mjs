@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { providerOverrides } from '#config/effort.mjs';
-import { storedProjectReview } from '#config/sections/agents.mjs';
+import { storedProjectReview, spawnPolicy } from '#config/sections/agents.mjs';
 import { projectPolicy } from '#config/sections/git-policy.mjs';
 import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
 import { isPlainObject } from '#config/utils.mjs';
@@ -163,6 +163,7 @@ export const overrideSchema = providerOverrides
   .optional();
 const projectSettings = z.looseObject({
   ci: ciSettings.nullish(),
+  spawn: spawnPolicy.partial().optional(),
   review: reviewPolicy.optional(),
   gitPolicy: projectPolicy.optional(),
   protectedBranches: patterns.optional(),

@@ -176,6 +176,12 @@ async function enqueueChild(ctx, kind) {
       parentId: work.id,
       baseRef: work.branch,
       title: childTitle(ctx, kind),
+      reason: fix ? 'Address review blockers' : 'Review the current commit',
+      metadata: {
+        ...(fix && { originalBase: ctx.root.metadata.baseCommit }),
+        reviewRound:
+          data.history.filter(r => r.reviewedSha).length + Number(!fix),
+      },
       prompt,
       labels: work.labels.filter(label => !project.labels.includes(label)),
       nodeAffinity: work.metadata.pushed ? work.nodeAffinity : work.leaseNode,
@@ -186,7 +192,6 @@ async function enqueueChild(ctx, kind) {
       ...(fix
         ? {
             mode: 'rw',
-            metadata: { originalBase: ctx.root.metadata.baseCommit },
             ...(policy.convergence === 'converge' && { maxAttempts: 1 }),
           }
         : { kind: 'review', mode: 'ro', maxAttempts: 1 }),

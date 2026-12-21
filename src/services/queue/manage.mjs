@@ -14,6 +14,7 @@ import { parseInput, prioritySchema, toJson } from '../utils.mjs';
 import { linkWork, inheritContext, rerunSource } from './continuation.mjs';
 import { initialMetadata, jobLabels } from './metadata.mjs';
 import { resolveTarget } from './model.mjs';
+import { prepareSpawn, recordRelations } from './relations.mjs';
 import { endRank, jobSubject, reload } from './rows.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -24,6 +25,10 @@ export const enqueueSchema = z.strictObject({
   title: z.string().trim().min(1).max(200),
   prompt: z.string().min(1).max(JOB_PROMPT_MAX),
   kind: z.enum(['agent', 'review']).default('agent'),
+  parent: z.string().min(1).optional(),
+  followUpOf: z.string().min(1).optional(),
+  reason: z.string().trim().min(1).max(500).optional(),
+  dependsOn: z.array(z.string().min(1)).max(32).default([]),
   parentId: z.string().min(1).nullable().optional(),
   provider: z.enum(PROVIDER_IDS).optional(),
   model: modelId.nullable().optional(),
@@ -75,6 +80,7 @@ export const enqueue = async (deps, input, actor) => {
       managed,
       rerunId: input[rerunSource],
     });
+    await prepareSpawn(deps, project, data);
     const now = deps.clock.now();
     const rank = await endRank(deps, data.priority);
 
@@ -105,8 +111,7 @@ export const enqueue = async (deps, input, actor) => {
       actor.personId ?? null,
       linked.reviewSeries,
     ]);
-    await startReview(deps, id, data, managed);
-    await inheritContext(deps, id, linked.sources);
+    await lineage(deps, data, { id, project, actor, managed }, linked.sources);
     await tx.append('job.queued', jobSubject({ id }), {
       jobId: id,
       projectId: project.id,
@@ -140,3 +145,19 @@ async function prepare(deps, data) {
 }
 
 export { cancel, park, clear, resume, retry, releaseHold } from './control.mjs';
+
+/** @param {QueueDeps} deps - Transaction
+ * @param {z.output<typeof enqueueSchema>} data - Work
+ * @param {{id:string,project:import('../types.d.ts').Project,actor:Actor,managed:boolean}} created - Job
+ * @param {Set<unknown>} sources - Personal context sources */
+async function lineage(deps, data, { id, project, actor, managed }, sources) {
+  await recordRelations(deps, data, id, {
+    project: project.id,
+    actor: actor.by,
+  });
+  if (data.parent || data.followUpOf) {
+    sources.add(data.parent ?? data.followUpOf);
+  }
+  await startReview(deps, id, data, managed);
+  await inheritContext(deps, id, sources);
+}

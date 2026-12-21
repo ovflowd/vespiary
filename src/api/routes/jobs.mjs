@@ -1,13 +1,9 @@
 import { z } from 'zod';
 
-import { nodeHealth } from '#cluster/health.mjs';
 import { jobFileSource } from '#cluster/job-files.mjs';
 import { notFound } from '#core/errors.mjs';
-import { launchLimits } from '#executor/controls.mjs';
-import { waitingForMemory } from '#executor/limits.mjs';
-import { liveCapacity } from '#executor/pool.mjs';
 import { jobWithCi } from '#services/ci.mjs';
-import { JOB_STATES } from '#services/constants.mjs';
+import { JOB_STATES, RELATION_FILTERS } from '#services/constants.mjs';
 import { removeSchema } from '#services/jobs.mjs';
 import { idCursor } from '#services/utils.mjs';
 
@@ -42,7 +38,9 @@ import {
 } from '../helpers.mjs';
 import { follow } from '../job-follow.mjs';
 import { PUSH_ROUTES } from './job-push.mjs';
+import { jobResources } from './job-resources.mjs';
 import { REVIEW_ROUTES } from './job-review.mjs';
+import { ownView, STACK_ROUTES } from './job-stack.mjs';
 import { MERGE_ROUTES } from './merge-queue.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
@@ -59,6 +57,7 @@ export const listQuery = z
       .transform(value => (value === undefined ? undefined : [value].flat())),
     project: z.string().min(1).optional(),
     parent: z.string().min(1).optional(),
+    relation: z.enum(RELATION_FILTERS).optional(),
     q: jobSearchQuery,
     offset: z.coerce.number().int().min(0).max(2147483647).optional(),
     before: idCursor.optional(),
@@ -104,6 +103,7 @@ const listJobs = async (ctx, request) => {
     projectIds,
     parentId: query.parent,
     q: query.q,
+    relation: query.relation,
     offset: query.offset,
     before: query.before,
     after: query.after,
@@ -170,125 +170,6 @@ const deleteJobs = async (ctx, request) => {
 };
 
 /**
- * Memory is the blocker only when every matching online node is waiting.
- *
- * @param {RouteContext} ctx - The route context
- * @param {Job} job - The visible job
- * @returns {Promise<boolean>} Whether the job is waiting for memory
- */
-const memoryWait = async (ctx, job) => {
-  const now = ctx.clock.now();
-  if (job.state !== 'queued' || (job.availableAt ?? 0) > now) {
-    return false;
-  }
-  const nodes = await ctx.services.nodes.list();
-  const eligible = nodes.filter(
-    node =>
-      !node.draining &&
-      node.capabilities.includes('agents') &&
-      nodeHealth(node, now) === 'online' &&
-      (!job.nodeAffinity || job.nodeAffinity === node.id) &&
-      job.labels.every(label => node.labels.includes(label))
-  );
-  return (
-    eligible.length > 0 &&
-    eligible.every(node =>
-      node.id === ctx.nodeId
-        ? waitingForMemory.has(ctx.services)
-        : node.stats.waitingForMemory === true
-    )
-  );
-};
-
-/**
- * Preserve an explicit null (unlimited) even when a finite ceiling was requested.
- * @param {Record<string,unknown>|undefined} data - Normalized counters
- * @param {z.output<typeof launchLimits>|undefined} limits - Launch snapshot
- */
-const sampledCeilings = (data = {}, limits) => ({
-  memoryMax: Object.hasOwn(data, 'memoryMax')
-    ? data.memoryMax
-    : (limits?.memoryMax ?? null),
-  tasksMax: Object.hasOwn(data, 'tasksMax')
-    ? data.tasksMax
-    : (limits?.tasksMax ?? null),
-});
-
-/**
- * @param {import('#services/types.d.ts').Sample|null} last - Executing node sample
- * @param {z.output<typeof launchLimits>|undefined} limits - Launch snapshot
- */
-const usageFields = (last, limits) => ({
-  memoryBytes: last?.rssBytes ?? null,
-  tasks: last?.data.tasks ?? null,
-  ...sampledCeilings(last?.data, limits),
-  cpuQuota: limits?.cpuQuota ?? null,
-  limitState: limits?.state ?? 'unknown',
-  detached: limits?.detached ?? last?.data.source === 'proc',
-});
-
-/**
- * Prefer live cgroup memory, falling back to the executing node's sample.
- * @param {RouteContext} ctx - Services
- * @param {import('#services/types.d.ts').Job} job - Requested job
- * @param {import('#services/types.d.ts').Sample|null} last - Executing node sample
- * @param {ReturnType<typeof usageFields>} fields - Resource limits and sample
- */
-const resourceMemory = (ctx, job, last, fields) => {
-  const live = liveCapacity
-    .get(ctx.services)
-    ?.jobs.find(item => item.id === job.id);
-  const sample = last?.data ?? {};
-  const peaks = [live?.peak, job.memoryPeak, sample.memoryPeak]
-    .map(Number)
-    .filter(Number.isFinite);
-  return {
-    ...fields,
-    memoryBytes: live?.current ?? fields.memoryBytes,
-    memoryPeak: Math.max(0, ...peaks) || null,
-    memoryEstimate: live?.estimate ?? sample.memoryEstimate ?? null,
-    pausedForMemory: live?.paused ?? sample.pausedForMemory === true,
-  };
-};
-
-/**
- * @param {RouteContext} ctx - Services
- * @param {import('#services/types.d.ts').Job} job - Requested job
- */
-const jobResources = async (ctx, job) => {
-  const { id } = job;
-  const [start, lease] = await Promise.all(
-    ['job.started', 'job.leased'].map(type =>
-      ctx.services.eventsLog.latest(type, { subjectId: id })
-    )
-  );
-  const current =
-    start &&
-    start.id > (lease?.id ?? 0) &&
-    !['queued', 'leased'].includes(job.state)
-      ? start
-      : null;
-  const limits = launchLimits.safeParse(current?.data.limits).data;
-  let last = null;
-  if (current) {
-    const [sample] = await ctx.services.samples.list({
-      subjectKind: 'job',
-      subjectId: id,
-      limit: 1,
-      since: current.at,
-    });
-    if (sample && sample.nodeId === current.data.nodeId) {
-      last = sample;
-    }
-  }
-  const waiting = await memoryWait(ctx, job);
-  return {
-    ...resourceMemory(ctx, job, last, usageFields(last, limits)),
-    waitingForMemory: waiting,
-  };
-};
-
-/**
  * A job by id; a job's own token may read it too.
  *
  * @param {RouteContext} ctx - The route context
@@ -304,7 +185,15 @@ const getJob = async (ctx, request) => {
   const resources = await jobResources(ctx, job);
   const catalog = await ctx.services.kv.get('catalog-jobs', id);
   const decorated = await jobWithCi(ctx.services, shown, auth.role === 'admin');
-  return { ...decorated, resources, ...(catalog ? { catalog } : {}) };
+  if (auth.role === 'agent') {
+    return {
+      ...ownView(decorated),
+      resources,
+      ...(catalog ? { catalog } : {}),
+    };
+  }
+  const stack = await ctx.services.jobs.tree(job);
+  return { ...decorated, stack, resources, ...(catalog ? { catalog } : {}) };
 };
 
 /**
@@ -364,7 +253,10 @@ const getResult = async (ctx, request, reply) => {
 
   await assertSeesJob(ctx.services, authOf(request), id);
 
-  const text = await ctx.services.jobs.readResult(id);
+  const text = await ctx.services.jobs.readResult(
+    id,
+    authOf(request).role !== 'agent'
+  );
 
   if (text === null) {
     throw notFound(`job ${id} has no result yet`);
@@ -422,6 +314,7 @@ const ownJob = requireReadOrOwnJob();
 /** @type {RouteSpec[]} */
 const ROUTES = [
   ...REVIEW_ROUTES,
+  ...STACK_ROUTES,
   ...PUSH_ROUTES,
   ...MERGE_ROUTES,
   { method: 'GET', url: '/jobs', preHandler: requireRead(), handler: listJobs },

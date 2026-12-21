@@ -1,5 +1,6 @@
 import { QUEUE_LIST_LIMIT, QUEUE_STATES } from '../constants.mjs';
 import { toJob } from '../job-model.mjs';
+import { annotate, relationFilter } from '../job-relations.mjs';
 import { seriesSummary } from '../review/metrics.mjs';
 import {
   fromJson,
@@ -14,7 +15,7 @@ import { queuedOrder } from './rows.mjs';
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {JobState,Job,QueueDeps} from '../types.d.ts' */
 /**
- * @typedef {{ state?: JobState | JobState[], project?: string, projectIds?: readonly string[] | null, q?: string, after?:string, limit?:number }} QueueFilters
+ * @typedef {{ state?: JobState | JobState[], project?: string, projectIds?: readonly string[] | null, q?: string, relation?:string, after?:string, limit?:number }} QueueFilters
  */
 
 /**
@@ -55,6 +56,7 @@ export const page = async (deps, query = {}) => {
     projectId && ['project_id = ?', projectId],
     inProjects('project_id', query.projectIds),
     jobSearch(query.q),
+    relationFilter(query.relation),
   ]);
   const limit = query.limit ?? QUEUE_LIST_LIMIT;
   const { key, encode } = queueCursor(query, states, projectId);
@@ -82,6 +84,7 @@ export const page = async (deps, query = {}) => {
     rows.pop();
   }
   const jobs = await positioned(deps, rows, query);
+  await annotate(deps, jobs);
   const last = rows.at(-1);
   return {
     jobs,

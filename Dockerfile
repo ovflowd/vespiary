@@ -62,6 +62,7 @@ RUN chmod 0755 bin/vespiary.mjs scripts/healthcheck.mjs \
 # HOME is the data volume too, so agent CLI logins (`--cli-login` accounts) and agents added later with
 # `vespiary install agents` (into ~/.local) survive a new container.
 ENV NODE_ENV=production \
+    VESPIARY_IMAGE_SUPERVISOR=1 \
   VESPIARY_HOME=/var/lib/vespiary \
   HOME=/var/lib/vespiary \
   VESPIARY_LISTEN_HOST=0.0.0.0 \

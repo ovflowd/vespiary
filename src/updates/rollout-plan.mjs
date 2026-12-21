@@ -1,0 +1,165 @@
+import { randomUUID } from 'node:crypto';
+
+import { z } from 'zod';
+
+import { conflict, notFound } from '#core/errors.mjs';
+import { VERSION } from '#core/version.mjs';
+
+import { KV_NAMESPACE } from './constants.mjs';
+import { channel } from './rollout-node.mjs';
+import { getReport } from './state.mjs';
+import { compareVersions } from './versions.mjs';
+
+/** @import {ModuleContext} from '#src/types.d.ts' */
+/** @import {NodeInfo} from '#services/types.d.ts' */
+
+export const rolloutBody = z.strictObject({
+  action: z.enum(['preview', 'start', 'pause', 'resume', 'cancel', 'status']),
+  node: z.string().min(1).max(100).optional(),
+  version: z.string().max(64).optional(),
+});
+/** @typedef {z.infer<typeof rolloutBody>} Control */
+/** @typedef {{id:string,name:string,from:string,channel:string,attempt:string,state:string,steps:string[],since:number,restore:boolean,detail?:string}} Step */
+/** @typedef {{primary:string,version:string,status:string,actor:string,nodes:Step[],automatic:boolean}} Plan */
+/**
+ * Provides exact actions for both dry runs and execution.
+ * @param {string} kind - Update channel
+ * @param {string} version - Target
+ * @param {boolean} change - Install needed
+ */
+const steps = (kind, version, change) => {
+  const checks = [
+    `Verify ${version}`,
+    'vespiary doctor --json',
+    'Check transport and acquire one smoke lease',
+  ];
+  if (!change) {
+    return checks;
+  }
+  if (kind === 'coder') {
+    return [`Update the Coder workspace template to ${version} and rebuild`];
+  }
+  if (kind === 'unknown') {
+    return ['Wait for the satellite to report its update channel'];
+  }
+  if (kind === 'unavailable') {
+    return [
+      'Install a rollout-capable node and system update helper or Docker image first',
+    ];
+  }
+  const restart =
+    kind === 'docker'
+      ? 'Restart supervised daemon'
+      : 'Refresh daemon, agent template, memory slice and broker socket, restart service';
+  return [
+    'Drain and wait up to 15 minutes',
+    `Verify SHA256SUMS and install vespiary-${version}.tgz via ${kind}`,
+    restart,
+    ...checks,
+    'Restore prior drain state on success, roll back on failed checks',
+  ];
+};
+
+/**
+ * Freezes a node's current version and supported channel.
+ * @param {ModuleContext} ctx - Primary
+ * @param {NodeInfo} node - Registered node
+ * @param {string} version - Target
+ */
+const planNode = async (ctx, node, version) => {
+  const self = node.id === ctx.nodeId;
+  const info = await ctx.services.kv.get(KV_NAMESPACE, `channel:${node.id}`);
+  const kind = self ? channel() : (info ?? 'unknown');
+  const from = self ? VERSION : node.version;
+  const current = from === version;
+  let state = 'waiting';
+  if (!self && current) {
+    state = 'current';
+  }
+  if (kind === 'coder' && !current) {
+    state = 'template';
+  }
+  /** @type {Step} */
+  const row = {
+    id: node.id,
+    name: node.name,
+    from,
+    channel: kind,
+    attempt: randomUUID(),
+    state,
+    steps: state === 'current' ? [] : steps(kind, version, !current),
+    since: 0,
+    restore: false,
+  };
+  return row;
+};
+/**
+ * Pins the primary release and snapshots satellites in stable id order.
+ * @param {ModuleContext} ctx - Primary
+ * @param {Control} input - Selection
+ * @param {string} actor - Initiator
+ * @returns {Promise<Plan>} Proposed plan
+ */
+export const preview = async (ctx, input, actor) => {
+  const automatic = actor === 'automatic';
+  const version = await target(ctx, input, automatic);
+  const coordinated =
+    ctx.config.cluster.mode === 'member' && version !== VERSION;
+  const guidance =
+    'Drain the cluster and stop all PostgreSQL members before upgrading them together';
+  if (coordinated && input.action === 'start') {
+    throw conflict(guidance);
+  }
+  const all = await ctx.services.nodes.list();
+  const nodes = [];
+  for (const node of all.toSorted((a, b) => a.id.localeCompare(b.id))) {
+    const self = node.id === ctx.nodeId;
+    if (
+      !self &&
+      (node.role !== 'satellite' || (input.node && node.id !== input.node))
+    ) {
+      continue;
+    }
+    const row = await planNode(ctx, node, version);
+    if (self) {
+      if (coordinated) {
+        row.state = 'blocked';
+        row.detail = guidance;
+        row.steps = [guidance];
+      }
+      nodes.unshift(row);
+    } else {
+      nodes.push(row);
+    }
+  }
+  if (input.node && !nodes.some(row => row.id === input.node)) {
+    throw notFound('Unknown satellite');
+  }
+  return {
+    primary: ctx.nodeId,
+    version,
+    actor,
+    automatic,
+    status: 'preview',
+    nodes,
+  };
+};
+
+/**
+ * @param {ModuleContext} ctx - Primary
+ * @param {Control} input - Selection
+ * @param {boolean} automatic - Follow the running primary
+ */
+const target = async (ctx, input, automatic) => {
+  const report = await getReport(ctx.services, ctx.nodeId);
+  const latest = report?.items.find(item => item.id === 'vespiary')?.latest;
+  const single = input.node && input.node !== ctx.nodeId;
+  const version =
+    !single && !automatic && latest && compareVersions(latest, VERSION) > 0
+      ? latest
+      : VERSION;
+  if (input.version && input.version !== version) {
+    throw conflict(`Expected release ${version}. Check for updates again.`);
+  }
+  return version;
+};

@@ -766,6 +766,14 @@ describe('CLI parity with the dashboard', () => {
       await run(['merge-queue', 'ls'], { check: true });
       await run(['merge-queue', 'add', job.id]);
       await run(['jobs', 'show', job.id], { check: true });
+      for (const detached of [true, false]) {
+        const args = ['jobs', 'stack', job.id];
+        if (detached) {
+          args.push('--detach');
+        }
+        const result = await json(args);
+        assert.deepEqual(result, { id: job.id, detached });
+      }
       await run(['jobs', 'logs', job.id], { check: true });
       await run(['jobs', 'logs', job.id, '--pretty'], { check: true });
       await run(['jobs', 'logs', job.id, '--stderr'], { check: true });
@@ -887,6 +895,7 @@ describe('CLI parity with the dashboard', () => {
       });
       await run(['janitor', 'report', '--node', d.daemon.ctx.nodeId]);
       // Another node, so the check is queued instead of scanning this host.
+      await run(['updates', 'cluster', 'preview'], { check: true });
       await run(['updates', 'ls'], { check: true });
       const notes = await run(['updates', 'releases', 'vespiary'], {
         check: true,

@@ -2,6 +2,7 @@ import { useRef } from 'preact/hooks';
 
 import { useBulk } from '../lib/bulk.mjs';
 import { html } from '../lib/html.mjs';
+import { previewLink } from '../lib/job-references.mjs';
 import { scopes } from '../lib/memory-filters.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { authState } from '../lib/session.mjs';
@@ -160,7 +161,7 @@ export const MemoryList = ({
             ${item.projectName ? html`<${ProjectLink} project=${projects.find(p => p.id === item.projectId)} fallback=${item.projectName} />` : null}
             <${MemoryAuthor} author=${item.author} source=${item.source} />
             ${item.source !== 'person' ? html`<span>${item.source}</span>` : null}
-            ${item.sourceJobId ? html`<a href=${href(jobPath(item.sourceJobId))}>Source job ${item.sourceJobId}</a>` : null}
+            ${item.sourceJobId ? previewLink(item.sourceJobId, html`<a href=${href(jobPath(item.sourceJobId))}>Source job ${item.sourceJobId}</a>`) : null}
             ${item.tags.map((/** @type {string} */ tag) => html`<span class="chip">${tag}</span>`)}
             <span class="memory-usage"
               >${item.uses} ${item.uses === 1 ? 'job' : 'jobs'} · Last used

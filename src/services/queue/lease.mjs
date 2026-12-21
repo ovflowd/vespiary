@@ -17,6 +17,7 @@ import { parkTarget } from './failure.mjs';
 import { routeJob, recordFallback, fallbackPolicy } from './fallbacks.mjs';
 import { reviewHold } from './holds.mjs';
 import { estimateMemory } from './memory.mjs';
+import { parkBlocked } from './relations.mjs';
 import { reviewStopped } from './review-stop.mjs';
 import { claim, jobSubject } from './rows.mjs';
 
@@ -253,6 +254,7 @@ const findCandidates = (
   return store.all(
     `SELECT * FROM jobs
      WHERE state = 'queued' ${routing ? '' : 'AND (available_at IS NULL OR available_at <= ?)'}
+       AND NOT EXISTS (SELECT 1 FROM job_relations r LEFT JOIN jobs d ON d.id=r.related_id WHERE r.job_id=jobs.id AND r.relation='dependsOn' AND (d.id IS NULL OR d.state<>'succeeded'))
        AND (node_affinity IS NULL OR node_affinity = ?)
        AND ${LABELS_FIT[store.driver]}
        ${projectFilter}
@@ -479,6 +481,7 @@ const leaseInTx = async (deps, request) => {
  */
 export const lease = (deps, request) =>
   deps.tx.run(async () => {
+    await parkBlocked(deps);
     const job = await leaseInTx(deps, request);
     return withPreviousReview(deps, job);
   });

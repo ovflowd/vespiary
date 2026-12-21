@@ -11,6 +11,7 @@ import {
   tunnelQuery,
 } from '#cluster/schemas.mjs';
 import { releaseParams } from '#updates/releases.mjs';
+import { rolloutBody } from '#updates/rollout-plan.mjs';
 import {
   applyBody,
   checkBody,
@@ -160,6 +161,15 @@ const CLUSTER = [
 
 /** @type {Operation[]} */
 const UPDATES = [
+  {
+    method: 'POST',
+    path: `${V1}/updates/cluster`,
+    id: 'clusterUpdate',
+    tag: 'Updates',
+    summary: 'Preview, start or control a rolling Vespiary update',
+    roles: ADMIN,
+    body: rolloutBody,
+  },
   {
     method: 'GET',
     path: `${V1}/updates/releases/:component`,

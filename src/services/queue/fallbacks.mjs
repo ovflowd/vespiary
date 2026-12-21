@@ -1,7 +1,7 @@
 import { jobRoleQuery, roleProblem } from '#providers/roles.mjs';
 
 import { toJson } from '../utils.mjs';
-import { schedulingMetadata } from './metadata.mjs';
+import { providerPinned, schedulingMetadata } from './metadata.mjs';
 import { fallbackTarget, selectNodeTarget } from './model.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -155,7 +155,7 @@ const replacement = async (
     const { provider, model, problem } = target;
     if (
       (!retryModel && provider === row.provider) ||
-      (row.account_id && provider !== row.provider)
+      (providerPinned(row, metadata) && provider !== row.provider)
     ) {
       continue;
     }

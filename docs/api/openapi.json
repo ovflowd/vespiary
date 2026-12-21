@@ -1703,6 +1703,22 @@
             }
           },
           {
+            "name": "relation",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "parent",
+                "followUpOf",
+                "reviewOf",
+                "fixOf",
+                "retryOf",
+                "rerunOf"
+              ]
+            }
+          },
+          {
             "name": "q",
             "in": "query",
             "required": false,
@@ -1788,6 +1804,28 @@
                       "agent",
                       "review"
                     ]
+                  },
+                  "parent": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "followUpOf": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "dependsOn": {
+                    "default": [],
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
                   },
                   "parentId": {
                     "anyOf": [
@@ -2045,6 +2083,9 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "cascade": {
+                    "type": "boolean"
+                  },
                   "reason": {
                     "type": "string",
                     "maxLength": 500
@@ -2626,6 +2667,63 @@
         "x-vespiary-action": "queue"
       }
     },
+    "/api/v1/jobs/{id}/stack": {
+      "post": {
+        "operationId": "setJobStack",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Detach or reattach a job and its descendants in the stack view",
+        "description": "Roles: `admin`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "detached": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "detached"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/jobs/{id}/review-loop": {
       "post": {
         "operationId": "controlReviewLoop",
@@ -2983,6 +3081,22 @@
             "schema": {
               "type": "string",
               "minLength": 1
+            }
+          },
+          {
+            "name": "relation",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "parent",
+                "followUpOf",
+                "reviewOf",
+                "fixOf",
+                "retryOf",
+                "rerunOf"
+              ]
             }
           },
           {
@@ -5859,6 +5973,49 @@
                         },
                         "additionalProperties": false
                       },
+                      "spawn": {
+                        "default": {},
+                        "type": "object",
+                        "properties": {
+                          "enabled": {
+                            "default": true,
+                            "type": "boolean"
+                          },
+                          "requireApproval": {
+                            "default": true,
+                            "type": "boolean"
+                          },
+                          "parkOnFailure": {
+                            "default": false,
+                            "type": "boolean"
+                          },
+                          "maxPerJob": {
+                            "default": 5,
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          "maxDepth": {
+                            "default": 3,
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 20
+                          },
+                          "maxPerProject": {
+                            "default": 100,
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "perMinute": {
+                            "default": 10,
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "additionalProperties": false
+                      },
                       "memoryTokens": {
                         "default": 1500,
                         "type": "integer",
@@ -7780,6 +7937,26 @@
                     "default": {},
                     "type": "object",
                     "properties": {
+                      "cluster": {
+                        "default": {},
+                        "type": "object",
+                        "properties": {
+                          "auto": {
+                            "default": "off",
+                            "type": "string",
+                            "enum": [
+                              "off",
+                              "after-primary"
+                            ]
+                          },
+                          "window": {
+                            "default": "00:00-00:00",
+                            "type": "string",
+                            "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d-(?:[01]\\d|2[0-3]):[0-5]\\d$"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
                       "advisories": {
                         "default": true,
                         "type": "boolean"
@@ -19042,6 +19219,14 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "protocol": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "smoke": {
+                    "type": "boolean"
+                  },
                   "memory": {
                     "type": "object",
                     "properties": {
@@ -20181,6 +20366,48 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "rollout": {
+                    "type": "object",
+                    "properties": {
+                      "channel": {
+                        "type": "string",
+                        "enum": [
+                          "systemd",
+                          "docker",
+                          "coder",
+                          "unavailable"
+                        ]
+                      },
+                      "version": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "installing",
+                          "checking",
+                          "healthy",
+                          "rolled-back",
+                          "failed"
+                        ]
+                      },
+                      "detail": {
+                        "type": "string",
+                        "maxLength": 500
+                      }
+                    },
+                    "required": [
+                      "channel",
+                      "version"
+                    ],
+                    "additionalProperties": false
+                  },
                   "report": {
                     "anyOf": [
                       {
@@ -20801,6 +21028,68 @@
         ],
         "x-vespiary-roles": [
           "node"
+        ]
+      }
+    },
+    "/api/v1/updates/cluster": {
+      "post": {
+        "operationId": "clusterUpdate",
+        "tags": [
+          "Updates"
+        ],
+        "summary": "Preview, start or control a rolling Vespiary update",
+        "description": "Roles: `admin`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "preview",
+                      "start",
+                      "pause",
+                      "resume",
+                      "cancel",
+                      "status"
+                    ]
+                  },
+                  "node": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "version": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
         ]
       }
     },

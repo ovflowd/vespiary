@@ -1,4 +1,5 @@
 import { classes, html } from '../lib/html.mjs';
+import { jobWords } from '../lib/job-references.mjs';
 
 /** @import { Ref } from 'preact' */
 /** @import { Markup } from '../types.d.ts' */
@@ -48,5 +49,5 @@ export const LogBox = ({
       aria-label=${label}
       onScroll=${onScroll}
     >
-${header}${text || empty}</pre>
+${header}${text ? jobWords(text) : empty}</pre>
   </div>`;

@@ -70,7 +70,7 @@ export const entryKeys = (schema, section) => {
   if (groups.length === children.length) {
     return groups;
   }
-  return section === 'orchestrator'
+  return section === 'orchestrator' || section === 'swarm'
     ? ['general', ...groups]
     : [...groups, 'general'];
 };

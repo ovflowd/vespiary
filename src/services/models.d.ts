@@ -18,6 +18,17 @@ export type QueueMove = (typeof QUEUE_MOVES)[number];
 export type NodeCapability = (typeof NODE_CAPABILITIES)[number];
 
 export interface Job {
+  relations?: JobLink[];
+  children?: JobLink[];
+  followUps?: JobLink[];
+  relatedJobs?: JobLink[];
+  waitingForSubJobs?: boolean;
+  aggregate?: {
+    total: number;
+    succeeded: number;
+    failed: number;
+    done: number;
+  };
   autopilot?: import('./review/autopilot.mjs').Autopilot;
   id: string;
   projectId: string;
@@ -79,6 +90,7 @@ export interface JobQuery {
   projectIds?: readonly string[] | null;
   /** Only these jobs. */
   ids?: readonly string[];
+  relation?: string;
   parentId?: string;
   createdBy?: string;
   /** Text the title, prompt, id or branch contains, ignoring case. */
@@ -348,3 +360,30 @@ export interface BoardSection {
   /** When it last wrote it; null for a section written before this was kept. */
   updatedAt: number | null;
 }
+
+export type JobLink = Pick<
+  Job,
+  | 'id'
+  | 'title'
+  | 'provider'
+  | 'model'
+  | 'state'
+  | 'createdBy'
+  | 'createdAt'
+  | 'finishedAt'
+  | 'startedAt'
+  | 'branch'
+> & {
+  detached: boolean;
+  baseRef: string | null;
+  at: number;
+  type: string;
+  reason: string;
+  actor: string;
+  relatedId: string;
+  jobId: string;
+  round?: number;
+  findingKey?: string;
+  verdict?: string;
+  resultSummary?: string | null;
+};

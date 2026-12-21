@@ -78,6 +78,11 @@ export const rerunInput = async (deps, id, options = {}) => {
     ]);
   }
 
+  const dependencies = await deps.store.all(
+    "SELECT related_id FROM job_relations WHERE job_id=? AND relation='dependsOn'",
+    [id]
+  );
+
   // Metadata is left behind on purpose: after a run it holds that run's
   // worktree, push, acknowledgement and runner hold, which would be wrong on
   // a new job.
@@ -101,7 +106,11 @@ export const rerunInput = async (deps, id, options = {}) => {
     nodeAffinity: job.nodeAffinity,
     priority: job.priority,
     maxAttempts: job.maxAttempts,
-    metadata: { rerunOf: id },
+    dependsOn: dependencies.map(edge => edge.related_id),
+    metadata: {
+      rerunOf: id,
+      ...(job.metadata.providerLocked === true && { providerLocked: true }),
+    },
   };
 };
 

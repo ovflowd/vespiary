@@ -75,6 +75,7 @@ export const queueCursor = (query, states, projectId) => {
         projectId,
         query.projectIds?.toSorted() ?? null,
         query.q ?? '',
+        query.relation ?? '',
       ])
     )
     .digest('base64url');

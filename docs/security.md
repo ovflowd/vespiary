@@ -858,6 +858,16 @@ it only shows the command for those, and never runs `sudo` or a package manager'
 root installed the system package helper below. The request and its outcome are audited
 (`updates.apply`, `updates.applied`, `updates.cancel.request`, `updates.cancel`).
 
+### Rolling releases
+
+[Cluster updates](updates.md#cluster-update) let primary admins authorize a release across
+nodes. The local system helper can now replace a root-owned Vespiary package with a newer
+official release. It constructs the download URL itself, verifies the release checksum and
+runs npm with lifecycle scripts disabled. The release's service installer runs as root.
+This trusts the release publisher and package dependencies. The helper keeps a rollback
+copy until the daemon reports health. Docker performs the switch as the container user.
+Only enable automatic updates on nodes that trust their primary to choose the release.
+
 ### Security advisory lookups
 
 Each node looks up the [security advisories](updates.md#security-advisories) of what it has
@@ -893,12 +903,12 @@ nodejs.org release folder with a newer release of its major line
 - **What the daemon can do.** Start one unit, `vespiary-system-update.service`: the polkit rule
   allows the verb `start`, on that unit, for that user, and nothing else. There is no sudoers entry,
   no setuid binary, and no template unit whose instance name would carry input.
-- **What it can say.** Only the request file, which names packages or one Node.js version. The
+- **What it can say.** Only the request file, which names packages or one Node.js or Vespiary version. The
   helper takes no arguments from the daemon, reads its config and its own code from root-owned
   files, and runs the root-owned Node.js the install checked. It refuses a request that is a link
   or behind one, has other hard links, is owned by another uid or writable by anyone else, is too
-  large, has any field but `version`, `id` and `packages` or `node`, names a package off the
-  allowlist, or a version that is not an exact `x.y.z`. A requested package that is not installed
+  large, has any field but `version`, `id` and `packages`, `vespiary` or `node`, names a package off the
+  allowlist, or a nonexact version (Vespiary allows prerelease tags). A requested package that is not installed
   is left out (`--only-upgrade`).
 - **What apt may still do.** Upgrade a requested package to the candidate in root's apt sources,
   and with it install or upgrade the dependencies that version needs, allowlisted or not, as any

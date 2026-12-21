@@ -32,6 +32,8 @@ const OPTIONS = {
   sources: {
     helper: '// the helper\n',
     helperNode: '// its Node.js update\n',
+    helperRequest: '// request\n',
+    packageRelease: '// package\n',
     helperRelease: '// its downloads\n',
     keyring: '-----BEGIN PGP PUBLIC KEY BLOCK-----\n',
   },
@@ -135,14 +137,19 @@ describe('system update install', () => {
   it('copies the helper and its modules as they are, which import only Node.js and each other', async () => {
     const sources = await readHelperSources();
     const copied = new Set(
-      [SYSTEM_UPDATE_FILES.helperNode, SYSTEM_UPDATE_FILES.helperRelease].map(
-        path => `./${path.split('/').at(-1)}`
-      )
+      [
+        SYSTEM_UPDATE_FILES.helperRequest,
+        SYSTEM_UPDATE_FILES.packageRelease,
+        SYSTEM_UPDATE_FILES.helperNode,
+        SYSTEM_UPDATE_FILES.helperRelease,
+      ].map(path => `./${path.split('/').at(-1)}`)
     );
 
     for (const key of /** @type {const} */ ([
       'helper',
       'helperNode',
+      'helperRequest',
+      'packageRelease',
       'helperRelease',
     ])) {
       const specifiers = [
@@ -209,6 +216,8 @@ describe('system update install', () => {
       for (const key of /** @type {const} */ ([
         'helper',
         'helperNode',
+        'helperRequest',
+        'packageRelease',
         'helperRelease',
         'keyring',
       ])) {
@@ -264,6 +273,8 @@ describe('system update install', () => {
         SYSTEM_UPDATE_FILES.polkit,
         SYSTEM_UPDATE_FILES.config,
         SYSTEM_UPDATE_FILES.helper,
+        SYSTEM_UPDATE_FILES.helperRequest,
+        SYSTEM_UPDATE_FILES.packageRelease,
         SYSTEM_UPDATE_FILES.helperNode,
         SYSTEM_UPDATE_FILES.helperRelease,
         SYSTEM_UPDATE_FILES.keyring,

@@ -6,6 +6,7 @@ import { HISTORY_PAGE, HISTORY_STATES } from './history.mjs';
  * @property {'active' | 'history'} view - The view shown
  * @property {string} project - The project filter
  * @property {string} state - The state filter
+ * @property {string} [relation] - Relation filter
  * @property {string} q - Text the jobs' title, prompt, id or branch contains
  */
 
@@ -37,6 +38,7 @@ export const readQuery = () => {
   // would refuse.
   return {
     view,
+    ...(query.get('relation') && { relation: query.get('relation') ?? '' }),
     project: query.get('project') ?? '',
     state: states.includes(state) ? state : '',
     q: (query.get('q') ?? '').trim().slice(0, MAX_SEARCH),
@@ -51,8 +53,14 @@ export const readQuery = () => {
  * @param {string} [cursor] - Last job seen in display order
  * @returns {URLSearchParams} The parameters
  */
-export const jobsParams = ({ view, project, state, q }, cursor = '') => {
+export const jobsParams = (
+  { view, project, state, q, relation },
+  cursor = ''
+) => {
   const params = new URLSearchParams();
+  if (relation) {
+    params.set('relation', relation);
+  }
   if (project) {
     params.set('project', project);
   }
@@ -84,7 +92,7 @@ export const jobsParams = ({ view, project, state, q }, cursor = '') => {
  * The URL change of a new filter value: back on the first page of the
  * history.
  *
- * @param {'project' | 'state' | 'q'} key - The filter
+ * @param {'project' | 'state' | 'q' | 'relation'} key - The filter
  * @param {string} value - Its new value, empty for none
  * @returns {Record<string, string | null>} What `setQuery` sets
  */

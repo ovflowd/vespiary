@@ -158,7 +158,7 @@ export const SYSTEM_NODE_TARGET = 'system:node';
 /**
  * What `vespiary install system-updates` installs, at fixed paths: the unit
  * the daemon may start, the helper it runs (a root-owned copy of
- * `system-helper.mjs`, with the two modules it imports and Node.js's release
+ * `system-helper.mjs`, with the modules it imports and Node.js's release
  * keys beside it), the helper's config, the polkit rule, and the folder of
  * the helper's result, which only root writes.
  */
@@ -167,6 +167,8 @@ export const SYSTEM_UPDATE_FILES = Object.freeze({
   unit: `/etc/systemd/system/${SYSTEM_UPDATE_UNIT}`,
   helper: '/usr/local/libexec/vespiary/system-update.mjs',
   helperNode: '/usr/local/libexec/vespiary/system-helper-node.mjs',
+  helperRequest: '/usr/local/libexec/vespiary/system-helper-request.mjs',
+  packageRelease: '/usr/local/libexec/vespiary/package-release.mjs',
   helperRelease: '/usr/local/libexec/vespiary/system-helper-release.mjs',
   keyring: '/usr/local/libexec/vespiary/node-release-keys.asc',
   config: '/etc/vespiary/system-update.json',

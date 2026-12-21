@@ -136,7 +136,7 @@ export const exposure = async ({ store, clock }, windowMs) => {
  * @param {RunnersDeps} deps - The store, transactor, queue and approvals
  * @param {zod.input<typeof enqueueSchema>} input - The job
  * @param {Actor} actor - Who queued it
- * @param {{ requestIds: string[], timeoutSec: number }} hold - The runner
+ * @param {{ requestIds: string[], timeoutSec: number, spawn?:string }} hold - The runner
  * requests behind it and how long the approval stays open
  * @returns {Promise<{ job: Job, approvalRef: string }>} The parked job and
  * its approval
@@ -150,10 +150,11 @@ export const holdJob = (deps, input, actor, hold) =>
     const approval = await deps.approvals.create(
       {
         kind: RUNNER_JOB_KIND,
-        summary:
-          `Run job ${queued.id} "${queued.title}" (project ${queued.projectId}, ${queued.provider}, ${queued.mode}). ` +
-          `Queued by ${actor.by} while a remote runner session had a request open, so it may act on that ` +
-          "session's words.",
+        summary: hold.spawn
+          ? `Allow ${hold.spawn} to spawn ${queued.id} "${queued.title}" (${queued.mode}, ${queued.provider}, ${queued.projectId})? Review the queued prompt before approving.`
+          : `Run job ${queued.id} "${queued.title}" (project ${queued.projectId}, ${queued.provider}, ${queued.mode}). ` +
+            `Queued by ${actor.by} while a remote runner session had a request open, so it may act on that ` +
+            "session's words.",
         detail: { jobId: queued.id, requestIds: hold.requestIds },
         requestedBy: actor.by,
         requesterId: actor.principal,

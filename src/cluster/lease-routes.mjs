@@ -1,9 +1,10 @@
 import { validate } from '#api/helpers.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
+import { conflict } from '#core/errors.mjs';
 import { LEASE_REQUESTS } from '#services/constants.mjs';
 
 import { assertLeasedBy, nodeOf } from './binding.mjs';
-import { PRIMARY_FEATURES } from './constants.mjs';
+import { LEASE_PROTOCOL, PRIMARY_FEATURES } from './constants.mjs';
 import { satelliteReadiness } from './lease-terms.mjs';
 import {
   completeBody,
@@ -21,6 +22,32 @@ import {
 /** @import { NodeInfo } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { RemoteAgentAccess } from './types.d.ts' */
+
+/**
+ * Peers predating negotiation spoke protocol 1.
+ * @param {number} [protocol] - Satellite lease protocol
+ */
+export const assertProtocol = (protocol = 1) => {
+  if (protocol !== LEASE_PROTOCOL) {
+    throw conflict(
+      `Incompatible lease protocol ${protocol}, primary requires ${LEASE_PROTOCOL}. Update Vespiary before leasing jobs.`
+    );
+  }
+};
+
+/**
+ * Exercises lease acquisition and fencing without taking a user's job.
+ * @param {ModuleContext} ctx - Primary
+ * @param {string} nodeId - Bound worker
+ */
+export const smokeLease = async (ctx, nodeId) => {
+  const name = `updates.smoke.${nodeId}`;
+  const result = await ctx.services.leases.acquire(name, nodeId, 10000);
+  if (!result.acquired || !result.lease) {
+    throw conflict('Smoke lease unavailable');
+  }
+  await ctx.services.leases.release(name, nodeId, result.lease.epoch);
+};
 
 /** An agent token outlives the job timeout by this much. */
 const AGENT_TOKEN_SLACK_MS = 30 * MINUTE_MS;
@@ -135,6 +162,11 @@ const leaseJob = async (ctx, request) => {
   const body = validate(leaseBody, request.body, 'body');
   const nodeId = await nodeOf(services, request);
   const node = await services.nodes.get(nodeId);
+  assertProtocol(body.protocol);
+  if (body.smoke) {
+    await smokeLease(ctx, nodeId);
+    return { smoke: true };
+  }
   const capacity = await leaseCapacity(ctx, node, body.capacity);
   const { satelliteReady, held } = satelliteReadiness(body.pendingTerms);
   const wait = { memoryBlocked: 0 };

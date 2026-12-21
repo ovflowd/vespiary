@@ -4,6 +4,8 @@ import { unavailable } from '#core/errors.mjs';
 
 import {
   LEASE_HEARTBEAT_TIMEOUT_MS,
+  LEASE_PROTOCOL,
+  ROLLOUT_FEATURE,
   MEMORY_POOL_FEATURE,
   TERMS_FEATURE,
   USAGE_SETTLEMENT_FEATURE,
@@ -182,6 +184,9 @@ const leaseRequests = (call, seen, memorySupported) => {
    */
   const queueFeatures = result =>
     result?.features ?? seen.features ?? undefined;
+  /** Earlier primaries reject additional lease fields. */
+  const protocol = () =>
+    seen.features?.includes(ROLLOUT_FEATURE) ? LEASE_PROTOCOL : undefined;
 
   /** @param {LeaseRequest} request - Satellite readiness before the first join */
   const availability = async request => {
@@ -216,6 +221,7 @@ const leaseRequests = (call, seen, memorySupported) => {
       const body = {
         ...offer,
         memory: memorySupported() ? request.memory : undefined,
+        protocol: protocol(),
         requestId: pendingLease,
         capacity: request.capacity ?? null,
         gpuCapacity: request.gpuCapacity ?? null,
@@ -323,6 +329,12 @@ export const createRemoteQueueClient = options => {
     supports: feature =>
       seen.features === null ? null : seen.features.includes(feature),
 
+    /** Exercises the authenticated lease path without user jobs. */
+    smokeLease: () =>
+      primary.request('POST', '/cluster/lease', {
+        protocol: LEASE_PROTOCOL,
+        smoke: true,
+      }),
     /**
      * Sends this node's updates report and takes back its pending update
      * request and whether to check now.

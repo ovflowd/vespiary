@@ -76,7 +76,7 @@ export const useMatching = (query, selection) => {
   useEffect(() => {
     setBusy(false);
     return () => pending.current?.abort();
-  }, [view, state, q, query.project]);
+  }, [view, state, q, query.project, query.relation]);
   /** Fetches the matching ids before updating the selection. */
   const selectAll = async () => {
     const controller = new AbortController();

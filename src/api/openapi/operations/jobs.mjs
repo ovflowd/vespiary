@@ -1,6 +1,7 @@
 import { idParams, samplesQuery } from '#api/helpers.mjs';
 import { recoverySchema } from '#api/routes/job-push.mjs';
 import { reviewControl } from '#api/routes/job-review.mjs';
+import { stackBody } from '#api/routes/job-stack.mjs';
 import { listQuery, tailQuery } from '#api/routes/jobs.mjs';
 import { controls } from '#git/merge.mjs';
 import { removeSchema } from '#services/jobs.mjs';
@@ -42,6 +43,16 @@ const jobFile = (file, summary, what = '') => ({
 
 /** @type {Operation[]} */
 export const JOB_OPERATIONS = [
+  {
+    method: 'POST',
+    path: `${V1}/jobs/:id/stack`,
+    id: 'setJobStack',
+    tag: 'Jobs',
+    summary: 'Detach or reattach a job and its descendants in the stack view',
+    roles: ADMIN,
+    params: idParams,
+    body: stackBody,
+  },
   {
     method: 'POST',
     path: `${V1}/jobs/:id/review-loop`,

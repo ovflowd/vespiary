@@ -195,7 +195,8 @@ The install writes these root-owned files, and no sudoers entry or setuid binary
 | File                                                    | What it is                                                                                                                              |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `/usr/local/libexec/vespiary/system-update.mjs`         | The helper: a copy of `src/updates/system-helper.mjs`, which imports nothing but Node.js, so no file the daemon can write runs as root  |
-| `/usr/local/libexec/vespiary/system-helper-*.mjs`       | The two modules the helper imports, for [Node.js updates](#nodejs), copied the same way                                                 |
+| `/usr/local/libexec/vespiary/package-release.mjs`       | Vespiary package installation, health watchdog and rollback                                                                             |
+| `/usr/local/libexec/vespiary/system-helper-*.mjs`       | Request validation and [Node.js update](#nodejs) modules                                                                                |
 | `/usr/local/libexec/vespiary/node-release-keys.asc`     | The Node.js release keys a Node.js update checks a release against, a copy of `src/updates/node-release-keys.asc`                       |
 | `/etc/vespiary/system-update.json`                      | Its config: the daemon's user and uid, the request file, the result file, the release keys, and the Node.js binary as PATH finds it     |
 | `/etc/systemd/system/vespiary-system-update.service`    | A oneshot unit that runs the helper as root with root's own Node.js (the install refuses one another user could replace). Never enabled |
@@ -378,6 +379,77 @@ running, run `sudo systemctl restart vespiary` or `systemctl --user restart vesp
 scope.
 Follow the same steps if Updates shows a restart pending.
 
+## Cluster update
+
+On the primary, owners and admins can open **Updates → Cluster update**. Choose **Check all now**
+to refresh the release candidate. **Dry-run preview** shows the pinned target and steps without
+draining or installing. **Update all** applies the newest release in the primary's report, or
+brings satellites up to its running version when there is no newer candidate. **Update this node**
+limits the install to that node. A single satellite always targets the running primary.
+
+```sh
+vespiary updates cluster preview
+vespiary updates apply vespiary
+vespiary updates cluster status
+vespiary updates cluster pause
+vespiary updates cluster resume
+vespiary updates cluster cancel
+vespiary updates apply vespiary --node <id>
+```
+
+The plan survives restarts in the primary store. The primary goes first and must pass health
+checks even when it needs no install. Satellites follow in ascending node ID order, one at a
+time. Current satellites are skipped. A pause prevents new installs. Cancel releases a pending
+drain and ends the plan after any in-flight install and recovery. Each control and transition is
+audited under `updates.cluster.*`. The admin endpoint is `POST /updates/cluster` with an `action`
+of `preview`, `start`, `status`, `pause`, `resume` or `cancel` and an optional `node`.
+
+1. The primary drains the node and waits up to 15 minutes for leases and runner slots to clear.
+   A timeout stops the plan without killing work. A pre-existing drain is preserved.
+2. The node receives its exact version on its authenticated updates sync. It stages the GitHub
+   release tarball after checking SHA256SUMS, installs with npm scripts disabled and keeps the
+   previous tree for recovery. A published release and registry access are required on each node.
+3. The restarted daemon checks the running version, runs `vespiary doctor --json`, verifies its
+   configured tunnel (or uses HTTPS) and acquires and releases an isolated smoke lease through
+   the lease endpoint. The probe never takes a user job. A successful node returns to its
+   previous drain state.
+4. A failed check or no healthy restart within five minutes triggers local rollback even when
+   the new daemon cannot start. A verified rollback restores the original drain state and stops
+   the rollout. If recovery is unavailable, the node stays drained. After 37 minutes without a
+   verified result the primary stops waiting. Inspect the card, node logs and doctor before
+   repairing the node and starting a fresh preview. Package rollback does not revert store data.
+
+### Deployment channels
+
+- **Systemd** uses the root-owned global npm package under `/usr/local` or `/usr` and the system service.
+  Run `sudo vespiary install system-updates` once per node with the correct user and home,
+  repeating it for a helper that predates cluster updates. The helper runs the new release's
+  service installer to refresh the daemon, agent template, memory slice and broker socket,
+  then restarts the daemon. A checkout or user service needs a manual upgrade.
+- **Docker** uses the official image's daemon supervisor with a persistent writable data volume.
+  It starts the new package in the container and remembers the healthy installation on the
+  volume. It needs no Docker socket. Rebuild or pull the image for base OS and runtime changes.
+- **Coder** nodes show the template path. Change the version in the workspace template and
+  rebuild the workspace. Vespiary skips these installs.
+- Nodes predating this update protocol need a one-time bootstrap upgrade. A missing channel
+  blocks installation. Protocol 1 includes older peers that omit the lease protocol field.
+  Incompatible lease requests receive a conflict with both versions before any job is assigned.
+
+### Automatic satellite updates
+
+Automatic updates default to off. To follow the running primary, including after an external
+package or root helper update, set the primary's policy. For example, to start only from
+23:00 through 01:59 UTC each day, use the following commands.
+
+```sh
+vespiary config set updates.cluster.window 23:00-02:00
+vespiary config set updates.cluster.auto after-primary
+```
+
+Equal endpoints allow any start time. A started plan may finish outside the window. Automatic
+mode checks the primary first and stops on a failure or cancellation until an admin intervenes
+or the primary changes release. Set `updates.cluster.auto` to `off` to disable new automatic plans.
+
 ## Several nodes
 
 Each node inspects itself, since every machine has its own versions. Members that share PostgreSQL
@@ -416,10 +488,9 @@ trust as much as the primary.
 - The daemon gains no privilege of its own: it writes only what its user could already write, and it
   never runs `sudo` or a package manager's install. Under the systemd unit, `ProtectSystem=full`
   keeps `/usr` read-only for it anyway. With the [system package helper](#system-packages)
-  installed, it may start one root unit, which upgrades only allowlisted, installed packages, or
-  the Node.js release folder the install found to a release it checks itself, after an approval
-  ([security](security.md#system-package-upgrades)).
-- An update runs npm, and with it the package's install scripts, as the daemon's user. That is the
+  installed, it may start one root unit for approved system packages and Node.js upgrades or
+  for [rolling releases](security.md#rolling-releases) authorized by the primary.
+- An agent CLI update runs npm, and with it the package's install scripts, as the daemon's user. That is the
   same trust `vespiary install agents` already takes: an admin chooses to install that package from
   the registry the daemon's npm is configured for (its `~/.npmrc`).
 - Looking Vespiary's own version up sends nothing but the `GET` to GitHub's API, and the commands it

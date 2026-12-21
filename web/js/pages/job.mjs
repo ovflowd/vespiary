@@ -7,8 +7,9 @@ import { JobActions } from '../components/job-actions.mjs';
 import { Markdown } from '../components/markdown.mjs';
 import { headingTarget } from '../components/markdown/heading-links.mjs';
 import { Notice } from '../components/notice.mjs';
+import { Relations, ChildList } from '../components/relations.mjs';
 import { SkeletonCard, SkeletonText } from '../components/skeleton.mjs';
-import { Tabs } from '../components/tabs.mjs';
+import { TabPanel, Tabs } from '../components/tabs.mjs';
 import { StartFailure } from '../components/terms.mjs';
 import { Card, ErrorNotice, PageHeader } from '../components/ui.mjs';
 import { api, ApiError } from '../lib/api.mjs';
@@ -80,14 +81,14 @@ export const ResultBody = ({ text }) =>
 /**
  * The result file of a job, reloaded when the job finishes.
  *
- * @param {{ jobId: string, finished: boolean }} props - The job, and whether it
- * finished
+ * @param {{ jobId: string, finished: boolean, progress?: number }} props - The
+ * job, whether it finished, and how many of its sub-jobs are done
  * @returns {Markup} The result, or why there is none
  */
-export const ResultView = ({ jobId, finished }) => {
+export const ResultView = ({ jobId, finished, progress }) => {
   const result = useResource(
     signal => fetchResult(jobId, signal),
-    [jobId, finished]
+    [jobId, finished, progress]
   );
   if (result.loading) {
     return html`<${SkeletonText} />`;
@@ -141,7 +142,11 @@ const JobFiles = ({ job, tab, setTab }) => {
   return html`<${JobFileTabs} tab=${tab} setTab=${setTab}>
     ${
       tab === 'result'
-        ? html`<${ResultView} jobId=${job.id} finished=${finished} />`
+        ? html`<${ResultView}
+            jobId=${job.id}
+            finished=${finished}
+            progress=${job.aggregate?.done}
+          />`
         : html`<${LogView}
             provider=${job.provider}
             jobId=${job.id}
@@ -153,29 +158,15 @@ const JobFiles = ({ job, tab, setTab }) => {
 };
 
 /**
- * One job: details, timeline, prompt, usage and load, and its files.
- *
- * @param
- * {{ job: any, reload: () => void, tab: string, setTab: (tab: string) => void }}
- * props - The job, a reload, and the open file tab with its setter
- * @returns {Markup} The page content
+ * @param {{job:any,reload:()=>void,tab:string,setTab:(tab:string)=>void,select:(value:string)=>void}} props - Job, tab state and section switch
+ * @returns {Markup} The overview section
  */
-const JobView = ({ job, reload, tab, setTab }) => {
+const Overview = ({ job, reload, tab, setTab, select }) => {
   const pending = usePending(job.id);
   const approval = pending.items.find(
     item => item.kind === 'approval' && item.id === job.autopilot?.approvalId
   );
-  return html`<${JobHeader} job=${job} reload=${reload}>
-      <${ReviewActions} key=${`review-${job.id}`} job=${job} reload=${reload} />
-      <${MergeAction} key=${job.id} job=${job} />
-      <${JobActions}
-        labelled
-        job=${job}
-        reload=${reload}
-        onRerun=${(/** @type {any} */ next) => navigate(jobPath(next.id))}
-        onDeleted=${() => navigate('/queue?view=history')}
-      />
-    <//>
+  return html`<div class="relations-layout">
     <div class="stack">
       ${
         job.error
@@ -200,7 +191,48 @@ const JobView = ({ job, reload, tab, setTab }) => {
         running=${job.state === 'running'}
       />
       <${JobFiles} job=${job} tab=${tab} setTab=${setTab} />
-    </div>`;
+    </div>
+    <aside>
+      <${Relations} job=${job} view=${() => select('related')} />
+    </aside>
+  </div>`;
+};
+
+/**
+ * One job: details, timeline, prompt, usage and load, and its files.
+ *
+ * @param
+ * {{ job: any, reload: () => void, tab: string, setTab: (tab: string) => void }}
+ * props - The job, a reload, and the open file tab with its setter
+ * @returns {Markup} The page content
+ */
+const JobView = ({ job, reload, tab, setTab }) => {
+  const [section, select] = useState('overview');
+  return html`<${JobHeader} job=${job} reload=${reload}>
+      <${ReviewActions} key=${`review-${job.id}`} job=${job} reload=${reload} />
+      <${MergeAction} key=${job.id} job=${job} />
+      <${JobActions}
+        labelled
+        job=${job}
+        reload=${reload}
+        onRerun=${(/** @type {any} */ next) => navigate(jobPath(next.id))}
+        onDeleted=${() => navigate('/queue?view=history')}
+      />
+    <//>
+    <${JobTabs} job=${job} section=${section} select=${select} />
+    <${TabPanel} id=${section}
+      >${
+        section === 'related'
+          ? html`<${ChildList} job=${job} reload=${reload} />`
+          : html`<${Overview}
+              job=${job}
+              reload=${reload}
+              tab=${tab}
+              setTab=${setTab}
+              select=${select}
+            />`
+      }<//
+    > `;
 };
 
 /**
@@ -244,6 +276,7 @@ export const JobPage = ({ id }) => {
     (/** @type {any} */ lane) => lane.project === job.data.projectId
   );
   return html`<${JobView}
+    key=${id}
     job=${{ ...job.data, commitRoot: lanes[0]?.commitRoot, bases: lanes.map((/** @type {any} */ lane) => lane.base), merge: mergeEntries(merges.data).find(e => e.id === id) }}
     reload=${job.reload}
     tab=${tab}
@@ -300,3 +333,21 @@ export const JobCatalog = ({ catalog }) =>
         : null
     }
   <//>`;
+
+/** @param {{job:any,section:string,select:(value:string)=>void}} props - Current job section */
+function JobTabs({ job, section, select }) {
+  return html`
+    <${Tabs}
+      label="Job sections"
+      value=${section}
+      onChange=${select}
+      tabs=${[
+        { id: 'overview', label: 'Overview' },
+        {
+          id: 'related',
+          label: `Sub-jobs & follow-ups (${job.relatedJobs?.length ?? 0})`,
+        },
+      ]}
+    />
+  `;
+}

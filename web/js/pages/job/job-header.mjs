@@ -4,6 +4,7 @@ import { Disclosure } from '../../components/disclosure.mjs';
 import { Markdown } from '../../components/markdown.mjs';
 import { MergeBadge } from '../../components/merge-badge.mjs';
 import { JobModelButton } from '../../components/model-picker.mjs';
+import { Lineage, StackPill } from '../../components/relations.mjs';
 import { StateBadge } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
@@ -21,6 +22,7 @@ import { href } from '../../lib/router.mjs';
 export const JobHeader = ({ job, reload, children }) =>
   html`<header class="page-header job-header">
     <h1 id="page-title" tabindex="-1">${job.title}</h1>
+    <${Lineage} job=${job} header />
     <div class="job-header-bar">
       <nav class="breadcrumb" aria-label="Breadcrumb">
         <a href=${href('/queue')}>Queue</a>
@@ -32,7 +34,8 @@ export const JobHeader = ({ job, reload, children }) =>
       </nav>
       <div class="job-header-actions control-row" data-size="small">
         <${JobModelButton} key=${job.id} job=${job} reload=${reload} />
-        <${StateBadge} state=${job.state} /> <${MergeBadge} job=${job} />
+        <${StateBadge} state=${job.state} />
+        <${StackPill} job=${job} /><${MergeBadge} job=${job} />
         <${CiChip} ci=${job.ci} />
         ${(job.ci || job.ciRefresh) && html`<${RefreshCi} project=${job.projectId} jobId=${job.id} />`}
         ${children}

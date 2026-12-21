@@ -116,8 +116,19 @@ const reportSchema = z.strictObject({
   advisories: advisoryStatusSchema.optional(),
 });
 
+export const rolloutReport = z.strictObject({
+  channel: z.enum(['systemd', 'docker', 'coder', 'unavailable']),
+  version: z.string().max(64),
+  id: z.uuid().optional(),
+  state: z
+    .enum(['installing', 'checking', 'healthy', 'rolled-back', 'failed'])
+    .optional(),
+  detail: z.string().max(500).optional(),
+});
+
 /** What a satellite sends the primary every sync. */
 export const syncBody = z.strictObject({
+  rollout: rolloutReport.optional(),
   report: reportSchema.nullable(),
   request: z
     .strictObject({

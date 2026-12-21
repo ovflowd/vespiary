@@ -1,0 +1,198 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { z } from 'zod';
+
+import { smokeLease } from '#cluster/lease-routes.mjs';
+import { getRemoteQueue } from '#cluster/queue.mjs';
+import { conflict } from '#core/errors.mjs';
+import { readJson, writeFileAtomic } from '#core/fs.mjs';
+import { runCommand } from '#core/process.mjs';
+import { VERSION } from '#core/version.mjs';
+
+import {
+  KV_NAMESPACE,
+  SYSTEM_UPDATE_FILES,
+  SYSTEM_UPDATE_UNIT,
+} from './constants.mjs';
+import { RELEASE } from './package-release.mjs';
+import { HELPER_PROTOCOL } from './system-helper.mjs';
+import { requestPath } from './system-updates.mjs';
+
+/** @import {rolloutReport} from './schemas.mjs' */
+/** @import {ModuleContext} from '#src/types.d.ts' */
+const command = z.strictObject({
+  id: z.uuid(),
+  from: z.string().max(64),
+  version: z.string().max(64).regex(RELEASE),
+});
+/** @typedef {z.infer<typeof command>} ReleaseCommand */
+/** @typedef {z.infer<typeof rolloutReport>} ReleaseReport */
+
+/** Identifies the deployment before accepting work.
+ * @returns {ReleaseReport['channel']} Supported installer
+ */
+export const channel = () => {
+  if (
+    process.env.CODER_AGENT_TOKEN ||
+    process.env.CODER_WORKSPACE_NAME ||
+    existsSync('/etc/systemd/system/coder-agent.service')
+  ) {
+    return 'coder';
+  }
+  if (process.env.VESPIARY_SUPERVISED && process.send) {
+    return 'docker';
+  }
+  return existsSync(SYSTEM_UPDATE_FILES.packageRelease)
+    ? 'systemd'
+    : 'unavailable';
+};
+
+/**
+ * Checks the running package through the node's own CLI and transport.
+ * @param {ModuleContext} ctx - Node
+ */
+const health = async ctx => {
+  const client = getRemoteQueue(ctx);
+  const doctor = await runCommand(
+    process.execPath,
+    [
+      join(import.meta.dirname, '../../bin/vespiary.mjs'),
+      'doctor',
+      '--json',
+      '--home',
+      ctx.paths.home,
+      '--config',
+      ctx.config.configFile,
+    ],
+    { env: process.env, timeoutMs: 90000 }
+  );
+  if (doctor.code !== 0) {
+    throw conflict('vespiary doctor failed');
+  }
+  if (!client) {
+    await smokeLease(ctx, ctx.nodeId);
+    return;
+  }
+  if (client.tunnel && !client.tunnel.connected()) {
+    throw conflict('Tunnel disconnected');
+  }
+  const result = await client.smokeLease();
+  if (!result.smoke) {
+    throw conflict('Smoke lease failed');
+  }
+};
+
+/**
+ * Hands a fixed release to the local supervisor only once, across restarts.
+ * @param {ModuleContext} ctx - Node
+ * @param {ReleaseCommand} task - Bound command
+ * @param {string} path - Request
+ */
+const dispatch = async (ctx, task, path) => {
+  if (task.from !== VERSION) {
+    throw conflict('Running version changed since preview');
+  }
+  const kind = channel();
+  if (kind === 'coder' || kind === 'unavailable') {
+    throw conflict('No local release channel');
+  }
+  const request = {
+    id: task.id,
+    vespiary: task.version,
+    version: HELPER_PROTOCOL,
+  };
+  await writeFileAtomic(path, JSON.stringify(request), { mode: 0o600 });
+  await ctx.services.kv.set(KV_NAMESPACE, 'dispatched', task.id);
+  if (kind === 'docker') {
+    process.send?.('release');
+    return;
+  }
+  const result = await runCommand(
+    'systemctl',
+    ['start', '--no-block', SYSTEM_UPDATE_UNIT],
+    { timeoutMs: 15000 }
+  );
+  if (result.code !== 0) {
+    throw conflict('Cannot start system update helper');
+  }
+};
+
+/**
+ * @param {string} file - Supervisor result
+ * @param {boolean} changing - Install requested
+ */
+const supervisorResult = async (file, changing) =>
+  changing ? readJson(file, null) : null;
+
+/**
+ * Reports success only after the watchdog has committed the installation.
+ * @param {ModuleContext} ctx - Node
+ * @param {ReleaseCommand} task - Current attempt
+ * @returns {Promise<ReleaseReport>} Progress
+ */
+const perform = async (ctx, task) => {
+  const base = { channel: channel(), version: VERSION, id: task.id };
+  const path = requestPath(ctx.paths.home);
+  const sent = await ctx.services.kv.get(KV_NAMESPACE, 'dispatched');
+  const changing = task.version !== task.from;
+  if (changing && sent !== task.id) {
+    await dispatch(ctx, task, path);
+    return { ...base, state: 'installing' };
+  }
+  const file =
+    base.channel === 'docker' ? `${path}.result` : SYSTEM_UPDATE_FILES.result;
+  const result = await supervisorResult(file, changing);
+  if (result?.id === task.id) {
+    if (result.rolledBack && VERSION === task.from) {
+      await health(ctx);
+      return { ...base, state: 'rolled-back', detail: result.error };
+    }
+    if (!result.ok || VERSION !== task.version) {
+      return {
+        ...base,
+        state: 'failed',
+        detail: result.error || 'Version mismatch',
+      };
+    }
+    return { ...base, state: 'healthy' };
+  }
+  if (VERSION !== task.version) {
+    return { ...base, state: 'installing' };
+  }
+  try {
+    await health(ctx);
+  } catch (error) {
+    if (!changing) {
+      throw error;
+    }
+    await writeFileAtomic(`${path}.${task.id}.failed`, '', { mode: 0o600 });
+    return { ...base, state: 'checking', detail: String(error) };
+  }
+  if (!changing) {
+    return { ...base, state: 'healthy' };
+  }
+  await writeFileAtomic(`${path}.${task.id}.ok`, '', { mode: 0o600 });
+  return { ...base, state: 'checking' };
+};
+
+/**
+ * Converts local failures into terminal reports for the primary.
+ * @param {ModuleContext} ctx - Node
+ * @param {unknown} input - Command from the primary
+ * @returns {Promise<ReleaseReport>} Status
+ */
+export const runRelease = async (ctx, input) => {
+  const task = command.parse(input);
+  try {
+    return await perform(ctx, task);
+  } catch (error) {
+    return {
+      channel: channel(),
+      version: VERSION,
+      id: task.id,
+      state: 'failed',
+      detail: String(error).slice(0, 500),
+    };
+  }
+};

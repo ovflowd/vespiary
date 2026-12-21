@@ -9,7 +9,7 @@ import { jobRoleQuery, roleProblem } from '#providers/roles.mjs';
 
 import { runsAgents, runsProviderJobs } from '../nodes.mjs';
 import { fromJson, parseInput, toJson } from '../utils.mjs';
-import { schedulingMetadata } from './metadata.mjs';
+import { assertProviderEditable, schedulingMetadata } from './metadata.mjs';
 import { jobSubject, lockJob, reload } from './rows.mjs';
 
 /** @import { Actor, Job, QueueDeps } from '../types.d.ts' */
@@ -434,15 +434,13 @@ export const setModel = async (deps, id, input, { by, partial, revision }) => {
     if (row.state !== 'queued') {
       throw conflict('Only queued jobs can change model');
     }
-    if (row.account_id && row.provider !== provider) {
-      throw conflict('Job is pinned to an account');
-    }
+    const metadata = schedulingMetadata(row);
+    assertProviderEditable(row, metadata, provider);
     const {
       model,
       effort: level,
       targets,
     } = await resolveModelEdit(deps, row, provider, { patch, partial });
-    const metadata = schedulingMetadata(row);
     let available = row.available_at;
     if (row.provider !== provider) {
       if (metadata.usageLimitUntil === Number(available)) {

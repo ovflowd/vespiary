@@ -41,6 +41,8 @@ const providerFields = spec => {
  * @returns {Record<string, unknown>} The fields given
  */
 const optionalFields = opts => ({
+  parent: opts.parent,
+  followUpOf: opts.followUpOf,
   ...(opts.reviewOf ? { kind: 'review', parentId: opts.reviewOf } : {}),
   ...providerFields(opts.provider),
   effort: opts.effort,
@@ -91,6 +93,8 @@ const addJob = async (ctx, promptArg) => {
 const registerAdd = (io, queue) => {
   const add = queue
     .command('add')
+    .option('--parent <id>', 'create a sub-job')
+    .option('--follow-up-of <id>', 'queue independent work')
     .argument('[prompt]', 'the task; - reads stdin, @file reads a file')
     .requiredOption('-p, --project <name>', 'project name')
     .option(

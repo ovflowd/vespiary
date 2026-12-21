@@ -4,6 +4,7 @@ import { JOB_LOG_FILE } from '#core/paths.mjs';
 
 import { JOB_STATES, OUTPUT_TAIL_LINES } from './constants.mjs';
 import { toJob } from './job-model.mjs';
+import { annotate, relationFilter } from './job-relations.mjs';
 import { seriesSummary } from './review/metrics.mjs';
 import {
   clampLimit,
@@ -45,6 +46,7 @@ export const get = async ({ store }, id) => {
       );
     }
   }
+  await annotate({ store }, [job], true);
   return job;
 };
 
@@ -81,9 +83,14 @@ export const conditionsOf = async ({ projects }, query, options) => {
     projectId && ['project_id = ?', projectId],
     inProjects('project_id', query.projectIds),
     query.ids && [`id IN ${sqlList(query.ids)}`, ...query.ids],
-    query.parentId && ['parent_id = ?', query.parentId],
+    query.parentId && [
+      "(parent_id = ? OR EXISTS (SELECT 1 FROM job_relations r WHERE r.job_id=jobs.id AND r.related_id=? AND r.relation IN ('parent','followUpOf')))",
+      query.parentId,
+      query.parentId,
+    ],
     query.createdBy && ['created_by = ?', query.createdBy],
     jobSearch(query.q),
+    relationFilter(query.relation),
     query.before && ['id < ?', query.before],
     query.after && ['id > ?', query.after],
   ];
@@ -115,6 +122,7 @@ export const list = async (deps, query = {}) => {
     [...params, clampLimit(query.limit), query.offset ?? 0]
   );
   const jobs = rows.map(toJob);
+  await annotate(deps, jobs);
 
   return query.after ? jobs.toReversed() : jobs;
 };
@@ -246,9 +254,10 @@ export const readFile = async (deps, id, kind, options = {}) => {
  *
  * @param {JobsDeps} deps - The store and paths
  * @param {string} id - The job id
+ * @param {boolean} [aggregate] - Include visible child summaries for human and orchestrator reads
  * @returns {Promise<string | null>} The result, or null when there is none
  */
-export const readResult = async (deps, id) => {
+export const readResult = async (deps, id, aggregate = false) => {
   const job = await get(deps, id);
   const note = job.pushSkipped
     ? "Not pushed: this project keeps branches local. Turn on pushing in the project's settings.\n\n"
@@ -256,8 +265,9 @@ export const readResult = async (deps, id) => {
 
   const text = await readTextFile(deps.paths.job(id).result);
 
-  if (text !== null) {
-    return note + text;
+  const suffix = aggregate ? childResults(job) : '';
+  if (text !== null && (text || !suffix)) {
+    return note + text + suffix;
   }
 
   const row = await deps.store.get(
@@ -265,5 +275,23 @@ export const readResult = async (deps, id) => {
     [id]
   );
 
-  return row ? note + row.text : note.trim() || null;
+  const body = row?.text || (suffix && job.resultSummary);
+  const report = body ? note + body : note.trim();
+  return report + suffix || null;
 };
+
+/** Keep child output in literal Markdown blocks.
+ * @param {Job} job - Parent */
+function childResults(job) {
+  if (!job.children?.length) {
+    return '';
+  }
+  const parts = job.children.map(child => {
+    const summary = String(child.resultSummary ?? child.title).replaceAll(
+      /\r?\n|\r/g,
+      '\n    '
+    );
+    return `#${child.id} · ${child.state}\n\n    ${summary}`;
+  });
+  return `\n\n## Sub-jobs\n\n${parts.join('\n\n')}`;
+}

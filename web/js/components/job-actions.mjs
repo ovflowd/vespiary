@@ -53,8 +53,12 @@ const FINISHED = new Set(['succeeded', 'failed', 'cancelled']);
  * @returns {Promise<boolean>} False when the user backed out
  */
 const cancelJob = async job => {
-  const effect =
-    'Vespiary stops any running work and keeps the job’s branch if it exists.';
+  const cascade = job.children?.some(
+    (/** @type {any} */ child) => child.state === 'queued'
+  );
+  const effect = `${
+    cascade ? 'Also cancel queued sub-jobs. ' : ''
+  }Vespiary stops any running work and keeps the job’s branch if it exists.`;
   const ok = await confirmAction({
     title: `Cancel “${job.title}”?`,
     body:
@@ -66,7 +70,10 @@ const cancelJob = async job => {
     danger: true,
   });
   if (ok) {
-    await api.post(`/jobs/${encodeURIComponent(job.id)}/cancel`, {});
+    await api.post(
+      `/jobs/${encodeURIComponent(job.id)}/cancel`,
+      cascade ? { cascade: true } : {}
+    );
   }
 
   return ok;

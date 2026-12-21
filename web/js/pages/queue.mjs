@@ -234,6 +234,7 @@ const JobsPanel = ({ query, jobs, projects, selection }) => {
       project=${project}
       state=${state}
       states=${active ? ACTIVE_FILTER_STATES : ['', ...HISTORY_STATES]}
+      relation=${query.relation}
       q=${q}
       searchRef=${search}
     >
@@ -370,7 +371,7 @@ const HeaderActions = ({ query, projects, jobs, selection }) => {
     clearable=${jobs.data?.waiting ?? 0}
     project=${project}
     state=${state}
-    searching=${Boolean(q)}
+    searching=${Boolean(q || query.relation)}
     reload=${jobs.reload}
   />`;
 };

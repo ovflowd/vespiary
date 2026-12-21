@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 
 import { z } from 'zod';
 
+import { swarmSchema } from '../../../../src/config/sections/agents.mjs';
 import { runnersSchema } from '../../../../src/config/sections/runners.mjs';
 import {
   entryKeys,
@@ -111,6 +112,16 @@ describe('entryKeys', () => {
   it('keeps one form for sections with plain fields', () => {
     assert.equal(entryKeys(SECTIONS.orchestrator), null);
     assert.equal(entryKeys(SECTIONS.instance), null);
+  });
+
+  it('opens General first when Swarm gains a Spawn tab', () => {
+    const swarm = z.toJSONSchema(swarmSchema, { io: 'input' });
+    assert.deepEqual(entryKeys(swarm, 'swarm'), [
+      'general',
+      'memory',
+      'spawn',
+      'review',
+    ]);
   });
 
   it('keeps one form for a single group', () => {

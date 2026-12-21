@@ -7,6 +7,7 @@ import { SAMPLE_COLUMNS, USAGE_COLUMNS } from '../columns.mjs';
 import { DEFAULT_LIMIT, DEFAULT_LOG_TAIL } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { escapeLines } from '../format.mjs';
+import { registerTree } from '../job-tree.mjs';
 import {
   followFile,
   printJobTable,
@@ -167,6 +168,7 @@ const registerListing = (io, jobs) => {
     ctx.out.result(job, () => ctx.out.success(`Pushed ${job.branch}`));
   });
 
+  registerTree(io, jobs);
   const show = jobs
     .command('show')
     .argument('<id>', JOB_ID)

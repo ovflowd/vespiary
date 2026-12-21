@@ -123,6 +123,10 @@ it('escalates after two claimed fixes of a recurring defect even if line numbers
   const [history] = await jobs.list({ ids: [fix.id] });
   assert.equal(history.autopilot?.rootTitle, root.title);
   assert.equal(history.title, `Fix ${root.title}`);
+  assert.equal(history.metadata.reviewRound, 1);
+  assert.ok(
+    history.relations?.some(r => r.type === 'fixOf' && r.id === root.id)
+  );
   await finish(t, 'B1 fixed: opens job safely', { commit: next });
   await reviews.tick();
   const [verify] = await queue.list();

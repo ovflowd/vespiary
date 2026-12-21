@@ -1,0 +1,152 @@
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { dirname, join, relative } from 'node:path';
+
+import { writeFileAtomic } from '#core/fs.mjs';
+import { VERSION } from '#core/version.mjs';
+
+import { stageRelease, awaitHealth } from './package-release.mjs';
+import { requestPath } from './system-updates.mjs';
+import { compareVersions } from './versions.mjs';
+
+/**
+ * Prefer a newly pulled image to an older volume installation.
+ * @param {string} home - Data volume
+ * @param {string} pointer - Last verified package
+ */
+const installed = async (home, pointer) => {
+  const image = '/opt/vespiary';
+  try {
+    const path = await readFile(pointer, 'utf8');
+    if (
+      path !== join(home, relative(home, path)) ||
+      !/^\.release-[a-zA-Z0-9]+\/lib\/node_modules\/vespiary$/.test(
+        relative(home, path)
+      )
+    ) {
+      return image;
+    }
+    const pkg = await readFile(join(path, 'package.json'), 'utf8');
+    return compareVersions(JSON.parse(pkg).version, VERSION) > 0 ? path : image;
+  } catch {
+    return image;
+  }
+};
+
+/**
+ * Supervises a daemon in the official image without access to a Docker socket.
+ * The volume pointer changes only after the new daemon passes health checks.
+ */
+export const supervise = async () => {
+  const home = process.env.VESPIARY_HOME ?? '/var/lib/vespiary';
+  const request = requestPath(home);
+  const pointer = join(home, '.active-release');
+  let active = await installed(home, pointer);
+  let switching = false;
+  let stopping = false;
+  /** @param {string} root - Installation */
+  const start = root => {
+    const daemon = fork(join(root, 'bin/vespiary.mjs'), process.argv.slice(2), {
+      env: { ...process.env, VESPIARY_SUPERVISED: '1' },
+    });
+    daemon.once('exit', code => {
+      if (!switching || stopping) {
+        process.exitCode = code ?? 1;
+      }
+    });
+    daemon.on('message', message => {
+      if (!switching && !stopping && message === 'release') {
+        void update();
+      }
+    });
+    return daemon;
+  };
+  let child = start(active);
+  /** Stops the old daemon before launching its replacement.
+   * @param {string} root - Installation
+   */
+  const restart = async root => {
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, 'exit');
+      child.kill();
+      const deadline = setTimeout(() => child.kill('SIGKILL'), 30000);
+      try {
+        await exited;
+      } finally {
+        clearTimeout(deadline);
+      }
+    }
+    if (!stopping) {
+      child = start(root);
+    }
+  };
+  /** Applies the request already written by this daemon. */
+  const update = async () => {
+    switching = true;
+    try {
+      active = await switchRelease({ active, request, pointer, home, restart });
+    } finally {
+      switching = false;
+    }
+  };
+  for (const signal of /** @type {const} */ (['SIGTERM', 'SIGINT'])) {
+    process.on(signal, () => {
+      stopping = true;
+      child.kill(signal);
+    });
+  }
+};
+
+/**
+ * Falls back to the last known good tree, including the baked-in image.
+ * @param {{active:string,request:string,pointer:string,home:string,restart:(root:string)=>Promise<void>}} state - Supervisor
+ */
+const switchRelease = async ({ active, request, pointer, home, restart }) => {
+  const text = await readFile(request, 'utf8');
+  const { id, vespiary } = JSON.parse(text);
+  if (
+    typeof id !== 'string' ||
+    !/^[-\w]+$/.test(id) ||
+    typeof vespiary !== 'string'
+  ) {
+    return active;
+  }
+  let changed = false;
+  let root = active;
+  let result;
+  let dir;
+  try {
+    dir = await mkdtemp(join(home, '.release-'));
+    const staged = await stageRelease(dir, vespiary);
+    changed = true;
+    await restart(staged);
+    await awaitHealth(request, id);
+    await writeFileAtomic(pointer, staged, { mode: 0o600 });
+    root = staged;
+    result = { id, ok: true };
+    if (active !== '/opt/vespiary') {
+      await rm(dirname(dirname(dirname(active))), {
+        recursive: true,
+        force: true,
+      }).catch(() => {});
+    }
+  } catch (error) {
+    if (changed) {
+      await restart(active);
+    }
+    if (dir) {
+      await rm(dir, { recursive: true, force: true }).catch(() => {});
+    }
+    result = {
+      id,
+      ok: false,
+      rolledBack: changed,
+      error: String(error).slice(0, 500),
+    };
+  }
+  await writeFileAtomic(`${request}.result`, JSON.stringify(result), {
+    mode: 0o600,
+  });
+  return root;
+};

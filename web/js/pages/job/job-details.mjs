@@ -5,6 +5,7 @@ import { Markdown } from '../../components/markdown.mjs';
 import { JobModelButton } from '../../components/model-picker.mjs';
 import { PagingFooter, useWindowedList } from '../../components/paging.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
+import { RelationEvents } from '../../components/relations.mjs';
 import { Timeline } from '../../components/timeline.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { Card } from '../../components/ui.mjs';
@@ -310,7 +311,8 @@ export const jobTimeline = (job, now = Date.now()) => {
  */
 export const JobTimeline = ({ job }) => {
   const { items, paging } = useWindowedList(jobTimeline(job), job.id);
-  return html`<${Card} title="Timeline">
+  return html`<${Card} title="Timeline"
+    ><${RelationEvents} job=${job} />
     <${Timeline}
       label="What happened to the job"
       entries=${items}
@@ -321,5 +323,5 @@ export const JobTimeline = ({ job }) => {
             <${Markdown} class="small" source=${job.resultSummary} />`
         : null
     }
-  <//>`;
+  <//> `;
 };

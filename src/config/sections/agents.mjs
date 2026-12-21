@@ -99,9 +99,19 @@ export const orchestratorSchema = z
   .refine(validEffort, 'Unsupported orchestrator effort')
   .prefault({});
 
+export const spawnPolicy = z.strictObject({
+  enabled: z.boolean().default(true),
+  requireApproval: z.boolean().default(true),
+  parkOnFailure: z.boolean().default(false),
+  maxPerJob: z.number().int().min(0).max(100).default(5),
+  maxDepth: z.number().int().min(0).max(20).default(3),
+  maxPerProject: z.number().int().nonnegative().default(100),
+  perMinute: z.number().int().nonnegative().default(10),
+});
 export const swarmSchema = z
   .strictObject({
     memory: memoryPoolSchema,
+    spawn: spawnPolicy.prefault({}),
     memoryTokens: z.number().int().min(0).max(16000).default(1500),
     memoryEmbeddingModel: modelId.nullable().default('nomic-embed-text:v1.5'),
     memorySuggestionModels: z

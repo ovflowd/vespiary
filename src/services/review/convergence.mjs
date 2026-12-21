@@ -23,6 +23,11 @@ export function readRound({ work, data, policy }, job, report) {
   /** @type {Round} */
   const round = {
     ...parsed,
+    round:
+      Number.isSafeInteger(job.metadata.reviewRound) &&
+      job.metadata.reviewRound > 0
+        ? job.metadata.reviewRound
+        : data.history.filter(r => r.reviewedSha).length + 1,
     reviewId: job.id,
     finishedAt: job.finishedAt,
     workId: work.id,

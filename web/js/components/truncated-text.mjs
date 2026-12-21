@@ -87,7 +87,7 @@ export const JobTitle = ({ job, href, class: extra, description }) => {
   return html`<${TruncatedText}
     text=${text}
     original=${original}
-    detail=${description}
+    detail=${description ?? (job.state ? [job.state, job.provider, job.relations?.[0]?.type, job.createdAt && new Date(job.createdAt).toLocaleString()].filter(Boolean).join(' · ') : undefined)}
     ><a aria-description=${description} class=${extra} href=${href}
       >${text}</a
     ><//

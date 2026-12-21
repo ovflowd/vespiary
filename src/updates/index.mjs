@@ -18,6 +18,7 @@ import {
   SYNC_MS,
   TICK_MS,
 } from './constants.mjs';
+import { rolloutTick } from './rollout.mjs';
 import { registerUpdatesRoutes } from './routes.mjs';
 import { UpdatesRunner } from './runner.mjs';
 import { forgetNode } from './state.mjs';
@@ -266,6 +267,7 @@ const startTimers = (ctx, runner, options) => {
     first,
     every(options.scanIntervalMs, () => runner.scan(ctx, false), onError),
     every(options.tickMs ?? TICK_MS, () => runner.tick(ctx), onError),
+    every(options.tickMs ?? TICK_MS, () => rolloutTick(ctx), onError),
   ];
 
   if (getRemoteQueue(ctx)) {

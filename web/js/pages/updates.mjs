@@ -23,6 +23,7 @@ import { toast } from '../lib/toast.mjs';
 import { needsUpdate, uncheckedItems } from '../lib/updates.mjs';
 import { SkillUpdates } from './integrations/catalog.mjs';
 import { SecurityFilter, SecurityView } from './updates/advisories.mjs';
+import { ClusterUpdate } from './updates/cluster.mjs';
 import {
   CurrentNode,
   NodeUpdatesCard,
@@ -139,6 +140,7 @@ export const UpdatesPage = () => {
       }
     <//>
     ${isAdmin() ? html`<${SkillUpdates} />` : null}
+    ${isAdmin() && nodes.some(node => node.self && node.role !== 'satellite') ? html`<${ClusterUpdate} />` : null}
     <${ErrorNotice} error=${updates.error} retry=${updates.reload} />
     <${Loaded}
       loading=${updates.loading}

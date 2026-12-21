@@ -303,6 +303,15 @@ export const JOB_PROMPT_MAX = 200_000;
 export const JOB_ERROR_MAX = 4000;
 export const RESULT_SUMMARY_MAX = 4000;
 export const QUEUE_LIST_LIMIT = 5000;
+
+export const RELATION_FILTERS = /** @type {const} */ ([
+  'parent',
+  'followUpOf',
+  'reviewOf',
+  'fixOf',
+  'retryOf',
+  'rerunOf',
+]);
 /** Job ids a `queue.cleared` event lists at most. */
 export const CLEAR_EVENT_IDS = 500;
 /** Job ids one DELETE statement names at most, well under every driver's

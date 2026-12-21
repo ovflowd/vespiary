@@ -83,7 +83,7 @@ export const derive = async (s, scope, now) => {
         j.id + j.state + j.attempts,
         [
           j.title,
-          j.state,
+          j.origin ? `${j.state} · Sub-job of ${j.origin}` : j.state,
           j.at,
           `/jobs/${j.id}`,
           j.state === 'failed' ? 'critical' : severity,

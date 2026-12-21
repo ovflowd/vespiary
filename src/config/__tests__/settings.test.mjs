@@ -47,7 +47,10 @@ describe('settings schema', () => {
       'cluster',
       'requests',
     ]);
-    assert.deepEqual(settings.updates, { advisories: true });
+    assert.deepEqual(settings.updates, {
+      advisories: true,
+      cluster: { auto: 'off', window: '00:00-00:00' },
+    });
     assert.deepEqual(settings.instance, {
       name: 'vespiary',
       publicUrl: null,
@@ -79,6 +82,15 @@ describe('settings schema', () => {
     });
     assert.deepEqual(settings.providers.codex.preferredModels, []);
     assert.deepEqual(settings.swarm, {
+      spawn: {
+        enabled: true,
+        requireApproval: true,
+        parkOnFailure: false,
+        maxPerJob: 5,
+        maxDepth: 3,
+        maxPerProject: 100,
+        perMinute: 10,
+      },
       fallbacks: [],
       provider: 'codex',
       model: null,

@@ -1433,3 +1433,35 @@ it('rejects conflicting pretty log modes before opening a stream', async () => {
     assert.match(result.stderr, /--pretty cannot be combined/u);
   }
 });
+
+it('displays sub-jobs and follow-ups in jobs tree', async () => {
+  await d.services.projects.create({
+    name: 'tree',
+    sourceKind: 'path',
+    source: '/srv/tree',
+  });
+  const root = await json(['queue', 'add', 'build', '-p', 'tree']);
+  const sub = await json([
+    'queue',
+    'add',
+    'check',
+    '-p',
+    'tree',
+    '--parent',
+    root.id,
+  ]);
+  const follow = await json([
+    'queue',
+    'add',
+    'audit',
+    '-p',
+    'tree',
+    '--follow-up-of',
+    root.id,
+  ]);
+  const rows = await json(['jobs', 'tree', root.id]);
+  assert.deepEqual(
+    rows.map((/** @type {any} */ r) => r.id),
+    [root.id, sub.id, follow.id]
+  );
+});

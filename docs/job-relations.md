@@ -1,0 +1,50 @@
+# Job relations
+
+Open a job and choose **Sub-jobs & follow-ups** to see related work. Use the stack next to
+its status to move between jobs and review rounds. The Overview shows sub-job progress.
+A waiting flag tracks unfinished parts without occupying an executor slot after the parent
+finishes. Sub-job summaries are available in `children` on the parent. Failures appear in
+project notifications. Cancelling a parent can also cancel its queued sub-jobs. Running
+children and independent follow-ups keep going. Set `swarm.spawn.parkOnFailure` to park
+a queued parent when one of its parts fails. Running parents retain their workspace.
+
+An owner can use **Stack actions** to detach a branch of the stack or rejoin it. The
+CLI equivalents are `vespiary jobs stack j_example --detach` and `vespiary jobs stack
+j_example`. These controls leave the job relations and spawn limits intact.
+
+## Create related work
+
+An owner can split work from Relations or create a follow-up from a review finding.
+Provide one title per line when splitting. The parts share the prompt. If a later part
+fails to queue, the dialog retains the remaining titles.
+
+```sh
+vespiary queue add -p web --parent j_example 'Test the draft editor'
+vespiary queue add -p web --follow-up-of j_example --mode ro 'Investigate slow saves'
+vespiary jobs tree j_example
+```
+
+With the API, send `parent` or `followUpOf` to `POST /api/v1/queue`. Both use the source
+project and inherit its required labels. Use `parentId` for existing review and branch
+continuation workflows. Related work starts separately and receives a scrubbed excerpt
+of the source summary and diff statistics as untrusted data.
+
+Add `dependsOn` with an array of existing job IDs in the same project. Only new jobs
+can acquire dependencies, preventing cycles. Each dependency must succeed before
+the job can start. A failed, cancelled or deleted dependency parks the job
+at scheduling time. Resume it after resolving the dependency.
+
+## Agent tools and limits
+
+The orchestrator can call `job_split` with `job` and `parts` or `job_create_followup` with
+`from_job`. Each part is queued individually. A running worker can call `job_spawn` with
+`kind` set to `sub` or `followup`, a title and prompt, and optional `depends_on`, priority,
+mode, reason, provider and model. Workers retain the account pin, node affinity and
+provider. A read-only worker can only request read-only work.
+
+[Spawn settings](configuration.md) live under `swarm.spawn`. Project owners can override
+individual fields under `providerOverrides.spawn`. Spawning is enabled by default.
+Worker requests wait for approval by default. The default limits are five jobs per
+source, three generations, ten per project per minute and 100 per project per rolling
+day. Budgets count retained sub-jobs and follow-ups. Review and fix rounds use the
+existing review policy. A rerun creates a new linked job. A retry keeps its original ID.

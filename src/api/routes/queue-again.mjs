@@ -1,0 +1,74 @@
+import { z } from 'zod';
+
+import { enqueueFor } from '#runners/hold.mjs';
+import { runAgain } from '#services/queue/rerun.mjs';
+
+import { assertMayIn } from '../auth/rights.mjs';
+import { visibleJob, withVisibleParents } from '../auth/scope.mjs';
+import { actorOf, audit, authOf, idParams, validate } from '../helpers.mjs';
+
+/** @import { FastifyRequest } from 'fastify' */
+/** @import { RouteContext } from '../types.d.ts' */
+
+/**
+ * Throws unless the caller may change the queue in a job's project: a
+ * dashboard session's person may be limited to some projects, and a job out
+ * of them is answered as a missing one.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @param {string} id - The job id
+ * @returns {Promise<void>}
+ */
+export const assertMayChangeJob = async (ctx, request, id) => {
+  const auth = authOf(request);
+
+  if (auth.via !== 'web' || auth.role === 'admin') {
+    return;
+  }
+
+  const job = await visibleJob(ctx.services, auth, id);
+  const project = await ctx.services.projects.get(job.projectId);
+
+  assertMayIn(auth, 'queue', project);
+};
+
+/**
+ * A queue action can return a job whose parent belongs to another project.
+ * @param {RouteContext} ctx - Services
+ * @param {FastifyRequest} request - Caller
+ * @param {import('#services/types.d.ts').Job} job - Updated job
+ */
+export const mutationResult = async (ctx, request, job) => {
+  const [visible] = await withVisibleParents(ctx.services, authOf(request), [
+    job,
+  ]);
+  return visible;
+};
+
+export const againBody = z.strictObject({ sameCommit: z.boolean().optional() });
+
+/** Run a job again within the caller's project scope.
+ * @param {RouteContext} ctx - Services
+ * @param {FastifyRequest} request - Caller
+ */
+export const againJob = async (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const body = validate(againBody, request.body ?? {}, 'body');
+  await assertMayChangeJob(ctx, request, id);
+  const auth = authOf(request);
+  const actor = actorOf(request);
+  const { mode, job, approvalRef } = await runAgain(
+    ctx.services,
+    id,
+    { actor, ...body, release: auth.role === 'admin' },
+    input => enqueueFor(ctx.services, auth, input, actor)
+  );
+  await audit(ctx.services, request, {
+    action: 'job.run-again',
+    target: job.id,
+    data: { source: id, mode, approvalRef, ...body },
+  });
+  const visible = await mutationResult(ctx, request, job);
+  return { mode, job: visible };
+};

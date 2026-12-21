@@ -7,6 +7,7 @@ import { PriorityBadge } from '../../components/job-priority.mjs';
 import { MergeBadge } from '../../components/merge-badge.mjs';
 import { JobModelButton } from '../../components/model-picker.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
+import { Lineage } from '../../components/relations.mjs';
 import { JobTitle } from '../../components/truncated-text.mjs';
 import { Badge, StateBadge, Time } from '../../components/ui.mjs';
 import { attemptLabel } from '../../lib/format.mjs';
@@ -51,29 +52,29 @@ const JobChips = ({ labels, children }) => {
  */
 const JobLine = ({ job }) => {
   const attempt = attemptLabel(job);
-  const child = job.parentId && job.kind !== 'review' ? 'child' : '';
-  const relation = job.metadata?.rerunOf ? 'rerun' : child;
+  const { relation, review } = legacyLabels(job);
   const labels = [
     job.autopilot && loopLabel(job.autopilot),
     relation,
-    job.kind === 'review' && 'review',
+    review && 'review',
     job.priority ? `Priority ${job.priority}` : '',
     attempt,
   ].filter(Boolean);
   return html`<div class="job-line">
-    <${JobTitle} job=${job} href=${href(jobPath(job.id))} />
-    ${
-      labels.length
-        ? html`<${JobChips} labels=${labels}>
-            <${AutopilotBadge} job=${job} />
-            ${relation && html`<${Badge} plain=${true}>${relation}<//>`}
-            ${job.kind === 'review' ? html`<${Badge} tone="info" plain=${true}>Review<//>` : null}
-            ${job.priority ? html`<${PriorityBadge} priority=${job.priority} />` : null}
-            ${attempt ? html`<span class="muted small">${attempt}</span>` : null}
-          <//>`
-        : null
-    }
-  </div>`;
+      <${JobTitle} job=${job} href=${href(jobPath(job.id))} />
+      ${
+        labels.length
+          ? html`<${JobChips} labels=${labels}>
+              <${AutopilotBadge} job=${job} />
+              ${relation && html`<${Badge} plain=${true}>${relation}<//>`}
+              ${review ? html`<${Badge} tone="info" plain=${true}>Review<//>` : null}
+              ${job.priority ? html`<${PriorityBadge} priority=${job.priority} />` : null}
+              ${attempt ? html`<span class="muted small">${attempt}</span>` : null}
+            <//>`
+          : null
+      }
+    </div>
+    <${Lineage} job=${job} />`;
 };
 
 /**
@@ -136,3 +137,12 @@ export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
       />
     </td>
   </tr>`;
+
+/** @param {any} job - Job from an older server */
+function legacyLabels(job) {
+  const child = job.parentId && job.kind !== 'review' ? 'child' : '';
+  const legacy = job.metadata?.rerunOf ? 'rerun' : child;
+  const relation = job.relations?.length ? '' : legacy;
+  const review = job.kind === 'review' && !job.relations?.length;
+  return { relation, review };
+}

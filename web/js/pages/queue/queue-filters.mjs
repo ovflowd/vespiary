@@ -9,7 +9,7 @@ import { filterChange, MAX_SEARCH } from './query.mjs';
 /**
  * Changes one filter in the URL, back on the first page of the history.
  *
- * @param {'project' | 'state' | 'q'} key - The filter
+ * @param {'project' | 'state' | 'q' | 'relation'} key - The filter
  * @returns {(value: string) => void} The field's change handler
  */
 const filterBy = key => value => setQuery(filterChange(key, value));
@@ -20,6 +20,7 @@ const filterBy = key => value => setQuery(filterChange(key, value));
  * @property {string} project - The picked project
  * @property {string} state - The picked state
  * @property {string[]} states - The states of the view
+ * @property {string} [relation] - Relationship
  * @property {string} q - The search
  * @property {{ current: HTMLInputElement | null }} [searchRef] - Receives the
  * search input
@@ -38,6 +39,7 @@ export const QueueFilters = ({
   project,
   state,
   states,
+  relation = '',
   q,
   searchRef,
   children,
@@ -57,6 +59,12 @@ export const QueueFilters = ({
       value=${state}
       onChange=${filterBy('state')}
       options=${states.map(item => ({ value: item, label: item || 'Any' }))}
+    />
+    <${SelectField}
+      label="Relation"
+      value=${relation}
+      onChange=${filterBy('relation')}
+      options=${Object.entries({ '': 'Any', parent: 'Sub-job', followUpOf: 'Follow-up', fixOf: 'Fix', reviewOf: 'Review', retryOf: 'Retry', rerunOf: 'Rerun' }).map(([value, label]) => ({ value, label }))}
     />
     <${SearchField}
       label="Search jobs"

@@ -23,6 +23,8 @@ const DOCS = 'https://github.com/ovflowd/vespiary/blob/main/docs/updates.md';
 const SOURCES = Object.freeze({
   helper: join(import.meta.dirname, 'system-helper.mjs'),
   helperNode: join(import.meta.dirname, 'system-helper-node.mjs'),
+  helperRequest: join(import.meta.dirname, 'system-helper-request.mjs'),
+  packageRelease: join(import.meta.dirname, 'package-release.mjs'),
   helperRelease: join(import.meta.dirname, 'system-helper-release.mjs'),
   keyring: join(import.meta.dirname, 'node-release-keys.asc'),
 });
@@ -260,6 +262,8 @@ export const SYSTEM_UPDATE_INSTALLED_FILES = Object.freeze([
   SYSTEM_UPDATE_FILES.config,
   SYSTEM_UPDATE_FILES.helper,
   SYSTEM_UPDATE_FILES.helperNode,
+  SYSTEM_UPDATE_FILES.helperRequest,
+  SYSTEM_UPDATE_FILES.packageRelease,
   SYSTEM_UPDATE_FILES.helperRelease,
   SYSTEM_UPDATE_FILES.keyring,
   SYSTEM_UPDATE_FILES.result,

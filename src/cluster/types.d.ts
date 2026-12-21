@@ -174,10 +174,12 @@ export interface RemoteQueueClient {
     features?: string[];
   }>;
   /** Sends the updates report; returns the pending request and a check. */
+  smokeLease(): Promise<{ smoke: boolean }>;
   syncUpdates(body: {
+    rollout?: unknown;
     report: unknown;
     request: unknown;
-  }): Promise<{ request: any; check: boolean }>;
+  }): Promise<{ request: any; check: boolean; rollout?: unknown }>;
   /**
    * Whether the primary advertises a feature: null before any feature
    * information, false for an older primary that lists none.

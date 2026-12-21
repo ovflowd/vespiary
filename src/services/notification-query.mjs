@@ -23,7 +23,8 @@ export const jobNotices = async (
       ? "metadata ->> 'parkReason'"
       : "json_extract(metadata, '$.parkReason')";
   const rows = await store.all(
-    `SELECT id,project_id,title,state,attempts,updated_at,finished_at, ${reason} AS reason FROM jobs ${where} ORDER BY ${order} LIMIT ?`,
+    `SELECT id,project_id,title,state,attempts,updated_at,finished_at, ${reason} AS reason,
+    (SELECT parent.title FROM job_relations r JOIN jobs parent ON parent.id=r.related_id AND parent.project_id=jobs.project_id WHERE r.job_id=jobs.id AND r.relation='parent' LIMIT 1) AS origin FROM jobs ${where} ORDER BY ${order} LIMIT ?`,
     [...params, finished ? 50 : 1000]
   );
   return rows.map(row => ({
@@ -31,6 +32,7 @@ export const jobNotices = async (
     projectId: String(row.project_id),
     title: String(row.title),
     state: String(row.state),
+    origin: row.origin,
     attempts: Number(row.attempts),
     held: row.state === 'parked' && row.reason === 'held',
     at: Number(row.finished_at ?? row.updated_at),

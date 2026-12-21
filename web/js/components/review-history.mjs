@@ -1,0 +1,44 @@
+/** @param {any} round - Review attempt */
+const validReview = round => Boolean(round.reviewedSha);
+
+/** @param {any[]} history - Attempts
+ * @param {number} index - History position
+ * @param {any} [reviewed] - Linked job */
+export function reviewNumber(history, index, reviewed) {
+  return (
+    history[index].round ??
+    reviewed?.round ??
+    history.slice(0, index).filter(validReview).length + 1
+  );
+}
+
+/** @param {any} round - Review attempt
+ * @param {number} position - Finding index */
+export const findingKey = (round, position) => `${round.reviewId}:${position}`;
+
+/** @param {any} job - Work item
+ * @param {number} index - History position
+ * @param {number} position - Finding index */
+export function findingStatus(job, index, position) {
+  const round = job.autopilot.history[index];
+  if (
+    job.followUps?.some(
+      (/** @type {any} */ r) => r.findingKey === findingKey(round, position)
+    )
+  ) {
+    return 'Follow-up filed';
+  }
+  if (position >= round.blockers.length) {
+    return 'Open';
+  }
+  const id = `B${position + 1}`;
+  const response = round.responses?.find((/** @type {any} */ r) => r.id === id);
+  if (response?.status === 'fixed') {
+    return 'Fixed';
+  }
+  const ruling = job.autopilot.history
+    .slice(index + 1)
+    .find(validReview)
+    ?.rulings?.find((/** @type {any} */ r) => r.id === id);
+  return ruling?.status === 'dismissed' ? 'Downgraded' : 'Open';
+}

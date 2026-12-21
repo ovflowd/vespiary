@@ -273,7 +273,7 @@ function Loop({ job, pilot, active, change, reload, approval }) {
         onFocus=${() => setOpen(true)}
       >
         <span class="sr-only">${loopLabel(pilot)}</span>
-        ${open && html`<div class="review-history"><${ReviewRounds} commitRoot=${job.commitRoot} pilot=${pilot} /></div>`}
+        ${open && html`<div class="review-history"><${ReviewRounds} commitRoot=${job.commitRoot} pilot=${pilot} job=${job} /></div>`}
       </div>`
     }
   <//>`;

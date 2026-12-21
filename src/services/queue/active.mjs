@@ -11,6 +11,7 @@ import { retainUsageLease, startUsage } from '../usage-lease.mjs';
 import { toJson } from '../utils.mjs';
 import { applyFailure } from './failure.mjs';
 import { recordMemory } from './memory.mjs';
+import { references } from './relations.mjs';
 import { assertReviewActive } from './review-stop.mjs';
 import { assertHolder, jobSubject, lockJob, reload } from './rows.mjs';
 
@@ -138,6 +139,11 @@ export const complete = async (deps, id, token, result = {}) => {
       ]
     );
 
+    await references(
+      deps,
+      row,
+      result.resultText ?? result.resultSummary ?? ''
+    );
     if (result.resultText) {
       await store.run(
         `INSERT INTO job_results (job_id, text, at) VALUES (?, ?, ?)

@@ -224,6 +224,13 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 
 | Key                                | Default                 | Meaning                                                                                                           |
 | ---------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `swarm.spawn.parkOnFailure`        | `false`                 | Park queued parents when a sub-job fails                                                                          |
+| `swarm.spawn.enabled`              | `true`                  | Allow related jobs                                                                                                |
+| `swarm.spawn.requireApproval`      | `true`                  | Hold worker spawns for approval                                                                                   |
+| `swarm.spawn.maxDepth`             | `3`                     | Maximum generations of spawned work                                                                               |
+| `swarm.spawn.maxPerJob`            | `5`                     | Sub-jobs and follow-ups per job                                                                                   |
+| `swarm.spawn.maxPerProject`        | `100`                   | Project budget per rolling day                                                                                    |
+| `swarm.spawn.perMinute`            | `10`                    | Project rate limit                                                                                                |
 | `swarm.provider`                   | `codex`                 | Default provider for jobs; a job may name another                                                                 |
 | `swarm.fallbacks`                  | `[]`                    | Ordered targets for unpinned jobs when accounts are unavailable, each a provider or `provider:model`              |
 | `swarm.model`                      | `null`                  | Default model for jobs                                                                                            |
@@ -458,9 +465,11 @@ and change them with `vespiary runners` or under Integrations → Runners on the
 
 ### updates
 
-| Key                  | Default | Meaning                                                                                                                                                                                                                                         |
-| -------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `updates.advisories` | `true`  | Look up the [security advisories](updates.md#security-advisories) of each node's installed versions. Each node sends its package names, versions and OS release to `api.osv.dev` and reads Node.js's database from GitHub. `false` asks nothing |
+| Key                      | Default       | Meaning                                                                                                                                                                                                                                         |
+| ------------------------ | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `updates.cluster.auto`   | `off`         | Set to `after-primary` to [update satellites](updates.md#cluster-update) once the running primary passes health checks                                                                                                                          |
+| `updates.cluster.window` | `00:00-00:00` | Daily UTC start window, end exclusive. Equal endpoints permit all day                                                                                                                                                                           |
+| `updates.advisories`     | `true`        | Look up the [security advisories](updates.md#security-advisories) of each node's installed versions. Each node sends its package names, versions and OS release to `api.osv.dev` and reads Node.js's database from GitHub. `false` asks nothing |
 
 Each node reads its own store's settings, so a satellite has its own `updates.advisories`: turn it
 off there too (`vespiary config set updates.advisories false` against the satellite).

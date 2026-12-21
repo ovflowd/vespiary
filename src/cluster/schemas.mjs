@@ -32,6 +32,8 @@ export const joinBody = z.strictObject({
 });
 
 export const leaseBody = z.strictObject({
+  protocol: z.number().int().positive().optional(),
+  smoke: z.boolean().optional(),
   memory: memoryOfferSchema.optional(),
   pendingTerms: z.array(z.string().min(1).max(150)).optional(),
   // The same id on a retry returns the lease the lost response carried

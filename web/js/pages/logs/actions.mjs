@@ -66,6 +66,8 @@ const ACTIONS = new Map([
   ['janitor.run', 'ran cleanup'],
   ['job.enqueue', 'queued @'],
   ['ci.fix', 'queued CI fix @'],
+  ['job.spawn', 'spawned @'],
+  ['job.stack', 'updated the stack for @'],
   ['job.cancel', 'cancelled @'],
   ['job.delete', 'deleted @'],
   ['followup.queue', 'queued a job for review follow-ups'],

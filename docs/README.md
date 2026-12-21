@@ -19,6 +19,7 @@ the reference lists every command, setting and route.
 - [Review autopilot](review-autopilot.md) for automatic reviews, fixes and owner decisions
 - [Review loops](review-convergence.md) for the release policy, structured findings and follow-ups
 - [Default review prompt](review-prompt.md) for read-only review jobs
+- [Job relations](job-relations.md) for sub-jobs, follow-ups and dependencies
 - [Merge queue](merge-queue.md) status and protected branch safeguards
 - [Dashboard](dashboard.md): the pages, the first sign-in with a passkey, and reaching it remotely
 - [Memories](memories.md) for shared, project and personal job context

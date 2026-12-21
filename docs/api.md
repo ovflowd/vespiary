@@ -223,6 +223,7 @@ Jobs in every state: details, output and logs, results, usage, samples, and dele
 
 | Route                           | Who           | What                                                            |
 | ------------------------------- | ------------- | --------------------------------------------------------------- |
+| `POST /jobs/:id/stack`          | admin         | Detach or reattach a job and its descendants in the stack view  |
 | `POST /jobs/:id/review-loop`    | admin         | Pause, resume or cancel a review loop                           |
 | `POST /jobs/:id/stop-autopilot` | admin         | Stop review autopilot for a job                                 |
 | `POST /jobs/:id/recover-push`   | owner session | Authorize a legacy push to a named Git repository               |
@@ -593,6 +594,7 @@ Agent CLI, system and Vespiary versions per node, and agent CLI updates.
 | Route                              | Who   | What                                                          |
 | ---------------------------------- | ----- | ------------------------------------------------------------- |
 | `POST /cluster/updates`            | node  | Sync a satellite's versions and update request                |
+| `POST /updates/cluster`            | admin | Preview, start or control a rolling Vespiary update           |
 | `GET /updates/releases/:component` | read  | List recent release notes for Vespiary or an agent CLI        |
 | `GET /updates`                     | read  | List versions per node                                        |
 | `POST /updates/check`              | admin | Check for newer versions                                      |

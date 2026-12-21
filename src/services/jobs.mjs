@@ -24,6 +24,7 @@ import {
   readFile,
   readResult,
 } from './job-read.mjs';
+import { tree, setStack } from './job-relations.mjs';
 import { checkJobs, jobDigest, removeSchema } from './job-set.mjs';
 import { latestReview, latestRound } from './merge-policy.mjs';
 import { jobNotices as notices } from './notification-query.mjs';
@@ -358,6 +359,8 @@ export const createJobsService = (deps, { projects }) =>
     { ...deps, projects },
     {
       get,
+      tree,
+      setStack,
       mergeLabels,
       reviewContext,
       latestReview,

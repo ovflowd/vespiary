@@ -342,6 +342,7 @@ export const forgetNode = async (services, nodeId) => {
 
   for (const key of [
     'report',
+    'channel',
     'cancel',
     'latest',
     'check',

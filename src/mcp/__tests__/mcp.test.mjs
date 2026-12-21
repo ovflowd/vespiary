@@ -25,6 +25,8 @@ import {
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 const ORCHESTRATOR_ONLY = [
+  'job_split',
+  'job_create_followup',
   'set_status',
   'decision_request',
   'review_allowance',
@@ -55,6 +57,7 @@ const ORCHESTRATOR_ONLY = [
   'node_put',
 ];
 const AGENT_PLUS = [
+  'job_spawn',
   'merge_queue_add',
   'merge_queue_list',
   'memory_add',

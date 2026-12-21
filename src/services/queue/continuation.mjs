@@ -200,6 +200,9 @@ async function seriesOf(deps, projectId, data, rerunId) {
  */
 export const linkWork = async (deps, projectId, data, { managed, rerunId }) => {
   const requested = data.parentId;
+  if (requested) {
+    delete data.metadata.fixOf;
+  }
   await resolveWork(deps, projectId, data);
   if (data.mode === 'rw' && data.metadata.fixOf && data.parentId) {
     await assertFixSlot(deps, data.parentId, managed);

@@ -14,11 +14,13 @@ import {
   jobSummary,
   result,
 } from './shared.mjs';
+import { spawnTools } from './spawn.mjs';
 
 const jobId = z.string().min(1).max(100);
 
 export const jobTools = [
   ...mergeTools,
+  ...spawnTools,
   defineTool({
     name: 'review_context',
     title: 'Review evidence',
@@ -67,7 +69,12 @@ export const jobTools = [
       const job = await call.services.jobs.get(args.id);
       /** @type {import('#services/types.d.ts').Job[]} */
       let children = [];
-      if (call.auth.role !== 'agent') {
+      if (call.auth.role === 'agent') {
+        delete job.relations;
+        delete job.relatedJobs;
+        delete job.children;
+        delete job.followUps;
+      } else {
         children = await call.services.jobs.list({
           parentId: job.id,
           limit: 50,
@@ -86,10 +93,7 @@ export const jobTools = [
           `${job.finishedAt ? `, finished ${ago(job.finishedAt, now)}` : ''}`,
         `tokens: ${usage.inputTokens} in / ${usage.outputTokens} out`,
       ];
-      if (job.parentId) {
-        lines.push(`parent: ${job.parentId}`);
-      }
-
+      lines.push(...lineage(job));
       if (children.length) {
         lines.push(
           `children: ${children.map(child => `${child.id} [${child.state}]`).join(', ')}`
@@ -211,7 +215,10 @@ export const jobTools = [
         );
       }
       assertCanReadJob(call.auth, args.id);
-      const text = await call.services.jobs.readResult(args.id);
+      const text = await call.services.jobs.readResult(
+        args.id,
+        call.auth.role !== 'agent'
+      );
       if (text === null) {
         const job = await call.services.jobs.get(args.id);
 
@@ -273,3 +280,10 @@ export const jobTools = [
     },
   }),
 ];
+
+/** @param {import('#services/types.d.ts').Job} job - Visible job */
+function lineage(job) {
+  return (job.relations ?? []).map(
+    r => `${r.type}: ${r.id} [${r.state}] ${r.title}`
+  );
+}

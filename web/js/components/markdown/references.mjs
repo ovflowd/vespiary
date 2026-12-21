@@ -1,5 +1,6 @@
 import { h } from 'preact';
 
+import { jobReference } from '../../lib/job-references.mjs';
 import { Tooltip } from '../tooltip.mjs';
 import { safeHref } from './urls.mjs';
 
@@ -22,7 +23,7 @@ const EMOJI = new Map(
 );
 
 const WORD =
-  /(?<![\w@/])(?:[\w.-]+\/[\w.-]+#\d+|#\d+|@[\w-]+|[0-9a-f]{7,40})(?![\w@/])|:[\w+-]+:/gi;
+  /(?<![\w@/])(?:#?j_[a-z0-9]{22}|[\w.-]+\/[\w.-]+#\d+|#\d+|@[\w-]+|[0-9a-f]{7,40})(?![\w@/])|:[\w+-]+:/gi;
 
 /**
  * Builds an anchor with the dashboard's fixed navigation policy.
@@ -97,6 +98,11 @@ export const words = (text, props, linked) => {
     if (value.startsWith(':')) {
       parts.push(EMOJI.get(value.slice(1, -1)) ?? value);
     } else {
+      if (!linked && /^#?j_[a-z0-9]{22}$/i.test(value)) {
+        parts.push(jobReference(value, props.openRouteLinksInNewTab));
+        from = index + value.length;
+        continue;
+      }
       const kind = referenceKind(value);
       parts.push((linked ? null : resolved({ kind, value }, props)) ?? value);
     }

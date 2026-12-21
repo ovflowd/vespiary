@@ -7,6 +7,7 @@ import { api } from '../../lib/api.mjs';
 import { useBulk } from '../../lib/bulk.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { previewLink } from '../../lib/job-references.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { href, location } from '../../lib/router.mjs';
 
@@ -29,9 +30,12 @@ const JobRequester = ({ id, actor }) => {
   const title = job.data?.title ? `job: ${job.data.title}` : 'Job';
   const label = actor ? `${title} · ${actor}` : title;
   return html`<${TruncatedText} composite text=${label}
-    ><a class="request-person" href=${href(path)}>
-      <${Icon} name="robot" /><span class="truncate">${label}</span></a
-    ><//
+    >${previewLink(
+      id,
+      html`<a class="request-person" href=${href(path)}>
+        <${Icon} name="robot" /><span class="truncate">${label}</span></a
+      >`
+    )}<//
   >`;
 };
 

@@ -64,6 +64,7 @@ import * as mergeQueue from './063_merge_queue.mjs';
 import * as standingApprovals from './064_standing_approvals.mjs';
 import * as setupWizard from './065_setup_wizard.mjs';
 import * as followupExport from './066_followup_export.mjs';
+import * as relations from './067_job_relations.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -135,4 +136,5 @@ export const MIGRATIONS = [
   standingApprovals,
   setupWizard,
   followupExport,
+  relations,
 ];
