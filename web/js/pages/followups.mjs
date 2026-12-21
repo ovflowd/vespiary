@@ -131,7 +131,7 @@ export function FollowupsList({
               >
                 ${visible.map(item => html`<${FindingRow} key=${item.id} item=${item} admin=${admin} detail=${Boolean(detail)} items=${items} refresh=${refresh} checked=${checked.includes(item.id)} toggle=${selectable ? () => check(checked.includes(item.id) ? checked.filter(id => id !== item.id) : [...checked, item.id]) : null} />`)}
               <//>
-              ${!detail && state.rows.length > 25 && html`<${Pagination} page=${state.page} size=${state.size} total=${state.rows.length} change=${state.change} />`}
+              ${!detail && html`<${Pagination} page=${state.page} size=${state.size} total=${state.rows.length} change=${state.change} />`}
             `
           : html`<${Empty} title="No matching follow-ups"
               ><button type="button" onClick=${() => apply(defaults)}>

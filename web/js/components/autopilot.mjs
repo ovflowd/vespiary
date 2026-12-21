@@ -294,8 +294,7 @@ function description(job, pilot) {
   const target = reviewTarget(job, pilot);
   switch (pilot.status) {
     case 'tie-break':
-      return html`Tie-break review running${target}. The owner decides after
-      this round if blockers remain.`;
+      return html`An independent tie-break review is running${target}.`;
     case 'reviewing':
       return html`Review running${target}.`;
     case 'triage':

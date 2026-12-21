@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { createLogger } from '#core/logger.mjs';
-import { createTestServices } from '#test/services.mjs';
+import { createProject, createTestServices } from '#test/services.mjs';
 
 import { STALE_AFTER_MS } from '../constants.mjs';
 import { clusterView, createNodeMonitor, nodeHealth } from '../health.mjs';
@@ -140,3 +140,46 @@ describe('node health', () => {
     }
   });
 });
+
+for (const memory of [false, true]) {
+  it(`alerts once after 15 minutes and resolves on lease (memory held: ${memory})`, async t => {
+    const fixture = await createTestServices();
+    t.after(() => fixture.cleanup());
+    const ctx = contextFor(fixture, { leader: true });
+    const { queue, nodes } = ctx.services;
+    const project = await createProject(ctx.services);
+    await nodes.register({
+      id: 'worker',
+      name: 'worker',
+      role: 'member',
+      version: '1',
+      capacity: 1,
+    });
+    await nodes.heartbeat('worker', { stats: { waitingForMemory: memory } });
+    await queue.enqueue(
+      { project: project.id, title: 'run', prompt: 'work' },
+      { by: 'tester' }
+    );
+    const monitor = createNodeMonitor(ctx);
+    await monitor.check();
+    fixture.clock.advance(900000);
+    await nodes.heartbeat('worker');
+    await monitor.check();
+    assert.equal(fixture.eventsOf('alert').length, 0);
+    fixture.clock.advance(1);
+    await monitor.check();
+    await monitor.check();
+    const [alert] = fixture.eventsOf('alert');
+    assert.equal(alert.data.kind, 'queue.stalled');
+    assert.match(
+      String(alert.data.text),
+      memory ? /memory pressure/ : /free slots/
+    );
+    await nodes.heartbeat('worker', { stats: {} });
+    await queue.lease({ nodeId: 'worker' });
+    await monitor.check();
+    const alerts = fixture.eventsOf('alert');
+    assert.equal(alerts.length, 2);
+    assert.equal(alerts[1].data.resolves, 'queue.stalled');
+  });
+}

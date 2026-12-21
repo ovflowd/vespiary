@@ -256,6 +256,7 @@ const getStatus = async (ctx, request) => {
   const orchestrator = await orchestratorSummary(services, projectIds !== null);
   const orchestrators = await fleetSummary(services, projectIds !== null);
   const nodes = await services.nodes.list();
+  const held = await services.queue.holds(nodes, { projectIds });
   const extras = await storeAndChat(ctx, auth, projectIds);
 
   return {
@@ -267,6 +268,7 @@ const getStatus = async (ctx, request) => {
     orchestrator,
     orchestrators,
     jobs: counts,
+    held,
     requests,
     approvals: { pending: pendingApprovals, ...decisions },
     usage: { today: usageToday },

@@ -21,8 +21,8 @@ under its license.
 
 Review the links and check the box when connecting a service. Ask the administrator of a
 private server for its rules. An owner can review an existing connection in **Integrations**
-or run `vespiary integrations accept <id>`. Existing connections keep working. The card asks
-again when its recorded version differs from the
+or run `vespiary integrations accept <id>`. The integration card shows whether the receipt
+matches the
 [reviewed table](../web/js/lib/terms.mjs). These versions identify the wording in this
 repository. Providers can change their terms independently.
 
@@ -33,8 +33,11 @@ connection. Each acknowledgement uses its own challenge.
 
 The CLI prompts interactively. For unattended creation and first installs, including through
 `init`, the operator must explicitly pass `--accept-terms` after reviewing the selected services.
-Updates reuse current receipts from the target installation. An owner can review changed terms
-in dashboard notifications before retrying an affected agent install.
+Upgrades reuse the target installation's receipts. Updating software and restarting a service
+leave changed terms pending without accepting them. When a job or orchestrator selects the
+account, or an enabled chat channel connects, the dashboard shows one notice per connection and
+version. An owner can choose **Review terms** in notifications. Queued jobs and held replies
+resume after review. Disabled channels and unused accounts do not generate notices.
 Never let an agent supply consent. The local administrative socket represents the local
 operator and logs the CLI actor. Keep it away from jobs and untrusted users. For named
 personal attribution, use an owner dashboard session. Request a challenge with

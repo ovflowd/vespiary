@@ -11,6 +11,7 @@ import {
 } from '../notification-controls.mjs';
 import { Bell, Inbox, Notifications } from '../notifications.mjs';
 import { TermsHost } from '../terms.mjs';
+import { notificationCanvas } from './notification-canvas.mjs';
 import styles from './notifications.module.css';
 
 const items = Array.from({ length: 50 }, (_, i) => ({
@@ -52,6 +53,7 @@ const mixed = [
   },
 ];
 export default {
+  beforeEach: notificationCanvas,
   title: 'Components/Notifications',
   component: Inbox,
   subcomponents: {

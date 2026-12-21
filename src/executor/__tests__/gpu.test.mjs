@@ -14,6 +14,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { socketPath } from '#test/socket.mjs';
+
 import {
   amdDeviceGids,
   dockerGpuArgs,
@@ -184,7 +186,7 @@ describe('GPU', () => {
   });
 
   it('runs the probe in the agent launcher and replies with how it went', async t => {
-    const socket = join(dir, 'launch.sock');
+    const socket = socketPath(dir, 'launch.sock');
     const server = createServer(connection => {
       const child = spawn(process.execPath, [LAUNCHER_ENTRY, tmpdir()], {
         stdio: [connection, 'ignore', 'inherit'],
@@ -207,7 +209,7 @@ describe('GPU', () => {
   });
 
   it("gives a job the Docker its agent unit sets, the one doctor's probe uses", async t => {
-    const socket = join(dir, 'unit-env.sock');
+    const socket = socketPath(dir, 'unit-env.sock');
     const unitEnv = {
       PATH: '/usr/bin',
       DOCKER_HOST: 'unix:///run/user/990/docker.sock',

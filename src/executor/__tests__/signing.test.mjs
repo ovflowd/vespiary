@@ -12,6 +12,7 @@ import {
   git,
   waitForState,
 } from '#test/executor.mjs';
+import { socketPath } from '#test/socket.mjs';
 
 describe('signed commits', () => {
   it("signs the agent's commits and the end-of-job commit through the signer", async t => {
@@ -20,7 +21,7 @@ describe('signed commits', () => {
       keyDir: join(keys, 'keys'),
       comment: 'vespiary test',
     });
-    const socket = join(keys, 'run', 'sign.sock');
+    const socket = socketPath(keys, 'run', 'sign.sock');
     const signer = await serveSigner({ socket, keyFile: key.keyFile });
     const h = await createExecutorHarness({
       agentEnv: { FAKE_AGENT_COMMIT: "agent's own commit" },

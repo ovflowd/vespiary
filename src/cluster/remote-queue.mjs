@@ -5,8 +5,10 @@ import { unavailable } from '#core/errors.mjs';
 import {
   LEASE_HEARTBEAT_TIMEOUT_MS,
   MEMORY_POOL_FEATURE,
+  TERMS_FEATURE,
   USAGE_SETTLEMENT_FEATURE,
 } from './constants.mjs';
+import { termsOffer, recordHeldTerms } from './lease-terms.mjs';
 import { createPrimaryClient } from './primary.mjs';
 
 /** @import { GitGrant, GrantPurpose } from '#git/types.d.ts' */
@@ -181,6 +183,14 @@ const leaseRequests = (call, seen, memorySupported) => {
   const queueFeatures = result =>
     result?.features ?? seen.features ?? undefined;
 
+  /** @param {LeaseRequest} request - Satellite readiness before the first join */
+  const availability = async request => {
+    if (request.accounts && seen.features === null) {
+      await call('GET', '/cluster/info', undefined, result => result?.features);
+    }
+    return termsOffer(request, seen.features?.includes(TERMS_FEATURE));
+  };
+
   return {
     /**
      * Leases the next job this node may run.
@@ -202,7 +212,9 @@ const leaseRequests = (call, seen, memorySupported) => {
         return null;
       }
 
+      const offer = await availability(request);
       const body = {
+        ...offer,
         memory: memorySupported() ? request.memory : undefined,
         requestId: pendingLease,
         capacity: request.capacity ?? null,
@@ -211,10 +223,10 @@ const leaseRequests = (call, seen, memorySupported) => {
         projects: request.projects,
         unavailable: request.unavailable,
         signedOut: request.signedOut,
-        providerLimits: request.providerLimits,
       };
       const result = await call('POST', '/cluster/lease', body, queueFeatures);
 
+      await recordHeldTerms(request, offer.pendingTerms, result?.heldTerms);
       pendingLease = null;
 
       if (!result?.job) {

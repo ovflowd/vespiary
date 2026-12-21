@@ -53,8 +53,9 @@ work=$(mktemp -d) &&
 
 For a package update, run `sh install.sh --no-init`. To reapply setup as well, use
 `sh install.sh -- --home /var/lib/vespiary` with your service’s data directory. The installer
-reuses current owner acknowledgements there. If terms change, setup skips the affected agent
-update. An owner can choose **Review terms** in dashboard notifications, then rerun the update.
+reuses current owner acknowledgements there. Updates continue when terms change. The next
+attempt to use the affected integration puts **Review terms** in dashboard notifications for
+an owner. No installer rerun is needed.
 
 To run `main`, pack a clone and install the tarball, not the folder, which `npm install --global .`
 would only link to:

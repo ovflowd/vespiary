@@ -6,6 +6,7 @@ import { html } from '../../lib/html.mjs';
 import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { toasts } from '../../lib/toast.mjs';
 import { Bell, Notifications } from '../notifications.mjs';
+import { notificationCanvas } from './notification-canvas.mjs';
 
 /** @import {StoryObj} from '@storybook/preact-vite' */
 const group = {
@@ -28,26 +29,31 @@ const single = {
   occurrences: 1,
 };
 let remaining = [group, single];
-const stream = new EventTarget();
-Object.assign(stream, { close: fn() });
+let stream = new EventTarget();
 export default {
   title: 'Components/NotificationRead',
   component: Notifications,
   parameters: { layout: 'fullscreen' },
   render: () => html`<${Bell} /><${Notifications} />`,
-  beforeEach: () => {
+  /** @param {{canvasElement: HTMLElement}} context - Story canvas */
+  beforeEach: context => {
+    const unmount = notificationCanvas(context);
     remaining = [group, single];
+    stream = Object.assign(new EventTarget(), { close: fn() });
     const { get, post, stream: original } = api;
-    api.get = async () => ({
+    api.get = async url => ({
       count: remaining.length,
       unread: remaining.length,
       critical: Number(remaining.includes(group)),
-      items: remaining,
+      // The pressed tab changes before useResource replaces the old page.
+      // Only expose actionable rows once the filtered response renders.
+      items: url.includes('&actions=1') ? remaining : [],
     });
     api.stream = () => /** @type {EventSource} */ (stream);
     inboxOpen.value = false;
     connectLive();
-    return () => {
+    return async () => {
+      await unmount();
       disconnectLive();
       inboxOpen.value = false;
       toasts.value = [];
@@ -67,36 +73,65 @@ const start = async element => {
   await userEvent.click(actions);
   await waitFor(() => expect(actions).toHaveAttribute('aria-pressed', 'true'));
   await canvas.findByText('Build failed');
-  return { canvas, bell };
+  // Opening the inbox changes the tooltip around the bell. Query the live
+  // button on each retry, after the feed and its subscriber both render.
+  /** @param {number} count - Expected outstanding actions */
+  const attention = count =>
+    canvas.findByRole('button', {
+      name: `Notifications, ${count} need attention`,
+      hidden: true,
+    });
+  await attention(2);
+  return { canvas, attention };
+};
+
+/** One live event must reach only the currently mounted feed. */
+const refresh = async () => {
+  api.get = fn(api.get);
+  const type = 'notification.read';
+  stream.dispatchEvent(
+    new MessageEvent(type, { data: JSON.stringify({ type }) })
+  );
+  await expect(api.get).toHaveBeenCalledTimes(1);
+};
+
+/** @param {HTMLElement} element - Canvas
+ * @param {typeof group} row - Notification to mark read */
+const markRead = async (element, row) => {
+  const { canvas, attention } = await start(element);
+  const pending = Promise.withResolvers();
+  api.post = fn(() => pending.promise);
+  const menu = canvas.getByRole('combobox', {
+    name: `More options for ${row.title}`,
+  });
+  await userEvent.selectOptions(menu, 'read');
+  await expect(api.post).toHaveBeenCalledWith('/notifications', {
+    action: 'read',
+    key: row.key,
+  });
+  // Replay the still-unconfirmed decision over a fresh server snapshot.
+  await refresh();
+  await waitFor(() => expect(canvas.queryByText(row.title)).toBeNull());
+  const bell = await attention(1);
+  await expect(bell).toHaveAttribute(
+    'aria-label',
+    'Notifications, 1 need attention'
+  );
+  await expect(bell).toHaveAttribute(
+    'data-tone',
+    row === group ? 'warning' : 'critical'
+  );
+  return { canvas, attention, pending };
 };
 
 /** @type {StoryObj<typeof Notifications>} */
 export const GroupAndAll = {
   play: async ({ canvasElement }) => {
-    const { canvas, bell } = await start(canvasElement);
-    const pending = Promise.withResolvers();
-    api.post = fn(() => pending.promise);
-    await userEvent.selectOptions(
-      canvas.getByRole('combobox', { name: /for Build failed/ }),
-      'read'
-    );
-    await waitFor(() =>
-      expect(bell).toHaveAttribute(
-        'aria-label',
-        'Notifications, 1 need attention'
-      )
-    );
-    await expect(bell).toHaveAttribute('data-tone', 'warning');
-    await expect(canvas.queryByText('Build failed')).toBeNull();
+    const { canvas, attention, pending } = await markRead(canvasElement, group);
     await userEvent.click(
       canvas.getByRole('button', { name: 'Mark all read' })
     );
-    await waitFor(() =>
-      expect(bell).toHaveAttribute(
-        'aria-label',
-        'Notifications, 0 need attention'
-      )
-    );
+    await attention(0);
     await canvas.findByText(/Nothing needs your attention/);
     remaining = [];
     pending.resolve({});
@@ -104,55 +139,32 @@ export const GroupAndAll = {
   },
 };
 
-/** @type {StoryObj<typeof Notifications>} */
-export const Rollback = {
+/** @param {typeof group} row - Notification whose write fails
+ * @returns {StoryObj<typeof Notifications>} Optimistic read and rollback */
+const rollback = row => ({
   play: async ({ canvasElement }) => {
-    const { canvas, bell } = await start(canvasElement);
-    const pending = Promise.withResolvers();
-    api.post = fn(() => pending.promise);
-    await userEvent.selectOptions(
-      canvas.getByRole('combobox', { name: /for Review changes/ }),
-      'read'
-    );
-    await waitFor(() =>
-      expect(canvas.queryByText('Review changes')).toBeNull()
-    );
-    await waitFor(() =>
-      expect(bell).toHaveAttribute(
-        'aria-label',
-        'Notifications, 1 need attention'
-      )
-    );
+    const { canvas, attention, pending } = await markRead(canvasElement, row);
     pending.reject(new Error('Read failed'));
-    await canvas.findByText('Review changes');
-    await waitFor(() =>
-      expect(bell).toHaveAttribute(
-        'aria-label',
-        'Notifications, 2 need attention'
-      )
-    );
+    await canvas.findByText(row.title);
+    const restored = await attention(2);
+    await expect(restored).toHaveAttribute('data-tone', 'critical');
     await expect(toasts.value.at(-1)).toMatchObject({
       kind: 'danger',
       text: 'Read failed',
     });
   },
-};
+});
+
+export const Rollback = rollback(single);
+export const GroupRollback = rollback(group);
 
 /** @type {StoryObj<typeof Notifications>} */
 export const AnotherTab = {
   play: async ({ canvasElement }) => {
-    const { canvas, bell } = await start(canvasElement);
+    const { canvas, attention } = await start(canvasElement);
     remaining = [single];
-    const type = 'notification.read';
-    stream.dispatchEvent(
-      new MessageEvent(type, { data: JSON.stringify({ type }) })
-    );
-    await waitFor(() =>
-      expect(bell).toHaveAttribute(
-        'aria-label',
-        'Notifications, 1 need attention'
-      )
-    );
+    await refresh();
+    await attention(1);
     await expect(canvas.queryByText('Build failed')).toBeNull();
   },
 };

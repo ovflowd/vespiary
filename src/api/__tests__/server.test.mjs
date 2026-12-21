@@ -17,6 +17,13 @@ before(async () => {
 after(() => d.stop());
 
 describe('API server', () => {
+  it('accepts a bodyless follow-up export and checks the requested record', async () => {
+    const response = await d.adminFetch('/api/v1/followups/missing/export', {
+      method: 'POST',
+    });
+    assert.equal(response.status, 404);
+  });
+
   it('pages matching audit entries and bounds them by UTC day', async () => {
     const ids = [];
     for (const target of ['match_1', 'matchX1', 'MATCH_1']) {

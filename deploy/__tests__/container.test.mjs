@@ -26,6 +26,7 @@ import {
 import { SIGNER_DEFAULTS } from '#security/constants.mjs';
 import { renderSignerUnit } from '#security/signer-setup.mjs';
 import { ROOT, directives, readText, readYaml } from '#test/repo.mjs';
+import { socketRoot } from '#test/socket.mjs';
 import { composeUpdateCommand } from '#updates/system.mjs';
 
 /** @import { Server } from 'node:http' */
@@ -328,7 +329,7 @@ describe('scripts/healthcheck.mjs', () => {
   let status = 200;
 
   before(async () => {
-    home = await mkdtemp(join(tmpdir(), 'vespiary-health-'));
+    home = await mkdtemp(join(socketRoot, 'vespiary-health-'));
     await mkdir(join(home, 'run'));
     server = createServer((request, response) => {
       response.writeHead(request.url === '/healthz' ? status : 404);

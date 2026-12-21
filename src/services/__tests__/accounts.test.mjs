@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
+import { reviewedAccount } from '#test/terms.mjs';
 
 import { safeLogData } from '../logs.mjs';
 
@@ -15,7 +16,7 @@ afterEach(() => t.cleanup());
 describe('accounts service', () => {
   it('removes URL credentials from legacy errors, checks and logs before storage', async () => {
     const { accounts, git } = t.services;
-    const { id } = await accounts.create({
+    const { id } = await reviewedAccount(t.services, {
       provider: 'codex',
       label: 'login',
       authKind: 'cli_login',
@@ -73,7 +74,7 @@ describe('accounts service', () => {
   it('hides multiline headers and encoded credentials on write and legacy reads', async () => {
     const { accounts } = t.services;
     const secret = 'fake+/key\nsecond';
-    const { id } = await accounts.create({
+    const { id } = await reviewedAccount(t.services, {
       provider: 'codex',
       label: 'fake',
       authKind: 'api_key',
@@ -129,7 +130,7 @@ describe('accounts service', () => {
   it('masks encoded credentials in cooldown storage, legacy reads and verification', async () => {
     const { accounts } = t.services;
     const secret = 'fake+/key';
-    const { id } = await accounts.create({
+    const { id } = await reviewedAccount(t.services, {
       provider: 'codex',
       label: 'encoded',
       authKind: 'api_key',
@@ -179,7 +180,7 @@ describe('accounts service', () => {
 
   it('classifies login paths independently of digits and prefers structured failures', async () => {
     const { accounts } = t.services;
-    const { id } = await accounts.create({
+    const { id } = await reviewedAccount(t.services, {
       provider: 'codex',
       label: 'login',
       authKind: 'cli_login',
@@ -231,7 +232,7 @@ describe('accounts service', () => {
 
   it('passes the pending login home to the tester and records verification', async () => {
     const { accounts } = t.services;
-    const { id } = await accounts.create({
+    const { id } = await reviewedAccount(t.services, {
       provider: 'codex',
       label: 'pending',
       authKind: 'cli_login',
@@ -247,7 +248,7 @@ describe('accounts service', () => {
 
   it('discards late successes and failures after a credential replacement', async () => {
     const { accounts } = t.services;
-    const { id } = await accounts.create({
+    const { id } = await reviewedAccount(t.services, {
       provider: 'codex',
       label: 'race',
       authKind: 'api_key',
@@ -292,7 +293,7 @@ describe('accounts service', () => {
 
   it('scrubs test responses, stored cooldowns and legacy diagnostics', async () => {
     const { accounts } = t.services;
-    const { id } = await accounts.create({
+    const { id } = await reviewedAccount(t.services, {
       provider: 'codex',
       label: 'login',
       authKind: 'cli_login',
@@ -316,7 +317,7 @@ describe('accounts service', () => {
 
   it('records verification without consuming usage or clearing cooldown', async () => {
     const { accounts } = t.services;
-    const { id } = await accounts.create({
+    const { id } = await reviewedAccount(t.services, {
       provider: 'codex',
       label: 'login',
       authKind: 'cli_login',
@@ -469,7 +470,7 @@ describe('accounts service', () => {
   it('rules a usage-limited account out until its reset, and reports exhausted providers', async () => {
     const accounts = t.services.accounts;
     const make = (/** @type {string} */ label) =>
-      accounts.create({
+      reviewedAccount(t.services, {
         provider: 'claude',
         label,
         authKind: 'api_key',
@@ -477,7 +478,7 @@ describe('accounts service', () => {
       });
     const a = await make('a');
     const b = await make('b');
-    await accounts.create({
+    await reviewedAccount(t.services, {
       provider: 'codex',
       label: 'free',
       authKind: 'cli_login',
@@ -527,7 +528,7 @@ describe('accounts service', () => {
   });
 
   it('tests an account through the provider tester', async () => {
-    const account = await t.services.accounts.create({
+    const account = await reviewedAccount(t.services, {
       provider: 'codex',
       label: 'a',
       authKind: 'api_key',

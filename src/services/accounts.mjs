@@ -7,6 +7,7 @@ import { newId } from '#core/ids.mjs';
 
 import { toAccount, setError, setCooldown, verify } from './account-health.mjs';
 import { exhausted, limitedNow } from './account-limits.mjs';
+import * as terms from './account-terms.mjs';
 import { record } from './audit.mjs';
 import {
   ACCOUNT_COOLDOWN_MS,
@@ -445,9 +446,8 @@ const pinnedAccount = async (deps, id, provider) => {
  * @returns {Promise<Account | undefined>} The account, if any is enabled
  */
 const bestAccount = async (deps, provider, options) => {
-  const ranked = await candidates(deps, provider, {
-    cooldownMs: options.cooldownMs,
-  });
+  const free = await candidates(deps, provider, options);
+  const ranked = await terms.preferReviewed(deps, free);
   const best =
     ranked.find(candidate => candidate.id === options.prefer) ??
     (options.preferSubscription
@@ -491,22 +491,26 @@ const bestAccount = async (deps, provider, options) => {
  * has no enabled account
  */
 const pick = async (deps, provider, options = {}) => {
-  let account;
-
-  if (options.pinned) {
-    account = await pinnedAccount(deps, options.pinned, provider);
-  } else {
-    account = await bestAccount(deps, provider, options);
+  const account = await (options.pinned
+    ? pinnedAccount(deps, options.pinned, provider)
+    : bestAccount(deps, provider, options));
+  const ready = await terms.loginReviewed(deps, provider, account);
+  if (!ready) {
+    throw unavailable('Waiting for terms acknowledgement in the dashboard');
   }
-
-  if (!account) {
-    return null;
+  if (account) {
+    await markUsed(deps, account.id);
   }
-
-  await markUsed(deps, account.id);
-
-  return account;
+  return account ?? null;
 };
+
+/** @param {AccountsDeps} deps - Store
+ * @param {string} provider - Provider
+ * @param {string|null} pinned - Job pin
+ * @param {boolean} [recordUse] - False during availability checks
+ */
+const ready = (deps, provider, pinned, recordUse = true) =>
+  terms.accountReady(deps, provider, { pinned, recordUse }, bestAccount);
 
 /**
  * Registers how to verify a provider's accounts.
@@ -538,6 +542,10 @@ const registerTester = ({ testers }, provider, tester) => {
 const test = async (deps, id, stage) => {
   const row = await getRow(deps, id);
   const account = await toAccount(deps, row);
+  const allowed = await terms.loginReviewed(deps, account.provider, account);
+  if (!allowed) {
+    throw conflict('Review the account terms in the dashboard');
+  }
   const tester = deps.testers.get(account.provider);
 
   if (!tester) {
@@ -578,6 +586,7 @@ export const createAccountsService = (deps, { secrets }) =>
       exhausted,
       candidates,
       pick,
+      ready,
       registerTester,
       test,
     }

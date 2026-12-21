@@ -6799,7 +6799,7 @@ button.preference-switch[aria-checked='true'] {
 }
 .inbox-review {
   min-width: 0;
-  overflow-wrap: normal;
+  overflow-wrap: break-word;
   word-break: normal;
 }
 .inbox-dot {

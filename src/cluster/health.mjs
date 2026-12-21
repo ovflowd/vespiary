@@ -181,6 +181,7 @@ const checkNodes = async (ctx, staleAfterMs) => {
   if (next.join(',') !== [...knownIds].toSorted().join(',')) {
     await ctx.services.kv.set(KV_NAMESPACE, KV_STALE_KEY, next);
   }
+  await checkQueue(ctx, nodes);
 };
 
 /**
@@ -249,3 +250,62 @@ export const createNodeMonitor = (ctx, options = {}) => {
     },
   };
 };
+
+/**
+ * Persist the start and alert edge across leadership changes. A held subset
+ * can stall even while unrelated jobs continue to run.
+ * @param {ModuleContext} ctx - Leader
+ * @param {NodeInfo[]} nodes - Current heartbeats
+ */
+async function checkQueue(ctx, nodes) {
+  const { kv, queue, jobs, eventsLog } = ctx.services;
+  const now = ctx.clock.now();
+  const key = 'queue-stall';
+  const previous = await kv.get(KV_NAMESPACE, key);
+  const counts = await jobs.counts();
+  let message = '';
+  if (counts.queued) {
+    const held = await queue.holds(nodes);
+    if (held.total) {
+      message = `Queue held for over 15 minutes: ${Object.keys(held.reasons).join(', ')}`;
+    } else if (!counts.running && !counts.leased) {
+      const capacities = await jobCapacities(ctx, nodes);
+      if (
+        nodes.some(
+          node =>
+            !node.draining &&
+            nodeHealth(node, now) === 'online' &&
+            Number(capacities.get(node.id)?.limit) > 0
+        )
+      ) {
+        message = 'Queue idle with free slots for over 15 minutes';
+      }
+    }
+  }
+  if (!message && !previous) {
+    return;
+  }
+  const since = previous?.since ?? now;
+  const raised = Boolean(message && now - since > 15 * MINUTE_MS);
+  if (message && previous?.raised === raised) {
+    return;
+  }
+  await kv.transaction(async () => {
+    const changed = await kv.compareAndSet(
+      KV_NAMESPACE,
+      key,
+      previous,
+      message ? { since, raised } : undefined
+    );
+    if (changed && (raised || previous?.raised)) {
+      await eventsLog.append('alert', {
+        subject: { kind: 'queue', id: 'swarm' },
+        data: {
+          kind: raised ? 'queue.stalled' : 'queue.recovered',
+          level: raised ? 'warn' : 'info',
+          text: message || 'Queue stall cleared',
+        },
+      });
+    }
+  });
+}

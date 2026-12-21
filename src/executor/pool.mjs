@@ -10,7 +10,6 @@ import {
   jobGroup,
   memoryCounter,
   memoryPressure,
-  poolGroup,
 } from './pool-cgroup.mjs';
 import {
   growing,
@@ -167,7 +166,7 @@ const admissionConstraint = ({ pressure, slots, ramping }) => {
  * @param {string|null} group - The configured slice, when reachable
  * @returns {Promise<[number|null, number|null, number|null]>} Ceiling, usage and pressure
  */
-const sampleSlice = async group =>
+export const sampleSlice = async group =>
   group
     ? Promise.all([
         memoryCounter(group, 'memory.max'),
@@ -212,9 +211,9 @@ const poolSnapshot = async (runtime, limit) => {
   const { memory: host, psi, cpus, load } = hostSample;
   const requested = resolveMemory(memory.maxTotal, host.total);
   const reserve = resolveMemory(memory.reserveForHost, host.total);
-  const group = await poolGroup(runtime, requested, executor.launcher);
+  const group = await runtime.getSlice(runtime, requested, executor.launcher);
   const systemd = executor.launcher !== 'detached' && runtime.flags.systemd;
-  const [enforcedMax, sliceUsage, poolPsi] = await sampleSlice(group);
+  const [enforcedMax, sliceUsage, poolPsi] = await runtime.sampleSlice(group);
   const max = Math.min(requested, enforcedMax ?? Infinity);
   const ceiling = jobCeiling(executor.limits.memoryMax, max);
   const now = runtime.ctx.clock.now();

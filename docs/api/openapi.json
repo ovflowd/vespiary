@@ -950,7 +950,7 @@
           "Status"
         ],
         "summary": "Show the instance at a glance",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThis node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. The orchestrator's `usageWindows` are those of the account it last ran with. `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell. A person limited to some projects is not told why an orchestrator failed or stopped (`error`, `reason`). `chat.enabled` says whether the dashboard chat is on (it runs on the leader), and `chat.files` whether the caller's person may attach files to it.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nThis node (with the leader's lease epoch), the leader, the `main` orchestrator and each orchestrator's state, the queues and today's usage. `held.total` counts visible queued jobs on hold and `held.reasons` gives counts by reason. The orchestrator's `usageWindows` are those of the account it last ran with. `store.files`, on Linux with a SQLite store, names the database files the daemon holds without SQLite's lock (`unlocked`) or has open though they were deleted (`deleted`); it is `null` where the daemon cannot tell. A person limited to some projects is not told why an orchestrator failed or stopped (`error`, `reason`). `chat.enabled` says whether the dashboard chat is on (it runs on the leader), and `chat.files` whether the caller's person may attach files to it.",
         "responses": {
           "200": {
             "description": "OK",
@@ -1674,7 +1674,7 @@
           "Queue"
         ],
         "summary": "List the queue",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nLeased and running jobs, then queued ones in scheduling order, then parked ones. Jobs run by priority (highest first), then rank, then age. The scheduler skips queued reviews marked `reviewStopped` until an owner extends the series. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue. Pass `next` as `after` with the same filters and `limit` to continue. `total` counts all matches and `waiting` counts queued matches (parked for the parked filter).",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nLeased and running jobs, then queued ones in scheduling order, then parked ones. Jobs run by priority (highest first), then rank, then age. The scheduler skips queued reviews marked `reviewStopped` until an owner extends the series. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue. Pass `next` as `after` with the same filters and `limit` to continue. `total` counts all matches and `waiting` counts queued matches (parked for the parked filter). `held.total` counts queued matches blocked by scheduling constraints across all pages. `held.reasons` gives counts by reason.",
         "parameters": [
           {
             "name": "state",
@@ -3969,6 +3969,10 @@
                 "properties": {
                   "issue": {
                     "default": false,
+                    "type": "boolean"
+                  },
+                  "confirmedMissing": {
+                    "description": "Only after checking that an earlier export did not create an issue. Allows another POST if reconciliation still finds no marker.",
                     "type": "boolean"
                   }
                 },
@@ -19061,6 +19065,14 @@
                       "auto"
                     ],
                     "additionalProperties": false
+                  },
+                  "pendingTerms": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 150
+                    }
                   },
                   "requestId": {
                     "type": "string",

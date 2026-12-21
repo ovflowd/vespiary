@@ -1,4 +1,5 @@
 import { createConnection } from 'node:net';
+import { isAbsolute } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
@@ -35,11 +36,15 @@ export const createTmuxRunner = (options = {}) => {
   };
 
   return async (args, input) => {
-    const result = await runCommand('tmux', ['-L', socket, ...args], {
-      env,
-      timeoutMs: TMUX_TIMEOUT_MS,
-      input,
-    });
+    const result = await runCommand(
+      'tmux',
+      [isAbsolute(socket) ? '-S' : '-L', socket, ...args],
+      {
+        env,
+        timeoutMs: TMUX_TIMEOUT_MS,
+        input,
+      }
+    );
     if (result.code !== 0) {
       throw new Error(`tmux ${args[0]} failed: ${commandFailure(result)}`);
     }

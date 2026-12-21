@@ -81,8 +81,9 @@ const caption = (rows, now) => {
  * @param {Item[]} rows - Scoped, newest first
  * @param {Map<string,number|undefined>} state - Read and snooze decisions
  * @param {number} now - Snapshot time
+ * @param {boolean} groupAdvisories - Collapse security advisories for display
  */
-export const groupNotices = (rows, state, now) => {
+export const groupNotices = (rows, state, now, groupAdvisories = true) => {
   /** @type {Map<string,Item[]>} */
   const groups = new Map();
   for (const row of rows) {
@@ -90,7 +91,7 @@ export const groupNotices = (rows, state, now) => {
       continue;
     }
     let id = row.key;
-    if (row.sourceNode) {
+    if (row.sourceNode && groupAdvisories) {
       id = JSON.stringify([row.kind, row.sourceNode.id, row.severity]);
     } else if (!actionable(row) && row.kind !== 'job') {
       id = JSON.stringify([
@@ -124,12 +125,10 @@ const priority = row =>
 /**
  * Rebuild after a personal change so hidden rows cannot stay in a group.
  * @param {Item[]} rows - Current sources
- * @param {Map<string,number|undefined>} state - Personal decisions
- * @param {Set<string>} muted - Hidden kinds
- * @param {number} now - Snapshot time
+ * @param {{state:Map<string,number|undefined>,muted:Set<string>,now:number,groupAdvisories?:boolean}} options - Personal decisions and display grouping
  */
-export const feedOf = (rows, state, muted, now) => {
-  const groups = groupNotices(rows, state, now);
+export const feedOf = (rows, { state, muted, now, groupAdvisories }) => {
+  const groups = groupNotices(rows, state, now, groupAdvisories);
   let informational = 0;
   return [...groups.values()]
     .toSorted(([a], [b]) => priority(b) - priority(a) || b.at - a.at)

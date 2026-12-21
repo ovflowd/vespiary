@@ -9,6 +9,7 @@ import { notFound } from '#core/errors.mjs';
 import { generateSshKey, keyTools, signSsh } from '#git/keys.mjs';
 import { ensureSigningKey } from '#security/signer-setup.mjs';
 import { serveSigner } from '#security/signer.mjs';
+import { socketPath } from '#test/socket.mjs';
 
 import {
   createGitGrants,
@@ -117,7 +118,7 @@ describe('signer key check', () => {
       keyDir: join(dir, 'keys'),
       comment: 'node key',
     });
-    const socket = join(dir, 'run', 'sign.sock');
+    const socket = socketPath(dir, 'run', 'sign.sock');
     const signer = await serveSigner({ socket, keyFile: key.keyFile });
     t.after(async () => {
       await signer.close();

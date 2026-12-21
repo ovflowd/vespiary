@@ -258,6 +258,7 @@ const useDocument = (props, anchorPrefix, prefix) => {
     nodes,
     pending,
     failed,
+    rendered: ready && !pending && !legacy.pending && !failed,
     visibleBlocks,
     reveal,
   };
@@ -281,6 +282,7 @@ export const Markdown = props => {
     nodes,
     pending,
     failed,
+    rendered,
     visibleBlocks,
     reveal,
   } = useDocument(props, anchorPrefix, prefix);
@@ -308,6 +310,7 @@ export const Markdown = props => {
       ref,
       class: classes('markdown', `md-${variant}`, props.class),
       'aria-busy': pending || undefined,
+      'data-markdown-rendered': rendered ? 'true' : undefined,
     },
     failed ? shown.source : body,
     controls

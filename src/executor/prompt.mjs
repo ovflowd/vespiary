@@ -22,6 +22,18 @@ import { parentReview, reviewCwd } from './review-export.mjs';
  * for one, null when the node shows none; left out when it asked for none
  */
 
+const GATE_RULE =
+  'For landing and review checks run npm run gate once in the writable working directory. Report failures and skips. Do not run a baseline.';
+
+/**
+ * @param {boolean} review - Checks run in a history-free export
+ * @param {string} cwd - Checkout with release tags
+ */
+const gateRule = (review, cwd) =>
+  review
+    ? `- Set VESPIARY_GATE_REPO to ${cwd} for release history. ${GATE_RULE}`
+    : `- ${GATE_RULE}`;
+
 const SHARED_REPO_RULE =
   '- Git: never set GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR or GIT_INDEX_FILE, not for tests and not for containers ' +
   '(no -e GIT_DIR=...), and never run git config, update-ref, a shallow fetch or a checkout against the shared ' +
@@ -89,6 +101,14 @@ const gpuRule = grant =>
       'started before you finish.'
     : '- This job asked for a GPU, but this node shows none: say so in your summary instead of working around it.';
 
+/** @param {PromptInput['project']} project - Job project
+ * @param {PromptInput['workspace']} workspace - Prepared checkout
+ * @param {boolean} review - Whether the checkout is read-only */
+const projectRules = (project, workspace, review) => [
+  ...(workspace.baseUpdate ? [`- ${workspace.baseUpdate}`] : []),
+  ...(project.name === 'vespiary' ? [gateRule(review, workspace.cwd)] : []),
+];
+
 /**
  * The prompt file an agent gets: Vespiary's rules for the job, then the job's
  * own prompt.
@@ -118,9 +138,7 @@ export const promptText = (
       : `- Work only inside ${workspace.cwd}.`,
     `- Scratch files go under $TMPDIR (${scratch}), never /tmp.`,
   ];
-  if (workspace.baseUpdate) {
-    lines.push(`- ${workspace.baseUpdate}`);
-  }
+  lines.push(...projectRules(project, workspace, review));
   if (integrationJob(job)) {
     lines.push(
       `- The integration base resolved at setup is ${workspace.baseCommit}. Verify HEAD equals this commit before integration. If it differs, report "BLOCKER: The checkout is at <HEAD>, not the requested base ${workspace.baseCommit}".`

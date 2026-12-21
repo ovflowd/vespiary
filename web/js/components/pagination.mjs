@@ -177,24 +177,30 @@ export const Pagination = ({
     });
   return html`<nav class="pagination" aria-label=${label}>
     <span class="page-count" role="status" aria-live="polite"
-      >${offset + 1}–${Math.min(total, offset + size)} of ${total}</span
+      >${total ? `${offset + 1}–${Math.min(total, offset + size)} of ${total}` : '0 of 0'}</span
     >
-    <div class="page-buttons" onKeyDown=${moveFocus}>
-      ${button(1, '«', 'First')}${button(page - 1, '‹', 'Previous')}
-      ${pageRange(page, last).map(n => (typeof n === 'number' ? button(n) : html`<span aria-hidden="true">…</span>`))}
-      <span class="page-position">${page} / ${last}</span>
-      ${button(page + 1, '›', 'Next')}${button(last, '»', 'Last')}
-    </div>
-    <label
-      ><span>Rows</span>
-      <select
-        aria-label="Rows per page"
-        value=${size}
-        onChange=${(/** @type {Event} */ event) => change(1, Number(/** @type {HTMLSelectElement} */ (event.currentTarget).value))}
-      >
-        ${sizes.map(n => html`<option value=${n}>${n}</option>`)}
-      </select></label
-    >
+    ${
+      last > 1 &&
+      html`<div class="page-buttons" onKeyDown=${moveFocus}>
+        ${button(1, '«', 'First')}${button(page - 1, '‹', 'Previous')}
+        ${pageRange(page, last).map(n => (typeof n === 'number' ? button(n) : html`<span aria-hidden="true">…</span>`))}
+        <span class="page-position">${page} / ${last}</span>
+        ${button(page + 1, '›', 'Next')}${button(last, '»', 'Last')}
+      </div>`
+    }
+    ${
+      (last > 1 || sizes.some(n => n < size && n < total)) &&
+      html`<label
+        ><span>Rows</span>
+        <select
+          aria-label="Rows per page"
+          value=${size}
+          onChange=${(/** @type {Event} */ event) => change(1, Number(/** @type {HTMLSelectElement} */ (event.currentTarget).value))}
+        >
+          ${sizes.map(n => html`<option value=${n}>${n}</option>`)}
+        </select></label
+      >`
+    }
   </nav>`;
 };
 

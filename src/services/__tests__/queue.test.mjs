@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
+import { reviewedAccount } from '#test/terms.mjs';
+import { TERMS } from '#web/lib/terms.mjs';
 
 import { runAgain } from '../queue/rerun.mjs';
 
@@ -44,6 +46,29 @@ for (const driver of DRIVERS) {
         expected
       );
     };
+
+    it('counts drains and provider cooldowns only for matching queued jobs', async () => {
+      const { queue, nodes, accounts } = t.services;
+      const node = await nodes.register({
+        id: 'worker',
+        name: 'worker',
+        role: 'member',
+        version: '1',
+      });
+      await enqueue('waiting', { provider: 'claude' });
+      const drain = await queue.holds([{ ...node, draining: true }]);
+      assert.deepEqual(drain.reasons, { 'node draining': 1 });
+      const account = await accounts.create({
+        provider: 'claude',
+        label: 'primary',
+        authKind: 'cli_login',
+      });
+      await accounts.setError(account.id, 'temporary');
+      const cooldown = await queue.holds([node]);
+      assert.deepEqual(cooldown.reasons, { 'provider cooldown': 1 });
+      const hidden = await queue.holds([node], { projectIds: [] });
+      assert.equal(hidden.total, 0);
+    });
 
     it('resolves job, project, node and swarm targets in order', async () => {
       const { settings, projects, queue } = t.services;
@@ -1657,7 +1682,7 @@ for (const driver of DRIVERS) {
     it('uses satellite account eligibility with primary policy', async () => {
       const { queue, settings, accounts } = t.services;
       await settings.update('swarm', { fallbacks: ['claude', 'grok'] });
-      const account = await accounts.create({
+      const account = await reviewedAccount(t.services, {
         provider: 'claude',
         label: 'primary',
         authKind: 'cli_login',
@@ -1757,7 +1782,7 @@ for (const driver of DRIVERS) {
       await settings.update('swarm', {
         fallbacks: ['codex', 'grok', 'ollama:qwen3:8b'],
       });
-      const account = await accounts.create({
+      const account = await reviewedAccount(t.services, {
         provider: 'codex',
         label: 'primary',
         authKind: 'cli_login',
@@ -1768,6 +1793,8 @@ for (const driver of DRIVERS) {
       });
       await enqueue('pinned', { accountId: account.id });
       const job = await enqueue('free');
+      const holds = await queue.holds([]);
+      assert.deepEqual(holds, { total: 1, reasons: { 'usage limit': 1 } });
       const request = { nodeId: 'n1', signedOut: ['grok'] };
       const held = await queue.lease({
         ...request,
@@ -1802,14 +1829,43 @@ for (const driver of DRIVERS) {
       const wait = await queue.lease({ nodeId: 'n1' });
       assert.equal(wait, null);
     });
+    it('holds an upgrade review without consuming a job attempt', async () => {
+      const { accounts, queue, kv } = t.services;
+      const account = await accounts.create({
+        provider: 'codex',
+        label: 'legacy',
+        authKind: 'cli_login',
+      });
+      await reviewedAccount(t.services, {
+        provider: 'codex',
+        label: 'current',
+        authKind: 'cli_login',
+      });
+      const job = await enqueue('waiting', {
+        provider: 'codex',
+        accountId: account.id,
+      });
+      const other = await enqueue('ready', { provider: 'codex' });
+      const first = await queue.lease({ nodeId: 'n1' });
+      assert.equal(first?.id, other.id);
+      const waiting = await t.services.jobs.get(job.id);
+      assert.equal(waiting.state, 'queued');
+      assert.equal(waiting.attempts, 0);
+      await kv.set('integration.terms', `codex:${account.id}`, {
+        version: TERMS.codex.version,
+      });
+      const next = await queue.lease({ nodeId: 'n1' });
+      assert.equal(next?.id, job.id);
+    });
+
     it('holds the jobs of a provider whose every account waits for a reset', async () => {
       const accounts = t.services.accounts;
-      const a = await accounts.create({
+      const a = await reviewedAccount(t.services, {
         provider: 'claude',
         label: 'a',
         authKind: 'cli_login',
       });
-      const b = await accounts.create({
+      const b = await reviewedAccount(t.services, {
         provider: 'claude',
         label: 'b',
         authKind: 'cli_login',

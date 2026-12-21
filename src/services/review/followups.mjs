@@ -113,7 +113,7 @@ const scoped = scope => [
 const makeCount = deps => async scope => {
   const { where, params } = whereClause([
     ...scoped(scope),
-    ['f.dismissed_at IS NULL'],
+    ['f.dismissed_at IS NULL AND f.job_id IS NULL AND f.issue_url IS NULL'],
   ]);
   const row = await deps.store.get(
     `SELECT COUNT(*) AS total FROM review_followups f ${where}`,
@@ -121,6 +121,29 @@ const makeCount = deps => async scope => {
   );
   return Number(row?.total ?? 0);
 };
+
+/** @param {ServiceDeps} deps - Services
+ * @param {(scope: Scope, id: string) => Promise<unknown>} get - Scoped reader */
+const exportClaims = (deps, get) => ({
+  /** Only the first caller can create an issue, including across daemons.
+   * @param {Scope} scope - Authorized visibility
+   * @param {string} id - Finding record */
+  async beginExport(scope, id) {
+    await get(scope, id);
+    const claim = await deps.store.run(
+      'UPDATE review_followups SET export_started_at=? WHERE id=? AND export_started_at IS NULL AND issue_url IS NULL',
+      [deps.clock.now(), id]
+    );
+    return claim.changes === 1;
+  },
+  /** @param {string} id - Export explicitly rejected by the host */
+  async rejectExport(id) {
+    await deps.store.run(
+      'UPDATE review_followups SET export_started_at=NULL WHERE id=? AND issue_url IS NULL',
+      [id]
+    );
+  },
+});
 
 /** @param {ServiceDeps} deps - Services
  * @param {import('../types.d.ts').QueueService} queue - Job queue */
@@ -139,6 +162,7 @@ export const createFollowupsService = (deps, queue) => {
     get,
     count: makeCount(deps),
     queueJob: makeQueueJob(deps, queue, get),
+    ...exportClaims(deps, get),
     /** @param {Scope} scope - Authorized visibility
      * @param {{dismissed?:boolean,after?:string,limit:number}} options - Page selection */
     async list(scope, options) {

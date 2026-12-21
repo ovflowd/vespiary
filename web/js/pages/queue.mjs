@@ -3,6 +3,7 @@ import { useRef, useState } from 'preact/hooks';
 import { ActionButton } from '../components/buttons.mjs';
 import { confirmAction, Modal } from '../components/dialog.mjs';
 import { EnqueueForm } from '../components/forms/enqueue-form.mjs';
+import { HeldJobs } from '../components/held-jobs.mjs';
 import { Icon } from '../components/icons.mjs';
 import { Tabs } from '../components/tabs.mjs';
 import {
@@ -374,6 +375,17 @@ const HeaderActions = ({ query, projects, jobs, selection }) => {
   />`;
 };
 
+/** @param {boolean} merging - Merge tab selected
+ * @param {string} view - Current queue view */
+function queueTabs(merging, view) {
+  return html`<${Tabs}
+    label="Queue views"
+    value=${merging ? 'merge' : view}
+    onChange=${switchView}
+    tabs=${isAdmin() ? [...VIEW_TABS, { id: 'merge', label: 'Merge queue' }] : VIEW_TABS}
+  />`;
+}
+
 /**
  * Jobs for the swarm, in the order they will run, and the finished ones.
  *
@@ -399,14 +411,11 @@ export const QueuePage = () => {
   };
 
   const actions = { projects: projectList, query, jobs, selection };
-  const tabs = html`<${Tabs}
-    label="Queue views"
-    value=${merging ? 'merge' : view}
-    onChange=${switchView}
-    tabs=${isAdmin() ? [...VIEW_TABS, { id: 'merge', label: 'Merge queue' }] : VIEW_TABS}
-  />`;
+  const tabs = queueTabs(merging, view);
   if (merging) {
-    return html`<${PageHeader} title="Queue" />${tabs}<${MergePanel}
+    return html`<${PageHeader}
+        title="Queue"
+      /><${HeldJobs} />${tabs}<${MergePanel}
         ...${{ projects: projectList, resource: merges }}
       />`;
   }
@@ -429,6 +438,7 @@ export const QueuePage = () => {
         <${Icon} name="plus" />Queue job
       <//>
     <//>
+    <${HeldJobs} />
     ${tabs}
     <${JobsPanel}
       query=${query}

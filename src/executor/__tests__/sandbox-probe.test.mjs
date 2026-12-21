@@ -16,6 +16,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { pathExists } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
+import { socketPath } from '#test/socket.mjs';
 
 import { requestAgent } from '../isolation.mjs';
 import { attemptScratch } from '../review-scratch.mjs';
@@ -88,7 +89,7 @@ describe('sandbox probe', () => {
   });
 
   it('recovers only the abandoned attempt through the agent launcher', async t => {
-    const socket = join(dir, 'recover.sock');
+    const socket = socketPath(dir, 'recover.sock');
     const server = await startLauncher(socket, dir, dir);
     t.after(() => server.close());
     const jobId = 'j_recover';
@@ -109,7 +110,7 @@ describe('sandbox probe', () => {
       join(dir, 'denied'),
       "echo 'bwrap: setting up uid map: Permission denied' >&2; exit 1"
     );
-    const socket = join(dir, 'launch.sock');
+    const socket = socketPath(dir, 'launch.sock');
     const server = await startLauncher(socket, bin);
     t.after(() => server.close());
     const reply = await requestAgent(socket, { op: 'sandbox' });

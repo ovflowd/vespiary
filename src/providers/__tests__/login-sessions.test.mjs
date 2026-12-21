@@ -21,6 +21,7 @@ import { hasErrorCode } from '#core/errors.mjs';
 import { pathExists } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
 import { createTmux } from '#orchestrator/tmux.mjs';
+import { shortDirectory } from '#test/temp.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { accountHome } from '../accounts.mjs';
@@ -59,7 +60,6 @@ before(async () => {
 });
 
 after(async () => {
-  await runCommand('tmux', ['-L', TMUX_SOCKET, 'kill-server']);
   await rm(home, { recursive: true, force: true });
 });
 
@@ -100,20 +100,11 @@ const providers = async () => ({
   copilot: { command: FAKE_LOGIN },
 });
 
-const TMUX_SOCKET = `vespiary-login-test-${process.pid}`;
-
-/** @type {import('../types.d.ts').LoginTerminalFactory} */
-const tmuxTerminals = options =>
-  startTmuxTerminal(options, {
-    runDir: home,
-    tmux: createTmux({ socket: TMUX_SOCKET, session: options.name }),
-  });
-
 /**
  * Sign-ins over pipes (or tmux) with the fake CLI, real account testers and
  * recorded audit rows and credential updates.
  *
- * @param {{ timeoutMs?: number, tmux?: boolean }} [options] - Timings and
+ * @param {{ timeoutMs?: number, terminals?: import('../types.d.ts').LoginTerminalFactory }} [options] - Timings and
  * the terminal
  */
 const setup = (options = {}) => {
@@ -151,7 +142,7 @@ const setup = (options = {}) => {
     clock: { now: () => Date.now() },
     home,
     providers,
-    terminals: options.tmux ? tmuxTerminals : startPipeTerminal,
+    terminals: options.terminals ?? startPipeTerminal,
     onFinished: provider => finished.push(provider),
     pollMs: 20,
     timeoutMs: options.timeoutMs ?? 20_000,
@@ -694,26 +685,50 @@ describe('guided sign-in', () => {
     );
   });
 
-  it(
-    'runs a terminal flow in tmux',
-    { skip: tmuxMissing && 'tmux is not installed' },
-    async () => {
-      const t = setup({ tmux: true });
-      const account = await makeAccount({
-        provider: 'claude',
-        authKind: 'cli_login',
-      });
-      const started = await t.start(account);
-      const waiting = await t.until(started.id, ['waiting_for_code', 'failed']);
-      assert.equal(waiting.state, 'waiting_for_code', waiting.detail ?? '');
-      assert.match(waiting.url ?? '', /^https:\/\/claude\.com\//);
-      await t.logins.submitCode(started.id, OWNER, 'good-code#state');
-      const done = await t.until(started.id, ['done', 'failed']);
-      assert.equal(done.state, 'done', done.detail ?? '');
-      const left = await readdir(home);
-      assert.equal(left.filter(name => name.endsWith('.env.json')).length, 0);
-    }
-  );
+  for (const prefix of process.platform === 'linux'
+    ? ['short', 'long']
+    : ['short']) {
+    it(
+      `runs a terminal flow in tmux with a ${prefix} private socket directory`,
+      { skip: tmuxMissing && 'tmux is not installed' },
+      async () => {
+        await using resources = new AsyncDisposableStack();
+        const directory = join(
+          home,
+          prefix === 'long' ? 'x'.repeat(120) : 'tmux'
+        );
+        await mkdir(directory);
+        const parent = await shortDirectory(directory, resources);
+        const socket = join(parent, 'tmux.sock');
+        resources.defer(async () => {
+          await runCommand('tmux', ['-S', socket, 'kill-server']);
+        });
+        const t = setup({
+          terminals: options =>
+            startTmuxTerminal(options, {
+              runDir: home,
+              tmux: createTmux({ socket, session: options.name }),
+            }),
+        });
+        const account = await makeAccount({
+          provider: 'claude',
+          authKind: 'cli_login',
+        });
+        const started = await t.start(account);
+        const waiting = await t.until(started.id, [
+          'waiting_for_code',
+          'failed',
+        ]);
+        assert.equal(waiting.state, 'waiting_for_code', waiting.detail ?? '');
+        assert.match(waiting.url ?? '', /^https:\/\/claude\.com\//);
+        await t.logins.submitCode(started.id, OWNER, 'good-code#state');
+        const done = await t.until(started.id, ['done', 'failed']);
+        assert.equal(done.state, 'done', done.detail ?? '');
+        const left = await readdir(home);
+        assert.equal(left.filter(name => name.endsWith('.env.json')).length, 0);
+      }
+    );
+  }
 
   it('lets only one of two concurrent starts run', async () => {
     const t = setup();

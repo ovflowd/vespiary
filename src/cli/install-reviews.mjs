@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import {
   changedTermsMessage,
+  deferReviews,
   installVersion,
   receiptVersions,
 } from '#services/terms.mjs';
@@ -26,11 +27,15 @@ export const serviceConfig = async (ctx, system) => {
   if (!home && !opts.config && !opts.launchd && !opts.windows) {
     home = await installedHome(system ? 'system' : 'user', io.env);
   }
-  return loadBootstrapConfig({
+  const config = await loadBootstrapConfig({
     env: io.env,
     home,
     configFile: optionPath(ctx, 'config'),
   });
+  if (!opts.print) {
+    await readTarget(config.store, []);
+  }
+  return config;
 };
 
 /** Resolve an explicit target before falling back to the installed unit.
@@ -62,17 +67,44 @@ export const installationTarget = async ctx => {
   return { client, home };
 };
 
+/** @param {ReturnType<typeof openStore>} store - Target, possibly before migration */
+const targetVersions = async store => {
+  const versions = await receiptVersions(store);
+  const migrated = await store.get(
+    'SELECT id FROM schema_migrations WHERE id = ?',
+    [id]
+  );
+  if (!migrated) {
+    const legacy = await historicalReviews(store);
+    for (const [kind, review] of legacy) {
+      versions.set(`${kind}:install`, review.version);
+    }
+  }
+  return versions;
+};
+
 /** Read before init writes anything, including when the service is stopped.
  * @param {string|undefined} home - Target data directory
  * @param {NodeJS.ProcessEnv} env - Installer environment
  * @param {import('./types.d.ts').InitInput} [input] - Pending store overrides
+ * @param {string[]} [installs] - Software selected for upgrade
  */
-export const savedReviews = async (home, env, input) => {
+export const savedReviews = async (home, env, input, installs = []) => {
   const { store: options } = await loadBootstrapConfig({
     home,
     env,
     store: input?.store ?? input?.file?.bootstrap.store,
   });
+  return readTarget(
+    options,
+    input?.installAgents?.map(agent => agent.name) ?? installs
+  );
+};
+
+/** @param {import('#config/types.d.ts').BootstrapConfig['store']} options - Target store
+ * @param {string[]} installs - Selected software
+ */
+const readTarget = async (options, installs) => {
   if (options.driver === 'sqlite' && !existsSync(options.url)) {
     return null;
   }
@@ -86,21 +118,21 @@ export const savedReviews = async (home, env, input) => {
     if (!schema?.name) {
       return null;
     }
-    const versions = await receiptVersions(store);
-    const migrated = await store.get(
-      'SELECT id FROM schema_migrations WHERE id = ?',
-      [id]
-    );
-    if (!migrated) {
-      const legacy = await historicalReviews(store);
-      for (const [kind, review] of legacy) {
-        versions.set(`${kind}:install`, review.version);
-      }
-    }
+    const versions = await targetVersions(store);
+    await deferReviews(store, versions, installs);
     const accounts = await store.all(
       'SELECT id, provider, label FROM accounts'
     );
-    return { versions, accounts };
+    const settings = await store.all('SELECT key, value FROM settings');
+    const connections = settingsConnections(
+      Object.fromEntries(
+        settings.map(row => [
+          row.key,
+          typeof row.value === 'string' ? JSON.parse(row.value) : row.value,
+        ])
+      )
+    );
+    return { versions, accounts, connections };
   } finally {
     await store.close();
   }
@@ -126,8 +158,8 @@ export const initConnections = (input, accounts) => {
   ];
 };
 
-/** Only reuse connection reviews on the same connection. Defer changed
- * versions to the dashboard and leave the affected software untouched.
+/** Replaying an existing connection or updating installed software does
+ * not authorize a new version. New connections still need explicit consent.
  * @param {import('./types.d.ts').InitInput} input - Requested setup
  * @param {Awaited<ReturnType<typeof savedReviews>>} saved - Target receipts
  * @param {(text:string)=>void} warn - Update notices
@@ -143,23 +175,31 @@ export const remainingReviews = (input, saved, warn) => {
   }
   const { versions } = saved;
   for (const kind of kinds) {
-    const reviews = connections
-      .filter(entry => entry.kind === kind)
-      .map(({ ref }) => ref && versions.get(`${kind}:${ref}`));
-    const version = installVersion(versions, kind);
-    if (!version || reviews.some(value => !value)) {
+    const matches = connections.filter(entry => entry.kind === kind);
+    if (
+      matches.some(
+        entry =>
+          !entry.ref ||
+          (!saved.accounts.some(
+            a => a.id === entry.ref && a.provider === kind
+          ) &&
+            !saved.connections.some(
+              c => c.kind === kind && c.ref === entry.ref
+            ))
+      )
+    ) {
       continue;
     }
+    const version = installVersion(versions, kind);
     kinds.delete(kind);
     const policy = termsFor(kind);
     if (
-      version !== policy.version ||
-      reviews.some(value => value !== policy.version)
+      (version && version !== policy.version) ||
+      matches.some(
+        ({ ref }) => versions.get(`${kind}:${ref}`) !== policy.version
+      )
     ) {
       warn(changedTermsMessage(kind));
-      input.installAgents = input.installAgents?.filter(
-        agent => agent.name !== kind
-      );
     }
   }
   return kinds;

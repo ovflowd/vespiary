@@ -127,7 +127,7 @@ const assertMayChangeJob = async (ctx, request, id) => {
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ jobs: unknown[] }>} The queued jobs
+ * @returns The queued jobs and visible counts
  */
 const listQueue = async (ctx, request) => {
   const query = validate(listQuery, request.query, 'query');
@@ -144,7 +144,9 @@ const listQueue = async (ctx, request) => {
   });
   const jobs = await withVisibleParents(ctx.services, auth, queued);
 
-  return { jobs, ...counts };
+  const nodes = await ctx.services.nodes.list();
+  const held = await ctx.services.queue.holds(nodes, { ...query, projectIds });
+  return { jobs, ...counts, held };
 };
 
 /**

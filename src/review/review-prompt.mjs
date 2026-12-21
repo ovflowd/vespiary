@@ -1,7 +1,7 @@
 import { convergenceGuidance, triage } from '#services/review/policy.mjs';
 import { fitPrompt, knownSites, summary } from '#services/review/prompts.mjs';
 
-import { findingsFormat } from './contract.mjs';
+import { findingsFormat, reviewBase } from './contract.mjs';
 
 /** @import {Job} from '#services/types.d.ts' */
 /** @import {Round,Policy} from '#services/review/prompts.mjs' */
@@ -16,8 +16,11 @@ export const version = 1;
 export function reviewPrompt(work, policy, history, repair = false) {
   const valid = history.filter(round => round.reviewedSha);
   const previous = valid.at(-1);
+  const previousHead = previous?.head;
   const boundary =
-    previous?.head ??
+    (policy.convergence === 'converge' || previousHead === work.metadata.commit
+      ? reviewBase(work)
+      : previousHead) ??
     work.metadata.baseCommit ??
     work.baseRef ??
     'the default branch';

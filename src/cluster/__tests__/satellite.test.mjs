@@ -4,11 +4,13 @@ import { after, before, describe, it } from 'node:test';
 
 import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
+import { pendingReviews } from '#services/terms.mjs';
 import { startDaemon } from '#src/daemon.mjs';
 import { tempDaemonHome } from '#test/daemon-home.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
-import { createProject } from '#test/services.mjs';
+import { createProject, createTestServices } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
+import { TERMS } from '#web/lib/terms.mjs';
 
 import {
   MEMORY_POOL_FEATURE,
@@ -837,5 +839,65 @@ for (const outcome of ['complete', 'fail']) {
     } finally {
       await daemon.stop();
     }
+  });
+}
+
+for (const provider of /** @type {const} */ (['codex', 'claude'])) {
+  it(`holds satellite work for executing-node terms for ${provider}`, async () => {
+    await using primary = await startTestDaemon({
+      modules: [createClusterModule()],
+    });
+    await using satellite = await createTestServices();
+    const { accounts, kv } = satellite.services;
+    const account = await accounts.create({
+      provider,
+      label: 'legacy',
+      authKind: 'cli_login',
+    });
+    const key = `${provider}:${account.id}`;
+    await kv.set('integration.terms', key, { version: 'old' });
+    const { token } = await primary.services.tokens.create({
+      label: 'sat',
+      role: 'node',
+    });
+    const client = createRemoteQueueClient({ primaryUrl: primary.url, token });
+    await client.join({
+      nodeId: 'n_terms',
+      name: 'sat',
+      labels: [],
+      capacity: 1,
+      version: VERSION,
+    });
+    const request = { accounts, unavailable: {} };
+    await client.lease(request);
+    const unused = await pendingReviews(satellite.services);
+    assert.deepEqual(unused, []);
+    await createProject(primary.services);
+    const job = await primary.services.queue.enqueue(
+      { project: 'demo', title: 'terms', prompt: 'run', provider },
+      { by: 'test' }
+    );
+    const held = await client.lease(request);
+    assert.equal(held, null);
+    const waiting = await primary.services.jobs.get(job.id);
+    assert.equal(waiting.state, 'queued');
+    assert.equal(waiting.attempts, 0);
+    const pending = await pendingReviews(satellite.services);
+    assert.deepEqual(
+      pending.map(item => item.id),
+      [`agent:${account.id}`]
+    );
+    await assert.rejects(accounts.pick(provider), { code: 'E_UNAVAILABLE' });
+    await kv.set('integration.terms', key, {
+      version: TERMS[provider].version,
+    });
+    // The primary's own unreviewed account must not block this satellite.
+    await primary.services.accounts.create({
+      provider,
+      label: 'primary',
+      authKind: 'cli_login',
+    });
+    const leased = await client.lease(request);
+    assert.equal(leased?.id, job.id);
   });
 }

@@ -32,6 +32,7 @@ import { signForJob } from '#git/signing.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { SIGNATURE_PREFIX } from '#security/constants.mjs';
 import { createTestServices } from '#test/services.mjs';
+import { socketRoot } from '#test/socket.mjs';
 
 /** Armored replies for the signing shim. */
 const PGP_SIGNATURE =
@@ -54,7 +55,7 @@ const has = command => {
   }
 };
 
-const tools = keyTools();
+const tools = keyTools({ tmpDir: socketRoot });
 
 describe('git signing keys', () => {
   it('generates an SSH key, reads its public half and signs in the git namespace', async () => {

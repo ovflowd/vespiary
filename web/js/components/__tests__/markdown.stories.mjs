@@ -14,6 +14,7 @@ import { MARKDOWN_LIMITS } from '../markdown/limits.mjs';
 import { Mermaid } from '../markdown/mermaid.mjs';
 import { MemoryFiles } from '../memory-files.mjs';
 import { Inbox } from '../notifications.mjs';
+import { findRenderedMarkdown } from './markdown-rendered.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -347,7 +348,6 @@ export const DiagramTimeout = {
   args: Diagram.args,
   beforeEach: () => {
     const real = document.createElement;
-    const schedule = window.setTimeout;
     document.createElement = new Proxy(real, {
       apply(target, receiver, args) {
         const element = Reflect.apply(target, receiver, args);
@@ -361,22 +361,17 @@ export const DiagramTimeout = {
         return element;
       },
     });
-    window.setTimeout = new Proxy(schedule, {
-      apply(target, receiver, args) {
-        if (args[1] === MARKDOWN_LIMITS.diagramTimeoutMs) {
-          args[1] = 40;
-        }
-        return Reflect.apply(target, receiver, args);
-      },
-    });
     return () => {
       document.createElement = real;
-      window.setTimeout = schedule;
     };
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const fallback = await canvas.findByText('Diagram rendering timed out.');
+    const fallback = await canvas.findByText(
+      'Diagram rendering timed out.',
+      {},
+      { timeout: MARKDOWN_LIMITS.diagramTimeoutMs + 5000 }
+    );
     await expect(fallback).toBeVisible();
     await expect(
       canvas.getByRole('button', { name: 'Copy code' })
@@ -418,9 +413,11 @@ export const LargeDocument = {
   args: { source: 'A long result.\n\n'.repeat(2500) },
   play: async ({ canvasElement, userEvent }) => {
     const canvas = within(canvasElement);
-    const more = await canvas.findByRole('button', { name: 'Show more' });
+    await findRenderedMarkdown(canvasElement);
+    const more = canvas.getByRole('button', { name: 'Show more' });
     const count = canvas.getAllByText('A long result.').length;
     await userEvent.click(more);
+    await findRenderedMarkdown(canvasElement);
     await expect(canvas.getAllByText('A long result.').length).toBeGreaterThan(
       count
     );
@@ -468,9 +465,11 @@ export const CopiedHeadingTargets = {
       ])) {
         navigate(route, { replace: true });
         render(html`<${ResultBody} text=${source} />`, root);
+        await findRenderedMarkdown(root);
         for (let batch = 0; batch < batches; batch += 1) {
-          const more = await canvas.findByRole('button', { name: 'Show more' });
+          const more = canvas.getByRole('button', { name: 'Show more' });
           await userEvent.click(more);
+          await findRenderedMarkdown(root);
         }
         if (details) {
           const summary = await canvas.findByText('More detail');
@@ -501,6 +500,7 @@ export const CopiedHeadingTargets = {
         scroll.mockClear();
         navigate(copied.hash.slice(1), { replace: true });
         render(html`<${ResultBody} text=${source} />`, root);
+        await findRenderedMarkdown(root);
         const target = await canvas.findByRole('heading', {
           name: title,
         });
@@ -567,6 +567,7 @@ export const LegacyHeadingTargets = {
           html`<${Markdown} anchorPrefix=${anchorPrefix} source=${source} />`,
           root
         );
+        await findRenderedMarkdown(root);
         const heading = await canvas.findByRole('heading', {
           name: title,
         });

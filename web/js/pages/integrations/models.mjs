@@ -11,8 +11,8 @@ import {
 } from '../../components/marketplace.mjs';
 import {
   ModelCard,
-  modelNodeLabel,
   RUNTIME_LABELS,
+  modelNodeLabel,
 } from '../../components/model-catalogue.mjs';
 import { InstalledModels } from '../../components/model-inventory.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
@@ -39,6 +39,9 @@ import { ModelAction } from './model-action.mjs';
 
 /** How often a node is asked again while it pulls. */
 const PULL_POLL_MS = 1500;
+const PULL_RETRY_MAX_MS = 30000;
+
+/** @typedef {{entry?:any,error?:Error,retryAt:number,delay:number}} PullReport */
 
 /**
  * Makes a model the swarm's on every node, once confirmed: the dialog names
@@ -90,7 +93,7 @@ const useForSwarm = async (nodes, runtime, model) => {
 const remover = (entry, reload) => async (runtime, model) => {
   const sure = await confirmAction({
     title: `Remove ${model.name}?`,
-    body: `It is deleted from ${modelNodeLabel(entry.node)}. Jobs that ask for it fail until it is pulled again.`,
+    body: `It is deleted from ${entry.node.name}. Jobs that ask for it fail until it is pulled again.`,
     confirmLabel: 'Remove',
     danger: true,
   });
@@ -150,7 +153,7 @@ const FILTERS = {
 const installer = (node, model, reload) => async variant => {
   const sure = await confirmAction({
     title: `Install ${variant.id}?`,
-    body: `Download ${bytes(variant.sizeBytes)} to ${modelNodeLabel(node.node)}.`,
+    body: `Download ${bytes(variant.sizeBytes)} to ${node.node.name} (${node.node.id}).`,
     confirmLabel: 'Install',
   });
   if (!sure) {
@@ -161,7 +164,7 @@ const installer = (node, model, reload) => async variant => {
     runtime: model.runtime,
     model: variant.id,
   });
-  toast(`Pulling ${variant.id} onto ${modelNodeLabel(node.node)}.`, 'ok');
+  toast(`Pulling ${variant.id} onto ${node.node.name}.`, 'ok');
   await reload();
 };
 
@@ -258,10 +261,12 @@ const Catalogue = ({ nodes, reload, name }) => {
 /** Merge in newer reports while transfers are running. */
 export const useModelInventory = () => {
   const answer = useResource(signal => api.get('/models', { signal }), []);
-  const [fresh, setFresh] = useState(/** @type {Record<string, any>} */ ({}));
+  const [fresh, setFresh] = useState(
+    /** @type {Record<string, PullReport>} */ ({})
+  );
   /** @type {any[]} */
   const nodes = (answer.data?.nodes ?? []).map(
-    (/** @type {any} */ entry) => fresh[entry.node.id] ?? entry
+    (/** @type {any} */ entry) => fresh[entry.node.id]?.entry ?? entry
   );
   const pulling = nodes
     .filter(entry =>
@@ -280,22 +285,57 @@ export const useModelInventory = () => {
 
   usePoll(
     async (/** @type {AbortSignal} */ signal) => {
-      for (const id of pulling) {
-        const body = await api.get(
-          `/models?${new URLSearchParams({ node: id })}`,
-          { signal }
-        );
-        const [entry] = body.nodes;
-
-        setFresh(known => ({ ...known, [id]: entry }));
+      const due = pulling.filter(id => (fresh[id]?.retryAt ?? 0) <= Date.now());
+      if (!due.length) {
+        return;
+      }
+      const reports = await Promise.all(
+        due.map(async id => {
+          try {
+            const body = await api.get(
+              `/models?${new URLSearchParams({ node: id })}`,
+              { signal }
+            );
+            return [id, { entry: body.nodes[0], retryAt: 0, delay: 0 }];
+          } catch (error) {
+            const delay = Math.min(
+              (fresh[id]?.delay || PULL_POLL_MS) * 2,
+              PULL_RETRY_MAX_MS
+            );
+            return [
+              id,
+              {
+                entry: fresh[id]?.entry,
+                error:
+                  error instanceof Error ? error : new Error(String(error)),
+                retryAt: Date.now() + delay,
+                delay,
+              },
+            ];
+          }
+        })
+      );
+      if (!signal.aborted) {
+        setFresh(known => ({ ...known, ...Object.fromEntries(reports) }));
       }
     },
     pulling.length > 0 ? PULL_POLL_MS : null,
     [pulling.join(' ')]
   );
 
-  return { answer, nodes, reload };
+  return { answer, nodes, reload, fresh };
 };
+/** @param {{nodes:any[],fresh:Record<string, PullReport>}} props - Pull polling reports */
+const PullErrors = ({ nodes, fresh }) =>
+  nodes.map(
+    entry =>
+      html`<${ErrorNotice}
+        key=${entry.node.id}
+        error=${fresh[entry.node.id]?.error}
+        title=${`Retrying pull progress on ${modelNodeLabel(entry.node)}`}
+      />`
+  );
+
 /**
  * The model browser: the models each node has, and a catalogue of popular
  * Ollama and MLX models with what fits each node, to install with a click.
@@ -304,7 +344,7 @@ export const useModelInventory = () => {
  * @returns {Markup} The panel
  */
 export const ModelsPanel = ({ name }) => {
-  const { answer, nodes, reload } = useModelInventory();
+  const { answer, nodes, reload, fresh } = useModelInventory();
   const [dialog, show] = useState(
     /** @type {{action:string,row?:InventoryRow}|null} */ (null)
   );
@@ -339,6 +379,7 @@ export const ModelsPanel = ({ name }) => {
       <//>`
     }
     <${ErrorNotice} error=${answer.error} retry=${answer.reload} />
+    <${PullErrors} nodes=${nodes} fresh=${fresh} />
     ${
       !name &&
       html`<${Loaded}

@@ -50,6 +50,17 @@ const orchestratorSummary = orchestrator => {
   return `${orchestrator.state ?? 'unknown'}${since}`;
 };
 
+/** @param {{total:number,reasons:Record<string,number>}|undefined} held - Queue holds on newer daemons */
+function heldSummary(held) {
+  if (!held?.total) {
+    return [];
+  }
+  const reasons = Object.entries(held.reasons)
+    .map(([reason, count]) => `${count} ${reason}`)
+    .join(', ');
+  return [['held', `${held.total} (${reasons})`]];
+}
+
 /**
  * Prints `vespiary status` for humans.
  *
@@ -76,6 +87,7 @@ const printStatus = (out, status) => {
         orchestratorSummary(entry),
       ]),
     ['jobs', jobs || 'none'],
+    ...heldSummary(status.held),
     ['requests', `${status.requests?.open ?? 0} open`],
     ['approvals', `${status.approvals?.pending ?? 0} pending`],
     ['tokens today', usageSummary(status.usage?.today ?? {})],

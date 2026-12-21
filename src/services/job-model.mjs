@@ -145,6 +145,7 @@ export function completionOutcome(row, result) {
   for (const key of [
     'commit',
     'diffStat',
+    'reviewFiles',
     'pushed',
     'committed',
     'pullRequest',
@@ -174,7 +175,7 @@ function recordReviewOutcome(row, result, metadata) {
       : null;
   metadata.reviewCommit = fromJson(row.metadata, {}).reviewCommit;
   const parsed = parseReview(
-    row,
+    { ...row, reviewFiles: metadata.reviewFiles },
     text,
     metadata.reviewCommit,
     metadata.baseCommit
@@ -188,7 +189,7 @@ function recordReviewOutcome(row, result, metadata) {
 }
 
 /** Use the same report format at completion and when reading persisted evidence.
- * @param {Row} row - Review job
+ * @param {Row & {reviewFiles?:unknown}} row - Review job, with the executor diff when known
  * @param {string} text - Full report or stored summary
  * @param {unknown} expected - Reviewed head
  * @param {unknown} actual - Executor checkout */
@@ -199,7 +200,7 @@ export function parseReview(row, text, expected, actual) {
     /(?:^|\n)VERDICT: /.test(text)
   ) {
     return (
-      findingsVerdict(text, expected, actual) ??
+      findingsVerdict(text, expected, actual, row.reviewFiles) ??
       structuredVerdict(text, expected, actual)
     );
   }

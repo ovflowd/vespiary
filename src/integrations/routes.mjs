@@ -233,7 +233,11 @@ const termsTarget = async (ctx, id) => {
   if (id.startsWith('install:')) {
     const kind = id.slice(8);
     const versions = await ctx.services.terms.versions();
-    if (standaloneReviewVersion(versions, kind)) {
+    const pending = await ctx.services.kv.get(
+      'integration.review',
+      `${kind}:install`
+    );
+    if (standaloneReviewVersion(versions, kind) || pending?.used) {
       return { kind, ref: 'install' };
     }
   }

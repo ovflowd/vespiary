@@ -13,7 +13,7 @@ import { testDaemonSocket } from '#test/daemon-home.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { readText } from '#test/repo.mjs';
 
-import { cli, tempDir } from './fixtures/cli.mjs';
+import { cli, fakeBin, tempDir } from './fixtures/cli.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -252,6 +252,10 @@ describe('vespiary init (non-interactive)', () => {
   });
 
   it('defers an agent with changed terms to the dashboard without accepting', async t => {
+    const bin = await fakeBin(temp.dir, {
+      npm: 'exit 0',
+      claude: 'echo 1.0.0',
+    });
     const target = await startTestDaemon({ modules: [createAuthModule()] });
     t.after(() => target.stop());
     await target.services.kv.set('integration.terms', 'claude:install', {
@@ -269,11 +273,11 @@ describe('vespiary init (non-interactive)', () => {
         '--non-interactive',
         '--json',
       ],
-      { env }
+      { env: { ...env, PATH: `${bin}:/usr/bin:/bin` } }
     );
     assert.equal(result.code, 0, result.stderr);
     assert.match(result.stderr, /Claude Code terms changed.*dashboard/);
-    assert.deepEqual(result.json().agents, []);
+    assert.equal(result.json().agents[0].agent, 'claude');
     const receipt = await target.services.kv.get(
       'integration.terms',
       'claude:install'

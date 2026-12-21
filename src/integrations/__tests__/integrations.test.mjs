@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { readyForUse } from '#services/terms.mjs';
 import { expectJson, startTestDaemon } from '#test/daemon.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { startFakeGithub } from '#test/fake-github.mjs';
@@ -10,7 +11,7 @@ import {
   FAKE_HOST_KEY,
   FAKE_PRIVATE_KEY,
 } from '#test/remote.mjs';
-import { acknowledge } from '#test/terms.mjs';
+import { acknowledge, reviewedAccount } from '#test/terms.mjs';
 
 import { createIntegrationsModule } from '../index.mjs';
 
@@ -131,7 +132,7 @@ describe('integrations', () => {
   const made = {};
 
   it('lists every group from the services that own them', async () => {
-    made.claude = await d.services.accounts.create({
+    made.claude = await reviewedAccount(d.services, {
       provider: 'claude',
       label: 'team',
       authKind: 'api_key',
@@ -240,6 +241,9 @@ describe('integrations', () => {
 
   it('includes every pending connection once even on a one-item inbox page', async () => {
     const all = await listed();
+    for (const item of all.values()) {
+      await readyForUse(d.services.kv, item.kind, item.ref);
+    }
     const response = await d.adminFetch('/api/v1/notifications?limit=1');
     const page = await expectJson(response, 200);
     assert.equal(page.items.length, 1);
@@ -462,7 +466,7 @@ describe('integrations', () => {
 
   it('forgets a test once what it checked changed', async () => {
     d.services.accounts.registerTester('claude', async () => ({ ok: true }));
-    const account = await d.services.accounts.create({
+    const account = await reviewedAccount(d.services, {
       provider: 'claude',
       label: 'rotating',
       authKind: 'api_key',
@@ -710,9 +714,15 @@ it('keeps grandfathered accounts usable and asks again after the terms version c
     );
   };
   const initial = await pending();
-  assert.ok(initial);
+  assert.equal(initial, false);
   const old = await listed('agent');
   assert.equal(old.get(id).acceptance, null);
+  await assert.rejects(
+    d.services.accounts.pick('codex', { pinned: account.id }),
+    /terms acknowledgement/
+  );
+  const requested = await pending();
+  assert.ok(requested);
   const path = `/api/v1/integrations/${id}/terms`;
   const review = await acknowledge(d, 'codex');
   const stale = await d.adminFetch(path, {
@@ -747,6 +757,12 @@ it('keeps grandfathered accounts usable and asks again after the terms version c
   });
   const renewed = await listed('agent');
   assert.equal(renewed.get(id).acceptance, null);
+  const dormant = await pending();
+  assert.equal(dormant, false);
+  await assert.rejects(
+    d.services.accounts.pick('codex', { pinned: account.id }),
+    /terms acknowledgement/
+  );
   const changed = await pending();
   assert.ok(changed);
 });

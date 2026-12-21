@@ -56,6 +56,22 @@ const review = overrides =>
   });
 
 describe('promptText', () => {
+  it('runs one gate for Vespiary landing and review jobs', () => {
+    for (const candidate of [job({}), review({})]) {
+      const text = promptText(paths, {
+        job: candidate,
+        project: { ...project, name: 'vespiary' },
+        workspace: workspace({ baseCommit: 'abc123' }),
+        push: false,
+      });
+      assert.match(text, /npm run gate once.*Do not run a baseline/);
+      assert.equal(
+        text.includes('VESPIARY_GATE_REPO to /work/demo'),
+        candidate.kind === 'review'
+      );
+    }
+  });
+
   it('asks the integration agent to verify the SHA resolved at setup', () => {
     const tip = 'a'.repeat(40);
     const text = promptText(paths, {

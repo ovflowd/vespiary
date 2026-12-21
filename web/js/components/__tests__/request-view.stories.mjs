@@ -131,21 +131,21 @@ export const ReplyDraftNavigation = {
       await userEvent.type(editor(), 'Unsent reply');
       await userEvent.click(close());
       await switchRequest();
-      await expect(editor()).toHaveValue('');
+      await waitFor(() => expect(editor()).toHaveValue(''));
       await expect(close()).not.toBeChecked();
       await switchRequest();
-      await expect(editor()).toHaveValue('Unsent reply');
+      await waitFor(() => expect(editor()).toHaveValue('Unsent reply'));
       await expect(close()).toBeChecked();
       await send();
       await waitFor(() => expect(editor()).toBeEnabled());
       await switchRequest();
       await switchRequest();
-      await expect(editor()).toHaveValue('Unsent reply');
+      await waitFor(() => expect(editor()).toHaveValue('Unsent reply'));
       await send();
       await waitFor(() => expect(editor()).toHaveValue(''));
       await switchRequest();
       await switchRequest();
-      await expect(editor()).toHaveValue('');
+      await waitFor(() => expect(editor()).toHaveValue(''));
       await expect(close()).not.toBeChecked();
     } finally {
       api.post = post;
@@ -200,7 +200,7 @@ export const ReplyDraftReload = {
       await userEvent.type(editor(), 'Survives reload');
       await userEvent.click(close());
       await reload();
-      await expect(editor()).toHaveValue('Survives reload');
+      await waitFor(() => expect(editor()).toHaveValue('Survives reload'));
       await expect(close()).toBeChecked();
       getState.mockResolvedValueOnce(expired);
       await refreshAuth();
@@ -215,16 +215,16 @@ export const ReplyDraftReload = {
       });
       await refreshAuth();
       await reload();
-      await expect(editor()).toHaveValue('');
+      await waitFor(() => expect(editor()).toHaveValue(''));
       await expect(close()).not.toBeChecked();
       await refreshAuth();
       await reload();
-      await expect(editor()).toHaveValue('Survives reload');
+      await waitFor(() => expect(editor()).toHaveValue('Survives reload'));
       await expect(close()).toBeChecked();
       await userEvent.click(canvas.getByRole('button', { name: 'Send reply' }));
       await waitFor(() => expect(editor()).toHaveValue(''));
       await reload();
-      await expect(editor()).toHaveValue('');
+      await waitFor(() => expect(editor()).toHaveValue(''));
       await expect(close()).not.toBeChecked();
       await userEvent.type(editor(), 'Discard on sign-out');
       await userEvent.click(close());
@@ -232,7 +232,7 @@ export const ReplyDraftReload = {
       await signOut();
       await refreshAuth();
       await reload();
-      await expect(editor()).toHaveValue('');
+      await waitFor(() => expect(editor()).toHaveValue(''));
       await expect(close()).not.toBeChecked();
     } finally {
       api.get = get;

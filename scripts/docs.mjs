@@ -13,7 +13,7 @@ const ROOT = join(import.meta.dirname, '..');
 const [command, out] = process.argv.slice(2);
 
 if (command === 'api') {
-  await writeApiFiles(ROOT);
+  await writeApiFiles(ROOT, out === '--check');
 } else if (command === 'site') {
   const pages = await buildSite({
     root: ROOT,

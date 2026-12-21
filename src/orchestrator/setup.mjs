@@ -404,3 +404,30 @@ export class SessionSetup {
     return { all, settings, adapter, account, build, envFor };
   }
 }
+
+/** Leave a persistent terminal untouched until its provider can run.
+ * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
+ * @param {Settings['orchestrator']} settings - Selected orchestrator
+ */
+export async function providerReady(runtime, settings) {
+  const { services, session } = runtime;
+  const provider = session?.provider ?? settings.provider;
+  const providers = await services.settings.get('providers');
+  const config = providers[/** @type {keyof typeof providers} */ (provider)];
+  if (config?.enabled === false) {
+    await runtime.setState('needs_setup', {
+      reason: 'Provider disabled',
+    });
+    return false;
+  }
+  const ready = await services.accounts.ready(
+    provider,
+    session?.accountId ?? settings.account
+  );
+  if (!ready) {
+    await runtime.setState('needs_setup', {
+      reason: 'Waiting for terms review',
+    });
+  }
+  return ready;
+}

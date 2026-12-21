@@ -4,6 +4,7 @@ import { LEASE_REQUESTS } from '#services/constants.mjs';
 
 import { assertLeasedBy, nodeOf } from './binding.mjs';
 import { PRIMARY_FEATURES } from './constants.mjs';
+import { satelliteReadiness } from './lease-terms.mjs';
 import {
   completeBody,
   failBody,
@@ -135,6 +136,7 @@ const leaseJob = async (ctx, request) => {
   const nodeId = await nodeOf(services, request);
   const node = await services.nodes.get(nodeId);
   const capacity = await leaseCapacity(ctx, node, body.capacity);
+  const { satelliteReady, held } = satelliteReadiness(body.pendingTerms);
   const wait = { memoryBlocked: 0 };
   const job = await services.queue.lease({
     nodeId,
@@ -152,10 +154,12 @@ const leaseJob = async (ctx, request) => {
     providerLimits: body.providerLimits,
     requestId: body.requestId,
     noFileProjects: true,
+    satelliteReady,
   });
 
+  const reviews = held.size ? { heldTerms: [...held] } : {};
   if (!job) {
-    return wait.memoryBlocked ? { job: null, ...wait } : { job: null };
+    return { job: null, ...reviews, ...(wait.memoryBlocked && wait) };
   }
 
   const project = await services.projects.get(job.projectId);
@@ -178,6 +182,7 @@ const leaseJob = async (ctx, request) => {
   const context = await ctx.services.memories.context(job);
   return {
     job,
+    ...reviews,
     project,
     agent: { ...agent.access, context },
     features: [...PRIMARY_FEATURES],

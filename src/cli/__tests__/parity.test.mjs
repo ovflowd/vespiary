@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { createConnection, createServer } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -15,12 +14,12 @@ import { createSourcesModule } from '#sources/index.mjs';
 import { createDefaultModules } from '#src/modules.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
+import { socketRoot } from '#test/socket.mjs';
 import { apiCalls, webFiles } from '#test/web-sources.mjs';
 import { createUpdatesModule } from '#updates/index.mjs';
 
 import { cli } from './fixtures/cli.mjs';
 
-/** @import { Server } from 'node:net' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 /**
@@ -114,8 +113,7 @@ const gitHost = createFakeHost({
 
 /** @type {TestDaemon} */
 let d;
-/** @type {Server} */
-let proxy;
+const resources = new AsyncDisposableStack();
 /** @type {string} */
 let dir;
 /** @type {Set<string>} */
@@ -506,7 +504,8 @@ async function integrationRoutes() {
 }
 
 before(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'vsp-parity-'));
+  const scratch = await mkdtempDisposable(join(socketRoot, 'vsp-parity-'));
+  dir = resources.use(scratch).path;
   // Sign-ins run on pipes: a test must not need tmux.
   const modules = createDefaultModules()
     .map(module => {
@@ -570,14 +569,12 @@ before(async () => {
       },
     },
   });
-  proxy = await recordingProxy(join(dir, 'proxy.sock'), d.socket);
+  resources.use(d);
+  const proxy = await recordingProxy(join(dir, 'proxy.sock'), d.socket);
+  resources.use(proxy);
 });
 
-after(async () => {
-  await proxy[Symbol.asyncDispose]();
-  await d.stop();
-  await rm(dir, { recursive: true, force: true });
-});
+after(() => resources.disposeAsync());
 
 /** Exercises the CLI equivalents of the owner dashboard approval actions. */
 async function approvalRuleRoutes() {
@@ -712,15 +709,46 @@ describe('CLI parity with the dashboard', () => {
         { stdin: 'do it\n' }
       );
       const second = await json(
-        ['queue', 'add', '--project', 'demo', '--title', 'second', '-'],
+        [
+          'queue',
+          'add',
+          '--project',
+          'demo',
+          '--title',
+          'second',
+          '--node',
+          d.daemon.ctx.nodeId,
+          '-',
+        ],
         { stdin: 'more\n' }
       );
       await run(['queue', 'ls'], { check: true });
       await run(['queue', 'move', second.id, 'top'], { check: true });
       await run(['providers', 'models', 'codex'], { check: true });
-      await run(['queue', 'model', second.id, 'codex:gpt-5.5'], {
-        check: true,
+      const demo = await d.services.projects.get('demo');
+      await d.services.projects.update(demo.id, {
+        providerOverrides: { codex: { effort: 'high' } },
       });
+      const projectTarget = await json([
+        'queue',
+        'model',
+        second.id,
+        'codex:gpt-5.5',
+      ]);
+      assert.equal(projectTarget.effort, 'high');
+      await d.services.projects.update(demo.id, { providerOverrides: {} });
+      await d.services.settings.update('swarm', {
+        nodeModels: [
+          { nodeId: d.daemon.ctx.nodeId, provider: 'codex', effort: 'medium' },
+        ],
+      });
+      const nodeTarget = await json([
+        'queue',
+        'model',
+        second.id,
+        'codex:gpt-5.5',
+      ]);
+      assert.equal(nodeTarget.effort, 'medium');
       await run(['queue', 'prio', second.id, '5'], { check: true });
       await run(['queue', 'park', second.id], { check: true });
       await run(['queue', 'resume', second.id], { check: true });

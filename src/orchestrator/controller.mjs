@@ -27,7 +27,7 @@ import { manualWake } from './manual-wake.mjs';
 import { maskedCapture, viewableCapture } from './pane.mjs';
 import { OrchestratorRuntime } from './runtime.mjs';
 import { SessionProbe } from './session-probe.mjs';
-import { SessionSetup } from './setup.mjs';
+import { providerReady, SessionSetup } from './setup.mjs';
 import { TmuxDriver } from './tmux-driver.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
@@ -172,6 +172,10 @@ export class Orchestrator {
     if (current.state === 'unknown') {
       return;
     }
+    const ready = await providerReady(this.runtime, settings);
+    if (!ready) {
+      return;
+    }
     if (current.state === 'headless') {
       await this.headless.tick();
     } else {
@@ -237,6 +241,10 @@ export class Orchestrator {
       throw conflict(DISABLED);
     }
 
+    const ready = await providerReady(this.runtime, settings);
+    if (!ready) {
+      throw conflict('Check provider settings and terms in the dashboard');
+    }
     return settings;
   }
 

@@ -110,7 +110,7 @@ export const inboxOf = async (services, person, now, limit = 500) => {
       admin: can(person, 'settings.edit'),
     },
     now,
-    { cursor: 0, limit }
+    { cursor: 0, limit, groupAdvisories: false }
   );
   return { ...inbox, projectIds };
 };
@@ -144,7 +144,7 @@ export const digestBatch = (lines, limit = NOTIFICATION_TEXT_LIMIT) => {
  * @param {Services} s - Live sources
  * @param {Scope} scope - Caller
  * @param {number} now - Clock
- * @param {z.infer<typeof notificationQuery> & {change?:z.infer<typeof inboxChange>}} page - Window and optional personal action
+ * @param {z.infer<typeof notificationQuery> & {change?:z.infer<typeof inboxChange>,groupAdvisories?:boolean}} page - Window and optional personal action
  * @returns Current page and totals
  */
 export const notifications = async (s, scope, now, page) => {
@@ -171,7 +171,12 @@ export const notifications = async (s, scope, now, page) => {
     });
   }
   const delivery = await s.kv.get('notification-delivery', scope.owner);
-  const feed = feedOf(rows, state, muted, now);
+  const feed = feedOf(rows, {
+    state,
+    muted,
+    now,
+    groupAdvisories: page.groupAdvisories,
+  });
   const actions = feed.filter(row => row.actionable && !row.read);
   const query = page.query?.toLowerCase();
   /** @param {{title:string,detail:string}} row - Searchable occurrence */

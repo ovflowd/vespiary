@@ -3,7 +3,7 @@ import { hash } from 'node:crypto';
 import { z } from 'zod';
 
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
-import { incompleteInspection } from '#services/review/verdict.mjs';
+import { incompleteInspection, sha } from '#services/review/verdict.mjs';
 
 const blockBudget = RESULT_TEXT_MAX - 8192;
 export const completionStatus = z.enum(['complete', 'incomplete']);
@@ -33,12 +33,17 @@ export const reachability = z.enum([
 ]);
 const field = z.string().trim().min(1).max(400);
 const explanation = z.string().trim().min(1).max(2000);
-const repositoryPath = field.refine(
-  path =>
-    !path.startsWith('/') &&
-    !path.includes('\\') &&
-    !path.split('/').some(part => ['', '.', '..'].includes(part))
-);
+const singleLine = field.regex(/^[^\r\n\u2028\u2029]+$/);
+const inspectionPath = z
+  .string()
+  .min(1)
+  .regex(/^[^\r\n\u2028\u2029]+$/)
+  .refine(
+    path =>
+      !path.startsWith('/') &&
+      !path.includes('\\') &&
+      !path.split('/').some(part => ['', '.', '..'].includes(part))
+  );
 export const finding = z.strictObject({
   id: z.string().regex(/^[a-f0-9]{64}$/),
   class: z.enum(classes),
@@ -55,17 +60,64 @@ export const finding = z.strictObject({
     .refine(value => !/^(?:none|n\/?a|unknown|todo)$/i.test(value))
     .nullable(),
   location: z.strictObject({
-    file: repositoryPath,
-    symbol: field,
+    file: singleLine.pipe(inspectionPath),
+    symbol: singleLine,
     component: field,
     line: z.int().positive(),
   }),
   suggestion: explanation,
 });
+
+/** Use the verification delta for managed fixes. A disputed, unchanged
+ * checkout still needs inspection against the original branch base.
+ * @param {Pick<import('#services/types.d.ts').Job,'metadata'|'createdBy'>} work - Reviewed job */
+export function reviewBase(work) {
+  const { fixCommit, commit, baseCommit, originalBase } = work.metadata;
+  if (work.createdBy !== 'review-autopilot' || typeof fixCommit !== 'string') {
+    return baseCommit;
+  }
+  return fixCommit !== commit ? fixCommit : (originalBase ?? baseCommit);
+}
+
+export const inspection = z.strictObject({
+  sha,
+  files: z.union([
+    z.array(inspectionPath).min(1),
+    z.array(z.int().nonnegative()).min(1),
+  ]),
+  checks: z
+    .array(z.strictObject({ command: explanation, result: explanation }))
+    .min(1),
+});
+
+export const inspectionInstructions =
+  'Include inspected: {sha, files, checks}. Use the full reviewed head SHA, distinct repo-relative changed paths actually opened (at least half, rounded up), and one or more {command, result} entries describing actual checks. For compact evidence, files may instead list zero-based indices of opened paths in git diff --no-ext-diff --no-textconv --name-only -z BASE HEAD -- order. If unavailable, mark incomplete.';
+
+/** Compare the report with paths collected before launching the reviewer.
+ * @param {z.infer<typeof inspection>} inspected - Reported inspection
+ * @param {unknown} head - Pinned commit
+ * @param {unknown} paths - Executor diff */
+export function inspectedDiff(inspected, head, paths) {
+  if (inspected.sha !== head || !Array.isArray(paths)) {
+    return false;
+  }
+  const changed = new Set(paths);
+  /** @type {(string|number)[]} */
+  const files = inspected.files;
+  return (
+    new Set(files).size === files.length &&
+    files.length * 2 >= changed.size &&
+    files.every(file =>
+      typeof file === 'number' ? file < changed.size : changed.has(file)
+    )
+  );
+}
+
 export const contract = z.strictObject({
   version: z.literal(1),
-  head: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
+  head: sha,
   status: completionStatus,
+  inspected: inspection,
   findings: z.array(finding).max(50),
 });
 
@@ -119,13 +171,15 @@ export function readBlock(report, tag) {
 
 /** Enforce the version, checkout and uniqueness before trusting findings.
  * @param {string} report - Reviewer output
- * @param {unknown} head - Expected commit */
-export function parseFindings(report, head) {
+ * @param {unknown} head - Expected commit
+ * @param {unknown} paths - Executor diff */
+export function parseFindings(report, head, paths) {
   const parsed = contract.safeParse(readBlock(report, 'vespiary-review'));
   if (
     !parsed.success ||
     parsed.data.status !== 'complete' ||
-    parsed.data.head !== head
+    parsed.data.head !== head ||
+    !inspectedDiff(parsed.data.inspected, head, paths)
   ) {
     return;
   }
@@ -143,11 +197,18 @@ export function parseFindings(report, head) {
 export const findingsFormat = head =>
   [
     'Keep the human-readable report. End with a fenced vespiary-review JSON block with exactly these top-level keys:',
-    JSON.stringify({ version: 1, head, status: 'complete', findings: [] }),
+    JSON.stringify({
+      version: 1,
+      head,
+      status: 'complete',
+      inspected: { sha: head, files: [], checks: [] },
+      findings: [],
+    }),
+    inspectionInstructions,
     reportBudget,
     'Set status to "incomplete" if you could not inspect the code or finish the review.',
     'Each finding has id, class, severity, origin, reachable, blocking, reproduction, location, suggestion.',
-    'location has file (repo-relative), symbol, component (stable subsystem), and line (positive integer).',
+    'location has single-line file (repo-relative) and symbol, component (stable subsystem), and line (positive integer).',
     'id is lowercase hex SHA-256 of compact JSON.stringify([location.file, location.symbol, class]), UTF-8. Reuse the same symbol and component across rounds.',
     `class: ${classes.join(' | ')}. severity: ${severity.options.join(' | ')}.`,
     `reachable: ${reachability.options.join(' | ')}.`,

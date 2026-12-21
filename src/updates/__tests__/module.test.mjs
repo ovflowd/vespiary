@@ -33,7 +33,7 @@ it('refuses redirects on advisory and release lookups', async t => {
 });
 
 for (const ref of ['install', 'removed']) {
-  it(`renews stale claude:${ref} terms before updating without a connection`, async t => {
+  it(`updates with stale claude:${ref} terms and prompts on use`, async t => {
     const daemon = await startTestDaemon({
       modules: [
         createIntegrationsModule(),
@@ -61,10 +61,14 @@ for (const ref of ['install', 'removed']) {
     await daemon.services.kv.set('integration.terms', `claude:${ref}`, {
       version: 'old',
     });
-    const blocked = await apply();
-    assert.equal(blocked.status, 409);
-    const message = await blocked.text();
-    assert.match(message, /terms changed/);
+    const queued = await apply();
+    assert.equal(queued.status, 202);
+    const unused = await reviews();
+    assert.deepEqual(unused, []);
+    await assert.rejects(
+      daemon.services.accounts.pick('claude'),
+      /terms acknowledgement/
+    );
     const pending = await reviews();
     assert.deepEqual(pending, ['install:claude']);
     const challenge = await post('integrations/terms/challenge', {
@@ -79,8 +83,8 @@ for (const ref of ['install', 'removed']) {
     assert.equal(renewed.status, 200);
     const remaining = await reviews();
     assert.deepEqual(remaining, []);
-    const queued = await apply();
-    assert.equal(queued.status, 202);
+    const login = await daemon.services.accounts.pick('claude');
+    assert.equal(login, null);
   });
 }
 

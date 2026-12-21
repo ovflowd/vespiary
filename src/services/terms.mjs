@@ -1,3 +1,4 @@
+import { LOCAL_PROVIDER_IDS } from '#config/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
 import { INSTALLABLE_AGENTS } from '#web/lib/constants.mjs';
@@ -6,6 +7,9 @@ import { TERMS, settingsConnections } from '#web/lib/terms.mjs';
 import { fromJson } from './utils.mjs';
 
 /** @import { ServiceDeps, Services } from './types.d.ts' */
+
+/** @param {string} kind - Provider id */
+export const localRuntime = kind => LOCAL_PROVIDER_IDS.some(id => id === kind);
 
 const namespace = 'integration.challenges';
 const receiptsNamespace = 'integration.terms';
@@ -55,7 +59,79 @@ export const standaloneReviewVersion = (versions, kind) =>
 /** @param {string} kind - Provider awaiting an owner review */
 export const changedTermsMessage = kind => {
   const policy = TERMS[kind];
-  return `${policy.name} terms changed. An owner must review version ${policy.version} in the dashboard before updating this software.`;
+  return `${policy.name} terms changed. Version ${policy.version} is pending. The dashboard will notify an owner on next use.`;
+};
+
+const requested = 'integration.review';
+
+/** Persist the pending version without making installation count as use.
+ * @param {ServiceDeps['store']} store - Target home
+ * @param {Map<string,string>} versions - Receipts including historical installs
+ * @param {string[]} [installs] - Upgraded software without a connection
+ */
+export const deferReviews = async (store, versions, installs = []) => {
+  const keys = new Set([
+    ...versions.keys(),
+    ...installs.map(kind => `${kind}:install`),
+  ]);
+  for (const key of keys) {
+    const [kind] = key.split(':');
+    const version = TERMS[kind]?.version;
+    if (
+      !version ||
+      versions.get(key) === version ||
+      (key === `${kind}:install` && installVersion(versions, kind) === version)
+    ) {
+      continue;
+    }
+    const previous = await store.get(
+      'SELECT value FROM kv WHERE namespace = ? AND key = ?',
+      [requested, key]
+    );
+    if (fromJson(previous?.value, null)?.version !== version) {
+      await store.run(
+        `INSERT INTO kv(namespace,key,value,updated_at) VALUES (?,?,?,?)
+         ON CONFLICT(namespace,key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+         WHERE kv.value = ?`,
+        [
+          requested,
+          key,
+          JSON.stringify({ version }),
+          Date.now(),
+          previous?.value ?? null,
+        ]
+      );
+    }
+  }
+};
+
+/** Keep attempts separate from consent. A new version needs a new attempt.
+ * @param {Services['kv']} kv - Shared storage
+ * @param {string} kind - Provider
+ * @param {string} ref - Connection or standalone installation
+ * @param {boolean} [recordUse] - False when advertising satellite availability
+ */
+export const readyForUse = async (kv, kind, ref, recordUse = true) => {
+  const policy = TERMS[kind];
+  if (!Object.hasOwn(TERMS, kind)) {
+    return true;
+  }
+  const key = `${kind}:${ref}`;
+  const receipt = await kv.get(receiptsNamespace, key);
+  if (receipt?.version === policy.version) {
+    return true;
+  }
+  if (!recordUse) {
+    return false;
+  }
+  const previous = await kv.get(requested, key);
+  if (previous?.version !== policy.version || !previous.used) {
+    await kv.compareAndSet(requested, key, previous, {
+      version: policy.version,
+      used: true,
+    });
+  }
+  return false;
 };
 
 /** Keep receipts beyond the lifetime of a challenge or audit entry.
@@ -70,12 +146,45 @@ const receiptsStore = ({ clock, tx, store }, kv) => ({
   record(receipt, ref) {
     return tx.run(async () => {
       const { kind } = receipt;
+      const row = await store.get(
+        'SELECT value, updated_at FROM kv WHERE namespace = ? AND key = ?',
+        [requested, `${kind}:${ref}`]
+      );
+      const waiting = fromJson(row?.value, null);
       await kv.set(receiptsNamespace, `${kind}:${ref}`, {
         ...receipt,
+        ...(waiting?.used &&
+          waiting.version === receipt.version && {
+            heldAt: Number(row?.updated_at),
+          }),
         at: clock.now(),
       });
+      await kv.delete(requested, `${kind}:${ref}`);
       tx.append('integration.terms', null, { kind });
     });
+  },
+  /** Only first-use requests for the current version belong in the inbox. */
+  async attempts() {
+    const rows = await store.all(
+      'SELECT key,value FROM kv WHERE namespace = ?',
+      [requested]
+    );
+    return new Set(
+      rows
+        .filter(row => {
+          const attempt = fromJson(row.value, null);
+          return (
+            attempt?.used &&
+            attempt.version === TERMS[row.key.split(':')[0]]?.version
+          );
+        })
+        .map(row => row.key)
+    );
+  },
+  /** Keep superseded receipts pending across service restarts and updates. */
+  async defer() {
+    const versions = await receiptVersions(store);
+    await deferReviews(store, versions);
   },
   /** Read the versions together so a bell poll costs one query for all receipts. */
   async versions() {
@@ -234,6 +343,10 @@ export const verifyDecisionTerms = async (services, id, person, since) => {
 
 /** @param {Services} services - Current connections and shared receipts */
 export const pendingReviews = async services => {
+  const attempts = await services.terms.attempts();
+  if (!attempts.size) {
+    return [];
+  }
   const targets = await reviewTargets(services);
   const versions = await services.terms.versions();
   const pending = [];
@@ -242,7 +355,8 @@ export const pendingReviews = async services => {
     if (!Object.hasOwn(TERMS, kind)) {
       continue;
     }
-    if (versions.get(`${kind}:${ref}`) !== TERMS[kind].version) {
+    const key = `${kind}:${ref}`;
+    if (attempts.has(key) && versions.get(key) !== TERMS[kind].version) {
       pending.push({
         id: `${group}:${ref}`,
         kind,
@@ -254,9 +368,11 @@ export const pendingReviews = async services => {
   for (const kind of Object.keys(TERMS)) {
     const acknowledged = standaloneReviewVersion(versions, kind);
     if (
-      acknowledged &&
+      (acknowledged ||
+        INSTALLABLE_AGENTS.includes(kind) ||
+        localRuntime(kind)) &&
       acknowledged !== TERMS[kind].version &&
-      !targets.some(target => target.kind === kind)
+      attempts.has(`${kind}:install`)
     ) {
       pending.push({
         id: `install:${kind}`,

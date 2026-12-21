@@ -354,5 +354,35 @@ async function pinnedReview(context, request, gitDir, existing) {
       throw new PermanentJobError('retained review has tracked changes');
     }
   }
-  return { branch, baseCommit, created: !existing, gitDir };
+  const reviewFiles = await reviewPaths(
+    job.metadata?.reviewBase,
+    baseCommit,
+    args => context.run(args, options)
+  );
+  return { branch, baseCommit, created: !existing, gitDir, reviewFiles };
+}
+
+/** @param {unknown} base - Review comparison base
+ * @param {string} head - Verified checkout
+ * @param {(args:string[])=>Promise<string>} run - Git in the review workspace */
+export async function reviewPaths(base, head, run) {
+  if (
+    typeof base !== 'string' ||
+    !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(base)
+  ) {
+    return;
+  }
+  const paths = await run([
+    'diff',
+    '--no-ext-diff',
+    '--no-textconv',
+    '--name-only',
+    '-z',
+    base,
+    head,
+    '--',
+  ]).catch(() => '');
+  if (paths.endsWith('\0')) {
+    return paths.slice(0, -1).split('\0');
+  }
 }

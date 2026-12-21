@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { writeJsonAtomic } from '#core/fs.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 
+import { emptyPrompt } from './pane.mjs';
 import { resumePromptFor } from './resume.mjs';
 import { startCursor, transcriptDir } from './transcripts.mjs';
 
@@ -133,4 +134,23 @@ export const startTmuxSession = async (
   });
 
   return cursor;
+};
+
+/** A hook refresh must not destroy an adopted Codex draft.
+ * @param {import('./tmux-driver.mjs').TmuxDriver} driver - Persistent terminal
+ * @param {import('./types.d.ts').Session} session - Running session
+ */
+export const hookRefresh = async (driver, session) => {
+  const security = await driver.runtime.services.settings.get('security');
+  if (!session.staleHooks && session.gated === security.gate.enabled) {
+    return 'keep';
+  }
+  const hints = driver.runtime.getProvider(session.provider).paneHints;
+  if (hints?.composer === 'codex') {
+    const pane = await driver.captureInput(hints);
+    if (!emptyPrompt(pane, hints)) {
+      return 'wait';
+    }
+  }
+  return 'restart';
 };

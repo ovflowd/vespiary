@@ -56,7 +56,7 @@ const review = async (
  */
 export const reviewInit = async (ctx, input, interactive) => {
   let kinds = remainingReviews(input, null, ctx.out.warn);
-  if (kinds.size && !ctx.opts.acceptTerms) {
+  if (kinds.size) {
     const saved = await savedReviews(
       initHome(input, ctx.io.env),
       ctx.io.env,
@@ -121,22 +121,25 @@ const installation = async (ctx, kind) => {
   const { client, home } = await installationTarget(ctx);
   const offline =
     client.target.kind === 'socket' && !existsSync(client.target.socket);
+  if (
+    client.target.kind === 'socket' &&
+    (home || (!env.VESPIARY_SOCKET && !ctx.opts.socket))
+  ) {
+    const saved = await savedReviews(home, env, undefined, [kind]);
+    const version = saved && installVersion(saved.versions, kind);
+    if (saved && (version || offline || !ctx.opts.acceptTerms)) {
+      return {
+        client,
+        version,
+        upgrade: true,
+      };
+    }
+  }
   let challenge;
   if (!offline) {
     challenge = await client.post('/integrations/terms/challenge', { kind });
   }
-  let version = challenge?.acknowledgedVersion;
-  // The running daemon can still be the previous release during an update.
-  if (
-    !version &&
-    client.target.kind === 'socket' &&
-    (home || !env.VESPIARY_SOCKET)
-  ) {
-    const saved = await savedReviews(home, env);
-    if (saved) {
-      version = installVersion(saved.versions, kind);
-    }
-  }
+  const version = challenge?.acknowledgedVersion;
   return { client, version, challenge };
 };
 
@@ -144,13 +147,14 @@ const installation = async (ctx, kind) => {
  * @param {string} kind - Local software
  */
 export const installTerms = async (ctx, kind) => {
-  const { client, version, challenge } = await installation(ctx, kind);
+  const { client, version, challenge, upgrade } = await installation(ctx, kind);
   const policy = termsFor(kind);
   if (version === policy.version) {
     return;
   }
-  if (version && !ctx.opts.acceptTerms) {
-    throw invalid(changedTermsMessage(kind));
+  if (version || upgrade) {
+    ctx.out.warn(changedTermsMessage(kind));
+    return;
   }
   const receipt = await review(ctx, kind);
   if (!challenge) {

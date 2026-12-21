@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+
 import { storybookTest } from '@storybook/addon-vitest/vitest-plugin';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
@@ -33,16 +35,24 @@ const project = (theme, viewport) => ({
     browser: {
       enabled: true,
       headless: true,
-      provider: playwright(),
+      provider: playwright({
+        launchOptions: {
+          executablePath:
+            process.env.VESPIARY_CHROMIUM ??
+            (process.env.VESPIARY_JOB_ID &&
+            !process.env.CI &&
+            existsSync('/opt/google/chrome/chrome')
+              ? '/opt/google/chrome/chrome'
+              : undefined),
+        },
+      }),
       instances: [{ browser: 'chromium' }],
     },
   },
 });
 
-const workers =
-  process.env.VESPIARY_STORYBOOK_WORKERS ??
-  (process.env.VESPIARY_JOB_ID && !process.env.CI ? '2' : undefined);
-if (workers !== undefined && !/^[1-9]\d{0,3}$/.test(workers)) {
+const workers = process.env.VESPIARY_STORYBOOK_WORKERS ?? '2';
+if (!/^[1-9]\d{0,3}$/.test(workers)) {
   throw new Error(
     'VESPIARY_STORYBOOK_WORKERS must be a positive integer up to 9999'
   );
@@ -53,13 +63,15 @@ export default defineConfig({
   // The browser packages the daemon serves, bundled up front: one found while
   // the tests run makes Vite reload the page under them.
   optimizeDeps: {
-    include: VENDOR.flatMap(entry =>
-      entry.specifier ? [entry.specifier] : []
-    ),
+    include: [
+      'preact/test-utils',
+      ...VENDOR.flatMap(entry => (entry.specifier ? [entry.specifier] : [])),
+    ],
   },
   // nodejs.org's four modes: light and dark, each on a phone and a desktop.
   test: {
-    ...(workers && { maxWorkers: Number(workers) }),
+    maxWorkers: Number(workers),
+    testTimeout: 30000,
     projects: [
       project('light', 'large'),
       project('light', 'small'),

@@ -18,6 +18,7 @@ import * as panes from './pane.mjs';
 import { readForGuard, submitLine } from './tmux-input.mjs';
 import {
   buildInteractiveInvocation,
+  hookRefresh,
   describeQuickExit as quickExit,
   startTmuxSession,
 } from './tmux-launch.mjs';
@@ -368,18 +369,15 @@ export class TmuxDriver {
    * session can add or drop it.
    *
    * @param {Session} session - The running session
-   * @returns {Promise<boolean>} True when it restarted
+   * @returns {Promise<boolean>} True when the guard must stop for a hook refresh
    */
   async #restartForGate(session) {
-    const security = await this.runtime.services.settings.get('security');
-    if (!session.staleHooks && session.gated === security.gate.enabled) {
-      return false;
+    const action = await hookRefresh(this, session);
+    if (action === 'restart') {
+      const reason = 'refreshing session hooks';
+      await this.#restart({ reason, by: 'settings', launchReason: reason });
     }
-
-    const reason = 'refreshing session hooks';
-    await this.#restart({ reason, by: 'settings', launchReason: reason });
-
-    return true;
+    return action !== 'keep';
   }
 
   /**
@@ -413,24 +411,25 @@ export class TmuxDriver {
     ) {
       await detectDecision(runtime, finalPaneReply(text, provider));
     }
-    const pending = await runtime.gatherPending();
+    const gathered = await runtime.gatherPending();
+    const pending = {
+      ...gathered,
+      approvals: gathered.approvals.filter(
+        ({ ref }) => !this.unconfirmed.has(ref)
+      ),
+    };
     const accountReady = await runtime.accountReady(session, view.screen);
     const result = evaluateGuard({
       now,
       state: runtime.guard,
       observation: { ...observation, accountReady },
-      pending: {
-        ...pending,
-        approvals: pending.approvals.filter(
-          ({ ref }) => !this.unconfirmed.has(ref)
-        ),
-      },
+      pending,
       settings: settings.guard,
       dialogAlertMs: messaging.approvals.timeoutSec * 1000,
     });
     runtime.guard = beforeDelivery(runtime.guard, result);
     await runtime.publishUsageLimit();
-    runtime.observe(result.idleMs, pending, {
+    runtime.observe(result.idleMs, gathered, {
       busy: view.busy,
       dialog: view.dialog || view.prompt !== null,
     });
@@ -478,8 +477,8 @@ export class TmuxDriver {
     }
 
     const session = runtime.session;
-    const restarted = await this.#restartForGate(session);
-    if (restarted) {
+    const refreshing = await this.#restartForGate(session);
+    if (refreshing) {
       return;
     }
 

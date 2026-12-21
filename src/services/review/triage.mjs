@@ -109,5 +109,10 @@ async function readTriage(ctx, job, round) {
   const ids = (round.findings ?? [])
     .filter(item => item.blocks)
     .map(item => item.id);
-  return parseTriage(report, work.metadata.commit, ids);
+  return parseTriage(
+    report,
+    work.metadata.commit,
+    ids,
+    job.metadata.reviewFiles
+  );
 }

@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import {
+  access,
+  constants,
+  mkdir,
+  readFile,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
@@ -119,7 +126,16 @@ it('confines a parent review and npm ci to a private commit export', async t => 
       '1',
       probe.stderr
     );
-    t.skip(probe.stderr);
+    // A read-only proc mount can also leave the mapping helper waiting.
+    const readOnly = await access('/proc/self/uid_map', constants.W_OK).then(
+      () => false,
+      error => error.code === 'EROFS'
+    );
+    t.skip(
+      readOnly
+        ? 'Bubblewrap cannot set up a user namespace with read-only /proc/self/uid_map'
+        : probe.stderr || 'Bubblewrap user namespace probe failed'
+    );
     return;
   }
   const h = await createExecutorHarness();

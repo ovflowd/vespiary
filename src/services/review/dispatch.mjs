@@ -5,6 +5,7 @@ import { providerId } from '#config/fields.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
 import { roleProblem } from '#providers/roles.mjs';
+import { reviewBase } from '#src/review/contract.mjs';
 import { reviewPrompt } from '#src/review/review-prompt.mjs';
 import { triagePrompt } from '#src/review/triage.mjs';
 
@@ -149,7 +150,7 @@ async function childSpec(ctx, kind) {
   return {
     target,
     prompt: triage
-      ? triagePrompt(data.history)
+      ? triagePrompt(data.history, reviewBase(work))
       : reviewPrompt(
           work,
           policy,
@@ -185,6 +186,7 @@ async function enqueueChild(ctx, kind) {
       ...(fix
         ? {
             mode: 'rw',
+            metadata: { originalBase: ctx.root.metadata.baseCommit },
             ...(policy.convergence === 'converge' && { maxAttempts: 1 }),
           }
         : { kind: 'review', mode: 'ro', maxAttempts: 1 }),

@@ -63,6 +63,7 @@ import * as installReceipts from './062_install_receipts.mjs';
 import * as mergeQueue from './063_merge_queue.mjs';
 import * as standingApprovals from './064_standing_approvals.mjs';
 import * as setupWizard from './065_setup_wizard.mjs';
+import * as followupExport from './066_followup_export.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -133,4 +134,5 @@ export const MIGRATIONS = [
   mergeQueue,
   standingApprovals,
   setupWizard,
+  followupExport,
 ];

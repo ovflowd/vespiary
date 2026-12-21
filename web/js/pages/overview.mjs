@@ -1,5 +1,6 @@
 import { AgentLabel } from '../components/agent-label.mjs';
 import { CapacityPanel } from '../components/capacity-panel.mjs';
+import { HeldJobs } from '../components/held-jobs.mjs';
 import { Entry, KeyValues } from '../components/key-values.mjs';
 import { ActiveJobList, NodeCard } from '../components/node-card.mjs';
 import { Notice } from '../components/notice.mjs';
@@ -291,6 +292,7 @@ export const OverviewPage = () => {
     <div class="stack">
       ${isAdmin() ? html`<${TermsBanner} reviews=${pendingReviews.value} /><${GettingStarted} />` : null}
       ${current?.redMain?.map(r => html`<${Notice} tone="danger" role="status" title=${`CI red on ${r.branch}`}><a href=${href(`/projects?ci=${encodeURIComponent(r.project)}`)}>${r.name}</a> · ${r.detail}<//>`)}
+      <${HeldJobs} />
       <${UsageLimitBanner} current=${current} />
       ${
         (current?.approvals.staleDecisions ?? 0) > 0

@@ -231,7 +231,7 @@ export const unanswered = async (
  * request's routing fields.
  *
  * @param {ServiceDeps} deps - The store
- * @param {{ limit?: number, source?: string, includeDashboard?: boolean }} [options] - How many at most,
+ * @param {{ limit?: number, source?: string, includeDashboard?: boolean, heldChannels?:string[] }} [options] - How many at most,
  * their source, and whether to also relay replies to dashboard posters
  * @returns {Promise<UndeliveredReply[]>} The replies
  */
@@ -239,12 +239,20 @@ export const undeliveredReplies = async ({ store }, options = {}) => {
   const dashboard = options.includeDashboard
     ? " OR (r.source = 'web' AND r.person_id IS NOT NULL)"
     : '';
+  const held = options.heldChannels ?? [];
+  const available = held.length
+    ? `AND (r.channel_id IS NULL OR r.channel_id NOT IN ${sqlList(held)})`
+    : '';
   const bySource = options.source ? `AND (r.source = ?${dashboard})` : '';
   const rows = await store.all(
     `SELECT p.*, r.source, r.channel_id, r.chat_kind, r.chat_id, r.person_id
      FROM replies p JOIN requests r ON r.id = p.request_id
-     WHERE p.delivered_at IS NULL ${bySource} ORDER BY p.at ASC LIMIT ?`,
-    [...(options.source ? [options.source] : []), clampLimit(options.limit)]
+     WHERE p.delivered_at IS NULL ${bySource} ${available} ORDER BY p.at ASC LIMIT ?`,
+    [
+      ...(options.source ? [options.source] : []),
+      ...held,
+      clampLimit(options.limit),
+    ]
   );
 
   return rows.map(row => ({

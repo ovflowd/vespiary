@@ -14,6 +14,7 @@ import { after, before, describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
 import { requiresSshKeygen, useFixtureUmask } from '#test/host.mjs';
+import { socketPath as fixtureSocket } from '#test/socket.mjs';
 
 import { SIGNATURE_PREFIX } from '../constants.mjs';
 import {
@@ -56,7 +57,7 @@ describe(
         comment: 'test',
       });
       publicKey = key.publicKey;
-      socketPath = join(dir, 'run', 'sign.sock');
+      socketPath = fixtureSocket(dir, 'run', 'sign.sock');
       server = await serveSigner({
         socket: socketPath,
         keyFile: key.keyFile,

@@ -48,7 +48,7 @@ export const ActiveQueue = {
     if (menu) {
       await userEvent.click(menu);
     }
-    const cancel = canvas.getByRole('button', {
+    const cancel = await canvas.findByRole('button', {
       name: `Cancel job ${job.title}`,
     });
     cancel.focus();
@@ -294,7 +294,7 @@ const header = state => ({
 export const Running = {
   ...header('running'),
   play: async ({ canvas }) => {
-    const cancel = canvas.getByRole('button', { name: 'Cancel job' });
+    const cancel = await canvas.findByRole('button', { name: 'Cancel job' });
     await expect(cancel).toHaveTextContent('Cancel job');
     await expect(cancel).toHaveClass('danger');
     await expect(cancel.querySelector('svg')).toBeVisible();
@@ -383,7 +383,7 @@ export const Hover = {
       reload=${() => {}}
     />`,
   play: async ({ canvas }) => {
-    const cancel = canvas.getByRole('button', {
+    const cancel = await canvas.findByRole('button', {
       name: `Cancel job ${job.title}`,
     });
     const rem = Number.parseFloat(
@@ -406,7 +406,7 @@ export const Denied = {
   ...header('running'),
   parameters: { rights: { admin: false, actions: [], projects: null } },
   play: async ({ canvas }) => {
-    const cancel = canvas.getByRole('button', { name: 'Cancel job' });
+    const cancel = await canvas.findByRole('button', { name: 'Cancel job' });
     await expect(cancel).toHaveAttribute('aria-disabled', 'true');
     cancel.focus();
     const hint = await canvas.findByRole('tooltip');
@@ -430,7 +430,7 @@ export const InDialog = {
       <//>
       <${ConfirmHost} />`,
   play: async ({ canvas }) => {
-    const cancel = canvas.getByRole('button', { name: 'Cancel job' });
+    const cancel = await canvas.findByRole('button', { name: 'Cancel job' });
     const post = api.post;
     const send = fn(async () => ({}));
     api.post = send;

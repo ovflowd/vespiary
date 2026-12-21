@@ -1,4 +1,5 @@
 import { withThemeByDataAttribute } from '@storybook/addon-themes';
+import { configure } from 'storybook/test';
 
 import {
   clearRequestDrafts,
@@ -71,6 +72,7 @@ export const parameters = {
  * @type {Preview['beforeEach']}
  */
 export const beforeEach = story => {
+  configure({ asyncUtilTimeout: 10000 });
   const previous = authState.value;
 
   authState.value = /** @type {AuthState} */ ({

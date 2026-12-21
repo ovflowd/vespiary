@@ -349,7 +349,7 @@ it('distinguishes reviewer refusals from skipped tests and application failures'
 });
 
 it('approves complete converge reports with no findings and nothing else', () => {
-  const row = { created_by: 'review-autopilot' };
+  const row = { created_by: 'review-autopilot', reviewFiles: ['a'] };
   for (const { head: commit, text } of Object.values(convergeReports)) {
     assert.deepEqual(parseReview(row, text, commit, commit), {
       verdict: 'APPROVED',
@@ -407,5 +407,8 @@ it('approves complete converge reports with no findings and nothing else', () =>
   );
   assert.equal(minor.verdict, 'APPROVED');
   assert.equal(minor.minors.length, 1);
-  assert.equal(parseReview({}, text, commit, commit).verdict, 'review failed');
+  assert.equal(
+    parseReview({ reviewFiles: ['a'] }, text, commit, commit).verdict,
+    'review failed'
+  );
 });

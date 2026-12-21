@@ -40,6 +40,27 @@ it('matches only security entries, preserving bullet continuations and heading b
   assert.deepEqual(sectionsFor(release, 'missing', false), []);
 });
 
+it('recognizes security fix headings and ignores incidental Security references', () => {
+  const release = {
+    version: '1.0.2',
+    notes: [
+      '### Security fixes',
+      '- Restrict expired sessions',
+      '### Fixed',
+      '- Align the Security page tabs',
+      '- Link to the [Security documentation](docs/security.md)',
+      '- Address a security vulnerability in session handling',
+    ].join('\n'),
+  };
+  assert.deepEqual(sectionsFor(release, '', true), [
+    { label: 'Security', source: '- Restrict expired sessions' },
+    {
+      label: 'Fixed',
+      source: '- Address a security vulnerability in session handling',
+    },
+  ]);
+});
+
 it('compares prereleases and excludes unknown labels from new versions', () => {
   assert.ok(releaseOrder('v1.0.0-rc.10', '1.0.0-rc.2') > 0);
   assert.ok(releaseOrder('1.0.0-rc.10', '1.0.0') < 0);

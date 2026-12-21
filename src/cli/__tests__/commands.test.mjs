@@ -32,11 +32,7 @@ it('changes a queue target on daemons that only expose the POST route', async t 
       res.writeHead(404).end();
       return;
     }
-    const body = await readJson(req);
-    const target =
-      /** @type {{provider: string, model: string|null, effort: string|null}} */ (
-        body
-      );
+    const target = /** @type {Record<string, unknown>} */ (await readJson(req));
     requests.push(target);
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ id: 'j1', ...target }));
@@ -47,19 +43,24 @@ it('changes a queue target on daemons that only expose the POST route', async t 
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
 
-  const result = await cli([
-    'queue',
-    'model',
-    'j1',
-    'codex',
-    '--url',
-    `http://127.0.0.1:${address.port}`,
-    '--json',
-  ]);
-  assert.equal(result.code, 0, result.stderr);
-  const target = { provider: 'codex', model: null, effort: null };
-  assert.deepEqual(requests, [target]);
-  assert.deepEqual(result.json(), { id: 'j1', ...target });
+  const target = { provider: 'codex', model: null };
+  for (const effort of [undefined, 'high']) {
+    const result = await cli([
+      'queue',
+      'model',
+      'j1',
+      'codex',
+      ...(effort ? ['--effort', effort] : []),
+      '--url',
+      `http://127.0.0.1:${address.port}`,
+      '--json',
+    ]);
+    assert.equal(result.code, 0, result.stderr);
+    const expected = effort ? { ...target, effort } : target;
+    assert.deepEqual(requests.at(-1), expected);
+    assert.deepEqual(result.json(), { id: 'j1', ...expected });
+  }
+  assert.equal(requests.length, 2);
 });
 
 /**
@@ -666,6 +667,21 @@ describe('queue, jobs, requests, approvals and board', () => {
     assert.equal(second.title, 'Docs');
     const noProject = await fails(['queue', 'add', 'orphan']);
     assert.match(noProject, /project/);
+    const current = await json(['status']);
+    await ok(['nodes', 'drain', current.node.id]);
+    try {
+      const waiting = await json(['queue', 'ls', '--limit', '1']);
+      assert.deepEqual(waiting.held, {
+        total: 2,
+        reasons: { 'node draining': 2 },
+      });
+      const status = await json(['status']);
+      assert.deepEqual(status.held, waiting.held);
+      const text = await ok(['status']);
+      assert.match(text.stdout, /held.*node draining/);
+    } finally {
+      await ok(['nodes', 'undrain', current.node.id]);
+    }
     const listed = await json(['queue', 'ls']);
     assert.deepEqual(
       listed.jobs.map((/** @type {any} */ job) => job.id),
@@ -895,6 +911,7 @@ describe('swarm and orchestrator settings', () => {
     ]);
     await ok(['swarm', 'use', 'codex:gpt-5.5']);
     await ok(['swarm', 'max-jobs', '4']);
+    await ok(['config', 'set', 'swarm.review.paused', 'on']);
     await ok(['swarm', 'review', 'on']);
     await ok(['swarm', 'review', 'rounds', '2']);
     const { value: swarm } = await json(['swarm', 'show']);

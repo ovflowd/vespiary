@@ -125,10 +125,13 @@ export const USAGE_SETTLEMENT_FEATURE = 'usage-settlement';
  */
 export const MEMORY_POOL_FEATURE = 'memory-pool';
 
+export const TERMS_FEATURE = 'lease-terms';
+
 export const PRIMARY_FEATURES = Object.freeze([
   GIT_GRANTS_FEATURE,
   TUNNEL_OPS_FEATURE,
   NODE_NAME_FEATURE,
   USAGE_SETTLEMENT_FEATURE,
   MEMORY_POOL_FEATURE,
+  TERMS_FEATURE,
 ]);

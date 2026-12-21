@@ -211,6 +211,35 @@ describe('install service', () => {
     assert.ok(result.stdout.includes(`VESPIARY_HOME=${home}`));
   });
 
+  it('records a changed version silently when reinstalling the service', async t => {
+    const target = await startTestDaemon({ modules: [] });
+    t.after(() => target.stop());
+    const config = join(temp.dir, 'upgrade');
+    const bin = await fakeBin(config, { systemctl: 'exit 0' });
+    const key = 'codex:install';
+    const { kv } = target.services;
+    await kv.set('integration.terms', key, { version: 'old' });
+    const result = await cli(
+      [
+        'install',
+        'service',
+        '--home',
+        target.home,
+        '--systemd-user',
+        '--no-start',
+        '--json',
+      ],
+      { env: { ...env, XDG_CONFIG_HOME: config, PATH: `${bin}:${env.PATH}` } }
+    );
+    assert.equal(result.code, 0, result.stderr);
+    const previous = await kv.get('integration.terms', key);
+    assert.deepEqual(previous, { version: 'old' });
+    const deferred = await kv.get('integration.review', key);
+    assert.ok(deferred.version);
+    const notices = await pendingReviews(target.services);
+    assert.deepEqual(notices, []);
+  });
+
   it('prints the unit without touching the system', async () => {
     const result = await cli(
       [
@@ -657,8 +686,14 @@ describe('install agents', () => {
       version: 'old',
     });
     const changed = await cli(update, { env: caller });
-    assert.equal(changed.code, 1);
+    assert.equal(changed.code, 0, changed.stderr);
     assert.match(changed.stderr, /terms changed.*dashboard/);
+    const unused = await pendingReviews(daemon.services);
+    assert.deepEqual(unused, []);
+    await assert.rejects(
+      daemon.services.accounts.pick('codex'),
+      /terms acknowledgement/
+    );
     const pending = await pendingReviews(daemon.services);
     assert.ok(pending.some(item => item.id === 'install:codex'));
     const review = await cli(['terms', 'codex', '--json'], { env: target });

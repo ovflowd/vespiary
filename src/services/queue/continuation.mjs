@@ -1,4 +1,5 @@
 import { conflict, invalid } from '#core/errors.mjs';
+import { reviewBase } from '#src/review/contract.mjs';
 
 import { workRoot } from '../decisions.mjs';
 import { assertJobBranch, currentBranchRules } from '../job-branch.mjs';
@@ -81,7 +82,9 @@ const recordReview = (data, source) => {
       );
     }
     data.parentId = source?.id ?? data.parentId;
-    const commit = source && toJob(source).metadata.commit;
+    const work = source && toJob(source);
+    const commit = work?.metadata.commit;
+    data.metadata.reviewBase = work ? reviewBase(work) : null;
     data.metadata.reviewCommit = typeof commit === 'string' ? commit : null;
     data.metadata.reviewBaseRef = source?.base_ref ?? null;
     data.baseRef = typeof commit === 'string' ? commit : null;

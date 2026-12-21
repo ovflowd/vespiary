@@ -4,7 +4,7 @@ import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
 import { visibleProject } from '#api/auth/scope.mjs';
 import { authOf, idParams, queryFlag, validate } from '#api/helpers.mjs';
 import { effortLevels } from '#config/effort.mjs';
-import { invalid } from '#core/errors.mjs';
+import { conflict, invalid } from '#core/errors.mjs';
 import { signInQr, signInQrQuery } from '#core/qr.mjs';
 import { shellJoin, shellQuote } from '#core/shell.mjs';
 import { jobTotal, ownJobCapacity } from '#executor/capacity.mjs';
@@ -353,6 +353,13 @@ const registerLoginRoutes = (app, ctx, logins) => {
       const { id } = validate(idParams, request.params);
       const { method } = validate(loginStartBody, request.body);
       const account = await ctx.services.accounts.get(id);
+      const ready = await ctx.services.accounts.ready(
+        account.provider,
+        account.id
+      );
+      if (!ready) {
+        throw conflict('Review the account terms in the dashboard');
+      }
       const session = await logins.start(account, {
         method,
         owner: ownerOf(request),

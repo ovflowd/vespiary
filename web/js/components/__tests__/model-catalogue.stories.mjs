@@ -1,5 +1,6 @@
 import { expect, fn, waitFor, within, userEvent } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { location } from '../../lib/router.mjs';
 import { TERMS } from '../../lib/terms.mjs';
@@ -544,5 +545,59 @@ export const ReviewRemoval = {
       );
       await waitFor(() => expect(confirm).not.toHaveAttribute('open'));
     }
+  },
+};
+
+/** @type {StoryObj<typeof ModelCard>} */
+export const RetryPullProgress = {
+  beforeEach: () => {
+    const get = api.get;
+    const first = {
+      ...NODE,
+      node: { id: 'first', name: 'First node' },
+      pulls: [{ model: 'first-model', state: 'running' }],
+    };
+    const second = {
+      ...NODE,
+      node: { id: 'second', name: 'Second node' },
+      pulls: [{ model: 'second-model', state: 'running' }],
+    };
+    let failed = false;
+    api.get = async path => {
+      if (path === '/models') {
+        return { nodes: [first, second] };
+      }
+      if (path === '/models/catalogue') {
+        return { models: [] };
+      }
+      if (path === '/models?node=first' && !failed) {
+        failed = true;
+        throw new Error('Temporary connection failure');
+      }
+      const node = path === '/models?node=first' ? first : second;
+      return {
+        nodes: [{ ...node, pulls: [{ ...node.pulls[0], state: 'done' }] }],
+      };
+    };
+    return () => {
+      api.get = get;
+    };
+  },
+  render: () => html`<${ModelsPanel} />`,
+  play: async ({ canvas }) => {
+    const error = await canvas.findByText(
+      'Temporary connection failure',
+      {},
+      { timeout: 5000 }
+    );
+    await expect(error).toBeVisible();
+    await canvas.findByText('second-model', { selector: 'code' });
+    await expect(canvas.getByText('Pulling first-model')).toBeVisible();
+    await canvas.findByText(
+      'first-model',
+      { selector: 'code' },
+      { timeout: 7000 }
+    );
+    await expect(canvas.queryByText('Temporary connection failure')).toBeNull();
   },
 };

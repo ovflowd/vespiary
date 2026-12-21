@@ -39,14 +39,15 @@ export function structuredVerdict(raw, expected, actual) {
  * line. Without round history every finding is judged as a full review.
  * @param {unknown} raw - Whole provider response
  * @param {unknown} expected - Parent commit
- * @param {unknown} actual - Executor checkout */
-export function findingsVerdict(raw, expected, actual) {
+ * @param {unknown} actual - Executor checkout
+ * @param {unknown} paths - Executor diff */
+export function findingsVerdict(raw, expected, actual, paths) {
   const text = report.safeParse(raw).data;
   const reviewedSha = sha.safeParse(expected).data;
   if (!text || !reviewedSha || actual !== reviewedSha) {
     return;
   }
-  const findings = parseFindings(text, reviewedSha);
+  const findings = parseFindings(text, reviewedSha, paths);
   if (!findings) {
     return;
   }

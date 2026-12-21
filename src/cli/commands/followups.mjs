@@ -15,6 +15,10 @@ export function registerFollowupCommands(io, program) {
     .argument('[id]', 'follow-up ID')
     .option('--reason <text>', 'dismissal reason')
     .option('--issue', 'create an issue on the project’s connected git host')
+    .option(
+      '--confirmed-missing',
+      'allow another issue creation after verifying the previous issue is absent'
+    )
     .option('--dismissed', 'include dismissed follow-ups')
     .option('--after <id>', 'list the page after this ID');
   bind(io, clientOptions(command), async (ctx, action, id) => {
@@ -34,6 +38,7 @@ export function registerFollowupCommands(io, program) {
       reason: ctx.opts.reason,
       ids: id?.split(',') ?? [],
       issue: Boolean(ctx.opts.issue),
+      confirmedMissing: Boolean(ctx.opts.confirmedMissing),
     });
     ctx.out.result(result, value =>
       ctx.out.line(value.markdown ?? JSON.stringify(value, null, 2))
@@ -44,8 +49,13 @@ export function registerFollowupCommands(io, program) {
 /** @param {Awaited<ReturnType<import('../types.d.ts').CommandContext['client']>>} client - API
  * @param {string} action - Subcommand
  * @param {string} path - Encoded record route
- * @param {{query:URLSearchParams,reason?:string,ids:string[],issue:boolean}} options - Listing and export options */
-function execute(client, action, path, { query, reason, ids, issue }) {
+ * @param {{query:URLSearchParams,reason?:string,ids:string[],issue:boolean,confirmedMissing:boolean}} options - Listing and export options */
+function execute(
+  client,
+  action,
+  path,
+  { query, reason, ids, issue, confirmedMissing }
+) {
   switch (action) {
     case 'metrics':
       return client.get('/review/metrics');
@@ -58,7 +68,10 @@ function execute(client, action, path, { query, reason, ids, issue }) {
     case 'dismiss':
       return client.post(`${path}/dismiss`, { reason });
     case 'export':
-      return client.post(`${path}/export`, { issue });
+      return client.post(`${path}/export`, {
+        issue,
+        ...(confirmedMissing && { confirmedMissing }),
+      });
     default:
       throw invalid('Expected ls, show, dismiss, job, export or metrics');
   }

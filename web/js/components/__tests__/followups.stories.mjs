@@ -226,3 +226,17 @@ export const DismissalDrafts = {
     }
   },
 };
+
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const FilterAfterResize = {
+  render: Many.render,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.selectOptions(canvas.getByLabelText('Rows per page'), '10');
+    await userEvent.click(canvas.getByRole('button', { name: 'Next' }));
+    await canvas.findByText('11–20 of 28');
+    await userEvent.type(canvas.getByLabelText('Search'), 'draft-loss');
+    await canvas.findByText('1–10 of 14');
+    await userEvent.click(canvas.getByRole('button', { name: 'Next' }));
+    await canvas.findByText('11–14 of 14');
+  },
+};

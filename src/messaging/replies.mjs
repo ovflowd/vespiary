@@ -263,6 +263,17 @@ const chatOf = reply => {
   return `${reply.channelId}:${chat}`;
 };
 
+/** @param {ChannelRuntime|null} runtime - Channel after terms review
+ * @param {number} at - Original reply timestamp
+ */
+const deliveryStart = (runtime, at) => {
+  const hold = runtime?.reviewHold;
+  if (!hold || at >= hold.until) {
+    return at;
+  }
+  return hold.until - Math.max(0, hold.from - at);
+};
+
 /**
  * Delivers every undelivered chat reply once, oldest first.
  *
@@ -274,6 +285,10 @@ const sweepOnce = async deps => {
   const replies = await services.requests.undeliveredReplies({
     source: 'chat',
     includeDashboard: hub.runtime(WEB_CHANNEL_ID)?.platform?.platform === 'web',
+    heldChannels: hub
+      .runtimes()
+      .filter(r => r.awaitingReview)
+      .map(r => r.id),
     limit: REPLY_BATCH,
   });
   /**
@@ -299,7 +314,9 @@ const sweepOnce = async deps => {
       continue;
     }
 
-    if (clock.now() - reply.at > REPLY_MAX_AGE_MS) {
+    const runtime = hub.runtime(reply.channelId);
+    const since = deliveryStart(runtime, reply.at);
+    if (clock.now() - since > REPLY_MAX_AGE_MS) {
       log.warn(
         { requestId: reply.requestId },
         'reply too old to send, skipped'

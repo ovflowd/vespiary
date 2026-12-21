@@ -1,3 +1,4 @@
+import { useState } from 'preact/hooks';
 import { expect, fn, userEvent, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
@@ -119,5 +120,49 @@ export const MemberProfile = {
     await expect(
       canvas.getByRole('switch', { name: 'Telegram' })
     ).toBeEnabled();
+  },
+};
+
+/** Render each Profile tab with the same signed-in member. */
+const MemberRecordsDemo = () => {
+  const [sessions, showSessions] = useState(false);
+  return html`<button onClick=${() => showSessions(true)}>Show sessions</button>
+    <${ProfilePage} sessions=${sessions} />`;
+};
+
+/** @type {StoryObj<typeof DeliverySettings>} */
+export const MemberRecords = {
+  parameters: MemberProfile.parameters,
+  beforeEach: () => {
+    const get = api.get;
+    const person = {
+      id: 'person_story',
+      name: 'Claudio',
+      roles: ['member'],
+      identities: {},
+    };
+    api.get = async () => ({
+      person,
+      passkeys: [{ id: 'key-1', label: 'Desk passkey' }],
+      sessions: [
+        { id: 'session-1', person, credentialId: 'key-1', current: true },
+      ],
+    });
+    return () => {
+      api.get = get;
+    };
+  },
+  render: () => html`<${MemberRecordsDemo} />`,
+  play: async ({ canvas, userEvent: interact }) => {
+    const passkey = await canvas.findByText('Desk passkey');
+    await expect(passkey).toBeVisible();
+    await interact.click(canvas.getByRole('button', { name: 'Show sessions' }));
+    await canvas.findByText('Desk passkey');
+    await expect(canvas.getByText('this browser')).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', {
+        name: /sign out|end session|add a passkey/i,
+      })
+    ).toBeNull();
   },
 };

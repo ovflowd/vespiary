@@ -432,6 +432,9 @@ export class Hub {
           void this.reconcile();
         }
       }),
+      events.on('integration.terms', () => {
+        void this.reconcile();
+      }),
       events.on('request.replied', () => this.#sweepInBackground())
     );
     this.#progress.start();

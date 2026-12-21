@@ -1,3 +1,5 @@
+import { readyForUse } from '#services/terms.mjs';
+
 import {
   RESTART_BASE_MS,
   RESTART_MAX_DOUBLINGS,
@@ -187,4 +189,46 @@ export const channelView = (config, runtime) => {
     status: config.enabled ? (state ?? 'stopped') : 'disabled',
     ...live,
   };
+};
+
+/**
+ * Resolves a channel's secret references.
+ *
+ * @param {import('#services/types.d.ts').Services} services - Secrets
+ * @param {ChannelConfig} config - Channel settings
+ * @returns {Promise<Record<string, string>>} Plaintext secrets that resolved
+ * to a value
+ */
+export async function resolveSecrets(services, config) {
+  /** @type {Record<string, string>} */
+  const secrets = {};
+
+  for (const [key, ref] of Object.entries(config.secrets)) {
+    const value = await services.secrets.resolve(ref);
+
+    if (value) {
+      secrets[key] = value;
+    }
+  }
+
+  return secrets;
+}
+
+/** Keep the runtime registered while the owner's review holds delivery.
+ * @param {import('#services/types.d.ts').Services} services - Receipts
+ * @param {ChannelRuntime} runtime - Connecting channel
+ */
+export const channelReady = async ({ kv }, runtime) => {
+  const { platform, id } = runtime.config;
+  runtime.awaitingReview = true;
+  const ready = await readyForUse(kv, platform, id);
+  if (ready) {
+    const receipt = await kv.get('integration.terms', `${platform}:${id}`);
+    runtime.reviewHold =
+      receipt?.heldAt === undefined
+        ? undefined
+        : { from: receipt.heldAt, until: receipt.at };
+    runtime.awaitingReview = false;
+  }
+  return ready;
 };

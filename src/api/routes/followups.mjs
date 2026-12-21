@@ -38,6 +38,12 @@ export const jobInput = z.strictObject({
 });
 export const exportInput = z.strictObject({
   issue: z.boolean().default(false),
+  confirmedMissing: z
+    .boolean()
+    .optional()
+    .describe(
+      'Only after checking that an earlier export did not create an issue. Allows another POST if reconciliation still finds no marker.'
+    ),
 });
 
 /** @param {RouteContext} ctx - Routes
@@ -69,24 +75,7 @@ export async function registerFollowupRoutes(app, ctx) {
         );
       },
     },
-    {
-      method: 'POST',
-      url: '/followups/:id/export',
-      preHandler: requireAdmin(),
-      /** @param context - Services
-       * @param request - HTTP request */
-      async handler(context, request) {
-        const auth = authOf(request);
-        const scope = await scopeFor(context, auth);
-        const { id } = validate(idParams, request.params);
-        const { issue } = validate(exportInput, request.body);
-        if (issue) {
-          return exportIssue(context, scope, id, auth.actor);
-        }
-        const item = await context.services.followups.get(scope, id);
-        return { markdown: followupText(item) };
-      },
-    },
+    exportRoute,
     metricsRoute,
   ]);
 }
@@ -183,3 +172,29 @@ const registryRoutes = [
     },
   },
 ];
+
+/** @type {Parameters<typeof mountRoutes<RouteContext>>[2][number]} */
+const exportRoute = {
+  method: 'POST',
+  url: '/followups/:id/export',
+  preHandler: requireAdmin(),
+  /** @param context - Services
+   * @param request - HTTP request */
+  async handler(context, request) {
+    const auth = authOf(request);
+    const scope = await scopeFor(context, auth);
+    const { id } = validate(idParams, request.params);
+    const { issue, confirmedMissing } = validate(
+      exportInput,
+      request.body ?? {}
+    );
+    if (issue) {
+      return exportIssue(context, scope, id, {
+        actor: auth.actor,
+        confirmedMissing,
+      });
+    }
+    const item = await context.services.followups.get(scope, id);
+    return { markdown: followupText(item) };
+  },
+};

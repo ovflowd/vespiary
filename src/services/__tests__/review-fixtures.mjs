@@ -14,18 +14,23 @@ const changes = `${defect}\n${note}\nVERDICT: CHANGES REQUESTED ${head}`;
 /** @param {TestServices} t - Test store
  * @param {Record<string,unknown>} [review] - Project options
  * @param {string} [branch] - Work branch
- * @param {string} [title] - Original work title */
-async function setup(t, review = {}, branch = 'topic', title = 'work') {
+ * @param {{checkout?:{commit:string,baseCommit?:string},title?:string}} [options] - Root checkout and original work title */
+async function setup(t, review = {}, branch = 'topic', options = {}) {
   const { queue, projects } = t.services;
   const project = await createProject(t.services);
   await projects.update(project.id, {
     providerOverrides: { review: { convergence: 'strict', ...review } },
   });
   const job = await queue.enqueue(
-    { project: project.id, title, prompt: 'edit', branch },
+    {
+      project: project.id,
+      title: options.title ?? 'work',
+      prompt: 'edit',
+      branch,
+    },
     by
   );
-  await finish(t, 'done', { commit: head });
+  await finish(t, 'done', options.checkout ?? { commit: head });
   return job;
 }
 /** @param {TestServices} t - Test store
@@ -38,7 +43,10 @@ async function finish(t, text, metadata = { baseCommit: head }) {
   return queue.complete(job.id, job.leaseToken, {
     resultSummary: text.slice(0, 20),
     resultText: text,
-    metadata,
+    metadata:
+      job.kind === 'review'
+        ? { reviewFiles: ['src/feature.mjs'], ...metadata }
+        : metadata,
   });
 }
 

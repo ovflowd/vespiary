@@ -14,6 +14,8 @@ import {
   createRuntime,
   fingerprintOf,
   isLinked,
+  channelReady,
+  resolveSecrets,
   restartDelay,
   statusOf,
 } from './channel-runtime.mjs';
@@ -152,6 +154,9 @@ export class ChannelSet {
 
       if (next && fingerprintOf(next) === runtime.fingerprint) {
         runtime.config = next;
+        if (runtime.awaitingReview && !runtime.manualDown) {
+          await this.restart(runtime);
+        }
         continue;
       }
 
@@ -472,29 +477,6 @@ export class ChannelSet {
   }
 
   /**
-   * Resolves a channel's secret references.
-   *
-   * @param {ChannelConfig} config - Channel settings
-   * @returns {Promise<Record<string, string>>} Plaintext secrets that resolved
-   * to a value
-   */
-  async #resolveSecrets(config) {
-    const { services } = this.#deps.ctx;
-    /** @type {Record<string, string>} */
-    const secrets = {};
-
-    for (const [key, ref] of Object.entries(config.secrets)) {
-      const value = await services.secrets.resolve(ref);
-
-      if (value) {
-        secrets[key] = value;
-      }
-    }
-
-    return secrets;
-  }
-
-  /**
    * The adapter factory for a platform: the override from the options, else the
    * bundled adapter, loaded lazily.
    *
@@ -562,7 +544,12 @@ export class ChannelSet {
    */
   async #startPlatform(runtime) {
     const { config } = runtime;
-    const secrets = await this.#resolveSecrets(config);
+    const ready = await channelReady(this.#deps.ctx.services, runtime);
+    if (!ready) {
+      await this.#setStatus(runtime, 'stopped', 'Waiting for terms review');
+      return;
+    }
+    const secrets = await resolveSecrets(this.#deps.ctx.services, config);
     const missing = PLATFORM_SPECS[config.platform].secrets.filter(
       key => !secrets[key]
     );

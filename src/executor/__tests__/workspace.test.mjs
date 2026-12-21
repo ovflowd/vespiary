@@ -80,6 +80,9 @@ const project = source =>
 describe('job workspaces', () => {
   it('pins a detached review even when the branch moves and rejects a missing commit', async t => {
     const { source, manager } = await setup(t);
+    const reviewBase = git(source, ['rev-parse', 'HEAD']);
+    await writeFile(join(source, 'README.md'), 'changed');
+    git(source, ['commit', '-am', 'reviewed']);
     const reviewCommit = git(source, ['rev-parse', 'HEAD']);
     git(source, ['commit', '--allow-empty', '-m', 'later']);
     const review = job('j_review', {
@@ -87,9 +90,10 @@ describe('job workspaces', () => {
       mode: 'ro',
       parentId: 'j_work',
       baseRef: 'main',
-      metadata: { reviewCommit },
+      metadata: { reviewCommit, reviewBase },
     });
     const tree = await manager.prepare(review, project(source));
+    assert.deepEqual(tree.reviewFiles, ['README.md']);
     assert.equal(git(tree.cwd, ['rev-parse', 'HEAD']), reviewCommit);
     assert.equal(git(tree.cwd, ['branch', '--show-current']), '');
     await writeFile(join(tree.cwd, 'README.md'), 'previous attempt');

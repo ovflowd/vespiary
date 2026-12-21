@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 
+import { TERMS } from '#web/lib/terms.mjs';
 /** @param {import('./types.d.ts').TestDaemon} daemon - Local owner socket
  * @param {string} kind - Kind about to be connected
  */
@@ -13,4 +14,18 @@ export const acknowledge = async (daemon, kind) => {
     await response.json()
   );
   return { accepted: true, challengeId, termsVersion };
+};
+
+/** Set up an account whose owner has already reviewed this version.
+ * @param {import('#services/types.d.ts').Services} services - Fixture
+ * @param {Parameters<typeof services.accounts.create>[0]} input - Account
+ */
+export const reviewedAccount = async (services, input) => {
+  const account = await services.accounts.create(input);
+  await services.kv.set(
+    'integration.terms',
+    `${account.provider}:${account.id}`,
+    { version: TERMS[account.provider].version, person: 'Owner', at: 1 }
+  );
+  return account;
 };

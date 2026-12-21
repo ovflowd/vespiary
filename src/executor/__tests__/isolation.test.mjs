@@ -7,19 +7,30 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { pathExists } from '#core/fs.mjs';
+import { withTimeout } from '#core/schedule.mjs';
 import { accountHome } from '#providers/accounts.mjs';
+import { WAIT_TIMEOUT_MS } from '#test/constants.mjs';
 import {
-  createExecutorHarness,
+  createExecutorHarness as harness,
   createSourceRepo,
   isAlive,
-  waitForState,
 } from '#test/executor.mjs';
-import { useFixtureUmask } from '#test/host.mjs';
+import { skipUnless, useFixtureUmask } from '#test/host.mjs';
+import { socketPath } from '#test/socket.mjs';
 import { runSqlitePeer } from '#test/sqlite-peer.mjs';
+import { reviewedAccount } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { STOP_FILE } from '../constants.mjs';
 import { stateFile } from '../state.mjs';
+
+// The fake launcher shares the host's real agent slice on a Vespiary runner.
+// Keep unrelated jobs' PSI out of the simulated host's admission decisions.
+const createExecutorHarness = async () => {
+  const h = await harness();
+  await h.services.settings.update('swarm', { memory: { pressureAvg10: 100 } });
+  return h;
+};
 
 const LAUNCHER_ENTRY = new URL(
   './fixtures/agent-launcher-entry.mjs',
@@ -72,13 +83,60 @@ async function enqueueJob(h, agentEnv) {
   );
 }
 
+// A job can read its own descriptors even when /proc uses host PIDs.
+const fdInfo = await readFile('/proc/self/fdinfo/0', 'utf8').catch(() => null);
+const lockSkip =
+  process.platform === 'linux'
+    ? skipUnless(
+        fdInfo !== null,
+        'requires readable /proc/self/fdinfo for SQLite locks'
+      )
+    : 'requires Linux SQLite lock inspection';
+
+/**
+ * Subscribe before reading so even a job that finishes during setup is seen.
+ * @param {import('#test/types.d.ts').ExecutorHarness} h - Local event source
+ * @param {string} id - Job being exercised
+ * @param {'running'|'succeeded'} [target] - Expected transition
+ */
+async function waitForJob(h, id, target = 'succeeded') {
+  const terminal = ['succeeded', 'failed', 'parked', 'cancelled'];
+  const { promise, resolve } = Promise.withResolvers();
+  const off = h.events.on('job.*', event => {
+    if (event.subjectId !== id) {
+      return;
+    }
+    if (
+      (target === 'running' && event.type === 'job.started') ||
+      terminal.some(state => event.type === `job.${state}`)
+    ) {
+      resolve(true);
+    }
+  });
+  try {
+    let job = await h.services.jobs.get(id);
+    if (job.state !== target && !terminal.includes(job.state)) {
+      await withTimeout(promise, WAIT_TIMEOUT_MS);
+      job = await h.services.jobs.get(id);
+    }
+    assert.equal(
+      job.state,
+      target,
+      `waiting for isolated job ${id} to reach ${target} (last state ${job.state}) ${job.error ?? ''}`
+    );
+    return job;
+  } finally {
+    off();
+  }
+}
+
 describe('isolated executor (executor.agentUser)', () => {
   useFixtureUmask();
   const uid = typeof process.getuid === 'function' ? process.getuid() : 0;
 
   it('runs a job through the agent launcher and shares only what the agent needs', async t => {
     const h = await createExecutorHarness();
-    const socket = join(h.paths.home, 'launch.sock');
+    const socket = socketPath(h.paths.home, 'launch.sock');
     const server = await startAgentLauncher(socket, h.paths.home);
     await h.services.settings.update('mergeQueue', {
       checks: [
@@ -99,12 +157,7 @@ describe('isolated executor (executor.agentUser)', () => {
       await h.cleanup();
     });
     await executor.start();
-    const done = await waitForState(h.services, job.id, [
-      'succeeded',
-      'failed',
-      'parked',
-    ]);
-    assert.equal(done.state, 'succeeded', done.error ?? '');
+    const done = await waitForJob(h, job.id);
     assert.equal(done.metadata.launcher, 'isolated');
     assert.equal(done.metadata.gatePassed, true);
     const jobDir = await stat(h.paths.job(job.id).dir);
@@ -123,10 +176,10 @@ describe('isolated executor (executor.agentUser)', () => {
 
   it('lends a job its own account home and keeps only the login it refreshed', async t => {
     const h = await createExecutorHarness();
-    const socket = join(h.paths.home, 'launch.sock');
+    const socket = socketPath(h.paths.home, 'launch.sock');
     const server = await startAgentLauncher(socket, h.paths.home);
     const refreshed = '{"claudeAiOauth":{"accessToken":"new"}}';
-    const account = await h.services.accounts.create({
+    const account = await reviewedAccount(h.services, {
       provider: 'claude',
       label: 'login',
       authKind: 'cli_login',
@@ -147,12 +200,7 @@ describe('isolated executor (executor.agentUser)', () => {
       await h.cleanup();
     });
     await executor.start();
-    const done = await waitForState(h.services, job.id, [
-      'succeeded',
-      'failed',
-      'parked',
-    ]);
-    assert.equal(done.state, 'succeeded', done.error ?? '');
+    await waitForJob(h, job.id);
     const login = await readFile(join(own, '.credentials.json'), 'utf8');
     assert.equal(login, refreshed);
     const planted = await pathExists(join(own, 'settings.json'));
@@ -174,7 +222,7 @@ describe('isolated executor (executor.agentUser)', () => {
 
   it('runs its git in a shared clone with the git dir pinned, whatever an agent adds to it', async t => {
     const h = await createExecutorHarness();
-    const socket = join(h.paths.home, 'launch.sock');
+    const socket = socketPath(h.paths.home, 'launch.sock');
     const server = await startAgentLauncher(socket, h.paths.home);
     const source = await createSourceRepo();
     h.track(source);
@@ -206,12 +254,7 @@ describe('isolated executor (executor.agentUser)', () => {
       );
     await executor.start();
     const first = await enqueue();
-    const cloned = await waitForState(h.services, first.id, [
-      'succeeded',
-      'failed',
-      'parked',
-    ]);
-    assert.equal(cloned.state, 'succeeded', cloned.error ?? '');
+    await waitForJob(h, first.id);
     const repoDir = h.paths.repo('cloned');
     const repo = await stat(repoDir);
     assert.equal(
@@ -227,19 +270,16 @@ describe('isolated executor (executor.agentUser)', () => {
     );
     const second = await enqueue();
     await executor.poke();
-    const done = await waitForState(h.services, second.id, [
-      'succeeded',
-      'failed',
-      'parked',
-    ]);
-    assert.equal(done.state, 'succeeded', done.error ?? '');
+    await waitForJob(h, second.id);
   });
 
   it('cancels an isolated job through its stop file', async t => {
     const h = await createExecutorHarness();
-    const socket = join(h.paths.home, 'launch.sock');
+    const socket = socketPath(h.paths.home, 'launch.sock');
     const server = await startAgentLauncher(socket, h.paths.home);
-    const job = await enqueueJob(h, { FAKE_AGENT_SLEEP_MS: '20000' });
+    const pause = join(h.paths.home, 'pause');
+    await writeFile(pause, '');
+    const job = await enqueueJob(h, { FAKE_AGENT_PAUSE_FILE: pause });
     const umask = process.umask(0o007);
     const executor = h.executor({ isolation: { socket, uid } });
     t.after(async () => {
@@ -249,7 +289,7 @@ describe('isolated executor (executor.agentUser)', () => {
       await h.cleanup();
     });
     await executor.start();
-    await waitForState(h.services, job.id, ['running']);
+    await waitForJob(h, job.id, 'running');
     /** @type {number | null} */
     let agentPid = null;
     await waitUntil(
@@ -289,7 +329,7 @@ describe('isolated executor (executor.agentUser)', () => {
 
   it('leases nothing while the agent launcher runs as another user than configured', async t => {
     const h = await createExecutorHarness();
-    const socket = join(h.paths.home, 'launch.sock');
+    const socket = socketPath(h.paths.home, 'launch.sock');
     const server = await startAgentLauncher(socket, h.paths.home);
     const job = await enqueueJob(h, {});
     const umask = process.umask(0o007);
@@ -315,10 +355,10 @@ describe('isolated executor (executor.agentUser)', () => {
 
   it(
     "closes the home without opening the store's files, so SQLite keeps its locks",
-    { skip: process.platform !== 'linux' },
+    { skip: lockSkip },
     async t => {
       const h = await createExecutorHarness();
-      const socket = join(h.paths.home, 'launch.sock');
+      const socket = socketPath(h.paths.home, 'launch.sock');
       const server = await startAgentLauncher(socket, h.paths.home);
       const store = String(h.storePath);
       const umask = process.umask(0o007);

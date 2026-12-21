@@ -12,6 +12,7 @@ import {
   waitForState,
 } from '#test/executor.mjs';
 import { writeReviewDependency } from '#test/review-dependency.mjs';
+import { reviewedAccount } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { pushJob } from '../push-job.mjs';
@@ -584,7 +585,7 @@ describe('executor lifecycle', () => {
       await executor.stop();
       await h.cleanup();
     });
-    const account = await h.services.accounts.create({
+    const account = await reviewedAccount(h.services, {
       provider: 'claude',
       label: 'main',
       authKind: 'api_key',
@@ -631,7 +632,7 @@ describe('executor lifecycle', () => {
       await executor.stop();
       await h.cleanup();
     });
-    const account = await h.services.accounts.create({
+    const account = await reviewedAccount(h.services, {
       provider: 'claude',
       label: 'main',
       authKind: 'api_key',

@@ -18,8 +18,11 @@ import { gateCheck } from '#cli/doctor/environment.mjs';
 import { accountHome } from '#providers/accounts.mjs';
 import { createClaudeAdapter } from '#providers/claude/index.mjs';
 import { readStatusLineWindows } from '#providers/claude/status-line.mjs';
+import { createCodexAdapter } from '#providers/codex/index.mjs';
 import { createProject } from '#test/services.mjs';
+import { reviewedAccount } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
+import { TERMS } from '#web/lib/terms.mjs';
 
 import { LAUNCHER_PATH } from '../launch.mjs';
 import { ADVERSARIAL_PANES } from './fixtures/adversarial-panes.mjs';
@@ -388,6 +391,37 @@ describe('orchestrator controller (tmux mode)', () => {
     });
   }
 
+  it('preserves a multiline Codex composer through upgrade and terms review', async () => {
+    await h.orchestrator.stop();
+    const account = await h.services.accounts.create({
+      label: 'work',
+      provider: 'codex',
+      authKind: 'cli_login',
+    });
+    await h.services.settings.update('orchestrator', {
+      provider: 'codex',
+      account: account.id,
+    });
+    h.provider.paneHints = createCodexAdapter().paneHints;
+    const draft = fixture('codex-idle-composer').replace(
+      /› .+Ask Codex.*/u,
+      '› keep this\n  second line'
+    );
+    h.tmux.state.alive = true;
+    h.tmux.state.pane = draft;
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    const paused = await h.orchestrator.status();
+    assert.equal(paused.state, 'needs_setup');
+    await h.services.kv.set('integration.terms', `codex:${account.id}`, {
+      version: TERMS.codex.version,
+    });
+    await h.orchestrator.tick();
+    assert.equal(h.tmux.state.pane, draft);
+    assert.deepEqual(h.tmux.typed, []);
+    assert.equal(h.tmux.sessions.length, 0);
+  });
+
   it('adopts a session that is already running instead of starting another', async () => {
     await h.orchestrator.tick();
     await h.orchestrator.stop();
@@ -652,7 +686,7 @@ describe('orchestrator controller (tmux mode)', () => {
     h.tmux.state.pane =
       ' Select login method:\n\n ❯ 1. Claude account with subscription\n';
     await h.orchestrator.tick();
-    const account = await h.services.accounts.create({
+    const account = await reviewedAccount(h.services, {
       provider: 'claude',
       label: 'login',
       authKind: 'cli_login',
@@ -701,7 +735,7 @@ describe('orchestrator controller (tmux mode)', () => {
 
   it('leaves a session alone when its CLI login is written as its own sign-in screen ends', async () => {
     h.provider.loginFiles = ['.credentials.json'];
-    const account = await h.services.accounts.create({
+    const account = await reviewedAccount(h.services, {
       provider: 'claude',
       label: 'login',
       authKind: 'cli_login',
@@ -738,7 +772,7 @@ describe('orchestrator controller (tmux mode)', () => {
 
   it('restarts onto another account once its own account is disabled', async () => {
     h.provider.loginFiles = ['.credentials.json'];
-    const own = await h.services.accounts.create({
+    const own = await reviewedAccount(h.services, {
       provider: 'claude',
       label: 'login',
       authKind: 'cli_login',
@@ -1138,6 +1172,19 @@ describe('orchestrator controller (tmux mode)', () => {
     assert.equal(typedLines(h).length, 2);
     assert.equal(alertsOf(h, 'orchestrator.nudge_pending').length, 1);
     assert.equal(alertsOf(h, 'orchestrator.stale').length, 0);
+  });
+
+  it('excludes unconfirmed approvals from doctor escalation', async () => {
+    await h.orchestrator.tick();
+    const refs = await decideSix(h);
+    for (const ref of refs) {
+      h.orchestrator.tmuxDriver.unconfirmed.add(ref);
+    }
+    await h.orchestrator.tick();
+    h.clock.advance(16 * MIN);
+    await h.orchestrator.tick();
+    assert.deepEqual(h.orchestrator.runtime.guard.doctor?.waiting, {});
+    assert.deepEqual(typedLines(h), []);
   });
 
   it('delivers the sixth decision on a later wake', async () => {
@@ -2032,7 +2079,7 @@ describe('orchestrator controller (headless mode)', () => {
 
 /** @param {Harness} h @param {string} label */
 const addAccount = (h, label) =>
-  h.services.accounts.create({
+  reviewedAccount(h.services, {
     provider: 'claude',
     label,
     authKind: 'api_key',

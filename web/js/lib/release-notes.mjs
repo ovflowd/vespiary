@@ -5,7 +5,10 @@ import { compareVersions } from './version-order.mjs';
 
 const versionHeading =
   /^##\s+\[?v?(Unreleased|\d+\.\d+\.\d+[\w.+-]*)\]?(?:\s+(?:-\s*|\()?(\d{4}-\d{2}-\d{2})\)?)?\s*$/i;
-const sectionHeading = /^#{2,4}\s+(Added|Changed|Fixed|Security)\s*:?\s*$/i;
+const sectionHeading =
+  /^(Added|Changed|Fixed|Security(?:\s+(?:fixes|updates|patches|advisories))?)\s*:?\s*$/i;
+const securityEntry =
+  /\b(?:security\s+(?:fix(?:es)?|patch(?:es)?|updates?|advisories|advisory|issues?|hardening)|CVE-\d{4}-\d+|GHSA-[\w-]+|vulnerabilit(?:y|ies))\b/i;
 
 /**
  * Split only at headings outside fenced examples, retaining all other Markdown.
@@ -80,7 +83,9 @@ export const sectionsFor = (release, query, security) => {
   const term = query.trim().toLowerCase();
   const notes = release.notes ?? '';
   return split(notes, /^#{1,4}\s+(.+?)\s*$/).flatMap(({ name, lines }) => {
-    const label = sectionHeading.exec(`### ${name}`)?.[1] ?? '';
+    const heading = sectionHeading.exec(name)?.[1] ?? '';
+    const isSecurity = /^security\b/i.test(heading);
+    const label = isSecurity ? 'Security' : heading;
     const match = `${release.version} ${name}`.toLowerCase().includes(term);
     const body = lines.join('\n').trim();
     const filtered = body
@@ -88,11 +93,7 @@ export const sectionsFor = (release, query, security) => {
       .filter(
         entry =>
           (match || entry.toLowerCase().includes(term)) &&
-          (!security ||
-            /^security$/i.test(label) ||
-            /\b(?:security|CVE-\d{4}-\d+|GHSA-[\w-]+|vulnerabilit(?:y|ies))\b/i.test(
-              entry
-            ))
+          (!security || isSecurity || securityEntry.test(entry))
       )
       .join('')
       .trim();

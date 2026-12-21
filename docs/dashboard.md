@@ -104,8 +104,8 @@ Requests shows their own requests only, since the orchestrator's answers may men
 The Orchestrator page, with its board, covers every project, so the sidebar leaves it out for them
 and a link to it shows that they have no access, and they can't connect an MCP client. Someone
 whose permissions name no project reads every project's jobs, approvals and requests. The Queue job
-dialog offers only the projects they may queue in. They can't see or manage their own passkeys and
-sessions, or add a passkey for a new device: an owner sends them an invite for that
+dialog offers only the projects they may queue in. Members can view their own passkeys and
+sessions in Profile. Owners manage passkeys and sessions and send new-device invites
 ([security](security.md#the-dashboard)).
 
 ## Status label typography

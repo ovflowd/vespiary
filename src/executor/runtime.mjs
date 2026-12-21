@@ -6,7 +6,8 @@ import { createSourceTools } from '#sources/tools.mjs';
 import { EXECUTOR_DEFAULTS, KILL_SLACK_MS } from './constants.mjs';
 import { createGitGrants } from './git-access.mjs';
 import { gitEnvironmentFrom } from './git.mjs';
-import { sampleCapacityHost } from './pool.mjs';
+import { poolGroup } from './pool-cgroup.mjs';
+import { sampleCapacityHost, sampleSlice } from './pool.mjs';
 import { createWorkspaceManager } from './workspace.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -111,7 +112,9 @@ export const createRuntime = (ctx, options, { release }) => {
     git: createGitGrants(ctx, options.git),
     usage: getUsage(ctx),
     baseEnv,
+    getSlice: options.getSlice ?? poolGroup,
     sampleCapacityHost: options.sampleCapacityHost ?? sampleCapacityHost,
+    sampleSlice: options.sampleSlice ?? sampleSlice,
     gitEnvironment,
     sourceTools: options.sourceTools ?? createSourceTools(),
     workspaces: createWorkspaceManager({

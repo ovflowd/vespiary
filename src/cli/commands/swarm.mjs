@@ -35,7 +35,10 @@ import { parseProviderSpec } from '../values.mjs';
  */
 const reviewPatch = (action, value) => {
   if (action === 'on' || action === 'off') {
-    return { review: { enabled: action === 'on' } };
+    return {
+      review:
+        action === 'on' ? { enabled: true, paused: false } : { enabled: false },
+    };
   }
 
   if (action === 'rounds') {

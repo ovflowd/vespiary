@@ -23,6 +23,7 @@ export interface Workspace {
   gitDir: string | null;
   /** Null for detached (ro) worktrees and plain folders. */
   branch: string | null;
+  reviewFiles?: string[];
   baseCommit: string | null;
   baseUpdate?: string;
   integratedTree?: string;
@@ -34,6 +35,7 @@ export type WorktreeRef = Pick<Workspace, 'root' | 'commonDir' | 'gitDir'>;
 
 export interface AddedWorktree {
   branch: string | null;
+  reviewFiles?: string[];
   baseCommit: string;
   created: boolean;
   gitDir: string;

@@ -146,6 +146,9 @@ export const fill = async runtime => {
       gpuCapacity: runtime.ctx.config.cluster.gpuCapacity,
       labels: runtime.ctx.config.cluster.labels,
       unavailable,
+      ...('remote' in runtime.queue && {
+        accounts: runtime.ctx.services.accounts,
+      }),
       providerLimits: limits,
       memory: { free: pool.free, ceiling: pool.ceiling, auto: pool.auto },
       /** @param {number} estimate - Reservation blocked by available memory */

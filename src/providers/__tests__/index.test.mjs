@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { startTestDaemon } from '#test/daemon.mjs';
+import { reviewedAccount } from '#test/terms.mjs';
 
 import { accountHome } from '../accounts.mjs';
 import { createProvidersModule } from '../index.mjs';
@@ -116,7 +117,7 @@ printf '#!/bin/sh\\necho 1.0.0\\n' > "$HOME/.local/bin/copilot"
       method: 'PATCH',
       body: { codex: { command: codex } },
     });
-    const account = await daemon.services.accounts.create({
+    const account = await reviewedAccount(daemon.services, {
       provider: 'codex',
       label: 'me',
       authKind: 'cli_login',

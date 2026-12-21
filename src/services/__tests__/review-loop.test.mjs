@@ -6,6 +6,7 @@ import { control, readLane } from '#git/merge.mjs';
 import { tick } from '#git/processor.mjs';
 import { digest } from '#git/queue-policy.mjs';
 import { createTestServices } from '#test/services.mjs';
+import { reviewedAccount } from '#test/terms.mjs';
 
 import { consolidate } from '../review/consolidation.mjs';
 import { includeReport } from '../review/prompts.mjs';
@@ -99,7 +100,7 @@ it('requires one outcome per blocker and refuses missing evidence', () => {
 
 it('generates one fix prefix for a legacy work title', async () => {
   await using t = await createTestServices();
-  await setup(t, {}, 'topic', 'Fix: Fix: Normalize paths');
+  await setup(t, {}, 'topic', { title: 'Fix: Fix: Normalize paths' });
   const { reviews, queue } = t.services;
   await reviews.tick();
   await finish(t, changes);
@@ -218,6 +219,11 @@ it('keeps independent series live across per-item and global pauses, then cancel
   await reviews.tick();
   await reviews.control(first.id, 'pause');
   await settings.update('swarm', { review: { paused: true } }, by);
+  const holds = await queue.holds([]);
+  assert.deepEqual(holds, {
+    total: 2,
+    reasons: { 'review series is paused': 1, 'review autopilot is paused': 1 },
+  });
   const idle = await queue.lease({ nodeId: 'node' });
   assert.equal(idle, null);
   await settings.update('swarm', { review: { paused: false } }, by);
@@ -491,14 +497,14 @@ it('bounds timed out reviews without spending a round on usage failover', async 
 it('prefers an eligible subscription and falls back when it hits a usage limit', async () => {
   await using t = await createTestServices();
   const { accounts } = t.services;
-  const api = await accounts.create({
+  const api = await reviewedAccount(t.services, {
     provider: 'codex',
     label: 'metered',
     authKind: 'api_key',
     secret: 'test',
     weight: 5,
   });
-  const subscription = await accounts.create({
+  const subscription = await reviewedAccount(t.services, {
     provider: 'codex',
     label: 'plan',
     authKind: 'cli_login',

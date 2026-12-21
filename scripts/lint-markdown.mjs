@@ -34,15 +34,16 @@ const GIT_TIMEOUT_MS = 30_000;
  * but not vendored ones, nor one deleted and not yet staged as deleted.
  * Untracked files, such as an editor's or an agent's notes, are left out.
  *
- * @param {string} [root] - The repository
+ * @param {string} [root] - Directory containing the files
+ * @param {string} [repo] - Checkout providing the index
  * @returns {Promise<string[]>} Their paths below it, with `/`, sorted
  */
-export const markdownFiles = async (root = ROOT) => {
+export const markdownFiles = async (root = ROOT, repo = root) => {
   const { stdout } = await run(
     'git',
-    ['-c', `safe.directory=${resolve(root)}`, 'ls-files', '-z', '--', '*.md'],
+    ['-c', `safe.directory=${resolve(repo)}`, 'ls-files', '-z', '--', '*.md'],
     {
-      cwd: root,
+      cwd: repo,
       env: minimalEnv(process.env),
       timeout: GIT_TIMEOUT_MS,
     }
@@ -101,7 +102,7 @@ if (import.meta.main) {
   let files = given;
 
   if (files.length === 0) {
-    files = await markdownFiles();
+    files = await markdownFiles(ROOT, process.env.VESPIARY_GATE_REPO || ROOT);
   }
 
   const problems = await lintMarkdown({ files });

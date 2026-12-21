@@ -250,6 +250,10 @@ export const createExecutorHarness = async (options = {}) => {
     ctx,
     executor: (overrides = {}) =>
       createExecutor(ctx, {
+        // The host agent slice includes unrelated jobs on a shared runner.
+        sampleSlice: async () => [null, null, null],
+        // Isolated jobs would otherwise configure and sample the real agent slice.
+        getSlice: async () => null,
         sampleCapacityHost: () =>
           Promise.resolve({
             memory: { total: 32 * 2 ** 30, available: 24 * 2 ** 30 },

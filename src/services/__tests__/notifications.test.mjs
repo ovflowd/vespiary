@@ -468,6 +468,12 @@ it('keeps each outstanding terms version actionable for all eligible owners unti
     provider: 'copilot',
     authKind: 'cli_login',
   });
+  const unused = await notifications(s, all, now, page);
+  assert.deepEqual(unused.reviews, []);
+  for (const login of [account, other, account]) {
+    const ready = await s.accounts.ready(login.provider, login.id);
+    assert.equal(ready, false);
+  }
   const first = await notifications(s, all, now, page);
   assert.equal(first.count, 2);
   assert.equal(first.items[0].title, 'Review GitHub Copilot terms');

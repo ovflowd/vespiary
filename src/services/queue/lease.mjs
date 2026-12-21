@@ -12,10 +12,10 @@ import { toLeasedJob } from '../job-model.mjs';
 import { getValue, setValue } from '../kv.mjs';
 import { runsAgents, runsProviderJobs } from '../nodes.mjs';
 import { withPreviousReview } from '../review-context.mjs';
-import { childRoot } from '../review/children.mjs';
 import { forUpdate, sqlList, toJson } from '../utils.mjs';
 import { parkTarget } from './failure.mjs';
 import { routeJob, recordFallback, fallbackPolicy } from './fallbacks.mjs';
+import { reviewHold } from './holds.mjs';
 import { estimateMemory } from './memory.mjs';
 import { reviewStopped } from './review-stop.mjs';
 import { claim, jobSubject } from './rows.mjs';
@@ -266,22 +266,13 @@ const findCandidates = (
 };
 
 /**
- * @param {QueueDeps} deps - Queue store
- * @param {Row} candidate - Eligible job
- * @param {boolean} paused - Whether all series are paused */
-const reviewOnHold = async (deps, candidate, paused) => {
-  const root = await childRoot(deps, candidate);
-  return Boolean(root && (paused || root.review_status === 'paused'));
-};
-
-/**
  * Lock a review before checking the series decision that governs its claim.
  * @param {QueueDeps} deps - Transaction and settings
  * @param {Row} candidate - Eligible job
  * @param {boolean} paused - Whether the review scheduler is paused
  */
 const canClaim = async (deps, candidate, paused) => {
-  const held = await reviewOnHold(deps, candidate, paused);
+  const held = await reviewHold(deps, candidate, paused);
   if (held || candidate.kind !== 'review') {
     return !held;
   }
@@ -328,6 +319,21 @@ const exceedsMemory = (request, estimate) => {
   return true;
 };
 
+/** @param {QueueDeps} deps - Local accounts
+ * @param {LeaseRequest} request - Executing node's offer
+ * @param {Row} target - Routed job
+ */
+const termsCheck = (deps, request, { provider, account_id: pinned }) => {
+  if (request.satelliteReady) {
+    return request.satelliteReady(provider, pinned);
+  }
+  // Legacy satellites cannot confirm a pin from their own store.
+  if (request.noFileProjects && pinned) {
+    return false;
+  }
+  return deps.accounts.ready(provider, pinned);
+};
+
 /**
  * Claim in queue order, paging past unavailable targets without starving later jobs.
  * @param {QueueDeps} deps - Services
@@ -364,19 +370,21 @@ const claimFirst = async (deps, request, filter) => {
         offset -= removed;
         continue;
       }
-      const memory = request.memory;
-      const estimate = await candidateEstimate(
-        deps,
-        decision ? { ...candidate, provider: decision.provider } : candidate,
-        memory
-      );
+      const target = decision
+        ? { ...candidate, provider: decision.provider }
+        : candidate;
+      const estimate = await candidateEstimate(deps, target, request.memory);
       if (exceedsMemory(request, estimate)) {
         return undefined;
+      }
+      const ready = await termsCheck(deps, request, target);
+      if (!ready) {
+        continue;
       }
       const claimed = await claim(deps, candidate, {
         ...lease,
         memoryEstimate: estimate,
-        memoryCeiling: memory?.ceiling,
+        memoryCeiling: request.memory?.ceiling,
       });
       if (!claimed) {
         continue;

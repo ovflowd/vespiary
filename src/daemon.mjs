@@ -140,6 +140,7 @@ const prepareStore = async (store, storeClock, log) => {
  * @returns {Promise<void>}
  */
 const seedAndRegister = async (services, { config, env, nodeId, log }) => {
+  await services.terms.defer();
   await checkBootstrapTerms(services, config.seed);
   const seeded = await applySeed({ services, seed: config.seed, env });
 

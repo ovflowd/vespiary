@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { pendingReviews } from '#services/terms.mjs';
+import { readyForUse, pendingReviews } from '#services/terms.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
-import { createTestServices } from '#test/services.mjs';
+import { createProject, createTestServices } from '#test/services.mjs';
 import { acknowledge } from '#test/terms.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
@@ -197,6 +197,11 @@ it('limits standalone terms renewal to installs and removed installable provider
   ]) {
     const key = `${kind}:${ref}`;
     await daemon.services.kv.set('integration.terms', key, { version: 'old' });
+    const unused = await pendingReviews(daemon.services);
+    assert.deepEqual(unused, []);
+    if (eligible) {
+      await readyForUse(daemon.services.kv, kind, 'install');
+    }
     const pending = await pendingReviews(daemon.services);
     const id = `install:${kind}`;
     assert.equal(
@@ -212,3 +217,43 @@ it('limits standalone terms renewal to installs and removed installable provider
     assert.equal(response.status, eligible ? 200 : 400, key);
   }
 });
+
+for (const [provider, model] of /** @type {const} */ ([
+  ['ollama', 'qwen:8b'],
+  ['mlx', 'mlx-community/Qwen'],
+])) {
+  it(`resumes a standalone runtime job after first-use review for ${provider}`, async () => {
+    await using daemon = await startTestDaemon({
+      modules: [createIntegrationsModule()],
+    });
+    const { services } = daemon;
+    await createProject(services);
+    await services.kv.set('integration.review', `${provider}:install`, {
+      version: TERMS[provider].version,
+    });
+    const unused = await pendingReviews(services);
+    assert.deepEqual(unused, []);
+    const job = await services.queue.enqueue(
+      { project: 'demo', title: 'runtime', prompt: 'run', provider, model },
+      { by: 'test' }
+    );
+    const request = { nodeId: 'n1' };
+    const held = await services.queue.lease(request);
+    assert.equal(held, null);
+    const pending = await pendingReviews(services);
+    assert.deepEqual(
+      pending.map(item => item.id),
+      [`install:${provider}`]
+    );
+    const body = await acknowledge(daemon, provider);
+    const response = await daemon.adminFetch(
+      `/api/v1/integrations/install%3A${provider}/terms`,
+      { method: 'POST', body }
+    );
+    assert.equal(response.status, 200);
+    const cleared = await pendingReviews(services);
+    assert.deepEqual(cleared, []);
+    const leased = await services.queue.lease(request);
+    assert.equal(leased?.id, job.id);
+  });
+}

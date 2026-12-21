@@ -6,6 +6,7 @@ import { MemoryPage } from '../../pages/memory.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { DraftProvider } from '../draft-status.mjs';
 import { MemoryList } from '../memory-list.mjs';
+import { findRenderedMarkdown } from './markdown-rendered.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 const project = {
@@ -277,7 +278,7 @@ export const EditPersonal = {
       name: 'Edit Running tests',
     });
     await userEvent.click(edit);
-    const body = canvas.getByDisplayValue(note.body);
+    const body = await canvas.findByDisplayValue(note.body);
     await userEvent.type(body, ' Edited');
     await fireEvent.input(body, {
       target: { value: `${note.body} Edited\n\n[Queue](#/queue)` },
@@ -286,6 +287,7 @@ export const EditPersonal = {
     const queue = await canvas.findByRole('link', { name: 'Queue' });
     await expect(queue).toHaveAttribute('target', '_blank');
     await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(body).not.toBeInTheDocument());
     const edited = await canvas.findByText(`${note.body} Edited`);
     await expect(edited).toBeVisible();
     await expect(canvas.getByText('sales, EU')).toBeVisible();
@@ -303,13 +305,15 @@ export const EditTasksWhileParsing = {
       name: 'Edit Running tests',
     });
     await userEvent.click(edit);
-    const body = canvas.getByDisplayValue(note.body);
+    const body = await canvas.findByDisplayValue(note.body);
     const tasks = '- [ ] First\n- [ ] Second';
     const padding = `\n\n${'More context. '.repeat(1000)}`;
     const source = tasks + padding;
     await fireEvent.input(body, { target: { value: source } });
     await userEvent.click(canvas.getByRole('tab', { name: 'Preview' }));
-    const second = await canvas.findByRole('checkbox', { name: 'Second' });
+    const preview = canvas.getByRole('tabpanel', { name: 'Preview' });
+    const markdown = await findRenderedMarkdown(preview);
+    const second = canvas.getByRole('checkbox', { name: 'Second' });
     await expect(second).toBeEnabled();
 
     const revised = `- [ ] Inserted\n${source}`;
@@ -324,6 +328,7 @@ export const EditTasksWhileParsing = {
     try {
       await fireEvent.input(body, { target: { value: revised } });
       await waitFor(() => expect(resume).toBeDefined());
+      await expect(markdown).not.toHaveAttribute('data-markdown-rendered');
       await expect(second).toBeVisible();
       await expect(second).toBeDisabled();
       await userEvent.click(second);
@@ -333,7 +338,8 @@ export const EditTasksWhileParsing = {
       resume?.();
     }
 
-    const inserted = await canvas.findByRole('checkbox', { name: 'Inserted' });
+    await findRenderedMarkdown(preview);
+    const inserted = canvas.getByRole('checkbox', { name: 'Inserted' });
     await expect(inserted).toBeEnabled();
     await userEvent.click(canvas.getByRole('checkbox', { name: 'Second' }));
     const expected = revised.replace('[ ] Second', '[x] Second');

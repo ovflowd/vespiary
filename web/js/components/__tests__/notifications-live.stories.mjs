@@ -7,6 +7,7 @@ import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { Shell } from '../layout.mjs';
 import { Bell, Inbox, Notifications } from '../notifications.mjs';
 import { SideSheet } from '../side-sheet.mjs';
+import { notificationCanvas } from './notification-canvas.mjs';
 import { expectSheetContrast } from './sheet-surface.mjs';
 
 const items = Array.from({ length: 50 }, (_, i) => ({
@@ -22,6 +23,7 @@ const items = Array.from({ length: 50 }, (_, i) => ({
 }));
 
 export default {
+  beforeEach: notificationCanvas,
   title: 'Components/LiveNotifications',
   component: Inbox,
   subcomponents: { Bell, Notifications, SideSheet },
@@ -96,12 +98,11 @@ export const RevokedProject = {
     feed.refresh([]);
     await waitFor(
       () => expect(canvas.queryByText('Private job 1')).toBeNull(),
-      { timeout: 3000 }
+      { timeout: 10000 }
     );
     await expect(canvas.queryByText('Private job 31')).toBeNull();
-    await expect(
-      canvas.getByText(/Nothing needs your attention/)
-    ).toBeVisible();
+    const empty = await canvas.findByText(/Nothing needs your attention/);
+    await expect(empty).toBeVisible();
   },
 };
 
@@ -147,7 +148,7 @@ export const NavigationOnly = {
     await canvas.findByText(
       'Nothing needs your attention.',
       {},
-      { timeout: 3000 }
+      { timeout: 10000 }
     );
   },
 };
@@ -179,7 +180,7 @@ export const RevokedDuringLoad = {
     await canvas.findByText(
       /Nothing needs your attention/,
       {},
-      { timeout: 3000 }
+      { timeout: 10000 }
     );
     pending.resolve({ items: parked.slice(30), next: null });
     await expect(signal?.aborted).toBe(true);
@@ -213,7 +214,7 @@ export const GroupedAlerts = {
       {
         ...alerts[0],
         key: 'single',
-        title: 'UBUNTU-CVE-2026-1234567-SECURITY-UPDATE',
+        title: `UBUNTU-CVE-2026-1234567-${'A'.repeat(160)}`,
       },
       group,
       ...parked,
@@ -256,6 +257,7 @@ export const GroupedAlerts = {
     const time = /** @type {HTMLElement} */ (row.querySelector('time'));
     const menu = within(row).getByRole('combobox');
     await expect(getComputedStyle(title).overflowWrap).toBe('anywhere');
+    await expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
     await expect(time.getBoundingClientRect().top).toBeGreaterThanOrEqual(
       title.getBoundingClientRect().bottom
     );

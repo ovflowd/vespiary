@@ -26,6 +26,7 @@ const recoveries = new Map([
   ['disk.normal', 'disk'],
   ['usage.normal', 'usage.high'],
   ['capacity.normal', 'capacity.memory'],
+  ['queue.recovered', 'queue.stalled'],
 ]);
 
 /** Keep legacy diagnostics out of human-facing labels.

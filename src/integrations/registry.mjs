@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { withTimeout } from '#core/schedule.mjs';
+import { readyForUse } from '#services/terms.mjs';
 
 import {
   AMBIGUOUS_CODE,
@@ -243,6 +244,17 @@ export const getIntegration = async (services, id, now) => {
  */
 export const testIntegration = async (deps, id) => {
   const found = await find(deps.services, id, deps.now());
+  const { kind, ref } = found;
+  const prior = await deps.services.kv.get(
+    'integration.terms',
+    `${kind}:${ref}`
+  );
+  if (prior) {
+    const ready = await readyForUse(deps.services.kv, kind, ref);
+    if (!ready) {
+      throw conflict('Review the integration terms in the dashboard');
+    }
+  }
   let outcome;
 
   try {

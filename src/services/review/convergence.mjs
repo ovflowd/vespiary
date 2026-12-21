@@ -36,8 +36,9 @@ export function readRound({ work, data, policy }, job, report) {
   }
   const valid = data.history.filter(item => item.reviewedSha);
   const previous = valid.at(-1)?.findings ?? [];
-  const findings = parseFindings(report, head);
+  const findings = parseFindings(report, head, job.metadata.reviewFiles);
   round.reviewedSha = null;
+  round.verdict = 'review failed';
   if (findings && head === job.metadata.baseCommit) {
     const prior = previous.filter(item => item.blocks);
     const first = !valid.some(item => item.findings);

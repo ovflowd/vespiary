@@ -9,6 +9,7 @@ import {
   FAKE_AGENT,
   waitForState,
 } from '#test/executor.mjs';
+import { reviewedAccount } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 describe('executor usage windows', () => {
@@ -41,7 +42,7 @@ describe('executor usage windows', () => {
       await executor.stop();
       await h.cleanup();
     });
-    const account = await h.services.accounts.create({
+    const account = await reviewedAccount(h.services, {
       provider: 'claude',
       label: 'main',
       authKind: 'api_key',

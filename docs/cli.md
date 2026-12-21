@@ -654,8 +654,8 @@ uses vendor scripts for Claude Code, OpenCode and Grok. Codex and GitHub Copilot
 npm method. The installer never runs `sudo`.
 
 For agent, runtime and runner installs, use `--home <dir>` to select the service whose owner
-reviewed the terms. A current review covers software updates for that provider. New connections
-still require their own review.
+reviewed the terms. Updates reuse current reviews and leave changed terms pending for the
+dashboard on first use. New connections still require their own review.
 
 `vespiary install runtime ollama|mlx --model <name>` installs a local model runtime and pulls a
 model ([providers.md](providers.md#local-models-ollama-and-mlx)). `--no-install` only pulls, and

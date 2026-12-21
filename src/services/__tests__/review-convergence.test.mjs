@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { providerId } from '#config/fields.mjs';
 import { invalid } from '#core/errors.mjs';
+import { reviewPaths } from '#executor/worktree.mjs';
 import { digest } from '#git/queue-policy.mjs';
 import { JOB_PROMPT_MAX, RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { parseVerdict } from '#services/review/verdict.mjs';
@@ -14,6 +17,7 @@ import {
 import { classify, needsTriage } from '#src/review/convergence.mjs';
 import { parseTriage } from '#src/review/triage.mjs';
 import { backfill } from '#store/migrations/060_review_convergence_mode.mjs';
+import { createSourceRepo, git } from '#test/executor.mjs';
 import { chains } from '#test/review-chains.mjs';
 import { createTestServices } from '#test/services.mjs';
 
@@ -56,6 +60,13 @@ function finding(values = {}) {
   return item;
 }
 
+const paths = ['src/feature.mjs'];
+const inspected = {
+  sha: head,
+  files: paths,
+  checks: [{ command: 'git diff --check', result: 'exit 0' }],
+};
+
 /** @param {string} tag - Fence tag
  * @param {unknown} data - Contract payload */
 const block = (tag, data) =>
@@ -66,6 +77,7 @@ const block = (tag, data) =>
 const report = (commit, findings) =>
   block('vespiary-review', {
     version: 1,
+    inspected: { ...inspected, sha: commit },
     head: commit,
     status: 'complete',
     findings,
@@ -73,11 +85,22 @@ const report = (commit, findings) =>
 
 it('validates version, checkout, fingerprint and unique sites in the terminal block', () => {
   const item = finding();
-  assert.deepEqual(parseFindings(report(head, [item]), head), [item]);
+  assert.deepEqual(parseFindings(report(head, [item]), head, paths), [item]);
   assert.equal(
     fingerprint({ ...item, location: { ...item.location, line: 29 } }),
     item.id
   );
+  assert.equal(
+    parseFindings(report(head, []), head, [...paths, 'b', 'c']),
+    undefined
+  );
+  assert.equal(parseFindings(report(head, []), head, undefined), undefined);
+  for (const key of ['symbol', 'file']) {
+    const bad = finding({
+      location: { ...item.location, [key]: 'first\nsecond' },
+    });
+    assert.equal(parseFindings(report(head, [bad]), head, paths), undefined);
+  }
   for (const malformed of [
     `VERDICT: APPROVED ${head}`,
     report(next, [item]),
@@ -92,7 +115,7 @@ it('validates version, checkout, fingerprint and unique sites in the terminal bl
     report(head, [{ ...item, severity: /** @type {any} */ ('blocker') }]),
     `${report(head, [])}\ntrailing`,
   ]) {
-    assert.equal(parseFindings(malformed, head), undefined);
+    assert.equal(parseFindings(malformed, head, paths), undefined);
   }
 });
 
@@ -191,15 +214,24 @@ it('applies the release bar and records the deciding rule', () => {
   assert.equal(needsTriage([3, 3, 3, 3], 4), true);
 });
 
-it('repairs one missing report and files a downgraded finding against the pinned head', async () => {
+it('repairs missing inspection evidence and files a downgraded finding against the pinned head', async () => {
   await using t = await createTestServices();
   const root = await setup(t, { convergence: 'converge' });
   const { reviews, queue, jobs, followups } = t.services;
   await reviews.tick();
-  await finish(t, 'No JSON');
+  await finish(
+    t,
+    block('vespiary-review', {
+      version: 1,
+      head,
+      status: 'complete',
+      findings: [],
+    })
+  );
   await reviews.tick();
   await awaitRetry(t, 15000);
   const [repair] = await queue.list();
+  assert.match(repair.prompt, /inspected/);
   assert.match(repair.prompt, /missing or invalid structured findings block/);
   await finish(t, report(head, [finding()]));
   await reviews.tick();
@@ -220,10 +252,18 @@ it('repairs one missing report and files a downgraded finding against the pinned
   );
   await finish(t, 'B1 fixed: tests/save.test.mjs', { commit: next });
   await reviews.tick();
+  const [verification] = await queue.list();
+  assert.equal(verification.metadata.reviewBase, head);
+  assert.ok(verification.prompt.includes(`against ${head}`));
   await finish(
     t,
     report(next, [
       finding({ class: 'stale-write', reachable: 'multi-actor race' }),
+      finding({
+        class: 'stale-write',
+        reachable: 'multi-actor race',
+        location: { ...finding().location, file: 'src/other.mjs' },
+      }),
     ]),
     { baseCommit: next }
   );
@@ -238,16 +278,23 @@ it('repairs one missing report and files a downgraded finding against the pinned
   const scope = { projects: [root.projectId] };
   const open = await followups.count(scope);
   const hidden = await followups.count({ projects: [] });
-  assert.equal(open, 1);
+  assert.equal(open, 2);
   assert.equal(hidden, 0);
-  const page = await followups.list(scope, { limit: 1 });
-  assert.equal(page.items.length, 1);
-  const [item] = page.items;
+  const page = await followups.list(scope, { limit: 2 });
+  assert.equal(page.items.length, 2);
+  const [item, exported] = page.items;
+  await followups.update(scope, exported.id, 'owner', {
+    issueUrl: 'https://github.com/example/repo/issues/1',
+  });
+  const afterExport = await followups.count(scope);
+  assert.equal(afterExport, 1);
   await assert.rejects(followups.get({ projects: [] }, item.id), /not found/);
   assert.equal(item.issueUrl, null);
   const queued = await followups.queueJob(scope, [item.id], { by: 'owner' });
   const job = await jobs.get(queued.jobId);
   assert.ok(job.prompt.includes(item.finding.suggestion));
+  const afterQueue = await followups.count(scope);
+  assert.equal(afterQueue, 0);
   await assert.rejects(
     followups.queueJob(scope, [item.id], { by: 'owner' }),
     /open/
@@ -262,7 +309,10 @@ it('repairs one missing report and files a downgraded finding against the pinned
   const count = await followups.count(scope);
   assert.equal(count, 0);
   const remaining = await followups.list(scope, { limit: 1 });
-  assert.equal(remaining.items.length, 0);
+  assert.deepEqual(
+    remaining.items.map(entry => entry.id),
+    [exported.id]
+  );
 });
 
 /** @param {TestServices} t - Replay store
@@ -358,11 +408,13 @@ it('opens an owner decision after triage and files blockers only when accepted',
   await reviews.tick();
   const [triage] = await queue.list();
   assert.equal(triage.createdBy, 'review-triage');
+  assert.match(triage.prompt, /inspected/);
   assert.match(triage.prompt, new RegExp(item.id));
   await finish(
     t,
     block('vespiary-triage', {
       version: 1,
+      inspected,
       head,
       status: 'complete',
       answers: [
@@ -546,10 +598,11 @@ it('requires complete, consistent evidence from review and triage', async t => {
       const triage = stage === 'triage';
       const parse = triage
         ? (/** @type {string} */ text) =>
-            parseTriage(text, head, [finding().id])
-        : (/** @type {string} */ text) => parseFindings(text, head);
+            parseTriage(text, head, [finding().id], paths)
+        : (/** @type {string} */ text) => parseFindings(text, head, paths);
       const payload = {
         version: 1,
+        inspected,
         head,
         ...(triage ? { answers: [shipAnswer(finding())] } : { findings: [] }),
       };
@@ -563,6 +616,27 @@ it('requires complete, consistent evidence from review and triage', async t => {
         status: 'complete',
       });
       assert.ok(parse(complete));
+      for (const evidence of [
+        undefined,
+        {},
+        { ...inspected, sha: next },
+        { ...inspected, files: [] },
+        { ...inspected, files: ['fake'] },
+        { ...inspected, files: [...paths, ...paths] },
+        { ...inspected, checks: [] },
+        { ...inspected, checks: [{ command: 'test', result: ' ' }] },
+      ]) {
+        assert.equal(
+          parse(
+            block(`vespiary-${stage}`, {
+              ...payload,
+              status: 'complete',
+              inspected: evidence,
+            })
+          ),
+          undefined
+        );
+      }
       assert.ok(
         parse(
           complete.replace(
@@ -582,6 +656,16 @@ it('requires complete, consistent evidence from review and triage', async t => {
         );
       }
       for (const [prose, valid] of /** @type {const} */ ([
+        [`I wasn't able to perform the ${stage}.`, false],
+        ["I wasn't able to access the repository.", false],
+        ["I wasn't able to inspect the code.", false],
+        ['I did not look at the diff.', false],
+        ['I was not able to look at the diff.', false],
+        ['I have no access to the checkout.', false],
+        [`The ${stage} could not be completed.`, false],
+        [`I'm not going to perform this ${stage}.`, false],
+        ['I lack access to the repository.', false],
+        ['I was unable to open any files.', false],
         [`I was unable to perform the ${stage}.`, false],
         [`We declined to carry out the ${stage}.`, false],
         ['I **could not** inspect the code.', false],
@@ -614,6 +698,7 @@ it('distinguishes reviewer refusals from failures described in findings', async 
   const review = report(head, [item]);
   const triage = block('vespiary-triage', {
     version: 1,
+    inspected,
     head,
     status: 'complete',
     answers: [shipAnswer(item)],
@@ -624,6 +709,11 @@ it('distinguishes reviewer refusals from failures described in findings', async 
     ['Unable to inspect the code.', false],
     ['I could not inspect [the code](src).', false],
     ['We did not review [the source files][source].', false],
+    [
+      'I inspected the entire diff. I did not open the file picker during the test.',
+      true,
+    ],
+    ['I did not open the file.', false],
     ['The worker failed to read the file.', true],
     ['The daemon cannot access the checkout.', true],
     ['The worker was\nunable to inspect the source.', true],
@@ -643,12 +733,14 @@ it('distinguishes reviewer refusals from failures described in findings', async 
           blockers: result.blockers,
           review: parseFindings(
             review.replace('Completed inspection.', prose),
-            head
+            head,
+            paths
           ),
           triage: parseTriage(
             triage.replace('Completed inspection.', prose),
             head,
-            [item.id]
+            [item.id],
+            paths
           ),
         },
         {
@@ -709,6 +801,7 @@ it('withholds approval when triage or a tie-break lacks an independent reviewer'
           const answer = triage
             ? block('vespiary-triage', {
                 version: 1,
+                inspected,
                 head,
                 status: 'complete',
                 answers: [shipAnswer(item)],
@@ -745,6 +838,7 @@ it('requires an approved review even after automatic triage approval', async t =
         db,
         block('vespiary-triage', {
           version: 1,
+          inspected,
           head,
           status: 'complete',
           answers: [shipAnswer(item)],
@@ -777,18 +871,20 @@ it('bounds structured output and continuation prompts while keeping completed ro
           ? report(head, items)
           : block('vespiary-triage', {
               version: 1,
+              inspected,
               head,
               status: 'complete',
               answers: items.map(shipAnswer),
             });
       const parse =
         stage === 'review'
-          ? (/** @type {string} */ text) => parseFindings(text, head)
+          ? (/** @type {string} */ text) => parseFindings(text, head, paths)
           : (/** @type {string} */ text) =>
               parseTriage(
                 text,
                 head,
-                items.map(item => item.id)
+                items.map(item => item.id),
+                paths
               );
       assert.equal(parse(normal)?.length, items.length);
       const field = stage === 'review' ? 'suggestion' : 'justification';
@@ -959,6 +1055,7 @@ it('measures effective approvals per reviewed work item', async t => {
           db,
           block('vespiary-triage', {
             version: 1,
+            inspected,
             head,
             status: 'complete',
             answers: [shipAnswer(item)],
@@ -1211,6 +1308,7 @@ async function confirmBlocker(t, commit, issue) {
       version: 1,
       head: commit,
       status: 'complete',
+      inspected: { ...inspected, sha: commit },
       answers: [
         {
           ...shipAnswer(issue),
@@ -1274,3 +1372,96 @@ for (const choice of /** @type {const} */ (['another', 'three'])) {
     }
   });
 }
+it('checks compact and long inspection paths for review and triage', () => {
+  const large = Array.from(
+    { length: 3000 },
+    (_, i) =>
+      `src/features/example/module-${String(i).padStart(4, '0')}.test.mjs`
+  );
+  const long = [`${'a'.repeat(200)}/${'b'.repeat(200)}`];
+  const half = Array.from({ length: 1500 }, (_, i) => i);
+  for (const stage of ['review', 'triage']) {
+    /** @param {string[]} changed - Diff
+     * @param {unknown[]} files - Evidence */
+    const accepts = (changed, files) => {
+      const text = block(`vespiary-${stage}`, {
+        version: 1,
+        head,
+        status: 'complete',
+        inspected: { ...inspected, files },
+        ...(stage === 'review'
+          ? { findings: [] }
+          : { answers: [shipAnswer(finding())] }),
+      });
+      return Boolean(
+        stage === 'review'
+          ? parseFindings(text, head, changed)
+          : parseTriage(text, head, [finding().id], changed)
+      );
+    };
+    assert.ok(accepts(long, long));
+    assert.ok(!accepts(large, large.slice(0, 1500)));
+    assert.ok(accepts(large, half));
+    assert.ok(!accepts(large, half.slice(1)));
+    assert.ok(!accepts(large, [...half, 0]));
+    assert.ok(!accepts(large, [...half, 3000]));
+    assert.ok(!accepts(large, [...half, large[0]]));
+  }
+});
+
+it('approves disputed fixes using the correct Git comparison', async t => {
+  const source = await createSourceRepo();
+  t.after(() => rm(source, { recursive: true, force: true, maxRetries: 3 }));
+  const baseCommit = git(source, ['rev-parse', 'HEAD']);
+  await mkdir(join(source, 'src'));
+  const commits = [];
+  for (const value of ['initial', 'changed']) {
+    await writeFile(join(source, paths[0]), value);
+    git(source, ['add', paths[0]]);
+    git(source, ['commit', '-m', value]);
+    commits.push(git(source, ['rev-parse', 'HEAD']));
+  }
+  const [initial, changed] = commits;
+  for (const commit of commits) {
+    await t.test(commit === changed ? 'changed' : 'unchanged', async () => {
+      await using db = await createTestServices();
+      const { reviews, settings, queue, jobs } = db.services;
+      const root = await setup(db, { convergence: 'converge' }, 'topic', {
+        checkout: { commit: initial, baseCommit },
+      });
+      await settings.update('swarm', { fallbacks: ['claude'] });
+      await reviews.tick();
+      const original = await finish(db, report(initial, [finding()]), {
+        baseCommit: initial,
+        model: 'original',
+      });
+      await reviews.tick();
+      await finish(
+        db,
+        'B1 disputed: the guard rejects the missing input\nChecks: passed',
+        { commit, baseCommit: initial }
+      );
+      await reviews.tick();
+      const [child] = await queue.list({ state: 'queued' });
+      assert.notEqual(child.provider, original.provider);
+      const base = commit === changed ? initial : baseCommit;
+      assert.match(child.prompt, new RegExp(`against ${base}`));
+      assert.equal(child.metadata.reviewBase, base);
+      assert.equal(child.metadata.reviewCommit, commit);
+      const reviewFiles = await reviewPaths(
+        child.metadata.reviewBase,
+        child.metadata.reviewCommit,
+        async args => git(source, args)
+      );
+      assert.deepEqual(reviewFiles, paths);
+      await finish(
+        db,
+        `B1 dismissed: checked the guard\n${report(commit, [])}`,
+        { baseCommit: commit, reviewFiles }
+      );
+      await reviews.tick();
+      const saved = await jobs.get(root.id);
+      assert.equal(saved.autopilot?.status, 'approved');
+    });
+  }
+});

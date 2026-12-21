@@ -66,7 +66,8 @@ export const Connected = {
       );
     }
     await userEvent.click(manage);
-    const dialog = within(canvas.getByRole('dialog'));
+    const opened = await canvas.findByRole('dialog');
+    const dialog = within(opened);
     await expect(dialog.getByText('Disconnect')).toBeVisible();
     await userEvent.click(dialog.getByText('Sign in again'));
     await expect(onSignIn).toHaveBeenCalled();

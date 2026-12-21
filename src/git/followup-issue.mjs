@@ -18,8 +18,10 @@ import { repoWebUrl } from './remote.mjs';
 const locks = createKeyedLocks();
 
 /** @param {ModuleContext} ctx - Daemon
- * @param {Followup} item - Persisted finding */
-async function publishIssue(ctx, item) {
+ * @param {Followup} item - Persisted finding
+ * @param {Parameters<ModuleContext['services']['followups']['get']>[0]} scope - Visibility
+ * @param {boolean} confirmedMissing - Owner verified no issue exists */
+async function publishIssue(ctx, item, scope, confirmedMissing) {
   const { services } = ctx;
   const project = await services.projects.get(item.projectId, { idOnly: true });
   if (item.sourceDigest !== digest(project.source)) {
@@ -46,7 +48,26 @@ async function publishIssue(ctx, item) {
     ? `repos/${repo.path.split('/').map(encodeURIComponent).join('/')}`
     : `projects/${encodeURIComponent(repo.path)}`;
   try {
-    return await sendIssue(item, { github, path, apiHost, base, token, repo });
+    const create = await services.followups.beginExport(scope, item.id);
+    const dest = {
+      github,
+      url: `${base}/${path}/issues`,
+      fetch: apiHost.fetch,
+      token,
+      marker: `<!-- vespiary-followup:${item.id} -->`,
+    };
+    let issue;
+    if (!create) {
+      issue = await findIssue(dest, confirmedMissing);
+    }
+    if (!issue) {
+      issue = await sendIssue(item, dest, services.followups);
+    }
+    const id = github ? issue?.number : issue?.iid;
+    if (!Number.isSafeInteger(id) || id < 1) {
+      throw conflict('Host did not return an issue number');
+    }
+    return `${repoWebUrl(repo)}/${github ? '' : '-/'}issues/${id}`;
   } finally {
     if (minted) {
       await revokeInstallationToken(apiHost, base, token).catch(() => {
@@ -59,39 +80,121 @@ async function publishIssue(ctx, item) {
   }
 }
 
+/** @typedef {{github:boolean,url:string,fetch:import('./types.d.ts').FetchLike,token:string,marker:string}} Destination */
+
+/** A timed-out POST can still succeed. Reconcile before any explicit retry.
+ * @param {Destination} dest - Verified destination
+ * @param {boolean} confirmedMissing - Owner verified no issue exists */
+async function findIssue(
+  { github, url, fetch, token, marker },
+  confirmedMissing
+) {
+  for (let page = 1; page <= 100; page++) {
+    const response = await hostRequest(
+      fetch,
+      `${url}?state=all&per_page=100&page=${page}`,
+      { token, verifyEndpoint: true }
+    );
+    expectOk(response, 'Find follow-up issue');
+    const issues = response.body;
+    if (!Array.isArray(issues)) {
+      throw conflict('Invalid issue list from host');
+    }
+    const match = issues.find(
+      issue =>
+        !issue?.pull_request &&
+        String(github ? issue?.body : issue?.description).includes(marker)
+    );
+    if (match) {
+      return match;
+    }
+    if (issues.length < 100) {
+      break;
+    }
+  }
+  if (!confirmedMissing) {
+    throw conflict(
+      'Issue export pending confirmation. Retry to check the host again. After verifying no issue exists, retry with --issue --confirmed-missing.'
+    );
+  }
+}
+
+// Inspect transport codes before hostRequest redacts authenticated failures.
+/** @param {unknown} error - Fetch failure */
+function beforeDelivery(error) {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  const cause = error.cause instanceof Error ? error.cause : error;
+  return (
+    'code' in cause &&
+    [
+      'EAI_AGAIN',
+      'ENOTFOUND',
+      'ECONNREFUSED',
+      'ENETUNREACH',
+      'EHOSTUNREACH',
+      'UND_ERR_CONNECT_TIMEOUT',
+    ].includes(String(cause.code))
+  );
+}
+
 /** @param {Followup} item - Finding
- * @param {{github:boolean,path:string,apiHost:import('./types.d.ts').HostDeps,base:string,token:string,repo:import('./types.d.ts').RepoRef}} dest - Verified destination */
-async function sendIssue(item, { github, path, apiHost, base, token, repo }) {
+ * @param {Destination} dest - Verified destination
+ * @param {ModuleContext['services']['followups']} followups - Export intents */
+async function sendIssue(
+  item,
+  { github, url, fetch, token, marker },
+  followups
+) {
   const title = scrubText(
     `${item.finding.class} in ${item.finding.location.file}`,
     160
   );
-  const description = scrubText(followupText(item), Infinity);
-  const response = await hostRequest(apiHost.fetch, `${base}/${path}/issues`, {
-    method: 'POST',
-    token,
-    verifyEndpoint: true,
-    body: github ? { title, body: description } : { title, description },
-  });
-  expectOk(response, 'Create follow-up issue');
-  const id = github ? response.body?.number : response.body?.iid;
-  if (!Number.isSafeInteger(id) || id < 1) {
-    throw conflict('Host did not return an issue number');
+  const description = `${scrubText(followupText(item), Infinity)}\n\n${marker}`;
+  const response = await hostRequest(
+    async (endpoint, init) => {
+      try {
+        return await fetch(endpoint, init);
+      } catch (error) {
+        if (beforeDelivery(error)) {
+          await followups.rejectExport(item.id);
+        }
+        throw error;
+      }
+    },
+    url,
+    {
+      method: 'POST',
+      token,
+      verifyEndpoint: true,
+      body: github ? { title, body: description } : { title, description },
+    }
+  );
+  if (
+    response.status >= 400 &&
+    response.status < 500 &&
+    response.status !== 408
+  ) {
+    await followups.rejectExport(item.id);
   }
-  return `${repoWebUrl(repo)}/${github ? '' : '-/'}issues/${id}`;
+  expectOk(response, 'Create follow-up issue');
+  return response.body;
 }
 
 /** @param {ModuleContext} ctx - Daemon
  * @param {Parameters<ModuleContext['services']['followups']['get']>[0]} scope - Authorized visibility
  * @param {string} id - Follow-up
- * @param {string} actor - Authorized owner */
-export const exportIssue = (ctx, scope, id, actor) =>
+ * @param {string|{actor:string,confirmedMissing?:boolean}} owner - Authorized actor and optional recovery decision */
+export const exportIssue = (ctx, scope, id, owner) =>
   locks.run(id, async () => {
+    const { actor, confirmedMissing = false } =
+      typeof owner === 'string' ? { actor: owner } : owner;
     const item = await ctx.services.followups.get(scope, id);
     if (item.issueUrl) {
       return item;
     }
-    const url = await publishIssue(ctx, item);
+    const url = await publishIssue(ctx, item, scope, confirmedMissing);
     return ctx.services.followups.update(scope, id, actor, { issueUrl: url });
   });
 

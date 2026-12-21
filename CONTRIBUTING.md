@@ -12,12 +12,24 @@ You need Node.js 24.12 or later, for `node:sqlite`.
 git clone https://github.com/ovflowd/vespiary.git
 cd vespiary
 npm ci
-node --run test
-node --run lint
-node --run lint:md
-node --run format:check
-node --run typecheck
+npm run gate
 ```
+
+Install Chromium as described under [Dashboard components](#dashboard-components) and keep
+the `v0.3.0-rc.3` tag available for the upgrade test. Landing and review jobs run
+`npm run gate` once on the candidate and report failures and skips. Do not run a baseline.
+In a review export set `VESPIARY_GATE_REPO` to the read-only checkout for Git history.
+
+The gate runs `format:check`, `lint`, `typecheck`, `lint:md`, `docs:api` (compare only),
+`test`, `test:storybook` and `test:upgrade`. It finishes all steps and exits nonzero for
+unexpected failures. For quick feedback use `npm run gate -- --only lint,test`,
+`--skip-storybook` or `--changed` (the light desktop Storybook project only, all other
+checks unchanged). Use `npm run --silent gate -- --json` for JSON on stdout.
+
+Keep `test/known-failures.json` empty (`[]`) when green. A temporary entry must give
+the test script in `step`, the exact reported `id`, a `reason` and either an `issue`
+or a `date` (YYYY-MM-DD). Remove it when fixed. Crashes, incomplete runs and failures
+in other steps still fail the gate.
 
 The tests need no provider account, chat platform or network. They use a fake agent CLI
 (`src/__tests__/fixtures/fake-agent.mjs`), an in-memory chat platform and a daemon in a temporary
@@ -127,10 +139,10 @@ npx playwright install --only-shell chromium   # once, for the next command
 node --run test:storybook   # every story in Chromium, light and dark, phone and desktop, with axe
 ```
 
-In job prompts, ask for `npm run test:storybook` after changes to `web/`. For a job that leaves
-`web/` alone, `npm run test:storybook:changed` checks all stories in the light desktop layout.
-The full command always covers all four layouts, including in CI. A Vespiary job outside CI uses
-two workers by default. Set `VESPIARY_STORYBOOK_WORKERS=1` for less memory use.
+The full gate covers all four layouts. Storybook defaults to two workers and a 4096 MiB
+Node heap. Override with `VESPIARY_STORYBOOK_WORKERS` and `VESPIARY_STORYBOOK_HEAP_MB`.
+Set `VESPIARY_CHROMIUM` to a browser executable to override Playwright. Outside CI,
+Vespiary jobs use the system Chrome at `/opt/google/chrome/chrome` if installed.
 
 Serve the output of `npm run storybook:build` from the web root. The build includes Mermaid's
 sandboxed frame and its script. Apply the response policies from `.build/storybook/_headers`

@@ -1,0 +1,191 @@
+import { spawnSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { format, parseArgs } from 'node:util';
+
+import { z } from 'zod';
+
+import { shortDirectory, tempDirectory } from '#test/temp.mjs';
+
+/** @param {unknown[]} args - Diagnostics for stderr */
+const diagnose = (...args) => process.stderr.write(`${format(...args)}\n`);
+/** @param {string} line - Summary output */
+const printLine = line => process.stdout.write(`${line}\n`);
+
+const steps = [
+  'format:check',
+  'lint',
+  'typecheck',
+  'lint:md',
+  'docs:api',
+  'test',
+  'test:storybook',
+  'test:upgrade',
+];
+const text = z.string().trim().min(1);
+export const exceptions = z.array(
+  z
+    .strictObject({
+      step: z.enum(['test', 'test:storybook', 'test:upgrade']),
+      id: text,
+      reason: text,
+      issue: text.optional(),
+      date: z.iso.date().optional(),
+    })
+    .refine(entry => entry.issue || entry.date, 'Supply an issue or date')
+);
+const report = z.object({
+  failures: z.array(text),
+  skipped: z.array(z.object({ id: text, reason: text })),
+  complete: z.boolean(),
+  blocked: z.boolean(),
+});
+
+/**
+ * Only a completed test run can have known failures.
+ * @param {string} step - Script name
+ * @param {number|null} code - Exit code
+ * @param {z.infer<typeof report>} data - Test results
+ * @param {z.infer<typeof exceptions>} known - Exact exceptions
+ */
+export function verdict(step, code, data, known) {
+  const { failures, skipped, blocked } = data;
+  if (blocked || !data.complete) {
+    return 'failed';
+  }
+  if (!failures.length) {
+    if (code !== 0) {
+      return 'failed';
+    }
+    return skipped.length ? 'skipped-with-reason' : 'passed';
+  }
+  return code === 1 &&
+    failures.every(id =>
+      known.some(item => item.step === step && item.id === id)
+    )
+    ? 'known-failure'
+    : 'failed';
+}
+
+/**
+ * Keep the full order for any subset.
+ * @param {string[]} args - Gate arguments
+ */
+export function select(args) {
+  const { values } = parseArgs({
+    args,
+    options: {
+      only: { type: 'string', multiple: true },
+      'skip-storybook': { type: 'boolean' },
+      changed: { type: 'boolean' },
+      json: { type: 'boolean' },
+    },
+  });
+  const only = values.only?.flatMap(value => value.split(','));
+  if (only?.some(name => !steps.includes(name))) {
+    throw new Error(`Choose from ${steps.join(', ')}`);
+  }
+  const chosen = steps.filter(
+    name =>
+      (!only || only.includes(name)) &&
+      !(values['skip-storybook'] && name === 'test:storybook')
+  );
+  if (!chosen.length) {
+    throw new Error('Empty gate');
+  }
+  return { chosen, ...values };
+}
+
+/**
+ * Keep diagnostics separate from the machine-readable summary.
+ * @param {string} step - Script to run
+ * @param {boolean} changed - Use the quick Storybook project
+ * @param {z.infer<typeof exceptions>} known - Approved failures
+ */
+async function run(step, changed, known) {
+  await using dir = await tempDirectory('gate-');
+  await using resources = new AsyncDisposableStack();
+  const scratch = await shortDirectory(dir.path, resources);
+  const path = join(dir.path, 'results.json');
+  /** @type {NodeJS.ProcessEnv} */
+  const env = {
+    ...process.env,
+    // Node fixtures check real directory ancestry. Only socket paths can
+    // use a procfs link. Chromium builds its sockets directly under TMPDIR.
+    TMPDIR: step === 'test' || step === 'test:upgrade' ? dir.path : scratch,
+    VESPIARY_SOCKET_TMPDIR: scratch,
+    VESPIARY_GATE_REPORT: path,
+  };
+  const story = step === 'test:storybook';
+  const args = ['--run', story && changed ? 'test:storybook:changed' : step];
+  if (step === 'docs:api') {
+    args.push('--', '--check');
+  }
+  if (story) {
+    args.push(
+      '--',
+      '--reporter=default',
+      '--reporter=./scripts/gate-stories.mjs'
+    );
+  } else if (step.startsWith('test')) {
+    env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ''} --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/gate-node.mjs --test-reporter-destination="${path}"`;
+  }
+  const child = spawnSync(process.execPath, args, {
+    env,
+    timeout: 1800000,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  let data = {
+    failures: /** @type {string[]} */ ([]),
+    skipped: /** @type {{id:string,reason:string}[]} */ ([]),
+    complete: true,
+    blocked: false,
+  };
+  if (step.startsWith('test')) {
+    try {
+      const raw = await readFile(path, 'utf8');
+      data = report.parse(JSON.parse(raw));
+    } catch (error) {
+      diagnose(error);
+      data.blocked = true;
+    }
+  }
+  const status = verdict(step, child.status, data, known);
+  if (status === 'failed') {
+    diagnose(child.error ?? child.signal ?? '', child.stdout, child.stderr);
+  }
+  return {
+    step,
+    status,
+    failures: data.failures.toSorted(),
+    skipped: data.skipped.toSorted((a, b) => a.id.localeCompare(b.id)),
+  };
+}
+
+if (import.meta.main) {
+  const options = select(process.argv.slice(2));
+  const raw = await readFile('test/known-failures.json', 'utf8');
+  const known = exceptions.parse(JSON.parse(raw));
+  const results = [];
+  for (const step of options.chosen) {
+    diagnose(`Running ${step}`);
+    const result = await run(step, !!options.changed, known);
+    results.push(result);
+  }
+  const ok = results.every(result => result.status !== 'failed');
+  if (options.json) {
+    printLine(JSON.stringify({ ok, results }));
+  } else {
+    for (const { step, status, failures, skipped } of results) {
+      printLine(`${step}  ${status}`);
+      for (const id of failures) {
+        printLine(`  FAIL ${id}`);
+      }
+      for (const { id, reason } of skipped) {
+        printLine(`  SKIP ${id} (${reason})`);
+      }
+    }
+  }
+  process.exitCode = ok ? 0 : 1;
+}

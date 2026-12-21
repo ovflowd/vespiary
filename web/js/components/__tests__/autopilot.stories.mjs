@@ -152,7 +152,15 @@ export const Running = {
 export const Paused = {
   render: () => loop('paused', { counts: [2, 2], trend: 'flat' }),
 };
-export const TieBreak = { render: () => loop('tie-break') };
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const TieBreak = {
+  render: () => loop('tie-break'),
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText(/An independent tie-break review is running/)
+    ).toBeVisible();
+  },
+};
 export const ExtendedRounds = {
   render: () =>
     loop('reviewing', {

@@ -118,7 +118,9 @@ export interface Isolation {
 }
 
 export interface ExecutorOptions {
+  getSlice?: typeof import('./pool-cgroup.mjs').poolGroup;
   sampleCapacityHost?: typeof import('./pool.mjs').sampleCapacityHost;
+  sampleSlice?: typeof import('./pool.mjs').sampleSlice;
   /** How often to look for work (also on queue events). */
   pollMs?: number;
   heartbeatMs?: number;
@@ -181,7 +183,9 @@ export interface ExecutorRuntime {
   git: GitGrants;
   usage: ReturnType<typeof getUsage>;
   baseEnv: NodeJS.ProcessEnv;
+  getSlice: typeof import('./pool-cgroup.mjs').poolGroup;
   sampleCapacityHost: typeof import('./pool.mjs').sampleCapacityHost;
+  sampleSlice: typeof import('./pool.mjs').sampleSlice;
   gitEnvironment: Record<string, string>;
   /** sftp, scp and smbclient for file projects' snapshots and writes. */
   sourceTools: SourceTools;

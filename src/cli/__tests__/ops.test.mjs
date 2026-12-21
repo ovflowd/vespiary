@@ -16,7 +16,6 @@ import {
 } from '#updates/__tests__/fake-system.mjs';
 import { createUpdatesModule } from '#updates/index.mjs';
 import { listedUpdate } from '#updates/versions.mjs';
-import { termsFor } from '#web/lib/terms.mjs';
 
 import { cli, tempDir } from './fixtures/cli.mjs';
 
@@ -454,16 +453,16 @@ describe('security, signer, janitor and MCP', () => {
       version: 'previous',
     });
     const stale = await cli(
-      ['updates', 'apply', 'claude', '--yes', '--home', d.home],
+      ['updates', 'apply', 'claude', '--yes', '--home', d.home, '--json'],
       { env: { VESPIARY_HOME: `${d.home}/other` } }
     );
-    assert.notEqual(stale.code, 0);
-    assert.match(stale.stderr, /Claude Code terms changed.*dashboard/);
-    await d.services.kv.set('integration.terms', 'claude:install', {
-      version: termsFor('claude').version,
-    });
-    const requested = await json(['updates', 'apply', 'claude', '--yes']);
-    assert.equal(requested.request.target, 'agent:claude');
+    assert.equal(stale.code, 0, stale.stderr);
+    assert.equal(stale.json().request.target, 'agent:claude');
+    const receipt = await d.services.kv.get(
+      'integration.terms',
+      'claude:install'
+    );
+    assert.equal(receipt.version, 'previous');
   });
 
   it('lists the MCP tools a role can call', async () => {

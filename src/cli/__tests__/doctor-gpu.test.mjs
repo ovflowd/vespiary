@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
-import { join } from 'node:path';
 import { describe, it } from 'node:test';
+
+import { socketPath } from '#test/socket.mjs';
 
 import { gpuCheck } from '../doctor/gpu.mjs';
 import { tempDir } from './fixtures/cli.mjs';
@@ -113,7 +114,7 @@ describe('doctor: GPU containers', () => {
   it('asks the agent launcher when jobs run as the agent user', async t => {
     const temp = await tempDir();
     t.after(temp.cleanup);
-    const socket = join(temp.dir, 'launch.sock');
+    const socket = socketPath(temp.dir, 'launch.sock');
     const server = createServer(connection => {
       connection.once('data', () =>
         connection.end(
@@ -132,7 +133,11 @@ describe('doctor: GPU containers', () => {
     assert.equal(check.status, 'ok');
     assert.match(check.detail, /as the agent user \(vespiary-agent\)/);
     const gone = await gpuCheck({
-      config: config(['gpu'], 'vespiary-agent', join(temp.dir, 'gone.sock')),
+      config: config(
+        ['gpu'],
+        'vespiary-agent',
+        socketPath(temp.dir, 'gone.sock')
+      ),
       env: {},
       platform: 'linux',
     });

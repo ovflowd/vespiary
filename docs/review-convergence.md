@@ -73,8 +73,27 @@ Once the branch is available, a fresh manual review can assess the saved commit.
 Keep the human-readable report. The last part of the report is a fenced
 `vespiary-review` block containing JSON. The schema lives in
 [`src/review/contract.mjs`](../src/review/contract.mjs). Version 1 accepts
-`version`, `head`, `status` and `findings`. Use the full checked-out commit SHA as
-`head`. Every finding contains the following fields.
+`version`, `head`, `status`, `inspected` and `findings`. Use the full checked-out
+commit SHA as `head`. Independent `vespiary-triage` blocks use `answers` in
+place of `findings`. Both require an `inspected` object even if the review
+found no issues.
+
+- Set `sha` to the same full SHA as `head`.
+- List distinct repository-relative paths actually opened in `files`. The
+  executor collects changed paths with Git before starting the reviewer.
+  Every listed file must be in that diff. Cover at least half the changed
+  paths, rounded up, with a minimum of one. Verification uses the changes
+  since the last reviewed commit. For an unchanged disputed commit, use
+  the original branch base. For large diffs, `files` can instead contain
+  distinct zero-based indices of opened paths in the output of
+  `git diff --no-ext-diff --no-textconv --name-only -z BASE HEAD --`.
+- Include at least one entry in `checks`, with the actual `command` and
+  its nonempty `result`, for example
+  `{"command":"git diff --check BASE HEAD","result":"exit 0, no whitespace errors"}`.
+
+Missing diff data or insufficient evidence makes the report incomplete.
+Use single-line file names and symbols so a fix can cite each sweep site.
+Every finding contains the following fields.
 
 | Field          | Value                                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -102,7 +121,14 @@ Open **Follow-ups** in the dashboard or use `vespiary followups ls` and
 `vespiary followups dismiss <id>`, print Markdown with
 `vespiary followups export <id>`, or add `--issue` to create an issue using the
 project's connected GitHub or GitLab account. The account needs issue write
-access. The registry retains the link to the exported issue.
+access. The registry retains the link to the exported issue. If the host
+response is lost, retry the export. Vespiary looks for a hidden marker in
+open and closed issues. The export stays pending while the outcome is
+unknown to avoid creating duplicates. If you have verified on the host that
+the earlier request created no issue, run
+`vespiary followups export <id> --issue --confirmed-missing`. This checks
+for the marker again and allows a new issue if it is still missing.
+An incorrect confirmation can create a duplicate.
 
 Work and job pages show round progress and the Overview links to work needing
 attention. The scoped `GET /api/v1/review/metrics` endpoint returns blocker

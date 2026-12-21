@@ -55,6 +55,31 @@ describe('the Markdown lint', () => {
     assert.deepEqual(files, ['README.md', 'docs/b.md']);
   });
 
+  it('lints tracked Markdown from a history-free export', async () => {
+    await using repo = await mkdtempDisposable(join(tmpdir(), 'index-'));
+    await using dir = await mkdtempDisposable(join(tmpdir(), 'export-'));
+    await writeFiles(repo.path, {
+      'tracked.md': '# Good\n',
+      'missing.md': '# Missing\n',
+    });
+    await run('git', ['-C', repo.path, 'init', '--quiet']);
+    await run('git', ['-C', repo.path, 'add', '.']);
+    await cp(join(ROOT, CONFIG_FILE), join(dir.path, CONFIG_FILE));
+    for (const [content, count] of [
+      ['# Good\n', 0],
+      ['# Bad\n\n#Oops\n', 1],
+    ]) {
+      await writeFiles(dir.path, {
+        'tracked.md': String(content),
+        'untracked.md': '#Oops\n',
+      });
+      const files = await markdownFiles(dir.path, repo.path);
+      assert.deepEqual(files, ['tracked.md']);
+      const problems = await lintMarkdown({ root: dir.path, files });
+      assert.equal(problems.length, count);
+    }
+  });
+
   it("reports each problem with its place and rule, under the repository's rules", async () => {
     await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-md-'));
 

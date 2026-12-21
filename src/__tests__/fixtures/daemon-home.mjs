@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { open, readlink, realpath } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
 import { adminEndpoint } from '#core/windows-pipe.mjs';
-import { tempDirectory } from '#test/temp.mjs';
+import { shortDirectory, tempDirectory } from '#test/temp.mjs';
 
 // macOS has 104 bytes for sun_path, including the terminating NUL.
 const maxSocketBytes = 103;
@@ -31,12 +31,7 @@ export async function testDaemonSocket(home, alias = home) {
         'linux',
         'test socket needs a short home alias'
       );
-      const directory = await open(home);
-      resources.use(directory);
-      // The procfs PID can differ from process.pid inside a PID namespace.
-      // Use the owning process's descriptor so CLI subprocesses can connect.
-      const pid = await readlink('/proc/self');
-      parent = join('/proc', pid, 'fd', String(directory.fd));
+      parent = await shortDirectory(home, resources);
     }
     const canonical = await realpath(home);
     const target = await realpath(parent);

@@ -81,3 +81,17 @@ export const SmallScreen = {
     ).toBeDisabled();
   },
 };
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof Demo>} */
+export const ResizeSinglePage = {
+  ...example(1, 70),
+  play: async ({ canvas }) => {
+    const rows = canvas.getByRole('combobox', { name: 'Rows per page' });
+    await userEvent.selectOptions(rows, '100');
+    await canvas.findByText('1–70 of 70');
+    await expect(canvas.queryByRole('button', { name: 'Next' })).toBeNull();
+    await userEvent.selectOptions(rows, '25');
+    await canvas.findByText('1–25 of 70');
+    await expect(canvas.getByRole('button', { name: 'Next' })).toBeEnabled();
+  },
+};

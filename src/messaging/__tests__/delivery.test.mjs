@@ -83,11 +83,12 @@ describe('notifications', () => {
         hub,
         log: createLogger({ level: 'silent' }),
       };
-      await services.accounts.create({
+      const account = await services.accounts.create({
         label: 'daily',
         provider: 'copilot',
         authKind: 'cli_login',
       });
+      await services.accounts.ready('copilot', account.id);
       await services.requests.post({
         fromLabel: 'test',
         source: 'cli',
@@ -150,6 +151,7 @@ describe('notifications', () => {
       provider: 'copilot',
       authKind: 'cli_login',
     });
+    await services.accounts.ready('copilot', account.id);
     for (const person of [alice, second]) {
       await services.kv.set('notification-delivery', `person:${person.id}`, {
         action: 'delivery',
@@ -303,6 +305,76 @@ describe('notifications', () => {
     const after = await services.webChat.list(owner.id);
     assert.equal(after.length, 1);
   });
+  it('delivers appended advisories and retains older digest lines through reordering', async () => {
+    h = await createHarness({ messaging: { web: { enabled: true } } });
+    const { services, clock, hub } = h;
+    const owner = await services.people.get('Alice');
+    const deps = {
+      services,
+      clock,
+      hub,
+      log: createLogger({ level: 'silent' }),
+    };
+    await services.nodes.register({
+      id: 'advisory-node',
+      name: 'Worker',
+      role: 'member',
+      version: '1',
+    });
+    await services.kv.set('notification-delivery', `person:${owner.id}`, {
+      action: 'delivery',
+      kinds: ['security'],
+      channels: ['web'],
+      start: 0,
+      end: 0,
+    });
+    const report = (/** @type {string[]} */ ids) =>
+      services.kv.set('updates', 'report:advisory-node', {
+        checkedAt: clock.now(),
+        items: [
+          {
+            id: 'agent:a',
+            label: 'CLI',
+            installed: '1',
+            latest: '1',
+            state: 'current',
+            advisories: ids.map(id => ({ id })),
+          },
+        ],
+      });
+    const first = 'CVE-2026-1001';
+    const second = 'CVE-2026-1002';
+    await report([first]);
+    await deliverInbox(deps);
+    const scope = {
+      person: owner,
+      owner: `person:${owner.id}`,
+      recipientId: owner.id,
+      projectIds: null,
+      admin: true,
+    };
+    const page = { kind: 'security', cursor: 0, limit: 10 };
+    const inbox = await notifications(services, scope, clock.now(), page);
+    await notifications(services, scope, clock.now(), {
+      ...page,
+      change: { action: 'read', key: inbox.items[0].key },
+    });
+    await report([first, second]);
+    await deliverInbox(deps);
+    const afterAppend = await services.webChat.list(owner.id);
+    assert.equal(afterAppend.length, 2);
+    await report([second, first]);
+    await deliverInbox(deps);
+    const history = await services.webChat.list(owner.id);
+    assert.deepEqual(
+      history.map(row => row.text),
+      [
+        `critical · ${first} · Worker · CLI 1`,
+        `critical · ${second} · Worker · CLI 1`,
+      ]
+    );
+  });
+
   it('rechecks each parked job in a web digest for history and unread counts', async () => {
     h = await createHarness({ messaging: { web: { enabled: true } } });
     const { services, clock, hub } = h;
@@ -906,6 +978,49 @@ describe('reply relay', () => {
     assert.equal(answer?.to, PHONES.bob);
     assert.equal(answer?.text, 'Yes.');
     assert.equal(groups(h).length, 0);
+  });
+
+  it('keeps replies across a restart and a long terms review', async () => {
+    h = await createHarness();
+    const { services, hub, clock } = h;
+    await h.receive({ from: PHONES.bob, text: 'ping', mentionsBot: true });
+    const [request] = await services.requests.listOpen();
+    await hub.stop();
+    await services.kv.set('integration.terms', 'whatsapp:wa', {
+      version: 'previous',
+    });
+    await services.requests.reply(request.id, 'held reply', {
+      by: 'orchestrator',
+    });
+    await hub.start();
+    await waitUntil(
+      () => hub.runtime('wa')?.status.detail === 'Waiting for terms review'
+    );
+    clock.advance(3 * 86400000);
+    await hub.sweepReplies();
+    const held = await services.requests.undeliveredReplies();
+    assert.equal(held.length, 1);
+    await services.terms.record(
+      {
+        person: 'Owner',
+        personId: null,
+        kind: 'whatsapp',
+        via: 'socket',
+        challengeId: 'test',
+        termsAccepted: true,
+        version: TERMS.whatsapp.version,
+      },
+      'wa'
+    );
+    await waitUntil(
+      () => hub.runtime('wa')?.platform?.status().status === 'connected'
+    );
+    await hub.sweepReplies();
+    await hub.sweepReplies();
+    assert.equal(
+      groups(h).filter(item => item.text.includes('held reply')).length,
+      1
+    );
   });
 
   it('retries while the channel is down', async () => {

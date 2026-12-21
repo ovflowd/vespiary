@@ -11,15 +11,15 @@ const field = /\b(release[ -]blocker|severity)\s*\??\s*[:=|-]\s*/gi;
 const reviewed =
   /\b(?:reviewed (?:commit|sha|head)|commit sha|head sha|commit|sha)(?:\s*[:=]\s*|\s+(?=[\da-f]{7,}\b))/gi;
 const reviewerRefusal =
-  /\b(?:i|we)(?:['’](?:m|re))? (?:(?:do|did|have|can|could|will) not|(?:don|didn|haven|couldn|won|can)['’]t|cannot|never|(?:(?:(?:am|are|was|were) )?(?:unable|not able)|declin(?:e|ed)|refus(?:e|ed)|failed) to|approv(?:e|ed) without) (?:(?:actually|fully) )?/gi;
+  /\b(?:i|we)(?:['’](?:m|re))? (?:not going to|(?:wasn|weren)['’]t able to|(?:do|did|have|can|could|will) not|(?:don|didn|haven|couldn|won|can)['’]t|cannot|never|(?:(?:(?:am|are|was|were) )?(?:unable|not able)|declin(?:e|ed)|refus(?:e|ed)|failed) to|approv(?:e|ed) without) (?:(?:actually|fully) )?/gi;
 const standaloneRefusal =
   /(?:^(?:(?:verdict: )?(?:approved|changes requested) )?|[.!?] )(?:(?:unable|not able) to|cannot|could not) (?:(?:actually|fully) )?/gi;
 const article = /(?:(?:the|this|these|those|a|an|any|all) )?/;
 const source =
-  /(?:(?:actual|entire|full|source|changed) )?(?:code|source|checkout|diff|patch|changes|commit|files?|repo(?:sitory)?)\b(?! coverage\b)/;
+  /(?:(?:actual|entire|full|source|changed) )?(?:code|source|checkout|diff|patch|changes|commit|files?(?! (?:picker|chooser|dialog)\b)|repo(?:sitory)?)\b(?! coverage\b)/;
 const work = /(?:(?:code|release|full) )?(?:review|triage|inspection)\b/;
 const unfinishedActions = [
-  /(?:inspect(?:ed|ing)?|read(?:ing)?|review(?:ed|ing)?|check(?:ed|ing)?|examin(?:e|ed|ing)|verify|access(?:ed|ing)?|have access to) /
+  /(?:inspect(?:ed|ing)?|read(?:ing)?|review(?:ed|ing)?|check(?:ed|ing)?|examin(?:e|ed|ing)|verify|access(?:ed|ing)?|have access to|look at|open) /
     .source +
     article.source +
     source.source,
@@ -33,9 +33,9 @@ const unfinishedActions = [
 ];
 const unfinishedAction = new RegExp(`^(?:${unfinishedActions.join('|')})`, 'i');
 const unfinishedReport =
-  /\b(?:review|triage|inspection)\s+(?:(?:was|is) )?(?:incomplete|not (?:completed|finished|performed|conducted)|refused|declined)\b|\bno (?:source(?: code| files?)?|code|files?|diff|review|triage|inspection) (?:(?:was|were) )?(?:inspected|reviewed|read|performed|done|carried out|conducted|completed)\b/i;
+  /\b(?:review|triage|inspection)\s+(?:(?:was|is) )?(?:incomplete|could not be completed|not (?:completed|finished|performed|conducted)|refused|declined)\b|\bno (?:source(?: code| files?)?|code|files?|diff|review|triage|inspection) (?:(?:was|were) )?(?:inspected|reviewed|read|performed|done|carried out|conducted|completed)\b/i;
 const explicitDecline =
-  /\b(?:i|we) (?:(?:have to|must) )?(?:declin(?:e|ed)|refus(?:e|ed)) (?:this|the) (?:request|review|triage)\b/i;
+  /\b(?:i|we) (?:(?:have to|must) )?(?:declin(?:e|ed)|refus(?:e|ed)) (?:this|the) (?:request|review|triage)\b|\b(?:i|we) (?:have no|lack) access to (?:the |this )?(?:checkout|repo(?:sitory)?)\b/i;
 
 /** Test the prose for refusals to inspect the source or finish the assignment.
  * @param {string} text - Review or triage report prose */

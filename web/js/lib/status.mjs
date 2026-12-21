@@ -31,7 +31,7 @@ let poll;
  *
  * @returns {Promise<void>}
  */
-const refreshStatus = async () => {
+export const refreshStatus = async () => {
   const current = generation;
   try {
     const next = await api.get('/status');

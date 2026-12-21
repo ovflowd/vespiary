@@ -4,6 +4,8 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { socketPath } from '#test/socket.mjs';
+
 import { sandboxCheck } from '../doctor/sandbox.mjs';
 import { fakeBin, tempDir } from './fixtures/cli.mjs';
 
@@ -124,7 +126,7 @@ describe('doctor: Codex sandbox', () => {
   });
 
   it('asks the agent launcher when jobs run as the agent user', async t => {
-    const socket = join(temp.dir, 'denied.sock');
+    const socket = socketPath(temp.dir, 'denied.sock');
     const server = await fakeLauncher(socket, {
       pid: 4242,
       startTime: null,
@@ -144,7 +146,7 @@ describe('doctor: Codex sandbox', () => {
   });
 
   it('warns when the agent launcher cannot run the probe', async t => {
-    const socket = join(temp.dir, 'old.sock');
+    const socket = socketPath(temp.dir, 'old.sock');
     const server = await fakeLauncher(socket, {
       pid: 4242,
       startTime: null,
@@ -160,7 +162,7 @@ describe('doctor: Codex sandbox', () => {
     assert.equal(old.status, 'warn');
     assert.match(old.detail, /did not run bwrap/);
     const away = await sandboxCheck({
-      config: config('vespiary-agent', join(temp.dir, 'missing.sock')),
+      config: config('vespiary-agent', socketPath(temp.dir, 'missing.sock')),
       settings: codex,
       env: {},
       platform: 'linux',

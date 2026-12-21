@@ -7,6 +7,7 @@ import { after, before, describe, it } from 'node:test';
 import { defaultSettings } from '#config/settings.mjs';
 import { parseClaudeLine } from '#providers/claude/parser.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
+import { socketRoot } from '#test/socket.mjs';
 
 import { CODEX_FRAME } from '../composer.mjs';
 import {
@@ -464,7 +465,7 @@ describe('tmux control', () => {
         throw new Error(`tmux has-session failed: ${diagnostic}`);
       },
     });
-    const missing = join(tmpdir(), `missing-${process.pid}`);
+    const missing = join(socketRoot, `missing-${process.pid}`);
     for (const message of [
       'timed out after 5000 ms',
       'spawn tmux ENOENT',

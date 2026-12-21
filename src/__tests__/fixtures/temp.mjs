@@ -1,4 +1,4 @@
-import { mkdtempDisposable, realpath } from 'node:fs/promises';
+import { mkdtempDisposable, open, readlink, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -13,3 +13,25 @@ export const tempDirectory = async prefix => {
   const parent = await realpath(tmpdir());
   return mkdtempDisposable(join(parent, prefix));
 };
+
+/**
+ * Keep the owner's descriptor open while descendants use its short path.
+ * @param {string} path - Private scratch directory
+ * @param {AsyncDisposableStack} resources - Owner of the directory handle
+ */
+export async function shortDirectory(path, resources) {
+  if (process.platform !== 'linux' || Buffer.byteLength(path) <= 32) {
+    return path;
+  }
+  const directory = await open(path);
+  resources.use(directory);
+  // The procfs PID can differ from process.pid inside a PID namespace.
+  const pid = await readlink('/proc/self');
+  const alias = join('/proc', pid, 'fd', String(directory.fd));
+  const target = await realpath(alias);
+  const canonical = await realpath(path);
+  if (target !== canonical) {
+    throw new Error('Scratch directory alias mismatch');
+  }
+  return alias;
+}

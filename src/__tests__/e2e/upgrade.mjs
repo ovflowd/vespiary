@@ -14,6 +14,7 @@ import { it } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
 import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
+import { cli, fakeBin } from '#cli/__tests__/fixtures/cli.mjs';
 import { createClient } from '#cli/client.mjs';
 import { runDoctor } from '#cli/doctor/index.mjs';
 import { createLogger } from '#core/logger.mjs';
@@ -22,6 +23,7 @@ import { createExecutorModule } from '#executor/index.mjs';
 import { pushJob } from '#executor/push-job.mjs';
 import { loadState } from '#executor/state.mjs';
 import { createServices } from '#services/index.mjs';
+import { pendingReviews } from '#services/terms.mjs';
 import { startDaemon } from '#src/daemon.mjs';
 import { createDefaultModules } from '#src/modules.mjs';
 import { migrate } from '#store/migrate.mjs';
@@ -38,6 +40,7 @@ import {
 import { ROOT } from '#test/repo.mjs';
 import { createTestSchema, PG_URL } from '#test/stores.mjs';
 import { waitUntil } from '#test/wait.mjs';
+import { TERMS } from '#web/lib/terms.mjs';
 
 import { trackJobProcesses } from './upgrade-processes.mjs';
 
@@ -54,9 +57,10 @@ const setupCommand = 'echo change >> changes.txt';
  */
 async function extractRelease(dir) {
   const archive = join(dir, 'release.tar');
-  git(ROOT, [
+  const checkout = process.env.VESPIARY_GATE_REPO ?? ROOT;
+  git(checkout, [
     '-c',
-    `safe.directory=${ROOT}`,
+    `safe.directory=${checkout}`,
     'archive',
     '--output',
     archive,
@@ -122,7 +126,13 @@ async function populate(services, origin, pauseDir) {
   assert.equal(git(origin, ['branch', '--list', String(local.branch)]), '');
   const first = await queue.enqueue({ ...work, title: 'Feature' }, actor);
   const parent = await succeeded(services, first.id);
-  assert.equal(parent.metadata.pushed, true);
+  assert.equal(
+    parent.metadata.pushed,
+    true,
+    String(
+      parent.metadata.gitError ?? 'Expected rc.3 to push the parent branch'
+    )
+  );
 
   const request = await requests.post({
     source: 'mcp',
@@ -271,7 +281,11 @@ for (const driver of ['sqlite', 'postgres']) {
     `upgrades ${tag} mid-job on ${driver}`,
     {
       timeout: 120000,
-      skip: driver === 'postgres' && !PG_URL && !process.env.CI,
+      skip:
+        driver === 'postgres' &&
+        !PG_URL &&
+        !process.env.CI &&
+        'VESPIARY_TEST_PG_URL unset',
     },
     async t => {
       await using resources = new AsyncDisposableStack();
@@ -355,10 +369,50 @@ for (const driver of ['sqlite', 'postgres']) {
       const other = join(home.path, 'other.git');
       const destination = pathToFileURL(origin).href;
       const changed = pathToFileURL(other).href;
-      const old = await startPrevious(options);
+      // rc.3's default executor reads process.env independently of the daemon.
+      // Give its Git commands the fixture HOME so host signing settings stay out.
+      const previousModules = /** @type {typeof import('#src/modules.mjs')} */ (
+        await import(new URL('modules.mjs', src).href)
+      );
+      const previousExecutor =
+        /** @type {typeof import('#executor/index.mjs')} */ (
+          await import(new URL('executor/index.mjs', src).href)
+        );
+      const old = await startPrevious({
+        ...options,
+        modules: previousModules
+          .createDefaultModules()
+          .map(module =>
+            module.name === 'executor'
+              ? previousExecutor.createExecutorModule({ env })
+              : module
+          ),
+      });
       let before;
+      const previousReceipt = { person: 'Owner', version: 'earlier', at: 10 };
+      const currentReceipt = {
+        person: 'Owner',
+        version: TERMS.grok.version,
+        at: 11,
+      };
       try {
         assert.equal(old.config.store.driver, driver);
+        await old.ctx.services.kv.set(
+          'integration.terms',
+          'codex:install',
+          previousReceipt
+        );
+        await old.ctx.services.kv.set(
+          'integration.terms',
+          'grok:install',
+          currentReceipt
+        );
+        await old.ctx.services.accounts.create({
+          provider: 'codex',
+          label: 'unused',
+          authKind: 'cli_login',
+          enabled: false,
+        });
         before = await populate(old.ctx.services, origin, pauseDir);
         const state = await loadState(old.ctx.paths, before.running.id);
         assert.ok(state?.workspace);
@@ -378,7 +432,33 @@ for (const driver of ['sqlite', 'postgres']) {
         await jobProcesses.remember();
       }
       await rm(config);
+      const prefix = join(home.path, 'installer');
+      const bin = await fakeBin(prefix, {
+        npm: 'exit 0',
+        codex: 'echo 1.0.0',
+        grok: 'echo 1.0.0',
+      });
+      const installed = await cli(
+        [
+          'install',
+          'agents',
+          'codex,grok',
+          '--home',
+          home.path,
+          '--prefix',
+          prefix,
+          '--json',
+        ],
+        {
+          env: { ...env, PATH: `${bin}:${env.PATH}` },
+        }
+      );
+      assert.equal(installed.code, 0, installed.stderr);
+      assert.match(installed.stderr, /Codex terms changed/);
+      assert.doesNotMatch(installed.stderr, /Grok/);
       const reviewPath = await fakeReviewPath(home.path, setupCommand);
+      const marker = join(pauseDir, before.running.id);
+      const oldPid = readFileSync(marker, 'utf8');
       const current = await startDaemon({
         ...options,
         modules: createDefaultModules().map(module =>
@@ -399,6 +479,40 @@ for (const driver of ['sqlite', 'postgres']) {
       try {
         assert.equal(current.config.store.driver, driver);
         const services = current.ctx.services;
+        await t.test(
+          'keeps target receipts and requests review only on first use',
+          async () => {
+            const saved = await services.kv.get(
+              'integration.terms',
+              'codex:install'
+            );
+            const unchanged = await services.kv.get(
+              'integration.terms',
+              'grok:install'
+            );
+            assert.deepEqual(saved, previousReceipt);
+            assert.deepEqual(unchanged, currentReceipt);
+            const deferred = await services.kv.get(
+              'integration.review',
+              'codex:install'
+            );
+            assert.deepEqual(deferred, { version: TERMS.codex.version });
+            const initial = await pendingReviews(services);
+            assert.deepEqual(initial, []);
+            await services.accounts.pick('grok');
+            for (let attempt = 0; attempt < 2; attempt++) {
+              await assert.rejects(
+                services.accounts.pick('codex'),
+                /terms acknowledgement/
+              );
+            }
+            const reviews = await pendingReviews(services);
+            assert.deepEqual(
+              reviews.map(item => item.id),
+              ['install:codex']
+            );
+          }
+        );
         const {
           local,
           parent,
@@ -446,7 +560,16 @@ for (const driver of ['sqlite', 'postgres']) {
         await t.test(
           'a paused legacy agent cannot auto-push to a replacement repository',
           async () => {
-            await rm(join(pauseDir, running.id));
+            // Hook refresh replaces the legacy wrapper on the same lease.
+            // Releasing the original agent can race the stop request.
+            await waitUntil(
+              () => {
+                const pid = readFileSync(marker, 'utf8');
+                return pid !== '' && pid !== oldPid;
+              },
+              { what: 'replacement agent after hook refresh' }
+            );
+            await rm(marker);
             const done = await succeeded(services, running.id);
             assert.equal(done.attempts, 0);
             assert.equal(done.metadata.committed, true);

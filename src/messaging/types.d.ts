@@ -303,6 +303,8 @@ export interface ChannelStats {
 }
 
 export interface ChannelRuntime {
+  awaitingReview?: boolean;
+  reviewHold?: { from: number; until: number };
   id: string;
   config: ChannelConfig;
   platform: Platform | null;

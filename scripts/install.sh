@@ -18,7 +18,7 @@ Usage: install.sh [options] [-- <vespiary init options>]
 
 For a package update, use --no-init. To reapply setup, pass the service home
 after -- (for example, -- --home /var/lib/vespiary). Current owner reviews
-are reused. Review changed terms in the dashboard before updating that agent.
+are reused. Changed terms appear in the dashboard on the next use.
 
 Options:
   --version <version>   install this release (default: latest)

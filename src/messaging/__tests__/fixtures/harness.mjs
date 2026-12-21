@@ -1,6 +1,7 @@
 import { createLogger } from '#core/logger.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
+import { TERMS } from '#web/lib/terms.mjs';
 
 import { createHub } from '../../hub.mjs';
 import { createPlatform as createMemoryPlatform } from '../../platforms/memory.mjs';
@@ -67,6 +68,14 @@ export async function createHarness(options = {}) {
     ).map(channel => ({ dm: true, ...channel })),
     ...options.messaging,
   });
+  const settings = await t.services.settings.get('messaging');
+  for (const channel of settings.channels) {
+    await t.services.kv.set(
+      'integration.terms',
+      `${channel.platform}:${channel.id}`,
+      { version: TERMS[channel.platform].version }
+    );
+  }
   const ctx = {
     config: /** @type {any} */ ({}),
     services: t.services,
