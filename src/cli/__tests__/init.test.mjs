@@ -215,8 +215,11 @@ describe('vespiary init (non-interactive)', () => {
     assert.equal(nodeId.trim(), report.nodeId);
   });
 
-  it('is idempotent', async () => {
-    const result = await cli(args, { env, cwd: temp.dir });
+  it('reuses reviews from --home on an unattended update', async () => {
+    const result = await cli(
+      args.filter(arg => arg !== '--accept-terms'),
+      { env: { ...env, VESPIARY_HOME: temp.dir }, cwd: temp.dir }
+    );
     assert.equal(result.code, 0, result.stderr);
     const report = result.json();
     assert.equal(report.config, 'unchanged');
@@ -230,6 +233,52 @@ describe('vespiary init (non-interactive)', () => {
     });
     assert.deepEqual(report.settings, []);
     assert.deepEqual(report.warnings, []);
+  });
+
+  it('does not use the caller’s reviews for a fresh target', async () => {
+    const result = await cli(
+      [
+        'init',
+        '--non-interactive',
+        '--home',
+        join(temp.dir, 'fresh'),
+        '--account',
+        'claude:login',
+      ],
+      { env: { ...env, VESPIARY_HOME: home } }
+    );
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /Claude Code.*Acknowledge with --accept-terms/);
+  });
+
+  it('defers an agent with changed terms to the dashboard without accepting', async t => {
+    const target = await startTestDaemon({ modules: [createAuthModule()] });
+    t.after(() => target.stop());
+    await target.services.kv.set('integration.terms', 'claude:install', {
+      version: 'previous',
+    });
+    const result = await cli(
+      [
+        'init',
+        '--home',
+        target.home,
+        '--install-agents',
+        'claude',
+        '--service',
+        'none',
+        '--non-interactive',
+        '--json',
+      ],
+      { env }
+    );
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stderr, /Claude Code terms changed.*dashboard/);
+    assert.deepEqual(result.json().agents, []);
+    const receipt = await target.services.kv.get(
+      'integration.terms',
+      'claude:install'
+    );
+    assert.equal(receipt.version, 'previous');
   });
 
   it('keeps settings changed since the first run unless --force', async () => {
@@ -413,7 +462,11 @@ describe('vespiary init (non-interactive)', () => {
         },
       });
       const again = await cli(
-        [...args, '--project', 'docs=https://example.com/team/docs.git'],
+        [
+          ...args.filter(arg => arg !== '--accept-terms'),
+          '--project',
+          'docs=https://example.com/team/docs.git',
+        ],
         { env: { ...env, ...daemonEnv }, cwd: temp.dir }
       );
       assert.equal(again.code, 0, again.stderr);

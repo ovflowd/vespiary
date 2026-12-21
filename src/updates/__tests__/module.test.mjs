@@ -4,6 +4,8 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import { createClusterModule } from '#cluster/index.mjs';
 import { createRemoteQueueClient } from '#cluster/remote-queue.mjs';
 import { VERSION } from '#core/version.mjs';
+import { createIntegrationsModule } from '#integrations/index.mjs';
+import { pendingReviews } from '#services/terms.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
@@ -29,6 +31,58 @@ it('refuses redirects on advisory and release lookups', async t => {
   await deps.fetchResponse('https://api.github.com/releases');
   assert.deepEqual(redirects, ['error', 'error', 'error']);
 });
+
+for (const ref of ['install', 'removed']) {
+  it(`renews stale claude:${ref} terms before updating without a connection`, async t => {
+    const daemon = await startTestDaemon({
+      modules: [
+        createIntegrationsModule(),
+        createUpdatesModule({
+          deps: fakeSystem(debianHost()),
+          firstScanDelayMs: 3_600_000,
+          tickMs: 3_600_000,
+        }),
+      ],
+    });
+    t.after(() => daemon.stop());
+    /** @param {string} path @param {object} body */
+    const post = (path, body) =>
+      daemon.adminFetch(`/api/v1/${path}`, { method: 'POST', body });
+    const target = 'agent:claude';
+    const apply = () => post('updates/apply', { target, confirm: target });
+    const reviews = async () => {
+      const items = await pendingReviews(daemon.services);
+      return items.filter(item => item.kind === 'claude').map(item => item.id);
+    };
+    const scan = await post('updates/check', {});
+    assert.equal(scan.status, 200);
+    const initial = await reviews();
+    assert.deepEqual(initial, []);
+    await daemon.services.kv.set('integration.terms', `claude:${ref}`, {
+      version: 'old',
+    });
+    const blocked = await apply();
+    assert.equal(blocked.status, 409);
+    const message = await blocked.text();
+    assert.match(message, /terms changed/);
+    const pending = await reviews();
+    assert.deepEqual(pending, ['install:claude']);
+    const challenge = await post('integrations/terms/challenge', {
+      kind: 'claude',
+    });
+    const { challengeId, termsVersion } = await challenge.json();
+    const renewed = await post('integrations/install%3Aclaude/terms', {
+      challengeId,
+      termsVersion,
+      accepted: true,
+    });
+    assert.equal(renewed.status, 200);
+    const remaining = await reviews();
+    assert.deepEqual(remaining, []);
+    const queued = await apply();
+    assert.equal(queued.status, 202);
+  });
+}
 
 describe('updates module', () => {
   /** @type {TestDaemon} */

@@ -17,6 +17,7 @@ import { promptMissing } from '../init/prompts.mjs';
 import { printReport } from '../init/report.mjs';
 import { runInit } from '../init/run.mjs';
 import { AGENT_NAMES } from '../installers.mjs';
+import { installedHome } from '../systemd.mjs';
 import { reviewInit } from '../terms.mjs';
 import { parseProviderSpec } from '../values.mjs';
 
@@ -205,6 +206,25 @@ const setupOptions = command =>
     )
     .option('--json', 'print a JSON report');
 
+/** @param {import('../types.d.ts').InitInput} input - Requested setup
+ * @param {NodeJS.ProcessEnv} env - Installer environment
+ */
+const selectServiceHome = async (input, env) => {
+  if (
+    !input.home &&
+    !input.file?.bootstrap.home &&
+    input.service !== 'none' &&
+    !input.join
+  ) {
+    input.home = await installedHome(
+      (input.service ?? serviceArg('systemd')) === 'systemd-system'
+        ? 'system'
+        : 'user',
+      env
+    );
+  }
+};
+
 /**
  * Runs `vespiary init`: flags first, questions for the rest on a terminal.
  *
@@ -221,6 +241,7 @@ const initHandler = async ctx => {
     ctx.opts.json
   );
 
+  await selectServiceHome(input, ctx.io.env);
   if (!nonInteractive) {
     await promptMissing(ctx, input);
   }

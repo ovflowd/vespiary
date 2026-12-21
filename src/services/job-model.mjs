@@ -2,7 +2,7 @@ import { modelId } from '#config/fields.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
 import { seriesMetrics } from './review/metrics.mjs';
-import { structuredVerdict } from './review/reports.mjs';
+import { findingsVerdict, structuredVerdict } from './review/reports.mjs';
 import { parseVerdict } from './review/verdict.mjs';
 import { fromJson, num } from './utils.mjs';
 
@@ -192,11 +192,15 @@ function recordReviewOutcome(row, result, metadata) {
  * @param {unknown} expected - Reviewed head
  * @param {unknown} actual - Executor checkout */
 export function parseReview(row, text, expected, actual) {
-  const parse =
+  if (
     row.review_root ||
     row.created_by === 'review-autopilot' ||
     /(?:^|\n)VERDICT: /.test(text)
-      ? structuredVerdict
-      : parseVerdict;
-  return parse(text, expected, actual);
+  ) {
+    return (
+      findingsVerdict(text, expected, actual) ??
+      structuredVerdict(text, expected, actual)
+    );
+  }
+  return parseVerdict(text, expected, actual);
 }

@@ -70,6 +70,8 @@ export interface BootstrapConfig {
 }
 
 export interface LoadBootstrapOptions {
+  /** Preview the store init will write before asking for terms. */
+  store?: BootstrapFileInput['store'];
   hostname?: () => string;
   env?: NodeJS.ProcessEnv;
   configFile?: string;

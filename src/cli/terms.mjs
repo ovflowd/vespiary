@@ -1,7 +1,15 @@
 import { existsSync } from 'node:fs';
 
 import { invalid } from '#core/errors.mjs';
-import { statement, termsFor, settingsConnections } from '#web/lib/terms.mjs';
+import { changedTermsMessage, installVersion } from '#services/terms.mjs';
+import { statement, termsFor } from '#web/lib/terms.mjs';
+
+import { initHome } from './init/config-file.mjs';
+import {
+  savedReviews,
+  remainingReviews,
+  installationTarget,
+} from './install-reviews.mjs';
 
 /** @param {ReturnType<typeof termsFor>} policy - Terms shown by the CLI */
 export const termsDetails = policy =>
@@ -47,16 +55,17 @@ const review = async (
  * @param {boolean} interactive - May ask questions
  */
 export const reviewInit = async (ctx, input, interactive) => {
-  const seed = input.file?.bootstrap.seed;
-  const kinds = new Set([
-    ...[...input.accounts, ...(seed?.accounts ?? [])].map(item =>
-      String(item.provider)
-    ),
-    ...input.channels.map(item => item.platform),
-    ...settingsConnections(input).map(item => item.kind),
-    ...settingsConnections(seed?.settings).map(item => item.kind),
-    ...(input.installAgents ?? []).map(item => item.name),
-  ]);
+  let kinds = remainingReviews(input, null, ctx.out.warn);
+  if (kinds.size && !ctx.opts.acceptTerms) {
+    const saved = await savedReviews(
+      initHome(input, ctx.io.env),
+      ctx.io.env,
+      input
+    );
+    if (saved) {
+      kinds = remainingReviews(input, saved, ctx.out.warn);
+    }
+  }
   return reviewKinds(ctx, kinds, interactive);
 };
 
@@ -107,9 +116,49 @@ export const termsClient = async ctx => {
 /** @param {import('./types.d.ts').CommandContext} ctx - Installer
  * @param {string} kind - Local software
  */
+const installation = async (ctx, kind) => {
+  const env = ctx.io.env;
+  const { client, home } = await installationTarget(ctx);
+  const offline =
+    client.target.kind === 'socket' && !existsSync(client.target.socket);
+  let challenge;
+  if (!offline) {
+    challenge = await client.post('/integrations/terms/challenge', { kind });
+  }
+  let version = challenge?.acknowledgedVersion;
+  // The running daemon can still be the previous release during an update.
+  if (
+    !version &&
+    client.target.kind === 'socket' &&
+    (home || !env.VESPIARY_SOCKET)
+  ) {
+    const saved = await savedReviews(home, env);
+    if (saved) {
+      version = installVersion(saved.versions, kind);
+    }
+  }
+  return { client, version, challenge };
+};
+
+/** @param {import('./types.d.ts').CommandContext} ctx - Installer
+ * @param {string} kind - Local software
+ */
 export const installTerms = async (ctx, kind) => {
+  const { client, version, challenge } = await installation(ctx, kind);
+  const policy = termsFor(kind);
+  if (version === policy.version) {
+    return;
+  }
+  if (version && !ctx.opts.acceptTerms) {
+    throw invalid(changedTermsMessage(kind));
+  }
   const receipt = await review(ctx, kind);
-  const client = await ctx.client();
-  const body = await challenged(client, kind, receipt);
-  await client.post('/integrations/terms/install', { kind, ...body });
+  if (!challenge) {
+    throw invalid('Start the target daemon to record terms acknowledgement');
+  }
+  await client.post('/integrations/terms/install', {
+    kind,
+    ...receipt,
+    challengeId: challenge.challengeId,
+  });
 };

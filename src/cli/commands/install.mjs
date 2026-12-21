@@ -13,6 +13,7 @@ import { detectGpuHost } from '../gpu/detect.mjs';
 import { planGpuInstall } from '../gpu/plan.mjs';
 import { printGpu } from '../gpu/print.mjs';
 import { gpuTarget } from '../gpu/target.mjs';
+import { serviceConfig } from '../install-reviews.mjs';
 import {
   stepCommand,
   AGENT_NAMES,
@@ -139,6 +140,7 @@ const installAgents = async (ctx, names) => {
 const registerInstallAgents = (io, install) => {
   const command = install
     .command('agents')
+    .option('--home <dir>', 'data directory of the target daemon')
     .option('--accept-terms', 'accept service terms and usage policies')
     .argument(
       '<agents>',
@@ -245,6 +247,7 @@ const installRuntime = async (ctx, runtime) => {
 const registerInstallRuntime = (io, install) => {
   const command = install
     .command('runtime')
+    .option('--home <dir>', 'data directory of the target daemon')
     .option('--accept-terms', 'accept service terms and usage policies')
     .argument(
       '<runtime>',
@@ -397,11 +400,7 @@ const installUnit = async ctx => {
 
   const system =
     opts.systemdSystem || (!opts.systemdUser && process.getuid?.() === 0);
-  const config = await loadBootstrapConfig({
-    env: ctx.io.env,
-    home: optionPath(ctx, 'home'),
-    configFile: optionPath(ctx, 'config'),
-  });
+  const config = await serviceConfig(ctx, system);
   if (opts.launchd || opts.windows) {
     await installDesktop(ctx, config.home);
     return;

@@ -11882,7 +11882,7 @@
           "Providers"
         ],
         "summary": "List the providers",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nEach one installed or not, its version, its login and capabilities, on the node that answers.\n\n`detected.authenticated` is true when the CLI's default home or any enabled account works on the node that answers. `login` says which (`via`, `account`) and whether that node needs a login at all (`needed`: the provider is enabled, and the node runs that provider's jobs, a Mac only local models', or, unless it is a satellite, runs the provider as orchestrator), and `node` names the node, since logins are per node, with its `platform` and how many jobs it runs at once (`capacity`, before runner slots take theirs) and `jobCapacity`: the limit it applies now and where it comes from (`source`: `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `capabilities` without `agents`).\n\n`refresh=1` probes each login account's home again; from a non-admin it reuses a result less than 30 seconds old.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nEach one installed or not, its version, its login and capabilities, on the node that answers. Supply a project name or ID and optional nodeAffinity to check job roles against inherited models.\n\n`detected.authenticated` is true when the CLI's default home or any enabled account works on the node that answers. `login` says which (`via`, `account`) and whether that node needs a login at all (`needed`: the provider is enabled, and the node runs that provider's jobs, a Mac only local models', or, unless it is a satellite, runs the provider as orchestrator), and `node` names the node, since logins are per node, with its `platform` and how many jobs it runs at once (`capacity`, before runner slots take theirs) and `jobCapacity`: the limit it applies now and where it comes from (`source`: `node` for its own `cluster.capacity`, `settings` for `swarm.maxConcurrentJobs`, `capabilities` without `agents`).\n\n`refresh=1` probes each login account's home again; from a non-admin it reuses a result less than 30 seconds old.",
         "parameters": [
           {
             "name": "refresh",
@@ -11893,6 +11893,24 @@
                 "string",
                 "boolean"
               ]
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "nodeAffinity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
             }
           }
         ],
@@ -15270,7 +15288,7 @@
           "Integrations"
         ],
         "summary": "Request a single-use terms challenge",
-        "description": "Owner dashboard session or local owner socket. Bearer tokens cannot acknowledge terms.\n\nReturns challengeId, kind, termsVersion and expiresAt (epoch milliseconds). Submit challengeId with the reviewed version and accepted=true from the same session within ten minutes. Reuse returns 409.",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens cannot acknowledge terms.\n\nReturns challengeId, kind, termsVersion and expiresAt (epoch milliseconds). For software installs, acknowledgedVersion identifies an existing owner review when available. Submit challengeId with the reviewed version and accepted=true from the same session within ten minutes. Reuse returns 409.",
         "requestBody": {
           "required": true,
           "content": {
@@ -15387,7 +15405,7 @@
           "Integrations"
         ],
         "summary": "Accept current integration terms",
-        "description": "Owner dashboard session or local owner socket. Bearer tokens cannot acknowledge terms.\n\nAn owner acknowledges the current terms for an existing integration. Runner pools also accept `runner:<id>`. Bearer tokens cannot accept.",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens cannot acknowledge terms.\n\nAn owner acknowledges the current terms for an existing integration. Runner pools also accept `runner:<id>`. Standalone install notices use `install:<kind>`. Bearer tokens cannot accept.",
         "parameters": [
           {
             "name": "id",
@@ -20578,7 +20596,7 @@
           "Updates"
         ],
         "summary": "Update an agent CLI, the system packages or Node.js on a node",
-        "description": "Roles: `admin`.\n\n`confirm` repeats `target`, so an update is never one stray click. The node is drained, unless it already was, until the update ends. With `now` the request is refused while a job on that node uses the CLI; with `after-drain` the node waits until none does. `system:packages` upgrades, with apt through the root helper `vespiary install system-updates` installs, the allowlisted packages the node last reported; it takes no `version`, files an `updates.system` approval (its ref is in `request.approval`), and drains the node only once that is approved, then waits for every job there. `system:node` does the same for a Node.js from a nodejs.org release folder behind a link: the helper downloads the latest release of its major line the node reported (a `version`, if given, must be that one), checks it against the Node.js release keys, unpacks it beside the installed one and switches the links; the daemon runs it after a restart. See the updates guide for the whole sequence.",
+        "description": "Roles: `admin`.\n\n`confirm` repeats `target`, so an update is never one stray click. If an agent’s acknowledged terms have changed, an owner must review the new version before the node drains. The node is drained, unless it already was, until the update ends. With `now` the request is refused while a job on that node uses the CLI; with `after-drain` the node waits until none does. `system:packages` upgrades, with apt through the root helper `vespiary install system-updates` installs, the allowlisted packages the node last reported; it takes no `version`, files an `updates.system` approval (its ref is in `request.approval`), and drains the node only once that is approved, then waits for every job there. `system:node` does the same for a Node.js from a nodejs.org release folder behind a link: the helper downloads the latest release of its major line the node reported (a `version`, if given, must be that one), checks it against the Node.js release keys, unpacks it beside the installed one and switches the links; the daemon runs it after a restart. See the updates guide for the whole sequence.",
         "requestBody": {
           "required": true,
           "content": {

@@ -8,7 +8,7 @@ import { api } from '../../lib/api.mjs';
 import { DASH } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { isFileProject, kindLabel, repoOf } from './sources.mjs';
+import { gitHostOf, isFileProject, kindLabel, repoOf } from './sources.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -166,14 +166,20 @@ export const ProjectAccount = ({ row, accounts }) => {
  * host's accounts, or null when the source names no repository
  */
 const hostAccounts = (source, accounts) => {
-  const repo = source ? repoOf(source.trim()) : null;
+  const url = source?.trim() ?? '';
+  const repo = repoOf(url);
+  if (!repo) {
+    return null;
+  }
 
-  return repo
-    ? {
-        repo,
-        onHost: accounts.filter(item => item.host.toLowerCase() === repo.host),
-      }
-    : null;
+  const sshHost = /^ssh:\/\//iu.test(url) ? gitHostOf(url) : null;
+  return {
+    repo,
+    onHost: accounts.filter(item => {
+      const host = item.host.toLowerCase();
+      return host === repo.host || host === sshHost;
+    }),
+  };
 };
 
 /**
@@ -209,7 +215,9 @@ export const AccountField = ({ source, accounts, value, onChange }) => {
   }
 
   const { repo, onHost } = found;
-  const fallback = onHost.find(item => item.isDefault);
+  const fallback = onHost.find(
+    item => item.isDefault && item.host.toLowerCase() === repo.host
+  );
 
   return html`<${SelectField}
     label="Git account"

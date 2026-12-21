@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { pendingReviews } from '#services/terms.mjs';
+import { startTestDaemon } from '#test/daemon.mjs';
 import { createTestServices } from '#test/services.mjs';
+import { acknowledge } from '#test/terms.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
+import { createIntegrationsModule } from '../index.mjs';
 import {
   currentReceipt,
   issueTerms,
@@ -179,4 +183,32 @@ it('refuses a replay even after the settings become current', async () => {
   });
   const entries = await services.audit.list({ action: 'integration.terms' });
   assert.equal(entries.length, 1);
+});
+
+it('limits standalone terms renewal to installs and removed installable providers', async t => {
+  const daemon = await startTestDaemon({
+    modules: [createIntegrationsModule()],
+  });
+  t.after(() => daemon.stop());
+  for (const { kind, ref, eligible } of [
+    { kind: 'slack', ref: 'removed', eligible: false },
+    { kind: 'slack', ref: 'install', eligible: true },
+    { kind: 'claude', ref: 'removed', eligible: true },
+  ]) {
+    const key = `${kind}:${ref}`;
+    await daemon.services.kv.set('integration.terms', key, { version: 'old' });
+    const pending = await pendingReviews(daemon.services);
+    const id = `install:${kind}`;
+    assert.equal(
+      pending.some(item => item.id === id),
+      eligible,
+      key
+    );
+    const body = await acknowledge(daemon, kind);
+    const response = await daemon.adminFetch(
+      `/api/v1/integrations/${encodeURIComponent(id)}/terms`,
+      { method: 'POST', body }
+    );
+    assert.equal(response.status, eligible ? 200 : 400, key);
+  }
 });

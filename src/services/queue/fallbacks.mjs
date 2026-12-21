@@ -1,4 +1,4 @@
-import { roleProblem } from '#providers/roles.mjs';
+import { jobRoleQuery, roleProblem } from '#providers/roles.mjs';
 
 import { toJson } from '../utils.mjs';
 import { schedulingMetadata } from './metadata.mjs';
@@ -114,8 +114,7 @@ const roleAllows = (providers, row, { provider, model }, reported) => {
   return !roleProblem(provider, {
     providers: effective,
     model,
-    role: row.kind === 'review' ? 'review' : 'swarm',
-    jobMode: row.mode,
+    ...jobRoleQuery(row.kind, row.mode),
   });
 };
 

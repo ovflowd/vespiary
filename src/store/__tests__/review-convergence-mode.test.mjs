@@ -100,7 +100,7 @@ for (const driver of DRIVERS) {
     });
 
     const applied = await migrate(store);
-    assert.deepEqual(applied, [
+    assert.deepEqual(applied.slice(0, 2), [
       '060_review_convergence_mode',
       '061_followup_actions',
     ]);

@@ -51,7 +51,7 @@ const planFor = async ctx => {
     return planCodexInstall({
       instances: opts.instances,
       root: opts.root,
-      vespiaryHome: opts.vespiaryHome,
+      vespiaryHome: opts.home ?? opts.vespiaryHome,
       vespiaryUser: opts.user,
       daemonPort: opts.daemonPort,
       memoryMax: opts.memory,
@@ -67,7 +67,7 @@ const planFor = async ctx => {
       {
         maxSlots: opts.maxSlots ?? opts.instances,
         root: opts.root,
-        vespiaryHome: opts.vespiaryHome,
+        vespiaryHome: opts.home ?? opts.vespiaryHome,
         vespiaryUser: opts.user,
         daemonPort: opts.daemonPort,
         docker: opts.docker,
@@ -87,7 +87,7 @@ const planFor = async ctx => {
     {
       instances: opts.instances,
       root: opts.root,
-      vespiaryHome: opts.vespiaryHome,
+      vespiaryHome: opts.home ?? opts.vespiaryHome,
       vespiaryUser: opts.user,
       healthPort: opts.healthPort,
       daemonPort: opts.daemonPort,
@@ -158,7 +158,7 @@ const installRunners = async ctx => {
   }
 
   await installTerms(
-    ctx,
+    { ...ctx, opts: { ...opts, home: plan.manifest.vespiaryHome } },
     opts.kind === 'github' ? 'github-actions' : opts.kind
   );
   const host = await runnerHostChecks();
@@ -223,6 +223,7 @@ const githubInstallFlags = command =>
 export const registerInstallRunners = (io, install) => {
   const command = install
     .command('runners')
+    .option('--home <dir>', 'data directory of the target daemon')
     .option('--accept-terms', 'accept service terms and usage policies')
     .option(
       '--instances <n>',

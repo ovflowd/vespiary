@@ -202,8 +202,11 @@ with a stored credential.
   refuses linked working directories, symlinks and .npmrc files in the install tree, and
   workspace patterns outside the supported relative paths and simple wildcards.
   For reviews without a parent, Linux setpriv with Landlock restricts writes to the
-  project directory and private scratch.
-  Elsewhere Node write permissions apply, which can also prevent npm from creating links.
+  project directory and private scratch. If setpriv lacks Landlock support, working
+  bubblewrap limits writes to the same directories. If bubblewrap also fails, Linux
+  x64 and arm64 hosts can use Landlock ABI 3 or newer directly through `/usr/bin/python3`
+  with ctypes. Hosts without these options use Node write permissions, which do not
+  support dependency symlinks.
   Dependency URLs can still use the network. Enable this only for repositories you trust.
   Unsafe trees fail the job. A nonzero npm exit or timeout blocks the review and follows
   normal setup retries. Set `reviewInstall` to false to disable the install.

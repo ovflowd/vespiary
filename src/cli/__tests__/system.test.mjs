@@ -8,6 +8,8 @@ import { after, before, describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
 import { CLI_ENTRY, systemdQuote } from '#core/shell.mjs';
+import { createIntegrationsModule } from '#integrations/index.mjs';
+import { pendingReviews } from '#services/terms.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { useFixtureUmask } from '#test/host.mjs';
 
@@ -192,6 +194,23 @@ describe('install service', () => {
     await temp.cleanup();
   });
 
+  it('reads the unquoted home used by the packaged systemd unit', async () => {
+    const config = join(temp.dir, 'packaged');
+    const target = { ...env, XDG_CONFIG_HOME: config };
+    await mkdir(join(config, 'systemd', 'user'), { recursive: true });
+    const home = join(temp.dir, 'data');
+    await writeFile(
+      unitPath('user', target),
+      `[Service]\nEnvironment=VESPIARY_HOME=${home}\n`
+    );
+    const result = await cli(
+      ['install', 'service', '--systemd-user', '--print'],
+      { env: target }
+    );
+    assert.equal(result.code, 0, result.stderr);
+    assert.ok(result.stdout.includes(`VESPIARY_HOME=${home}`));
+  });
+
   it('prints the unit without touching the system', async () => {
     const result = await cli(
       [
@@ -273,15 +292,7 @@ describe('install service', () => {
     assert.equal(mode.mode & 0o777, 0o644);
 
     const second = await cli(
-      [
-        'install',
-        'service',
-        '--systemd-user',
-        '--no-start',
-        '--home',
-        home,
-        '--json',
-      ],
+      ['install', 'service', '--systemd-user', '--no-start', '--json'],
       { env }
     );
     assert.equal(second.code, 0, second.stderr);
@@ -587,7 +598,9 @@ describe('install agents', () => {
   });
 
   it('installs through npm and verifies the binary answers --version', async t => {
-    const daemon = await startTestDaemon();
+    const daemon = await startTestDaemon({
+      modules: [createIntegrationsModule()],
+    });
     t.after(() => daemon.stop());
     const prefix = join(temp.dir, 'prefix');
     const bin = await fakeBin(temp.dir, {
@@ -627,6 +640,45 @@ describe('install agents', () => {
     assert.equal(entries.length, 1);
     assert.equal(entries[0].data.version, terms.json().codex.version);
     assert.ok(entries[0].data.challengeId);
+    const update = [
+      'install',
+      'agents',
+      'codex',
+      '--prefix',
+      prefix,
+      '--home',
+      daemon.home,
+      '--json',
+    ];
+    const caller = { ...env, VESPIARY_HOME: temp.dir };
+    const repeated = await cli(update, { env: caller });
+    assert.equal(repeated.code, 0, repeated.stderr);
+    await daemon.services.kv.set('integration.terms', 'codex:install', {
+      version: 'old',
+    });
+    const changed = await cli(update, { env: caller });
+    assert.equal(changed.code, 1);
+    assert.match(changed.stderr, /terms changed.*dashboard/);
+    const pending = await pendingReviews(daemon.services);
+    assert.ok(pending.some(item => item.id === 'install:codex'));
+    const review = await cli(['terms', 'codex', '--json'], { env: target });
+    const { challengeId, termsVersion } = review.json().codex;
+    const renewed = await daemon.adminFetch(
+      '/api/v1/integrations/install%3Acodex/terms',
+      {
+        method: 'POST',
+        body: { challengeId, termsVersion, accepted: true },
+      }
+    );
+    assert.equal(renewed.status, 200);
+    const afterReview = await pendingReviews(daemon.services);
+    assert.ok(!afterReview.some(item => item.id === 'install:codex'));
+    const current = await cli(update, { env: caller });
+    assert.equal(current.code, 0, current.stderr);
+    const reviews = await daemon.services.audit.list({
+      action: 'integration.terms',
+    });
+    assert.equal(reviews.length, 2);
     const [agent] = result.json().agents;
     assert.equal(agent.ok, true);
     assert.equal(agent.version, '0.177.3');

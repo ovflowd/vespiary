@@ -12,6 +12,7 @@ import {
   detectQuery,
   loginCodeBody,
   loginStartBody,
+  providerListQuery,
 } from '#providers/routes.mjs';
 import {
   createSchema as accountCreate,
@@ -61,9 +62,9 @@ export const PROVIDER_OPERATIONS = [
     id: 'listProviders',
     tag: 'Providers',
     summary: 'List the providers',
-    description: `Each one installed or not, its version, its login and capabilities, on the node that answers.\n\n${DETECTED}`,
+    description: `Each one installed or not, its version, its login and capabilities, on the node that answers. Supply a project name or ID and optional nodeAffinity to check job roles against inherited models.\n\n${DETECTED}`,
     roles: READ,
-    query: detectQuery,
+    query: providerListQuery,
   },
   {
     method: 'GET',

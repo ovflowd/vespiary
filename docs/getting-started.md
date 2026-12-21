@@ -51,6 +51,11 @@ work=$(mktemp -d) &&
 (`--version 0.1.0` for another) and then runs `vespiary init`, which is step 3 here:
 `curl -fsSL https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts/install.sh | sh`.
 
+For a package update, run `sh install.sh --no-init`. To reapply setup as well, use
+`sh install.sh -- --home /var/lib/vespiary` with your service’s data directory. The installer
+reuses current owner acknowledgements there. If terms change, setup skips the affected agent
+update. An owner can choose **Review terms** in dashboard notifications, then rerun the update.
+
 To run `main`, pack a clone and install the tarball, not the folder, which `npm install --global .`
 would only link to:
 

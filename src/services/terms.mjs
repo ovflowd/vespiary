@@ -1,5 +1,6 @@
 import { conflict, forbidden } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
+import { INSTALLABLE_AGENTS } from '#web/lib/constants.mjs';
 import { TERMS, settingsConnections } from '#web/lib/terms.mjs';
 
 import { fromJson } from './utils.mjs';
@@ -12,6 +13,50 @@ const lifetime = 10 * 60_000;
 
 /** @typedef {{kind:string,version:string,session:string}} Binding */
 /** @typedef {{challengeId:string,via:string,person:string,personId:string|null,termsAccepted:true,kind:string,version:string}} Receipt */
+
+/** @param {ServiceDeps['store']} store - Installation database */
+export const receiptVersions = async store => {
+  const rows = await store.all(
+    'SELECT key, value FROM kv WHERE namespace = ?',
+    [receiptsNamespace]
+  );
+  return new Map(
+    rows.map(row => [String(row.key), fromJson(row.value, null)?.version])
+  );
+};
+
+/** Software installs can reuse any owner review of this provider. Connections
+ * still need their own receipts.
+ * @param {Map<string,string>} versions - Installation receipts
+ * @param {string} kind - Provider
+ */
+export const installVersion = (versions, kind) => {
+  let previous;
+  for (const [key, version] of versions) {
+    if (key.startsWith(`${kind}:`)) {
+      if (version === TERMS[kind]?.version) {
+        return version;
+      }
+      previous = version;
+    }
+  }
+  return previous;
+};
+
+/** Only installable agents can leave software behind after disconnection.
+ * @param {Map<string,string>} versions - Saved receipts
+ * @param {string} kind - Integration kind
+ */
+export const standaloneReviewVersion = (versions, kind) =>
+  INSTALLABLE_AGENTS.includes(kind)
+    ? installVersion(versions, kind)
+    : versions.get(`${kind}:install`);
+
+/** @param {string} kind - Provider awaiting an owner review */
+export const changedTermsMessage = kind => {
+  const policy = TERMS[kind];
+  return `${policy.name} terms changed. An owner must review version ${policy.version} in the dashboard before updating this software.`;
+};
 
 /** Keep receipts beyond the lifetime of a challenge or audit entry.
  * @param {Pick<ServiceDeps,'clock'|'tx'|'store'>} deps - Transaction and store
@@ -34,13 +79,7 @@ const receiptsStore = ({ clock, tx, store }, kv) => ({
   },
   /** Read the versions together so a bell poll costs one query for all receipts. */
   async versions() {
-    const rows = await store.all(
-      'SELECT key, value FROM kv WHERE namespace = ?',
-      [receiptsNamespace]
-    );
-    return new Map(
-      rows.map(row => [String(row.key), fromJson(row.value, null)?.version])
-    );
+    return receiptVersions(store);
   },
 });
 
@@ -208,6 +247,21 @@ export const pendingReviews = async services => {
         id: `${group}:${ref}`,
         kind,
         name,
+        version: TERMS[kind].version,
+      });
+    }
+  }
+  for (const kind of Object.keys(TERMS)) {
+    const acknowledged = standaloneReviewVersion(versions, kind);
+    if (
+      acknowledged &&
+      acknowledged !== TERMS[kind].version &&
+      !targets.some(target => target.kind === kind)
+    ) {
+      pending.push({
+        id: `install:${kind}`,
+        kind,
+        name: 'Installed software',
         version: TERMS[kind].version,
       });
     }

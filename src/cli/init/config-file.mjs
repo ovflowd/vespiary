@@ -12,6 +12,7 @@ import {
 import { isPlainObject, mergePatch } from '#config/utils.mjs';
 import { invalid } from '#core/errors.mjs';
 import { isNotFound, writeFileAtomic } from '#core/fs.mjs';
+import { resolveHome } from '#core/paths.mjs';
 
 import { SERVICE_KINDS } from '../constants.mjs';
 
@@ -219,3 +220,18 @@ export const writeCheckedConfig = async (configFile, config, { env, home }) => {
  */
 export const initConfigFile = (home, env) =>
   resolve(env.VESPIARY_CONFIG ?? join(home, 'config.yaml'));
+
+/**
+ * The data directory: the flag, the init file's `home`, or the default.
+ *
+ * @param {InitInput} input - The init input
+ * @param {NodeJS.ProcessEnv} env - The environment
+ * @returns {string} The absolute data directory
+ */
+export const initHome = (input, env) => {
+  const fileHome = input.file?.bootstrap.home;
+
+  return resolve(
+    input.home ?? (typeof fileHome === 'string' ? fileHome : resolveHome(env))
+  );
+};

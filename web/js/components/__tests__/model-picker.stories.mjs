@@ -730,6 +730,7 @@ const preserveProjectAccount = (delayed, fails = false) => ({
     const real = globalThis.fetch;
     const gate = Promise.withResolvers();
     const writes = /** @type {any[]} */ ([]);
+    let unavailable = fails;
     const mapping = {
       projectId: 'demo',
       accountFrom: 'mapping',
@@ -743,7 +744,8 @@ const preserveProjectAccount = (delayed, fails = false) => ({
       }
       if (path.endsWith(`/git/${delayed}`)) {
         await gate.promise;
-        if (fails) {
+        if (unavailable) {
+          unavailable = false;
           return Response.json(
             { error: { message: 'Git unavailable' } },
             { status: 503 }
@@ -767,23 +769,46 @@ const preserveProjectAccount = (delayed, fails = false) => ({
     };
     try {
       await userEvent.type(canvas.getByLabelText('Setup command'), 'npm ci');
-      gate.resolve(undefined);
+      const source = canvas.getByLabelText('Repository URL');
+      const save = canvas.getByRole('button', { name: 'Save' });
+      await userEvent.clear(source);
+      await userEvent.type(source, 'https://other.example/org/demo.git');
       if (fails) {
+        gate.resolve(undefined);
         await canvas.findByText('Could not load Git accounts or mappings');
         await expect(canvas.queryByLabelText('Git account')).toBeNull();
         await expect(
           canvas.getByRole('button', { name: 'Try again' })
         ).toBeVisible();
-      } else {
-        await canvas.findByText('Git data loaded');
       }
-      await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+      await userEvent.click(save);
+      await canvas.findByText(/Load Git accounts and mappings before changing/);
+      await expect(writes).toEqual([]);
+      await userEvent.clear(source);
+      await userEvent.type(source, gitDemo.source);
+      if (fails) {
+        await userEvent.click(
+          canvas.getByRole('button', { name: 'Try again' })
+        );
+        const account = await canvas.findByLabelText('Git account');
+        await expect(account).toHaveValue('ga_work');
+        await userEvent.selectOptions(account, '');
+      }
+      await userEvent.click(save);
       await canvas.findByText('Finished editing');
       await expect(writes).toEqual([
         expect.objectContaining({
           path: expect.stringMatching(/\/projects\/demo$/),
           setupCommand: 'npm ci',
         }),
+        ...(fails
+          ? [
+              expect.objectContaining({
+                path: expect.stringMatching(/\/git\/mappings\/demo$/),
+                account: null,
+              }),
+            ]
+          : []),
       ]);
     } finally {
       gate.resolve(undefined);
@@ -1586,3 +1611,60 @@ export const OrchestratorSettings = settingsPicker(
   { provider: 'claude', model: 'opus', effort: 'high' },
   /^Model and effort/
 );
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const EnqueueRequiresModel = {
+  beforeEach: () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async () =>
+      Response.json({
+        nodes: [],
+        models: [{ name: 'anthropic/claude-sonnet-5' }],
+        defaultMode: 'ro',
+        providers: ['ollama', 'perplexity'].map(id => ({
+          id,
+          remoteRoles: {
+            swarm: 'Needs a model',
+            research: id === 'ollama' ? 'Needs a model' : null,
+          },
+          remotePickerRoles: { swarm: null, research: null },
+        })),
+      });
+    return () => {
+      globalThis.fetch = real;
+    };
+  },
+  render: EnqueueNodes.render,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const submit = canvas.getByRole('button', { name: 'Queue job' });
+    const mode = canvas.getByRole('combobox', { name: 'Mode' });
+    await userEvent.selectOptions(mode, 'rw');
+    const trigger = canvas.getByRole('button', {
+      name: /Job model and effort/,
+    });
+    await userEvent.click(trigger);
+    for (const name of [/^Ollama/, /^Perplexity/]) {
+      const choice = await canvas.findByRole('button', { name });
+      await waitFor(() =>
+        expect(choice).toHaveAttribute('aria-disabled', 'false')
+      );
+      await userEvent.click(choice);
+      await expect(submit).toBeDisabled();
+    }
+    await userEvent.click(trigger);
+    await userEvent.selectOptions(mode, '');
+    await expect(submit).toBeEnabled();
+    await userEvent.selectOptions(mode, 'rw');
+    await expect(submit).toBeDisabled();
+    await userEvent.click(trigger);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Provider default' })
+    );
+    const model = await canvas.findByRole('option', {
+      name: 'anthropic/claude-sonnet-5',
+    });
+    await userEvent.click(model);
+    await expect(submit).toBeEnabled();
+  },
+};

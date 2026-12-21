@@ -17,6 +17,7 @@ import {
   SQLITE_FILE_NAME,
 } from './constants.mjs';
 import { applyEnvOverrides } from './env.mjs';
+import { mergePatch } from './utils.mjs';
 import { resolveValueRef } from './value-ref.mjs';
 
 /**
@@ -175,6 +176,9 @@ export const loadBootstrapConfig = async (options = {}) => {
       join(initialHome, CONFIG_FILE_NAME)
   );
   const { raw, found } = await readConfigFile(configFile);
+  if (options.store) {
+    raw.store = mergePatch(raw.store ?? {}, options.store);
+  }
   const withEnv = applyEnvOverrides(raw, env);
 
   if (options.home) {

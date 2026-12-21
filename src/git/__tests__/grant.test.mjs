@@ -2,8 +2,14 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { describe, it } from 'node:test';
 
+import { testAccount } from '#git/checks.mjs';
 import { MINTED_NAMESPACE } from '#git/constants.mjs';
-import { buildGrant, releaseGrants, resolveProject } from '#git/grant.mjs';
+import {
+  buildGrant,
+  matchesAccountHost,
+  releaseGrants,
+  resolveProject,
+} from '#git/grant.mjs';
 import { mintInstallationToken } from '#git/minting.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
@@ -71,6 +77,57 @@ describe('git grants', () => {
     assert.equal(mapped.profile?.name, 'me');
     assert.equal(mapped.profileFrom, 'mapping');
     assert.equal(mapped.accountFrom, 'host-default');
+  });
+
+  for (const method of /** @type {const} */ (['token', 'ssh'])) {
+    it(`rejects cross-host Git credentials for grants and probes (${method})`, async () => {
+      await using t = await withProject();
+      const account = await t.services.git.createAccount({
+        label: 'other',
+        host: 'other.example',
+        hostType: 'generic',
+        method,
+        secret: 'private',
+      });
+      await t.services.git.setMapping(t.projectId, { accountId: account.id });
+      const deps = {
+        services: t.services,
+        host: {
+          fetch: createFakeHost({}).fetch,
+          now: Date.now,
+          git: 'missing-git',
+        },
+        log: silent,
+        home: t.paths.home,
+      };
+      await assert.rejects(
+        buildGrant(deps, {
+          jobId: 'j_wrong',
+          projectId: t.projectId,
+          purpose: 'job',
+          mode: 'rw',
+        }),
+        /other.example.*github.com/
+      );
+      const check = await testAccount(deps, account.id);
+      assert.deepEqual(check.repos, []);
+    });
+  }
+
+  it('allows an SSH port on the account host but keeps HTTPS ports distinct', () => {
+    const repo = { host: 'github.com:2222', path: 'acme/web' };
+    assert.ok(matchesAccountHost('github.com', { ...repo, transport: 'ssh' }));
+    assert.ok(
+      !matchesAccountHost('github.com', { ...repo, transport: 'https' })
+    );
+    const alias = { host: 'ssh.github.com:443', path: 'acme/web' };
+    assert.ok(matchesAccountHost('github.com', { ...alias, transport: 'ssh' }));
+    assert.ok(
+      !matchesAccountHost('github.com', { ...alias, transport: 'https' })
+    );
+    assert.ok(
+      !matchesAccountHost('gitlab.com', { ...alias, transport: 'ssh' })
+    );
   });
 
   it('mints a GitHub App token for the one repository, keeps it in the daemon and revokes both transport grants', async () => {

@@ -5,6 +5,7 @@ import { effort, validEffort } from '#config/effort.mjs';
 import { modelId } from '#config/fields.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
 import { MLX_PLATFORMS } from '#providers/local/constants.mjs';
+import { jobRoleQuery, roleProblem } from '#providers/roles.mjs';
 
 import { runsAgents, runsProviderJobs } from '../nodes.mjs';
 import { fromJson, parseInput, toJson } from '../utils.mjs';
@@ -68,9 +69,14 @@ function selectNodes(nodes, { saved, model }, choose) {
  * @param {Pick<import('#config/types.d.ts').Settings, 'providers'|'swarm'>} config - Routing defaults
  * @param {Record<string, unknown>} overrides - Project overrides
  * @param {string} provider - Provider id
- * @param {{model?:string|null, effort?:string|null,nodeAffinity?:string|null,saved?:z.output<typeof nodeTargets>}} input - Job fields
+ * @param {{model?:string|null, effort?:string|null,nodeAffinity?:string|null,saved?:z.output<typeof nodeTargets>,job?:{kind:string,mode:"rw"|"ro"}}} input - Job fields
  */
-const targetChoices = ({ providers, swarm }, overrides, provider, input) => {
+export const targetChoices = (
+  { providers, swarm },
+  overrides,
+  provider,
+  input
+) => {
   const { saved } = input;
   const override = overrides[provider];
   const project =
@@ -125,6 +131,20 @@ const candidateTarget = (config, overrides, provider, input) => {
     if (!validEffort({ provider, ...choice })) {
       problem = `effort ${choice.effort} not supported by ${choice.model ?? provider}`;
       choice.effort = null;
+    } else if (input.job) {
+      const reason = roleProblem(
+        provider,
+        {
+          providers: config.providers,
+          model: choice.model,
+          ...jobRoleQuery(input.job.kind, input.job.mode),
+        },
+        null,
+        choice === base && !choice.model && nodes.length > 0
+      );
+      if (reason) {
+        throw invalid(reason, [{ path: ['model'], message: reason }]);
+      }
     }
   }
   return {
@@ -329,7 +349,7 @@ const validatePin = async ({ store }, nodeId, provider, labels) => {
  * @param {QueueDeps} deps - Queue services
  * @param {Record<string, unknown>} overrides - Project preferences
  * @param {string} provider - Provider id
- * @param {Parameters<typeof candidateTarget>[3] & {labels:string[]}} input - Job fields
+ * @param {Parameters<typeof candidateTarget>[3] & {labels:string[],job:{kind:string,mode:'rw'|'ro'}}} input - Job fields
  */
 export const resolveTarget = async (deps, overrides, provider, input) => {
   if (input.nodeAffinity) {
@@ -389,6 +409,7 @@ async function resolveModelEdit(deps, row, provider, { patch, partial }) {
     nodeAffinity: row.node_affinity,
     labels: fromJson(row.labels, []),
     saved,
+    job: { kind: String(row.kind), mode: row.mode },
   });
 }
 

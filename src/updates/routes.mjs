@@ -12,6 +12,8 @@ import { parseAgentList } from '#cli/installers.mjs';
 import { nodeOf, requireNode } from '#cluster/binding.mjs';
 import { getRemoteQueue } from '#cluster/queue.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
+import { changedTermsMessage, installVersion } from '#services/terms.mjs';
+import { termsFor } from '#web/lib/terms.mjs';
 
 import { alertAdvisories } from './advisories/alerts.mjs';
 import { agentOf, busyJobs } from './apply.mjs';
@@ -171,6 +173,13 @@ const assertApplicable = async (ctx, { nodeId, name, body }) => {
       `Vespiary does not update ${item.label} on ${name} itself${how ? `: ${how}` : ''}`,
       { command: item.command }
     );
+  }
+
+  const versions = await ctx.services.terms.versions();
+  const acknowledged = installVersion(versions, provider);
+  const policy = termsFor(provider);
+  if (acknowledged && acknowledged !== policy.version) {
+    throw conflict(changedTermsMessage(provider));
   }
 
   const pending = await getRequest(ctx.services, nodeId);

@@ -21,7 +21,7 @@ import { usePrefixedId } from './ui.mjs';
 /** @import {Markup} from '../types.d.ts' */
 /** @import {Catalogue} from '../lib/model-choices.mjs' */
 /** @typedef {{model:string|null,effort:string|null}} Selection */
-/** @import {ProviderTarget} from '../lib/provider-hosts.mjs' */
+/** @import {useProviderStatus,ProviderTarget} from '../lib/provider-hosts.mjs' */
 /**
  * @typedef {object} PickerOptions
  * @property {string} [detail] - Job selection details
@@ -38,7 +38,8 @@ import { usePrefixedId } from './ui.mjs';
  * @property {string} [error] - Form validation error
  * @property {string|null} [denied] - Why the picker cannot open
  * @property {boolean} [pending] - Target settings are loading
- * @property {(id:string)=>void|Promise<void>} [onProvider] - Switch provider
+ * @property {ReturnType<typeof useProviderStatus>} [status] - Role checks shared with the form
+ * @property {(id:string,needsModel?:boolean)=>void|Promise<void>} [onProvider] - Switch provider
  * @property {(id:string)=>void} [onInput] - Update the model draft
  * @property {(level:string)=>void} [onEffort] - Update the effort draft
  * @property {(next:Selection)=>void|Promise<void>} [apply] - Save both fields
@@ -177,8 +178,10 @@ const useSave = (props, finish) => {
       : '';
     return run(() => saveSelection(props, model, next), message);
   };
-  /** @param {string} id - New provider */
-  const select = id => run(() => props.onProvider?.(id));
+  /** @param {string} id - New provider
+   * @param {boolean} [needsModel] - Select a model before saving */
+  const select = (id, needsModel) =>
+    run(() => props.onProvider?.(id, needsModel));
   return { run, busy, notice, preview, previewLevel, clear, change, select };
 };
 
@@ -333,6 +336,11 @@ const ModelControl = ({ props, picker }) => {
     }`;
 };
 
+/** @param {PickerProps} props - Field configuration
+ * @returns {boolean} Whether effort changes have somewhere to go
+ */
+const isEditable = props => Boolean(props.onEffort || props.apply);
+
 /**
  * @param {PickerProps} props - Field configuration
  * @param {ReturnType<typeof usePicker>} picker - Active chooser
@@ -341,8 +349,7 @@ const modelControls = (props, picker) => {
   const { pending, onProvider, value } = props;
   const { busy, change } = picker;
   const { loading, levels, index, defaultIndex } = picker.listing;
-  const showEffort =
-    levels.length > 0 && Boolean(props.onEffort || props.apply);
+  const showEffort = levels.length > 0 && isEditable(props);
   return html`
     ${
       onProvider &&
@@ -354,6 +361,9 @@ const modelControls = (props, picker) => {
           account=${props.account}
           inherit=${props.inherit}
           role=${props.role}
+          lenient=${props.lenient}
+          project=${props.project}
+          status=${props.status}
           select=${picker.select}
         />
       </div>`

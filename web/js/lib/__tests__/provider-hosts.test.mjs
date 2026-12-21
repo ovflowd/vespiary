@@ -2,15 +2,19 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { LOCAL_PROVIDER_IDS } from '#config/constants.mjs';
+import { createProvidersModule } from '#providers/index.mjs';
 import { LOCAL_RUNTIMES } from '#providers/local/runtimes.mjs';
+import { startTestDaemon } from '#test/daemon.mjs';
 
 import {
   availableProviders,
   hostsSuffix,
+  jobRole,
   PROVIDER_PLATFORMS,
   providerHosts,
   providerChips,
   providerOptions,
+  providerQuery,
   providerShown,
 } from '../provider-hosts.mjs';
 
@@ -109,6 +113,103 @@ describe('provider chips', () => {
       },
     ],
   };
+
+  it('separates executor restrictions from defaults a model choice can fix', async () => {
+    await using daemon = await startTestDaemon({
+      modules: [createProvidersModule()],
+    });
+    const response = await daemon.adminFetch('/api/v1/providers');
+    const data = await response.json();
+    const responseStatus = {
+      node: { id: 'linux' },
+      providers: data.providers.map((/** @type {any} */ item) => ({
+        ...item,
+        detected: { installed: item.id !== 'mlx' },
+      })),
+    };
+    for (const [provider, node, job, needsModel] of /** @type {const} */ ([
+      ['mlx', 'mac', { mode: 'rw' }, true],
+      ['ollama', 'linux', { mode: 'rw' }, true],
+      ['perplexity', 'linux', { mode: 'rw' }, true],
+      ['perplexity', 'linux', { mode: 'ro', kind: 'review' }, true],
+      ['perplexity', 'linux', { mode: 'ro', kind: 'agent' }, false],
+    ])) {
+      const chips = providerChips(responseStatus, nodes, {
+        provider,
+        node,
+        role: jobRole(job),
+        lenient: true,
+      });
+      const chip = chips.find(item => item.id === provider);
+      assert.ok(chip);
+      assert.ok(!chip.reason, chip.reason ?? provider);
+      assert.equal(chip.needsModel, needsModel, provider);
+    }
+    const orchestrator = providerChips(responseStatus, nodes, {
+      provider: 'claude',
+      role: 'orchestrator',
+    });
+    for (const id of ['mlx', 'ollama', 'perplexity']) {
+      const chip = orchestrator.find(item => item.id === id);
+      assert.ok(chip?.reason, id);
+      assert.equal(chip?.needsModel, false, id);
+    }
+  });
+
+  it('matches enqueue validation for inherited project and node models', async () => {
+    await using daemon = await startTestDaemon({
+      modules: [createProvidersModule()],
+    });
+    const { projects, settings, queue } = daemon.services;
+    const provider = 'perplexity';
+    const model = 'anthropic/claude-sonnet-5';
+    await settings.update('swarm', {
+      nodeModels: [{ nodeId: 'linux', provider, model }],
+    });
+    for (const [project, override, node, accepted] of /** @type {const} */ ([
+      ['object', { model }, '', true],
+      ['legacy', model, '', true],
+      ['pinned', null, 'linux', true],
+      ['unpinned', null, '', false],
+      ['other', null, 'other', false],
+      ['precedence', 'sonar-pro', 'linux', false],
+    ])) {
+      await projects.create({
+        name: project,
+        sourceKind: 'path',
+        source: daemon.home,
+        providerOverrides: { [provider]: override },
+      });
+      const response = await daemon.adminFetch(
+        `/api/v1/providers?${providerQuery(project, node)}`
+      );
+      const scopedStatus = await response.json();
+      const chip = providerChips(scopedStatus, null, {
+        provider,
+        node,
+        role: 'swarm',
+        lenient: true,
+      }).find(item => item.id === provider);
+      assert.equal(chip?.needsModel, !accepted, project);
+      const job = queue.enqueue(
+        {
+          project,
+          provider,
+          title: project,
+          prompt: 'p',
+          mode: 'rw',
+          nodeAffinity: node || undefined,
+        },
+        { by: 'cli' }
+      );
+      if (accepted) {
+        const queued = await job;
+        assert.equal(queued.model, model);
+      } else {
+        await assert.rejects(job, /cannot call tools/);
+      }
+    }
+  });
 
   it('limits choices to enabled providers and explains affinity restrictions', () => {
     const chips = providerChips(status, nodes, {

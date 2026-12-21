@@ -4,6 +4,7 @@ import { api } from '../lib/api.mjs';
 import { FINISHED_STATES } from '../lib/constants.mjs';
 import { useResource, useSubmit } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { jobRole } from '../lib/provider-hosts.mjs';
 import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { loadSection, patchSection } from '../lib/settings.mjs';
 import { toast, toastError } from '../lib/toast.mjs';
@@ -199,8 +200,10 @@ export const JobModelButton = ({ job: source, reload }) => {
     triggerContent=${content}
     confirm=${editor.confirm}
     onProvider=${job.accountId ? undefined : editor.switchProvider}
-    role=${job.mode === 'ro' ? 'research' : 'swarm'}
+    lenient
+    role=${jobRole(job)}
     provider=${editor.provider}
+    project=${job.projectId}
     node=${project ? '' : job.nodeAffinity}
     labels=${project ? defaults.data?.labels : job.labels}
     value=${target.model ?? ''}

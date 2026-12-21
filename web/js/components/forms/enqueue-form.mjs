@@ -4,7 +4,11 @@ import { numberInput } from '../../lib/format.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import {
+  jobRole,
   matchesLabels,
+  providerChips,
+  providerQuery,
+  useProviderStatus,
   runsAgents,
   useNodes,
 } from '../../lib/provider-hosts.mjs';
@@ -86,18 +90,20 @@ const placement = (nodes, labels, pin) => {
  * The optional fields of a job: agent, mode, priority and base ref.
  *
  * @param
- * {{ labels: string[], draft: Record<string, string>, set: (key: string) => (value: string) => void, errors: Record<string, string>, node: ReturnType<typeof placement> }}
+ * {{ model:ReturnType<typeof useJobModel>, labels: string[], draft: Record<string, string>, set: (key: string) => (value: string) => void, errors: Record<string, string>, node: ReturnType<typeof placement> }}
  * props - Field values, a setter factory and the inline errors
  * @returns {Markup} The field grid
  */
-const JobOptions = ({ draft, set, errors, labels, node }) =>
+const JobOptions = ({ draft, set, errors, labels, node, model }) =>
   html`<div class="form-grid">
     ${node.options.length > 1 ? html`<${SelectField} label="Node" value=${draft.nodeAffinity} onChange=${set('nodeAffinity')} options=${node.options} error=${node.error} />` : null}
     <${ModelPicker}
       summary
       inherit
+      lenient
       label="Job model and effort"
-      role=${draft.mode === 'ro' ? 'research' : 'swarm'}
+      role=${model.role}
+      status=${model.resource}
       provider=${draft.provider}
       value=${draft.model}
       onProvider=${(/** @type {string} */ id) => {
@@ -110,7 +116,7 @@ const JobOptions = ({ draft, set, errors, labels, node }) =>
       effort=${draft.effort}
       onEffort=${set('effort')}
       onInput=${set('model')}
-      error=${errors.model}
+      error=${model.error || errors.model}
     />
     <${SelectField}
       label="Mode"
@@ -229,6 +235,41 @@ const JOB_DEFAULTS = {
 };
 
 /**
+ * @param {Record<string,string>} draft - Job fields
+ * @param {ReturnType<typeof useNodes>} nodes - Executors
+ * @param {string[]} labels - Placement requirements
+ * @param {string|null} placementError - Why no node can run the job
+ */
+const useJobModel = (draft, nodes, labels, placementError) => {
+  // The role and placement can change after the picker closes.
+  const resource = useProviderStatus(
+    providerQuery(draft.project, draft.nodeAffinity)
+  );
+  const status = resource.data;
+  const role = jobRole({ mode: draft.mode || status?.defaultMode });
+  const choice = providerChips(status, nodes, {
+    provider: draft.provider,
+    role,
+    lenient: true,
+    node: draft.nodeAffinity,
+    labels,
+  }).find(item => item.id === draft.provider);
+  const error =
+    choice?.reason ||
+    (choice?.needsModel && !draft.model.trim()
+      ? 'Choose a compatible model for this job.'
+      : null);
+  const pending = Boolean(draft.provider && resource.loading);
+  return {
+    role,
+    resource,
+    error,
+    pending,
+    blocked: Boolean(placementError || error || pending),
+  };
+};
+
+/**
  * Queues a job for the swarm. POST /queue.
  *
  * @param
@@ -252,8 +293,8 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
     [...new Set(requiredLabels)],
     draft.nodeAffinity
   );
-
-  const form = useEnqueueSubmit(edits, onDone, projects, node.error);
+  const model = useJobModel(draft, nodes, requiredLabels, node.error);
+  const form = useEnqueueSubmit(edits, onDone, projects, model.blocked);
   return html`<form class="form" onSubmit=${form.onSubmit}>
     <${FormLock} busy=${form.busy}>
       <${JobBasics}
@@ -267,6 +308,7 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
         set=${set}
         labels=${requiredLabels}
         node=${node}
+        model=${model}
         errors=${form.errors}
       />
       ${
@@ -288,7 +330,7 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
       <${DraftStatus} form=${edits} />
       <${FormFooter}
         busy=${form.busy}
-        disabled=${Boolean(node.error)}
+        disabled=${model.blocked}
         label="Queue job"
         onCancel=${onCancel}
         error=${form.error && html`<${StartFailure} source=${{ error: form.error, provider: draft.provider }} />`}
@@ -300,10 +342,10 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
 /** @param {ReturnType<typeof useDraftForm>} edits - Job draft
  * @param {(job: any) => void} onDone - Queued callback
  * @param {any[]} projects - Available projects
- * @param {string|null} error - Placement error */
-function useEnqueueSubmit(edits, onDone, projects, error) {
+ * @param {boolean} blocked - Placement or model problem */
+function useEnqueueSubmit(edits, onDone, projects, blocked) {
   return useSubmit(async () => {
-    if (error) {
+    if (blocked) {
       return;
     }
     let job;

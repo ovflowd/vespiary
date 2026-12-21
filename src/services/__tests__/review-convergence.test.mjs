@@ -95,6 +95,19 @@ it('validates version, checkout, fingerprint and unique sites in the terminal bl
   }
 });
 
+it('records a complete converge review with no findings as approved', async () => {
+  await using t = await createTestServices();
+  const root = await setup(t, { convergence: 'converge' });
+  await t.services.reviews.tick();
+  const review = await finish(t, report(head, []));
+  assert.equal(review.metadata.verdict, 'APPROVED');
+  assert.equal(review.metadata.reviewedSha, head);
+  assert.equal(review.metadata.reviewBlocked, false);
+  await t.services.reviews.tick();
+  const work = await t.services.jobs.get(root.id);
+  assert.equal(work.autopilot?.status, 'approved');
+});
+
 it('applies the release bar and records the deciding rule', () => {
   /** @type {[Partial<Finding>, boolean, string][]} */
   const cases = [

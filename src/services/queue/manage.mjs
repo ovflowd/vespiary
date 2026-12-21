@@ -66,11 +66,11 @@ const INSERT_JOB = `INSERT INTO jobs (id, project_id, title, prompt, kind, paren
 export const enqueue = async (deps, input, actor) => {
   const { store, tx } = deps;
   const data = parseInput(enqueueSchema, input, 'job');
-  const { project, swarm, provider, target } = await prepare(deps, data);
+  const { project, swarm, provider, target, mode } = await prepare(deps, data);
   const id = newId(ID_PREFIX.job);
   const managed = ['review-autopilot', 'review-triage'].includes(actor.by);
   await tx.run(async () => {
-    data.mode ??= data.kind === 'review' ? 'ro' : swarm.defaultMode;
+    data.mode = mode;
     const linked = await linkWork(deps, project.id, data, {
       managed,
       rerunId: input[rerunSource],
@@ -131,8 +131,12 @@ async function prepare(deps, data) {
   const provider = data.provider ?? defaults.provider ?? swarm.provider;
   const prefs = project.providerOverrides;
   data.labels = jobLabels(data, project.labels);
-  const target = await resolveTarget(deps, prefs, provider, data);
-  return { project, swarm, provider, target };
+  const mode = data.mode ?? (data.kind === 'review' ? 'ro' : swarm.defaultMode);
+  const target = await resolveTarget(deps, prefs, provider, {
+    ...data,
+    job: { kind: data.kind, mode },
+  });
+  return { project, swarm, provider, target, mode };
 }
 
 export { cancel, park, clear, resume, retry, releaseHold } from './control.mjs';

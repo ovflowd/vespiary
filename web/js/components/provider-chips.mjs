@@ -1,8 +1,11 @@
-import { api } from '../lib/api.mjs';
 import { ACCOUNT_PROVIDERS } from '../lib/constants.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { providerChips, useNodes } from '../lib/provider-hosts.mjs';
+import {
+  providerChips,
+  providerQuery,
+  useProviderStatus,
+  useNodes,
+} from '../lib/provider-hosts.mjs';
 import { AgentIcon } from './agent-label.mjs';
 import { Icon } from './icons.mjs';
 import { Tooltip } from './tooltip.mjs';
@@ -11,16 +14,22 @@ import { Tooltip } from './tooltip.mjs';
 /** @import {ProviderTarget} from '../lib/provider-hosts.mjs' */
 
 /**
- * @param {ProviderTarget & {account?:boolean,inherit?:boolean,select:(id:string)=>void}} props - Active picker
+ * @param {ProviderTarget & {account?:boolean,inherit?:boolean,status?:ReturnType<typeof useProviderStatus>,select:(id:string,needsModel?:boolean)=>void}} props - Active picker
  * @returns {Markup} Provider choices for this target
  */
-export const ProviderChips = ({ account, inherit, select, ...target }) => {
+export const ProviderChips = ({
+  account,
+  inherit,
+  select,
+  status: supplied,
+  ...target
+}) => {
   const { provider, role } = target;
   const nodes = useNodes(!account && role !== 'orchestrator');
-  const status = useResource(
-    async signal => (account ? null : api.get('/providers', { signal })),
-    []
+  const fetched = useProviderStatus(
+    account || supplied ? null : providerQuery(target.project, target.node)
   );
+  const status = supplied ?? fetched;
   const pending =
     !account && (status.loading || (role !== 'orchestrator' && nodes === null));
   const options = providerChips(
@@ -37,7 +46,7 @@ export const ProviderChips = ({ account, inherit, select, ...target }) => {
   const grid = items =>
     html`<div class="model-provider-grid" onKeyDown=${navigate}>
       ${items.map(
-        ({ id, label, reason }) =>
+        ({ id, label, reason, needsModel }) =>
           html`<${Tooltip} key=${id} content=${reason}>
             <button
               type="button"
@@ -47,7 +56,7 @@ export const ProviderChips = ({ account, inherit, select, ...target }) => {
               aria-disabled=${Boolean(reason) || pending}
               onClick=${() => {
                 if (!reason && !pending && id !== provider) {
-                  select(id);
+                  select(id, needsModel);
                 }
               }}
             >

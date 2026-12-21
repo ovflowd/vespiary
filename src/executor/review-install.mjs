@@ -12,7 +12,9 @@ import { z } from 'zod';
 
 import { runCommand } from '#core/process.mjs';
 
+import { COMMAND_PROBE_TIMEOUT_MS } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
+import { probeSandbox, sandboxedCommand } from './sandbox-probe.mjs';
 
 export const REVIEW_ARGS = [
   'ci',
@@ -84,8 +86,8 @@ export const checkInstallTree = async (root, cwd) => {
 };
 
 /**
- * Give npm an empty configuration and its own writable directories. Prefer
- * Landlock because Node permissions also forbid legitimate npm symlinks.
+ * Give npm an empty configuration and its own writable directories. Prefer OS
+ * sandboxing because Node permissions also forbid legitimate npm symlinks.
  *
  * @param {string} cwd - Checked project directory
  * @param {string} scratch - Job scratch
@@ -128,9 +130,55 @@ export const reviewInvocation = async (
         args: landlockArgs([dir, tmp], ['npm', ...args]),
       };
     }
+    const probe = await probeSandbox(env);
+    if (probe.code === 0) {
+      const boxed = await sandboxedCommand(
+        [dir, tmp],
+        { command: 'npm', args },
+        env
+      );
+      return { ...boxed, env };
+    }
+    const direct = await directLandlock(dir, tmp, env);
+    if (direct) {
+      return {
+        env,
+        command: direct.command,
+        args: [...direct.args, 'npm', ...args],
+      };
+    }
   }
   const permissions = `--permission --allow-fs-read=* "--allow-fs-write=${dir}" "--allow-fs-write=${tmp}"`;
   return { command: 'npm', args, env: { ...env, NODE_OPTIONS: permissions } };
+};
+
+/**
+ * Older util-linux can lack the CLI even on a Landlock-capable kernel.
+ * Probe the complete ruleset in isolated Python before selecting this path.
+ *
+ * @param {string} dir - Project directory
+ * @param {string} tmp - Private npm home
+ * @param {Record<string, string>} env - Install environment
+ * @returns {Promise<{command: string, args: string[]} | null>} Available launcher
+ */
+const directLandlock = async (dir, tmp, env) => {
+  if (process.arch !== 'x64' && process.arch !== 'arm64') {
+    return null;
+  }
+  const command = '/usr/bin/python3';
+  const args = [
+    '-I',
+    '-S',
+    '-B',
+    join(import.meta.dirname, 'review-landlock.py'),
+    dir,
+    tmp,
+  ];
+  const probe = await runCommand(command, args, {
+    env,
+    timeoutMs: COMMAND_PROBE_TIMEOUT_MS,
+  });
+  return probe.code === 0 ? { command, args } : null;
 };
 
 /**

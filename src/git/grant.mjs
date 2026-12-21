@@ -123,6 +123,23 @@ const remember = async (deps, jobId, record) => {
 };
 
 /**
+ * @param {string} host - Host of the account supplying credentials
+ * @param {RepoRef} repo - Target remote
+ * @returns {boolean} Whether the credential belongs to the target host
+ */
+export const matchesAccountHost = (host, repo) => {
+  if (host === repo.host) {
+    return true;
+  }
+  if (repo.transport !== 'ssh') {
+    return false;
+  }
+  const bare = repo.host.replace(/:\d+$/, '');
+  // GitHub serves SSH over port 443 at ssh.github.com.
+  return host === bare || (host === 'github.com' && bare === 'ssh.github.com');
+};
+
+/**
  * The credential the daemon's git uses for a job: the SSH key, or an HTTPS
  * token (a GitHub App's minted for the one repository and remembered for
  * revocation).
@@ -134,6 +151,11 @@ const remember = async (deps, jobId, record) => {
  * credential, and whether a token was minted for it
  */
 const grantTransport = async (deps, { jobId, account, repo }) => {
+  if (!matchesAccountHost(account.host, repo)) {
+    throw conflict(
+      `Git account ${account.label} is for ${account.host}, not ${repo.host}`
+    );
+  }
   if (account.method === 'ssh') {
     const privateKey = await accountSecret(deps.services, account);
 

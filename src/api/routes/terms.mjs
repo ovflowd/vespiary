@@ -1,9 +1,11 @@
 import {
   challengeBody,
   issueTerms,
+  recordTerms,
   requireTerms,
   termsOwner,
 } from '#integrations/terms.mjs';
+import { installVersion } from '#services/terms.mjs';
 
 import { requireAdmin } from '../auth/guard.mjs';
 import { mountRoutes, validate } from '../helpers.mjs';
@@ -21,7 +23,14 @@ const routes = [
      * @param {RouteContext} ctx - Daemon
      * @param {FastifyRequest} request - Owner request
      */
-    handler: (ctx, request) => issueTerms(ctx.services, request),
+    handler: async (ctx, request) => {
+      const challenge = await issueTerms(ctx.services, request);
+      const versions = await ctx.services.terms.versions();
+      return {
+        ...challenge,
+        acknowledgedVersion: installVersion(versions, challenge.kind),
+      };
+    },
   },
   {
     method: 'POST',
@@ -31,10 +40,12 @@ const routes = [
      * @param {RouteContext} ctx - Daemon
      * @param {FastifyRequest} request - Owner request
      */
-    handler: (ctx, request) => {
+    handler: async (ctx, request) => {
       termsOwner(request);
       const { kind } = validate(challengeBody.loose(), request.body, 'body');
-      return requireTerms(ctx.services, request, '', kind);
+      const receipt = await requireTerms(ctx.services, request, '', kind);
+      await recordTerms(ctx.services, receipt, 'install');
+      return receipt;
     },
   },
 ];

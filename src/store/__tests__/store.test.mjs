@@ -60,8 +60,10 @@ for (const driver of DRIVERS) {
         first,
         MIGRATIONS.map(migration => migration.id)
       );
+      const skipped = first.some(id => id.startsWith('061_')) ? 0 : 1;
       for (const [index, id] of first.entries()) {
-        assert.equal(id.split('_')[0], String(index + 1).padStart(3, '0'));
+        const number = Number(id.split('_')[0]);
+        assert.equal(number, index + 1 + (number > 61 ? skipped : 0));
       }
       const review = first.indexOf('016_review_install');
       assert.ok(review >= 0);
@@ -111,6 +113,7 @@ for (const driver of DRIVERS) {
         '059_ci',
         '060_review_convergence_mode',
         '061_followup_actions',
+        '062_install_receipts',
       ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
@@ -145,13 +148,43 @@ for (const driver of DRIVERS) {
       await store.all('SELECT actor_person_id FROM audit');
       await store.all('SELECT review_cutoff_at FROM jobs');
       const applied = await migrate(store);
-      assert.deepEqual(applied, [
+      assert.deepEqual(applied.slice(0, 3), [
         '059_ci',
         '060_review_convergence_mode',
         '061_followup_actions',
       ]);
+      assert.equal(applied.at(-1), '062_install_receipts');
       await store.all('SELECT due FROM ci_watch');
       await store.all('SELECT result FROM ci_results');
+    });
+
+    it('recovers only explicit owner reviews from older standalone installs', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const { store } = fresh;
+      await migrate(store, { migrations: MIGRATIONS.slice(0, 58) });
+      for (const kind of ['claude', 'codex']) {
+        const data = {
+          kind,
+          version: 'old',
+          via: 'socket',
+          person: 'cli',
+          challengeId: 'challenge',
+          termsAccepted: kind === 'claude',
+        };
+        await store.run(
+          "INSERT INTO audit (id,at,actor,via,action,target,data) VALUES (?,1,'cli','socket','integration.terms',?,?)",
+          [kind, kind, JSON.stringify(data)]
+        );
+      }
+      await migrate(store);
+      const rows = await store.all(
+        "SELECT key,value FROM kv WHERE namespace = 'integration.terms'"
+      );
+      assert.deepEqual(
+        rows.map(row => row.key),
+        ['claude:install']
+      );
+      assert.equal(JSON.parse(rows[0].value).version, 'old');
     });
 
     it('backfills installation events once across the audit publication upgrade', async () => {
@@ -207,7 +240,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '061_followup_actions']
+        ['030_audit_publication', '062_install_receipts']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -263,6 +296,7 @@ for (const driver of DRIVERS) {
         '059_ci',
         '060_review_convergence_mode',
         '061_followup_actions',
+        '062_install_receipts',
       ]);
       await store.all('SELECT publication, actor_person_id FROM audit');
       await store.all('SELECT decider_person_id FROM approvals');
@@ -306,7 +340,7 @@ for (const driver of DRIVERS) {
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '061_followup_actions');
+          assert.equal(applied.at(-1), '062_install_receipts');
         }
         await store.all('SELECT revision FROM projects');
         await store.all(

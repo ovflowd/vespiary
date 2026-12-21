@@ -11,6 +11,7 @@ import { unchecked } from '#updates/versions.mjs';
 import { enc } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { escapeLines, formatTime } from '../format.mjs';
+import { installationTarget } from '../install-reviews.mjs';
 import { printItems } from './updates-items.mjs';
 import {
   listed,
@@ -308,7 +309,7 @@ const registerReading = (io, updates) => {
     .description('the updates and security advisories on every node');
 
   bind(io, clientOptions(ls), async ctx => {
-    const client = await ctx.client();
+    const { client } = await installationTarget(ctx);
     const loaded = await loadNodes(client, ctx.opts.node);
     const nodes = ctx.opts.security ? loaded.map(securityOnly) : loaded;
 
@@ -341,7 +342,7 @@ const registerReading = (io, updates) => {
     );
 
   bind(io, clientOptions(check), async ctx => {
-    const client = await ctx.client();
+    const { client } = await installationTarget(ctx);
     const body = await client.post('/updates/check', {
       node: ctx.opts.node,
     });
@@ -393,7 +394,7 @@ const applyTarget = async (ctx, target) => {
 
   await ctx.confirm(confirmText(id, where));
 
-  const client = await ctx.client();
+  const { client } = await installationTarget(ctx);
   const body = await client.post('/updates/apply', {
     node: ctx.opts.node,
     target: id,
@@ -450,7 +451,7 @@ const registerChanges = (io, updates) => {
     .description('cancel a pending update that has not started installing');
 
   bind(io, clientOptions(cancel), async ctx => {
-    const client = await ctx.client();
+    const { client } = await installationTarget(ctx);
     const nodes = await loadNodes(client, ctx.opts.node);
     const node = ctx.opts.node
       ? nodes[0]
@@ -486,7 +487,7 @@ const registerChanges = (io, updates) => {
  * @param {string} component - Release feed
  */
 const showReleases = async (ctx, component) => {
-  const client = await ctx.client();
+  const { client } = await installationTarget(ctx);
   const body = await client.get(`/updates/releases/${enc(component)}`);
   ctx.out.result(body, data => {
     if (!data.releases.length) {

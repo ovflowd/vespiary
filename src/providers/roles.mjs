@@ -44,21 +44,33 @@ const modeProblem = (adapter, caps, mode) => {
  * @param {ProvidersRoleQuery} query - The role, its model and mode, and the
  * `providers` settings
  * @param {DetectResult | null} [detected] - What detection found
+ * @param {boolean} [choosingModel] - Check capabilities before a model is chosen
  * @returns {string | null} Why the provider cannot fill the role, or null when
  * it can
  */
-export const adapterRoleProblem = (adapter, query, detected = null) => {
+export const adapterRoleProblem = (
+  adapter,
+  query,
+  detected = null,
+  choosingModel = false
+) => {
   const provider = adapter.id;
   const settings = query.providers[provider] ?? {};
   if (settings.enabled === false) {
     return `${adapter.label} is disabled (providers.${provider}.enabled)`;
   }
 
-  const caps = adapter.capabilitiesFor(
-    query.model ? { ...settings, model: query.model } : settings,
-    detected
-  );
-  const ownProblem = adapter.checkRole({ ...query, settings, detected });
+  // Perplexity's Agent API supports more roles than its Sonar default.
+  const caps =
+    choosingModel && provider === 'perplexity'
+      ? adapter.capabilities
+      : adapter.capabilitiesFor(
+          query.model ? { ...settings, model: query.model } : settings,
+          detected
+        );
+  const ownProblem = choosingModel
+    ? null
+    : adapter.checkRole({ ...query, settings, detected });
   if (query.role !== 'orchestrator') {
     return caps.swarm
       ? ownProblem
@@ -80,10 +92,26 @@ export const adapterRoleProblem = (adapter, query, detected = null) => {
  * @param {ProvidersRoleQuery} query - The role, its model and mode, and the
  * `providers` settings
  * @param {DetectResult | null} [detected] - What detection found
+ * @param {boolean} [choosingModel] - Check capabilities before a model is chosen
  * @returns {string | null} The problem, or null
  */
-export const roleProblem = (provider, query, detected = null) =>
-  adapterRoleProblem(getProvider(provider), query, detected);
+export const roleProblem = (
+  provider,
+  query,
+  detected = null,
+  choosingModel = false
+) => adapterRoleProblem(getProvider(provider), query, detected, choosingModel);
+
+/**
+ * A review needs worktree tools even when the job is read-only.
+ * @param {string} kind - Queued job kind
+ * @param {import('./types.d.ts').JobMode} mode - Job permissions
+ * @returns {Pick<ProvidersRoleQuery,'role'|'jobMode'>} Execution role
+ */
+export const jobRoleQuery = (kind, mode) => ({
+  role: kind === 'review' ? 'review' : 'swarm',
+  jobMode: mode,
+});
 
 /**
  * The problems of each orchestrator's provider: `main` (the section's own

@@ -330,8 +330,8 @@ vespiary config edit orchestrator           # YAML in $EDITOR, applied with vers
 ## Integrations
 
 Review [service terms](legal.md) before adding a connection. Interactive commands ask for
-confirmation. For unattended use, supply `--accept-terms` explicitly after review, including
-with `init` and provider installs. Use `vespiary integrations accept <id>` to renew a receipt. For a runner pool use `runner:<pool name>` as its id.
+confirmation. For unattended setup and first installs, supply `--accept-terms` explicitly after
+review. Use `vespiary integrations accept <id>` to renew a receipt. For a runner pool use `runner:<pool name>` as its id.
 
 `vespiary integrations` lists every connection to something outside: provider accounts and the
 local model runtimes in use (`agent`), git accounts (`git`), SFTP, SCP and Samba remotes
@@ -638,6 +638,8 @@ vespiary init --config init.yaml --accept-terms
 `vespiary.socket`, which keeps the API port bound while the daemon restarts, then enables and
 starts them. `--print` shows the service unit without installing anything, `--print socket` the
 socket unit. Run it again after changing `listen.host` or `listen.port`, so the socket follows.
+When neither `--home` nor the environment selects a target, the installer reads the data
+directory from the existing Vespiary unit in that scope. Keep any custom `--config` and `--user`.
 
 - As a normal user, it writes a user unit. Run `loginctl enable-linger` so the daemon keeps running
   after you log out.
@@ -650,6 +652,10 @@ socket unit. Run it again after changing `listen.host` or `listen.port`, so the 
 packages, under npm's global prefix when it is writable and `~/.local` otherwise. `--method native`
 uses vendor scripts for Claude Code, OpenCode and Grok. Codex and GitHub Copilot require the
 npm method. The installer never runs `sudo`.
+
+For agent, runtime and runner installs, use `--home <dir>` to select the service whose owner
+reviewed the terms. A current review covers software updates for that provider. New connections
+still require their own review.
 
 `vespiary install runtime ollama|mlx --model <name>` installs a local model runtime and pulls a
 model ([providers.md](providers.md#local-models-ollama-and-mlx)). `--no-install` only pulls, and

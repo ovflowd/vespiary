@@ -1,7 +1,9 @@
+import { readFile } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { isNotFound } from '#core/fs.mjs';
 import { formatHost } from '#core/net.mjs';
 import { CLI_ENTRY, systemdQuote } from '#core/shell.mjs';
 import { DEFAULT_AGENT_SOCKET } from '#executor/constants.mjs';
@@ -317,4 +319,26 @@ export const unitPath = (scope, env, name = UNIT_NAME) => {
     env.XDG_CONFIG_HOME || join(env.HOME || homedir(), '.config');
 
   return join(configHome, 'systemd', 'user', name);
+};
+
+/** Recover the data directory from a unit written by environmentLine.
+ * @param {'system'|'user'} scope - Unit scope
+ * @param {NodeJS.ProcessEnv} env - Installer environment
+ */
+export const installedHome = async (scope, env) => {
+  if (env.VESPIARY_HOME || env.VESPIARY_CONFIG) {
+    return undefined;
+  }
+  try {
+    const unit = await readFile(unitPath(scope, env), 'utf8');
+    const match =
+      /^Environment="VESPIARY_HOME=(\/.*)"$/m.exec(unit) ??
+      /^Environment=VESPIARY_HOME=(\/\S*)$/m.exec(unit);
+    return match?.[1].replaceAll(/\\(["\\])/g, '$1').replaceAll('%%', '%');
+  } catch (error) {
+    if (!isNotFound(error)) {
+      throw error;
+    }
+    return undefined;
+  }
 };

@@ -116,6 +116,11 @@ const runSetup = async (run, supervisor) => {
   /** @type {string | null} */
   let timedOut = null;
   const invocation = await setupInvocation(run, setup);
+  if (setup.reviewInstall && invocation.env.NODE_OPTIONS) {
+    await log.write(
+      '[vespiary] No OS sandbox available. Dependency symlinks require Landlock or bubblewrap.\n'
+    );
+  }
   const timer = setTimeout(() => {
     timedOut = `setup command timed out after ${Math.round(setup.timeoutMs / MINUTE_MS)} min`;
     supervisor.kill();

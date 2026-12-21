@@ -59,6 +59,7 @@ import * as tunnelSessions from './058_tunnel_sessions.mjs';
 import * as ci from './059_ci.mjs';
 import * as reviewConvergenceMode from './060_review_convergence_mode.mjs';
 import * as followupActions from './061_followup_actions.mjs';
+import * as installReceipts from './062_install_receipts.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -125,4 +126,5 @@ export const MIGRATIONS = [
   ci,
   reviewConvergenceMode,
   followupActions,
+  installReceipts,
 ];

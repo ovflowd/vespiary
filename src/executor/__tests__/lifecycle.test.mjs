@@ -11,6 +11,7 @@ import {
   isAlive,
   waitForState,
 } from '#test/executor.mjs';
+import { writeReviewDependency } from '#test/review-dependency.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { pushJob } from '../push-job.mjs';
@@ -404,26 +405,7 @@ describe('executor lifecycle', () => {
     const h = await createExecutorHarness();
     const source = await createSourceRepo();
     h.track(source);
-    await writeFile(
-      join(source, 'package.json'),
-      JSON.stringify({ devDependencies: { checker: 'file:checker' } })
-    );
-    await writeFile(
-      join(source, 'package-lock.json'),
-      JSON.stringify({
-        lockfileVersion: 3,
-        packages: {
-          '': { devDependencies: { checker: 'file:checker' } },
-          checker: { version: '1.0.0', dev: true },
-          'node_modules/checker': { resolved: 'checker', link: true },
-        },
-      })
-    );
-    await mkdir(join(source, 'checker'));
-    await writeFile(
-      join(source, 'checker/package.json'),
-      '{"name":"checker","version":"1.0.0"}'
-    );
+    await writeReviewDependency(source);
     git(source, ['add', '.']);
     git(source, ['commit', '-m', 'local dependency']);
     const executor = h.executor();
@@ -458,7 +440,7 @@ describe('executor lifecycle', () => {
     assert.equal(done.metadata.commit, undefined);
     const worktree = h.paths.worktree('local', job.id);
     const installed = await pathExists(
-      join(worktree, 'node_modules/checker/package.json')
+      join(worktree, 'node_modules/tiny/package.json')
     );
     assert.ok(installed);
     const shared = await pathExists(join(source, 'node_modules'));
@@ -498,11 +480,15 @@ describe('executor lifecycle', () => {
         title: 'y',
         prompt: 'y',
         provider: 'perplexity',
-        mode: 'rw',
+        mode: 'ro',
         maxAttempts: 3,
       },
       { by: 'test' }
     );
+    // Simulate an incompatible job persisted before enqueue validated roles.
+    await h.store.run("UPDATE jobs SET mode = 'rw' WHERE id = ?", [
+      research.id,
+    ]);
     await h.services.settings.update('providers', {
       grok: { command: '/nonexistent/grok', via: 'auto', model: null },
       opencode: { command: process.execPath },

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
+import { visibleProject } from '#api/auth/scope.mjs';
 import { authOf, idParams, queryFlag, validate } from '#api/helpers.mjs';
 import { effortLevels } from '#config/effort.mjs';
 import { invalid } from '#core/errors.mjs';
@@ -15,8 +16,8 @@ import { localModelName } from './local/models.mjs';
 import { LOCAL_RUNTIMES } from './local/runtimes.mjs';
 import { loginFlowsFor } from './login-cli.mjs';
 import { loginNeeded } from './login.mjs';
+import { providerRoles } from './provider-roles.mjs';
 import { getProvider, listProviders } from './registry.mjs';
-import { adapterRoleProblem } from './roles.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
@@ -36,6 +37,31 @@ import { adapterRoleProblem } from './roles.mjs';
  */
 
 export const detectQuery = z.strictObject({ refresh: queryFlag });
+
+export const providerListQuery = detectQuery.extend({
+  project: z.string().min(1).optional(),
+  nodeAffinity: z.string().min(1).optional(),
+});
+
+/**
+ * @param {ModuleContext} ctx - Daemon services
+ * @param {FastifyRequest} request - Provider list request
+ */
+const listOptions = async (ctx, request) => {
+  const { refresh, project, nodeAffinity } = validate(
+    providerListQuery,
+    request.query
+  );
+  if (!project) {
+    return { refresh };
+  }
+  const { providerOverrides } = await visibleProject(
+    ctx.services,
+    authOf(request),
+    project
+  );
+  return { refresh, target: { overrides: providerOverrides, nodeAffinity } };
+};
 
 export const loginStartBody = z.strictObject({
   method: z.string().min(1).max(64).optional(),
@@ -112,19 +138,17 @@ const needsLogin = (adapter, all, node) => {
  * @param {ProviderAdapter} adapter - The provider
  * @param {Settings} all - Every settings section
  * @param {ProviderStatus} status - What detection found, and the login
- * @param {NodeInfo} node - The node the status describes
+ * @param {{node:NodeInfo,target?:import('./provider-roles.mjs').JobTarget}} context - Host and job defaults
  * @returns {Record<string, unknown>} The status the API returns
  */
-const describeProvider = (adapter, all, { detected, login }, node) => {
+const describeProvider = (
+  adapter,
+  all,
+  { detected, login },
+  { node, target }
+) => {
   const settings =
     all.providers[/** @type {keyof Settings['providers']} */ (adapter.id)];
-  const orchestratorModel =
-    all.orchestrator.provider === adapter.id ? all.orchestrator.model : null;
-  const swarmModel =
-    settings.preferredModels[0] ??
-    (all.swarm.provider === adapter.id ? all.swarm.model : null);
-  const providers = all.providers;
-
   return {
     id: adapter.id,
     label: adapter.label,
@@ -134,28 +158,7 @@ const describeProvider = (adapter, all, { detected, login }, node) => {
     detected,
     login: { ...login, needed: needsLogin(adapter, all, node) },
     node,
-    roles: {
-      orchestrator: adapterRoleProblem(
-        adapter,
-        {
-          role: 'orchestrator',
-          model: orchestratorModel,
-          mode: all.orchestrator.mode,
-          providers,
-        },
-        detected
-      ),
-      swarm: adapterRoleProblem(
-        adapter,
-        { role: 'swarm', model: swarmModel, jobMode: 'rw', providers },
-        detected
-      ),
-      research: adapterRoleProblem(
-        adapter,
-        { role: 'swarm', model: swarmModel, jobMode: 'ro', providers },
-        detected
-      ),
-    },
+    ...providerRoles(adapter, all, detected, target),
   };
 };
 
@@ -473,7 +476,7 @@ export const registerProviderRoutes = (app, ctx, detector, logins) => {
     });
 
   app.get('/providers', { preHandler: requireRead() }, async request => {
-    const { refresh } = validate(detectQuery, request.query);
+    const { refresh, target } = await listOptions(ctx, request);
     const all = await ctx.services.settings.getAll();
     const accounts = await ctx.services.accounts.list({ enabled: true });
     const node = await nodeInfo(ctx);
@@ -484,10 +487,10 @@ export const registerProviderRoutes = (app, ctx, detector, logins) => {
         force: refresh,
         admin: authOf(request).role === 'admin',
       });
-      providers.push(describeProvider(adapter, all, status, node));
+      providers.push(describeProvider(adapter, all, status, { node, target }));
     }
 
-    return { node, providers };
+    return { node, providers, defaultMode: all.swarm.defaultMode };
   });
 
   app.get('/providers/:id', { preHandler: requireRead() }, async request => {
@@ -507,7 +510,7 @@ export const registerProviderRoutes = (app, ctx, detector, logins) => {
 
     const node = await nodeInfo(ctx);
 
-    return describeProvider(adapter, all, status, node);
+    return describeProvider(adapter, all, status, { node });
   });
 
   app.get('/providers/:id/models', { preHandler: requireRead() }, request =>

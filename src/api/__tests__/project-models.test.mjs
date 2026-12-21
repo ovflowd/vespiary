@@ -76,6 +76,7 @@ it('refuses a project default that would break every provider’s fallback', asy
   );
   const unchanged = await projects.get(project.id);
   assert.deepEqual(unchanged.providerOverrides, project.providerOverrides);
+  await settings.update('providers', { ollama: { model: 'qwen:8b' } });
   for (const provider of /** @type {const} */ (['codex', 'claude', 'ollama'])) {
     const job = await queue.enqueue(
       { project: project.id, provider, title: provider, prompt: 'check' },

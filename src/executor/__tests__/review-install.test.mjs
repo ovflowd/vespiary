@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { pathExists } from '#core/fs.mjs';
+import { runCommand } from '#core/process.mjs';
 import {
   createExecutorHarness,
   createSourceRepo,
@@ -11,9 +12,11 @@ import {
   git,
   waitForState,
 } from '#test/executor.mjs';
+import { writeReviewDependency } from '#test/review-dependency.mjs';
 
 import { setupSpec } from '../launch-files.mjs';
 import { materialize } from '../review-export.mjs';
+import { reviewInvocation } from '../review-install.mjs';
 import { probeSandbox } from '../sandbox-probe.mjs';
 
 /** @import { ExecutorRuntime, Workspace } from '../types.d.ts' */
@@ -70,6 +73,44 @@ it('skips npm by default and for all file snapshots even with opt-in', async t =
   );
 });
 
+for (const kind of /** @type {const} */ (['tarball', 'directory'])) {
+  it(`review install under Node permissions handles a ${kind} dependency`, async t => {
+    const h = await createExecutorHarness();
+    t.after(() => h.cleanup());
+    const cwd = join(h.paths.home, 'project');
+    await mkdir(cwd);
+    await writeReviewDependency(cwd, kind);
+    // Force the fallback even on hosts with Landlock or bubblewrap.
+    for (const tool of ['setpriv', 'bwrap']) {
+      await writeFile(join(h.paths.home, tool), '#!/bin/sh\nexit 1\n', {
+        mode: 0o700,
+      });
+    }
+    const { arch } = process;
+    t.after(() => {
+      Object.defineProperty(process, 'arch', { value: arch });
+    });
+    Object.defineProperty(process, 'arch', { value: 'ia32' });
+    const { command, args, env } = await reviewInvocation(
+      cwd,
+      h.paths.home,
+      `${h.paths.home}:${process.env.PATH}`
+    );
+    const result = await runCommand(command, args, { cwd, env });
+    if (kind === 'directory') {
+      assert.notEqual(result.code, 0);
+      assert.match(result.stderr, /ERR_ACCESS_DENIED/);
+      assert.match(result.stderr, /symlink/i);
+    } else {
+      assert.equal(result.code, 0, result.stderr);
+      const installed = await pathExists(
+        join(cwd, 'node_modules/tiny/package.json')
+      );
+      assert.ok(installed);
+    }
+  });
+}
+
 it('confines a parent review and npm ci to a private commit export', async t => {
   const probe = await probeSandbox(process.env);
   if (probe.code !== 0) {
@@ -89,26 +130,7 @@ it('confines a parent review and npm ci to a private commit export', async t => 
   });
   const source = await createSourceRepo();
   h.track(source);
-  await writeFile(
-    join(source, 'package.json'),
-    JSON.stringify({ devDependencies: { tiny: 'file:tiny' } })
-  );
-  await writeFile(
-    join(source, 'package-lock.json'),
-    JSON.stringify({
-      lockfileVersion: 3,
-      packages: {
-        '': { devDependencies: { tiny: 'file:tiny' } },
-        tiny: { version: '1.0.0', dev: true },
-        'node_modules/tiny': { resolved: 'tiny', link: true },
-      },
-    })
-  );
-  await mkdir(join(source, 'tiny'));
-  await writeFile(
-    join(source, 'tiny/package.json'),
-    '{"name":"tiny","version":"1.0.0"}'
-  );
+  await writeReviewDependency(source);
   git(source, ['add', '.']);
   git(source, ['commit', '-m', 'tiny']);
   const commit = git(source, ['rev-parse', 'HEAD']);

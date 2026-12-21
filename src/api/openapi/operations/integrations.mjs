@@ -24,7 +24,7 @@ export const INTEGRATION_OPERATIONS = [
     tag: 'Integrations',
     summary: 'Request a single-use terms challenge',
     description:
-      'Returns challengeId, kind, termsVersion and expiresAt (epoch milliseconds). Submit challengeId with the reviewed version and accepted=true from the same session within ten minutes. Reuse returns 409.',
+      'Returns challengeId, kind, termsVersion and expiresAt (epoch milliseconds). For software installs, acknowledgedVersion identifies an existing owner review when available. Submit challengeId with the reviewed version and accepted=true from the same session within ten minutes. Reuse returns 409.',
     roles: ADMIN,
     ownerOnly: true,
     body: challengeBody,
@@ -48,7 +48,7 @@ export const INTEGRATION_OPERATIONS = [
     tag: 'Integrations',
     summary: 'Accept current integration terms',
     description:
-      'An owner acknowledges the current terms for an existing integration. Runner pools also accept `runner:<id>`. Bearer tokens cannot accept.',
+      'An owner acknowledges the current terms for an existing integration. Runner pools also accept `runner:<id>`. Standalone install notices use `install:<kind>`. Bearer tokens cannot accept.',
     roles: ADMIN,
     params: integrationIdParams,
     ownerOnly: true,

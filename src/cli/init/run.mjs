@@ -1,11 +1,11 @@
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 import { stringify as stringifyYaml } from 'yaml';
 
 import { prepareJoin } from '#cluster/join.mjs';
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { ensureNodeId } from '#core/node-id.mjs';
-import { createPaths, ensureHomeDirs, resolveHome } from '#core/paths.mjs';
+import { createPaths, ensureHomeDirs } from '#core/paths.mjs';
 import { loadMasterKey } from '#core/secrets.mjs';
 
 import { createClient } from '../client.mjs';
@@ -18,6 +18,7 @@ import {
 import { installService } from '../service.mjs';
 import {
   initConfigFile,
+  initHome,
   mergedConfig,
   readExistingConfig,
   writeCheckedConfig,
@@ -50,21 +51,6 @@ import { seedThroughDaemon, seedThroughStore } from './store.mjs';
  * @returns {void}
  */
 const ignoreStep = () => {};
-
-/**
- * The data directory: the flag, the init file's `home`, or the default.
- *
- * @param {InitInput} input - The init input
- * @param {NodeJS.ProcessEnv} env - The environment
- * @returns {string} The absolute data directory
- */
-const initHome = (input, env) => {
-  const fileHome = input.file?.bootstrap.home;
-
-  return resolve(
-    input.home ?? (typeof fileHome === 'string' ? fileHome : resolveHome(env))
-  );
-};
 
 /**
  * Checks the primary a satellite joins, which also normalizes its URL.

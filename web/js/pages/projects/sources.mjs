@@ -47,13 +47,14 @@ export const kindLabel = kind =>
   KIND_LABELS[/** @type {keyof typeof KIND_LABELS} */ (kind)] ?? kind;
 
 /**
- * The host name of a git URL, port left out: `https://host/…`,
+ * The host name of a git URL, port optional: `https://host/…`,
  * `ssh://user@host:port/…` or scp-like `user@host:path`.
  *
  * @param {string} url - A git project's source
+ * @param {boolean} [withPort] - Include the port for credential matching
  * @returns {string | null} The host in lower case, or null for a local path
  */
-export const gitHostOf = url => {
+export const gitHostOf = (url, withPort = false) => {
   const scp = SCP_LIKE.exec(url);
 
   if (scp?.[1] && !url.includes('://')) {
@@ -61,7 +62,9 @@ export const gitHostOf = url => {
   }
 
   try {
-    return new URL(url).hostname.toLowerCase() || null;
+    const parsed = new URL(url);
+    const host = withPort ? parsed.host : parsed.hostname;
+    return host.toLowerCase() || null;
   } catch {
     return null;
   }
@@ -76,20 +79,20 @@ export const gitHostOf = url => {
  * repository, or null for a local path
  */
 export const repoOf = source => {
-  const host = gitHostOf(source);
+  const host = gitHostOf(source, true);
   if (!host) {
     return null;
   }
 
-  const rest = source.includes('://')
-    ? new URL(source).pathname
-    : source.slice(source.indexOf(':') + 1);
+  const url = source.includes('://') ? new URL(source) : null;
+  const rest = url?.pathname ?? source.slice(source.indexOf(':') + 1);
   const path = rest
     .replace(/^\/+/u, '')
     .replace(/\/+$/u, '')
     .replace(/\.git$/u, '');
 
-  return path ? { host, path, web: `https://${host}/${path}` } : null;
+  const webHost = url?.protocol === 'ssh:' ? url.hostname.toLowerCase() : host;
+  return path ? { host, path, web: `https://${webHost}/${path}` } : null;
 };
 
 /**

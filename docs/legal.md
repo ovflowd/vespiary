@@ -31,8 +31,10 @@ until someone acknowledges that version. Choose **terms** in **Chat delivery** t
 in private digests. On Overview, **Review all** opens one dialog with a separate checkbox for each
 connection. Each acknowledgement uses its own challenge.
 
-The CLI prompts interactively. For unattended creation, installs and init, the responsible
-operator must explicitly pass `--accept-terms` after reviewing the selected services.
+The CLI prompts interactively. For unattended creation and first installs, including through
+`init`, the operator must explicitly pass `--accept-terms` after reviewing the selected services.
+Updates reuse current receipts from the target installation. An owner can review changed terms
+in dashboard notifications before retrying an affected agent install.
 Never let an agent supply consent. The local administrative socket represents the local
 operator and logs the CLI actor. Keep it away from jobs and untrusted users. For named
 personal attribution, use an owner dashboard session. Request a challenge with

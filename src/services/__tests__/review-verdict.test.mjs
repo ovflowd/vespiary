@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { fingerprint } from '#src/review/contract.mjs';
+import { convergeReports } from '#test/review-reports.mjs';
+
+import { parseReview } from '../job-model.mjs';
 import { structuredVerdict } from '../review/reports.mjs';
 import { parseVerdict } from '../review/verdict.mjs';
 
@@ -342,4 +346,66 @@ it('distinguishes reviewer refusals from skipped tests and application failures'
       assert.deepEqual(result.blockers, valid ? [body] : [], prose);
     }
   }
+});
+
+it('approves complete converge reports with no findings and nothing else', () => {
+  const row = { created_by: 'review-autopilot' };
+  for (const { head: commit, text } of Object.values(convergeReports)) {
+    assert.deepEqual(parseReview(row, text, commit, commit), {
+      verdict: 'APPROVED',
+      reviewedSha: commit,
+      blockers: [],
+      minors: [],
+    });
+    const failed = parseVerdict('', commit, commit);
+    for (const [report, actual] of [
+      [text.replace('"complete"', '"incomplete"'), commit],
+      [text.replace(commit, head), commit],
+      [text, head],
+      [text.replace(/\n```\s*$/, ''), commit],
+      [`I could not inspect the code.\n${text}`, commit],
+    ]) {
+      assert.deepEqual(parseReview(row, report, commit, actual), failed);
+    }
+  }
+  const { head: commit, text } = convergeReports.approve;
+  const location = {
+    file: 'src/x.mjs',
+    symbol: 'save',
+    component: 'x',
+    line: 2,
+  };
+  /** @type {import('#src/review/contract.mjs').Finding} */
+  const item = {
+    id: '',
+    class: 'data-loss',
+    severity: 'high',
+    origin: 'introduced-by-fix',
+    reachable: 'ordinary single-user flow',
+    blocking: true,
+    reproduction: 'tests/x.test.mjs',
+    location,
+    suggestion: 'Save first.',
+  };
+  item.id = fingerprint(item);
+  const blocked = parseReview(
+    row,
+    text.replace('"findings":[]', `"findings":${JSON.stringify([item])}`),
+    commit,
+    commit
+  );
+  assert.equal(blocked.verdict, 'CHANGES REQUESTED');
+  assert.equal(blocked.blockers.length, 1);
+  const minor = parseReview(
+    row,
+    text.replace(
+      '"findings":[]',
+      `"findings":${JSON.stringify([{ ...item, blocking: false }])}`
+    ),
+    commit,
+    commit
+  );
+  assert.equal(minor.verdict, 'APPROVED');
+  assert.equal(minor.minors.length, 1);
+  assert.equal(parseReview({}, text, commit, commit).verdict, 'review failed');
 });

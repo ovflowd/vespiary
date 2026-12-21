@@ -1,7 +1,7 @@
 import { api } from '../../lib/api.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { accountOnHost, saveAccount } from './project-git.mjs';
-import { isFileProject, syncBody, syncDraft } from './sources.mjs';
+import { gitHostOf, isFileProject, syncBody, syncDraft } from './sources.mjs';
 
 /** @param {any} project - Saved project
  * @param {Record<string, any>} patch - Changed fields
@@ -136,17 +136,32 @@ export async function saveProjectFields(form, project, only, onPatched) {
 }
 
 /** @param {ReturnType<typeof useDraftForm>} form - Project draft
+ * @param {import('./project-git.mjs').ProjectGit} git - Loaded mappings and accounts */
+function selectedAccount(form, git) {
+  const { source, account } = form.values;
+  if (
+    source === form.serverValue.source &&
+    account === form.serverValue.account
+  ) {
+    return account;
+  }
+  return accountOnHost(source, git.accounts, account);
+}
+
+/** @param {ReturnType<typeof useDraftForm>} form - Project draft
  * @param {any} project - Server project
  * @param {{git:import('./project-git.mjs').ProjectGit,onPatched?:(project:any)=>void}} options - Mapping and project list update */
 export async function saveProject(form, project, { git, onPatched }) {
   const { source, account: picked } = form.values;
-  const editMapping =
+  const ready = project.sourceKind === 'git' && git.accountReady;
+  if (
     project.sourceKind === 'git' &&
-    git.accountReady &&
-    (source !== form.serverValue.source || picked !== form.serverValue.account);
-  const account = editMapping
-    ? accountOnHost(source, git.accounts, picked)
-    : picked;
+    !ready &&
+    gitHostOf(source.trim(), true) !== gitHostOf(form.serverValue.source, true)
+  ) {
+    return ['Load Git accounts and mappings before changing repository hosts.'];
+  }
+  const account = ready ? selectedAccount(form, git) : picked;
   if (account !== picked) {
     form.set('account')(account);
   }
@@ -164,7 +179,7 @@ export async function saveProject(form, project, { git, onPatched }) {
   }
 
   if (
-    !editMapping ||
+    !ready ||
     form.valueOf('account') !== account ||
     (!saved &&
       (Object.keys(form.pending).length ||
@@ -175,7 +190,10 @@ export async function saveProject(form, project, { git, onPatched }) {
   try {
     await form.save(
       async () => {
-        await saveAccount(project, git.rows.get(project.id), account);
+        // A restored edit may already have reached the server.
+        if (account !== form.latest().account) {
+          await saveAccount(project, git.rows.get(project.id), account);
+        }
         return {
           value: { ...form.latest(), account },
           revision: form.latestRevision(),

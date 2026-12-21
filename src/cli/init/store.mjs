@@ -6,10 +6,10 @@ import { recordTerms } from '#integrations/terms.mjs';
 import { createServices } from '#services/index.mjs';
 import { openStore } from '#store/index.mjs';
 import { migrate } from '#store/migrate.mjs';
-import { settingsConnections } from '#web/lib/terms.mjs';
 
 import { createApiServices } from '../api-services.mjs';
 import { createClient } from '../client.mjs';
+import { initConnections } from '../install-reviews.mjs';
 import { challenged } from '../terms.mjs';
 import { requestSetupCode } from './daemon.mjs';
 import { seedAccounts, seedAll } from './seed.mjs';
@@ -176,28 +176,17 @@ export const seedThroughStore = async context => {
  * @param {import('../types.d.ts').InitInput} input - Reviewed installation
  */
 const saveReviews = async (services, input) => {
-  const seed = input.file?.bootstrap.seed;
+  const accounts = await services.accounts.list();
   const entries = [
     ...(input.installAgents ?? []).map(agent => ({
       kind: agent.name,
-      ref: null,
+      ref: 'install',
     })),
-    ...settingsConnections(seed?.settings),
-    ...settingsConnections(input),
-    ...input.channels.map(item => ({ kind: item.platform, ref: item.id })),
+    ...initConnections(input, accounts),
   ];
-  const accounts = await services.accounts.list();
-  for (const spec of [...input.accounts, ...(seed?.accounts ?? [])]) {
-    const account = accounts.find(
-      a => a.provider === spec.provider && a.label === spec.label
-    );
-    if (account) {
-      entries.push({ kind: account.provider, ref: account.id });
-    }
-  }
   for (const { kind, ref } of entries) {
     const review = input.reviews?.get(kind);
-    if (review?.accepted) {
+    if (ref && review?.accepted) {
       const session = 'local installer';
       const { challengeId } = await services.terms.issue({
         kind,
@@ -214,9 +203,7 @@ const saveReviews = async (services, input) => {
         version: review.termsVersion,
       });
       await services.terms.consume(session, [receipt]);
-      if (ref !== null) {
-        await recordTerms(services, receipt, ref);
-      }
+      await recordTerms(services, receipt, ref);
     }
   }
 };

@@ -16,6 +16,10 @@ usage() {
   cat <<'USAGE'
 Usage: install.sh [options] [-- <vespiary init options>]
 
+For a package update, use --no-init. To reapply setup, pass the service home
+after -- (for example, -- --home /var/lib/vespiary). Current owner reviews
+are reused. Review changed terms in the dashboard before updating that agent.
+
 Options:
   --version <version>   install this release (default: latest)
   --package <spec>      install this npm spec instead, unchecked, e.g. a tarball you packed or github:ovflowd/vespiary#main

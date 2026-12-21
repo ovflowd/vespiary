@@ -342,6 +342,7 @@ for (const driver of DRIVERS) {
             const job = await enqueue(provider, {
               project: target.id,
               provider,
+              ...(provider === 'ollama' && { model: 'qwen:8b' }),
             });
             assert.equal(job.provider, provider);
           }
@@ -477,6 +478,96 @@ for (const driver of DRIVERS) {
       const [queued] = t.eventsOf('job.queued');
       assert.equal(queued?.subjectId, job.id);
       assert.equal(queued?.data.title, 'first');
+    });
+
+    it('checks resolved enqueue targets against the effective job role', async () => {
+      const { settings } = t.services;
+      const provider = 'perplexity';
+      const compatible = 'anthropic/claude-sonnet-5';
+      for (const [input, reason] of /** @type {const} */ ([
+        [{ provider }, /cannot call tools/],
+        [{ provider, mode: 'rw', model: 'sonar-pro' }, /cannot call tools/],
+        [{ provider, kind: 'review' }, /cannot read a worktree/],
+        [{ provider: 'ollama' }, /needs a model/],
+        [{ provider: 'mlx', mode: 'ro' }, /needs a model/],
+      ])) {
+        await assert.rejects(enqueue('invalid', input), reason);
+      }
+      await settings.update('swarm', {
+        defaultMode: 'ro',
+        nodeModels: [{ nodeId: 'n1', provider, model: 'sonar-pro' }],
+      });
+      await settings.update('providers', {
+        perplexity: { preferredModels: [compatible] },
+      });
+      await assert.rejects(
+        enqueue('invalid node', { provider, mode: 'rw' }),
+        /cannot call tools/
+      );
+      await expectOrder([]);
+      const research = await enqueue('research', {
+        provider,
+        nodeAffinity: 'n1',
+      });
+      assert.equal(research.mode, 'ro');
+      assert.equal(research.model, 'sonar-pro');
+      const coding = await enqueue('coding', {
+        provider,
+        mode: 'rw',
+        model: compatible,
+      });
+      assert.equal(coding.model, compatible);
+    });
+
+    it('checks resolved model switches against the queued job role', async () => {
+      const { queue, settings } = t.services;
+      const parent = await enqueue('parent', {
+        metadata: { commit: 'a'.repeat(40) },
+      });
+      const provider = 'perplexity';
+      const compatible = 'anthropic/claude-sonnet-5';
+      for (const kind of ['review', 'agent']) {
+        const job = await enqueue(kind, {
+          kind,
+          mode: 'ro',
+          parentId: kind === 'review' ? parent.id : undefined,
+        });
+        if (kind === 'review') {
+          for (const model of [null, 'sonar-pro']) {
+            await assert.rejects(
+              queue.setModel(job.id, { provider, model }, by),
+              /cannot read a worktree/
+            );
+            const jobs = await queue.list();
+            assert.equal(
+              jobs.find(item => item.id === job.id)?.provider,
+              job.provider
+            );
+          }
+          await settings.update('swarm', {
+            nodeModels: [{ nodeId: 'n1', provider, model: 'sonar-pro' }],
+          });
+          await settings.update('providers', {
+            perplexity: { preferredModels: [compatible] },
+          });
+          await assert.rejects(
+            queue.setModel(job.id, { provider }, by),
+            /cannot read a worktree/
+          );
+          await settings.update('providers', {
+            perplexity: { preferredModels: [] },
+          });
+        } else {
+          const research = await queue.setModel(job.id, { provider }, by);
+          assert.equal(research.model, 'sonar-pro');
+        }
+        const changed = await queue.setModel(
+          job.id,
+          { provider, model: compatible },
+          by
+        );
+        assert.equal(changed.model, compatible);
+      }
     });
 
     it('pins a branchless parent and keeps an explicit parent over a destination owner', async () => {
@@ -824,9 +915,31 @@ for (const driver of DRIVERS) {
       });
     });
 
+    it('enqueues a local job whose model comes only from a node', async () => {
+      const { queue, settings } = t.services;
+      await settings.update('swarm', {
+        nodeModels: [{ nodeId: 'n1', provider: 'ollama', model: 'qwen:8b' }],
+      });
+      const job = await enqueue('node model', { provider: 'ollama' });
+      assert.equal(job.model, null);
+      const switched = await queue.setModel(job.id, { provider: 'ollama' }, by);
+      assert.equal(switched.provider, 'ollama');
+      const leased = await queue.lease({ nodeId: 'n1' });
+      assert.equal(leased?.title, 'node model');
+      assert.equal(leased?.model, 'qwen:8b');
+    });
+
     it('skips a provider at its per-node limit and leases the next job', async () => {
-      await enqueue('local one', { provider: 'ollama', priority: 9 });
-      await enqueue('local two', { provider: 'ollama', priority: 8 });
+      await enqueue('local one', {
+        provider: 'ollama',
+        model: 'qwen:8b',
+        priority: 9,
+      });
+      await enqueue('local two', {
+        provider: 'ollama',
+        model: 'qwen:8b',
+        priority: 8,
+      });
       await enqueue('hosted', { provider: 'codex' });
       const limits = { ollama: 1 };
       const first = await t.services.queue.lease({
@@ -847,7 +960,11 @@ for (const driver of DRIVERS) {
     });
 
     it('never leases a provider whose per-node limit is 0', async () => {
-      await enqueue('mlx job', { provider: 'mlx', priority: 9 });
+      await enqueue('mlx job', {
+        provider: 'mlx',
+        model: 'mlx-community/Qwen',
+        priority: 9,
+      });
       await enqueue('hosted', { provider: 'codex' });
       const linux = await t.services.queue.lease({
         nodeId: 'n1',
@@ -879,6 +996,7 @@ for (const driver of DRIVERS) {
       const job = await enqueue('pinned', {
         nodeAffinity: 'mac',
         provider: 'ollama',
+        model: 'qwen:8b',
       });
       await assert.rejects(
         queue.setModel(
@@ -976,7 +1094,7 @@ for (const driver of DRIVERS) {
 
     it('leases a Mac local-model jobs only, whatever limits it sends', async () => {
       await enqueue('claude job', { provider: 'claude', priority: 9 });
-      await enqueue('ollama job', { provider: 'ollama' });
+      await enqueue('ollama job', { provider: 'ollama', model: 'qwen:8b' });
       await t.services.nodes.register({
         id: 'mac',
         name: 'mac',

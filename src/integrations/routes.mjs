@@ -14,6 +14,7 @@ import {
   validate,
 } from '#api/helpers.mjs';
 import { notFound } from '#core/errors.mjs';
+import { standaloneReviewVersion } from '#services/terms.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
 import { integrationKinds } from './catalog.mjs';
@@ -229,6 +230,13 @@ const withReceipt = async (ctx, item, admin) => {
  * @param {string} id - Integration or runner pool
  */
 const termsTarget = async (ctx, id) => {
+  if (id.startsWith('install:')) {
+    const kind = id.slice(8);
+    const versions = await ctx.services.terms.versions();
+    if (standaloneReviewVersion(versions, kind)) {
+      return { kind, ref: 'install' };
+    }
+  }
   if (id.startsWith('runner:')) {
     const pool = await ctx.services.runners.getPool(id.slice(7));
     return {

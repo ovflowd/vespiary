@@ -4,7 +4,7 @@ import { unavailable } from '#core/errors.mjs';
 import { writeFileAtomic } from '#core/fs.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { getProvider } from '#providers/registry.mjs';
-import { roleProblem } from '#providers/roles.mjs';
+import { jobRoleQuery, roleProblem } from '#providers/roles.mjs';
 import { commandsOf } from '#security/deployed-hooks.mjs';
 import { isFileProject } from '#services/projects.mjs';
 
@@ -91,9 +91,8 @@ export const chooseModel = (item, all, detected) => {
   const problem = roleProblem(
     job.provider,
     {
-      role: job.kind === 'review' ? 'review' : 'swarm',
+      ...jobRoleQuery(job.kind, job.mode),
       model,
-      jobMode: job.mode,
       providers: all.providers,
     },
     detected

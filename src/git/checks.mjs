@@ -9,7 +9,7 @@ import {
   REQUIRED_PERMISSIONS,
 } from './constants.mjs';
 import { accountSecret, httpsToken, httpsUsername } from './credentials.mjs';
-import { resolveProject } from './grant.mjs';
+import { matchesAccountHost, resolveProject } from './grant.mjs';
 import { apiBase, repoAccess, whoami } from './hosts.mjs';
 import { keyRegistered } from './key-check.mjs';
 import { appInfo, installationFor } from './minting.mjs';
@@ -50,7 +50,11 @@ const servedRepos = async (deps, account) => {
   let tools = false;
   for (const project of projects) {
     const resolution = await resolveProject(deps.services, project);
-    if (resolution.account?.id === account.id && resolution.repo) {
+    if (
+      resolution.account?.id === account.id &&
+      resolution.repo &&
+      matchesAccountHost(account.host, resolution.repo)
+    ) {
       repos.push(resolution.repo);
       tools ||= resolution.tools;
     }
