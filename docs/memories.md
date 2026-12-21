@@ -9,8 +9,9 @@ Search by text or add tags one at a time.
 Each card shows how many jobs used the note and when it was last used.
 Archive a note to stop using it.
 
-Owners can open **Preview retrieval**, choose a project and describe a task
-to see which notes a job they request would receive. The token count uses
+Owners can expand **Test memory retrieval**, choose a project and describe a task
+to see which notes a job they request would receive. Run the test with Enter
+or **Run**. Check **Not included** for exclusion reasons. The token count uses
 the same conservative UTF-8 byte limit as jobs. Previewing leaves usage
 counts and last-used times unchanged.
 

@@ -42,6 +42,14 @@ it('isolates personal memories even from other owners and their jobs', async () 
     assert.ok('items' in list);
     assert.deepEqual(list.items, []);
   }
+  const preview = await memoryCommand(s, admin, {
+    action: 'retrieve',
+    projectId: project.id,
+    body: 'orchid',
+  });
+  assert.ok('matches' in preview);
+  assert.deepEqual(preview.matches, []);
+  assert.deepEqual(preview.excluded, []);
   await assert.rejects(memoryCommand(s, admin, { action: 'delete', id }));
   await assert.rejects(memoryCommand(s, member, { ...input, scope: 'shared' }));
   await assert.rejects(
@@ -129,6 +137,16 @@ it('reviews proposals, requires project approval and bounds ranked context', asy
   await memoryCommand(s, owner, { action: 'approve', id: projectNote.ids[0] });
   await memoryCommand(s, owner, { ...input, body: 'x'.repeat(2000) });
   const text = await s.memories.context(job);
+  const preview = await memoryCommand(s, owner, {
+    action: 'retrieve',
+    projectId: project.id,
+    body: 'unit',
+  });
+  assert.ok('matches' in preview);
+  assert.deepEqual(
+    preview.excluded.map(m => m.reason),
+    ['Over the token budget']
+  );
   assert.ok(Buffer.byteLength(text) <= 1500);
   assert.match(text, /pinned note.*\n.*unit/);
   assert.equal(text.split('</context>').length, 2);
@@ -193,6 +211,13 @@ it('filters projects, archives and expiry, and requires review', async () => {
   await assert.rejects(memoryCommand(s, member, { action: 'approve', id }));
   const pending = await s.memories.context(job);
   assert.equal(pending, '');
+  const test = { action: 'retrieve', projectId: a.id, body: 'Build' };
+  const before = await memoryCommand(s, admin, test);
+  assert.ok('matches' in before);
+  assert.deepEqual(before.excluded.map(m => m.reason).toSorted(), [
+    'Awaiting review',
+    'Wrong scope',
+  ]);
   await memoryCommand(s, admin, { action: 'approve', id });
   const active = await s.memories.context(job);
   assert.match(active, /Build the project/);
@@ -204,6 +229,13 @@ it('filters projects, archives and expiry, and requires review', async () => {
   });
   const archived = await s.memories.context(job);
   assert.equal(archived, '');
+  const after = await memoryCommand(s, admin, test);
+  assert.ok('matches' in after);
+  assert.deepEqual(after.excluded.map(m => m.reason).toSorted(), [
+    'Archived',
+    'Expired',
+    'Wrong scope',
+  ]);
   const history = await memoryCommand(s, member, {
     action: 'list',
     jobId: job.id,
@@ -461,6 +493,13 @@ it('previews the owner’s job context without recording use and scopes list fac
   assert.deepEqual(
     result.matches.map(m => m.scope),
     ['person', 'project']
+  );
+  assert.deepEqual(result.matches[0].matched, ['unit', 'tests']);
+  assert.equal(result.matches[0].score, 6);
+  assert.ok(result.matches[0].tokens > 0);
+  assert.deepEqual(
+    result.excluded.map(m => m.reason),
+    ['Expired']
   );
   assert.ok(result.tokens > 0 && result.tokens <= result.budget);
   const list = await memoryCommand(s, owner, {

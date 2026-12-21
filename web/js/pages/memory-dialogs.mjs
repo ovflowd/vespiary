@@ -1,10 +1,9 @@
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 
 import { DialogActions, Modal } from '../components/dialog.mjs';
 import { DraftStatus } from '../components/draft-status.mjs';
 import { ChipsField, SelectField, TextField } from '../components/fields.mjs';
 import { MarkdownField } from '../components/markdown-field.mjs';
-import { MemoryList } from '../components/memory-list.mjs';
 import { api } from '../lib/api.mjs';
 import { useSubmit } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
@@ -13,10 +12,16 @@ import { draftFields, useDraftForm } from '../lib/use-draft-form.mjs';
 
 /** @import {Project} from '../components/project-link.mjs' */
 
-/** @param {{projects:Project[],value:string,onChange:(v:string)=>void,filter?:boolean}} props - Visible destinations */
-export const ProjectPicker = ({ projects, value, onChange, filter }) =>
+/** @param {{projects:Project[],value:string,onChange:(v:string)=>void,filter?:boolean,label?:string}} props - Visible destinations */
+export const ProjectPicker = ({
+  projects,
+  value,
+  onChange,
+  filter,
+  label = 'Project',
+}) =>
   html`<${SelectField}
-    label="Project"
+    label=${label}
     required=${!filter}
     value=${value}
     onChange=${onChange}
@@ -195,67 +200,6 @@ export const Editor = props => {
     />
   <//> `;
 };
-
-/** Preview a hypothetical job without keeping results after a task change.
- * @param {{projects:Project[],project:string,close:()=>void}} props - Initial project and dialog controls
- */
-export const Retrieval = ({ projects, project, close }) => {
-  const [projectId, setProject] = useState(project || projects.at(0)?.id || '');
-  const [body, setBody] = useState('');
-  const [result, setResult] = useState(/** @type {any} */ (null));
-  const submit = useSubmit(async () => {
-    const data = await api.post('/memories', {
-      action: 'retrieve',
-      projectId,
-      body,
-    });
-    setResult({ ...data, body, projectId });
-  });
-  const valid = projectId && body.trim() && body.length <= 8000;
-  const current = result?.body === body && result.projectId === projectId;
-  return html`<${Modal}
-    open=${true}
-    wide=${true}
-    title="Preview retrieval"
-    onClose=${close}
-    onSubmit=${submit.onSubmit}
-  >
-    <p class="muted">
-      See what jobs you request would receive from shared, project and personal
-      memories.
-    </p>
-    <${ProjectPicker}
-      projects=${projects}
-      value=${projectId}
-      onChange=${setProject}
-    />
-    ${!projects.length ? html`<p>Add a project to preview job context.</p>` : null}
-    <${MarkdownField}
-      label="Task description"
-      rows=${3}
-      value=${body}
-      onInput=${setBody}
-      required=${true}
-      error=${body.length > 8000 ? 'Use at most 8000 characters.' : null}
-    />
-    <${DialogActions}
-      label="Preview"
-      onCancel=${close}
-      disabled=${submit.busy || !valid}
-    />
-    ${submit.error ? html`<div role="alert" class="error">${submit.error}</div>` : null}
-    ${current && !submit.error ? html`<${Matches} result=${result} projects=${projects} />` : null}
-  <//> `;
-};
-
-/** @param {{result:any,projects:Project[]}} props - Ranked context and cost */
-const Matches = ({ result, projects }) => html`
-  <strong role="status"
-    >What jobs see · ${result.tokens} / ${result.budget} tokens (upper
-    bound)</strong
-  >
-  ${result.matches.length ? html`<${MemoryList} items=${result.matches} projects=${projects} openRouteLinksInNewTab />` : html`<p>${result.budget ? 'No memories would be added.' : 'Memory retrieval is disabled.'}</p>`}
-`;
 
 /** @param {ReturnType<typeof useMemoryDraft>} draft - Latest memory fields */
 const bodySetter =

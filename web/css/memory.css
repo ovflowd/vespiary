@@ -186,15 +186,6 @@
   margin-left: auto;
 }
 @media (max-width: 600px) {
-  .memory-preview span {
-    display: none;
-  }
-  .page-header:has(.memory-preview) > .row {
-    width: 100%;
-  }
-  .page-header:has(.memory-preview) .primary {
-    margin-left: auto;
-  }
   .memory-card .memory-usage {
     margin-left: 0;
   }
@@ -212,4 +203,56 @@
 .file-scope > * {
   flex: 1 1 10rem;
   min-width: 0;
+}
+
+.retrieval {
+  overflow-wrap: anywhere;
+}
+.retrieval summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.retrieval > .stack {
+  margin-top: 0.75rem;
+}
+.retrieval form {
+  align-items: end;
+}
+.retrieval form > .field {
+  min-width: 0;
+  flex: 1 1 10rem;
+  max-width: none;
+}
+.retrieval form > label.field {
+  flex: 4 1 18rem;
+}
+.retrieval textarea {
+  field-sizing: content;
+  min-height: var(--control-height);
+  max-height: calc(4lh + 0.9rem + 2px);
+  resize: none;
+}
+.retrieval button.small {
+  border-radius: 2rem;
+  background: var(--surface-2);
+}
+.retrieval progress {
+  display: block;
+  width: 100%;
+  accent-color: var(--accent);
+}
+.retrieval ol {
+  padding: 0;
+}
+.retrieval-match {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.65rem;
+}
+.retrieval-match strong {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.retrieval-match meter {
+  width: 4rem;
 }

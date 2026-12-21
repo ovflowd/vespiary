@@ -1,6 +1,5 @@
 import { useState } from 'preact/hooks';
 
-import { ActionButton } from '../components/buttons.mjs';
 import { confirmAction } from '../components/dialog.mjs';
 import { ChipsField, SearchField } from '../components/fields.mjs';
 import { FilterChips } from '../components/filter-chips.mjs';
@@ -25,7 +24,8 @@ import {
   writableScope,
 } from '../lib/memory-filters.mjs';
 import { location, href } from '../lib/router.mjs';
-import { Editor, ProjectPicker, Retrieval } from './memory-dialogs.mjs';
+import { Editor, ProjectPicker } from './memory-dialogs.mjs';
+import { Retrieval } from './memory-retrieval.mjs';
 
 /** @import {Filters} from '../lib/memory-filters.mjs' */
 /** @import {Project} from '../components/project-link.mjs' */
@@ -76,7 +76,6 @@ const useMemoryPage = () => {
     memoryFilters(location.value.query)
   );
   const [editing, setEditing] = useState(/** @type {any} */ (null));
-  const [preview, setPreview] = useState(false);
   const data = useMemoryData(filters);
   const { summary, list, query } = data;
   /** @param {Partial<Filters>} patch - Explicit changes also clear the job link */
@@ -127,8 +126,6 @@ const useMemoryPage = () => {
     change,
     editing,
     setEditing,
-    preview,
-    setPreview,
     reveal,
     refresh,
   };
@@ -290,10 +287,10 @@ export const MemoryPage = () => {
       title="Memory"
       description="Keep reference notes for future jobs."
     >
-      ${admin ? html`<${ActionButton} class="memory-preview" label="Preview retrieval" tooltip=${true} opensDialog=${true} onClick=${() => page.setPreview(true)}><${Icon} name="sparkles" /><span>Preview retrieval</span><//>` : null}
       <${CreateActions} page=${page} />
     <//>
     <div class="stack">
+      ${admin ? html`<${Retrieval} projects=${projects} project=${page.filters.project} create=${setEditing} />` : null}
       <${Toolbar} page=${page} />
       <${ErrorNotice} error=${summary.error} retry=${summary.reload} />
       <${ErrorNotice} error=${list.error} retry=${list.reload} />
@@ -323,8 +320,7 @@ export const MemoryPage = () => {
             }}
           />`
         : null
-    }
-    ${page.preview ? html`<${Retrieval} project=${page.filters.project} projects=${projects} close=${() => page.setPreview(false)} />` : null}`;
+    } `;
 };
 
 /** Show only references visible to this viewer.

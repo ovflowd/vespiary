@@ -6,7 +6,7 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { location, navigate } from '../../lib/router.mjs';
 import { ResultBody } from '../../pages/job.mjs';
-import { Retrieval } from '../../pages/memory-dialogs.mjs';
+import { Editor } from '../../pages/memory-dialogs.mjs';
 import { BoardCard } from '../../pages/orchestrator/board-card.mjs';
 import { InlineCode, Markdown } from '../markdown.mjs';
 import { CodeBlock } from '../markdown/code.mjs';
@@ -196,7 +196,7 @@ const PROJECT = { id: 'p_app', name: 'Dashboard', sourceKind: 'git' };
 
 /** Mounts the three Markdown previews with drafts on their current page. */
 const DraftPreviews = () => {
-  const [retrieving, setRetrieving] = useState(false);
+  const [editing, setEditing] = useState(false);
   return html`<${MemoryFiles}
       destination="Shared"
       scope="shared"
@@ -205,10 +205,8 @@ const DraftPreviews = () => {
       importOnly
       done=${() => {}}
     />
-    <button type="button" onClick=${() => setRetrieving(true)}>
-      Preview retrieval
-    </button>
-    ${retrieving && html`<${Retrieval} projects=${[PROJECT]} project=${PROJECT.id} close=${() => setRetrieving(false)} />`}
+    <button type="button" onClick=${() => setEditing(true)}>New memory</button>
+    ${editing && html`<${Editor} projects=${[PROJECT]} item=${{ scope: 'shared', body: QUEUE_LINK }} suggestions=${[]} admin personal done=${() => {}} refresh=${async () => {}} close=${() => setEditing(false)} />`}
     <${Inbox}
       items=${[
         {
@@ -233,9 +231,6 @@ export const DraftPreviewRouteLinks = {
     const note = { title: 'Queue', body: QUEUE_LINK };
     const post = spyOn(api, 'post').mockResolvedValue({
       results: [{ sections: [note], duplicates: 0 }],
-      matches: [{ ...note, id: 'one', scope: 'shared', tags: [], uses: 0 }],
-      tokens: 50,
-      budget: 2000,
     });
     return () => post.mockRestore();
   },
@@ -253,15 +248,9 @@ export const DraftPreviewRouteLinks = {
         },
       ],
       [
-        'Preview retrieval',
+        'New memory',
         async () => {
-          await userEvent.type(
-            canvas.getByRole('textbox', { name: 'Task description' }),
-            'Fix CI'
-          );
-          await userEvent.click(
-            canvas.getByRole('button', { name: 'Preview' })
-          );
+          await userEvent.click(canvas.getByRole('tab', { name: 'Preview' }));
         },
       ],
       ['Work finished', null],

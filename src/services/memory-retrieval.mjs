@@ -21,9 +21,29 @@ export const retrieve = async (deps, p, query, budget) => {
   );
   const items = rows.filter(item => !item.needsReview);
   const scores = await similarities(deps, items, query);
-  const { text, ids } = rankContext(items, query, budget, scores);
-  const byId = new Map(items.map(item => [item.id, item]));
-  return { text, matches: ids.flatMap(id => byId.get(id) ?? []) };
+  const { text, included } = rankContext(items, query, budget, scores);
+  return { text, matches: included.map(({ item }) => item) };
+};
+
+/** Explain eligibility before sending any notes to the embedding model.
+ * @param {import('./memory-content.mjs').Memory} item - Caller-visible note
+ * @param {string} project - Simulated job project
+ * @param {number} now - Current time
+ */
+const exclusion = (item, project, now) => {
+  if (item.scope === 'project' && item.projectId !== project) {
+    return 'Wrong scope';
+  }
+  if (item.status === 'archived') {
+    return 'Archived';
+  }
+  if (item.status === 'pending' || item.needsReview) {
+    return 'Awaiting review';
+  }
+  if (item.expiresAt !== null && item.expiresAt <= now) {
+    return 'Expired';
+  }
+  return null;
 };
 
 /** Preview as the signed-in owner, never as an arbitrary requester.
@@ -45,13 +65,35 @@ export const previewRetrieval = async (deps, p, q) => {
   }
   const { memoryTokens: budget } = await deps.settings.get('swarm');
   if (!budget) {
-    return { matches: [], tokens: 0, budget };
+    return { matches: [], excluded: [], tokens: 0, budget };
   }
-  const { text, matches } = await retrieve(
-    deps,
-    { ...p, projects: [q.projectId] },
+  const rows = await read(deps, p, { action: 'list' });
+  const now = deps.clock.now();
+  const skipped = [];
+  const items = [];
+  for (const item of rows) {
+    const reason = exclusion(item, q.projectId, now);
+    if (reason) {
+      skipped.push({ id: item.id, title: item.title, reason });
+    } else {
+      items.push(item);
+    }
+  }
+  const scores = await similarities(deps, items, q.body);
+  const { text, included, excluded } = rankContext(
+    items,
     q.body,
-    budget
+    budget,
+    scores
   );
-  return { matches, tokens: Buffer.byteLength(text), budget };
+  const matches = included.map(({ item, ...detail }) => ({
+    ...item,
+    ...detail,
+  }));
+  return {
+    matches,
+    excluded: [...excluded, ...skipped],
+    tokens: Buffer.byteLength(text),
+    budget,
+  };
 };

@@ -113,7 +113,28 @@ const page = (records, admin = true, waitForSave) => ({
       }
       const q = JSON.parse(String(init?.body));
       if (q.action === 'retrieve') {
-        return Response.json({ matches: [note], tokens: 245, budget: 2000 });
+        const included = q.projectId === project.id;
+        return Response.json({
+          matches: included
+            ? [
+                {
+                  ...note,
+                  score: 6,
+                  matched: ['release', 'install'],
+                  tokens: 90,
+                },
+              ]
+            : [],
+          excluded: [
+            'Below the relevance threshold',
+            'Over the token budget',
+            'Archived',
+            'Wrong scope',
+            'Awaiting review',
+          ].map((reason, id) => ({ id, title: `Note ${id}`, reason })),
+          tokens: included ? 245 : 0,
+          budget: 2000,
+        });
       }
       if (waitForSave && ['create', 'update'].includes(q.action)) {
         await waitForSave();
@@ -215,6 +236,15 @@ export const Projects = {
     }
     await userEvent.selectOptions(picker, project.id);
     await canvas.findByRole('button', { name: /Projects 1/ });
+    const toggle = canvas.getByText('Test memory retrieval');
+    await userEvent.click(toggle);
+    await expect(
+      canvas.getByRole('combobox', { name: 'Job project' })
+    ).toHaveValue(project.id);
+    await userEvent.click(canvas.getByLabelText('Task description'));
+    await userEvent.keyboard('{Escape}');
+    await expect(toggle).toHaveFocus();
+    await expect(toggle.parentElement).not.toHaveAttribute('open');
     await canvas.findByText(suggestion.title);
     await expect(canvas.queryByText('API conventions')).toBeNull();
     await userEvent.selectOptions(picker, '');
@@ -425,20 +455,91 @@ export const Narrow = {
 };
 
 /** @type {StoryObj<typeof MemoryPage>} */
-export const Preview = {
+export const RetrievalEmpty = {
   ...page([note]),
   play: async ({ canvas }) => {
-    const open = await canvas.findByRole('button', {
-      name: 'Preview retrieval',
-    });
-    await userEvent.click(open);
-    await userEvent.type(
-      canvas.getByLabelText(/Task description/),
-      'Run integration tests'
-    );
-    await userEvent.click(canvas.getByRole('button', { name: 'Preview' }));
-    await canvas.findByText(/245 \/ 2000 tokens/);
+    const toggle = await canvas.findByText('Test memory retrieval');
+    await userEvent.click(toggle);
+    await expect(canvas.getByRole('button', { name: 'Run' })).toBeDisabled();
   },
+};
+
+/** @type {StoryObj<typeof MemoryPage>} */
+export const RetrievalResults = {
+  ...page([note]),
+  play: async ({ canvas }) => {
+    const toggle = await canvas.findByText('Test memory retrieval');
+    await userEvent.click(toggle);
+    const input = canvas.getByLabelText('Task description');
+    for (const example of [
+      'Add a database migration',
+      'Update the Dockerfile',
+      'Fix the release install test',
+    ]) {
+      await userEvent.click(canvas.getByText(example));
+      await expect(input).toHaveValue(example);
+    }
+    await userEvent.keyboard('{Enter}');
+    await canvas.findByText('Using 245 of 2,000 tokens');
+    await expect(input).toHaveFocus();
+    await expect(canvas.getByRole('progressbar')).toHaveAttribute(
+      'value',
+      '245'
+    );
+    await expect(canvas.getByRole('progressbar')).toHaveAttribute(
+      'max',
+      '2000'
+    );
+    await expect(
+      canvas.getByRole('link', { name: 'Open Running tests' })
+    ).toHaveAttribute('href', expect.stringContaining('id=one'));
+    await expect(canvas.getByText('90 tokens')).toBeVisible();
+    await userEvent.click(canvas.getByText('Not included (5)'));
+    for (const reason of [
+      'Below the relevance threshold',
+      'Over the token budget',
+      'Archived',
+      'Wrong scope',
+      'Awaiting review',
+    ]) {
+      await expect(
+        canvas.getByText(new RegExp(reason), { selector: 'li' })
+      ).toBeVisible();
+    }
+  },
+};
+
+/** @type {StoryObj<typeof MemoryPage>} */
+export const RetrievalNone = {
+  ...page([note]),
+  play: async ({ canvas }) => {
+    const toggle = await canvas.findByText('Test memory retrieval');
+    await userEvent.click(toggle);
+    await userEvent.click(canvas.getByText('Update the Dockerfile'));
+    const run = canvas.getByRole('button', { name: 'Run' });
+    await userEvent.click(run);
+    await canvas.findByText('Using 245 of 2,000 tokens');
+    await userEvent.selectOptions(
+      canvas.getByRole('combobox', { name: 'Job project' }),
+      other.id
+    );
+    await expect(canvas.queryByRole('progressbar')).toBeNull();
+    await userEvent.click(run);
+    await canvas.findByText(/Nothing matches this task/);
+    const add = canvas.getByText('New memory', {
+      selector: '.retrieval button',
+    });
+    await userEvent.click(add);
+    await expect(
+      canvas.getByRole('textbox', { name: 'Reference text' })
+    ).toHaveValue('Update the Dockerfile');
+    await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
+  },
+};
+
+export const RetrievalNarrow = {
+  ...RetrievalResults,
+  globals: { viewport: { value: 'small' } },
 };
 
 /** @type {StoryObj<typeof MemoryPage>} */
