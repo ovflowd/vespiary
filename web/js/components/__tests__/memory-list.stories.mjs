@@ -510,6 +510,67 @@ export const RetrievalResults = {
 };
 
 /** @type {StoryObj<typeof MemoryPage>} */
+export const RetrievalAfterEdit = {
+  ...page([note]),
+  play: async ({ canvas }) => {
+    const toggle = await canvas.findByText('Test memory retrieval');
+    await userEvent.click(toggle);
+    await userEvent.click(canvas.getByText('Update the Dockerfile'));
+    await userEvent.click(canvas.getByRole('button', { name: 'Run' }));
+    await canvas.findByRole('progressbar');
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Edit Running tests' })
+    );
+    await userEvent.type(canvas.getByLabelText(/Title/), ' locally');
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+    await canvas.findByText('Running tests locally');
+    await expect(canvas.queryByRole('progressbar')).toBeNull();
+    await expect(canvas.getByLabelText('Task description')).toHaveValue(
+      'Update the Dockerfile'
+    );
+  },
+};
+
+/** @type {StoryObj<typeof MemoryPage>} */
+export const RetrievalDraft = {
+  ...page([note]),
+  play: async ({ canvas }) => {
+    const projects = await canvas.findByRole('button', { name: /Projects 0/ });
+    await userEvent.click(projects);
+    await userEvent.selectOptions(
+      canvas.getByRole('combobox', { name: 'Project' }),
+      other.id
+    );
+    await userEvent.click(canvas.getByText('Test memory retrieval'));
+    const task = canvas.getByLabelText('Task description');
+    const run = canvas.getByRole('button', { name: 'Run' });
+    const create = canvas.getByRole('button', { name: 'New memory' });
+    const fromTask = () =>
+      canvas.findByText('New memory', { selector: '.retrieval button' });
+    const cancel = () =>
+      userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
+    await userEvent.type(task, 'Task A');
+    await userEvent.click(run);
+    const first = await fromTask();
+    await userEvent.click(first);
+    await userEvent.type(canvas.getByLabelText(/Title/), 'Title A');
+    await cancel();
+    await userEvent.clear(task);
+    await userEvent.type(task, 'Task B');
+    await userEvent.click(run);
+    const second = await fromTask();
+    for (const button of [second, create]) {
+      await userEvent.click(button);
+      await expect(canvas.getByLabelText(/Title/)).toHaveValue('Title A');
+      await expect(canvas.getByLabelText(/Reference text/)).toHaveValue(
+        'Task A'
+      );
+      await cancel();
+    }
+  },
+};
+
+/** @type {StoryObj<typeof MemoryPage>} */
 export const RetrievalNone = {
   ...page([note]),
   play: async ({ canvas }) => {

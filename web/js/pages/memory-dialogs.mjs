@@ -37,16 +37,23 @@ function useMemoryDraft(item) {
     scope: item.scope,
     project: item.projectId ?? '',
     title: item.title ?? '',
-    body: item.body ?? '',
+    body: item.id ? item.body : '',
     tags: item.tags ?? [],
     tagDraft: '',
   };
-  return useDraftForm({
+  const draft = useDraftForm({
     key: 'memory',
     entityId: item.id ?? JSON.stringify([item.scope, item.projectId]),
     serverValue: initial,
     fields: draftFields(initial),
   });
+  // A retrieval task is unsaved input. Seed it only when opening a clean draft.
+  useLayoutEffect(() => {
+    if (!item.id && item.body && !draft.isDirty()) {
+      draft.set('body')(item.body);
+    }
+  }, [item]);
+  return draft;
 }
 
 /** Scope and project are fixed once the record has been created.

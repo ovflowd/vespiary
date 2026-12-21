@@ -10,7 +10,7 @@ import { ProjectPicker } from './memory-dialogs.mjs';
 /** @import {Project} from '../components/project-link.mjs' */
 /** @typedef {{id:string,title:string,scope:'project'|'shared'|'person',projectId?:string,pinned:boolean,score:number,semantic:boolean,matched:string[],tokens:number}} Match */
 /** @typedef {{matches:Match[],excluded:{id:string,title:string,reason:string}[],budget:number,tokens:number}} Result */
-/** @typedef {{projects:Project[],project:string,create:(draft:{scope:string,projectId:string,body:string})=>void}} Props */
+/** @typedef {{projects:Project[],project:string,revision:number,create:(draft:{scope:string,projectId:string,body:string})=>void}} Props */
 
 const examples = [
   'Fix the release install test',
@@ -113,7 +113,7 @@ const collapse = event => {
   }
 };
 /** @param {Props} props - Project filter and available projects */
-const useRetrieval = ({ projects, project }) => {
+const useRetrieval = ({ projects, project, revision }) => {
   const [selected, setProject] = useState(project || null);
   useLayoutEffect(() => setProject(project || null), [project]);
   const projectId =
@@ -122,7 +122,9 @@ const useRetrieval = ({ projects, project }) => {
       : (projects[0]?.id ?? '');
   const [body, setBody] = useState('');
   const [result, setResult] = useState(
-    /** @type {(Result & {body:string,projectId:string})|null} */ (null)
+    /** @type {(Result & {revision:number,body:string,projectId:string})|null} */ (
+      null
+    )
   );
   const input = useRef(/** @type {HTMLTextAreaElement|null} */ (null));
   const valid = Boolean(projectId && body.trim());
@@ -137,7 +139,7 @@ const useRetrieval = ({ projects, project }) => {
       body,
       projectId,
     });
-    setResult({ ...data, body, projectId });
+    setResult({ ...data, body, projectId, revision });
   });
   /** @param {KeyboardEvent} event - Prompt keyboard shortcut */
   const enter = event => {
@@ -147,7 +149,11 @@ const useRetrieval = ({ projects, project }) => {
     }
   };
   const current =
-    result?.body === body && result.projectId === projectId ? result : null;
+    result?.revision === revision &&
+    result.body === body &&
+    result.projectId === projectId
+      ? result
+      : null;
   return {
     projectId,
     setProject,

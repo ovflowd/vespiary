@@ -77,12 +77,14 @@ const useMemoryPage = () => {
     memoryFilters(location.value.query)
   );
   const [editing, setEditing] = useState(/** @type {any} */ (null));
+  const [revision, setRevision] = useState(0);
   const data = useMemoryData(filters);
   const { summary, list, query } = data;
   /** @param {Partial<Filters>} patch - Explicit changes also clear the job link */
   const update = patch => setFilters(current => changeFilters(current, patch));
   /** Refresh visible rows even when the changed note is beyond page one. */
   const refresh = async () => {
+    setRevision(value => value + 1);
     await Promise.all([summary.reload(), list.reload()]);
   };
   /** @param {string} action - Row operation
@@ -113,6 +115,7 @@ const useMemoryPage = () => {
   const reveal = (scope, project, status) => {
     const next = { ...memoryFilters(), scope, project, status };
     setFilters(next);
+    setRevision(value => value + 1);
     void summary.reload();
     if (JSON.stringify(query) === JSON.stringify(memoryQuery(next))) {
       void list.reload();
@@ -127,6 +130,7 @@ const useMemoryPage = () => {
     change,
     editing,
     setEditing,
+    revision,
     reveal,
     refresh,
   };
@@ -306,7 +310,7 @@ export const MemoryPage = () => {
       <${CreateActions} page=${page} />
     <//>
     <div class="stack">
-      ${admin ? html`<${Retrieval} projects=${projects} project=${page.filters.project} create=${setEditing} />` : null}
+      ${admin ? html`<${Retrieval} revision=${page.revision} projects=${projects} project=${page.filters.project} create=${setEditing} />` : null}
       <${Toolbar} page=${page} />
       <${ErrorNotice} error=${summary.error} retry=${summary.reload} />
       <${ErrorNotice} error=${list.error} retry=${list.reload} />
