@@ -9,6 +9,12 @@ On **Updates**, each node shows when it last checked. Open its warning badge to 
 could not be checked. The list includes available updates, pending restarts, missing system
 tools and components with a known fix for a security advisory. On **Nodes**, **Update** shows
 one node's list and **Info** shows every component, including optional CLIs you haven't installed.
+
+On **Updates**, choose a node and component under **Release notes** to search changes or
+show only security fixes. The daemon fetches up to 30 recent public GitHub releases on
+demand and caches them for six hours. The dashboard also includes Vespiary’s local
+changelog. Run `vespiary updates releases vespiary` for the upstream notes in the terminal.
+
 `vespiary updates ls` lists updates. Use `--all` for the full inventory or `--security` to
 filter by advisory, including in JSON output.
 
@@ -429,6 +435,7 @@ trust as much as the primary.
 
 ```sh
 vespiary updates ls [--node <id>] [--all] [--security]
+vespiary updates releases <vespiary|claude|codex>
 vespiary updates check [--node <id>]
 vespiary updates apply claude [--node <id>] [--version 2.1.0] [--after-drain] [--yes]
 vespiary updates apply system [--node <id>] [--after-drain] [--yes]

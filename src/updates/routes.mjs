@@ -16,6 +16,7 @@ import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { alertAdvisories } from './advisories/alerts.mjs';
 import { agentOf, busyJobs } from './apply.mjs';
 import { SYSTEM_NODE_TARGET, SYSTEM_PACKAGES_TARGET } from './constants.mjs';
+import { releaseParams } from './releases.mjs';
 import { applyBody, checkBody, nodeParams, syncBody } from './schemas.mjs';
 import {
   addRequest,
@@ -546,6 +547,23 @@ export const registerUpdatesRoutes = (app, ctx, runner) => {
       url: '/updates',
       preHandler: requireRead(),
       handler: listUpdates,
+    },
+    {
+      method: 'GET',
+      url: '/updates/releases/:component',
+      preHandler: requireRead(),
+      handler:
+        /** Read one allowlisted feed.
+         * @param _ctx - Module context
+         * @param request - Selected component */ async (_ctx, request) => {
+          const { component } = validate(
+            releaseParams,
+            request.params,
+            'params'
+          );
+          const releases = await runner.releases(component);
+          return { releases };
+        },
     },
     {
       method: 'POST',

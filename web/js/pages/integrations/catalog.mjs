@@ -5,10 +5,12 @@ import {
   MarketplaceDetail,
   catalogueHref,
 } from '../../components/marketplace.mjs';
+import { ReleaseNotes } from '../../components/release-notes.mjs';
 import { Card, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { parseChangelog, releaseOrder } from '../../lib/release-notes.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { location, href, jobPath } from '../../lib/router.mjs';
 import { download, Editor, unsignedWarning } from './hubs.mjs';
@@ -18,6 +20,35 @@ import { Policies } from './policies.mjs';
 const path = '/integrations/marketplace';
 
 export { actionFor, listings };
+/**
+ * Keep notes and installation markers scoped to the same publisher.
+ * @param {{item:any}} props - Selected publication and related pins
+ */
+const Versions = ({ item }) => {
+  const rows = [item, ...(item.related ?? [])].filter(
+    row => row.hub === item.hub
+  );
+  const versions = new Map();
+  for (const row of rows) {
+    const notes = row.changelog ?? row.files?.['CHANGELOG.md'] ?? '';
+    const entries = parseChangelog(notes);
+    for (const release of entries.length
+      ? entries
+      : [{ version: row.version, notes }]) {
+      if (release.version && !versions.get(release.version)?.notes) {
+        versions.set(release.version, release);
+      }
+    }
+  }
+  const releases = [...versions.values()].toSorted((a, b) =>
+    releaseOrder(b.version, a.version)
+  );
+  return html`<${ReleaseNotes}
+    releases=${releases}
+    installed=${rows.find(row => row.entry)?.version}
+  />`;
+};
+
 /** @param {any} item - Selected publication
  * @param {any} initial - Proposed action */
 function declaration(item, initial) {
@@ -56,7 +87,7 @@ const Detail = ({ item, apply }) => {
         approval.</strong
       >
       <h3>Versions and changes</h3>
-      <p>${item.version} · ${item.changelog ?? 'No release notes supplied.'}</p>
+      <${Versions} item=${item} />
       ${item.related?.map((/** @type {any} */ row) => html`<a href=${href(`${path}/${encodeURIComponent(row.id)}`)}>Review ${row.version}</a>`)}
       <h3 id="review-pin" tabindex="-1">Review installation</h3>
       ${entry ? html`<button onClick=${() => apply(removalFor(item))}>Remove</button>` : null}

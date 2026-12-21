@@ -9,6 +9,7 @@ import {
   samplesBody,
   usageBody,
 } from '#cluster/schemas.mjs';
+import { releaseParams } from '#updates/releases.mjs';
 import {
   applyBody,
   checkBody,
@@ -147,6 +148,17 @@ const CLUSTER = [
 
 /** @type {Operation[]} */
 const UPDATES = [
+  {
+    method: 'GET',
+    path: `${V1}/updates/releases/:component`,
+    id: 'listReleases',
+    tag: 'Updates',
+    summary: 'List recent release notes for Vespiary or an agent CLI',
+    description:
+      'Reads cached public GitHub releases on demand. Returns an empty list when upstream notes are unavailable.',
+    roles: READ,
+    params: releaseParams,
+  },
   {
     method: 'GET',
     path: `${V1}/updates`,

@@ -1,0 +1,154 @@
+import { useMemo, useState } from 'preact/hooks';
+
+import { html } from '../lib/html.mjs';
+import { releaseOrder, sectionsFor } from '../lib/release-notes.mjs';
+import { CheckField, SearchField } from './fields.mjs';
+import { Markdown } from './markdown.mjs';
+import { imageTarget } from './markdown/urls.mjs';
+import { Badge, Time } from './ui.mjs';
+
+/** @import { Release, Section } from '../lib/release-notes.mjs' */
+/** @import { Reference } from './markdown/types.d.ts' */
+/** @import { Tone } from '../types.d.ts' */
+
+/** @type {Record<string,[Tone,string]>} */
+const labels = {
+  added: ['ok', 'plus'],
+  changed: ['info', 'edit'],
+  fixed: ['warn', 'check'],
+  security: ['danger', 'security'],
+};
+
+/**
+ * Resolve references only against a known repository or an explicit link.
+ * @param {Reference} ref - Markdown reference
+ * @param {string} [repo] - GitHub owner and repository
+ */
+const reference = ({ kind, value }, repo) => {
+  if (kind === 'url') {
+    const link =
+      /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:pull\/(\d+)|commit\/([a-f\d]{7,40}))\/?$/i.exec(
+        value
+      );
+    return link
+      ? { href: value, label: link[1] ? `#${link[1]}` : link[2].slice(0, 7) }
+      : null;
+  }
+  if (kind === 'issue') {
+    const [target, id] = value.split('#');
+    return target || repo
+      ? { href: `https://github.com/${target || repo}/issues/${id}` }
+      : null;
+  }
+  return repo && kind === 'commit' && /[a-f]/i.test(value)
+    ? {
+        href: `https://github.com/${repo}/commit/${value}`,
+        label: value.slice(0, 7),
+      }
+    : null;
+};
+
+/**
+ * A version and its publication date, when the source provides one.
+ * @param {{release:Release, installed?:string|null, fresh:boolean}} props - Version metadata
+ */
+const Version = ({ release, installed, fresh }) => {
+  const url = imageTarget(release.url ?? '');
+  const date = Date.parse(release.date ?? '');
+  const time = Number.isFinite(date) ? html`<${Time} at=${date} />` : null;
+  return html`<div class="row release-version">
+    <${Badge}>${release.version}<//>
+    ${installed && releaseOrder(release.version, installed) === 0 ? html`<${Badge} tone="info">Current<//>` : null}
+    ${fresh ? html`<${Badge} tone="ok">New<//>` : null}
+    ${url ? html`<a href=${url} target="_blank" rel="noopener noreferrer">${time ?? 'View release'}</a>` : time}
+  </div>`;
+};
+
+/**
+ * @param {{section:Section,repo?:string}} props - One group of changes
+ */
+const Changes = ({ section, repo }) => {
+  const style = labels[section.label.toLowerCase()];
+  return html`<div class="release-section">
+    ${style ? html`<${Badge} tone=${style[0]} icon=${style[1]}>${section.label}<//>` : null}
+    <${Markdown}
+      source=${section.source}
+      variant="compact"
+      resolveReference=${(/** @type {Reference} */ ref) => reference(ref, repo)}
+    />
+  </div>`;
+};
+
+/**
+ * @param {Release[]} releases - History
+ * @param {string} query - Search text
+ * @param {boolean} security - Security entries only
+ * @param {string|null} [since] - Comparison version
+ */
+const matching = (releases, query, security, since) =>
+  releases.flatMap(release => {
+    const sections = sectionsFor(release, query, security);
+    const fresh = Boolean(since && releaseOrder(release.version, since) > 0);
+    return (query.trim() || security) && !sections.length
+      ? []
+      : [{ release, sections, fresh }];
+  });
+
+/**
+ * A newest-first timeline. The previous installation can differ from the
+ * running version when showing the dialog immediately after an upgrade.
+ * @param {{releases:Release[],installed?:string|null,since?:string|null,repo?:string,searchable?:boolean}} props - History and comparison
+ */
+export const ReleaseNotes = ({
+  releases,
+  installed,
+  since = installed,
+  repo,
+  searchable = false,
+}) => {
+  const [query, setQuery] = useState('');
+  const [security, setSecurity] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const filtering = Boolean(query.trim() || security);
+  const results = useMemo(
+    () => matching(releases, query, security, since),
+    [releases, query, security, since]
+  );
+  const count = results.filter(row => row.fresh).length;
+  const visible =
+    expanded || filtering ? results : results.slice(0, Math.max(1, count));
+  const hidden = results.length - visible.length;
+  return html`<div class="release-notes">
+    ${count ? html`<strong>What's new since your version (${since})</strong>` : null}
+    ${
+      searchable
+        ? html`<div class="row">
+            <${SearchField}
+              label="Search release notes"
+              placeholder="Search release notes"
+              value=${query}
+              onChange=${setQuery}
+            />
+            <${CheckField}
+              label="Only security fixes"
+              checked=${security}
+              onChange=${setSecurity}
+            />
+          </div>`
+        : null
+    }
+    ${!visible.length ? html`<p class="muted" role="status">${filtering ? 'No matching changes.' : 'No release notes supplied.'}</p>` : null}
+    ${visible.map(
+      ({ release, sections, fresh }) =>
+        html`<div class="release-entry">
+          <${Version}
+            release=${release}
+            installed=${installed}
+            fresh=${fresh}
+          />
+          ${sections.length ? sections.map(section => html`<${Changes} section=${section} repo=${repo} />`) : html`<p class="muted">No release notes supplied.</p>`}
+        </div>`
+    )}
+    ${hidden ? html`<button type="button" class="small" onClick=${() => setExpanded(true)}>Show ${hidden} earlier ${hidden === 1 ? 'version' : 'versions'}</button>` : null}
+  </div>`;
+};

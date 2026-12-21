@@ -166,6 +166,7 @@ const READS = new Set([
   'GET /api/v1/status',
   'GET /api/v1/capacity',
   'GET /api/v1/updates',
+  'GET /api/v1/updates/releases/:component',
   'GET /api/v1/usage',
   'GET /api/v1/usage/limits',
   'GET /metrics',

@@ -4,6 +4,7 @@ import { alertAdvisories } from './advisories/alerts.mjs';
 import { scanAdvisories } from './advisories/scan.mjs';
 import { runPendingRequest } from './apply.mjs';
 import { inspectNode } from './inspect.mjs';
+import { releaseFeed } from './releases.mjs';
 import {
   dropRequest,
   getLatestCache,
@@ -43,6 +44,7 @@ export class UpdatesRunner {
    */
   constructor(deps) {
     this.#deps = deps;
+    this.releases = releaseFeed(deps);
   }
 
   /**

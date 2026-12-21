@@ -4,6 +4,7 @@ import { ConfirmHost } from './components/dialog.mjs';
 import { DraftProvider, DraftTitle } from './components/draft-status.mjs';
 import { Shell } from './components/layout.mjs';
 import { NoAccess } from './components/no-access.mjs';
+import { UpgradeNotes } from './components/release-history.mjs';
 import { SkeletonCard } from './components/skeleton.mjs';
 import { TermsHost } from './components/terms.mjs';
 import { Toasts } from './components/toasts.mjs';
@@ -257,11 +258,9 @@ const SignedIn = () => {
   return html`<${TunnelContext.Provider} value=${tunnel}
     ><${DraftScope} key=${authState.value?.user?.credentialId} name="dashboard"
       ><${DraftTitle}
-        title=${`${title} · ${name && name !== 'vespiary' ? name : 'Vespiary'}`}
-      />
-      <${Shell}>${view}<//><//
-    ><//
-  >`;
+        title=${`${title} · ${name && name !== 'vespiary' ? name : 'Vespiary'}`} />
+      <${Shell}>${view}<//><${UpgradeNotes} /><//
+  ><//>`;
 };
 
 /**

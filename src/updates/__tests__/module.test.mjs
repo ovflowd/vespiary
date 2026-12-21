@@ -70,6 +70,14 @@ describe('updates module', () => {
     deps.installs.length = 0;
   });
 
+  it('serves release history independently of update checks and rejects unknown feeds', async () => {
+    const offline = await call('/updates/releases/claude');
+    assert.equal(offline.status, 200);
+    assert.deepEqual(offline.body, { releases: [] });
+    const invalid = await call('/updates/releases/unknown');
+    assert.equal(invalid.status, 400);
+  });
+
   it('lists every node, with no report before the first check', async () => {
     const { status, body } = await call('/updates');
     assert.equal(status, 200);

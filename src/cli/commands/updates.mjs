@@ -10,7 +10,7 @@ import { unchecked } from '#updates/versions.mjs';
 
 import { enc } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
-import { formatTime } from '../format.mjs';
+import { escapeLines, formatTime } from '../format.mjs';
 import { printItems } from './updates-items.mjs';
 import {
   listed,
@@ -481,6 +481,24 @@ const registerChanges = (io, updates) => {
 };
 
 /**
+ * Read the same upstream Markdown as the dashboard, escaping terminal controls.
+ * @param {CommandContext} ctx - Command output and API client
+ * @param {string} component - Release feed
+ */
+const showReleases = async (ctx, component) => {
+  const client = await ctx.client();
+  const body = await client.get(`/updates/releases/${enc(component)}`);
+  ctx.out.result(body, data => {
+    if (!data.releases.length) {
+      ctx.out.info('No release notes available.');
+    }
+    for (const row of data.releases) {
+      ctx.out.line(escapeLines(`${row.version}  ${row.url}\n${row.notes}\n`));
+    }
+  });
+};
+
+/**
  * Registers `vespiary updates`: versions of the agent CLIs, system tools and
  * Vespiary on every node, and agent CLI updates.
  *
@@ -494,5 +512,10 @@ export const registerUpdatesCommands = (io, program) => {
     .description('agent CLI, system and Vespiary versions, and updates');
 
   registerReading(io, updates);
+  const releases = updates
+    .command('releases')
+    .argument('<component>', 'vespiary, claude or codex')
+    .description('show recent public release notes');
+  bind(io, clientOptions(releases), showReleases);
   registerChanges(io, updates);
 };

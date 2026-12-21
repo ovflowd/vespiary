@@ -16,6 +16,7 @@ import { createDefaultModules } from '#src/modules.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { apiCalls, webFiles } from '#test/web-sources.mjs';
+import { createUpdatesModule } from '#updates/index.mjs';
 
 import { cli } from './fixtures/cli.mjs';
 
@@ -505,6 +506,21 @@ before(async () => {
   // Sign-ins run on pipes: a test must not need tmux.
   const modules = createDefaultModules()
     .map(module => {
+      if (module.name === 'updates') {
+        return createUpdatesModule({
+          deps: {
+            fetchJson: async () => [
+              {
+                tag_name: 'v1.0.0',
+                draft: false,
+                published_at: null,
+                body: '- New feature',
+              },
+            ],
+          },
+        });
+      }
+
       if (module.name === 'providers') {
         return createProvidersModule({ terminals: startPipeTerminal });
       }
@@ -799,6 +815,10 @@ describe('CLI parity with the dashboard', () => {
       await run(['janitor', 'report', '--node', d.daemon.ctx.nodeId]);
       // Another node, so the check is queued instead of scanning this host.
       await run(['updates', 'ls'], { check: true });
+      const notes = await run(['updates', 'releases', 'vespiary'], {
+        check: true,
+      });
+      assert.match(notes.stdout, /New feature/);
       await run(['updates', 'check', '--node', 'n_paritytwo'], {
         check: true,
       });

@@ -218,7 +218,7 @@ Most pages match the group of the same name.
   `nodes files ... <node>` for its Files (`nodes files queue|unqueue` for drops waiting for it,
   and `nodes files held|accept|reject` on the node itself for what waits for you there), and
   `nodes tunnel <id>` for a satellite's Tunnel.
-- Updates: `updates ls|check|apply|cancel`; its **Security only** is `updates ls --security`, which
+- Updates: `updates ls|releases|check|apply|cancel`; its **Security only** is `updates ls --security`, which
   keeps only components with advisories in `--json` too and cannot be combined with `--all`.
 - Job: `jobs logs <id> -f` (`--pretty` for the transcript, `--stderr` for the Stderr tab,
   `--setup` for Setup) and

@@ -4,6 +4,7 @@ import { AdvisoryRow, AdvisoryToggle } from '../../components/advisories.mjs';
 import { ActionButton, CopyCommand } from '../../components/buttons.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { ReleaseButton } from '../../components/release-history.mjs';
 import { Badge, usePrefixedId } from '../../components/ui.mjs';
 import { hasFixableAdvisories, pendingFixNote } from '../../lib/advisories.mjs';
 import { api } from '../../lib/api.mjs';
@@ -276,7 +277,7 @@ export const UpdateRow = ({
         onToggle=${() => setOpen(!open)}
       />
       <td class="version-cell">
-        <${Versions} item=${item} />
+        <${Versions} item=${item} /><${ReleaseButton} item=${item} />
         ${item.install === 'package' && item.kind !== 'system' ? html`<div class="muted small">${item.note}</div>` : null}
       </td>
       <td>
@@ -309,7 +310,9 @@ export const InfoRow = ({ item }) => {
         controls=${id}
         onToggle=${() => setOpen(!open)}
       />
-      <td class="version-cell"><${Versions} item=${item} /></td>
+      <td class="version-cell">
+        <${Versions} item=${item} /><${ReleaseButton} item=${item} />
+      </td>
       <td><${ItemStatus} item=${item} /></td>
     </tr>
     ${open ? html`<${AdvisoryRow} item=${item} id=${id} columns=${3} />` : null}`;

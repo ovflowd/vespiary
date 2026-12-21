@@ -1,0 +1,105 @@
+import { compareVersions } from './version-order.mjs';
+
+/** @typedef {{version:string, date?:string|null, url?:string, notes?:string|null}} Release */
+/** @typedef {{label:string, source:string}} Section */
+
+const versionHeading =
+  /^##\s+\[?v?(Unreleased|\d+\.\d+\.\d+[\w.+-]*)\]?(?:\s+(?:-\s*|\()?(\d{4}-\d{2}-\d{2})\)?)?\s*$/i;
+const sectionHeading = /^#{2,4}\s+(Added|Changed|Fixed|Security)\s*:?\s*$/i;
+
+/**
+ * Split only at headings outside fenced examples, retaining all other Markdown.
+ * @param {string} source - Changelog or individual release
+ * @param {RegExp} heading - Section delimiter
+ */
+const split = (source, heading) => {
+  const groups = [{ name: '', date: '', lines: /** @type {string[]} */ ([]) }];
+  let fence = '';
+  for (const line of source.split(/\r?\n/)) {
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (marker && !fence) {
+      fence = marker;
+    } else if (marker?.startsWith(fence) && line.trim() === marker) {
+      fence = '';
+    }
+    const match = !fence && heading.exec(line);
+    if (match) {
+      groups.push({ name: match[1], date: match[2] ?? '', lines: [] });
+    } else {
+      groups.at(-1)?.lines.push(line);
+    }
+  }
+  return groups;
+};
+
+/**
+ * Accept both the repository's parenthesized dates and Keep a Changelog links.
+ * @param {string} source - CHANGELOG.md
+ * @returns {Release[]} Releases in document order
+ */
+export const parseChangelog = source => {
+  const links = new Map(
+    Array.from(
+      source.matchAll(/^\[v?([^\]]+)\]:\s+(https:\/\/\S+)\s*$/gm),
+      match => [match[1], match[2]]
+    )
+  );
+  return split(source, versionHeading)
+    .slice(1)
+    .map(({ name, date, lines }) => ({
+      version: name,
+      date,
+      url: links.get(name),
+      notes: lines.join('\n').trim(),
+    }));
+};
+
+/**
+ * Compare release versions including numeric prerelease identifiers.
+ * Unknown marketplace labels can match exactly but never imply an upgrade.
+ * @param {string} version - Candidate
+ * @param {string} installed - Baseline
+ */
+export const releaseOrder = (version, installed) => {
+  const pattern = /^v?\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/;
+  if (!pattern.test(version) || !pattern.test(installed)) {
+    return version === installed ? 0 : Number.NaN;
+  }
+  return compareVersions(version.split('+')[0], installed.split('+')[0]);
+};
+
+/**
+ * Match individual entries with their continuation lines. A security label
+ * applies to every entry under it, until the next heading.
+ * @param {Release} release - One version
+ * @param {string} query - Search text
+ * @param {boolean} security - Restrict to security changes
+ * @returns {Section[]} Visible Markdown blocks
+ */
+export const sectionsFor = (release, query, security) => {
+  const term = query.trim().toLowerCase();
+  const notes = release.notes ?? '';
+  return split(notes, /^#{1,4}\s+(.+?)\s*$/).flatMap(({ name, lines }) => {
+    const label = sectionHeading.exec(`### ${name}`)?.[1] ?? '';
+    const match = `${release.version} ${name}`.toLowerCase().includes(term);
+    const body = lines.join('\n').trim();
+    const filtered = body
+      .split(/(?=^[-*+]\s)/m)
+      .filter(
+        entry =>
+          (match || entry.toLowerCase().includes(term)) &&
+          (!security ||
+            /^security$/i.test(label) ||
+            /\b(?:security|CVE-\d{4}-\d+|GHSA-[\w-]+|vulnerabilit(?:y|ies))\b/i.test(
+              entry
+            ))
+      )
+      .join('')
+      .trim();
+    if (!filtered && (security || term || !name)) {
+      return [];
+    }
+    const source = name && !label ? `### ${name}\n\n${filtered}` : filtered;
+    return [{ label, source }];
+  });
+};

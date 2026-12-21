@@ -49,7 +49,7 @@ WORKDIR /opt/vespiary
 COPY --from=deps /opt/vespiary/node_modules ./node_modules
 COPY --from=agents /opt/agents /opt/agents
 COPY --from=agents /etc/claude-code /etc/claude-code
-COPY package.json LICENSE THIRD_PARTY_NOTICES README.md ./
+COPY package.json LICENSE THIRD_PARTY_NOTICES README.md CHANGELOG.md ./
 COPY bin ./bin
 COPY src ./src
 COPY docs/review-prompt.md ./docs/review-prompt.md

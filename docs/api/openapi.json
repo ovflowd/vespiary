@@ -20023,6 +20023,50 @@
         ]
       }
     },
+    "/api/v1/updates/releases/{component}": {
+      "get": {
+        "operationId": "listReleases",
+        "tags": [
+          "Updates"
+        ],
+        "summary": "List recent release notes for Vespiary or an agent CLI",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nReads cached public GitHub releases on demand. Returns an empty list when upstream notes are unavailable.",
+        "parameters": [
+          {
+            "name": "component",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "vespiary",
+                "claude",
+                "codex"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ]
+      }
+    },
     "/api/v1/updates": {
       "get": {
         "operationId": "listUpdates",

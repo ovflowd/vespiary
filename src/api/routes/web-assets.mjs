@@ -212,6 +212,8 @@ export const loadUi = async () => {
     }
   }
 
+  const changelog = await readFile(join(WEB_DIR, '../CHANGELOG.md'));
+  assets.set('/ui/CHANGELOG.md', toAsset(changelog, 'CHANGELOG.md'));
   const guide = await readFile(join(WEB_DIR, '../docs/markdown.md'));
   assets.set('/ui/help/markdown.md', toAsset(guide, 'markdown.md'));
   return assets;

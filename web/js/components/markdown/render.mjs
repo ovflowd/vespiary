@@ -310,7 +310,7 @@ const link = (node, context, linked) => {
   }
   const chip =
     /^https?:/.test(href) &&
-    /^(?:https?:\/\/|www\.)/i.test(label(node.children))
+    /^(?:https?:\/\/|www\.|#\d+$|[a-f\d]{7,40}$)/i.test(label(node.children))
       ? resolved({ kind: 'url', value: href }, context.props)
       : null;
   return chip || anchor(href, children, context.props);

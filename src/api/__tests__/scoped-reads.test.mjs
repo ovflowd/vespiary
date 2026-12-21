@@ -59,6 +59,7 @@ const GLOBAL = {
   'GET /api/v1/settings/:section': 'a settings section',
   'GET /api/v1/settings/schema': 'the settings schema',
   'GET /api/v1/updates': 'versions of Vespiary and the agent CLIs',
+  'GET /api/v1/updates/releases/:component': 'public upstream release notes',
   'GET /api/v1/usage/limits': "accounts' usage windows",
 };
 

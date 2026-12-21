@@ -58,6 +58,7 @@
     "#updates/*": "./src/updates/*"
   },
   "files": [
+    "CHANGELOG.md",
     "THIRD_PARTY_NOTICES",
     "bin/",
     "docs/review-prompt.md",

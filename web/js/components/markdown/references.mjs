@@ -21,7 +21,7 @@ const EMOJI = new Map(
 );
 
 const WORD =
-  /(?<![\w@/])(?:[\w.-]+\/[\w.-]+#\d+|@[\w-]+|[0-9a-f]{7,40})(?![\w@/])|:[\w+-]+:/gi;
+  /(?<![\w@/])(?:[\w.-]+\/[\w.-]+#\d+|#\d+|@[\w-]+|[0-9a-f]{7,40})(?![\w@/])|:[\w+-]+:/gi;
 
 /**
  * Builds an anchor with the dashboard's fixed navigation policy.
