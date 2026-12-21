@@ -105,7 +105,7 @@ async function publicationContext(deps, root, data) {
   }
   const project = await deps.projects.get(work.projectId, { idOnly: true });
   const policy = await policyFor(deps.settings, project);
-  policy.convergence = data.policy ?? 'strict';
+  policy.convergence = data.policy ?? policy.convergence;
   return { deps, root, work, project, policy, data };
 }
 

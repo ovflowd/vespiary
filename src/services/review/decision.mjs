@@ -96,11 +96,18 @@ function validRulings({ data }, round) {
 export async function decide(ctx, job) {
   const { work, data, deps } = ctx;
   const report = await resultText(ctx, job);
-  const round = readRound(ctx, job, report);
+  // A reviewer dispatched before an upgrade switched the mode reports in strict format.
+  /** @type {Context} */
+  const sent =
+    job.id === data.strictReviewId
+      ? { ...ctx, policy: { ...ctx.policy, convergence: 'strict' } }
+      : ctx;
+  delete data.strictReviewId;
+  const round = readRound(sent, job, report);
   for (const id of new Set([work.id, ctx.root.id])) {
     await inheritContext(deps, id, new Set([job.id]));
   }
-  if (!validReview(ctx, job, round)) {
+  if (!validReview(sent, job, round)) {
     return failedReview(ctx, job, round);
   }
   data.failures = 0;

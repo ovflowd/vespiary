@@ -11,10 +11,28 @@ const releaseClasses = new Set([
 
 /** @typedef {Finding & {blocks:boolean,rule:string}} FindingDecision */
 
+/** Whether a later finding is a blocker of the previous round. A claimed
+ * origin alone is not enough: it must stay in the same file and keep either
+ * the symbol or the class of a previous blocker.
+ * @param {Finding} item - Validated finding
+ * @param {readonly Pick<Finding,'id'|'class'|'location'>[]} prior - Previous blockers */
+const carried = (item, prior) =>
+  prior.some(
+    known =>
+      known.id === item.id ||
+      (item.origin === 'previous-unfixed' &&
+        known.location.file === item.location.file &&
+        (known.location.symbol === item.location.symbol ||
+          known.class === item.class))
+  );
+
 /** Apply the owner's release bar before considering whether an issue recurred.
+ * After the first review only a carried blocker, a regression of the fix or a
+ * release class that is reproduced or high impact in an ordinary flow can
+ * block, so later rounds cannot widen the scope.
  * @param {Finding} item - Validated finding
  * @param {boolean} first - Full initial review
- * @param {ReadonlySet<string>} prior - Known blocker fingerprints
+ * @param {readonly Pick<Finding,'id'|'class'|'location'>[]} prior - Previous blockers
  * @returns {FindingDecision} Auditable verdict */
 export function classify(item, first, prior) {
   const { reachable, origin, severity, reproduction } = item;
@@ -30,7 +48,7 @@ export function classify(item, first, prior) {
   if (first) {
     return result(item.blocking, 'full-review');
   }
-  if (prior.has(item.id) || origin === 'previous-unfixed') {
+  if (carried(item, prior)) {
     return result(true, 'previous-unfixed');
   }
   if (origin === 'introduced-by-fix') {
@@ -44,6 +62,7 @@ export function classify(item, first, prior) {
     return result(true, 'reproduced-release-class');
   }
   if (
+    releaseClasses.has(item.class) &&
     reachable === 'ordinary single-user flow' &&
     ['critical', 'high'].includes(severity)
   ) {

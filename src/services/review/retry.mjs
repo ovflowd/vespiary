@@ -9,8 +9,8 @@ import { retireParked, save } from './state.mjs';
  * @param {Job} job - Failed review
  * @param {Round} round - Recorded attempt */
 export async function failedReview(ctx, job, round) {
-  const { data, policy, deps } = ctx;
-  const converge = policy.convergence === 'converge';
+  const { data, deps } = ctx;
+  const converge = round.policy === 'converge';
   const limit = converge ? 3 : 2;
   const contractFailure = converge && job.state === 'succeeded';
   if (!data.retryAt) {

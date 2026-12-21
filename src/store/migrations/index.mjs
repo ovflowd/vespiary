@@ -57,6 +57,7 @@ import * as reconcileReviewGrants from './056_reconcile_review_grants.mjs';
 import * as projectRevision from './057_project_revision.mjs';
 import * as tunnelSessions from './058_tunnel_sessions.mjs';
 import * as ci from './059_ci.mjs';
+import * as reviewConvergenceMode from './060_review_convergence_mode.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -121,4 +122,5 @@ export const MIGRATIONS = [
   projectRevision,
   tunnelSessions,
   ci,
+  reviewConvergenceMode,
 ];

@@ -38,7 +38,7 @@ async function available(ctx) {
   }
   const previous = data.history.at(-1);
   const eligible =
-    policy.convergence === 'strict' || canShipAfterTriage(previous);
+    previous?.policy !== 'converge' || canShipAfterTriage(previous);
   let land;
   if (eligible) {
     land = await reviewForDecision(ctx, previous);
@@ -121,7 +121,7 @@ export async function assertOwnerChoice(deps, approval, decision) {
   const work = toJob(row);
   const project = await deps.projects.get(work.projectId, { idOnly: true });
   const policy = await policyFor(deps.settings, project);
-  policy.convergence = data.policy ?? 'strict';
+  policy.convergence = data.policy ?? policy.convergence;
   const actions = await available({ deps, work, data, policy });
   const origin = fromJson(root.metadata, {}).mergeSource;
   const offered = {

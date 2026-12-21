@@ -13,6 +13,7 @@ import {
 } from '#src/review/contract.mjs';
 import { classify, needsTriage } from '#src/review/convergence.mjs';
 import { parseTriage } from '#src/review/triage.mjs';
+import { backfill } from '#store/migrations/060_review_convergence_mode.mjs';
 import { chains } from '#test/review-chains.mjs';
 import { createTestServices } from '#test/services.mjs';
 
@@ -27,6 +28,7 @@ import {
 } from './review-fixtures.mjs';
 
 /** @import {Finding} from '#src/review/contract.mjs' */
+/** @import {ApprovalDecision} from '#services/types.d.ts' */
 /** @import {TestServices} from '#test/types.d.ts' */
 
 /** @param {Partial<Finding>} [values] - Fixture overrides */
@@ -103,7 +105,22 @@ it('applies the release bar and records the deciding rule', () => {
       'concurrent-actors',
     ],
     [{ class: 'test-gap', severity: 'low' }, false, 'below-release-bar'],
-    [{ class: 'logic', severity: 'high' }, true, 'high-impact-ordinary-flow'],
+    [{ class: 'logic', severity: 'high' }, false, 'below-release-bar'],
+    [
+      { class: 'logic', severity: 'critical', reproduction: null },
+      false,
+      'below-release-bar',
+    ],
+    [
+      { class: 'draft-loss', severity: 'critical', reproduction: null },
+      true,
+      'high-impact-ordinary-flow',
+    ],
+    [
+      { severity: 'high', reachable: 'admin-only', reproduction: null },
+      false,
+      'below-release-bar',
+    ],
     [
       { class: 'access-control', severity: 'medium', reachable: 'admin-only' },
       true,
@@ -114,7 +131,7 @@ it('applies the release bar and records the deciding rule', () => {
       false,
       'below-release-bar',
     ],
-    [{ origin: 'previous-unfixed', class: 'docs' }, true, 'previous-unfixed'],
+    [{ origin: 'previous-unfixed', class: 'docs' }, false, 'below-release-bar'],
     [
       { origin: 'introduced-by-fix', class: 'logic' },
       true,
@@ -122,18 +139,37 @@ it('applies the release bar and records the deciding rule', () => {
     ],
   ];
   for (const [override, blocks, rule] of cases) {
-    assert.deepEqual(classify(finding(override), false, new Set()), {
+    assert.deepEqual(classify(finding(override), false, []), {
       ...finding(override),
       blocks,
       rule,
     });
   }
   const item = finding({ class: 'logic', severity: 'low' });
-  assert.equal(classify(item, true, new Set()).blocks, true);
-  assert.equal(
-    classify(item, false, new Set([item.id])).rule,
-    'previous-unfixed'
-  );
+  assert.equal(classify(item, true, []).blocks, true);
+  assert.equal(classify(item, false, [item]).rule, 'previous-unfixed');
+  const renamed = finding({
+    class: 'logic',
+    severity: 'low',
+    origin: 'previous-unfixed',
+    location: { ...item.location, symbol: 'persist', line: 40 },
+  });
+  assert.equal(classify(renamed, false, [item]).rule, 'previous-unfixed');
+  const reclassified = finding({
+    class: 'other',
+    severity: 'low',
+    origin: 'previous-unfixed',
+    reproduction: null,
+  });
+  assert.equal(classify(reclassified, false, [item]).rule, 'previous-unfixed');
+  const elsewhere = finding({
+    class: 'logic',
+    severity: 'low',
+    origin: 'previous-unfixed',
+    reproduction: null,
+    location: { ...item.location, file: 'src/other.mjs', symbol: 'load' },
+  });
+  assert.equal(classify(elsewhere, false, [item]).rule, 'below-release-bar');
   assert.equal(needsTriage([1, 2], 4), false);
   assert.equal(needsTriage([1, 2, 1], 4), true);
   assert.equal(needsTriage([3, 1, 2], 4), false);
@@ -906,4 +942,189 @@ it('measures effective approvals per reviewed work item', async t => {
       }
     );
   }
+});
+
+/** Drop the recorded mode, as a chain started before it was recorded.
+ * @param {TestServices} t - Review store
+ * @param {string} id - Chain root */
+async function forgetMode(t, id) {
+  const row = await t.store.get('SELECT review_data FROM jobs WHERE id=?', [
+    id,
+  ]);
+  const { policy, ...data } = JSON.parse(String(row?.review_data));
+  await t.store.run('UPDATE jobs SET review_data=? WHERE id=?', [
+    JSON.stringify(data),
+    id,
+  ]);
+  return policy;
+}
+
+for (const [configured, format] of /** @type {const} */ ([
+  [undefined, /vespiary-review/],
+  ['strict', /VERDICT: APPROVED/],
+])) {
+  it(`runs a chain without a recorded mode as configured (${configured ?? 'default'})`, async () => {
+    await using t = await createTestServices();
+    const root = await setup(t);
+    const { reviews, queue, jobs, projects } = t.services;
+    const review = configured ? { convergence: configured } : {};
+    await projects.update(root.projectId, { providerOverrides: { review } });
+    const recorded = await forgetMode(t, root.id);
+    assert.equal(recorded, 'strict');
+    await reviews.tick();
+    const [job] = await queue.list();
+    assert.match(job.prompt, format);
+    const series = await jobs.get(root.id);
+    assert.equal(series.autopilot?.policy, configured ?? 'converge');
+  });
+}
+
+it("keeps the owner's land choice when an upgrade moves a strict chain to converge", async () => {
+  await using t = await createTestServices();
+  const { reviews, approvals, jobs, projects, queue } = t.services;
+  const mergeQueue = { enabled: true };
+  const project = await projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: 'https://example.org/repo',
+    defaultBranch: 'main',
+    pushBranches: true,
+    providerOverrides: {
+      mergeQueue,
+      review: { maxRounds: 1, convergence: 'strict' },
+    },
+  });
+  const root = await queue.enqueue(
+    { project: project.id, branch: 'topic', title: 'work', prompt: 'edit' },
+    by
+  );
+  const mergeSource = digest(project.source);
+  await finish(t, 'done', { commit: head, pushed: true, mergeSource });
+  await reviews.tick();
+  await finish(t, changes, { baseCommit: head, mergeSource });
+  await reviews.tick();
+  const [request] = await approvals.list({ jobId: root.id });
+  assert.equal(request.state, 'pending');
+  await projects.update(project.id, {
+    providerOverrides: { mergeQueue, review: { maxRounds: 1 } },
+  });
+  await forgetMode(t, root.id);
+  await backfill(t.store);
+  const upgraded = await jobs.get(root.id);
+  assert.equal(upgraded.autopilot?.policy, 'converge');
+  /** @type {ApprovalDecision} */
+  const decision = {
+    approve: true,
+    reviewChoice: 'land',
+    roles: ['owner'],
+    by: 'human',
+    via: 'web',
+  };
+  await approvals.decide(request.id, decision);
+  const decided = await approvals.get(request.id);
+  assert.equal(decided.state, 'approved');
+});
+
+it('gives the first converge round after strict rounds a full review', async () => {
+  await using t = await createTestServices();
+  const root = await setup(t, { maxRounds: 3 });
+  const { reviews, jobs, projects } = t.services;
+  await reviews.tick();
+  await finish(t, changes);
+  await reviews.tick();
+  await finish(t, 'B1 fixed: tests/job.test.mjs', { commit: next });
+  await projects.update(root.projectId, {
+    providerOverrides: { review: { maxRounds: 3 } },
+  });
+  await forgetMode(t, root.id);
+  await backfill(t.store);
+  await reviews.tick();
+  await finish(t, report(next, [finding({ class: 'logic' })]), {
+    baseCommit: next,
+  });
+  await reviews.tick();
+  const series = await jobs.get(root.id);
+  const round = series.autopilot?.history?.at(-1);
+  assert.equal(round?.policy, 'converge');
+  assert.equal(round?.findings?.[0].rule, 'full-review');
+  assert.equal(round?.blockers.length, 1);
+});
+
+it('files a new unrelated finding in a later round as a follow-up', async () => {
+  await using t = await createTestServices();
+  const root = await setup(t, { convergence: 'converge' });
+  const { reviews, jobs } = t.services;
+  await reviews.tick();
+  await finish(t, report(head, [finding()]));
+  await reviews.tick();
+  await finish(t, 'B1 fixed: tests/save.test.mjs', { commit: next });
+  await reviews.tick();
+  const unrelated = finding({
+    class: 'logic',
+    severity: 'critical',
+    origin: 'previous-unfixed',
+    location: {
+      file: 'src/other.mjs',
+      symbol: 'load',
+      component: 'settings',
+      line: 3,
+    },
+  });
+  await finish(t, report(next, [unrelated]), { baseCommit: next });
+  await reviews.tick();
+  const series = await jobs.get(root.id);
+  assert.equal(series.autopilot?.approvedSha, next);
+  assert.equal(
+    series.autopilot?.history?.at(-1)?.findings?.[0].rule,
+    'below-release-bar'
+  );
+});
+
+it('reads a strict reviewer that was running when an upgrade switched the chain', async () => {
+  await using t = await createTestServices();
+  const root = await setup(t);
+  const { reviews, jobs, projects } = t.services;
+  await reviews.tick();
+  const running = await jobs.get(root.id);
+  assert.equal(running.autopilot?.policy, 'strict');
+  await projects.update(root.projectId, { providerOverrides: { review: {} } });
+  await backfill(t.store);
+  await finish(t, changes);
+  await reviews.tick();
+  const series = await jobs.get(root.id);
+  const round = series.autopilot?.history?.at(-1);
+  assert.equal(series.autopilot?.policy, 'converge');
+  assert.equal(series.autopilot?.status, 'fixing');
+  assert.equal(series.autopilot?.contractFailures, undefined);
+  assert.equal(round?.policy, 'strict');
+  assert.equal(round?.blockers.length, 1);
+});
+
+it('keeps strict on a legacy approved chain that a manual review reopens', async () => {
+  await using t = await createTestServices();
+  const root = await setup(t);
+  const { reviews, jobs, projects, queue } = t.services;
+  await reviews.tick();
+  await finish(t, approvalReport);
+  await reviews.tick();
+  await forgetMode(t, root.id);
+  await projects.update(root.projectId, { providerOverrides: { review: {} } });
+  await backfill(t.store);
+  const replacement = await queue.enqueue(
+    {
+      project: root.projectId,
+      kind: 'review',
+      title: 'manual',
+      prompt: 'inspect',
+      parentId: root.id,
+    },
+    by
+  );
+  await finish(t, approvalReport);
+  await reviews.tick();
+  await reviews.tick();
+  const series = await jobs.get(root.id);
+  assert.equal(series.autopilot?.status, 'approved');
+  assert.equal(series.autopilot?.policy, 'strict');
+  assert.equal(series.autopilot?.reviewId, replacement.id);
 });

@@ -38,12 +38,9 @@ export function readRound({ work, data, policy }, job, report) {
   const findings = parseFindings(report, head);
   round.reviewedSha = null;
   if (findings && head === job.metadata.baseCommit) {
-    const prior = new Set(
-      previous.filter(item => item.blocks).map(item => item.id)
-    );
-    const decisions = findings.map(item =>
-      classify(item, valid.length === 0, prior)
-    );
+    const prior = previous.filter(item => item.blocks);
+    const first = !valid.some(item => item.findings);
+    const decisions = findings.map(item => classify(item, first, prior));
     round.findings = decisions;
     round.blockers = decisions.filter(item => item.blocks).map(describe);
     round.minors = decisions.filter(item => !item.blocks).map(describe);
@@ -63,7 +60,9 @@ export async function recordConvergence(ctx, round) {
   const previous = ctx.data.history.filter(item => item.reviewedSha);
   round.sweep = sweepSites(previous.map(item => item.findings ?? []));
   await fileFollowups(ctx, round);
-  const counts = previous.map(item => item.blockers.length);
+  const counts = previous
+    .filter(item => item.findings)
+    .map(item => item.blockers.length);
   return (
     needsTriage(counts, Math.min(ctx.policy.softLimit, ctx.policy.maxRounds)) &&
     previous.at(-2)?.triage === undefined

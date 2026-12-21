@@ -9,26 +9,37 @@ Converge is the default and the selected policy for the Vespiary project.
 Use `vespiary config set swarm.review.convergence strict` to keep the legacy
 reviewer verdict and blocker rules for new work items. Set
 `providerOverrides.review.convergence` to override the instance setting on a
-project. The daemon records the selected mode when the chain starts. Existing chains
-without a recorded mode use strict mode.
+project. The daemon records the selected mode when the chain starts.
+
+Upgrading moves open chains that only ran strict because no mode was chosen to
+the configured mode from their next round on. A reviewer already running keeps
+its strict format, the first converge round of such a chain is a full review,
+and an owner decision already offered for a strict round keeps its land option.
+Closed chains keep strict, so a manual review that reopens one stays strict.
+Downgrading after this upgrade is not supported while such chains are open.
 
 ## Release policy
 
 The daemon applies the first matching rule.
 
-| Condition                                                                                                                                   | Decision                                             | Recorded rule               |
-| ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | --------------------------- |
-| Finding is out of scope                                                                                                                     | Follow-up                                            | `out-of-scope`              |
-| Finding requires concurrent actors, such as two tabs or a concurrent refresh and save                                                       | Follow-up                                            | `concurrent-actors`         |
-| First review                                                                                                                                | Use the reviewer's blocker flag across the full diff | `full-review`               |
-| Previous blocker remains, identified by fingerprint or reported origin                                                                      | Block                                                | `previous-unfixed`          |
-| Finding was introduced by the fix                                                                                                           | Block                                                | `introduced-by-fix`         |
-| Access control, data loss, draft loss, upgrade breakage, crash or wedge, or failing check with a reproduction and demonstrated reachability | Block                                                | `reproduced-release-class`  |
-| Critical or high severity in an ordinary single-user flow                                                                                   | Block                                                | `high-impact-ordinary-flow` |
-| Other findings                                                                                                                              | Follow-up                                            | `below-release-bar`         |
+| Condition                                                                                                                                    | Decision                                             | Recorded rule               |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | --------------------------- |
+| Finding is out of scope                                                                                                                      | Follow-up                                            | `out-of-scope`              |
+| Finding requires concurrent actors, such as two tabs or a concurrent refresh and save                                                        | Follow-up                                            | `concurrent-actors`         |
+| First review                                                                                                                                 | Use the reviewer's blocker flag across the full diff | `full-review`               |
+| Previous blocker remains, identified by fingerprint, or reported as previous in the same file with the symbol or class of a previous blocker | Block                                                | `previous-unfixed`          |
+| Finding was introduced by the fix                                                                                                            | Block                                                | `introduced-by-fix`         |
+| Access control, data loss, draft loss, upgrade breakage, crash or wedge, or failing check with a reproduction and demonstrated reachability  | Block                                                | `reproduced-release-class`  |
+| One of those classes with critical or high severity in an ordinary single-user flow                                                          | Block                                                | `high-impact-ordinary-flow` |
+| Other findings                                                                                                                               | Follow-up                                            | `below-release-bar`         |
 
-The review panel marks a reviewer blocker filed as a follow-up as downgraded
-by policy. Follow-ups are deduplicated by work item and finding fingerprint.
+After the first review, a new finding blocks only when the fix introduced it,
+or it is a release class that is reproduced or has critical or high severity in
+an ordinary single-user flow. Every other new finding is a follow-up, whatever
+its severity, so later rounds cannot widen the scope. Triage and the
+round limits only weigh the blockers these rules keep. The review panel marks a
+reviewer blocker filed as a follow-up as downgraded by policy. Follow-ups are
+deduplicated by work item and finding fingerprint.
 
 When a blocker class recurs within the same component, the next fix gets the
 associated findings. Search for every site, fix the shared helper and add a
