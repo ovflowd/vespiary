@@ -15,12 +15,13 @@ import { inspectCandidate } from './land.mjs';
 import { saveOutcome, deliver } from './queue-audit.mjs';
 import { policyFor, commitRoot } from './queue-policy.mjs';
 import { readLane, saveLane, reviewed } from './queue-state.mjs';
+import { summary } from './queue-summary.mjs';
 /** @import {Project, Job} from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /**
  * @typedef {{project:string,id:string,head:string,review:string,autopilot?:boolean}} Enrollment
- * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,observedBase?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,decisionRef?:string,retries?:number,fix?:string,sourceBranch?:string,reviewedBase?:string,inspected?:string,rebases?:number,started?:number,transportRetries?:number,credentials?:number,retryAt?:number,attempt?:number,limit?:number,account?:string,alerted?:boolean|string,cause?:string}} Entry
- * @typedef {{project:string,name:string,base:string,key:string,paused:boolean,sweepAt?:number,automatic?:boolean,entries:Entry[],grant?:{actor:string,until:number,since:number}}} Lane
+ * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,observedBase?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,decisionRef?:string,retries?:number,fix?:string,sourceBranch?:string,reviewedBase?:string,inspected?:string,rebases?:number,started?:number,transportRetries?:number,credentials?:number,retryAt?:number,attempt?:number,limit?:number,account?:string,alerted?:boolean|string,cause?:string,series?:string,supersededBy?:string}} Entry
+ * @typedef {{project:string,name:string,base:string,key:string,paused:boolean,automatic?:boolean,entries:Entry[],grant?:{actor:string,until:number,since:number}}} Lane
  */
 export { readLane, saveLane, reviewed };
 
@@ -72,6 +73,7 @@ export async function lanes(ctx) {
       const lane = await readLane(ctx, p, base);
       out.push({
         ...lane,
+        entries: summary(lane, ctx.clock.now()),
         approvalHours: policy.approvalHours,
         approvalMode: policy.approvalMode,
         commitRoot: commitRoot(p.source),
@@ -154,11 +156,12 @@ function configure(lane, input, actor, now) {
  * @param {string} actor - Operator */
 async function fix(ctx, lane, job, actor) {
   const e = lane.entries.find(item => item.id === job.id);
-  if (e?.state !== 'failed' || e.fix || !job.branch) {
+  if (e?.state !== 'failed' || e.fix) {
     throw conflict('No failed work to fix');
   }
-  const root = job.branch.replace(/-r\d+$/, '');
-  const round = Number(job.branch.match(/-r(\d+)$/)?.[1] ?? 0) + 1;
+  const branch = job.branch ?? e.sourceBranch ?? `vespiary/${job.id}`;
+  const root = branch.replace(/-r\d+$/, '');
+  const round = Number(branch.match(/-r(\d+)$/)?.[1] ?? 0) + 1;
   const child = await ctx.services.queue.enqueue(
     {
       project: job.projectId,

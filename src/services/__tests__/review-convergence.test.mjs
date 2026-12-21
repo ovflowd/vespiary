@@ -24,6 +24,7 @@ import {
   finish,
   head,
   next,
+  awaitRetry,
   setup,
 } from './review-fixtures.mjs';
 
@@ -196,6 +197,7 @@ it('repairs one missing report and files a downgraded finding against the pinned
   await reviews.tick();
   await finish(t, 'No JSON');
   await reviews.tick();
+  await awaitRetry(t, 15000);
   const [repair] = await queue.list();
   assert.match(repair.prompt, /missing or invalid structured findings block/);
   await finish(t, report(head, [finding()]));
@@ -485,17 +487,21 @@ it('waits for the saved branch to publish before dispatching its review', async 
   assert.equal(review.baseRef, head);
 });
 
-it('stops automatic repairs after a second invalid contract', async () => {
+it('stops automatic repairs after three invalid contracts', async () => {
   await using t = await createTestServices();
   const root = await setup(t, { convergence: 'converge' });
   const { reviews, jobs, queue } = t.services;
   await reviews.tick();
   await finish(t, 'missing contract');
   await reviews.tick();
+  await awaitRetry(t, 15000);
+  await finish(t, report(next, []));
+  await reviews.tick();
+  await awaitRetry(t, 30000);
   await finish(t, report(next, []));
   await reviews.tick();
   const waiting = await jobs.get(root.id);
-  assert.match(waiting.autopilot?.reason ?? '', /invalid twice/);
+  assert.match(waiting.autopilot?.reason ?? '', /Invalid review output/);
   const pending = await queue.list({ state: 'queued' });
   assert.equal(pending.length, 0);
 });
@@ -717,7 +723,7 @@ it('withholds approval when triage or a tie-break lacks an independent reviewer'
         }
         const saved = await jobs.get(root.id);
         const pilot = saved.autopilot;
-        const expected = fallback && !triage ? 'tie-break' : 'needs owner';
+        const expected = fallback ? stage : 'needs owner';
         assert.equal(pilot?.status, expected);
         if (expected === 'needs owner') {
           assert.match(pilot?.reason ?? '', /independent/i);
@@ -728,7 +734,7 @@ it('withholds approval when triage or a tie-break lacks an independent reviewer'
   }
 });
 
-it('honors autoQueue after automatic triage approval', async t => {
+it('requires an approved review even after automatic triage approval', async t => {
   for (const autoQueue of [false, true]) {
     await t.test(`autoQueue ${autoQueue}`, async () => {
       await using db = await createTestServices();
@@ -747,7 +753,7 @@ it('honors autoQueue after automatic triage approval', async t => {
       const saved = await jobs.get(root.id);
       const enrollments = await kv.keys('merge.reviews');
       assert.equal(saved.autopilot?.approvedSha, head);
-      assert.equal(enrollments.length, Number(autoQueue));
+      assert.equal(enrollments.length, 0);
     });
   }
 });
@@ -1153,3 +1159,117 @@ it('keeps strict on a legacy approved chain that a manual review reopens', async
   assert.equal(series.autopilot?.policy, 'strict');
   assert.equal(series.autopilot?.reviewId, replacement.id);
 });
+
+for (const stage of ['review', 'triage', 'tie-break']) {
+  for (const autoFix of [true, false]) {
+    if (stage === 'tie-break' && !autoFix) {
+      continue;
+    }
+    it(`handles stale ${stage} with autoFix ${autoFix}`, async () => {
+      await using t = await createTestServices();
+      const { reviews, jobs, queue } = t.services;
+      let root;
+      if (stage === 'triage') {
+        ({ root } = await startTriage(t, { autoFix }));
+      } else if (stage === 'tie-break') {
+        ({ root } = await startTieBreak(t, true));
+      } else {
+        root = await setup(t, { autoFix });
+        await reviews.tick();
+      }
+      const lease = await queue.lease({ nodeId: 'node' });
+      assert.ok(lease);
+      await queue.fail(lease.id, lease.leaseToken, {
+        retryable: false,
+        error: 'blocked: stale base (abc)',
+      });
+      await reviews.tick();
+      const saved = await jobs.get(root.id);
+      assert.equal(saved.autopilot?.status, autoFix ? 'fixing' : 'blocked');
+      assert.equal(saved.autopilot?.triageId, undefined);
+      const queued = await queue.list();
+      assert.equal(queued.length, Number(autoFix));
+      if (autoFix) {
+        assert.equal(queued[0].mode, 'rw');
+        await finish(t, 'refreshed', { commit: next });
+        await reviews.tick();
+        const [review] = await queue.list();
+        assert.equal(review.metadata.reviewCommit, next);
+      }
+    });
+  }
+}
+
+/** @param {TestServices} t - Test store
+ * @param {string} commit - Current head
+ * @param {Finding} issue - Remaining blocker */
+async function confirmBlocker(t, commit, issue) {
+  await finish(
+    t,
+    block('vespiary-triage', {
+      version: 1,
+      head: commit,
+      status: 'complete',
+      answers: [
+        {
+          ...shipAnswer(issue),
+          ship: false,
+          severity: 'high',
+          reachable: 'ordinary single-user flow',
+          justification: 'Reproduced on current checkout.',
+        },
+      ],
+    }),
+    { baseCommit: commit }
+  );
+  await t.services.reviews.tick();
+}
+
+for (const choice of /** @type {const} */ (['another', 'three'])) {
+  it(`honors ${choice} after crossing the convergence soft limit`, async () => {
+    await using t = await createTestServices();
+    const { jobs, reviews, approvals } = t.services;
+    const { root, item } = await startTriage(t);
+    const atLimit = await jobs.get(root.id);
+    assert.equal(atLimit.autopilot?.status, 'triage');
+    await confirmBlocker(t, head, item);
+    const grant = choice === 'three' ? 3 : 1;
+    for (let index = 0; index <= grant; index++) {
+      const commit = String(index + 1).repeat(40);
+      const issue = finding({
+        location: {
+          ...item.location,
+          symbol: `site${index}`,
+          component: `feature${index}`,
+        },
+        reproduction: `case ${index}`,
+      });
+      await finish(t, 'B1 fixed: regression\nChecks: passed', { commit });
+      await reviews.tick();
+      await finish(t, report(commit, [issue]), { baseCommit: commit });
+      await reviews.tick();
+      const current = await jobs.get(root.id);
+      if (current.autopilot?.status === 'triage') {
+        await confirmBlocker(t, commit, issue);
+      }
+      if (index === 0) {
+        const [request] = await approvals.list({ jobId: root.id });
+        assert.match(request.summary, /exceeded its soft limit/);
+        await approvals.decide(request.id, {
+          approve: true,
+          reviewChoice: choice,
+          roles: ['owner'],
+          by: 'owner',
+          via: 'web',
+        });
+        await reviews.tick();
+      }
+      const saved = await jobs.get(root.id);
+      assert.equal(saved.autopilot?.limit, 2 + grant);
+      assert.equal(
+        saved.autopilot?.status,
+        index === grant ? 'needs owner' : 'fixing'
+      );
+    }
+  });
+}

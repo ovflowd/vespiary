@@ -135,6 +135,28 @@ const diffStat = async (context, options, base) => {
   return stat.trim() || undefined;
 };
 
+/** @param {WorkspaceContext} context - Git context
+ * @param {FinalizeInput} input - Job and checkout
+ * @param {GitOptions} options - Worktree options
+ * @param {FinalizeResult} result - Completion evidence */
+async function recordFix(context, input, options, result) {
+  const fix = input.workspace.integratedTree ?? input.job.metadata?.fixCommit;
+  if (/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(String(fix))) {
+    const files = await context.run(
+      ['diff', '--name-only', '-z', '--no-renames', String(fix), 'HEAD', '--'],
+      options
+    );
+    const paths = files.split('\0').filter(Boolean);
+    result.testsOnlyFix =
+      paths.length > 0 &&
+      paths.every(path =>
+        /(?:^|\/)(?:tests?|__tests__|__snapshots__|specs?)(?:\/|$)|\.(?:test|spec)\.[^/]+$|\.snap$/.test(
+          path
+        )
+      );
+  }
+}
+
 /**
  * Commits whatever the agent left uncommitted, as the configured user and
  * signed when signing is on.
@@ -147,7 +169,11 @@ const diffStat = async (context, options, base) => {
  */
 const commitLeftovers = async (context, input, options) => {
   const status = await context.run(['status', '--porcelain'], options);
-  if (!status.trim()) {
+  const merge = await context.probe(
+    ['rev-parse', '--verify', 'MERGE_HEAD'],
+    options
+  );
+  if (!status.trim() && !merge) {
     return false;
   }
 
@@ -260,6 +286,7 @@ export const finalizeWorkspace = async (context, input) => {
       result.diffStat = await diffStat(context, options, workspace.baseCommit);
     }
 
+    await recordFix(context, input, options, result);
     if (input.push && result.commits > 0) {
       const created = await publishWorkspaceCommit(
         context,
@@ -315,7 +342,8 @@ async function integrate(context, input, options) {
   const { mergeMethod, mergeHead } = input.job.metadata ?? {};
   if (
     input.job.createdBy !== 'merge-queue' ||
-    !['rebase', 'keep'].includes(String(mergeMethod))
+    (!['rebase', 'keep'].includes(String(mergeMethod)) &&
+      !(mergeMethod === 'squash' && input.job.metadata.deterministic === true))
   ) {
     return commitLeftovers(context, input, options);
   }
@@ -327,26 +355,34 @@ async function integrate(context, input, options) {
   if (status.trim()) {
     throw new Error('Integration requires a clean checkout');
   }
-  const args =
-    mergeMethod === 'keep'
-      ? ['merge', '--no-ff', '--no-edit', head]
-      : ['cherry-pick', `HEAD..${head}`];
-  await context.run(
-    [
-      ...configArgs([
-        ['user.name', input.gitUser.name],
-        ['user.email', input.gitUser.email ?? DEFAULT_GIT_EMAIL],
-        ...(input.signing ?? []),
-      ]),
-      ...args,
-    ],
-    {
+  try {
+    const identity = configArgs([
+      ['user.name', input.gitUser.name],
+      ['user.email', input.gitUser.email ?? DEFAULT_GIT_EMAIL],
+      ...(input.signing ?? []),
+    ]);
+    if (mergeMethod === 'squash') {
+      return squash(context, input, options, head);
+    }
+    const args =
+      mergeMethod === 'keep'
+        ? ['merge', '--no-ff', '--no-edit', head]
+        : ['cherry-pick', `HEAD..${head}`];
+    await context.run([...identity, ...args], {
       ...options,
       env: { ...options.env, ...input.commitEnv },
       timeoutMs: GIT_TIMEOUTS.commit,
+    });
+    return true;
+  } catch (error) {
+    const unmerged = await context.run(['ls-files', '--unmerged'], options);
+    if (unmerged.trim()) {
+      throw new Error('Reviewed changes conflict with target', {
+        cause: error,
+      });
     }
-  );
-  return true;
+    throw error;
+  }
 }
 
 /** @param {WorkspaceContext} context - Git runners
@@ -368,4 +404,27 @@ async function countAhead(context, options, base) {
     options
   );
   return Number(ahead.trim()) || 0;
+}
+
+/** Merge from the original boundary even if the target reverted a prefix.
+ * @param {WorkspaceContext} context - Worktree Git access
+ * @param {FinalizeInput} input - Commit identity and job
+ * @param {GitOptions} options - Worktree options
+ * @param {string} head - Reviewed commit */
+async function squash(context, input, options, head) {
+  const sha = z.string().regex(/^[a-f0-9]{40}$/);
+  const base = sha.parse(input.job.metadata.reviewedBase);
+  await context.run(['merge-base', '--is-ancestor', base, head], options);
+  const merged = await context.run(
+    ['merge-tree', '--write-tree', `--merge-base=${base}`, 'HEAD', head],
+    options
+  );
+  const tree = sha.parse(merged.trim());
+  await context.run(['read-tree', '-m', '-u', 'HEAD', tree], options);
+  const committed = await commitLeftovers(context, input, options);
+  const actual = await context.run(['rev-parse', 'HEAD^{tree}'], options);
+  if (actual.trim() !== tree) {
+    throw new Error('Integration differs from reviewed merge');
+  }
+  return committed;
 }

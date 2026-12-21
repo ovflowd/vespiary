@@ -578,6 +578,41 @@ after(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+/** Exercises the CLI equivalents of the owner dashboard approval actions. */
+async function approvalRuleRoutes() {
+  const owner = await d.services.people.create({
+    name: 'Rules owner',
+    roles: ['owner'],
+  });
+  const project = await d.services.projects.get('demo');
+  const scope = [
+    '--owner',
+    owner.id,
+    '--projects',
+    project.id,
+    '--kind',
+    'round-limit',
+    '--rounds',
+    '5',
+    '--until',
+    new Date(Date.now() + 3600000).toISOString(),
+  ];
+  const rule = await json(['approvals', 'standing', 'create', ...scope]);
+  assert.ok(rule.id);
+  await run(['approvals', 'standing', 'list'], { check: true });
+  await run(['approvals', 'standing', 'edit', rule.id, ...scope], {
+    check: true,
+  });
+  await run(['approvals', 'standing', 'revoke', rule.id], { check: true });
+  const approval = await d.services.approvals.create({
+    kind: 'test',
+    summary: 'Bulk approval',
+    requestedBy: 'worker',
+  });
+  const result = await json(['approvals', 'bulk-approve', approval.ref]);
+  assert.deepEqual(result.approved, [approval.ref]);
+}
+
 describe('CLI parity with the dashboard', () => {
   it(
     'reaches every route the dashboard calls',
@@ -745,6 +780,7 @@ describe('CLI parity with the dashboard', () => {
       await run(['requests', 'reopen', request.id], { check: true });
 
       await run(['approvals', 'ls'], { check: true });
+      await approvalRuleRoutes();
       for (const [action, summary] of [
         ['approve', 'one'],
         ['deny', 'two'],

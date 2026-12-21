@@ -113,9 +113,11 @@ export const fail = async (runtime, item, status) => {
   const failure = scrubText(message, Infinity, item.token);
   const output = `${diagnosis}\n${stderrTail}`;
   const now = runtime.ctx.clock.now();
-  const agentFailed = !resource && status && item.stopping === null;
+  const gateFailed = status?.error?.startsWith('blocked: gate failing');
+  const agentFailed =
+    !gateFailed && !resource && status && item.stopping === null;
   const limit = agentFailed ? usageLimitOf(output, now) : null;
-  if (!resource) {
+  if (!resource && !gateFailed) {
     await coolAccount(runtime, item, { failure, output, limit, now });
   }
 
@@ -131,7 +133,8 @@ export const fail = async (runtime, item, status) => {
       retryable:
         !resource &&
         item.stopping !== 'timeout' &&
-        status?.reason !== 'spawn-error',
+        status?.reason !== 'spawn-error' &&
+        !gateFailed,
       exitCode: status?.exitCode ?? null,
       memory: {
         peak: Math.max(item.memoryPeak ?? 0, status?.memoryPeak ?? 0),

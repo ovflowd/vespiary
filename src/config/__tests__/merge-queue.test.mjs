@@ -5,6 +5,7 @@ import { mergeQueueSchema } from '../sections/merge-queue.mjs';
 
 it('defaults to manual enrollment and serial checks with explicit owner approval', () => {
   const settings = mergeQueueSchema.parse(undefined);
+  assert.equal(settings.staleDays, 30);
   assert.equal(settings.queueReviewedWork, false);
   assert.equal(settings.approvalMode, 'per-entry');
   assert.equal(settings.speculativeGroupSize, 1);
@@ -24,6 +25,7 @@ it('rejects invalid refs, commands, durations and retry limits', () => {
     { checks: [['']] },
     { approvalHours: 169 },
     { maxRetries: -1 },
+    { staleDays: 0 },
     { speculativeGroupSize: 0 },
     { speculativeGroupSize: 2 },
     { mergeMethod: 'force' },

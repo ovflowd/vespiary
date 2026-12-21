@@ -83,6 +83,7 @@ const recordReview = (data, source) => {
     data.parentId = source?.id ?? data.parentId;
     const commit = source && toJob(source).metadata.commit;
     data.metadata.reviewCommit = typeof commit === 'string' ? commit : null;
+    data.metadata.reviewBaseRef = source?.base_ref ?? null;
     data.baseRef = typeof commit === 'string' ? commit : null;
   } else {
     data.baseRef ??= data.branch;

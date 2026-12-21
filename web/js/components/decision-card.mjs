@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks';
 import { DEADLINE_TICK_MS } from '../lib/constants.mjs';
 import { useTick } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { requestDraft } from '../lib/request-drafts.mjs';
+import { decisionDraft } from '../lib/request-drafts.mjs';
 import { ApprovalRow } from './approval-card.mjs';
 import { ActionButton } from './buttons.mjs';
 import { ClampedMarkdown, Markdown } from './markdown.mjs';
@@ -108,11 +108,7 @@ const Consequences = ({ detail }) =>
  */
 export const DecisionCard = ({ approval, onChoose, denied }) => {
   useTick(DEADLINE_TICK_MS);
-  const {
-    text: note,
-    setText: edit,
-    discard,
-  } = requestDraft(`approval:${approval.ref}`);
+  const { text: note, setText: edit, discard } = decisionDraft(approval.ref);
   const [busy, setBusy] = useState(false);
   const detail = /** @type {DecisionDetail} */ (approval.detail);
   const pending = approval.state === 'pending';

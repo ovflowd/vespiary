@@ -199,7 +199,7 @@ export const whoMayCall = op => {
   }
 
   if (op.ownerOnly) {
-    return 'Owner dashboard session or local owner socket. Bearer tokens cannot acknowledge terms.';
+    return 'Owner dashboard session or local owner socket. Bearer tokens are refused.';
   }
   if (op.sessionOnly && !op.action) {
     return 'An owner dashboard session only. Tokens and the socket are refused.';

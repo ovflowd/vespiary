@@ -51,9 +51,15 @@ export const registerMerge = (io, program) => {
           base: ctx.opts.base,
         });
       }
-      ctx.out.result(response, data =>
-        ctx.out.line(JSON.stringify(data, null, 2))
-      );
+      ctx.out.result(response, data => {
+        if (action !== 'ls') {
+          ctx.out.line(JSON.stringify(data, null, 2));
+          return;
+        }
+        for (const line of compact(data)) {
+          ctx.out.line(line);
+        }
+      });
     });
   }
 };
@@ -172,5 +178,25 @@ function registerReconcile(io, merge) {
         ctx.out.line(`${data.outcome} — ${data.explanation}`);
       }
     });
+  });
+}
+/** @param {Array<{name:string,base:string,paused:boolean,entries:Array<{id:string,state:string,title?:string,category:string,status:string}>}>} lanes - Dashboard response */
+export function compact(lanes) {
+  if (!lanes.length) {
+    return ['No merge queues'];
+  }
+  return lanes.flatMap(lane => {
+    const live = lane.entries.filter(e => e.category !== 'Retired');
+    const lines = live.map(e =>
+      [e.status || e.state, e.id, e.title]
+        .filter(Boolean)
+        .join('  ')
+        .replaceAll(/\s+/g, ' ')
+        .slice(0, 160)
+    );
+    return [
+      `${lane.name} → ${lane.base}${lane.paused ? ' (paused)' : ''} · ${live.length} active · ${lane.entries.length - live.length} retired`,
+      ...lines,
+    ];
   });
 }

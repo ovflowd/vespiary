@@ -68,6 +68,9 @@ export const describeFailure = (item, status, rawTail) => {
   const stderrTail = scrubText(rawTail, Infinity, item.token);
   const tail = shortTail(stderrTail);
   const withTail = tail ? `: ${tail}` : '';
+  if (status?.error?.startsWith('blocked: gate failing')) {
+    return scrubText(status.error, Infinity, item.token);
+  }
   if (item.stopping === 'memory-pause') {
     return 'memory pressure persisted for one minute while the job was paused';
   }

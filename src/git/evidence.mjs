@@ -15,6 +15,7 @@ export const regressions = (baseline, result) =>
  * @param {string} method - History policy */
 export function validateIntegration(job, e, sourceHash, method) {
   const m = job.metadata;
+  verifyRange(m, e, method);
   if (
     job.state !== 'succeeded' ||
     !/^INTEGRATED(?:\r?\n|$)/.test(job.resultSummary ?? '') ||
@@ -90,4 +91,20 @@ function evaluate(e, reports, policy) {
     throw conflict(`New failures in checks ${failures.join(', ')}`);
   }
   e.state = 'needs decision';
+}
+
+/** @param {import('#services/types.d.ts').Job['metadata']} m - Integration evidence
+ * @param {Entry} e - Expected range
+ * @param {string} method - History policy */
+function verifyRange(m, e, method) {
+  // A rebuild started before the upgrade may have used Git's inferred base.
+  if (
+    method === 'squash' &&
+    m.deterministic === true &&
+    (!e.reviewedBase ||
+      m.reviewedBase !== e.reviewedBase ||
+      m.mergeHead !== e.head)
+  ) {
+    throw conflict('Missing or mismatched reviewed squash range');
+  }
 }

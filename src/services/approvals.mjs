@@ -15,7 +15,7 @@ import {
   findByMessage,
   countPending,
 } from './approval-read.mjs';
-import { personPrincipal } from './audit.mjs';
+import { personPrincipal, record } from './audit.mjs';
 import {
   APPROVAL_POLL_MS,
   CATALOG_APPROVAL_KINDS as catalog,
@@ -24,10 +24,15 @@ import { createDecision } from './decision-create.mjs';
 import { isDecision, mayChoose } from './decision-input.mjs';
 import { applyChoice, choiceOf } from './decision-result.mjs';
 import { decisionAnswers, recordDecisionWake } from './decision-wake.mjs';
-import { reviewAllowance, staleDecisions } from './decisions.mjs';
+import {
+  decisionDetail,
+  reviewAllowance,
+  staleDecisions,
+} from './decisions.mjs';
 import { assertLandDecision } from './land-decision.mjs';
 import { settleRequest } from './request-thread.mjs';
 import { assertOwnerChoice } from './review/owner.mjs';
+import { listRules, revokeRule, saveRule } from './standing-approvals.mjs';
 import { bindOperations, toJson } from './utils.mjs';
 
 /**
@@ -179,6 +184,51 @@ const decide = async (deps, ref, decision) => {
   return { ...approval, selfDecision: decided.selfDecision };
 };
 
+/** Decide one selected default and attach its audit entry atomically.
+ * @param {ApprovalsDeps} deps - Approval transaction
+ * @param {string} id - Selected approval id
+ * @param {string} batch - Batch identifier
+ * @param {Omit<ApprovalDecision, 'approve' | 'passkeyConfirmed'>} actor - Batch owner */
+const approveSelected = (deps, id, batch, actor) =>
+  deps.tx.run(async () => {
+    if (!can(actor, 'instance.owner')) {
+      throw forbidden('Only owners can approve a batch');
+    }
+    const approval = await get(deps, id);
+    let option;
+    if (isDecision(approval)) {
+      const detail = decisionDetail(approval);
+      const selected = detail.options.find(
+        item => item.label === detail.default
+      );
+      if (!selected || selected.action) {
+        throw conflict('This decision requires an explicit option');
+      }
+      option = selected.label;
+    }
+    const result = await decide(deps, approval.id, {
+      ...actor,
+      approve: true,
+      // A batch sign-in never confirms an individual upgrade reference.
+      passkeyConfirmed: false,
+      option,
+    });
+    await record(deps, {
+      actor: actor.by,
+      actorPersonId: personPrincipal(actor.principal),
+      via: actor.via,
+      action: 'approval.approve',
+      target: result.ref,
+      data: {
+        kind: result.kind,
+        batch,
+        option,
+        ...(result.selfDecision && { selfApproved: true }),
+      },
+    });
+    return result.ref;
+  });
+
 /**
  * Withdraws a pending approval.
  *
@@ -260,6 +310,10 @@ export const createApprovalsService = (
       list,
       pending,
       decide,
+      approveSelected,
+      listRules,
+      saveRule,
+      revokeRule,
       cancel,
       expireDue,
       waitFor,

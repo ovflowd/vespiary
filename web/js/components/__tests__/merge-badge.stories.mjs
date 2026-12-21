@@ -27,6 +27,7 @@ const entries = [
   'waiting',
   'landed',
   'failed',
+  'superseded',
 ].map((state, i) => ({
   title:
     [
@@ -35,6 +36,18 @@ const entries = [
       'Update docs',
       'Show build times',
     ][i] ?? 'Refresh dashboard navigation',
+  category:
+    new Map([
+      ['landed', 'Retired'],
+      ['superseded', 'Retired'],
+      ['failed', 'Failed'],
+      ['waiting', 'Waiting'],
+    ]).get(state) ?? 'Landing',
+  status:
+    new Map([
+      [4, 'Next up'],
+      [0, 'In progress · rebasing'],
+    ]).get(i) ?? '',
   reviewedAt: Date.now() - 600000,
   parentId: i === 1 ? 'j_parent' : undefined,
   verdict: 'APPROVED',
@@ -43,7 +56,7 @@ const entries = [
   state,
   head: 'e17ca239'.repeat(5),
   base: 'bd72091a',
-  candidate: i > 1 ? '26dab488' : undefined,
+  candidate: i > 1 && state !== 'superseded' ? '26dab488' : undefined,
   priority: 0,
   depends: [],
   integration: `j_integration_${i}`,
@@ -185,10 +198,10 @@ export const Selection = {
         name: /Raise priority/,
       })
     ).toBeVisible();
-    await userEvent.click(canvas.getByText('Landed (1)'));
+    await userEvent.click(canvas.getByRole('button', { name: /Retired/ }));
     if (matchMedia('(width < 720px)').matches) {
       const buttons = canvas.getAllByLabelText('Entry details');
-      await userEvent.click(buttons.at(-1) ?? buttons[0]);
+      await userEvent.click(buttons[0]);
     }
     await expect(canvas.getByRole('link', { name: '26dab48' })).toBeVisible();
   },

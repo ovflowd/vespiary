@@ -135,13 +135,17 @@ export const withPreviousReview = async (deps, job) => {
     return job;
   }
   const target = await deps.store.get(
-    `SELECT work.id, root.review_data FROM jobs work
+    `SELECT work.id, work.base_ref, root.review_data FROM jobs work
      LEFT JOIN jobs root ON root.id=COALESCE(work.review_root,work.id)
      WHERE work.id=? AND work.project_id=? AND work.state='succeeded'`,
     [job.parentId, job.projectId]
   );
   if (!target) {
     return job;
+  }
+  // Pinned reviews queued before reviewBaseRef used baseRef for the checkout SHA.
+  if (!Object.hasOwn(job.metadata, 'reviewBaseRef')) {
+    job.metadata.reviewBaseRef = target.base_ref ?? null;
   }
   if (job.autopilot) {
     const { policy } = fromJson(target.review_data, {});

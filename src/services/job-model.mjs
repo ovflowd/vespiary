@@ -180,6 +180,7 @@ function recordReviewOutcome(row, result, metadata) {
     metadata.baseCommit
   );
   Object.assign(metadata, parsed);
+  delete metadata.classifiedReview;
   metadata.reviewBlocked =
     (!metadata.reviewCommit && /^BLOCKER\b/im.test(text)) ||
     parsed.blockers.length > 0 ||

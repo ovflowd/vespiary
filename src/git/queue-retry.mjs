@@ -8,7 +8,7 @@ import { waitingEntry } from './edit-entry.mjs';
 /** @param {Lane} lane - Current queue
  * @param {Entry} e - Stale work
  * @param {number} now - Leader time
- * @param {{cause:string,reason:string,count:number,limit:number,delay:number}} retry - Retry budget */
+ * @param {{cause:string,reason:string,count:number,limit?:number,delay:number}} retry - Retry budget */
 function schedule(lane, e, now, { cause, reason, count, limit, delay }) {
   const next = {
     ...waitingEntry(e),
@@ -37,23 +37,19 @@ export function requeue({ lane, entry: e }, policy, now, candidate = false) {
   }
   const counter = candidate ? 'retries' : 'rebases';
   const count = (e[counter] ?? 0) + 1;
-  const limit = candidate ? policy.maxRetries : 8;
+  const limit = policy.maxRetries;
   const delay = candidate ? 0 : Math.min(120000, 5000 * 2 ** (count - 1));
   const start = e.started ?? now;
-  if (count > limit || (!candidate && now + delay > start + 1800000)) {
+  if (candidate && count > limit) {
     e.cause = 'retry-limit';
-    throw conflict(
-      candidate
-        ? 'Candidate changed too many times'
-        : 'Target kept moving. Retry when the branch is quieter.'
-    );
+    throw conflict('Candidate changed too many times');
   }
   e.started = start;
   e[counter] = count;
   schedule(lane, e, now, {
     count,
     delay,
-    limit: limit + 1,
+    limit: candidate ? limit + 1 : undefined,
     cause: candidate ? 'candidate' : 'target',
     reason: candidate
       ? 'Integration branch changed'

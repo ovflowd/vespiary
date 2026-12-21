@@ -27,8 +27,9 @@ remain protected from ordinary job pushes even if the queue is off.
 [Review autopilot](review-autopilot.md) submits the latest pushed work with the
 review id and exact approved commit. Its read-only reviewer must use the
 [final verdict format](review-prompt.md). A new review or a changed branch invalidates
-the old decision. An explicit owner decision can accept outstanding findings on the
-recorded commit. Integration, checks, signatures and landing authorization still apply.
+the old decision. Only a successful read-only review with an APPROVED verdict for that
+commit qualifies. Owner and triage decisions alone cannot enqueue changes-requested work.
+Integration, checks, signatures and landing authorization still apply.
 Autopilot requests enrollment on the first base by default. To keep it manual, set
 `review.autoQueue` or the project's `mergeQueue.queueReviewedWork` to false, or set
 the lane to manual. For work outside autopilot, legacy manual reviews remain supported.
@@ -43,10 +44,17 @@ pause, resume, retry and revocation.
 vespiary merge-queue add j_first --base main
 vespiary merge-queue add j_second --depends j_first
 vespiary merge-queue ls
+vespiary merge-queue ls --json
 vespiary merge-queue up j_second
 vespiary merge-queue pause demo
 vespiary merge-queue resume demo
 ```
+
+The default list shows next up, work in progress and blocked jobs with reasons.
+Use `--json` for complete records including history. Filter the dashboard by Waiting,
+Landing, Failed or Retired. Retired includes landed, equivalent and removed jobs.
+A newer approval in the same parent chain supersedes the previous job and redirects
+dependencies to its replacement. The old row links to the replacement.
 
 Dependencies must already be queued and must land first. The executor resolves the
 target branch at setup and gives the integration job the exact SHA to verify.
@@ -101,17 +109,23 @@ the approver and checks, then tries to remove the integration branch under
 ### Failure handling
 
 The queue rejects duplicate source branches and checks the target for the reviewed
-commit or equivalent patches. A periodic sweep moves waiting work that has already
-landed to history as `landed-equivalent`. A successful integration that reports the
-change already present with a clean checkout at the verified tip has the same
-outcome. The history note records the containing tip and releases dependencies.
+commit or equivalent changes. Each pass checks the target tip, including while checks
+run or after failure. A clean merge of the reviewed range that leaves the target
+tree unchanged counts as `landed-equivalent`, even after squashing or reapplying
+commits. The upgrade deduplicates job records and resets saved inspection results.
+The history note records the containing tip and releases dependencies.
+
+The leader retires invalid reviews and jobs whose source branch has moved or
+disappeared. Approvals expire after `mergeQueue.staleDays` (default 30).
+Each retirement has an audit record. Uncertain landings still require reconciliation.
 
 A moved target or checkout mismatch discards the old decision and triggers fresh
-integration and checks. Retries back off from five seconds to two minutes, with
-at most eight rebases in 30 minutes. Only missing or rewritten candidates count
-toward `maxRetries` (three by default). After a write attempt, automatic retry
-requires an explicit GitHub non-fast-forward refusal (HTTP 422) and a read-back
-different from both the old base and the candidate.
+integration and checks. The executor uses Git directly without launching an agent
+for these rebuilds. Retries back off from five seconds to two minutes while the base
+moves. A Git conflict queues one repair job. Only missing or rewritten candidates
+count toward `maxRetries` (three by default). After a write attempt, automatic retry
+requires an explicit stale Git lease rejection or GitHub non-fast-forward refusal
+(HTTP 422) and a read-back different from both the old base and the candidate.
 
 The queue retries GitHub login refresh after one minute and again two minutes
 later. Three failed attempts raise one account alert per node. The queue row

@@ -7,6 +7,7 @@ import { createTestServices, TEST_KEY } from '#test/services.mjs';
 
 import { createServices } from '../index.mjs';
 import {
+  awaitRetry,
   setup,
   finish,
   by,
@@ -91,22 +92,39 @@ it('attaches an existing review and refuses a concurrent duplicate', async () =>
   assert.deepEqual(entries, []);
 });
 
-it('alerts and retries a refusal only once', async () => {
-  await using t = await createTestServices();
-  const work = await setup(t);
-  const { reviews, jobs, queue } = t.services;
-  await reviews.tick();
-  for (let i = 0; i < 2; i += 1) {
-    const job = await finish(t, 'I cannot review this.');
-    assert.equal(job.metadata.verdict, 'review failed');
+for (const failure of ['refusal', 'runner']) {
+  it(`backs off twice and alerts once for ${failure}`, async () => {
+    await using t = await createTestServices();
+    const work = await setup(t);
+    const { reviews, jobs, queue } = t.services;
     await reviews.tick();
-  }
-  const done = await jobs.get(work.id);
-  assert.equal(done.autopilot?.status, 'needs owner');
-  const pending = await queue.list();
-  assert.deepEqual(pending, []);
-  assert.equal(t.eventsOf('alert').length, 2);
-});
+    for (const delay of [15000, 30000, 0]) {
+      if (failure === 'refusal') {
+        const job = await finish(t, 'I cannot review this.');
+        assert.equal(job.metadata.verdict, 'review failed');
+      } else {
+        await fail(t);
+      }
+      await reviews.tick();
+      if (delay) {
+        await awaitRetry(t, delay);
+      }
+    }
+    await reviews.tick();
+    const done = await jobs.get(work.id);
+    assert.equal(done.autopilot?.status, 'stuck');
+    assert.equal(done.autopilot?.round, 0);
+    assert.equal(done.autopilot?.history?.length, 3);
+    const pending = await queue.list();
+    assert.deepEqual(pending, []);
+    assert.equal(
+      t
+        .eventsOf('alert')
+        .filter(event => /two retries/.test(String(event.data.text))).length,
+      1
+    );
+  });
+}
 
 it('requires a reserved owner decision at the cap', async () => {
   await using t = await createTestServices();
@@ -249,6 +267,7 @@ it('never retries a failed manual review by reusing an older approval', async ()
   await fail(t);
   await reviews.tick();
   await reviews.tick();
+  await awaitRetry(t, 15000);
   await reviews.tick();
   const root = await jobs.get(work.id);
   assert.equal(root.autopilot?.history?.[0].reviewId, failed.id);
@@ -490,22 +509,26 @@ for (const state of ['denied', 'expired', 'cancelled']) {
   }
 }
 
-it('keeps owner control after both attempts fail despite a manual retry', async () => {
+it('keeps a stuck series closed despite a manual retry', async () => {
   await using t = await createTestServices();
   const work = await setup(t);
   const { reviews, queue, jobs } = t.services;
   await reviews.tick();
   await fail(t);
   await reviews.tick();
+  await awaitRetry(t, 15000);
+  await fail(t);
+  await reviews.tick();
+  await awaitRetry(t, 30000);
   const last = await fail(t);
   await reviews.tick();
   const failed = await jobs.get(work.id);
-  assert.equal(failed.autopilot?.status, 'needs owner');
+  assert.equal(failed.autopilot?.status, 'stuck');
   await queue.retry(last.id, by);
   await finish(t, approved);
   await reviews.tick();
   const root = await jobs.get(work.id);
-  assert.equal(root.autopilot?.status, 'needs owner');
+  assert.equal(root.autopilot?.status, 'stuck');
 });
 
 it('prefers a reactivated review over a newer completed approval', async () => {
@@ -773,5 +796,28 @@ for (const action of ['pause', 'global pause', 'cancel']) {
     const idle = await queue.lease({ nodeId: 'node' });
     assert.equal(idle, null);
     assert.equal(job.state, action === 'cancel' ? 'cancelled' : 'queued');
+  });
+}
+
+for (const target of [undefined, null, 'release']) {
+  it(`leases pinned reviews with target ${target ?? String(target)}`, async () => {
+    await using t = await createTestServices();
+    const work = await setup(t);
+    const { queue } = t.services;
+    await t.store.run('UPDATE jobs SET base_ref=? WHERE id=?', [
+      'maintenance',
+      work.id,
+    ]);
+    const child = await manualReview(t, work);
+    await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+      JSON.stringify({ ...child.metadata, reviewBaseRef: target }),
+      child.id,
+    ]);
+    const lease = await queue.lease({ nodeId: 'node' });
+    assert.equal(lease?.baseRef, head);
+    assert.equal(
+      lease?.metadata.reviewBaseRef,
+      target === undefined ? 'maintenance' : target
+    );
   });
 }

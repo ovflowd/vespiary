@@ -4,6 +4,7 @@ import { it } from 'node:test';
 import { createTestServices } from '#test/services.mjs';
 
 import {
+  awaitRetry,
   setup,
   finish,
   by,
@@ -23,13 +24,17 @@ it('retries refused and malformed approvals without enrolling them', async () =>
   await reviews.tick();
   const retrying = await jobs.get(work.id);
   assert.equal(retrying.autopilot?.status, 'reviewing');
+  await awaitRetry(t, 15000);
   await finish(
     t,
     `APPROVED\n1. Broken save\nRelease blocker: unknown\n${note}`
   );
   await reviews.tick();
+  await awaitRetry(t, 30000);
+  await finish(t, 'invalid');
+  await reviews.tick();
   const root = await jobs.get(work.id);
-  assert.equal(root.autopilot?.status, 'needs owner');
+  assert.equal(root.autopilot?.status, 'stuck');
   const keys = await kv.keys('merge.reviews');
   assert.deepEqual(keys, []);
 });

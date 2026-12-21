@@ -1,7 +1,9 @@
 import { conflict } from '#core/errors.mjs';
 import { git, gitTry } from '#executor/git.mjs';
 
-import { access, includesCommit, fetchHistory, readBase } from './land.mjs';
+import { access, includesCommit, fetchHistory } from './land.mjs';
+import { live, prune, retire, supersede } from './queue-hygiene.mjs';
+import { group } from './queue-summary.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project, Job} from '#services/types.d.ts' */
 /** @import {Entry,Lane} from './merge.mjs' */
@@ -42,13 +44,8 @@ export const completeReport = 'INTEGRATED\nEQUIVALENCE: COMPLETE';
  * @param {import('#executor/types.d.ts').GitOptions} options - Private repo
  * @param {{source:string,tip:string}} target - Protected branch
  * @param {Entry} entry - Reviewed revision
- * @param {boolean} [reported] - Agent attested to complete integration */
-export async function contains(
-  options,
-  { source, tip },
-  entry,
-  reported = false
-) {
+ */
+export async function contains(options, { source, tip }, entry) {
   const { head, reviewedBase } = entry;
   if (tip === head) {
     return true;
@@ -80,32 +77,12 @@ export async function contains(
   if (before === after) {
     return false;
   }
-  if (!ancestor && !reported) {
-    const match = await matchingPatches(options, tip, head);
-    if (!match) {
-      return false;
-    }
-  }
   const merged = await gitTry(
     ['merge-tree', '--write-tree', `--merge-base=${reviewedBase}`, tip, head],
     options
   );
   const target = await git(['rev-parse', `${tip}^{tree}`], options);
   return merged?.trim() === target.trim();
-}
-
-/** Exclude merges and require a patch match for every incoming commit.
- * @param {import('#executor/types.d.ts').GitOptions} options - Private repo
- * @param {string} tip - Target
- * @param {string} head - Reviewed revision */
-async function matchingPatches(options, tip, head) {
-  const count = await git(['rev-list', '--count', `${tip}..${head}`], options);
-  const patches = await git(['cherry', tip, head], options);
-  const lines = patches.trim().split('\n');
-  return (
-    lines.length === Number(count) &&
-    lines.every(line => /^- [a-f0-9]{40}$/.test(line))
-  );
 }
 
 /** Share one target fetch across all waiting entries. Unavailable history
@@ -118,10 +95,23 @@ async function inspect(ctx, p, lane, entries) {
   await using cleanup = new AsyncDisposableStack();
   try {
     const { options } = await access(ctx, p, cleanup, entries[0]);
-    const tip = await readBase(p.source, lane.base, options);
+    const output = await git(['ls-remote', '--heads', '--', p.source], options);
+    const refs = new Map(
+      output
+        .trim()
+        .split('\n')
+        .map(line => {
+          const [sha, ref] = line.split('\t');
+          return [ref, sha];
+        })
+    );
+    const tip = refs.get(`refs/heads/${lane.base}`);
+    if (!tip || !/^[a-f0-9]{40}$/.test(tip)) {
+      return;
+    }
     const pending = entries.filter(e => e.inspected !== tip);
     if (!pending.length) {
-      return;
+      return refs;
     }
     await git(['init', '--bare', '--quiet'], options);
     await fetchHistory(options, p.source, lane.base, tip);
@@ -134,6 +124,7 @@ async function inspect(ctx, p, lane, entries) {
         equivalent(entry, tip);
       }
     }
+    return refs;
   } catch (error) {
     ctx.log.warn({ err: error }, 'Could not inspect merge history');
   }
@@ -175,8 +166,9 @@ export async function rejectDuplicate(ctx, p, lane, job) {
   if (!added) {
     throw conflict('Missing reviewed entry');
   }
+  await supersede(ctx, lane, job, added);
   for (const e of entries.slice(0, -1)) {
-    if (['removed', 'landed', 'landed-equivalent'].includes(e.state)) {
+    if (group(e) === 'Retired') {
       continue;
     }
     if (!e.sourceBranch && added.sourceBranch) {
@@ -193,21 +185,44 @@ export async function rejectDuplicate(ctx, p, lane, job) {
   }
   added.reviewedBase = await originalBase(ctx, job);
   await inspect(ctx, p, lane, [added]);
-  if (added.state === 'landed-equivalent') {
-    throw conflict(`Reviewed work already landed on ${added.observedBase}`);
-  }
 }
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
- * @param {Lane} lane - Leased queue */
-export async function sweep(ctx, p, lane) {
-  const waiting = lane.entries.filter(
-    e => e.state === 'waiting' && (e.retryAt ?? 0) <= ctx.clock.now()
-  );
-  if (!waiting.length || lane.paused || (lane.sweepAt ?? 0) > ctx.clock.now()) {
+ * @param {Lane} lane - Leased queue
+ * @param {number} staleDays - Maximum approval age */
+export async function sweep(ctx, p, lane, staleDays) {
+  if (
+    lane.entries.some(
+      e =>
+        e.inFlight ||
+        ['unknown: verify', 'needs verification'].includes(e.state)
+    )
+  ) {
     return;
   }
-  lane.sweepAt = ctx.clock.now() + 60000;
-  await inspect(ctx, p, lane, waiting);
+  const entries = lane.entries.filter(live);
+  if (!entries.length) {
+    return;
+  }
+  for (const e of entries) {
+    if (!e.reviewedBase) {
+      const job = await ctx.services.jobs.get(e.id).catch(() => null);
+      if (job) {
+        e.reviewedBase = await originalBase(ctx, job);
+      }
+    }
+  }
+  const refs = await inspect(ctx, p, lane, entries);
+  await prune(ctx, p, lane);
+  for (const e of entries.filter(live)) {
+    if (ctx.clock.now() - e.reviewedAt > staleDays * 86400000) {
+      retire(e, `Review older than ${staleDays} days`);
+    } else if (refs && e.sourceBranch) {
+      const tip = refs.get(`refs/heads/${e.sourceBranch}`);
+      if (tip !== e.head) {
+        retire(e, tip ? 'Reviewed branch moved' : 'Source branch deleted');
+      }
+    }
+  }
 }

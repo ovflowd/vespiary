@@ -512,6 +512,22 @@ during receive, creating a protected branch before the executor can detect it.
 A lease checks an object ID and cannot detect a same-ID alias introduced after
 inspection. Separate credentials and hidden server refs also require server-side controls.
 
+### Standing review approvals
+
+An owner can authorize specific review-loop continuations for named projects
+until a deadline and within a per-series attempt limit. Standing rules apply
+only to reviewer failure, invalid structured review and the ordinary round
+limit. Landing, class sweeps, cancellation, hard review caps and gates still
+use their existing controls. The daemon checks that the rule’s authorizing
+person is still an owner before use and audits the rule and original request
+with each decision.
+
+The local admin socket can manage rules with `vespiary approvals standing`
+and approve a batch with `vespiary approvals bulk-approve`. Rule creation
+and editing through the socket require an explicit current owner ID. A
+dashboard batch requires one fresh owner passkey sign-in. Each approval in
+the batch retains its individual authorization checks and audit entry.
+
 ## Secrets
 
 Provider keys, chat tokens, the transcription key and the WhatsApp session are encrypted with

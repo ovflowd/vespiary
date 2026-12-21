@@ -94,6 +94,44 @@ for (const driver of DRIVERS) {
       assert.equal(withdrawn.deciderPersonId, decider.id);
     });
 
+    it('requires individual reference confirmation for self-requested upgrades in batches', async () => {
+      const { approvals, people } = t.services;
+      const owner = await people.create({ name: 'Owner' });
+      for (const detail of [
+        {
+          node: 'local',
+          packages: [{ name: 'curl', installed: '1', candidate: '2' }],
+        },
+        { node: 'local', nodejs: { from: '24', to: '26' } },
+      ]) {
+        const pending = await approvals.create(
+          {
+            kind: 'updates.system',
+            summary: 'Upgrade',
+            detail,
+            requestedBy: 'owner',
+            requesterId: owner.id,
+          },
+          { system: true }
+        );
+        const actor = /** @type {const} */ ({
+          by: 'owner',
+          principal: owner.id,
+          via: 'web',
+          authenticatedAt: pending.createdAt + 1,
+        });
+        await assert.rejects(
+          approvals.approveSelected(pending.id, 'batch', {
+            ...actor,
+            roles: ['owner'],
+          }),
+          /confirm its reference/
+        );
+        const unchanged = await approvals.get(pending.id);
+        assert.equal(unchanged.state, 'pending');
+      }
+    });
+
     it('limits confirmed self-decisions to upgrades in an owner passkey session', async () => {
       for (const [kind, via, role, approve] of /** @type {const} */ ([
         ['git.push', 'web', 'owner', true],

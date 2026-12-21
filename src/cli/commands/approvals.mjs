@@ -114,6 +114,16 @@ export const registerApprovalCommands = (io, program) => {
 
   registerChoose(io, approvals);
   registerDecisions(io, approvals);
+  registerStandingRules(io, approvals);
+  const bulk = approvals
+    .command('bulk-approve')
+    .argument('<ids...>', 'approval ids or references')
+    .description('approve selected requests using their defaults');
+  bind(io, clientOptions(bulk), async (ctx, ids) => {
+    const client = await ctx.client();
+    const result = await client.post('/approvals/bulk-approve', { ids });
+    ctx.out.result(result);
+  });
 };
 
 /** @param {Io} io - Streams
@@ -152,4 +162,68 @@ function registerDecisions(io, approvals) {
       );
     });
   }
+}
+
+/** @param {Io} io - Streams
+ * @param {Command} approvals - Approval commands */
+function registerStandingRules(io, approvals) {
+  const standing = approvals
+    .command('standing')
+    .description('manage owner standing approvals');
+  const list = standing.command('list').description('list standing approvals');
+  bind(io, clientOptions(list), async ctx => {
+    const client = await ctx.client();
+    const result = await client.get('/standing-approvals');
+    ctx.out.result(result);
+  });
+
+  for (const action of ['create', 'edit']) {
+    const command = standing
+      .command(action)
+      .description(`${action} a standing approval`);
+    if (action === 'edit') {
+      command.argument('<id>', 'rule id');
+    }
+    command
+      .requiredOption('--owner <id>', 'authorizing owner id')
+      .requiredOption(
+        '--kind <kind>',
+        'review escalation',
+        choice(['reviewer-failed', 'structured-invalid', 'round-limit'], 'kind')
+      )
+      .requiredOption('--projects <ids>', 'comma-separated project ids')
+      .requiredOption(
+        '--rounds <n>',
+        'total review attempt ceiling',
+        intArg({ min: 1, max: 1000 })
+      )
+      .requiredOption('--until <time>', 'expiration as an ISO timestamp');
+    bind(io, clientOptions(command), async (ctx, id) => {
+      const client = await ctx.client();
+      const path = id
+        ? `/standing-approvals/${enc(id)}`
+        : '/standing-approvals';
+      const result = await client.post(path, {
+        ownerId: ctx.opts.owner,
+        kind: ctx.opts.kind,
+        projectIds: ctx.opts.projects.split(','),
+        maxRounds: ctx.opts.rounds,
+        expiresAt: Date.parse(ctx.opts.until),
+      });
+      ctx.out.result(result);
+    });
+  }
+
+  const revoke = standing
+    .command('revoke')
+    .argument('<id>', 'rule id')
+    .description('revoke a standing approval');
+  bind(io, clientOptions(revoke), async (ctx, id) => {
+    const client = await ctx.client();
+    const result = await client.request(
+      'DELETE',
+      `/standing-approvals/${enc(id)}`
+    );
+    ctx.out.result(result);
+  });
 }

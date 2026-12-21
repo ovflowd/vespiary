@@ -1,4 +1,5 @@
 import { inheritContext } from '../queue/continuation.mjs';
+import { toJson } from '../utils.mjs';
 import { recurring } from './consolidation.mjs';
 import {
   independentReviewer,
@@ -10,6 +11,7 @@ import { approve, escalate, requestReview, requestTriage } from './owner.mjs';
 import { outcomes } from './reports.mjs';
 import { failedReview } from './retry.mjs';
 import { roundDecision } from './rounds.mjs';
+import { retireParked, save } from './state.mjs';
 
 /** @import {Context} from './autopilot.mjs' */
 /** @import {Round} from './prompts.mjs' */
@@ -28,6 +30,15 @@ export async function resultText({ deps }, job) {
 /** @param {Context} ctx - Locked series */
 export async function verifyFix(ctx) {
   const { data, work } = ctx;
+  if (data.baseRefreshId === work.id) {
+    return requestReview(ctx);
+  }
+  if (work.metadata.testsOnlyFix === true) {
+    return escalate(
+      ctx,
+      'The fix changed only tests or snapshots. Check that it corrects the reported behavior.'
+    );
+  }
   const prior = data.history.findLast(r => r.reviewedSha);
   if (!prior) {
     return requestReview(ctx);
@@ -55,7 +66,8 @@ export async function verifyFix(ctx) {
     .split(/\r?\n/)
     .filter(line => /^checks:/i.test(line.trim()));
   prior.checksPassed =
-    checks.length === 1 && checks[0].trim() === 'Checks: passed';
+    work.metadata.gatePassed === true ||
+    (checks.length === 1 && checks[0].trim() === 'Checks: passed');
   if (
     !responses.some(item => item.status === 'disputed') &&
     data.history.some(r => r.reviewedSha === work.metadata.commit)
@@ -107,8 +119,26 @@ export async function decide(ctx, job) {
   for (const id of new Set([work.id, ctx.root.id])) {
     await inheritContext(deps, id, new Set([job.id]));
   }
+  if (job.error?.startsWith('blocked: stale base')) {
+    return refreshReview(ctx, job);
+  }
   if (!validReview(sent, job, round)) {
     return failedReview(ctx, job, round);
+  }
+  if (round.findings) {
+    const { verdict, reviewedSha, blockers, minors } = round;
+    Object.assign(job.metadata, {
+      verdict,
+      reviewedSha,
+      blockers,
+      minors,
+      reviewBlocked: blockers.length > 0,
+      classifiedReview: true,
+    });
+    await deps.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+      toJson(job.metadata),
+      job.id,
+    ]);
   }
   data.failures = 0;
   delete data.contractFailures;
@@ -130,6 +160,25 @@ async function afterReview(ctx, job, round) {
   const triage = await recordConvergence(ctx, round);
   if (!round.blockers.length) {
     return approve(ctx, job);
+  }
+  const rounds = ctx.data.history.filter(item => item.reviewedSha);
+  if (
+    ctx.policy.convergence === 'converge' &&
+    ctx.data.roundLimit === undefined &&
+    rounds.length > ctx.policy.softLimit
+  ) {
+    if (ctx.data.softLimitEscalated) {
+      return save(
+        ctx,
+        'blocked',
+        'Review soft limit is still exceeded. Resolve the remaining blockers before requesting another review.'
+      );
+    }
+    ctx.data.softLimitEscalated = true;
+    return escalate(
+      ctx,
+      `Review exceeded its soft limit of ${ctx.policy.softLimit} rounds. ${round.blockers.length} blocker(s) remain. Investigate the remaining root causes before continuing.`
+    );
   }
   if (triage) {
     return requestTriage(ctx);
@@ -165,4 +214,23 @@ function hasSweepCoverage(report, sites) {
   return sites.every(({ location }) =>
     lines.has(`Sweep site: ${location.file}#${location.symbol}`)
   );
+}
+
+/** @param {Context} ctx - Stale series
+ * @param {Job} job - Pinned reviewer */
+export async function refreshReview(ctx, job) {
+  const { data, work } = ctx;
+  delete data.triageId;
+  delete data.triageFailures;
+  delete data.retryAt;
+  data.failures = 0;
+  if (data.baseRefreshId === work.id) {
+    return save(
+      ctx,
+      'blocked',
+      'The target base moved again. Refresh the branch before resuming review.'
+    );
+  }
+  await retireParked(ctx, job);
+  return queueFix(ctx, true);
 }

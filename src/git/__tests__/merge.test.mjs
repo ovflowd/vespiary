@@ -301,10 +301,23 @@ echo ${next} >refs/heads/main
       ['cleanup', 1],
       ['refused', 1],
       ['move', 1],
-      ['lease', 1],
       ['postmove', 0],
       ['exit255', 255],
     ]).get(scenario);
+    if (['delete', 'rewrite', 'exit1'].includes(scenario)) {
+      await verifyTerminal();
+      return;
+    }
+    /** Check deletion or a lost acknowledgement. */
+    async function verifyTerminal() {
+      if (scenario === 'exit1') {
+        return verifyReadBack();
+      }
+      assert.equal(final.entries[0].state, 'retired');
+      const retired = await audit.list({ action: 'merge.retired' });
+      assert.equal(retired.length, 1);
+      return;
+    }
     if (status !== undefined) {
       await verifyPause();
       return;
@@ -380,7 +393,8 @@ echo ${next} >refs/heads/main
         /needs reconciliation/
       );
     }
-    if (scenario === 'exit1') {
+    /** Verify the remote after a lost push acknowledgement. */
+    async function verifyReadBack() {
       assert.equal(cleanupState, 'landed');
       const reason = 'landed (read-back), git exit 1';
       assert.equal(final.entries[0].state, 'landed', final.entries[0].reason);
@@ -567,7 +581,7 @@ echo ${next} >refs/heads/main
       assert.deepEqual(drained, []);
       return;
     }
-    assert.equal(sha, scenario === 'diverge' ? moved : base);
+    assert.equal(sha, ['diverge', 'lease'].includes(scenario) ? moved : base);
     assert.equal(final.entries[0].approved, undefined);
     t.clock.advance(60000);
     await tick(ctx);

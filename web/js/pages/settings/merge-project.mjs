@@ -29,7 +29,7 @@ import {
 /** @import {Patch} from '../../lib/policy-draft.mjs' */
 
 const queueGroups = {
-  Enrollment: ['baseBranches', 'queueReviewedWork'],
+  Enrollment: ['baseBranches', 'queueReviewedWork', 'staleDays'],
   Approval: ['approvalMode', 'approvalHours'],
   Safety: [
     'requireSignature',

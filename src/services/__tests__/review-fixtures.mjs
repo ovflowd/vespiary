@@ -42,3 +42,15 @@ async function finish(t, text, metadata = { baseCommit: head }) {
 }
 
 export { setup, finish, by, head, next, approved, defect, note, changes };
+
+/** @param {TestServices} t - Test store
+ * @param {number} delay - Backoff in milliseconds */
+export async function awaitRetry(t, delay) {
+  const { reviews, queue } = t.services;
+  t.clock.advance(delay - 1);
+  await reviews.tick();
+  const early = await queue.lease({ nodeId: 'node' });
+  assert.equal(early, null);
+  t.clock.advance(1);
+  await reviews.tick();
+}

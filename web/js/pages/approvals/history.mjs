@@ -84,7 +84,10 @@ const HistoryRow = ({ approval, check }) => {
             />`
       }
     </td>
-    <td class="nowrap"><${Time} at=${approval.decidedAt} /></td>
+    <td class="nowrap">
+      <${Time} at=${approval.decidedAt} />
+      ${approval.decidedVia === 'standing-rule' && html`<div class="small">Approved by standing rule</div>`}
+    </td>
   </tr>`;
 };
 

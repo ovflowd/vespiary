@@ -1,4 +1,7 @@
+import { useState } from 'preact/hooks';
+
 import { confirmAction } from '../components/dialog.mjs';
+import { FilterChips } from '../components/filter-chips.mjs';
 import { ProjectLink } from '../components/project-link.mjs';
 import { RowAction } from '../components/row-actions.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
@@ -13,7 +16,7 @@ import { html } from '../lib/html.mjs';
 import { afterRow } from '../lib/list-focus.mjs';
 import { mergeEntries } from '../lib/merge-queue.mjs';
 import { isAdmin } from '../lib/rights.mjs';
-import { href, location } from '../lib/router.mjs';
+import { href } from '../lib/router.mjs';
 import { signIn } from '../lib/session.mjs';
 import {
   MergeTable,
@@ -60,13 +63,28 @@ function MergeLane({ lane, project, approvals, reload }) {
   const blocked = all.some(needsReconciliation);
   const paused = blocked || lane.paused;
   const landing = all.some(e => e.state === 'landing');
-  const entries = all.filter(e =>
-    approvals
-      ? e.state === 'needs decision'
-      : !['landed', 'landed-equivalent'].includes(e.state)
-  );
-  const history = all.filter(e =>
-    ['landed', 'landed-equivalent'].includes(e.state)
+  const [filter, setFilter] = useState('Active');
+  const retired = /** @type {any[]} */ (lane.entries)
+    .filter(e => e.category === 'Retired')
+    .map(e => ({ ...e, commitRoot: lane.commitRoot, target: lane.base }));
+  const live = all.filter(e => e.category !== 'Retired');
+  let entries =
+    filter === 'Retired'
+      ? retired
+      : live.filter(e => filter === 'Active' || e.category === filter);
+  if (approvals) {
+    entries = live.filter(e => e.state === 'needs decision');
+  }
+  const chips = ['Active', 'Waiting', 'Landing', 'Failed', 'Retired'].map(
+    value => ({
+      value,
+      label: value,
+      detail:
+        value === 'Active'
+          ? live.length
+          : lane.entries.filter((/** @type {any} */ e) => e.category === value)
+              .length,
+    })
   );
   const run = commands(lane, reload);
   const automatic = lane.automatic
@@ -89,28 +107,8 @@ function MergeLane({ lane, project, approvals, reload }) {
     <${Toolbar}
       ...${{ lane, project, paused, landing, blocked, approvals, run, toggle, entries }}
     />
-    ${
-      entries.length
-        ? html`<${MergeTable} ...${table} entries=${entries} />`
-        : !approvals &&
-          html`<${Empty} title="Nothing in the queue"
-            ><p>
-              Automatically queue reviewed work for integration into
-              ${lane.base}.
-            </p>
-            ${lane.automatic ? 'Automatic queuing is on.' : toggle}<//
-          >`
-    }
-    ${
-      !approvals &&
-      history.length > 0 &&
-      html`<details
-        open=${history.some(e => location.value.query.get('entry') === e.id && location.value.query.get('base') === lane.base)}
-      >
-        <summary>Landed (${history.length})</summary>
-        <${MergeTable} ...${table} entries=${history} history />
-      </details>`
-    }
+    ${!approvals && html`<div class="row merge-toolbar"><${FilterChips} label="Queue status" chips=${chips} value=${filter} onChange=${setFilter}/></div>`}
+    ${entries.length ? html`<${MergeTable} key=${filter} ...${table} entries=${entries} history=${filter === 'Retired'} />` : !approvals && html`<${Empty} title=${filter === 'Active' ? 'Nothing in the queue' : 'No matching entries'}>${filter === 'Active' && !lane.automatic && toggle}<//>`}
   <//>`;
 }
 /** @param {{resource:any,projects:any[]}} props - Shared queue data */

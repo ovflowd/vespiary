@@ -138,3 +138,24 @@ export const requestDraft = key => {
 /** Resume a draft previously moved to the dock before starting a new request. */
 export const composerKey = () =>
   requestDraft('migrated-chat').hasContent ? 'migrated-chat' : 'compose';
+
+/** @param {string} ref - Decision reference */
+export const decisionDraft = ref => requestDraft(`approval:${ref}`);
+
+/** Keep decisions with unsent notes open for individual submission.
+ * @param {Map<string,string>} selection - Selected approval IDs and references */
+export function partitionApprovalBatch(selection) {
+  const ids = [];
+  const skipped = [];
+  for (const [id, ref] of selection) {
+    if (decisionDraft(ref).text) {
+      skipped.push({
+        ref,
+        reason: 'Submit or clear the unsent decision note first.',
+      });
+    } else {
+      ids.push(id);
+    }
+  }
+  return { ids, skipped };
+}

@@ -134,8 +134,10 @@ it('confines a parent review and npm ci to a private commit export', async t => 
   git(source, ['add', '.']);
   git(source, ['commit', '-m', 'tiny']);
   const commit = git(source, ['rev-parse', 'HEAD']);
+  git(source, ['checkout', '-q', '-b', 'later']);
   await writeFile(join(source, 'README.md'), 'newer');
   git(source, ['commit', '-am', 'later']);
+  git(source, ['checkout', '-q', '-']);
   await h.services.projects.create({
     name: 'local',
     sourceKind: 'path',

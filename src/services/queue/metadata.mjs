@@ -17,6 +17,7 @@ export const initialMetadata = input => {
   delete metadata.fallback;
   delete metadata.model;
   delete metadata.verdict;
+  delete metadata.classifiedReview;
   delete metadata.reviewedSha;
   delete metadata.blockers;
   delete metadata.minors;

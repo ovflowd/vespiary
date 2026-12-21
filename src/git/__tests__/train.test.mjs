@@ -3,8 +3,10 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import { backfill } from '#store/migrations/063_merge_queue.mjs';
 import { createTestServices } from '#test/services.mjs';
 
+import { validateIntegration } from '../evidence.mjs';
 import { control, readLane } from '../merge.mjs';
 import { processProject } from '../processor.mjs';
 import { incidents } from '../queue-alerts.mjs';
@@ -42,12 +44,12 @@ async function setup(t) {
   /** @param {string} [commit] - Reviewed revision
    * @param {string} [branch] - Published branch
    * @param {string|null} [baseCommit] - Original checkout
-   * @param {string} [parentId] - Continued work */
+   * @param {{parentId?:string,depends?:string[]}} [links] - Continued work and queue dependencies */
   async function add(
     commit = head,
     branch = 'topic',
     baseCommit = repo.base,
-    parentId
+    { parentId, depends } = {}
   ) {
     const work = await queue.enqueue({ ...input, branch, parentId }, actor);
     await finish('Done', {
@@ -61,7 +63,7 @@ async function setup(t) {
       actor
     );
     await finish('APPROVED', { baseCommit: commit });
-    await control(ctx, { action: 'add', id: work.id }, 'owner', true);
+    await control(ctx, { action: 'add', id: work.id, depends }, 'owner', true);
     return work.id;
   }
   /** @param {string} [id] - Select the processed entry */
@@ -70,7 +72,7 @@ async function setup(t) {
     const lane = await readLane(ctx, p);
     return lane.entries.find(e => e.id === id) ?? lane.entries[0];
   }
-  return { ...repo, add, finish, step, ctx, input, actor };
+  return { ...repo, p, add, finish, step, ctx, input, actor };
 }
 /** @param {import('#test/types.d.ts').TestServices} t - Fixture */
 async function patches(t) {
@@ -199,7 +201,9 @@ it('preserves independently reviewed deletions across fixOf links', async () => 
     if (path === 'enrollment') {
       await run('branch', '-f', 'main', tip);
     }
-    await add(head, 'topic', path === 'uncertain' ? base : reviewed, parent.id);
+    await add(head, 'topic', path === 'uncertain' ? base : reviewed, {
+      parentId: parent.id,
+    });
     if (path === 'report') {
       await step();
       await finish('INTEGRATED\nEQUIVALENCE: COMPLETE', {
@@ -219,7 +223,7 @@ it('preserves independently reviewed deletions across fixOf links', async () => 
   }
 });
 
-it('requires a complete report and verified tree at the execution tip', async () => {
+it('prefers independent tree verification over integration reports', async () => {
   const complete = 'INTEGRATED\nEQUIVALENCE: COMPLETE';
   for (const [report, present, accepted] of /** @type {const} */ ([
     [
@@ -247,7 +251,7 @@ it('requires a complete report and verified tree at the execution tip', async ()
       commits: 0,
     });
     const done = await step();
-    assert.equal(done.state, accepted ? 'landed-equivalent' : 'failed');
+    assert.equal(done.state, present ? 'landed-equivalent' : 'failed');
     if (accepted) {
       assert.equal(done.observedBase, moved);
       assert.ok(
@@ -284,7 +288,7 @@ it('backs off checkout mismatches independently of candidate retries', async () 
     { baseCommit: base }
   );
   const failed = await step();
-  assert.equal(failed.state, 'failed');
+  assert.equal(failed.state, 'waiting');
 });
 it('retries a transient login failure silently', async () => {
   await using t = await createTestServices();
@@ -304,11 +308,10 @@ it('retries a transient login failure silently', async () => {
     false
   );
 });
-it('refuses duplicate branches and sweeps a waiting ancestor', async () => {
+it('sweeps a waiting ancestor', async () => {
   await using t = await createTestServices();
-  const { add, step, run, head, moved } = await setup(t);
+  const { add, step, run, head } = await setup(t);
   await add();
-  await assert.rejects(add(moved), /branch/i);
   await run('branch', '-f', 'main', head);
   const done = await step();
   assert.equal(done.state, 'landed-equivalent');
@@ -317,9 +320,9 @@ it('refuses duplicate branches and sweeps a waiting ancestor', async () => {
     t.eventsOf('alert').some(e => e.data.resolves === 'review.autopilot')
   );
 });
-it('refuses an equivalent patch with another commit id', async () => {
+it('records an equivalent patch with another commit id at admission', async () => {
   await using t = await createTestServices();
-  const { add, run, base } = await setup(t);
+  const { add, step, run, base } = await setup(t);
   const blob = await run('hash-object', '-w', '/dev/null');
   await run('read-tree', base);
   await run('update-index', '--add', '--cacheinfo', '100644', blob, 'new');
@@ -328,13 +331,17 @@ it('refuses an equivalent patch with another commit id', async () => {
   const b = await run('commit-tree', tree, '-p', base, '-m', 'b');
   await run('branch', '-f', 'main', a);
   await run('branch', '-f', 'topic', b);
-  await assert.rejects(add(b), /already/i);
+  await add(b);
+  const equivalent = await step();
+  assert.equal(equivalent.state, 'landed-equivalent');
+  assert.equal(equivalent.candidate, a);
 });
 
 it('raises one account incident after three attempts and clears it on removal', async () => {
   await using t = await createTestServices();
-  const { ctx, add, step, finish, base, moved } = await setup(t);
+  const { ctx, add, step, finish, base, moved, run } = await setup(t);
   const first = await add();
+  await run('branch', 'other', moved);
   const second = await add(moved, 'other');
   for (const id of [first, second]) {
     await step(id);
@@ -415,7 +422,7 @@ it('warns again when a retried failure needs reconciliation', async () => {
   assert.match(String(warnings[1].data.text), /unknown: verify/);
 });
 
-it('rebuilds after repeated target advances and stops at the time limit', async () => {
+it('rebuilds after repeated target advances without a time limit', async () => {
   await using t = await createTestServices();
   const { add, step, finish, base, run } = await setup(t);
   await add();
@@ -436,7 +443,230 @@ it('rebuilds after repeated target advances and stops at the time limit', async 
     tip = moved;
   }
   t.clock.advance(1800000);
+  const retry = await step();
+  assert.equal(retry.state, 'rebasing');
+  const job = await t.services.jobs.get(String(retry.integration));
+  assert.equal(job.metadata.deterministic, true);
+  assert.equal(job.metadata.reviewedBase, base);
+  for (const boundary of [undefined, tip]) {
+    job.metadata.reviewedBase = boundary;
+    assert.throws(
+      () => validateIntegration(job, retry, 'source', 'squash'),
+      /reviewed squash range/
+    );
+  }
+});
+
+it('links successive approved heads and retains just one live round', async () => {
+  await using t = await createTestServices();
+  const { add, step, run, moved, ctx } = await setup(t);
+  const first = await add();
+  await run('branch', 'fix', moved);
+  const second = await add(moved, 'fix', undefined, { parentId: first });
+  const old = await step(first);
+  assert.equal(old.state, 'superseded');
+  assert.equal(old.supersededBy, second);
+  const next = await step(second);
+  assert.equal(next.state, 'rebasing');
+  await assert.rejects(
+    control(ctx, { action: 'add', id: first }, 'owner', true),
+    /Already queued|Superseded/
+  );
+});
+
+it('retires stale approvals once with an audit record', async () => {
+  await using t = await createTestServices();
+  const { add, step } = await setup(t);
+  await add();
+  t.clock.advance(31 * 86400000);
+  const old = await step();
+  assert.equal(old.state, 'retired');
+  await step();
+  const audit = await t.services.audit.list({ action: 'merge.retired' });
+  assert.equal(audit.length, 1);
+});
+
+it('queues a single repair only for verified squash conflicts', async () => {
+  for (const conflict of [true, false]) {
+    await using t = await createTestServices();
+    const { add, step, finish, base, run, reviewed, different } =
+      await patches(t);
+    await add(reviewed);
+    await step();
+    await run('branch', '-f', 'main', different);
+    await finish('INTEGRATED', { baseCommit: base });
+    await step();
+    t.clock.advance(5000);
+    const retry = await step();
+    const job = await t.services.jobs.get(String(retry.integration));
+    assert.equal(job.metadata.deterministic, true);
+    const result = await run(
+      'merge-tree',
+      '--write-tree',
+      `--merge-base=${base}`,
+      'HEAD',
+      conflict ? reviewed : 'missing'
+    ).catch(error => error.message);
+    await finish(result, { baseCommit: different });
+    const failed = await step();
+    assert.equal(failed.state, 'failed');
+    assert.equal(Boolean(failed.fix), conflict, result);
+    const again = await step();
+    assert.equal(again.fix, failed.fix);
+  }
+});
+
+it('retires a pending entry when the latest reviewer requests changes', async () => {
+  await using t = await createTestServices();
+  const { add, step, input, actor, finish, head } = await setup(t);
+  const id = await add();
+  await t.services.queue.enqueue(
+    { ...input, parentId: id, kind: 'review', mode: 'ro' },
+    actor
+  );
+  await finish('CHANGES REQUESTED\nBLOCKER: data loss', { baseCommit: head });
+  const old = await step();
+  assert.equal(old.state, 'retired');
+  assert.equal(old.integration, undefined);
+});
+
+it('detects a two-commit change squashed onto main after integration failed', async () => {
+  await using t = await createTestServices();
+  const { add, step, run, base, reviewed, finish } = await patches(t);
+  const blob = await run('hash-object', '-w', '/dev/null');
+  await run('read-tree', reviewed);
+  await run('update-index', '--add', '--cacheinfo', '100644', blob, 'second');
+  const tree = await run('write-tree');
+  const head = await run('commit-tree', tree, '-p', reviewed, '-m', 'second');
+  const squash = await run('commit-tree', tree, '-p', base, '-m', 'both');
+  await run('branch', '-f', 'topic', head);
+  await add(head);
+  await step();
+  await finish('BLOCKER', { baseCommit: base });
   const failed = await step();
   assert.equal(failed.state, 'failed');
-  assert.match(String(failed.reason), /30 minutes/);
+  await run('branch', '-f', 'main', squash);
+  const done = await step();
+  assert.equal(done.state, 'landed-equivalent');
+  assert.equal(done.observedBase, squash);
 });
+
+for (const depth of [1, 2]) {
+  it(`rejects cyclic supersession at dependency depth ${depth}`, async () => {
+    await using t = await createTestServices();
+    const { add, run, ctx, p, base, moved, step } = await setup(t);
+    const first = await add();
+    let parent = first;
+    const tree = await run('rev-parse', `${base}^{tree}`);
+    for (let i = 0; i < depth; i++) {
+      const branch = `dep${i}`;
+      const head = await run('commit-tree', tree, '-p', base, '-m', branch);
+      await run('branch', branch, head);
+      parent = await add(head, branch, base, { depends: [parent] });
+    }
+    const before = await readLane(ctx, p);
+    await run('branch', 'fix', moved);
+    await assert.rejects(
+      add(moved, 'fix', base, { parentId: first, depends: [parent] }),
+      /dependency cycle/
+    );
+    const after = await readLane(ctx, p);
+    assert.deepEqual(after, before);
+    const original = before.entries.find(e => e.id === first);
+    assert.ok(original);
+    original.depends = [parent];
+    await t.services.kv.set('merge.queue', before.key, before);
+    const legacy = await step(first);
+    assert.equal(legacy.state, 'failed');
+    assert.match(String(legacy.reason), /dependency cycle/);
+  });
+}
+
+for (const scenario of [
+  'approved',
+  'blocker',
+  'owner override',
+  'triage override',
+  'wrong head',
+  'wrong work',
+  'wrong review',
+  'wrong checkout',
+]) {
+  it(`upgrades queued convergence evidence: ${scenario}`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p, head, input, actor, finish, step, base } = await setup(t);
+    const { projects, queue, reviews, jobs } = t.services;
+    await projects.update(p.id, {
+      providerOverrides: {
+        review: { enabled: true, convergence: 'converge' },
+        land: { enabled: true },
+      },
+    });
+    const work = await queue.enqueue({ ...input, branch: 'topic' }, actor);
+    await finish('Done', {
+      commit: head,
+      baseCommit: base,
+      pushed: true,
+      mergeBranch: 'topic',
+    });
+    await reviews.tick();
+    const report = JSON.stringify({
+      version: 1,
+      head,
+      status: 'complete',
+      findings: [],
+    });
+    await finish(['Checked', '```vespiary-review', report, '```'].join('\n'), {
+      baseCommit: head,
+    });
+    await reviews.tick();
+    await control(ctx, { action: 'add', id: work.id }, 'owner', true);
+    const review = await jobs.latestReview(work.id);
+    assert.ok(review);
+    const metadata = review.metadata;
+    delete metadata.classifiedReview;
+    metadata.verdict = 'review failed';
+    metadata.reviewedSha = null;
+    if (scenario === 'wrong checkout') {
+      metadata.baseCommit = base;
+    }
+    await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+      JSON.stringify(metadata),
+      review.id,
+    ]);
+    const root = await t.store.get('SELECT review_data FROM jobs WHERE id=?', [
+      work.id,
+    ]);
+    const data = JSON.parse(root?.review_data);
+    const round = data.history.at(-1);
+    if (scenario === 'blocker') {
+      round.findings = [{ blocks: true }];
+    }
+    if (scenario.endsWith('override')) {
+      round.verdict = 'CHANGES REQUESTED';
+      round.blockers = ['Unresolved finding'];
+      round.findings = [{ blocks: true }];
+      if (scenario === 'owner override') {
+        data.ownerDecision = 'ship';
+      } else {
+        data.triagedBy = 'triage';
+      }
+    }
+    if (scenario === 'wrong head') {
+      round.head = base;
+    }
+    if (scenario === 'wrong work') {
+      round.workId = review.id;
+    }
+    if (scenario === 'wrong review') {
+      round.reviewId = work.id;
+    }
+    await t.store.run('UPDATE jobs SET review_data=? WHERE id=?', [
+      JSON.stringify(data),
+      work.id,
+    ]);
+    await backfill(t.store);
+    const entry = await step(work.id);
+    assert.equal(entry.state, scenario === 'approved' ? 'rebasing' : 'retired');
+  });
+}

@@ -4702,6 +4702,311 @@
         "x-vespiary-projects": "scoped"
       }
     },
+    "/api/v1/approvals/bulk-approve": {
+      "post": {
+        "operationId": "bulkApprove",
+        "tags": [
+          "Approvals"
+        ],
+        "summary": "Approve selected pending approvals with their default options",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens are refused.\n\nRequires a fresh owner passkey session or the local admin socket. Returns approved references and skipped items with reasons.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "minItems": 1,
+                    "maxItems": 10000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  }
+                },
+                "required": [
+                  "ids"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/standing-approvals": {
+      "get": {
+        "operationId": "listStandingApprovals",
+        "tags": [
+          "Approvals"
+        ],
+        "summary": "List standing approvals",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens are refused.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "createStandingApproval",
+        "tags": [
+          "Approvals"
+        ],
+        "summary": "Authorize a standing approval as an owner",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens are refused.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "reviewer-failed",
+                      "structured-invalid",
+                      "round-limit"
+                    ]
+                  },
+                  "projectIds": {
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  },
+                  "maxRounds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000
+                  },
+                  "expiresAt": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 253402300799999
+                  },
+                  "ownerId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "kind",
+                  "projectIds",
+                  "maxRounds",
+                  "expiresAt"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/standing-approvals/{ref}": {
+      "post": {
+        "operationId": "editStandingApproval",
+        "tags": [
+          "Approvals"
+        ],
+        "summary": "Replace a standing approval as an owner",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens are refused.",
+        "parameters": [
+          {
+            "name": "ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "reviewer-failed",
+                      "structured-invalid",
+                      "round-limit"
+                    ]
+                  },
+                  "projectIds": {
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  },
+                  "maxRounds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000
+                  },
+                  "expiresAt": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 253402300799999
+                  },
+                  "ownerId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "kind",
+                  "projectIds",
+                  "maxRounds",
+                  "expiresAt"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      },
+      "delete": {
+        "operationId": "revokeStandingApproval",
+        "tags": [
+          "Approvals"
+        ],
+        "summary": "Revoke a standing approval",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens are refused.",
+        "parameters": [
+          {
+            "name": "ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/approvals/{ref}/approve": {
       "post": {
         "operationId": "approveApproval",
@@ -7258,6 +7563,12 @@
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 100
+                      },
+                      "staleDays": {
+                        "default": 30,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 3650
                       },
                       "queueFixOnFailure": {
                         "default": false,
@@ -10939,7 +11250,7 @@
           "File remotes"
         ],
         "summary": "Add a file remote",
-        "description": "Owner dashboard session or local owner socket. Bearer tokens cannot acknowledge terms.\n\nA key or password goes in, never out. An SSH remote is unusable until an admin pins its host key.",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens are refused.\n\nA key or password goes in, never out. An SSH remote is unusable until an admin pins its host key.",
         "requestBody": {
           "required": true,
           "content": {
@@ -12154,7 +12465,7 @@
           "Providers"
         ],
         "summary": "Pull a local model onto a node",
-        "description": "Owner dashboard session or local owner socket. Bearer tokens cannot acknowledge terms.\n\nStarts the pull in the background on this node, or on `node` (a satellite, over its tunnel) and answers 202 with it and the node; `GET /models` shows its progress. Pulling a model that is already being pulled answers with that pull. MLX models download into the Hugging Face cache through `mlx_lm.generate`. Audited as `models.pull`.",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens are refused.\n\nStarts the pull in the background on this node, or on `node` (a satellite, over its tunnel) and answers 202 with it and the node; `GET /models` shows its progress. Pulling a model that is already being pulled answers with that pull. MLX models download into the Hugging Face cache through `mlx_lm.generate`. Audited as `models.pull`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -12334,7 +12645,7 @@
           "Providers"
         ],
         "summary": "Add a provider account",
-        "description": "Owner dashboard session or local owner socket. Bearer tokens cannot acknowledge terms.",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens are refused.",
         "requestBody": {
           "required": true,
           "content": {
@@ -14014,7 +14325,7 @@
           "Chat"
         ],
         "summary": "Add a chat channel",
-        "description": "Owner dashboard session or local owner socket. Bearer tokens cannot acknowledge terms.\n\nWithout an `id`, takes the platform name, then `<platform>-2` and so on.",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens are refused.\n\nWithout an `id`, takes the platform name, then `<platform>-2` and so on.",
         "requestBody": {
           "required": true,
           "content": {
@@ -15288,7 +15599,7 @@
           "Integrations"
         ],
         "summary": "Request a single-use terms challenge",
-        "description": "Owner dashboard session or local owner socket. Bearer tokens cannot acknowledge terms.\n\nReturns challengeId, kind, termsVersion and expiresAt (epoch milliseconds). For software installs, acknowledgedVersion identifies an existing owner review when available. Submit challengeId with the reviewed version and accepted=true from the same session within ten minutes. Reuse returns 409.",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens are refused.\n\nReturns challengeId, kind, termsVersion and expiresAt (epoch milliseconds). For software installs, acknowledgedVersion identifies an existing owner review when available. Submit challengeId with the reviewed version and accepted=true from the same session within ten minutes. Reuse returns 409.",
         "requestBody": {
           "required": true,
           "content": {
@@ -15339,7 +15650,7 @@
           "Integrations"
         ],
         "summary": "Accept terms for a standalone installation",
-        "description": "Owner dashboard session or local owner socket. Bearer tokens cannot acknowledge terms.\n\nRecords the owner’s acknowledgement before installing local software.",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens are refused.\n\nRecords the owner’s acknowledgement before installing local software.",
         "requestBody": {
           "required": true,
           "content": {
@@ -15405,7 +15716,7 @@
           "Integrations"
         ],
         "summary": "Accept current integration terms",
-        "description": "Owner dashboard session or local owner socket. Bearer tokens cannot acknowledge terms.\n\nAn owner acknowledges the current terms for an existing integration. Runner pools also accept `runner:<id>`. Standalone install notices use `install:<kind>`. Bearer tokens cannot accept.",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens are refused.\n\nAn owner acknowledges the current terms for an existing integration. Runner pools also accept `runner:<id>`. Standalone install notices use `install:<kind>`. Bearer tokens cannot accept.",
         "parameters": [
           {
             "name": "id",
@@ -15787,7 +16098,7 @@
           "Git"
         ],
         "summary": "Add a git account",
-        "description": "Owner dashboard session or local owner socket. Bearer tokens cannot acknowledge terms.\n\nWith its `secret`, or `generate: true` for an SSH key.",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens are refused.\n\nWith its `secret`, or `generate: true` for an SSH key.",
         "requestBody": {
           "required": true,
           "content": {
@@ -16131,7 +16442,7 @@
           "Git"
         ],
         "summary": "Start a device sign-in",
-        "description": "Owner dashboard session or local owner socket. Bearer tokens cannot acknowledge terms.\n\nAnswers the code and the link to enter it at; a 400 when the host gives no HTTPS link on its own host and port. `method: cli` runs gh (GitHub) or glab (GitLab) on this node instead of an app's OAuth device flow, with no client id except on a self-managed GitLab that lacks glab's own OAuth application: its login stays in a directory of its own, and the account reads its token from there; a 503 when the CLI cannot start or shows no code. Only the token or session that started it reads it.",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens are refused.\n\nAnswers the code and the link to enter it at; a 400 when the host gives no HTTPS link on its own host and port. `method: cli` runs gh (GitHub) or glab (GitLab) on this node instead of an app's OAuth device flow, with no client id except on a self-managed GitLab that lacks glab's own OAuth application: its login stays in a directory of its own, and the account reads its token from there; a 503 when the CLI cannot start or shows no code. Only the token or session that started it reads it.",
         "requestBody": {
           "required": true,
           "content": {
@@ -20742,7 +21053,7 @@
           "Runners"
         ],
         "summary": "Add a runner pool",
-        "description": "Owner dashboard session or local owner socket. Bearer tokens cannot acknowledge terms.\n\nStopped until it is started. A Codex pool takes no secret, since each instance signs in on its own, and answers 409 while Codex runners are off.",
+        "description": "Owner dashboard session or local owner socket. Bearer tokens are refused.\n\nStopped until it is started. A Codex pool takes no secret, since each instance signs in on its own, and answers 409 while Codex runners are off.",
         "requestBody": {
           "required": true,
           "content": {

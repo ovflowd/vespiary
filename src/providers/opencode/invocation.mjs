@@ -50,9 +50,7 @@ const runArgs = (opts, run, v1) => [
   OPENCODE_FLAGS.json,
   ...standaloneFlags(v1),
   ...(run.model ? [OPENCODE_FLAGS.model, run.model] : []),
-  ...(run.kind === 'headless' && opts.sessionId
-    ? [OPENCODE_FLAGS.session, opts.sessionId]
-    : []),
+  ...(opts.sessionId ? [OPENCODE_FLAGS.session, opts.sessionId] : []),
 ];
 
 /**

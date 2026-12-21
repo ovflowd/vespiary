@@ -4,11 +4,13 @@ import { digest } from '#git/queue-policy.mjs';
 import { landingHead, readLane } from '#git/queue-state.mjs';
 import { sweepSites } from '#src/review/convergence.mjs';
 
+import { record } from '../audit.mjs';
 import { toJob } from '../job-model.mjs';
 import { setValue } from '../kv.mjs';
 import { latestRound } from '../merge-policy.mjs';
 import { assertReviewActive } from '../queue/review-stop.mjs';
 import { lockJob } from '../queue/rows.mjs';
+import { matchingRule } from '../standing-approvals.mjs';
 import { fromJson } from '../utils.mjs';
 import { canShipAfterTriage } from './convergence.mjs';
 import {
@@ -21,7 +23,7 @@ import { fileFollowups } from './followups.mjs';
 import { enrollOnApproval, policyFor } from './policy.mjs';
 import { summary } from './prompts.mjs';
 import { decisionDetails } from './rounds.mjs';
-import { save } from './state.mjs';
+import { resetFailures, save } from './state.mjs';
 import { sha } from './verdict.mjs';
 
 /** @import {Context,Series} from './autopilot.mjs' */
@@ -151,12 +153,47 @@ export async function assertOwnerChoice(deps, approval, decision) {
 }
 
 /** @param {Context} ctx - Locked work
- * @param {string} reason - Escalation trigger */
+ * @param {string} reason - Escalation trigger
+ * @returns {Promise<void>} */
 export async function escalate(ctx, reason) {
   const { deps, data, work, root } = ctx;
+  const actions = await available(ctx);
+  let rule;
+  if (
+    actions.another &&
+    (!work.metadata.mergeSource ||
+      work.metadata.mergeSource === digest(ctx.project.source)) &&
+    work.projectId === root.projectId &&
+    data.history.length <
+      Math.min(data.standingLimit ?? Infinity, ctx.policy.maxTotalRounds)
+  ) {
+    rule = await matchingRule(
+      deps,
+      reason,
+      work.projectId,
+      data.history.length
+    );
+  }
+  const approval = await ownerRequest(ctx, reason, actions, rule?.id);
+  data.approvalId = approval.id;
+  data.reason = reason;
+  await save(
+    ctx,
+    'needs owner',
+    rule ? undefined : 'Review stuck: owner decision required'
+  );
+  if (rule) {
+    await applyStandingApproval(ctx, approval, rule, actions.another);
+  }
+}
+
+/** @param {Context} ctx - Locked work
+ * @param {string} reason - Escalation trigger
+ * @param {Awaited<ReturnType<typeof available>>} actions - Eligible choices
+ * @param {string} [ruleId] - Matching authorization */
+function ownerRequest({ deps, data, work, root }, reason, actions, ruleId) {
   const history = summary(data.history);
   const head = work.metadata.commit;
-  const actions = await available(ctx);
   const choices = [
     ...(actions.land ? ['land'] : []),
     ...(actions.another ? ['another', 'three'] : []),
@@ -174,7 +211,7 @@ export async function escalate(ctx, reason) {
       })[choice]
   );
   const details = decisionDetails(data, Boolean(actions.another));
-  const approval = await deps.approvals.create(
+  return deps.approvals.create(
     {
       kind: 'approval',
       requestedBy: 'review-autopilot',
@@ -183,6 +220,7 @@ export async function escalate(ctx, reason) {
       summary: `${reason} Blockers: ${details.trend.slice(-20).join(' → ') || 'unknown'}. ${details.recommendation} Review ${work.branch} at ${head}. Choices: ${options.join(', ')}.`,
       detail: {
         ...details,
+        ...(ruleId && { standingRuleId: ruleId }),
         history,
         workId: work.id,
         head,
@@ -194,11 +232,45 @@ export async function escalate(ctx, reason) {
         triage: data.history.at(-1)?.triage,
       },
     },
-    { system: true }
+    { system: true, silent: Boolean(ruleId) }
   );
-  data.approvalId = approval.id;
-  data.reason = reason;
-  await save(ctx, 'needs owner', 'Review stuck: owner decision required');
+}
+
+/** @param {Context} ctx - Locked work
+ * @param {Approval} approval - Original approval request
+ * @param {NonNullable<Awaited<ReturnType<typeof matchingRule>>>} rule - Authorizing rule
+ * @param {'fix'|'review'|undefined} action - Next work
+ * @returns {Promise<void>} */
+async function applyStandingApproval(ctx, approval, rule, action) {
+  const { deps, data } = ctx;
+  await deps.approvals.decide(approval.id, {
+    approve: true,
+    by: `person:${rule.ownerId}`,
+    principal: rule.ownerId,
+    roles: ['owner'],
+    via: 'standing-rule',
+    reviewChoice: 'another',
+  });
+  await record(deps, {
+    actor: `person:${rule.ownerId}`,
+    actorPersonId: rule.ownerId,
+    via: 'daemon',
+    action: 'approval.standing-rule',
+    target: approval.ref,
+    data: { rule, request: approval, rounds: data.history.length },
+  });
+  delete data.approvalId;
+  delete data.reason;
+  data.standingLimit = Math.min(
+    data.standingLimit ?? Infinity,
+    rule.maxRounds,
+    ctx.policy.maxTotalRounds
+  );
+  if (rule.kind === 'round-limit') {
+    return action === 'fix' ? queueFix(ctx) : requestReview(ctx, true);
+  }
+  resetFailures(data);
+  return requestReview(ctx, true);
 }
 
 /** @param {Context} ctx - Locked work
@@ -212,7 +284,10 @@ export async function approve(ctx, job, owner) {
     data.ownerDecision = owner;
     data.followUps = [...new Set(data.history.flatMap(round => round.minors))];
   }
-  if (enrollOnApproval(policy, owner)) {
+  if (
+    data.history.at(-1)?.verdict === 'APPROVED' &&
+    enrollOnApproval(policy, owner)
+  ) {
     await setValue(deps, {
       namespace: 'merge.reviews',
       key: `${job.finishedAt}-${job.id}`,
@@ -228,7 +303,11 @@ export async function approve(ctx, job, owner) {
   const reason = data.triagedBy
     ? 'Automatically approved after independent release triage. '
     : '';
-  await save(ctx, 'approved', `${reason}Ready to land`);
+  const status =
+    data.history.at(-1)?.verdict === 'APPROVED'
+      ? 'Ready to land'
+      : 'Merge queue requires a fresh approved review';
+  await save(ctx, 'approved', `${reason}${status}`);
 }
 
 /** Consume an owner decision once, under the same lock as its next action.
@@ -281,8 +360,8 @@ function continueAfterDecision(ctx, actions, approval) {
   data.automatic = false;
   data.roundLimit =
     rounds.length + (approval.detail.choice === 'three' ? 3 : 1);
-  data.failures = 0;
-  delete data.contractFailures;
+  delete data.standingLimit;
+  resetFailures(data);
   const last = rounds.at(-1);
   if (sweep && last) {
     last.sweep = sweepSites(
@@ -307,8 +386,12 @@ export async function requestTriage(ctx) {
 }
 
 /** @param {Context} ctx - Locked work
- * @param {boolean} [retry] - Request a fresh review */
+ * @param {boolean} [retry] - Request a fresh review
+ * @returns {Promise<void>} */
 export async function requestReview(ctx, retry = false) {
+  if (ctx.data.history.length >= (ctx.data.standingLimit ?? Infinity)) {
+    return escalate(ctx, 'Standing approval round limit reached.');
+  }
   const handled = await queueReview(ctx, retry);
   if (!handled) {
     await escalate(

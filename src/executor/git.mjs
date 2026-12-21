@@ -30,6 +30,19 @@ export const gitEnv = env => {
 };
 
 /**
+ * @param {string} [root] - Trusted workspace root
+ * @returns {GitConfigPair[]} Scoped ownership and hook settings for child processes
+ */
+export const workspaceConfig = root =>
+  root
+    ? [
+        ['safe.directory', ''],
+        ['safe.directory', root],
+        ['core.hooksPath', '/dev/null'],
+      ]
+    : [['core.hooksPath', '/dev/null']];
+
+/**
  * git configuration passed through the environment (`GIT_CONFIG_COUNT`,
  * `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>`), for git commands run by a
  * process we do not control the arguments of.
@@ -104,6 +117,21 @@ export const git = async (args, options) => {
   });
   if (result.code === 0) {
     return result.stdout;
+  }
+
+  // merge-tree leaves the index untouched. A conflicted merge exits 1
+  // and prints the resulting tree before any unmerged entries.
+  if (
+    result.code === 1 &&
+    args.some(
+      (arg, i) => arg === 'merge-tree' && args[i + 1] === '--write-tree'
+    ) &&
+    /^[a-f0-9]{40}\n/.test(result.stdout)
+  ) {
+    throw new VespiaryError(
+      'E_INTERNAL',
+      'Reviewed changes conflict with target'
+    );
   }
 
   const password = options.env[ASKPASS_PASSWORD_ENV];

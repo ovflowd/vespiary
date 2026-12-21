@@ -36,6 +36,7 @@ export const landPolicy = z.strictObject({
   pauseOnRedBase: z.boolean().default(false),
   requeueOnMovedBase: z.boolean().default(true),
   maxRetries: z.int().min(0).max(100).default(3),
+  staleDays: z.int().min(1).max(3650).default(30),
   queueFixOnFailure: z.boolean().default(false),
 });
 export const mergeQueueSchema = landPolicy.prefault({});

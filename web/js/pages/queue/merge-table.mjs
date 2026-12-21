@@ -39,6 +39,7 @@ export function iconLink(url, icon, label) {
 /** @param {any} e - Queue entry */
 const removable = e =>
   !needsReconciliation(e) &&
+  e.category !== 'Retired' &&
   !['landing', 'landed', 'landed-equivalent'].includes(e.state);
 
 /** @param {TableProps} props - One lane's active or landed work */
@@ -53,7 +54,7 @@ export function MergeTable(props) {
   const extra = 'merge-extra';
   return html`${bulkActions(selected, { run, lane }, eligible, selection)}
     <${DataTable}
-      caption=${`${(history ? 'Landed on ' : 'Merge queue for ') + lane.name} → ${lane.base}`}
+      caption=${`${(history ? 'History for ' : 'Merge queue for ') + lane.name} → ${lane.base}`}
       columns=${[
         !history
           ? {
@@ -301,20 +302,11 @@ function statusInfo(e, blocked) {
 }
 /** @param {RowProps} props - Job and dependencies
  * @param {boolean} active - Integration in progress */
-function statusCell({ e, lane, index }, active) {
-  const waiting = index >= 0;
+function statusCell({ e }, active) {
   const blocked =
     needsReconciliation(e) ||
     e.state === 'needs decision' ||
-    (waiting &&
-      e.depends.some(
-        (/** @type {string} */ id) =>
-          !lane.entries.some(
-            (/** @type {any} */ item) =>
-              item.id === id &&
-              ['landed', 'landed-equivalent'].includes(item.state)
-          )
-      ));
+    (e.state === 'waiting' && e.status?.startsWith('Blocked'));
   const status = blocked ? 'blocked' : e.state;
 
   const info = statusInfo(e, blocked);
@@ -334,7 +326,9 @@ function statusCell({ e, lane, index }, active) {
         tone=${active ? 'info' : (tones[status] ?? 'neutral')}
         >${status}<//
       >
-      ${e.attempt && html`<small>Attempt ${e.attempt} of ${e.limit}${retry} · ${e.reason}</small>`}
+      ${(e.status || e.reason) && html`<small>${e.status || e.reason}</small>`}
+      ${e.supersededBy && html`<a href=${href(jobPath(e.supersededBy))}>Replacement</a>`}
+      ${e.attempt && html`<small>Attempt ${e.attempt} ${e.limit ? `of ${e.limit}` : ''}${retry}</small>`}
     </td>
   `;
 }
@@ -362,11 +356,12 @@ function rowFields(props) {
   const button = entryButton(props);
   const rank = e.position ? `#${e.position}` : '—';
   const fallback = e.verdict ? 'warn' : 'neutral';
-  const position = history
-    ? html`<code
-        >${e.commitRoot ? html`<a href=${e.commitRoot + e.candidate}>${e.candidate.slice(0, 7)}</a>` : e.candidate.slice(0, 7)}</code
-      >`
-    : rank;
+  const position =
+    history && e.candidate
+      ? html`<code
+          >${e.commitRoot ? html`<a href=${e.commitRoot + e.candidate}>${e.candidate.slice(0, 7)}</a>` : e.candidate.slice(0, 7)}</code
+        >`
+      : rank;
   const reviewed = html`<${ReviewedCommit} entry=${e} />`;
   const verdict = html`<a href=${href(jobPath(e.review))}
       ><${Badge} plain tone=${e.verdict === 'APPROVED' ? 'ok' : fallback}

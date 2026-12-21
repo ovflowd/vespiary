@@ -114,6 +114,8 @@ for (const driver of DRIVERS) {
         '060_review_convergence_mode',
         '061_followup_actions',
         '062_install_receipts',
+        '063_merge_queue',
+        '064_standing_approvals',
       ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
@@ -138,6 +140,43 @@ for (const driver of DRIVERS) {
       });
     }
 
+    it('deduplicates queue rows without losing an uncertain landing', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const { store } = fresh;
+      await migrate(store, {
+        migrations: MIGRATIONS.slice(
+          0,
+          MIGRATIONS.findIndex(m => m.id === '063_merge_queue')
+        ),
+      });
+      const old = {
+        id: 'job',
+        state: 'waiting',
+        reviewedAt: 1,
+        inspected: 'tip',
+      };
+      const entries = [
+        old,
+        { ...old, reviewedAt: 2 },
+        { ...old, id: 'other', state: 'unknown: verify' },
+        { ...old, id: 'other', reviewedAt: 3 },
+      ];
+      await store.run(
+        "INSERT INTO kv(namespace,key,value,updated_at) VALUES ('merge.queue','queue',?,1)",
+        [JSON.stringify({ entries, sweepAt: 12 })]
+      );
+      await migrate(store);
+      const saved = await store.get(
+        "SELECT value FROM kv WHERE namespace='merge.queue' AND key='queue'"
+      );
+      assert.deepEqual(JSON.parse(String(saved?.value)), {
+        entries: [
+          { id: 'job', state: 'waiting', reviewedAt: 2 },
+          { id: 'other', state: 'unknown: verify', reviewedAt: 1 },
+        ],
+      });
+    });
+
     it('adds CI to a database already on main', async () => {
       await using fresh = await createTestStore(driver, { migrate: false });
       const { store } = fresh;
@@ -153,7 +192,7 @@ for (const driver of DRIVERS) {
         '060_review_convergence_mode',
         '061_followup_actions',
       ]);
-      assert.equal(applied.at(-1), '062_install_receipts');
+      assert.equal(applied.at(-1), '064_standing_approvals');
       await store.all('SELECT due FROM ci_watch');
       await store.all('SELECT result FROM ci_results');
     });
@@ -240,7 +279,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '062_install_receipts']
+        ['030_audit_publication', '064_standing_approvals']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -297,6 +336,8 @@ for (const driver of DRIVERS) {
         '060_review_convergence_mode',
         '061_followup_actions',
         '062_install_receipts',
+        '063_merge_queue',
+        '064_standing_approvals',
       ]);
       await store.all('SELECT publication, actor_person_id FROM audit');
       await store.all('SELECT decider_person_id FROM approvals');
@@ -340,7 +381,7 @@ for (const driver of DRIVERS) {
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '062_install_receipts');
+          assert.equal(applied.at(-1), '064_standing_approvals');
         }
         await store.all('SELECT revision FROM projects');
         await store.all(

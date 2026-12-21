@@ -675,3 +675,62 @@ it('binds a job to one repository even when the project and clone both change', 
     /ambiguous/
   );
 });
+
+for (const reviewBaseRef of ['maintenance', null]) {
+  it(`checks pinned ancestry against ${reviewBaseRef ?? 'default HEAD'}`, async t => {
+    const { source, manager } = await setup(t);
+    const reviewCommit = git(source, ['rev-parse', 'HEAD']);
+    git(source, ['branch', 'maintenance']);
+    git(source, ['commit', '--allow-empty', '-m', 'advance main']);
+    const review = job('j_target', {
+      kind: 'review',
+      mode: 'ro',
+      parentId: 'j_work',
+      baseRef: reviewCommit,
+      metadata: { reviewCommit, reviewBaseRef },
+    });
+    const preparing = manager.prepare(review, project(source));
+    if (reviewBaseRef === null) {
+      await assert.rejects(preparing, /blocked: stale base/);
+    } else {
+      const workspace = await preparing;
+      assert.equal(workspace.baseCommit, reviewCommit);
+    }
+  });
+}
+
+for (const conflict of [false, true]) {
+  it(`excludes inherited production changes from test-only repairs (conflict ${conflict})`, async t => {
+    const { source, manager } = await setup(t);
+    const repo = project(source);
+    const original = await manager.prepare(job('j_work'), repo);
+    await writeFile(join(original.cwd, 'save.test.mjs'), 'work\n');
+    git(original.cwd, ['add', '.']);
+    git(original.cwd, ['commit', '-m', 'work']);
+    const fixCommit = git(original.cwd, ['rev-parse', 'HEAD']);
+    await writeFile(join(source, 'production.mjs'), 'base\n');
+    if (conflict) {
+      await writeFile(join(source, 'save.test.mjs'), 'base\n');
+    }
+    git(source, ['add', '.']);
+    git(source, ['commit', '-m', 'base']);
+    const fix = job('j_fix', {
+      title: 'repair',
+      metadata: { fixOf: 'j_work', fixBranch: original.branch, fixCommit },
+    });
+    const workspace = await manager.prepare(fix, repo);
+    assert.ok(workspace.integratedTree);
+    await writeFile(join(workspace.cwd, 'save.test.mjs'), 'resolution\n');
+    git(workspace.cwd, ['add', 'save.test.mjs']);
+    const result = await manager.finalize({
+      workspace,
+      job: fix,
+      push: false,
+      gitUser: { name: 'test', email: null },
+      signing: null,
+      pushEnv: {},
+    });
+    assert.equal(result.error, null);
+    assert.equal(result.testsOnlyFix, true);
+  });
+}

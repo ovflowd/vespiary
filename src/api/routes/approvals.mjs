@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
+import { can } from '#access/index.mjs';
 import { MINUTE_MS, REF_ALPHABET } from '#core/constants.mjs';
-import { conflict } from '#core/errors.mjs';
+import { conflict, forbidden, isVespiaryError } from '#core/errors.mjs';
+import { newId } from '#core/ids.mjs';
 import { checkLandingChoice } from '#git/landing-decision.mjs';
 import { createApprovalSchema } from '#services/approval-input.mjs';
 import {
@@ -9,6 +11,7 @@ import {
   APPROVAL_SHORT_REF_LENGTH,
 } from '#services/constants.mjs';
 import { decisionAnswer, isDecision } from '#services/decision-input.mjs';
+import { ruleInput } from '#services/standing-approvals.mjs';
 import { idCursor } from '#services/utils.mjs';
 
 import {
@@ -46,6 +49,100 @@ export const decisionBody = z.strictObject({
   reviewChoice: z.enum(['land', 'another', 'three', 'sweep']).optional(),
   confirm: z.string().min(1).max(100).optional(),
 });
+
+export const bulkBody = z.strictObject({
+  ids: z.array(z.string().min(1).max(100)).min(1).max(10000),
+});
+export const standingRuleBody = ruleInput.extend({
+  ownerId: z.string().min(1).max(100).optional(),
+});
+
+/** @param {Auth} auth - Caller authenticated at the boundary */
+const assertOwner = auth => {
+  if (
+    auth.via !== 'socket' &&
+    !(
+      auth.via === 'web' &&
+      auth.personId &&
+      can({ roles: auth.personRoles ?? [] }, 'instance.owner')
+    )
+  ) {
+    throw forbidden('An owner session or the local admin socket is required');
+  }
+};
+
+/** @type {RouteSpec['handler']} */
+const bulkApprove = async (ctx, request) => {
+  const auth = authOf(request);
+  assertOwner(auth);
+  const { ids } = validate(bulkBody, request.body, 'body');
+  if (auth.via === 'web') {
+    await consumePasskey(ctx, auth, 'bulk approval');
+  }
+  const batch = newId('batch');
+  const approved = [];
+  const skipped = [];
+  for (const id of new Set(ids)) {
+    try {
+      const ref = await ctx.services.approvals.approveSelected(id, batch, {
+        ...deciderOf(auth),
+        by: auth.personId ? `person:${auth.personId}` : auth.actor,
+        principal: auth.personId ?? auth.actor,
+        via: auth.via,
+      });
+      approved.push(ref);
+    } catch (error) {
+      if (
+        !isVespiaryError(error) ||
+        !['E_CONFLICT', 'E_FORBIDDEN', 'E_INVALID', 'E_NOT_FOUND'].includes(
+          error.code
+        )
+      ) {
+        throw error;
+      }
+      skipped.push({ id, reason: error.message });
+    }
+  }
+  return { batch, approved, skipped };
+};
+
+/** @type {RouteSpec['handler']} */
+const readRules = (ctx, request) => {
+  assertOwner(authOf(request));
+  return ctx.services.approvals.listRules();
+};
+
+/** @param {boolean} edit - Replace an existing rule
+ * @returns {RouteSpec['handler']} Owner rule authoring handler */
+const writeRule = edit => (ctx, request) => {
+  const auth = authOf(request);
+  assertOwner(auth);
+  const { ownerId, ...body } = validate(standingRuleBody, request.body, 'body');
+  const owner = auth.via === 'socket' ? ownerId : auth.personId;
+  if (!owner || (auth.via === 'web' && ownerId && ownerId !== owner)) {
+    throw forbidden('A standing approval must identify its authorizing owner');
+  }
+  const id = edit
+    ? validate(refParams, request.params, 'params').ref
+    : undefined;
+  return ctx.services.approvals.saveRule(
+    { id: owner, via: auth.via },
+    body,
+    id
+  );
+};
+
+/** @type {RouteSpec['handler']} */
+const withdrawRule = (ctx, request) => {
+  const { actor, personId, via } = authOf(request);
+  assertOwner(authOf(request));
+  const { ref } = validate(refParams, request.params, 'params');
+  return ctx.services.approvals.revokeRule(ref, {
+    actor,
+    actorPersonId: personId ?? undefined,
+    via,
+  });
+};
 
 export const createBody = createApprovalSchema.omit({
   requesterId: true,
@@ -272,6 +369,36 @@ const cancelApproval = async (ctx, request) => {
 /** @type {RouteSpec[]} */
 const ROUTES = [
   {
+    method: 'POST',
+    url: '/approvals/bulk-approve',
+    preHandler: requireAdmin(),
+    handler: bulkApprove,
+  },
+  {
+    method: 'GET',
+    url: '/standing-approvals',
+    preHandler: requireAdmin(),
+    handler: readRules,
+  },
+  {
+    method: 'POST',
+    url: '/standing-approvals',
+    preHandler: requireAdmin(),
+    handler: writeRule(false),
+  },
+  {
+    method: 'POST',
+    url: '/standing-approvals/:ref',
+    preHandler: requireAdmin(),
+    handler: writeRule(true),
+  },
+  {
+    method: 'DELETE',
+    url: '/standing-approvals/:ref',
+    preHandler: requireAdmin(),
+    handler: withdrawRule,
+  },
+  {
     method: 'GET',
     url: '/approvals',
     preHandler: requireRead(),
@@ -316,8 +443,7 @@ const ROUTES = [
 ];
 
 /**
- * Approvals: agents and the orchestrator ask, admins decide.
- *
+ * Register approvals and owner rule routes.
  * @param {FastifyInstance} app - The /api/v1 scope
  * @param {RouteContext} ctx - The route context
  * @returns {Promise<void>}

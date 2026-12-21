@@ -6,16 +6,12 @@ import {
   independentReviewer,
   reviewerEvidence,
 } from './convergence.mjs';
-import { resultText } from './decision.mjs';
+import { refreshReview, resultText } from './decision.mjs';
 import { queueFix } from './dispatch.mjs';
 import { fileFollowups } from './followups.mjs';
-import {
-  approve,
-  escalate,
-  requestTriage,
-  reviewForDecision,
-} from './owner.mjs';
-import { retireParked, save } from './state.mjs';
+import { approve, escalate, reviewForDecision } from './owner.mjs';
+import { failedReview } from './retry.mjs';
+import { save } from './state.mjs';
 
 /** @import {Context} from './autopilot.mjs' */
 /** @import {Job} from '../types.d.ts' */
@@ -31,6 +27,10 @@ export async function finishTriage(ctx, job) {
   if (!round?.findings) {
     return save(ctx, 'stuck', 'Triage has no structured findings.');
   }
+  if (job.error?.startsWith('blocked: stale base')) {
+    delete round.triage;
+    return refreshReview(ctx, job);
+  }
   const answers = await readTriage(ctx, job, round);
   round.triage = {
     jobId: job.id,
@@ -38,8 +38,8 @@ export async function finishTriage(ctx, job) {
     answers,
   };
   await inheritContext(deps, ctx.root.id, new Set([job.id]));
-  if (!answers && ['failed', 'parked'].includes(job.state)) {
-    return retryTriage(ctx, job);
+  if (!answers && job.state !== 'cancelled') {
+    return failedReview(ctx, job);
   }
   delete data.triageId;
   delete data.triageFailures;
@@ -110,28 +110,4 @@ async function readTriage(ctx, job, round) {
     .filter(item => item.blocks)
     .map(item => item.id);
   return parseTriage(report, work.metadata.commit, ids);
-}
-
-/** @param {Context} ctx - Locked work
- * @param {Job} job - Failed triage attempt */
-async function retryTriage(ctx, job) {
-  const { data, deps } = ctx;
-  const failures = data.triageFailures ?? 0;
-  if (failures >= 2 && !data.retryAt) {
-    await retireParked(ctx, job);
-    delete data.triageId;
-    return save(
-      ctx,
-      'stuck',
-      `Independent triage failed after two retries. ${job.error ?? job.id}`
-    );
-  }
-  if (!data.retryAt) {
-    data.triageFailures = failures + 1;
-    data.retryAt = deps.clock.now() + 15000 * 2 ** failures;
-    return save(ctx, 'triage', 'Independent triage failed. Retry scheduled.');
-  }
-  await retireParked(ctx, job);
-  delete data.retryAt;
-  return requestTriage(ctx);
 }

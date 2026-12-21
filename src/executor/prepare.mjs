@@ -1,5 +1,6 @@
 import { mkdir, rm } from 'node:fs/promises';
 
+import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { unavailable } from '#core/errors.mjs';
 import { writeFileAtomic } from '#core/fs.mjs';
 import { prepareTransport } from '#git/transport.mjs';
@@ -10,7 +11,9 @@ import { isFileProject } from '#services/projects.mjs';
 
 import { selectAccount } from './account-lending.mjs';
 import { agentAccess, gateCommand } from './agent-access.mjs';
+import { isIntegration } from './base-freshness.mjs';
 import { deliver } from './catalog.mjs';
+import { gateSpec } from './completion-gate.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
 import { agentGit, grantSigningConfig } from './git-access.mjs';
@@ -297,23 +300,31 @@ const agentSigning = async (runtime, item, grant, all) => {
   return config;
 };
 
-/**
- * Everything an attempt needs before its wrapper starts: job directory,
- * account, workspace, prompt, agent access, provider files, setup and
- * `launch.json`. Runs as `preparing`: any failure fails the lease.
- *
- * @param {ExecutorRuntime} runtime - The executor runtime
- * @param {TrackedJob} item - The job
- * @returns {Promise<PreparedJob>} The wrapper's environment, the account and
- * the workspace
- */
-export const prepare = async (runtime, item) => {
+/** Integration jobs have their own baseline-aware checks after integration.
+ * @param {LeasedJob} job - Job to check
+ * @param {Project} project - Project overrides
+ * @param {Settings} all - Instance settings */
+function completionChecks(job, project, all) {
+  return job.mode === 'rw' && job.kind === 'agent' && !isIntegration(job)
+    ? landPolicy.parse({
+        ...all.mergeQueue,
+        .../** @type {object} */ (project.providerOverrides.land),
+        .../** @type {object} */ (project.providerOverrides.mergeQueue),
+      }).checks
+    : [];
+}
+
+/** @param {ExecutorRuntime} runtime - The executor
+ * @param {TrackedJob} item - Job to check
+ * @param {ResolvedJob} resolved - Checkout and project
+ * @param {Settings} all - Instance settings */
+async function prepareInvocation(
+  runtime,
+  item,
+  { workspace, project, account, detected },
+  all
+) {
   const { job } = item.state;
-  const files = runtime.paths.job(job.id);
-  await prepareJobDir(runtime, item);
-  const all = await runtime.ctx.services.settings.getAll();
-  const resolved = await resolveJob(runtime, item, all);
-  const { account, workspace, project, detected, grant } = resolved;
   const adapter = getProvider(job.provider);
   const settings = providerSettings(all, job.provider);
   const { gpu, scratch, reviewExport } = await prepareScratch(runtime, item, {
@@ -324,8 +335,8 @@ export const prepare = async (runtime, item) => {
   const endpoint = await agentAccess(runtime, item, all.swarm.jobTimeoutMin);
   const gate = await gateCommand(runtime, endpoint, job.provider);
 
-  const signing = await agentSigning(runtime, item, grant, all);
-  const invocation = adapter.buildExec({
+  const files = runtime.paths.job(job.id);
+  const options = {
     instructionCwd: workspace.cwd,
     reviewExport,
     cwd: reviewExport ? reviewCwd(workspace, scratch) : workspace.cwd,
@@ -343,7 +354,55 @@ export const prepare = async (runtime, item) => {
     writableRoots: writableRootsOf(job, scratch, workspace),
     account,
     detected,
-  });
+  };
+  const invocation = adapter.buildExec(options);
+  const commands = completionChecks(job, project, all);
+  const completionGate = commands.length
+    ? gateSpec(
+        commands,
+        adapter.buildExec({ ...options, sessionId: 'VESPIARY_RESUME_SESSION' })
+          .args,
+        runtime.baseEnv,
+        workspace.root
+      )
+    : undefined;
+  return {
+    gpu,
+    scratch,
+    reviewExport,
+    endpoint,
+    gate,
+    invocation,
+    completionGate,
+  };
+}
+
+/**
+ * Everything an attempt needs before its wrapper starts: job directory,
+ * account, workspace, prompt, agent access, provider files, setup and
+ * `launch.json`. Runs as `preparing`: any failure fails the lease.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @returns {Promise<PreparedJob>} The wrapper's environment, the account and
+ * the workspace
+ */
+export const prepare = async (runtime, item) => {
+  const { job } = item.state;
+  await prepareJobDir(runtime, item);
+  const all = await runtime.ctx.services.settings.getAll();
+  const resolved = await resolveJob(runtime, item, all);
+  const { account, workspace, project, detected, grant } = resolved;
+  const {
+    gpu,
+    scratch,
+    reviewExport,
+    endpoint,
+    gate,
+    invocation,
+    completionGate,
+  } = await prepareInvocation(runtime, item, resolved, all);
+  const signing = await agentSigning(runtime, item, grant, all);
   item.state.hookCommands = commandsOf({ gateCommand: gate });
   await deliver(runtime, item, invocation, detected?.version);
   await writeAgentFiles(runtime, item, invocation);
@@ -351,6 +410,7 @@ export const prepare = async (runtime, item) => {
   item.state.guard = await runtime.workspaces.snapshot(workspace.commonDir);
   await writeLaunchSpec(runtime, item, {
     invocation,
+    gate: completionGate,
     workspace,
     setup,
     jobTimeoutMin: all.swarm.jobTimeoutMin,

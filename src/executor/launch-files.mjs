@@ -15,7 +15,7 @@ import {
   WRAPPER_TIMEOUT_SLACK_MS,
 } from './constants.mjs';
 import { chmodNoFollow } from './files.mjs';
-import { gitConfigEnv } from './git.mjs';
+import { gitConfigEnv, workspaceConfig } from './git.mjs';
 import { jobEnvironment } from './job-environment.mjs';
 import { withUserRuntimeDir } from './launcher.mjs';
 import { parentReview, reviewCwd } from './review-export.mjs';
@@ -132,6 +132,13 @@ export const writeLaunchSpec = async (runtime, item, input) => {
   /** @type {LaunchSpec} */
   const spec = {
     version: 1,
+    ...(job.createdBy === 'merge-queue' &&
+    job.mode === 'rw' &&
+    job.metadata.deterministic === true
+      ? { checks: [], queueIntegration: true }
+      : {}),
+    gate: input.gate,
+    workspaceRoot: workspace.isGit && !review ? workspace.root : undefined,
     ...(job.createdBy === 'merge-queue' && job.mode === 'ro'
       ? {
           checks: job.metadata.checks,
@@ -238,11 +245,7 @@ export const agentEnv = async (runtime, input) => {
   /** @type {GitConfigPair[]} */
   const gitConfig = [...input.identity, ...(input.signing ?? [])];
   if (input.workspace.isGit) {
-    gitConfig.push(
-      ['safe.directory', ''],
-      ['safe.directory', input.workspace.root],
-      ['core.hooksPath', '/dev/null']
-    );
+    gitConfig.push(...workspaceConfig(input.workspace.root));
   }
   /** @type {Record<string, string>} */
   const access = input.endpoint

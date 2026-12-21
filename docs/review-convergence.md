@@ -93,7 +93,7 @@ Report every finding and use an empty array after completing a review with no
 findings. Set `status` to `complete` only after inspecting the code and
 finishing the review. Use `incomplete` if you cannot finish. Triage uses the
 same completion status. Keep the report within 64 KiB and its JSON within
-56 KiB. Missing, invalid and wrong-head review reports trigger one fresh attempt.
+56 KiB. Missing, invalid and wrong-head review reports follow the retry schedule below.
 
 ## Follow-ups and metrics
 
@@ -108,3 +108,26 @@ Work and job pages show round progress and the Overview links to work needing
 attention. The scoped `GET /api/v1/review/metrics` endpoint returns blocker
 counts, rounds to approval and the fraction of reviewed work items with an
 effective approval.
+
+## Completion checks and moving bases
+
+Writable author jobs run the argument vectors in `mergeQueue.checks` in their worktrees.
+Project overrides take precedence over instance settings. Configure lint, type checking,
+formatting, and your project's test and Storybook commands there. Test commands can use
+a project script to select affected tests. The executor runs checks with the setup
+environment and keeps their output in the job log. It sends failing output back to the
+same provider session for up to two repair turns. A job that exhausts the gate ends with
+`blocked: gate failing` and the failing command's diagnostics.
+
+The executor checks ancestry against the current target base before completion and
+before starting a pinned review. A stale review checkout triggers a branch refresh in
+automatic review when automatic fixes are enabled. The refresh merges the base
+without rewriting commits and hands conflicts to the author. The refreshed branch
+must pass the gate before review.
+
+Failed reviewer jobs and invalid review output get two retries, with delays of 15 and
+30 seconds. Exhaustion raises one infrastructure alert and leaves the series stuck.
+Only valid reviews spend rounds. A fix limited to tests or snapshots calls for owner
+review. In convergence mode the first blocking review beyond the soft limit asks
+for an owner decision with a blocker summary and recommended action. Existing
+round grants and strict-mode round limits still apply.

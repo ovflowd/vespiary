@@ -392,7 +392,8 @@ remain protected from executor pushes. Only group size 1 is supported in 0.3.0.
   `mergeQueue.checks`, `mergeQueue.allowBaselineFailures`, `mergeQueue.waitForRequiredCI`
   and `mergeQueue.pauseOnRedBase`.
 - Recovery includes `mergeQueue.requeueOnMovedBase`, `mergeQueue.maxRetries` and
-  `mergeQueue.queueFixOnFailure`.
+  `mergeQueue.queueFixOnFailure`. Set `mergeQueue.staleDays` to retire approvals after
+  1 to 3650 days (default 30).
 
 ### security
 

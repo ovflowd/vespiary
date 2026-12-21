@@ -44,6 +44,7 @@ export async function swap(options, target, request = globalThis.fetch) {
     'git',
     [
       'push',
+      '--porcelain',
       '--no-follow-tags',
       `--force-with-lease=${ref}:${expected}`,
       '--',
@@ -54,7 +55,11 @@ export async function swap(options, target, request = globalThis.fetch) {
   );
   return {
     status: `git exit ${result.code ?? 'unavailable'}`,
-    refused: false,
+    refused:
+      result.code === 1 &&
+      result.stdout
+        .split('\n')
+        .some(line => line === `!\t${head}:${ref}\t[rejected] (stale info)`),
     confirmed: result.code === 0,
   };
 }

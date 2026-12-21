@@ -456,3 +456,87 @@ it('requires a new owner passkey sign-in for each standing grant', async () => {
   });
   assert.equal(revoke.status, 200);
 });
+
+it('reserves standing approvals for owners and binds each edit to its current author', async () => {
+  const path = '/api/v1/standing-approvals';
+  const approver = await signIn('standing-approver', { roles: ['approver'] });
+  const first = await signIn('standing-owner', { roles: ['owner'] });
+  const second = await signIn('standing-editor', { roles: ['owner'] });
+  const projects = await d.services.projects.list();
+  const input = {
+    kind: 'reviewer-failed',
+    projectIds: [projects[0].id],
+    maxRounds: 4,
+    expiresAt: Date.now() + 3600000,
+  };
+  const denied = await send(approver.headers, 'POST', path, input);
+  assert.equal(denied.status, 403);
+  const created = await send(first.headers, 'POST', path, input);
+  assert.equal(created.status, 200);
+  assert.equal(created.body.ownerId, first.id);
+  const ref = `${path}/${created.body.id}`;
+  const edited = await send(second.headers, 'POST', ref, {
+    ...input,
+    maxRounds: 5,
+  });
+  assert.equal(edited.status, 200);
+  assert.equal(edited.body.ownerId, second.id);
+  assert.equal(edited.body.maxRounds, 5);
+  const revoked = await send(first.headers, 'DELETE', ref);
+  assert.equal(revoked.status, 200);
+  const listed = await send(first.headers, 'GET', path);
+  assert.ok(
+    listed.body.rules.find(
+      (/** @type {any} */ rule) => rule.id === created.body.id
+    )?.revokedAt
+  );
+});
+
+it('consumes one fresh owner passkey for a batch and audits each approved default', async () => {
+  const { approvals, audit } = d.services;
+  const first = await approvals.create({
+    kind: 'shell',
+    summary: 'First',
+    requestedBy: 'test-agent',
+  });
+  const second = await approvals.createDecision(
+    {
+      title: 'Second',
+      context: 'Choose a response.',
+      options: [
+        { label: 'Yes', consequence: 'Proceed' },
+        { label: 'No', consequence: 'Stop' },
+      ],
+      default: 'Yes',
+    },
+    { by: 'test-agent' }
+  );
+  const third = await approvals.createDecision(
+    {
+      title: 'Third',
+      context: 'Choose a response.',
+      options: [
+        { label: 'Yes', consequence: 'Proceed' },
+        { label: 'No', consequence: 'Stop' },
+      ],
+    },
+    { by: 'test-agent' }
+  );
+  const owner = await signIn('bulk-owner', { roles: ['owner'] });
+  const path = '/api/v1/approvals/bulk-approve';
+  const response = await send(owner.headers, 'POST', path, {
+    ids: [first.id, second.id, third.id],
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.approved, [first.ref, second.ref]);
+  assert.equal(response.body.skipped[0].id, third.id);
+  const decided = await approvals.get(second.id);
+  assert.equal(decided.detail.choice, 'Yes');
+  const entries = await audit.list({ action: 'approval.approve' });
+  assert.equal(
+    entries.filter(entry => entry.data?.batch === response.body.batch).length,
+    2
+  );
+  const replay = await send(owner.headers, 'POST', path, { ids: [third.id] });
+  assert.equal(replay.status, 403);
+});

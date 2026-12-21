@@ -37,6 +37,7 @@ export type StatusReason =
   | 'setup-error';
 
 export interface JobStatus {
+  gatePassed?: boolean;
   mergeReport?: string[];
   resourceError?: string;
   memoryPeak?: number;
@@ -147,6 +148,7 @@ export interface OutputCollector {
   flush(): void;
   /** Notes an error the wrapper ran into, unless the agent reported one. */
   noteError(message: string): void;
+  resetTurn(): void;
   result(): CollectedOutput;
 }
 

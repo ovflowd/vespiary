@@ -1,13 +1,12 @@
 import { z } from 'zod';
 
 import { conflict } from '#core/errors.mjs';
-import { canShipAfterTriage } from '#services/review/convergence.mjs';
 import {
   enrollOnApproval,
   policyFor as reviewPolicyFor,
 } from '#services/review/policy.mjs';
 
-import { incidents } from './queue-alerts.mjs';
+import { incidents, resolveApproval } from './queue-alerts.mjs';
 import { digest, laneFor } from './queue-policy.mjs';
 /** @import {Project, Job, Services} from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -60,6 +59,12 @@ export async function saveLane(ctx, old, next) {
   }
   await kv.transaction(async () => {
     await incidents(ctx, old, next);
+    const existing = new Set(old.entries.map(e => e.id));
+    for (const entry of next.entries) {
+      if (entry.state === 'landed-equivalent' && !existing.has(entry.id)) {
+        await resolveApproval(ctx, next, entry);
+      }
+    }
     const saved = await kv.compareAndSet(ns, old.key, stored, next);
     if (!saved) {
       throw conflict('Queue changed');
@@ -101,13 +106,8 @@ export async function reviewed(ctx, p, job, expected) {
   if (!review || review.projectId !== p.id || review.mode !== 'ro') {
     throw conflict('Missing read-only review');
   }
-  const owner = await ownerDecision(
-    ctx,
-    job,
-    review,
-    expected?.autopilot ? p : undefined
-  );
-  if (!owner && !approves(review, m)) {
+  await ownerDecision(ctx, job, review, expected?.autopilot ? p : undefined);
+  if (!approves(review, m)) {
     throw conflict('Latest review must approve this exact head');
   }
   if (expected) {
@@ -163,30 +163,6 @@ async function ownerDecision(ctx, job, review, enrolling) {
       throw conflict('Review approval requires manual queue enrollment');
     }
   }
-  return daemonDecision(pilot, job, review) ?? pilot.ownerDecision;
-}
-
-/** @param {NonNullable<Job['autopilot']>} pilot - Series decision
- * @param {Job} job - Work
- * @param {Job} review - Latest pinned reviewer */
-function daemonDecision(pilot, job, review) {
-  const round = pilot.history?.at(-1);
-  if (
-    pilot.policy !== 'converge' ||
-    round?.policy !== 'converge' ||
-    round.reviewId !== review.id ||
-    round.workId !== job.id ||
-    round.reviewedSha !== job.metadata.commit ||
-    review.state !== 'succeeded' ||
-    review.metadata.baseCommit !== job.metadata.commit ||
-    review.metadata.mergeSource !== job.metadata.mergeSource
-  ) {
-    return;
-  }
-  if (!round.blockers.length) {
-    return review.id;
-  }
-  return triageApproved(pilot, round);
 }
 
 /** @param {Job} review - Latest attempt
@@ -205,16 +181,4 @@ function approves(review, m) {
     review.metadata.verdict === 'APPROVED' &&
     review.metadata.reviewedSha === m.commit
   );
-}
-
-/** @param {NonNullable<Job['autopilot']>} pilot - Series decision
- * @param {import('#services/review/prompts.mjs').Round} round - Head reviewed */
-function triageApproved(pilot, round) {
-  if (
-    pilot.triagedBy &&
-    round.triage?.jobId === pilot.triagedBy &&
-    canShipAfterTriage(round)
-  ) {
-    return pilot.triagedBy;
-  }
 }

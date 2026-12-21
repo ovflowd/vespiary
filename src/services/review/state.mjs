@@ -72,17 +72,18 @@ function reviewDetails(status, data) {
     cta: decision ? 'Decide' : cta,
     details: {
       message: data?.reason,
-      rounds: decision
-        ? data?.history?.map(
-            ({ head, reviewId, verdict, blockers, minors }) => ({
-              head,
-              reviewId,
-              verdict,
-              blockers: blockers.length,
-              minors: minors.length,
-            })
-          )
-        : undefined,
+      rounds:
+        decision || status === 'stuck'
+          ? data?.history?.map(
+              ({ head, reviewId, verdict, blockers, minors }) => ({
+                head,
+                reviewId,
+                verdict,
+                blockers: blockers.length,
+                minors: minors.length,
+              })
+            )
+          : undefined,
     },
   };
 }
@@ -175,9 +176,7 @@ export async function save({ deps, root, data, policy }, status, message) {
   data.limit = limitFor(data, policy);
   data.round =
     data.history.filter(r => r.reviewedSha).length +
-    Number(
-      ['reviewing', 'tie-break'].includes(status) || Boolean(data.failures)
-    );
+    Number(['reviewing', 'tie-break'].includes(status));
   return transition(deps, root, status, { data, message });
 }
 
@@ -239,4 +238,11 @@ export async function retireParked({ deps }, job) {
       reason: 'Continuation attempts exhausted',
     });
   }
+}
+
+/** @param {import('./autopilot.mjs').Series} data - Review attempt counters */
+export function resetFailures(data) {
+  data.failures = 0;
+  delete data.contractFailures;
+  delete data.retryAt;
 }

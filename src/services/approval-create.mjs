@@ -126,7 +126,7 @@ const expireDecisionKey = async (deps, key, now) => {
  *
  * @param {ApprovalsDeps} deps - The store, transactor, clock and settings
  * @param {z.input<typeof createApprovalSchema>} input - What needs approving
- * @param {{ system?: boolean, escalatedBy?: string, decisionKey?: string, reviewSeriesId?: string, decisionRecipient?: string }} [origin] - Trusted
+ * @param {{ system?: boolean, silent?: boolean, escalatedBy?: string, decisionKey?: string, reviewSeriesId?: string, decisionRecipient?: string }} [origin] - Trusted
  * daemon context for a reserved kind or an escalated decision
  * @returns {Promise<Approval>} The pending approval
  */
@@ -184,7 +184,13 @@ export const create = async (deps, input, origin = {}) => {
       );
       return String(existing?.id);
     }
-    await announceRequest(deps, data, { id, ref, expiresAt: now + timeoutMs });
+    if (!origin.silent) {
+      await announceRequest(deps, data, {
+        id,
+        ref,
+        expiresAt: now + timeoutMs,
+      });
+    }
     return id;
   });
 

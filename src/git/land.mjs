@@ -297,7 +297,7 @@ export async function readBase(source, base, options) {
   }
   return sha;
 }
-/** Only a verified move after GitHub's explicit refusal permits a retry.
+/** Only a verified move after an explicit refusal permits a retry.
  * @param {()=>Promise<string>} current - Read back the base
  * @param {{head:string,expected:string}} target - Verified pair
  * @param {Awaited<ReturnType<typeof import('./swap.mjs').swap>>} result - Update diagnostics */

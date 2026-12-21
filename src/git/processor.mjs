@@ -141,7 +141,7 @@ async function processLane(ctx, p, { base, id }) {
   const lane = structuredClone(old);
   const policy = await policyFor(ctx, p);
 
-  await sweep(ctx, p, lane);
+  await sweep(ctx, p, lane, policy.staleDays);
   const entry = nextEntry(lane);
   if (!entry || (entry.retryAt ?? 0) > ctx.clock.now()) {
     if (JSON.stringify(old) !== JSON.stringify(lane)) {
@@ -150,7 +150,7 @@ async function processLane(ctx, p, { base, id }) {
     return;
   }
   try {
-    assertReady(entry, ctx.clock.now());
+    assertReady(entry);
     if (entry.state === 'landing') {
       entry.inFlight = id;
       await saveLane(ctx, old, lane);
@@ -218,7 +218,10 @@ async function notify(ctx, p, lane, entry) {
     entry.state === 'failed' &&
     entry.credentials !== 3 &&
     entry.cause !== 'superseded' &&
-    policy.queueFixOnFailure
+    !entry.fix &&
+    (policy.queueFixOnFailure ||
+      (entry.rebases &&
+        entry.reason?.includes('Reviewed changes conflict with target')))
   ) {
     await control(
       ctx,
@@ -328,17 +331,9 @@ async function recoverEnrollment(ctx, key, item) {
 }
 
 /** @param {Entry} entry - Next work
- * @param {number} now - Leader time */
-function assertReady(entry, now) {
+ */
+function assertReady(entry) {
   delete entry.retryAt;
-  if (
-    entry.cause === 'target' &&
-    entry.state === 'waiting' &&
-    now - (entry.started ?? 0) > 1800000
-  ) {
-    entry.cause = 'retry-limit';
-    throw conflict('Target kept moving for 30 minutes');
-  }
   if (entry.inFlight) {
     throw new UnknownSwap();
   }

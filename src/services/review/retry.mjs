@@ -1,54 +1,78 @@
-import { escalate, requestReview } from './owner.mjs';
+import { matchingRule, standingReasons } from '../standing-approvals.mjs';
+import { reviewStage } from './dispatch.mjs';
+import { escalate, requestReview, requestTriage } from './owner.mjs';
 import { retireParked, save } from './state.mjs';
 
-/** @import {Context,Series} from './autopilot.mjs' */
-/** @import {Round} from './prompts.mjs' */
+/** @import {Context} from './autopilot.mjs' */
 /** @import {Job} from '../types.d.ts' */
 
-/** @param {Context} ctx - Locked work
+/** Retry infrastructure failures independently of the review round budget.
+ * @param {Context} ctx - Locked work
  * @param {Job} job - Failed review
- * @param {Round} round - Recorded attempt */
+ * @param {import('./prompts.mjs').Round} [round] - Ordinary or tie-break attempt, absent for triage */
 export async function failedReview(ctx, job, round) {
   const { data, deps } = ctx;
-  const converge = round.policy === 'converge';
-  const limit = converge ? 3 : 2;
-  const contractFailure = converge && job.state === 'succeeded';
-  if (!data.retryAt) {
-    recordFailure(data, round, contractFailure);
-  }
-  if ((data.contractFailures ?? 0) >= 2) {
-    return escalate(ctx, 'Structured review was invalid twice.');
-  }
-  if ((data.failures ?? 0) >= limit) {
+  if (data.retryAt) {
+    delete data.retryAt;
     await retireParked(ctx, job);
-    if (converge) {
-      return save(
-        ctx,
-        'stuck',
-        `Review failed after two retries. ${job.error ?? job.id}`
-      );
+    return round ? requestReview(ctx, true) : requestTriage(ctx);
+  }
+  const key = round ? 'failures' : 'triageFailures';
+  const failures = (data[key] ?? 0) + 1;
+  data[key] = failures;
+  if (round) {
+    data.history.push({
+      reviewId: job.id,
+      workId: round.workId,
+      head: round.head,
+      verdict: 'review failed',
+      reviewedSha: null,
+      blockers: [],
+      minors: [],
+    });
+    if (job.state === 'succeeded') {
+      data.contractFailures = (data.contractFailures ?? 0) + 1;
     }
-    return escalate(ctx, 'Reviewer failed twice.');
   }
-  if (converge && !contractFailure && !data.retryAt) {
-    data.retryAt = deps.clock.now() + 15000 * 2 ** ((data.failures ?? 1) - 1);
-    return save(ctx, 'reviewing', 'Reviewer failed. Retry scheduled.');
+  if (failures >= 3) {
+    await retireParked(ctx, job);
+    delete data.triageId;
+    if (round) {
+      const continued = await standingEscalation(ctx);
+      if (continued) {
+        return;
+      }
+    }
+    const stage = round ? 'Review infrastructure' : 'Independent triage';
+    return save(
+      ctx,
+      'stuck',
+      `${stage} failed after two retries. ${job.error ?? (job.state === 'succeeded' ? 'Invalid review output.' : job.id)}`
+    );
   }
-  delete data.retryAt;
-  return requestReview(ctx, true);
+  data.retryAt = deps.clock.now() + 15000 * 2 ** (failures - 1);
+  return save(ctx, round ? reviewStage(data) : 'triage');
 }
 
-/** @param {Series} data - Stored work item
- * @param {Round} round - Failed attempt
- * @param {boolean} contractFailure - Invalid structured result */
-function recordFailure(data, round, contractFailure) {
-  data.history.push({
-    ...round,
-    verdict: 'review failed',
-    reviewedSha: null,
-    blockers: [],
-    minors: [],
-  });
-  const key = contractFailure ? 'contractFailures' : 'failures';
-  data[key] = (data[key] ?? 0) + 1;
+/** Let an owner-authorized rule continue after the retries ran out.
+ * @param {Context} ctx - Locked work
+ * @returns {Promise<boolean>} Whether the series was escalated */
+async function standingEscalation(ctx) {
+  const { data, deps, work } = ctx;
+  const reason =
+    standingReasons[
+      (data.contractFailures ?? 0) >= 2
+        ? 'structured-invalid'
+        : 'reviewer-failed'
+    ];
+  const rule = await matchingRule(
+    deps,
+    reason,
+    work.projectId,
+    data.history.length
+  );
+  if (rule) {
+    await escalate(ctx, reason);
+  }
+  return Boolean(rule);
 }

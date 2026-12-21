@@ -118,6 +118,9 @@ export const promptText = (
       : `- Work only inside ${workspace.cwd}.`,
     `- Scratch files go under $TMPDIR (${scratch}), never /tmp.`,
   ];
+  if (workspace.baseUpdate) {
+    lines.push(`- ${workspace.baseUpdate}`);
+  }
   if (integrationJob(job)) {
     lines.push(
       `- The integration base resolved at setup is ${workspace.baseCommit}. Verify HEAD equals this commit before integration. If it differs, report "BLOCKER: The checkout is at <HEAD>, not the requested base ${workspace.baseCommit}".`

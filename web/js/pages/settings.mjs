@@ -10,6 +10,7 @@ import { Card, Empty, ErrorNotice, PageHeader } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { isAdmin } from '../lib/rights.mjs';
 import { href, location, navigate, setQuery } from '../lib/router.mjs';
 import { humanize, SECTION_DESCRIPTIONS } from '../lib/settings-labels.mjs';
 import {
@@ -23,6 +24,7 @@ import { DashboardSettings } from './settings/dashboard.mjs';
 import { MergeProjects } from './settings/merge-project.mjs';
 import { SectionEditor, useSectionTabs } from './settings/section-editor.mjs';
 import { StandingAnswers } from './settings/standing-answers.mjs';
+import { StandingApprovals } from './settings/standing-approvals.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import { SettingsMatches as Matches } from '../lib/settings-search.mjs' */
@@ -109,10 +111,33 @@ const SelectedSettings = props => {
   if (props.current === 'dashboard') {
     return html`<${DashboardSettings} />`;
   }
+  if (props.current === 'standingApprovals' && isAdmin()) {
+    return html`<${StandingApprovals} />`;
+  }
   if (props.current === 'requests') {
     return html`<${StandingAnswers} />`;
   }
   return html`<${SectionCard} key=${props.current} ...${props} />`;
+};
+
+/**
+ * The sections shown, with the dashboard and owner-only ones added.
+ *
+ * @param {Record<string, any>|undefined} schemaSections - Sections of the settings schema
+ * @param {boolean} owner - Whether the viewer administers the instance
+ * @returns {Record<string, any>} The visible sections
+ */
+const visibleSections = (schemaSections, owner) => {
+  const visible = { ...schemaSections };
+
+  visible.dashboard = {
+    type: 'object',
+    properties: { liveActivityEvents: { type: 'integer' } },
+  };
+  if (owner) {
+    visible.standingApprovals = { type: 'object', properties: {} };
+  }
+  return visible;
 };
 
 /**
@@ -127,20 +152,15 @@ export const SettingsPage = ({ section, tab }) => {
     signal => api.get('/settings/schema', { signal }),
     []
   );
-  /** @type {Record<string, any>} */
-  const sections = useMemo(() => {
-    const visible = { ...schema.data?.sections };
-
-    visible.dashboard = {
-      type: 'object',
-      properties: { liveActivityEvents: { type: 'integer' } },
-    };
-    return visible;
-  }, [schema.data]);
+  const owner = isAdmin();
+  const sections = useMemo(
+    () => visibleSections(schema.data?.sections, owner),
+    [schema.data, owner]
+  );
   const names = Object.keys(sections);
   const current = section ?? names[0];
   const query = location.value.query.get('q') ?? '';
-  const index = useMemo(() => settingsIndex(sections), [schema.data]);
+  const index = useMemo(() => settingsIndex(sections), [sections]);
   const matches = searchSettings(index, names, query);
 
   /**

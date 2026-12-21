@@ -1,3 +1,4 @@
+import { group } from './queue-summary.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Lane,Entry} from './merge.mjs' */
 
@@ -108,9 +109,24 @@ export async function incidents(ctx, old, lane) {
     if (
       e.cause !== 'superseded' &&
       before.review === e.review &&
-      !['landed', 'landed-equivalent', 'removed'].includes(e.state)
+      group(e) !== 'Retired'
     ) {
       continue;
+    }
+    if (['retired', 'superseded'].includes(e.state)) {
+      await ctx.services.audit.record({
+        actor: 'merge-queue',
+        via: 'merge-queue',
+        action: `merge.${e.state}`,
+        target: e.id,
+        data: {
+          project: lane.project,
+          base: lane.base,
+          reason: e.reason,
+          supersededBy: e.supersededBy,
+          head: e.head,
+        },
+      });
     }
     if (e.state === 'landed-equivalent') {
       await resolveApproval(ctx, lane, e);

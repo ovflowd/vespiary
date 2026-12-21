@@ -3,6 +3,7 @@ import { it } from 'node:test';
 
 import {
   clearRequestDrafts,
+  partitionApprovalBatch,
   requestDraft,
   setRequestDraftOwner,
 } from '../request-drafts.mjs';
@@ -93,4 +94,28 @@ it('recovers a migrated request after reload and clears only the submitted versi
   updated.discard();
   assert.equal(reloaded.composerKey(), 'compose');
   assert.equal(entries.size, 0);
+});
+
+it('keeps unsent decision notes out of approval batches', () => {
+  setRequestDraftOwner('owner');
+  for (const text of ['Keep this note', ' ', '']) {
+    for (const mixed of [true, false]) {
+      const selection = new Map([['one', 'ABCD']]);
+      if (mixed) {
+        selection.set('two', 'EFGH');
+      }
+      requestDraft('approval:ABCD').setText(text);
+      const { ids, skipped } = partitionApprovalBatch(selection);
+      assert.deepEqual(
+        ids,
+        [...selection.keys()].filter(id => !text || id !== 'one')
+      );
+      assert.deepEqual(
+        skipped.map(item => item.ref),
+        text ? ['ABCD'] : []
+      );
+      assert.equal(requestDraft('approval:ABCD').text, text);
+    }
+  }
+  clearRequestDrafts();
 });

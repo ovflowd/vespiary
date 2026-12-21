@@ -114,7 +114,8 @@ automatically. Owners have 24 hours to choose.
   If the next step is a fix, automatic fixes must be enabled.
 - **Land as is with follow-ups** (`vespiary approvals approve REF --land-as-is`) accepts the
   listed findings from the current completed review for this SHA and files the MINOR
-  list on the original work item. Merge checks, signature requirements and landing
+  list on the original work item. A changes-requested verdict still requires a fresh
+  approved review before merge queue admission. Merge checks, signature requirements and landing
   approvals still apply.
 - **Cancel loop** (`vespiary approvals deny REF`) stops the series. Expiry also stops it.
 

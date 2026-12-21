@@ -1,4 +1,5 @@
-import { mkdir } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, rename } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
@@ -50,6 +51,16 @@ export const syncClone = async (context, project, auth = {}) => {
     // runs in it: an agent could swap its `.git` for one it wrote.
     if (isolated) {
       await chmodNoFollow(repoDir, 0o750);
+      // A standalone clone has no commondir file. Git's worktree helper
+      // can follow a stray redirect even when its parent is pinned.
+      const redirect = join(commonDir, 'commondir');
+      await rename(redirect, join(repoDir, `commondir-${randomUUID()}`)).catch(
+        error => {
+          if (error.code !== 'ENOENT') {
+            throw error;
+          }
+        }
+      );
     }
 
     const url = await context.probe(

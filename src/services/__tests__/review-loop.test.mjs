@@ -18,6 +18,7 @@ import {
   head,
   next,
   note,
+  awaitRetry,
   setup,
 } from './review-fixtures.mjs';
 
@@ -333,7 +334,7 @@ for (const [scenario, patch] of Object.entries({
     const lane = await readLane(ctx, project);
     assert.deepEqual(
       lane.entries.map(entry => entry.id),
-      [job.id]
+      []
     );
   });
 }
@@ -385,7 +386,7 @@ it('keeps unavailable queue entries pending for Land as is', async () => {
   }
 });
 
-it('only enrolls at the cap on explicit owner authorization and files the MINOR list', async () => {
+it('files owner follow-ups without enrolling a changes-requested review', async () => {
   await using t = await createTestServices();
   const { job, request } = await prepareLanding(t, true);
   const { reviews, approvals, jobs, kv } = t.services;
@@ -403,7 +404,7 @@ it('only enrolls at the cap on explicit owner authorization and files the MINOR 
   assert.equal(root.autopilot?.ownerDecision, request.id);
   assert.deepEqual(root.autopilot?.followUps, [note]);
   const after = await kv.keys('merge.reviews');
-  assert.equal(after.length, 1);
+  assert.equal(after.length, 0);
 });
 
 for (const scenario of ['unpublished', 'superseded']) {
@@ -459,7 +460,7 @@ it('bounds timed out reviews without spending a round on usage failover', async 
   await reviews.tick();
   const retried = await jobs.get(first.id);
   assert.equal(retried.attempts, 0);
-  for (let i = 0; i < 2; i++) {
+  for (const delay of [15000, 30000, 0]) {
     const attempt = await queue.lease({ nodeId: 'node' });
     assert.ok(attempt);
     await queue.fail(attempt.id, attempt.leaseToken, {
@@ -467,10 +468,13 @@ it('bounds timed out reviews without spending a round on usage failover', async 
       error: 'timeout',
     });
     await reviews.tick();
+    if (delay) {
+      await awaitRetry(t, delay);
+    }
   }
   const root = await jobs.get(job.id);
-  assert.equal(root.autopilot?.status, 'needs owner');
-  assert.equal(root.autopilot?.history?.length, 2);
+  assert.equal(root.autopilot?.status, 'stuck');
+  assert.equal(root.autopilot?.history?.length, 3);
 });
 
 it('prefers an eligible subscription and falls back when it hits a usage limit', async () => {

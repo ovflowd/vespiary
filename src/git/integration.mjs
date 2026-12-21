@@ -53,8 +53,10 @@ export async function integrate(ctx, work, policy, source) {
           ? `Inspect the reviewed change at ${e.head} for integration onto the current target tip. Leave the checkout clean. The executor will perform the ${policy.mergeMethod} operation. Start your answer with INTEGRATED alone on a line or BLOCKER if unsafe.`
           : `Apply the complete reviewed change at ${e.head} onto this checkout of the current target tip as a single squash. ${range} Preserve both sides' intent including fixes. Leave changes uncommitted. Only if the entire change is already present, leave the checkout clean and reply with exactly these two lines:\n${completeReport}\nIf unresolved, report BLOCKER on the first line. Otherwise start your final answer with INTEGRATED on a line by itself.`,
       metadata: {
+        deterministic: Boolean(e.rebases),
         mergeMethod: policy.mergeMethod,
         mergeHead: e.head,
+        reviewedBase: e.reviewedBase,
         mergeMessage: source.metadata.subjectBody ?? source.title,
       },
     },
@@ -100,8 +102,7 @@ export async function check(ctx, p, source, work) {
     const verified = await contains(
       options,
       { source: p.source, tip: current },
-      e,
-      true
+      e
     );
     if (verified) {
       equivalent(e, current);

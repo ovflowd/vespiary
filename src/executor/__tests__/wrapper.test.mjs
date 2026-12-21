@@ -10,6 +10,7 @@ import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import {
   createExecutorHarness,
   createSourceRepo,
+  git,
   waitForState,
 } from '#test/executor.mjs';
 
@@ -182,3 +183,102 @@ it('turns an otherwise successful launch into a failure on a blocking hook', asy
     process.umask(mask);
   }
 });
+
+for (const scenario of [
+  'included prefix',
+  'conflicting additions',
+  'reverted prefix',
+  'missing base',
+  'unrelated base',
+]) {
+  it(`checks the full reviewed squash (${scenario})`, async t => {
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    const start = git(source, ['rev-parse', 'HEAD']);
+    await writeFile(join(source, 'first'), 'first');
+    git(source, ['add', 'first']);
+    git(source, ['commit', '-qm', 'prefix']);
+    git(source, ['switch', '-q', '-c', 'topic']);
+    await writeFile(join(source, 'reviewed'), 'reviewed');
+    git(source, ['add', 'reviewed']);
+    git(source, ['commit', '-qm', 'topic']);
+    const mergeHead = git(source, ['rev-parse', 'HEAD']);
+    git(source, ['switch', '-q', 'main']);
+    if (scenario === 'conflicting additions') {
+      await writeFile(join(source, 'reviewed'), 'target');
+      git(source, ['add', 'reviewed']);
+    }
+    if (scenario === 'reverted prefix') {
+      git(source, ['revert', '--no-edit', 'HEAD']);
+    }
+    git(source, ['commit', '--allow-empty', '-qm', 'moved']);
+    const base = git(source, ['rev-parse', 'HEAD']);
+    const boundary = scenario === 'unrelated base' ? base : start;
+    const reviewedBase = scenario === 'missing base' ? undefined : boundary;
+    await h.services.projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: `file://${source}`,
+      pushBranches: true,
+    });
+    const job = await h.services.queue.enqueue(
+      {
+        project: 'demo',
+        title: 'Rebuild',
+        prompt: 'Rebuild',
+        mode: 'rw',
+        baseRef: 'main',
+        provider: 'claude',
+        metadata: {
+          deterministic: true,
+          mergeHead,
+          reviewedBase,
+          mergeMethod: 'squash',
+          mergeMessage: 'topic',
+        },
+      },
+      { by: 'merge-queue' }
+    );
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    if (scenario === 'conflicting additions') {
+      assert.match(
+        done.resultSummary ?? '',
+        /Reviewed changes conflict with target/
+      );
+      assert.equal(done.metadata.pushed, false);
+      return;
+    }
+    if (scenario.endsWith('base')) {
+      assert.doesNotMatch(
+        String(done.metadata.gitError),
+        /Reviewed changes conflict with target/
+      );
+      assert.ok(done.metadata.gitError);
+      assert.equal(done.metadata.pushed, false);
+      return;
+    }
+    assert.equal(done.resultSummary, 'INTEGRATED', done.metadata.gitError);
+    assert.equal(done.metadata.baseCommit, base);
+    assert.equal(done.metadata.commits, 1);
+    assert.equal(
+      git(source, ['show', `${done.metadata.commit}:first`]),
+      'first'
+    );
+    assert.equal(
+      git(source, ['show', `${done.metadata.commit}:reviewed`]),
+      'reviewed'
+    );
+  });
+}

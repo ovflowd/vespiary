@@ -264,15 +264,20 @@ Requests for the orchestrator, from people, agents and remote runners, with thei
 
 Decisions people take for agents and the orchestrator: asked for here, decided by an admin.
 
-| Route                          | Who                 | What                                    |
-| ------------------------------ | ------------------- | --------------------------------------- |
-| `GET /approvals`               | read                | List approvals                          |
-| `GET /approvals/:ref`          | read                | Read an approval                        |
-| `POST /approvals`              | orchestrator, agent | Ask for an approval                     |
-| `POST /approvals/:ref/approve` | may approve         | Approve                                 |
-| `POST /approvals/:ref/deny`    | may approve         | Deny                                    |
-| `POST /approvals/:ref/cancel`  | admin               | Cancel a pending approval               |
-| `POST /approvals/:ref/choose`  | admin               | Answer a decision by choosing an option |
+| Route                             | Who                 | What                                                          |
+| --------------------------------- | ------------------- | ------------------------------------------------------------- |
+| `GET /approvals`                  | read                | List approvals                                                |
+| `GET /approvals/:ref`             | read                | Read an approval                                              |
+| `POST /approvals`                 | orchestrator, agent | Ask for an approval                                           |
+| `POST /approvals/bulk-approve`    | admin               | Approve selected pending approvals with their default options |
+| `GET /standing-approvals`         | admin               | List standing approvals                                       |
+| `POST /standing-approvals`        | admin               | Authorize a standing approval as an owner                     |
+| `POST /standing-approvals/:ref`   | admin               | Replace a standing approval as an owner                       |
+| `DELETE /standing-approvals/:ref` | admin               | Revoke a standing approval                                    |
+| `POST /approvals/:ref/approve`    | may approve         | Approve                                                       |
+| `POST /approvals/:ref/deny`       | may approve         | Deny                                                          |
+| `POST /approvals/:ref/cancel`     | admin               | Cancel a pending approval                                     |
+| `POST /approvals/:ref/choose`     | admin               | Answer a decision by choosing an option                       |
 
 ### Settings
 

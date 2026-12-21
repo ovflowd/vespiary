@@ -1,4 +1,5 @@
 import { createAuditService } from '../audit.mjs';
+import { standingReasons } from '../standing-approvals.mjs';
 import {
   consolidate,
   findingKey,
@@ -91,6 +92,9 @@ export async function roundDecision({ data, policy, deps, root }) {
   if (persistent(rounds)) {
     return 'Recurring blocker after two claimed fixes. Review the consolidated root causes.';
   }
+  if (data.history.length >= (data.standingLimit ?? Infinity)) {
+    return 'Standing approval round limit reached.';
+  }
   if (count < limitFor(data, policy)) {
     return data.automatic ? convergence(rounds) : undefined;
   }
@@ -98,7 +102,7 @@ export async function roundDecision({ data, policy, deps, root }) {
     return 'Total review round limit reached.';
   }
   if (ownerLimit(data) !== undefined || !policy.autoExtend || !policy.autoFix) {
-    return 'Review round limit reached.';
+    return standingReasons['round-limit'];
   }
   const reason = convergence(rounds);
   if (reason) {

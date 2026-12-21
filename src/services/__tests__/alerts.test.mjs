@@ -3,27 +3,31 @@ import { it } from 'node:test';
 
 import { createProject, createTestServices } from '#test/services.mjs';
 
-import { setup, finish } from './review-fixtures.mjs';
+import { setup, finish, awaitRetry } from './review-fixtures.mjs';
 
-it('keeps the failed review rounds on one decision and retires the retry', async () => {
+it('keeps failed review attempts on one terminal infrastructure alert', async () => {
   await using t = await createTestServices();
   const work = await setup(t);
   await t.services.reviews.tick();
-  for (let i = 0; i < 2; i++) {
+  for (const delay of [15000, 30000, 0]) {
     await finish(t, 'I cannot review this.');
     await t.services.reviews.tick();
+    if (delay) {
+      await awaitRetry(t, delay);
+    }
   }
-  const [decision, retry] = await t.services.eventsLog.recent({
-    types: ['alert'],
-  });
-  assert.equal(retry.data.resolved, true);
-  assert.equal(
-    decision.data.alertTitle,
-    'Review stuck: owner decision required'
+  await t.services.reviews.tick();
+  const alerts = await t.services.eventsLog.recent({ types: ['alert'] });
+  assert.equal(alerts.length, 1);
+  const [incident] = alerts;
+  assert.equal(incident.data.status, 'stuck');
+  assert.match(
+    String(incident.data.text),
+    /Review infrastructure failed after two retries/
   );
-  assert.equal(decision.data.cta, 'Decide');
-  assert.equal(decision.data.subjectTitle, work.title);
-  assert.equal(Reflect.get(Object(decision.data.details), 'rounds').length, 2);
+  assert.equal(incident.data.cta, 'Review');
+  assert.equal(incident.data.subjectTitle, work.title);
+  assert.equal(Reflect.get(Object(incident.data.details), 'rounds').length, 3);
 });
 
 it('closes only the recovered node and separates new incidents', async () => {

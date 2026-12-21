@@ -53,6 +53,7 @@ export async function latestReview({ store }, id) {
   // may have been parsed before an upgrade while enrollment was pending.
   if (
     job.state === 'succeeded' &&
+    !(row.review_root && job.metadata.classifiedReview === true) &&
     (job.metadata.verdict === 'APPROVED' ||
       Number(row.review_attempt) === 0 ||
       job.metadata.reviewCommit === undefined)

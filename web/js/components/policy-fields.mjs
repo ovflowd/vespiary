@@ -29,6 +29,7 @@ const labels = {
   pauseOnRedBase: 'Pause on a failing base',
   requeueOnMovedBase: 'Requeue when the base moves',
   maxRetries: 'Maximum retries',
+  staleDays: 'Retire approvals after (days)',
   queueFixOnFailure: 'Queue a fix on failure',
   delivery: 'Delivery method',
   rules: 'Delivery rules',

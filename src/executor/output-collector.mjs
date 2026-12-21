@@ -34,6 +34,14 @@ const applyEvent = (collected, event) => {
   }
 };
 
+/** @returns {CollectedText} Empty turn */
+const newTurn = () => ({
+  sessionId: null,
+  resultText: null,
+  streamText: '',
+  lastError: null,
+  isError: false,
+});
 /**
  * Reads an agent's output stream with its provider's parser: usage, session,
  * final text, errors and the usage windows it reported.
@@ -44,14 +52,7 @@ const applyEvent = (collected, event) => {
  */
 export const createOutputCollector = parseOutputLine => {
   const usage = createUsageAccumulator();
-  /** @type {CollectedText} */
-  const collected = {
-    sessionId: null,
-    resultText: null,
-    streamText: '',
-    lastError: null,
-    isError: false,
-  };
+  const collected = newTurn();
   /** @type {ObservedWindow[]} */
   let windows = [];
   const decoder = new StringDecoder('utf8');
@@ -111,12 +112,12 @@ export const createOutputCollector = parseOutputLine => {
       collected.lastError ??= message;
     },
 
-    /**
-     * What the output held.
-     *
-     * @returns {CollectedOutput} The session, final text, last error, usage
-     * and usage windows
-     */
+    /** Clear turn output while retaining session and usage. */
+    resetTurn() {
+      Object.assign(collected, newTurn(), { sessionId: collected.sessionId });
+    },
+
+    /** Snapshot of the current turn and cumulative job usage. */
     result() {
       return {
         sessionId: collected.sessionId,

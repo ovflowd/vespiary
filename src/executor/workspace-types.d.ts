@@ -24,6 +24,8 @@ export interface Workspace {
   /** Null for detached (ro) worktrees and plain folders. */
   branch: string | null;
   baseCommit: string | null;
+  baseUpdate?: string;
+  integratedTree?: string;
   /** False when an earlier attempt's worktree was reused. */
   created: boolean;
 }
@@ -85,6 +87,7 @@ export interface FinalizeResult {
   commit: string | null;
   commits: number;
   diffStat?: string;
+  testsOnlyFix?: boolean;
   committed: boolean;
   pushed: boolean;
   error: string | null;
@@ -104,6 +107,12 @@ export interface WorkspaceManagerDeps {
 }
 
 export interface WorkspaceManager {
+  refreshBase?(
+    workspace: Workspace,
+    job: Job,
+    project: Project,
+    auth: Record<string, string>
+  ): Promise<string | null>;
   /**
    * `auth` is added to the environment of clone and fetch; `before` runs
    * first, under the project's lock (a file project's snapshot).

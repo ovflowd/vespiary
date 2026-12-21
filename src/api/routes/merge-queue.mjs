@@ -64,8 +64,9 @@ export const MERGE_ROUTES = [
 /** Limit each fresh owner sign-in to one landing authorization, including
  * concurrent decisions on different nodes.
  * @param {import('#src/types.d.ts').ModuleContext} ctx - Daemon
- * @param {import('../types.d.ts').Auth} auth - Request identity */
-export async function consumePasskey(ctx, auth) {
+ * @param {import('../types.d.ts').Auth} auth - Request identity
+ * @param {string} scope - Authorized operation */
+export async function consumePasskey(ctx, auth, scope = 'landing') {
   const { authenticatedAt, personId } = auth;
   if (
     auth.role !== 'admin' ||
@@ -73,12 +74,15 @@ export async function consumePasskey(ctx, auth) {
     !auth.credentialId ||
     !personId ||
     !authenticatedAt ||
+    authenticatedAt > ctx.clock.now() ||
     ctx.clock.now() - authenticatedAt > 300000
   ) {
-    throw forbidden('Sign in again with an owner passkey to authorize landing');
+    throw forbidden(
+      `Sign in again with an owner passkey to authorize ${scope}`
+    );
   }
   const { kv } = ctx.services;
-  const ns = 'merge.passkey';
+  const ns = scope === 'landing' ? 'merge.passkey' : 'approvals.bulk.passkey';
   const previous = await kv.get(ns, personId);
   if (previous >= authenticatedAt) {
     throw forbidden('Passkey sign-in already used');
@@ -90,6 +94,6 @@ export async function consumePasskey(ctx, auth) {
     authenticatedAt
   );
   if (!claimed) {
-    throw forbidden('Sign in again before authorizing landing');
+    throw forbidden(`Sign in again before authorizing ${scope}`);
   }
 }

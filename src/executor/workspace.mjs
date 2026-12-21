@@ -4,6 +4,7 @@ import { pathExists } from '#core/fs.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
 import { isFileProject } from '#services/projects.mjs';
 
+import { behindBase, integrateBase } from './base-freshness.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { finalizeWorkspace } from './finalize.mjs';
 import {
@@ -230,12 +231,29 @@ export const createWorkspaceManager = deps => {
         await before?.();
 
         if (project.sourceKind === 'git') {
-          return gitWorkspace(context, job, project, auth);
+          const workspace = await gitWorkspace(context, job, project, auth);
+          return integrateBase(context, workspace, job);
         }
 
-        return isFileProject(project)
-          ? snapshotWorkspace(context, job, project)
-          : folderWorkspace(context, job, project);
+        if (isFileProject(project)) {
+          return snapshotWorkspace(context, job, project);
+        }
+        const workspace = await folderWorkspace(context, job, project);
+        return integrateBase(context, workspace, job);
+      });
+    },
+
+    /** Check the target after fetching remote changes.
+     * @param {Workspace} workspace - Prepared checkout
+     * @param {Job} job - Running job
+     * @param {Project} project - Source project
+     * @param {Record<string,string>} auth - Transport environment */
+    refreshBase(workspace, job, project, auth) {
+      return locks.run(project.id, async () => {
+        if (workspace.remote) {
+          await syncClone(context, project, auth);
+        }
+        return behindBase(context, workspace, job);
       });
     },
 

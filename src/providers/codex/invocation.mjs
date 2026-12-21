@@ -183,7 +183,7 @@ const execInvocation = (opts, sessionId) => {
  * @param {BuildOptions} opts - The job's build options
  * @returns {Invocation} The job's invocation
  */
-export const buildCodexExec = opts => execInvocation(opts, undefined);
+export const buildCodexExec = opts => execInvocation(opts, opts.sessionId);
 
 /**
  * One headless orchestrator turn, resuming its session by id.

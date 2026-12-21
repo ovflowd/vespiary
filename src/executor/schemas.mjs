@@ -17,7 +17,17 @@ import {
  */
 export const launchSpecSchema = z.strictObject({
   version: z.literal(1),
+  queueIntegration: z.boolean().optional(),
   checks: z.array(z.array(z.string()).min(1)).optional(),
+  gate: z
+    .strictObject({
+      commands: z.array(z.array(z.string()).min(1)),
+      root: z.string().min(1),
+      resumeArgs: z.array(z.string()),
+      env: z.array(z.string()),
+    })
+    .optional(),
+  workspaceRoot: z.string().min(1).optional(),
   checksEnv: z.array(z.string()).optional(),
   jobId: z.string().min(1),
   attempt: z.string().min(1),
@@ -67,6 +77,7 @@ const tokenCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
  * queue stores.
  */
 export const jobStatusSchema = z.object({
+  gatePassed: z.boolean().optional(),
   mergeReport: z.array(z.string().max(100)).max(64).optional(),
   resourceError: z.string().max(120).optional(),
   memoryPeak: z.number().int().nonnegative().optional(),

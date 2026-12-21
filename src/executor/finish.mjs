@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto';
 
 import { isVespiaryError } from '#core/errors.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
+import { prepareTransport } from '#git/transport.mjs';
 
 import { returnLogin } from './account-lending.mjs';
+import { isIntegration, staleBase } from './base-freshness.mjs';
 import { cleanup, removeCredentials } from './cleanup.mjs';
 import { SUMMARY_CHARS } from './constants.mjs';
 import { fail } from './finish-failure.mjs';
@@ -180,6 +182,7 @@ const saveBranch = async (runtime, item, metadata) => {
       subjectBody: git.subjectBody,
       commits: git.commits,
       diffStat: git.diffStat,
+      testsOnlyFix: git.testsOnlyFix ?? false,
       committed: git.committed,
       pushed: git.pushed,
       pushSkipped:
@@ -195,17 +198,49 @@ const saveBranch = async (runtime, item, metadata) => {
   return reportBranchError(runtime, item, gitError, git.securityAlert);
 };
 
-/**
- * Saves the branch and completes the job.
- *
- * @param {ExecutorRuntime} runtime - The executor runtime
- * @param {TrackedJob} item - The job
- * @param {{ status: JobStatus, metadata: Record<string, unknown> }} outcome
- * - Its status and result metadata
- * @returns {Promise<boolean>} Whether the result was recorded (false: the next
- * start does it)
- */
-const succeed = async (runtime, item, { status, metadata }) => {
+/** Recheck the target after the agent and its checks have stopped.
+ * @param {ExecutorRuntime} runtime - Executor
+ * @param {TrackedJob} item - Job holding the worktree */
+async function completionBaseError(runtime, item) {
+  const { workspace, job } = item.state;
+  if (
+    !workspace?.isGit ||
+    !job.project ||
+    job.mode !== 'rw' ||
+    isIntegration(job) ||
+    !runtime.workspaces.refreshBase ||
+    !['path', 'git'].includes(job.project.sourceKind)
+  ) {
+    return null;
+  }
+  try {
+    let transport;
+    if (workspace.remote) {
+      const grant = await runtime.git.grant(item, 'job');
+      transport = await prepareTransport(runtime.paths.home, grant.transport);
+    }
+    try {
+      const base = await runtime.workspaces.refreshBase(
+        workspace,
+        job,
+        job.project,
+        transport?.env ?? {}
+      );
+      return base
+        ? `${staleBase} (${base}). Integrate the base and rerun checks.`
+        : null;
+    } finally {
+      await transport?.dispose();
+    }
+  } catch (error) {
+    return `Could not refresh the job base: ${scrubError(error)}`;
+  }
+}
+
+/** @param {TrackedJob} item - Job
+ * @param {JobStatus} status - Wrapper result
+ * @param {Record<string,unknown>} metadata - Completion evidence */
+function recordMetadata(item, status, metadata) {
   item.state.model = status.usage.at(-1)?.model ?? item.state.model;
   metadata.model = item.state.model;
   if (item.state.job.kind === 'review') {
@@ -218,6 +253,32 @@ const succeed = async (runtime, item, { status, metadata }) => {
     .update(item.state.job.project?.source ?? '')
     .digest('hex');
   metadata.mergeReport = status.mergeReport;
+  metadata.gatePassed = status.gatePassed ?? false;
+}
+
+/**
+ * Saves the branch and completes the job.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {{ status: JobStatus, metadata: Record<string, unknown> }} outcome
+ * - Its status and result metadata
+ * @returns {Promise<boolean>} Whether the result was recorded (false: the next
+ * start does it)
+ */
+const succeed = async (runtime, item, { status, metadata }) => {
+  recordMetadata(item, status, metadata);
+  const baseError = await completionBaseError(runtime, item);
+  if (baseError) {
+    await releaseGit(runtime, item);
+    return settle(runtime, item, usage =>
+      runtime.queue.fail(item.id, item.token, {
+        ...usage,
+        error: baseError,
+        retryable: true,
+      })
+    );
+  }
   const error = await saveBranch(runtime, item, metadata);
   if (error) {
     await releaseGit(runtime, item);
@@ -237,7 +298,7 @@ const succeed = async (runtime, item, { status, metadata }) => {
   await deliverBranch(runtime, item, metadata);
   await proposeSourceWrite(runtime, item, metadata);
   await releaseGit(runtime, item);
-  const result = status.resultText;
+  const result = integrationResult(item, metadata) ?? status.resultText;
   const done = await settle(runtime, item, usage =>
     runtime.queue.complete(item.id, item.token, {
       ...usage,
@@ -368,3 +429,17 @@ export const finish = async (runtime, item) => {
     }
   }
 };
+
+/** @param {TrackedJob} item - Completed executor work
+ * @param {Record<string, unknown>} metadata - Git outcome */
+function integrationResult(item, metadata) {
+  const { job } = item.state;
+  if (job.createdBy === 'merge-queue' && job.metadata.deterministic === true) {
+    if (metadata.gitError) {
+      return String(metadata.gitError);
+    }
+    return metadata.committed
+      ? 'INTEGRATED'
+      : 'INTEGRATED\nEQUIVALENCE: COMPLETE';
+  }
+}

@@ -2,14 +2,21 @@
 const rank = e => (pending(e) ? Number(e.state === 'waiting') : 2);
 /** @param {any} entry - Queue entry */
 export const pending = entry =>
-  !['removed', 'failed', 'landed', 'landed-equivalent'].includes(entry.state);
+  ![
+    'removed',
+    'retired',
+    'superseded',
+    'failed',
+    'landed',
+    'landed-equivalent',
+  ].includes(entry.state);
 
 /** Keep the running entry first even when waiting work has higher priority.
  * @param {any[]} lanes - Daemon queues */
 export function mergeEntries(lanes = []) {
   return lanes.flatMap(lane => {
     const entries = /** @type {any[]} */ (lane.entries).filter(
-      e => e.state !== 'removed'
+      e => !['removed', 'retired', 'superseded'].includes(e.state)
     );
     return entries
       .toSorted((a, b) => rank(a) - rank(b))

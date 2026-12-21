@@ -37,7 +37,10 @@ export function enrollmentOptions(entries, id, review, requested) {
     depends.some(
       d =>
         !entries.some(
-          e => e !== previous && e.id === d && e.state !== 'removed'
+          e =>
+            e !== previous &&
+            e.id === d &&
+            !['removed', 'retired', 'superseded'].includes(e.state)
         )
     )
   ) {
@@ -55,7 +58,14 @@ export function edit(entries, input, actor) {
   const entry = entries[index];
   if (
     !entry ||
-    ['landed', 'landed-equivalent', 'landing'].includes(entry.state)
+    [
+      'retired',
+      'removed',
+      'superseded',
+      'landed',
+      'landed-equivalent',
+      'landing',
+    ].includes(entry.state)
   ) {
     throw conflict('No editable entry');
   } else if (needsReconciliation(entry)) {
@@ -110,6 +120,8 @@ function reorder(entries, index, input) {
 export function waitingEntry(entry) {
   return {
     id: entry.id,
+    series: entry.series,
+    fix: entry.fix,
     sourceBranch: entry.sourceBranch,
     alerted: entry.alerted,
     reviewedBase: entry.reviewedBase,

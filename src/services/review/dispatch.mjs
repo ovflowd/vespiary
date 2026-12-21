@@ -91,7 +91,7 @@ async function anotherAccount(deps, prior) {
 }
 
 /** @param {Context} ctx - Locked series
- * @param {'fix'|'review'|'triage'} kind - Next action */
+ * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action */
 async function queueChild(ctx, kind) {
   try {
     return await enqueueChild(ctx, kind);
@@ -113,9 +113,16 @@ async function queueChild(ctx, kind) {
 }
 
 /** @param {Context} ctx - Locked work
- * @param {'fix'|'review'|'triage'} kind - Next action */
+ * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action */
 async function childSpec(ctx, kind) {
   const { deps, work, policy, project, data } = ctx;
+  if (kind === 'refresh') {
+    return {
+      prompt:
+        'Integrate the current target base into the existing work branch, resolve any conflicts, and run the project checks.',
+      target: policy.fix,
+    };
+  }
   if (kind === 'fix') {
     const defaults = await deps.settings.get('mergeQueue');
     const { mergeQueue, land } = project.providerOverrides;
@@ -153,7 +160,7 @@ async function childSpec(ctx, kind) {
 }
 
 /** @param {Context} ctx - Locked series
- * @param {'fix'|'review'|'triage'} kind - Next action */
+ * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action */
 async function enqueueChild(ctx, kind) {
   const { deps, work, policy, project, data } = ctx;
   const spec = await childSpec(ctx, kind);
@@ -161,7 +168,7 @@ async function enqueueChild(ctx, kind) {
     return null;
   }
   const { target, prompt } = spec;
-  const fix = kind === 'fix';
+  const fix = kind === 'fix' || kind === 'refresh';
   const child = await deps.queue.enqueue(
     {
       project: project.id,
@@ -214,15 +221,20 @@ export async function latestPinnedReview(deps, work) {
   }
 }
 
+/** @param {Context['data']} data - Series awaiting reviewer evidence */
+export function reviewStage(data) {
+  const tie = data.history
+    .findLast(r => r.reviewedSha)
+    ?.responses?.some(item => item.status === 'disputed');
+  return tie ? 'tie-break' : 'reviewing';
+}
+
 /** @param {Context} ctx - Current series
  * @param {boolean} [retry] - Fresh attempt */
 export async function queueReview(ctx, retry = false) {
   const { data } = ctx;
   /** @type {Awaited<ReturnType<typeof queueChild>>} */
   let child = await latestPinnedReview(ctx.deps, ctx.work);
-  const tie = data.history
-    .findLast(r => r.reviewedSha)
-    ?.responses?.some(item => item.status === 'disputed');
   const replaced = retry ? ['cancelled', 'failed', 'succeeded'] : ['cancelled'];
   if (child && replaced.includes(child.state)) {
     child = undefined;
@@ -239,25 +251,25 @@ export async function queueReview(ctx, retry = false) {
   }
   await attach(ctx, child.id);
   data.reviewId = child.id;
-  await save(
-    ctx,
-    tie ? 'tie-break' : 'reviewing',
-    retry ? 'Review failed. Retrying once.' : undefined
-  );
+  await save(ctx, reviewStage(data));
   return true;
 }
 
-/** @param {Context} ctx - Current series */
-export async function queueFix(ctx) {
+/** @param {Context} ctx - Current series
+ * @param {boolean} [refresh] - Integrate a moving base */
+export async function queueFix(ctx, refresh = false) {
   if (!ctx.policy.autoFix) {
     return save(ctx, 'blocked', 'Blockers require a manual fix.');
   }
-  const child = await queueChild(ctx, 'fix');
+  const child = await queueChild(ctx, refresh ? 'refresh' : 'fix');
   if (!child) {
     return;
   }
   await attach(ctx, child.id);
   ctx.data.workId = child.id;
+  if (refresh) {
+    ctx.data.baseRefreshId = child.id;
+  }
   delete ctx.data.retryAt;
   delete ctx.data.fixFailures;
   delete ctx.data.triageId;
@@ -268,9 +280,14 @@ export async function queueFix(ctx) {
 
 /** Relations such as the round show in badges, never in titles.
  * @param {Context} ctx - Current work
- * @param {'fix'|'review'|'triage'} kind - Next action */
+ * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action */
 function childTitle({ root }, kind) {
-  const prefix = { fix: 'Fix ', review: 'Review ', triage: 'Triage ' }[kind];
+  const prefix = {
+    fix: 'Fix ',
+    review: 'Review ',
+    triage: 'Triage ',
+    refresh: 'Refresh base for ',
+  }[kind];
   return (prefix + root.title).slice(0, 200);
 }
 

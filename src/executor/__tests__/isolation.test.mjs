@@ -80,6 +80,15 @@ describe('isolated executor (executor.agentUser)', () => {
     const h = await createExecutorHarness();
     const socket = join(h.paths.home, 'launch.sock');
     const server = await startAgentLauncher(socket, h.paths.home);
+    await h.services.settings.update('mergeQueue', {
+      checks: [
+        [
+          '/bin/sh',
+          '-c',
+          'GIT_TEST_ASSUME_DIFFERENT_OWNER=1 git status --porcelain',
+        ],
+      ],
+    });
     const job = await enqueueJob(h, {});
     const umask = process.umask(0o007);
     const executor = h.executor({ isolation: { socket, uid } });
@@ -97,6 +106,7 @@ describe('isolated executor (executor.agentUser)', () => {
     ]);
     assert.equal(done.state, 'succeeded', done.error ?? '');
     assert.equal(done.metadata.launcher, 'isolated');
+    assert.equal(done.metadata.gatePassed, true);
     const jobDir = await stat(h.paths.job(job.id).dir);
     assert.equal(
       jobDir.mode & 0o7777,

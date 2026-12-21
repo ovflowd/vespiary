@@ -24,7 +24,7 @@ import { boundResultText } from '#src/review/contract.mjs';
 import { checkOutput } from './check-output.mjs';
 import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
 import { runGitHooks } from './git-hooks.mjs';
-import { gitConfigEnv } from './git.mjs';
+import { gitConfigEnv, workspaceConfig } from './git.mjs';
 import { jobEnvironment } from './job-environment.mjs';
 import { clearScratch } from './job-files.mjs';
 import { processStartTime } from './proc.mjs';
@@ -32,6 +32,7 @@ import { wrapperFailure } from './resource-events.mjs';
 import { stageReviewAccount } from './review-account.mjs';
 import { exportReview } from './review-export.mjs';
 import { attemptScratch, clearReviews } from './review-scratch.mjs';
+import { finishGate } from './run-gate.mjs';
 import { sandboxedCommand } from './sandbox-probe.mjs';
 import { launchSpecSchema } from './schemas.mjs';
 import { setupInvocation } from './setup-invocation.mjs';
@@ -130,7 +131,7 @@ const runSetup = async (run, supervisor) => {
     cwd: run.spec.cwd,
     env: {
       ...invocation.env,
-      ...gitConfigEnv([['core.hooksPath', '/dev/null']]),
+      ...gitConfigEnv(workspaceConfig(run.spec.workspaceRoot)),
     },
     stdio: ['ignore', log.fd, log.fd],
   });
@@ -232,6 +233,9 @@ const runAgent = async (run, supervisor, io) => {
  * @param {AgentIo['output']} output - Job log */
 async function runChecks(run, supervisor, output) {
   const { spec } = run;
+  if (spec.queueIntegration) {
+    return { code: 0, signal: null, spawnError: null };
+  }
   /** @type {ChildExit} */
   let exit = { code: null, signal: null, spawnError: null };
   run.mergeReport = [];
@@ -245,11 +249,14 @@ async function runChecks(run, supervisor, output) {
         args,
         {
           cwd: spec.cwd,
-          env: Object.fromEntries(
-            Object.entries(run.env).filter(([name]) =>
-              spec.checksEnv?.includes(name)
-            )
-          ),
+          env: {
+            ...Object.fromEntries(
+              Object.entries(run.env).filter(([name]) =>
+                spec.checksEnv?.includes(name)
+              )
+            ),
+            ...gitConfigEnv(workspaceConfig(spec.workspaceRoot)),
+          },
           stdio: ['ignore', 'pipe', 'pipe'],
         },
         child => {
@@ -336,7 +343,7 @@ const runChildren = async (run, collector) => {
       exit = await runChecks(run, supervisor, output);
     } else {
       const io = { stdin, stderr, output, collector };
-      exit = await runAgent(run, supervisor, io);
+      ({ exit, setupError } = await finishGate(run, supervisor, io, runAgent));
     }
   }
 
@@ -360,7 +367,9 @@ const runChildren = async (run, collector) => {
  * status, without result text and times
  */
 const describeExit = (run, { exit, setupError, reason }, output) => {
-  const setupFailed = setupError !== null && reason === 'exit';
+  const setupFailed =
+    setupError !== null &&
+    (reason === 'exit' || setupError.startsWith('blocked: gate failing'));
   /** @type {JobStatus['reason']} */
   let finalReason = reason;
   let error = output.lastError;
@@ -458,6 +467,13 @@ export const runExecWrapper = async options => {
   /** @type {JobStatus} */
   const status = {
     ...describeExit(run, ended, output),
+    ...(run.spec.gate && {
+      gatePassed:
+        ended.exit.code === 0 &&
+        ended.reason === 'exit' &&
+        !ended.setupError &&
+        !output.isError,
+    }),
     ...(run.mergeReport && { mergeReport: run.mergeReport }),
     ...resource,
     resultText: boundResultText(resultFile.trim() || output.finalText),

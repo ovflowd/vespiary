@@ -213,6 +213,26 @@ History loads 50 decisions at a time as you scroll. The decision filter and text
 in the address and cover the whole history, including the displayed name of the approval kind.
 `#/approvals?ref=<ref>` opens one approval on its own.
 
+### Standing approvals and bulk approval
+
+In **Settings → Standing approvals**, an owner can authorize review retries
+after two reviewer failures or two invalid structured reviews, or allow one
+more round when the ordinary review round limit is reached. Choose explicit
+projects, a maximum total number of review attempts per series, and an
+expiration in your browser’s local time. Failed attempts count toward the
+limit. Standing approvals start disabled until an owner creates a rule.
+
+Owners can edit or revoke rules from the list. Only future requests use the
+new rule state. A series that reaches its ceiling waits for a normal owner
+decision if it needs another round. Approvals history identifies decisions
+made by standing rule and the audit log records the owner, rule and request.
+
+On **Approvals → Pending**, select individual requests or use **Select all**
+to include the other pages. Choose **Approve selected** and confirm with one
+passkey sign-in. Requests use their default options. The page lists any
+skipped requests and why they were skipped. Decisions without a default
+need an explicit choice.
+
 ## Logs
 
 Logs lists what happened across the cluster, newest first: jobs, requests, approvals, the
