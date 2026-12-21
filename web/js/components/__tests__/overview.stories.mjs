@@ -1,4 +1,4 @@
-import { expect, spyOn, waitFor } from 'storybook/test';
+import { expect, spyOn, userEvent, waitFor } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -6,6 +6,7 @@ import { status } from '../../lib/status.mjs';
 import { OverviewPage } from '../../pages/overview.mjs';
 import { expectCardPadding } from './card-padding.mjs';
 import { expectLiveAlignment, openStream } from './live-alignment.mjs';
+import styles from './overview.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -61,7 +62,12 @@ export default {
     layout: 'fullscreen',
     rights: { admin: false, actions: [], projects: null },
   },
-  decorators: [story => html`<main class="main">${story()}</main>`],
+  decorators: [
+    (story, { parameters }) =>
+      html`<main class=${`main ${styles[parameters.panelWidth] ?? ''}`}>
+        ${story()}
+      </main>`,
+  ],
   beforeEach: ({ parameters }) => {
     const previous = status.value;
     const restore = openStream();
@@ -85,18 +91,44 @@ export default {
     const get = spyOn(api, 'get').mockImplementation(async path => {
       if (path === '/review/metrics') {
         return {
-          items: [
-            {
-              id: 'j_work',
-              title: 'Review publishing',
-              status: 'needs owner',
-              trend: 'flat',
-            },
-          ],
-          stuck: 1,
-          converging: 2,
+          items: parameters.idle
+            ? []
+            : Array.from({ length: 8 }, (_, i) => ({
+                id: `work${i}`,
+                title: i
+                  ? `Deploy change ${i}`
+                  : 'Fix round 3: Fix round 2: Review publishing',
+                round: i + 1,
+                status: ['needs owner', 'fixing', 'pending'][i % 3],
+                trend: ['flat', 'converging', 'diverging'][i % 3],
+              })),
+          followUpCount: parameters.idle ? 0 : 5,
+          stuck: parameters.idle ? 0 : 1,
+          converging: parameters.idle ? 0 : 3,
           roundsToApproval: [2, 4],
           approvalRate: 0.75,
+        };
+      }
+      if (path === '/capacity' && !parameters.idle) {
+        const gib = 2 ** 30;
+        return {
+          pool: {
+            max: 12 * gib,
+            used: 4 * gib,
+            reserved: gib,
+            reserve: gib,
+            hostFree: 8 * gib,
+            enforcedMax: 12 * gib,
+            slots: { memory: 4, cpu: 3, limit: 2 },
+            reason: null,
+            jobs: running.map(job => ({
+              ...job,
+              current: gib,
+              estimate: gib,
+              peak: gib,
+              paused: false,
+            })),
+          },
         };
       }
       if (path.startsWith('/queue?')) {
@@ -140,7 +172,7 @@ export const Busy = {
   play: async ({ canvas, canvasElement: root }) => {
     await canvas.findByText(/Change 25 /);
     await canvas.findByText('build-2');
-    await expect(canvas.getByText('1 items stuck, 2 converging')).toBeVisible();
+    await expect(canvas.getByText('1 item stuck, 3 converging')).toBeVisible();
     const page = canvas.getByRole('main');
     const rem = Number.parseFloat(
       getComputedStyle(document.documentElement).fontSize
@@ -150,7 +182,16 @@ export const Busy = {
       throw new Error('Missing Overview panels');
     }
     const width = panels.getBoundingClientRect().width / rem;
-    const stacked = width < 53;
+    const stacked = panels.clientWidth < 900;
+    const wide = panels.clientWidth >= 1200;
+    await expect(
+      canvas.getByRole('link', { name: 'Review publishing' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('link', { name: 'Review follow-ups 5' })
+    ).toBeVisible();
+    await expect(root.querySelectorAll('.review-chains li')).toHaveLength(6);
+    await expectRows([...panels.children], stacked);
     await expect(page.scrollWidth).toBeLessThanOrEqual(page.clientWidth);
     const stats = [...root.querySelectorAll('.overview-stats .stat')];
     const hosts = [...root.querySelectorAll('.overview-hosts .node-card')];
@@ -162,7 +203,7 @@ export const Busy = {
       .getByRole('region', { name: 'Orchestrator' })
       .getBoundingClientRect();
     const running = canvas
-      .getByRole('region', { name: 'Running jobs' })
+      .getAllByRole('region', { name: 'Running jobs' })[0]
       .getBoundingClientRect();
     const activity = canvas.getByRole('region', { name: 'Live activity' });
     const feed = activity.getBoundingClientRect();
@@ -170,9 +211,19 @@ export const Busy = {
       await expect(feed.top).toBeGreaterThan(running.bottom);
       await expect(feed.width).toBe(agent.width);
     } else {
-      await expect(feed.top).toBe(agent.top);
-      await expect(feed.bottom).toBe(running.bottom);
-      await expect(feed.left).toBeGreaterThan(agent.right);
+      await expect(running.top).toBe(agent.top);
+      const review = canvas
+        .getByRole('region', { name: 'Review convergence' })
+        .getBoundingClientRect();
+      const capacity = canvas
+        .getByRole('region', { name: 'Capacity' })
+        .getBoundingClientRect();
+      await expect(capacity.top).toBe(wide ? agent.top : review.top);
+      await expect(feed.top).toBe(
+        wide
+          ? review.top
+          : panels.querySelector('.alerts')?.getBoundingClientRect().top
+      );
     }
     const meters = root.querySelectorAll('.usage-windows .meter');
     const runningJobs = root.querySelectorAll('.overview-jobs li');
@@ -198,7 +249,7 @@ export const Busy = {
         list.getBoundingClientRect().height / row.height
       );
       await expect(list.children).toHaveLength(count);
-      await expect(count).toBeGreaterThan(stacked ? 7 : 8);
+      await expect(count).toBe(6);
       await expect(list.lastElementChild).toHaveTextContent(
         `Change ${26 - count} ·`
       );
@@ -209,6 +260,8 @@ export const Busy = {
       list.getBoundingClientRect().bottom
     );
     await expect(feed.bottom - link.bottom).toBeLessThan(20);
+    await userEvent.click(canvas.getByRole('button', { name: 'View all 8' }));
+    await expect(root.querySelectorAll('.review-chains li')).toHaveLength(8);
   },
 };
 
@@ -217,7 +270,12 @@ export const Idle = {
   parameters: { idle: true },
   play: async ({ canvas }) => {
     await canvas.findByText('Nothing is running.');
+    await canvas.findByText('No active reviews.');
     await canvas.findByText(/Change 25 /);
     await expect(canvas.queryByText('Usage limits')).toBeNull();
   },
 };
+
+export const Wide = { ...Busy, parameters: { panelWidth: 'wide' } };
+export const Medium = { ...Busy, parameters: { panelWidth: 'medium' } };
+export const Narrow = { ...Busy, parameters: { panelWidth: 'narrow' } };

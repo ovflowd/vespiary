@@ -6,6 +6,7 @@ import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath, location } from '../lib/router.mjs';
 import { ActionButton, CopyButton, IconActionButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
+import { Toggletip } from './tooltip.mjs';
 import { Badge, Card } from './ui.mjs';
 
 /** @param {any} pilot - Current review loop */
@@ -136,18 +137,70 @@ const canStop = (job, pilot) =>
       job.mode === 'rw' &&
       ['queued', 'leased', 'running', 'parked'].includes(job.state);
 
-/** @param {{job:any,reload:()=>void}} props - Job and refresh action */
-export function ReviewHistory({ job, reload }) {
+/** @param {{job:any}} props - Only the root job carries the round history. */
+function ReviewChip({ job }) {
   const pilot = job.autopilot;
-  const active = canStop(job, pilot);
-  if (!pilot && !(active && isAdmin())) {
+  if (!pilot?.round && !pilot?.status) {
     return null;
   }
+  const label = pilot.round
+    ? loopLabel({ round: pilot.round, limit: pilot.limit })
+    : `Review loop: ${statusLabel(pilot.status)}`;
+  if (pilot.root && pilot.root !== job.id) {
+    return html`<a class="badge info" href=${href(jobPath(pilot.root))}
+      >${label}</a
+    >`;
+  }
+  return html`<button
+    class="badge info"
+    aria-controls="review-history"
+    onClick=${() => document.getElementById('review-history')?.focus()}
+  >
+    ${label}
+  </button>`;
+}
+
+/** @param {{job:any,reload:()=>void}} props - Job and refresh action */
+export function ReviewActions({ job, reload }) {
+  const pilot = job.autopilot;
+  const active = canStop(job, pilot) && isAdmin();
   /** Stop new rounds without cancelling existing jobs. */
   const stop = async () => {
     await api.post(`/jobs/${encodeURIComponent(job.id)}/stop-autopilot`, {});
     reload();
   };
+  return html`<${ReviewChip} job=${job} />${
+      active &&
+      html`<${Toggletip}
+        label="Stop review autopilot for this work item"
+        icon=${html`<${Icon} name="stop" />`}
+      >
+        ${(/** @type {()=>void} */ close) =>
+          html`<p>
+              Running child jobs will finish. The review loop will stop and no
+              new rounds will start.
+            </p>
+            <div class="row">
+              <button onClick=${close}>Keep running</button>
+              <${ActionButton}
+                class="danger"
+                onClick=${async () => {
+                  await stop();
+                  close();
+                }}
+                >Stop autopilot<//
+              >
+            </div>`}
+      <//>`
+    }`;
+}
+
+/** @param {{job:any,reload:()=>void}} props - Job and refresh action */
+export function ReviewHistory({ job, reload }) {
+  const pilot = job.autopilot;
+  if (!pilot) {
+    return null;
+  }
   /** @param {string} action - Requested operation */
   const change = async action => {
     await api.post(`/jobs/${encodeURIComponent(job.id)}/review-loop`, {
@@ -155,17 +208,11 @@ export function ReviewHistory({ job, reload }) {
     });
     reload();
   };
-  if (!pilot) {
-    return html`<${Card}
-      title="Review loop"
-      actions=${html`<${IconActionButton} icon="stop" label="Stop autopilot" onClick=${stop} />`}
-    />`;
-  }
   return html`<${Loop}
     key=${job.id}
     job=${job}
     pilot=${pilot}
-    active=${active}
+    active=${canStop(job, pilot)}
     change=${change}
   />`;
 }
@@ -191,14 +238,15 @@ function Loop({ job, pilot, active, change }) {
     'blocked',
     'review failed',
   ].includes(pilot.status);
-  const waiting = paused ? 'Paused' : 'Needs owner';
+  const waiting = paused || owner;
+  const reason = paused ? 'Paused' : 'Needs owner';
   const progress = active ? 'Running' : 'Done';
-  const state = paused || owner ? waiting : progress;
+  const state = waiting ? reason : progress;
   const finishedTone = pilot.status === 'approved' ? 'ok' : 'neutral';
   const progressTone = active ? 'info' : finishedTone;
   const view = html`<${Icon} name="clock" /> View rounds`;
   const actions = html`
-    <${Badge} tone=${paused || owner ? 'warn' : progressTone}>${state}<//>
+    <${Badge} tone=${waiting ? 'warn' : progressTone}>${state}<//>
     <${Rounds} pilot=${pilot} />
     <${ReviewProgress} pilot=${pilot} />
     <div class="row review-actions">
@@ -212,7 +260,18 @@ function Loop({ job, pilot, active, change }) {
     actions=${actions}
   >
     <p class="small muted">${description(job, pilot)}</p>
-    ${open && html`<div ref=${timeline} class="review-history"><${History} pilot=${pilot} /></div>`}
+    ${
+      !child &&
+      html`<div
+        id="review-history"
+        tabindex="-1"
+        ref=${timeline}
+        onFocus=${() => setOpen(true)}
+      >
+        <span class="sr-only">${loopLabel(pilot)}</span>
+        ${open && html`<div class="review-history"><${History} pilot=${pilot} /></div>`}
+      </div>`
+    }
   <//>`;
 }
 

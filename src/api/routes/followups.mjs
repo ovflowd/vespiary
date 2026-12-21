@@ -109,7 +109,9 @@ const metricsRoute = {
   /** @param context - Services
    * @param request - HTTP request */
   async handler(context, request) {
-    const projects = await readScope(context.services, authOf(request));
-    return context.services.reviews.metrics(projects);
+    const scope = await scopeFor(context, authOf(request));
+    const metrics = await context.services.reviews.metrics(scope.projects);
+    const followUpCount = await context.services.followups.count(scope);
+    return { ...metrics, followUpCount };
   },
 };

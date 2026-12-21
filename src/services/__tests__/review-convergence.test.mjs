@@ -184,6 +184,10 @@ it('repairs one missing report and files a downgraded finding against the pinned
     'concurrent-actors'
   );
   const scope = { projects: [root.projectId] };
+  const open = await followups.count(scope);
+  const hidden = await followups.count({ projects: [] });
+  assert.equal(open, 1);
+  assert.equal(hidden, 0);
   const page = await followups.list(scope, { limit: 1 });
   assert.equal(page.items.length, 1);
   const [item] = page.items;
@@ -191,6 +195,8 @@ it('repairs one missing report and files a downgraded finding against the pinned
   assert.equal(item.issueUrl, null);
   const dismissed = await followups.update(scope, item.id, 'owner');
   assert.ok(dismissed.dismissedAt);
+  const count = await followups.count(scope);
+  assert.equal(count, 0);
   const remaining = await followups.list(scope, { limit: 1 });
   assert.equal(remaining.items.length, 0);
 });

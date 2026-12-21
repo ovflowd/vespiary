@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { ReviewHistory } from '../components/autopilot.mjs';
+import { ReviewActions, ReviewHistory } from '../components/autopilot.mjs';
 import { ActionButton } from '../components/buttons.mjs';
 import { SelectField } from '../components/fields.mjs';
 import { JobActions } from '../components/job-actions.mjs';
@@ -161,6 +161,7 @@ const JobFiles = ({ job, tab, setTab }) => {
  */
 const JobView = ({ job, reload, tab, setTab }) =>
   html`<${JobHeader} job=${job}>
+      <${ReviewActions} key=${`review-${job.id}`} job=${job} reload=${reload} />
       <${MergeAction} key=${job.id} job=${job} />
       <${JobActions}
         labelled

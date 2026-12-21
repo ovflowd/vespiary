@@ -255,9 +255,11 @@ export const LongTitles = {
     );
     await expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
     await expect(list.clientHeight).toBe(
-      8 * list.children[0].getBoundingClientRect().height
+      6 * list.children[0].getBoundingClientRect().height
     );
-    await userEvent.click(canvas.getByRole('button', { name: 'View all' }));
+    await userEvent.click(
+      canvas.getByRole('button', { name: `View all ${list.children.length}` })
+    );
     await expect(list.scrollHeight).toBe(list.clientHeight);
   },
 };

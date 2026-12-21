@@ -368,7 +368,7 @@ export const Tooltip = ({
  * focus.
  *
  * @param
- * {{ label: string, icon: Markup, children: Markup, class?: string, closeOnSelect?: boolean, triggerClass?: string }}
+ * {{ label: string, icon: Markup, children: Markup | ((close:()=>void)=>Markup), class?: string, closeOnSelect?: boolean, triggerClass?: string }}
  * props - The button's accessible name and title, its icon, the panel, and
  * the panel's classes
  * @returns {Markup} The button and its panel
@@ -418,7 +418,7 @@ export const Toggletip = ({
       popover="manual"
       hidden=${!open}
     >
-      ${children}
+      ${typeof children === 'function' ? children(close) : children}
     </div>`;
 };
 

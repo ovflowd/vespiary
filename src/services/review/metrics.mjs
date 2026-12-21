@@ -31,8 +31,7 @@ export async function reviewMetrics(deps, projects) {
       id: String(row.id),
       title: String(row.title),
       status: String(row.review_status),
-      policy: data.policy,
-      ...seriesMetrics(data),
+      ...seriesSummary(data),
     };
   });
   const reviewed = items.filter(

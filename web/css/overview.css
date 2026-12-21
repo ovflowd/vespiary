@@ -1,6 +1,7 @@
 .overview-panels {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'agent' 'jobs' 'reviews' 'capacity' 'feed' 'alerts';
   gap: var(--gap);
 }
 .overview-panels,
@@ -12,25 +13,78 @@
   display: flex;
   flex-direction: column;
 }
-@container page (min-width: 53rem) {
+
+.overview-orchestrator {
+  grid-area: agent;
+}
+.overview-jobs {
+  grid-area: jobs;
+}
+.overview-reviews {
+  grid-area: reviews;
+  container: reviews / inline-size;
+}
+.overview-panels > .capacity {
+  grid-area: capacity;
+}
+.overview-panels > .alerts {
+  grid-area: alerts;
+}
+.overview-panels > .activity-card {
+  grid-area: feed;
+  --activity-min-rows: 6;
+}
+.overview-panels .activity-body .timeline {
+  max-height: calc(6 * var(--activity-row));
+}
+.overview-panels > .card > header {
+  flex-wrap: wrap;
+}
+@container page (min-width: 900px) {
   .overview-panels {
-    grid-template-columns: repeat(12, minmax(0, 1fr));
-    grid-template-areas:
-      'agent agent agent agent agent agent feed feed feed feed feed feed'
-      'jobs jobs jobs jobs jobs jobs feed feed feed feed feed feed';
-  }
-  .overview-orchestrator {
-    grid-area: agent;
-  }
-  .overview-jobs {
-    grid-area: jobs;
-  }
-  .overview-panels > .activity-card {
-    grid-area: feed;
-    --activity-min-rows: 4;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: 'agent jobs' 'reviews capacity' 'feed alerts';
   }
 }
-
+@container page (min-width: 1200px) {
+  .overview-panels {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas: 'agent jobs capacity' 'reviews alerts feed';
+  }
+}
+.review-chains {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.review-chains li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.35rem;
+  padding-block: 0.45rem;
+}
+.review-chains li + li {
+  border-top: 1px solid var(--border);
+}
+.review-chains .row {
+  gap: 0.25rem;
+}
+.review-chains .badge {
+  margin: 0;
+}
+@container reviews (width < 400px) {
+  .review-chains li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.overview-reviews > button {
+  align-self: flex-start;
+}
+.overview-reviews > footer {
+  margin-top: auto;
+  padding-top: 0.75rem;
+}
 .overview-orchestrator .usage-windows,
 .overview-jobs .bar-list {
   gap: 0;
@@ -224,7 +278,7 @@
   font-variant-numeric: tabular-nums;
 }
 .pool-jobs.limited {
-  max-height: calc(8 * var(--job-height));
+  max-height: calc(6 * var(--job-height));
   overflow-y: auto;
 }
 .pool-jobs li {

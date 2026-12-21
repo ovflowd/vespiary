@@ -204,14 +204,14 @@ export const JobUsage = ({ job, index }) => {
  */
 export const RunningJobs = ({ pool, children }) => {
   const [expanded, setExpanded] = useState(false);
-  const many = pool.jobs.length > 8;
+  const many = pool.jobs.length > 6;
   const actions = many
     ? html`<button
         class="small"
         aria-expanded=${expanded}
         onClick=${() => setExpanded(!expanded)}
       >
-        ${expanded ? 'Show less' : 'View all'}
+        ${expanded ? 'Show less' : `View all ${pool.jobs.length}`}
       </button>`
     : null;
   return html`<${ListCard}

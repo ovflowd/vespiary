@@ -210,7 +210,7 @@ const RunningJobs = () => {
   return html`<${Card}
     class="overview-jobs"
     title="Running jobs"
-    actions=${html`<a class="button small" href=${href('/queue')}>Queue</a>`}
+    actions=${html`<a class="button small" href=${href(items.length > 6 ? '/queue?state=running' : '/queue')}>${items.length > 6 ? `View all ${items.length}` : 'Queue'}</a>`}
   >
     <div
       class="overview-scroll"
@@ -224,7 +224,7 @@ const RunningJobs = () => {
         fallback=${html`<p class="muted small">Nothing is running.</p>`}
       >
         <${ActiveJobList}
-          jobs=${items}
+          jobs=${items.slice(0, 6)}
           label="Running jobs"
           reload=${running.reload}
         />
@@ -301,15 +301,15 @@ export const OverviewPage = () => {
           : null
       }
       <${RequestBacklog} count=${current?.requests.behind} />
-      <${AlertFeed} />
       ${current ? html`<${Stats} current=${current} />` : html`<${SkeletonCard} shape="stat" count=${7} grid="stats overview-stats" label="Loading statistics" />`}
       <div class="overview-panels">
         <${OrchestratorCard} current=${current} leader=${leader} />
         <${RunningJobs} />
+        <${ReviewOverview} />
+        ${capacity.loading ? html`<${SkeletonCard} class="capacity" label="Loading capacity" />` : html`<${CapacityPanel} pool=${capacity.data?.pool ?? null} />`}
         <${Activity} />
+        <${AlertFeed} />
       </div>
-      <${ReviewOverview} />
-      ${capacity.loading ? html`<${SkeletonCard} label="Loading capacity" />` : html`<${CapacityPanel} pool=${capacity.data?.pool ?? null} />`}
       <${Hosts} nodes=${nodes} total=${current?.nodes.total} />
     </div>`;
 };

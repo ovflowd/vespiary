@@ -113,6 +113,18 @@ export const createFollowupsService = deps => {
   };
   return {
     get,
+    /** @param {Scope} scope - Same visibility as the open follow-ups list */
+    async count(scope) {
+      const { where, params } = whereClause([
+        ...scoped(scope),
+        ['f.dismissed_at IS NULL'],
+      ]);
+      const row = await deps.store.get(
+        `SELECT COUNT(*) AS total FROM review_followups f ${where}`,
+        params
+      );
+      return Number(row?.total ?? 0);
+    },
     /** @param {Scope} scope - Authorized visibility
      * @param {{dismissed?:boolean,after?:string,limit:number}} options - Page selection */
     async list(scope, options) {

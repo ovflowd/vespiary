@@ -1,9 +1,12 @@
 import { useState } from 'preact/hooks';
-import { expect, within, userEvent } from 'storybook/test';
+import { expect, spyOn, within, userEvent } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { href, jobPath } from '../../lib/router.mjs';
+import { JobHeader } from '../../pages/job/job-header.mjs';
 import { ReviewSettings } from '../../pages/projects/review-settings.mjs';
-import { AutopilotBadge, ReviewHistory } from '../autopilot.mjs';
+import { AutopilotBadge, ReviewActions, ReviewHistory } from '../autopilot.mjs';
 
 export default {
   title: 'Jobs/ReviewAutopilot',
@@ -157,5 +160,82 @@ export const ReviewJob = {
     await expect(
       canvas.getByRole('link', { name: 'View rounds' })
     ).toHaveAttribute('href', '#/jobs/j_work?rounds');
+  },
+};
+
+const running = { id: 'j_work', kind: 'agent', mode: 'rw', state: 'running' };
+/** @type {StoryObj} */
+export const BeforeFirstRound = {
+  parameters: { rights: { admin: true, actions: [], projects: null } },
+  render: () =>
+    html`<${ReviewActions} job=${running} reload=${() => {}} />
+      <${ReviewHistory} job=${running} reload=${() => {}} />`,
+  play: async ({ canvas }) => {
+    const post = spyOn(api, 'post').mockResolvedValue({});
+    try {
+      await expect(
+        canvas.queryByRole('heading', { name: 'Review' })
+      ).toBeNull();
+      const trigger = canvas.getByRole('button', {
+        name: 'Stop review autopilot for this work item',
+      });
+      await userEvent.click(trigger);
+      await expect(canvas.getByText(/Running child jobs/)).toBeVisible();
+      await userEvent.click(canvas.getByText('Keep running'));
+      await expect(post).not.toHaveBeenCalled();
+      await userEvent.click(trigger);
+      await userEvent.click(canvas.getByText('Stop autopilot'));
+      await expect(post).toHaveBeenCalledWith(
+        '/jobs/j_work/stop-autopilot',
+        {}
+      );
+    } finally {
+      post.mockRestore();
+    }
+  },
+};
+
+/** @type {StoryObj} */
+export const ActiveLoop = {
+  render: () => {
+    const job = {
+      ...running,
+      title: 'Update invoices',
+      provider: 'codex',
+      state: 'succeeded',
+      autopilot: {
+        root: running.id,
+        round: 2,
+        limit: 7,
+        status: 'fixing',
+        history: [round],
+      },
+    };
+    return html`<${JobHeader} job=${job}>
+        <${ReviewActions} job=${job} reload=${() => {}} />
+      <//>
+      <${ReviewHistory} job=${job} reload=${() => {}} />`;
+  },
+  play: async ({ canvas }) => {
+    const chip = canvas.getByRole('button', { name: 'Review loop: round 2/7' });
+    await userEvent.click(chip);
+    await expect(document.activeElement).toHaveTextContent(
+      'Review loop: round 2/7, awaiting fix'
+    );
+    await expect(canvas.getByText('CHANGES REQUESTED')).toBeVisible();
+  },
+};
+
+/** @type {StoryObj} */
+export const ChildJob = {
+  render: () =>
+    html`<${ReviewActions}
+      job=${{ id: 'j_child', autopilot: { root: running.id, round: 2, limit: 7, status: 'fixing' } }}
+      reload=${() => {}}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('link', { name: 'Review loop: round 2/7' })
+    ).toHaveAttribute('href', href(jobPath(running.id)));
   },
 };
