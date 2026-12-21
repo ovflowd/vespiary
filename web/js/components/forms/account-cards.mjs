@@ -6,8 +6,8 @@ import { providerLabel } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { AccountStatus } from '../account-status.mjs';
+import { AgentIcon } from '../agent-label.mjs';
 import { Icon } from '../icons.mjs';
-import { IntegrationIcon } from '../integration-icon.mjs';
 import { ItemCard } from '../item-card.mjs';
 import { LoginTool } from '../login-tool.mjs';
 import { SkeletonCard } from '../skeleton.mjs';
@@ -30,9 +30,8 @@ export const AccountCards = ({ accounts, onSignIn, reload }) =>
       return html`<div role="listitem" key=${account.id}>
         <${ItemCard}
           title=${html`<span class="with-icon"
-            ><${IntegrationIcon}
-              kind=${account.provider}
-              size="small"
+            ><${AgentIcon}
+              agent=${{ provider: account.provider, accountId: account.id }}
             />${account.label}</span
           >`}
           subtitle=${`${providerLabel(account.provider)} · ${AUTH_KIND_LABELS[account.authKind] ?? account.authKind}`}

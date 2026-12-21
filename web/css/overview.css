@@ -123,6 +123,10 @@
   background: var(--surface-2);
 }
 
+.capacity-bar td > [role='img'] {
+  display: block;
+  height: 0.65rem;
+}
 .capacity-bar td {
   padding: 0;
   border: 0;
@@ -183,12 +187,12 @@
   --segment: var(--border);
 }
 .capacity-bar td,
-.pool-key span::before,
-.pool-index::before {
+.pool-key [data-colour]::before,
+.pool-index [data-colour]::before {
   background: var(--segment);
 }
-.pool-key span::before,
-.pool-index::before {
+.pool-key [data-colour]::before,
+.pool-index [data-colour]::before {
   content: '';
   display: inline-block;
   width: 0.65rem;
@@ -254,7 +258,7 @@
   align-items: center;
   min-width: 2.1rem;
 }
-.pool-index > span {
+.pool-index > .agent-icon {
   margin-left: 0.5rem;
 }
 .pool-jobs .meter progress {

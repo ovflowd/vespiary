@@ -60,7 +60,9 @@ export const OnePasskey = {
   args: { sessions: [session], passkeys: [laptop] },
   play: async ({ canvas, canvasElement }) => {
     await expect(canvas.getByText('Firefox on Linux')).toBeVisible();
-    await expect(canvas.getByText(laptop.label).title).toContain(laptop.id);
+    await expect(canvas.getByText(laptop.label)).toHaveAccessibleDescription(
+      laptop.id
+    );
     const copy = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(
       undefined
     );
@@ -78,9 +80,11 @@ export const OnePasskey = {
       laptop.id,
       session.userAgent,
     ]) {
-      await expect(canvasElement.textContent).not.toContain(hidden);
+      await expect(canvasElement.innerText).not.toContain(hidden);
     }
-    await expect(canvasElement.querySelectorAll('time[title]')).toHaveLength(4);
+    await expect(
+      canvasElement.querySelectorAll('time[aria-describedby]')
+    ).toHaveLength(4);
   },
 };
 

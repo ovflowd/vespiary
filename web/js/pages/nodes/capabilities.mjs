@@ -120,21 +120,22 @@ export const NodeCapabilities = ({ node, reload }) => {
       ${CAPABILITIES.map(([capability, label, hint]) => {
         const available = supported.includes(capability);
 
-        return html`<label
-            class="check"
-            title=${admin ? capabilityTitle(node, available, hint) : DENIED.admin}
-          >
-            <input
-              type="checkbox"
-              checked=${current.includes(capability)}
-              disabled=${!admin || busy || (!available && !current.includes(capability))}
-              onChange=${(/** @type {Event} */ event) =>
-                void change(
-                  capability,
-                  /** @type {HTMLInputElement} */ (event.currentTarget)
-                )}
-            />
-            <span>${label}</span> </label
+        return html`<${Tooltip}
+            content=${admin ? capabilityTitle(node, available, hint) : DENIED.admin}
+            toggleOnClick=${false}
+            ><label tabindex="0" class="check">
+              <input
+                type="checkbox"
+                checked=${current.includes(capability)}
+                disabled=${!admin || busy || (!available && !current.includes(capability))}
+                onChange=${(/** @type {Event} */ event) =>
+                  void change(
+                    capability,
+                    /** @type {HTMLInputElement} */ (event.currentTarget)
+                  )}
+              />
+              <span>${label}</span>
+            </label><//
           >${capability === 'runners' && current.includes('runners') ? html`<${RunnersLink} />` : null}`;
       })}
     </div>

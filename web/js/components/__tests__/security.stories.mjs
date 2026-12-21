@@ -88,10 +88,9 @@ export const LongData = {
     await waitFor(() =>
       expect(root.querySelector('.badge')).toHaveTextContent('Public API')
     );
-    await expect(root.querySelector('.badge + .badge')).toHaveAttribute(
-      'title',
-      entry.data.purpose
-    );
+    await expect(
+      root.querySelector('.badge ~ .badge')
+    ).toHaveAccessibleDescription(entry.data.purpose);
     await expect(
       root.querySelector(`a[href="#/jobs/${job}"]`)
     ).toHaveTextContent('Build release');
@@ -205,8 +204,10 @@ export const RawEvidence = {
     await expect(root.querySelector('.user-link')).toHaveAccessibleDescription(
       new RegExp(entry.actor)
     );
-    await expect(root).not.toHaveTextContent(account);
-    await expect(root.querySelector(`[title="${account}"]`)).toBeVisible();
+
+    await expect(root.innerText).not.toContain(account);
+    const accountLink = root.querySelector('a[href="#/integrations/git"]');
+    await expect(accountLink).toHaveAccessibleDescription(account);
     const copy = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(
       undefined
     );
@@ -324,11 +325,14 @@ export const ScopedTokens = {
     ).toContain(job);
     for (const [index, row] of rows.entries()) {
       const id = `t_01ma4x5v3pxxekvtdmf97${index}`;
-      await expect(row).not.toHaveTextContent(id);
+
+      await expect(/** @type {HTMLElement} */ (row).innerText).not.toContain(
+        id
+      );
       await expect(
-        row
-          .querySelector('.token-name')
-          ?.getAttribute(index ? 'aria-description' : 'title')
+        index
+          ? row.querySelector('.token-name')?.getAttribute('aria-description')
+          : row.querySelector('.token-name + .tooltip')?.textContent
       ).toContain(id);
       await expect(row.querySelector('.actions-cell')).toHaveAttribute(
         'data-label',
@@ -397,16 +401,19 @@ export const DuplicatePeople = {
     for (const [index, row] of root.querySelectorAll('tbody tr').entries()) {
       await expect(row).toHaveTextContent('Alex');
       const id = `pe_01ma4x5v3pxxekvtdmf97${index}`;
-      await expect(row).not.toHaveTextContent(id);
+
+      await expect(/** @type {HTMLElement} */ (row).innerText).not.toContain(
+        id
+      );
       await waitFor(() =>
         expect(row.querySelector('th a')).toHaveAttribute(
           'href',
           `#/people?person=${id}`
         )
       );
-      await expect(
-        row.querySelector('th [title]')?.getAttribute('title')
-      ).toContain(id);
+      await expect(row.querySelector('th a')).toHaveAccessibleDescription(
+        new RegExp(id)
+      );
       await expect(row.querySelector('.actions-cell')).toHaveAttribute(
         'data-label',
         'Actions'

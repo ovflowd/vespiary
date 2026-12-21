@@ -17,17 +17,16 @@ import { Spinner } from './ui.mjs';
  * says why.
  *
  * @param
- * {{ reason: string, children: Markup, class?: string, label?: string, title?: string }}
+ * {{ reason: string, children: Markup, class?: string, label?: string }}
  * props - Why it is refused, the content, classes and accessible label
  * @returns {Markup} The button and its tooltip
  */
-const DeniedButton = ({ reason, children, class: className, label, title }) =>
+const DeniedButton = ({ reason, children, class: className, label }) =>
   html`<${Tooltip} content=${reason}>
     <button
       type="button"
       class=${className}
       aria-label=${label}
-      title=${title}
       aria-disabled="true"
     >
       ${children}
@@ -41,7 +40,7 @@ const DeniedButton = ({ reason, children, class: className, label, title }) =>
  * focusable while busy so the browser can restore focus on close.
  *
  * @param
- * {{ onClick: () => Promise<unknown> | unknown, children: Markup, class?: string, label?: string, disabled?: boolean, title?: string, tooltip?:boolean | 'both', opensDialog?: boolean, denied?: string | null }}
+ * {{ onClick: () => Promise<unknown> | unknown, children: Markup, class?: string, label?: string, disabled?: boolean, title?: string, opensDialog?: boolean, denied?: string | null }}
  * props - The action, content, classes, accessible label, tooltip, and why
  * the person may not run it
  * @returns {Markup} The button
@@ -53,7 +52,6 @@ export const ActionButton = ({
   label,
   disabled,
   title,
-  tooltip,
   opensDialog,
   denied,
 }) => {
@@ -74,7 +72,6 @@ export const ActionButton = ({
   if (denied) {
     return html`<${DeniedButton}
       reason=${denied}
-      title=${tooltip === 'both' ? title : undefined}
       class=${className}
       label=${label}
       >${children}<//
@@ -85,7 +82,6 @@ export const ActionButton = ({
     type="button"
     class=${className}
     aria-label=${label}
-    title=${tooltip === true ? undefined : (title ?? label)}
     disabled=${disabled || (busy && !opensDialog)}
     aria-haspopup=${opensDialog ? 'dialog' : undefined}
     aria-disabled=${busy && opensDialog ? 'true' : undefined}
@@ -94,8 +90,10 @@ export const ActionButton = ({
   >
     ${busy ? html`<${Spinner} />` : null}${children}
   </button>`;
-  return tooltip
-    ? html`<${Tooltip} content=${title ?? label}>${button}<//>`
+  return title || label
+    ? html`<${Tooltip} toggleOnClick=${false} content=${title ?? label}
+        >${button}<//
+      >`
     : button;
 };
 

@@ -14,7 +14,7 @@ import { Icon } from './icons.mjs';
 import { ModelMenu } from './model-menu.mjs';
 import { ProviderChips } from './provider-chips.mjs';
 import { LoadingStatus } from './skeleton.mjs';
-import { usePlacement } from './tooltip.mjs';
+import { usePlacement, Tooltip } from './tooltip.mjs';
 import { usePrefixedId } from './ui.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
@@ -293,28 +293,31 @@ const trigger = (props, picker) => {
   ]
     .filter(Boolean)
     .join(' · ');
-  return html`<button
-      type="button"
-      ref=${anchor}
-      class="small model-trigger"
-      aria-label=${props.summary ? `${label} · ${summary}` : label}
-      title=${denied || summary}
-      aria-disabled=${Boolean(denied)}
-      aria-haspopup="dialog"
-      aria-expanded=${open}
-      aria-controls=${open ? id : undefined}
-      onClick=${() => {
-        if (open) {
-          close();
-        } else if (!denied) {
-          toggle(true);
-          onOpen?.(true);
-        }
-      }}
+  return html`<${Tooltip}
+      content=${!open && (denied || summary)}
+      toggleOnClick=${false}
+      ><button
+        type="button"
+        ref=${anchor}
+        class="small model-trigger"
+        aria-label=${props.summary ? `${label} · ${summary}` : label}
+        aria-disabled=${Boolean(denied)}
+        aria-haspopup="dialog"
+        aria-expanded=${open}
+        aria-controls=${open ? id : undefined}
+        onClick=${() => {
+          if (open) {
+            close();
+          } else if (!denied) {
+            toggle(true);
+            onOpen?.(true);
+          }
+        }}
+      >
+        <${Icon} name="bolt" />
+        ${props.summary && html`<span>${summary}</span>`}
+      </button><//
     >
-      <${Icon} name="bolt" />
-      ${props.summary && html`<span>${summary}</span>`}
-    </button>
     ${error && html`<span class="error">${error}</span>`} `;
 };
 

@@ -85,7 +85,7 @@ const response = data => {
  */
 const renderFrame = (host, source, report) => {
   const frame = document.createElement('iframe');
-  frame.title = 'Markdown diagram renderer';
+  frame.setAttribute('aria-label', 'Markdown diagram renderer');
   frame.hidden = true;
   frame.sandbox.add('allow-scripts');
   frame.src = '/ui/js/components/markdown/diagram-frame.html';

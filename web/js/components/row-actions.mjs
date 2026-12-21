@@ -66,7 +66,6 @@ export const RowAction = ({
     opensDialog=${opensDialog}
     label=${label}
     title=${title}
-    tooltip=${denied || labelled ? true : 'both'}
     denied=${denied}
     onClick=${onClick}
     ><${Icon} name=${icon} />${labelled ? title : null}<//

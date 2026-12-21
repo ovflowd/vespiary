@@ -17,6 +17,7 @@ import { Row, useInboxProjects } from './notification-rows.mjs';
 import { PagingFooter } from './paging.mjs';
 import { SkeletonRow } from './skeleton.mjs';
 import { pendingReviews } from './terms.mjs';
+import { Tooltip } from './tooltip.mjs';
 import { ErrorNotice } from './ui.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
@@ -50,19 +51,20 @@ const toggle = event => {
 export const Bell = () => {
   const { count, critical, activityUnread } = notificationTotals.value;
   const label = `Notifications, ${count} need attention${activityUnread ? ', unread activity' : ''}`;
-  return html`<button
-    class="ghost small inbox-bell"
-    aria-label=${label}
-    title=${label}
-    aria-expanded=${open.value}
-    aria-keyshortcuts="Alt+N"
-    data-tone=${critical ? 'critical' : (count && 'warning') || ''}
-    onClick=${toggle}
-  >
-    <${Icon}
-      name="bell"
-    />${count ? html`<span>${count}</span>` : null}${activityUnread && html`<span class="inbox-dot" aria-hidden="true"></span>`}
-  </button>`;
+  return html`<${Tooltip} content=${!open.value && label} toggleOnClick=${false}
+    ><button
+      class="ghost small inbox-bell"
+      aria-label=${label}
+      aria-expanded=${open.value}
+      aria-keyshortcuts="Alt+N"
+      data-tone=${critical ? 'critical' : (count && 'warning') || ''}
+      onClick=${toggle}
+    >
+      <${Icon}
+        name="bell"
+      />${count ? html`<span>${count}</span>` : null}${activityUnread && html`<span class="inbox-dot" aria-hidden="true"></span>`}
+    </button><//
+  >`;
 };
 
 /** @param {number} at - Event instant

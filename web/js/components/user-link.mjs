@@ -47,7 +47,7 @@ const usePerson = id => {
   return id ? people?.get(id) : undefined;
 };
 
-/** @typedef {{personId?:string|null, actor?:string|null, displayOnly?:boolean, name?:string, via?:string|null, footer?:boolean, onClick?:()=>void, at?:number|null, ip?:string|null, location?:string|null, jobHref?:string}} IdentityProps */
+/** @typedef {{personId?:string|null,detail?:string, actor?:string|null, displayOnly?:boolean, name?:string, via?:string|null, footer?:boolean, onClick?:()=>void, at?:number|null, ip?:string|null, location?:string|null, jobHref?:string}} IdentityProps */
 
 /**
  * Chat decisions record a display name. Request labels can also contain
@@ -164,6 +164,7 @@ export const IdentityChip = ({
   location,
   jobHref,
   clipped,
+  detail,
   labelRef,
 }) => {
   const { principal: raw, sender } = identityOf({ actor, displayOnly, via });
@@ -175,6 +176,7 @@ export const IdentityChip = ({
     !['passkey', 'token'].includes(String(role)) && role,
     credentialOf(raw, label, sender),
     ...eventDetails({ via, at, ip, location }, label),
+    detail,
     clipped && label,
   ].filter(Boolean);
   const href = person

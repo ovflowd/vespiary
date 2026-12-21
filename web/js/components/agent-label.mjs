@@ -12,7 +12,7 @@ import { TruncatedText } from './truncated-text.mjs';
 /** @import { Catalogue } from '../lib/model-choices.mjs' */
 /** @import { AuthState, Markup } from '../types.d.ts' */
 
-/** @typedef {{id?:string, provider:string, model?:string|null, effort?:string|null, accountId?:string|null, metadata?:{fallback?:{reason?:string}}}} Agent */
+/** @typedef {{id?:string, provider:string, model?:string|null, effort?:string|null, accountId?:string|null, leaseNode?:string|null, nodeId?:string|null, metadata?:{fallback?:{reason?:string}}}} Agent */
 
 /** @type {WeakMap<AuthState, Map<string,Promise<Map<string,string>>>>} */
 const catalogues = new WeakMap();
@@ -71,10 +71,10 @@ export const shortModel = (id, label) => {
 
 /**
  * Keep the full id available even while the catalogue is loading.
- * @param {{provider:string, model:string, effort?:string|null, detail:string}} props - Selected model and tooltip
+ * @param {{provider:string, model:string, effort?:string|null, icon:Markup, detail:string}} props - Selected model and tooltip
  * @returns {Markup} Copy control
  */
-const Model = ({ provider, model, effort, detail }) => {
+const Model = ({ provider, model, effort, detail, icon }) => {
   const session = authState.value;
   const [labels, setLabels] = useState(
     /** @type {Map<string,string>|null} */ (null)
@@ -109,7 +109,7 @@ const Model = ({ provider, model, effort, detail }) => {
       onClick=${copy}
       aria-live="polite"
     >
-      <${IntegrationIcon} kind=${provider} group="agent" size="small" />
+      ${icon}
       <span class="agent-model truncate">${copied ? 'Copied' : name}</span>
       ${effort ? html`<span class="agent-effort muted" data-effort=${effort}><span class="sr-only">Effort </span>${effort}</span>` : null}
       ${copied ? null : html`<span class="sr-only">Copy model ID</span>`}
@@ -123,32 +123,57 @@ const Model = ({ provider, model, effort, detail }) => {
  * @param {{agent:Agent}} props - Job or orchestrator
  * @returns {Markup} Provider, model and optional effort
  */
-export const AgentLabel = ({ agent }) => {
+export const AgentLabel = ({ agent }) =>
+  html`<${AgentIcon} agent=${agent} labelled />`;
+
+/**
+ * Share one tooltip with the copy control when the model label is visible.
+ * @param {{agent:Agent,labelled?:boolean,decorative?:boolean}} props - Agent and display mode
+ * @returns {Markup} Provider tile and optional model label
+ */
+export const AgentIcon = ({ agent, labelled, decorative }) => {
   const { provider, model, effort, accountId } = agent;
   // A refresh may reuse this row for another job with the same model.
   const key = `${agent.id ?? ''}:${provider}:${model ?? ''}`;
   const name = providerLabel(provider);
   const reason = agent.metadata?.fallback?.reason;
+  const icon = html`<${IntegrationIcon}
+    kind=${provider}
+    group="agent"
+    size="small"
+  />`;
+  // A picker button already supplies the provider name and availability hint.
+  if (decorative) {
+    return icon;
+  }
   const detail = [
-    model ? `${name}: ${model}` : name,
+    name,
+    model,
+    effort,
     accountId,
+    agent.leaseNode ?? agent.nodeId,
     typeof reason === 'string' && reason,
   ]
     .filter(Boolean)
     .join(' · ');
+  if (!labelled) {
+    return html`<${Tooltip} key=${key} content=${detail}>
+      <span class="agent-icon" role="img" aria-label=${name} tabindex="0"
+        >${icon}</span
+      >
+    <//>`;
+  }
   if (model) {
     return html`<${Model}
       key=${key}
       provider=${provider}
       model=${model}
       effort=${effort}
+      icon=${icon}
       detail=${detail}
     />`;
   }
   return html`<${Tooltip} key=${key} content=${detail} toggleOnClick=${false}>
-    <span class="agent-label" tabindex="0">
-      <${IntegrationIcon} kind=${provider} group="agent" size="small" />
-      default
-    </span>
+    <span class="agent-label" tabindex="0"> ${icon} default </span>
   <//>`;
 };

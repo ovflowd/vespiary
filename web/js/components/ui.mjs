@@ -1,3 +1,4 @@
+import { toChildArray } from 'preact';
 import { useId } from 'preact/hooks';
 
 import { ago, DASH, dateTime, pct } from '../lib/format.mjs';
@@ -13,7 +14,7 @@ import {
   SkeletonText,
   crossfade,
 } from './skeleton.mjs';
-import { overflowTitle, Tooltip } from './tooltip.mjs';
+import { Tooltip, useTruncated } from './tooltip.mjs';
 
 /** @import { Column, Markup, Tone } from '../types.d.ts' */
 
@@ -209,14 +210,12 @@ export const Loaded = ({ loading, skeleton, empty, fallback, children }) => {
  * A short label with a tone. With a `detail`, the badge is a button that shows
  * the detail in a tooltip on hover, keyboard focus or a tap, and screen readers
  * read it as the badge's description: use it for what explains the state but
- * would make a table cell tall. `title` is the browser's own tooltip, which
- * only a mouse reaches. An `icon` takes the dot's place, so a state reads
+ * would make a table cell tall. An `icon` takes the dot's place, so a state reads
  * without its colour.
  *
  * @param
  * {{ tone?: Tone, plain?: boolean, icon?: string, children: Markup, detail?: Markup, title?: string }}
- * props - Tone, `plain` for an outline, an icon, text, the detail and a native
- * tooltip
+ * props - Tone, `plain` for an outline, an icon, text, the detail and an optional hint
  * @returns {Markup} The badge
  */
 export const Badge = ({
@@ -235,10 +234,32 @@ export const Badge = ({
     <//>`;
   }
 
-  return html`<span
-    class=${names}
-    ref=${title ? overflowTitle(title, title) : undefined}
-    >${content}</span
+  if (!title) {
+    return html`<span class=${names}>${content}</span>`;
+  }
+  return html`<${HintBadge}
+    names=${names}
+    hint=${title}
+    visible=${toChildArray(children).includes(title)}
+    >${content}<//
+  >`;
+};
+
+/**
+ * Show a value already printed on a badge only when ellipsized.
+ * @param {{names:string,hint:string,visible:boolean,children:Markup}} props - Badge content and hint
+ * @returns {Markup} Badge and optional tooltip
+ */
+const HintBadge = ({ names, hint, visible, children }) => {
+  const [ref, clipped] = useTruncated(hint);
+  const show = !visible || clipped;
+  return html`<${Tooltip} content=${show && hint} toggleOnClick=${false}
+    ><span
+      class=${names}
+      ref=${visible ? ref : undefined}
+      tabindex=${show ? 0 : undefined}
+      >${children}</span
+    ><//
   >`;
 };
 
@@ -271,10 +292,12 @@ export const Time = ({ at, title }) => {
     return html`<span class="muted">never</span>`;
   }
 
-  return html`<time
-    datetime=${new Date(at).toISOString()}
-    title=${title ?? dateTime(at)}
-    >${ago(at)}</time
+  return html`<${Tooltip}
+    content=${title ?? dateTime(at)}
+    toggleOnClick=${false}
+    ><time tabindex="0" datetime=${new Date(at).toISOString()}
+      >${ago(at)}</time
+    ><//
   >`;
 };
 

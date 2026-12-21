@@ -1,5 +1,6 @@
 import { h } from 'preact';
 
+import { Tooltip } from '../tooltip.mjs';
 import { safeHref } from './urls.mjs';
 
 /** @import { Reference, MarkdownProps } from './types.d.ts' */
@@ -32,23 +33,26 @@ const WORD =
  * @returns {import('preact').VNode} The link
  */
 export const anchor = (href, children, props, { chip } = {}) =>
-  h(
-    'a',
-    {
-      href,
-      title: href,
-      class: chip ? 'md-reference' : undefined,
-      rel: 'noopener noreferrer nofollow',
-      target:
-        /^https?:/.test(href) ||
-        (props.openRouteLinksInNewTab && href.startsWith('#/'))
-          ? '_blank'
-          : undefined,
-      /** @param {MouseEvent} event - Link activation */
-      onClick: event => props.onLinkClick?.(href, event),
-    },
-    children
-  );
+  h(Tooltip, {
+    content: href,
+    toggleOnClick: false,
+    children: h(
+      'a',
+      {
+        href,
+        class: chip ? 'md-reference' : undefined,
+        rel: 'noopener noreferrer nofollow',
+        target:
+          /^https?:/.test(href) ||
+          (props.openRouteLinksInNewTab && href.startsWith('#/'))
+            ? '_blank'
+            : undefined,
+        /** @param {MouseEvent} event - Link activation */
+        onClick: event => props.onLinkClick?.(href, event),
+      },
+      children
+    ),
+  });
 
 /**
  * Lets the surface opt into reference chips without accepting markup.

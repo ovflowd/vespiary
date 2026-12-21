@@ -4,6 +4,7 @@ import { plural } from '../lib/format.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { Icon } from './icons.mjs';
 import { PagingFooter, useWindowedList } from './paging.mjs';
+import { Tooltip } from './tooltip.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
 /** @import { TreeNode, TreeRow } from '../lib/file-tree.mjs' */
@@ -182,36 +183,38 @@ const TreeItem = ({ row, open, selected, focusable, onClick, onFocus }) => {
   const { node } = row;
   const dir = node.kind === 'dir';
 
-  return html`<li
-    role="treeitem"
-    data-path=${node.path}
-    aria-level=${row.level}
-    aria-setsize=${row.size}
-    aria-posinset=${row.position}
-    aria-expanded=${dir ? String(open) : undefined}
-    aria-selected=${dir ? undefined : String(selected)}
-    tabindex=${focusable ? 0 : -1}
-    class=${classes('tree-row', selected && 'selected')}
-    onClick=${onClick}
-    onFocus=${onFocus}
-  >
-    ${Array.from(
-      { length: row.level - 1 },
-      () => html`<span class="tree-indent" aria-hidden="true"></span>`
-    )}
-    ${
-      dir
-        ? html`<${Icon} name="down" />`
-        : html`<${StatusMark} status=${node.file?.status ?? ''} />`
-    }
-    <span
-      class="tree-name"
-      title=${node.path === node.name ? undefined : node.path.slice(0, -node.name.length)}
-      >${node.name}</span
+  return html`<${Tooltip}
+    content=${node.path === node.name ? undefined : node.path.slice(0, -node.name.length)}
+    toggleOnClick=${false}
+    ><li
+      role="treeitem"
+      data-path=${node.path}
+      aria-level=${row.level}
+      aria-setsize=${row.size}
+      aria-posinset=${row.position}
+      aria-expanded=${dir ? String(open) : undefined}
+      aria-selected=${dir ? undefined : String(selected)}
+      tabindex=${focusable ? 0 : -1}
+      class=${classes('tree-row', selected && 'selected')}
+      onClick=${onClick}
+      onFocus=${onFocus}
     >
-    ${dir ? html`<span class="muted small">${node.files}</span>` : null}
-    <${LineCounts} additions=${node.additions} deletions=${node.deletions} />
-  </li>`;
+      ${Array.from(
+        { length: row.level - 1 },
+        () => html`<span class="tree-indent" aria-hidden="true"></span>`
+      )}
+      ${
+        dir
+          ? html`<${Icon} name="down" />`
+          : html`<${StatusMark} status=${node.file?.status ?? ''} />`
+      }
+      <span class="tree-name">${node.name}</span>
+      ${dir ? html`<span class="muted small">${node.files}</span>` : null}
+      <${LineCounts}
+        additions=${node.additions}
+        deletions=${node.deletions}
+      /></li
+  ><//>`;
 };
 
 /**

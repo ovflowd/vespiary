@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { html } from '../lib/html.mjs';
 import { modelGroups } from '../lib/model-choices.mjs';
 import { Icon } from './icons.mjs';
+import { TruncatedText } from './truncated-text.mjs';
 import { usePrefixedId } from './ui.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
@@ -23,26 +24,28 @@ const contextSize = tokens =>
  * @returns {Markup} Listbox option
  */
 const Option = ({ model, id, selected, active, preferred, choose }) =>
-  html`<button
-    type="button"
-    class="model-option"
-    id=${id}
-    role="option"
-    tabIndex="-1"
-    disabled=${Boolean(model.disabledReason)}
-    aria-disabled=${Boolean(model.disabledReason)}
-    aria-selected=${selected}
-    data-active=${active}
-    onClick=${() => choose(model.name)}
-  >
-    <span>
-      ${preferred && '★ '}${model.label || model.name || 'Provider default'}
-      ${model.context ? html`<small class="model-context">${contextSize(model.context)}</small>` : null}
-      ${model.description && html`<small class="model-description" title=${model.description}>${model.description}</small>`}
-      ${model.disabledReason && html`<small>${model.disabledReason}</small>`}
-    </span>
-    ${selected && html`<${Icon} name="check" />`}
-  </button>`;
+  html`<${TruncatedText} composite text=${model.description ?? ''}
+    ><button
+      type="button"
+      class="model-option"
+      id=${id}
+      role="option"
+      tabIndex="-1"
+      disabled=${Boolean(model.disabledReason)}
+      aria-disabled=${Boolean(model.disabledReason)}
+      aria-selected=${selected}
+      data-active=${active}
+      onClick=${() => choose(model.name)}
+    >
+      <span>
+        ${preferred && '★ '}${model.label || model.name || 'Provider default'}
+        ${model.context ? html`<small class="model-context">${contextSize(model.context)}</small>` : null}
+        ${model.description && html`<small class="model-description truncate">${model.description}</small>`}
+        ${model.disabledReason && html`<small>${model.disabledReason}</small>`}
+      </span>
+      ${selected && html`<${Icon} name="check" />`}
+    </button><//
+  >`;
 
 /**
  * @param {{list?:Catalogue,choose:(id:string)=>void}} props - Custom ID handler

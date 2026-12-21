@@ -95,14 +95,17 @@ const Toolbar = ({ inputRef }) =>
   html`<div class="md-tools" role="group" aria-label="Formatting">
     ${formats.map(
       format =>
-        html`<button
-          type="button"
-          aria-label=${format[0]}
-          title=${format[3] ? `${format[0]} (Ctrl/⌘+${format[3].toUpperCase()})` : format[0]}
-          onClick=${() => inputRef.current && applyFormat(inputRef.current, format)}
-        >
-          ${format[1]}
-        </button>`
+        html`<${Tooltip}
+          content=${format[3] ? `${format[0]} (Ctrl/⌘+${format[3].toUpperCase()})` : format[0]}
+          toggleOnClick=${false}
+          ><button
+            type="button"
+            aria-label=${format[0]}
+            onClick=${() => inputRef.current && applyFormat(inputRef.current, format)}
+          >
+            ${format[1]}
+          </button><//
+        >`
     )}
   </div>`;
 

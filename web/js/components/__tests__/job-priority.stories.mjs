@@ -62,17 +62,17 @@ export const QueuedJob = {
       )
     ).toHaveLength(4);
     for (const action of ['Model', 'Priority', 'Park']) {
-      const button = canvas.getByTitle(action);
+      const button = canvas.getByRole('button', { description: action });
       await expect(button).toHaveAccessibleName(
         new RegExp(`${action} .*${JOB.title}`)
       );
       await expect(button).toHaveAccessibleDescription(action);
       await expect(button.querySelector('svg')).toBeTruthy();
     }
-    await expect(canvas.getByTitle('Cancel job')).toHaveAccessibleName(
-      `Cancel job ${JOB.title}`
-    );
-    await expect(up.title).toMatch(/takes its priority/);
+    await expect(
+      canvas.getByRole('button', { description: 'Cancel job' })
+    ).toHaveAccessibleName(`Cancel job ${JOB.title}`);
+    await expect(up).toHaveAccessibleDescription(/takes its priority/);
 
     await userEvent.click(
       canvas.getByRole('button', { name: `Priority of ${JOB.title}` })

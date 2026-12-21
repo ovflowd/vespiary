@@ -495,7 +495,8 @@ describe('Markdown trust boundaries', () => {
       const source = `[Read more](${href})`;
       /** @param {boolean} openRouteLinksInNewTab - Whether the surface has a draft */
       const getLink = openRouteLinksInNewTab =>
-        rendered(source, { openRouteLinksInNewTab })[0].props.children[0].props;
+        rendered(source, { openRouteLinksInNewTab })[0].props.children[0].props
+          .children.props;
       assert.equal(getLink(true).target, target);
       assert.equal(getLink(false).target, defaultTarget);
       assert.equal(getLink(true).rel, 'noopener noreferrer nofollow');
@@ -535,13 +536,16 @@ describe('Markdown trust boundaries', () => {
     ])) {
       /** @type {any[]} */
       const children = rendered(source, props)[0].props.children;
-      const link = children.flat(2).find(node => node?.type === 'a');
+      const tip = children
+        .flat(2)
+        .find(node => node?.props?.children?.type === 'a');
+      const link = tip?.props.children;
       const href = source.includes('(http:')
         ? 'http://example.org/'
         : destination;
       assert.ok(link, source);
       assert.equal(link.props.href, href, source);
-      assert.equal(link.props.title, href, source);
+      assert.equal(tip.props.content, href, source);
       assert.equal(link.props.target, '_blank', source);
       assert.equal(link.props.rel, 'noopener noreferrer nofollow', source);
       assert.equal(link.props.src, undefined, source);
@@ -599,7 +603,7 @@ describe('Markdown trust boundaries', () => {
         })[0].props.children;
         const content = children.flat(Infinity).filter(node => node !== '');
         assert.equal(content.length, 1, source);
-        const [link] = content;
+        const link = content[0].props.children;
         assert.equal(link?.type, 'a', source);
         assert.equal(link.props.href, expected, source);
         assert.equal(

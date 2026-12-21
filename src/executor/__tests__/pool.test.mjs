@@ -56,6 +56,37 @@ it('compares CPU admission inputs at host scope', async t => {
   }
 });
 
+it('keeps agent details in deferred and running capacity rows', async () => {
+  await using harness = await createExecutorHarness();
+  const project = await createProject(harness.services);
+  await harness.services.queue.enqueue(
+    { title: 'Build', project: project.id, prompt: 'Build' },
+    { by: 'test' }
+  );
+  const lease = await harness.services.queue.lease({ nodeId: 'n1' });
+  assert.ok(lease);
+  const job = {
+    ...lease,
+    accountId: 'team-west',
+    effort: /** @type {const} */ ('high'),
+  };
+  const runtime = createRuntime(harness.ctx, {}, { release() {} });
+  runtime.deferred.set(job.id, job);
+  const deferred = await updatePool(runtime, 2);
+  runtime.deferred.delete(job.id);
+  runtime.tracked.set(
+    job.id,
+    newTrackedJob(harness.clock, job, freshState(job))
+  );
+  const running = await updatePool(runtime, 2);
+  for (const snapshot of [deferred, running]) {
+    const [row] = snapshot.jobs;
+    assert.equal(row.accountId, 'team-west');
+    assert.equal(row.effort, 'high');
+    assert.equal(row.leaseNode, 'n1');
+  }
+});
+
 it('admits more light jobs under the same pool cap', () => {
   const light = {
     current: gib,
@@ -138,6 +169,9 @@ it('throttles the largest low priority unit before pausing the one with least pr
     title: 'Build',
     provider: 'codex',
     model: null,
+    effort: null,
+    accountId: null,
+    leaseNode: null,
     startedAt: null,
     current: gib,
     peak: gib,

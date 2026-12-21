@@ -153,7 +153,7 @@ export const AccountRow = ({ account, windows, reload, onReplace, onLogin }) =>
     </td>
     <td class="small">
       ${AUTH_KIND_LABELS[account.authKind] ?? account.authKind}
-      ${account.secret?.set ? html`<div class="muted mono" title="SHA-256 prefix of the stored value">${account.secret.fingerprint}</div>` : null}
+      ${account.secret?.set ? html`<${Tooltip} content="SHA-256 prefix of the stored value" toggleOnClick=${false}><div tabindex="0" class="muted mono">${account.secret.fingerprint}</div><//>` : null}
     </td>
     <td>
       <${AccountStatus}

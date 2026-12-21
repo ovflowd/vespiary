@@ -12,6 +12,7 @@ import { Disclosure } from '../disclosure.mjs';
 import { Icon } from '../icons.mjs';
 import { Markdown } from '../markdown.mjs';
 import { SkeletonCard } from '../skeleton.mjs';
+import { Tooltip } from '../tooltip.mjs';
 import { chatReference } from './references.mjs';
 
 /** @import { ChatMessage, ChatPart, Markup } from '../../types.d.ts' */
@@ -211,10 +212,12 @@ export const ChatMessageItem = ({
   >
     <div class="chat-meta">
       <span class="chat-author">${mine ? 'You' : 'Vespiary'}</span>
-      <time
-        datetime=${new Date(message.createdAt).toISOString()}
-        title=${dateTime(message.createdAt)}
-        >${clock(message.createdAt)}</time
+      <${Tooltip} content=${dateTime(message.createdAt)} toggleOnClick=${false}
+        ><time
+          tabindex="0"
+          datetime=${new Date(message.createdAt).toISOString()}
+          >${clock(message.createdAt)}</time
+        ><//
       >
       ${mine && latest && message.receivedAt ? html`<span class="chat-received"><${Icon} name="check" />Received</span>` : null}
     </div>

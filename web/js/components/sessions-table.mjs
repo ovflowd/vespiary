@@ -3,7 +3,8 @@ import { html } from '../lib/html.mjs';
 import { ActionButton, CopyButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { ActionsCell } from './row-actions.mjs';
-import { overflowTitle } from './tooltip.mjs';
+import { Tooltip } from './tooltip.mjs';
+import { TruncatedText } from './truncated-text.mjs';
 import { ACTIONS_COLUMN, Badge, DataTable, Time } from './ui.mjs';
 import { UserLink } from './user-link.mjs';
 
@@ -77,7 +78,9 @@ export const PasskeyDetails = ({ passkey }) => {
   return html`<div class="passkey-details">
     <div class="security-name">
       <${Icon} name=${deviceIcon(label, passkey.transports)} />
-      <strong class="truncate" title=${passkey.id}>${label}</strong>
+      <${Tooltip} content=${passkey.id} toggleOnClick=${false}
+        ><strong tabindex="0" class="truncate">${label}</strong><//
+      >
       ${passkey.id && html`<${CopyButton} compact text=${passkey.id} label="Copy credential ID" name=${`Copy credential ID for ${label}`} />`}
     </div>
     ${
@@ -102,9 +105,10 @@ const SessionRow = ({ session, passkey, onRevoke }) => {
   const name = session.person?.name || 'Unknown person';
   return html`<tr>
     <th data-label="Person" scope="row">
-      <div class="security-name" title=${session.person?.id}>
+      <div class="security-name">
         <${UserLink}
           personId=${session.person?.id}
+          detail=${session.person?.id}
           name=${name}
           actor=${session.label && `passkey:${session.label}`}
           via="web"
@@ -121,14 +125,16 @@ const SessionRow = ({ session, passkey, onRevoke }) => {
       />
     </td>
     <td data-label="Browser" class="small">
-      <div class="security-name" title=${session.userAgent}>
-        <${Icon} name="browser" />${browserLabel(session.userAgent)}
-      </div>
+      <${Tooltip} content=${session.userAgent} toggleOnClick=${false}
+        ><div tabindex="0" class="security-name">
+          <${Icon} name="browser" />${browserLabel(session.userAgent)}
+        </div><//
+      >
     </td>
     <td data-label="Address" class="small">
-      <div class="truncate" ref=${overflowTitle(session.ip ?? DASH)}>
-        ${session.ip ?? DASH}
-      </div>
+      <${TruncatedText} text=${session.ip ?? DASH}
+        ><div>${session.ip ?? DASH}</div><//
+      >
     </td>
     <td data-label="Last seen" class="muted small">
       <${Time} at=${session.lastSeenAt} />

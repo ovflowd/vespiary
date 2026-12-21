@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { accountState, needsSignIn } from '../../components/account-status.mjs';
+import { AgentIcon } from '../../components/agent-label.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { AccountForm } from '../../components/forms/account-form.mjs';
 import { Icon } from '../../components/icons.mjs';
@@ -36,7 +37,7 @@ import { StepFooter, StepSection } from './steps.mjs';
 const AccountItem = ({ account, icon, detail, children }) =>
   html`<li class="row between">
     <span class="with-icon"
-      ><${IntegrationIcon} kind=${icon} size="small" />
+      >${account.provider ? html`<${AgentIcon} agent=${{ provider: account.provider, accountId: account.id }} />` : html`<${IntegrationIcon} kind=${icon} size="small" />`}
       <span class="name-and-line"
         ><strong>${account.label}</strong
         ><span class="muted small">${detail}</span></span

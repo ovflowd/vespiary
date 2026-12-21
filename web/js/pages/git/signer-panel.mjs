@@ -3,6 +3,7 @@ import { CliCommands } from '../../components/cli-commands.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
+import { Tooltip } from '../../components/tooltip.mjs';
 import { Badge, Card, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -31,11 +32,10 @@ export const SignerState = ({ data }) =>
   html`<${KeyValues}>
     <${Entry} term="Signing">
       ${data.enabled ? html`<${Badge} tone="ok">on<//>` : html`<${Badge} tone="neutral">off<//>`}
-      <a
-        class="setting-link"
-        href=${href('/settings/executor')}
-        title="The executor.signing setting"
-        ><${Icon} name="settings" />Change in settings</a
+      <${Tooltip} content="The executor.signing setting" toggleOnClick=${false}
+        ><a class="setting-link" href=${href('/settings/executor')}
+          ><${Icon} name="settings" />Change in settings</a
+        ><//
       >
     <//>
     <${Entry} term="Signer">

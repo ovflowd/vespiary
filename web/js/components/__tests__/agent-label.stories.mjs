@@ -37,7 +37,7 @@ export const CopyModel = {
   play: async ({ canvas }) => {
     const button = canvas.getByRole('button', { name: /6.3 Astra/ });
     await expect(button).toHaveAccessibleDescription(
-      'OpenAI Codex: gpt-6.3-astra · team-west'
+      'OpenAI Codex · gpt-6.3-astra · high · team-west'
     );
     await expect(canvas.getAllByRole('tooltip', { hidden: true })).toHaveLength(
       1
@@ -87,12 +87,12 @@ export const MixedFleet = {
     const icon = /** @type {SVGSVGElement} */ (first.querySelector('svg'));
     await userEvent.hover(icon);
     await expect(canvas.getByRole('tooltip')).toHaveTextContent(
-      'OpenAI Codex: gpt-6.3-astra'
+      'OpenAI Codex · gpt-6.3-astra'
     );
     await userEvent.hover(second);
     await expect(canvas.getAllByRole('tooltip')).toHaveLength(1);
     await expect(canvas.getByRole('tooltip')).toHaveTextContent(
-      'Claude Code: claude-opus-4-7'
+      'Claude Code · claude-opus-4-7'
     );
     await userEvent.unhover(second);
     await waitFor(() => expect(canvas.queryByRole('tooltip')).toBeNull());

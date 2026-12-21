@@ -276,7 +276,6 @@ const UserFooter = () =>
           type="button"
           class="ghost icon small"
           onClick=${cycleTheme}
-          title=${THEME_TEXT[theme.value]}
           aria-label="Change theme"
         >
           <${Icon} name=${THEME_ICONS[theme.value]} />
@@ -287,7 +286,6 @@ const UserFooter = () =>
           type="button"
           class="ghost icon small"
           onClick=${signOutOrToast}
-          title="Sign out"
           aria-label="Sign out"
         >
           <${Icon} name="logout" />

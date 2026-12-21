@@ -1,4 +1,5 @@
 import { ProjectLink } from '../../components/project-link.mjs';
+import { Tooltip } from '../../components/tooltip.mjs';
 import { JobTitle } from '../../components/truncated-text.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
@@ -276,7 +277,9 @@ export const Reference = ({ value, id, names, evidence, via }) => {
       description=${value}
     />`;
   } else if (path) {
-    label = html`<a href=${href(path)} title=${value}>${label}</a>`;
+    label = html`<${Tooltip} content=${value} toggleOnClick=${false}
+      ><a href=${href(path)}>${label}</a><//
+    >`;
   } else if (id.startsWith('p_')) {
     label = html`<${ProjectLink}
       project=${names.projects?.get(id)}

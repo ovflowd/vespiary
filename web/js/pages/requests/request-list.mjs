@@ -27,8 +27,10 @@ const JobRequester = ({ id, actor }) => {
   );
   const title = job.data?.title ? `job: ${job.data.title}` : 'Job';
   const label = actor ? `${title} · ${actor}` : title;
-  return html`<a class="request-person" href=${href(path)} title=${label}>
-    <${Icon} name="robot" /><span class="truncate">${label}</span></a
+  return html`<${TruncatedText} composite text=${label}
+    ><a class="request-person" href=${href(path)}>
+      <${Icon} name="robot" /><span class="truncate">${label}</span></a
+    ><//
   >`;
 };
 

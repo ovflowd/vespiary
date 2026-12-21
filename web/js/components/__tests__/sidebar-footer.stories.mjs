@@ -117,7 +117,7 @@ export const LongName = {
     const actions = canvasElement.querySelectorAll('.footer-actions button');
     await expect(actions).toHaveLength(4);
     for (const action of actions) {
-      await expect(action).toHaveAttribute('title');
+      await expect(action).toHaveAccessibleDescription();
       await expect(action).toHaveAttribute('aria-label');
     }
     const bell = canvas.getByRole('button', {

@@ -188,7 +188,6 @@ export const TestButton = ({ account, reload, compact }) => {
   };
   return html`<${ActionButton}
     class=${compact ? 'small icon' : 'small'}
-    tooltip=${compact}
     onClick=${test}
     label=${`Test ${account.label}`}
     >${compact ? html`<${Icon} name="check" />` : 'Test'}<//

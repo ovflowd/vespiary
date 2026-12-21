@@ -21,6 +21,9 @@ import { Card } from './ui.mjs';
  * @property {string} [title] - Visible job title
  * @property {string} [provider] - Provider id
  * @property {string|null} [model] - Model name
+ * @property {string|null} [effort] - Selected effort
+ * @property {string|null} [accountId] - Configured provider account
+ * @property {string|null} [leaseNode] - Node running the job
  * @property {number|null} [startedAt] - Launch time
  * @property {number|null} current - Current memory bytes
  * @property {number} estimate - Admission estimate

@@ -339,20 +339,25 @@ export const Tooltip = ({
     .filter(Boolean)
     .join(' ');
 
-  return html`${cloneElement(element, {
-      ...chain(own, triggerHandlers(state, toggleOnClick)),
-      'aria-describedby': described || undefined,
-    })}<span
-      ref=${tip}
-      id=${id}
-      role="tooltip"
-      class="tooltip"
-      popover="manual"
-      hidden=${!state.open}
-      onPointerEnter=${state.enterTip}
-      onPointerLeave=${state.leave}
-      >${body}</span
-    >`;
+  const bubble = html`<span
+    ref=${tip}
+    id=${id}
+    role="tooltip"
+    class="tooltip"
+    popover="manual"
+    hidden=${!state.open}
+    onPointerEnter=${state.enterTip}
+    onPointerLeave=${state.leave}
+    >${body}</span
+  >`;
+  // Trees and listboxes only permit items as direct children.
+  const inside = own.role === 'treeitem' || own.role === 'option';
+  const trigger = cloneElement(element, {
+    ...chain(own, triggerHandlers(state, toggleOnClick)),
+    'aria-describedby': described || undefined,
+    ...(inside && { children: [own.children, bubble] }),
+  });
+  return inside ? trigger : html`${trigger}${bubble}`;
 };
 
 /**
@@ -390,17 +395,19 @@ export const Toggletip = ({
   usePlacement(open, close, anchor, tip);
   useDismiss(open, close, anchor, tip);
 
-  return html`<button
-      ref=${anchor}
-      type="button"
-      class=${triggerClass ?? 'small icon ghost'}
-      title=${label}
-      aria-expanded=${open ? 'true' : 'false'}
-      aria-controls=${id}
-      onClick=${() => setOpen(!open)}
+  return html`<${Tooltip} content=${!open && label} toggleOnClick=${false}
+      ><button
+        ref=${anchor}
+        type="button"
+        class=${triggerClass ?? 'small icon ghost'}
+        aria-label=${label}
+        aria-expanded=${open ? 'true' : 'false'}
+        aria-controls=${id}
+        onClick=${() => setOpen(!open)}
+      >
+        ${icon}
+      </button><//
     >
-      ${icon}<span class="sr-only">${label}</span>
-    </button>
     <div
       ref=${tip}
       id=${id}
@@ -446,24 +453,4 @@ export const useTruncated = value => {
     [value]
   );
   return [ref, clipped];
-};
-
-/**
- * Restore the full text of an ellipsized native label only while it is cut.
- * @param {string} text - Full value
- * @param {string} [extra] - Evidence available even when the value fits
- * @returns {import('preact').RefCallback<HTMLElement>} Ref for the label
- */
-export const overflowTitle = (text, extra) => node => {
-  if (!node) {
-    return undefined;
-  }
-  return observeWidth(node, clipped => {
-    const title = clipped ? text : extra;
-    if (title && (clipped || !node.textContent?.includes(title))) {
-      node.title = title;
-    } else {
-      node.removeAttribute('title');
-    }
-  });
 };

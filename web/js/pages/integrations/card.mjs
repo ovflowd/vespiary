@@ -8,6 +8,7 @@ import { IntegrationCard } from '../../components/integration-card.mjs';
 import { InlineCode } from '../../components/markdown.mjs';
 import { PreferredModels } from '../../components/model-picker.mjs';
 import { TermsStatus } from '../../components/terms.mjs';
+import { Tooltip } from '../../components/tooltip.mjs';
 import { Time } from '../../components/ui.mjs';
 import { UsageWindows } from '../../components/usage-windows.mjs';
 import { api } from '../../lib/api.mjs';
@@ -127,11 +128,14 @@ export const RemoveAction = ({ item, reload }) =>
         onClick=${() => disconnect(item, reload)}
         ><${Icon} name="trash" />Disconnect<//
       >`
-    : html`<a
-        class="button small"
-        href=${href(settingsPath('providers', item.ref))}
-        title=${`Turn it off with providers.${item.ref}.enabled`}
-        ><${Icon} name="settings" />Settings</a
+    : html`<${Tooltip}
+        content=${`Turn it off with providers.${item.ref}.enabled`}
+        toggleOnClick=${false}
+        ><a
+          class="button small"
+          href=${href(settingsPath('providers', item.ref))}
+          ><${Icon} name="settings" />Settings</a
+        ><//
       >`;
 
 /**

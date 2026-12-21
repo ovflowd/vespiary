@@ -230,19 +230,24 @@ function workCell({ e, index, drag, project }) {
       <div>
         ${
           waiting &&
-          html`<span
-            class="merge-grip"
-            draggable="true"
-            title="Drag to reorder or use Alt + ↑ / ↓ in this row"
-            onDragStart=${(/** @type {DragEvent} */ event) => {
-              drag.current = e.id;
-              event.dataTransfer?.setData('text/plain', e.id);
-            }}
-            onDragEnd=${() => {
-              drag.current = '';
-            }}
-            ><${Icon} name="menu"
-          /></span>`
+          html`<${Tooltip}
+            content="Drag to reorder or use Alt + ↑ / ↓ in this row"
+            toggleOnClick=${false}
+            ><span
+              tabindex="0"
+              role="img"
+              aria-label="Reorder"
+              class="merge-grip"
+              draggable="true"
+              onDragStart=${(/** @type {DragEvent} */ event) => {
+                drag.current = e.id;
+                event.dataTransfer?.setData('text/plain', e.id);
+              }}
+              onDragEnd=${() => {
+                drag.current = '';
+              }}
+              ><${Icon} name="menu" /></span
+          ><//>`
         }
         <${IntegrationIcon}
           kind=${project ? sourceIcon(project) : 'git'}

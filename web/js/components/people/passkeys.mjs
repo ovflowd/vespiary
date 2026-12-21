@@ -18,6 +18,7 @@ import { FormFooter } from '../forms/form-footer.mjs';
 import { Icon } from '../icons.mjs';
 import { useRecords } from '../pagination.mjs';
 import { PasskeyDetails } from '../sessions-table.mjs';
+import { Tooltip } from '../tooltip.mjs';
 import { Badge, Time, usePrefixedId } from '../ui.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -137,15 +138,15 @@ const PasskeyItem = ({ passkey, onEdit, reload }) =>
       ${passkey.current ? html`<${Badge} tone="info" plain=${true}>this browser<//>` : null}
     </div>
     <span class="row-actions">
-      <button
-        type="button"
-        class="small icon"
-        title="Rename or move passkey"
-        aria-label=${`Rename or move passkey ${passkey.label}`}
-        onClick=${() => onEdit(passkey)}
-      >
-        <${Icon} name="edit" />
-      </button>
+      <${Tooltip} content="Rename or move passkey" toggleOnClick=${false}
+        ><button
+          type="button"
+          class="small icon"
+          aria-label=${`Rename or move passkey ${passkey.label}`}
+          onClick=${() => onEdit(passkey)}
+        >
+          <${Icon} name="edit" /></button
+      ><//>
       <${ActionButton}
         class="small icon danger"
         label=${`Remove passkey ${passkey.label}`}
@@ -259,16 +260,19 @@ const AddPasskeyHere = ({ onAdded }) => {
     }
   };
 
-  return html`<button
-    type="button"
-    class="small"
-    disabled=${busy || Boolean(problem)}
-    aria-busy=${busy ? 'true' : undefined}
-    title=${problem ?? 'Add a passkey for yourself on this device'}
-    onClick=${add}
-  >
-    <${Icon} name="key" />Add a passkey here
-  </button>`;
+  return html`<${Tooltip}
+    content=${problem ?? 'Add a passkey for yourself on this device'}
+    toggleOnClick=${false}
+    ><button
+      type="button"
+      class="small"
+      disabled=${busy || Boolean(problem)}
+      aria-busy=${busy ? 'true' : undefined}
+      onClick=${add}
+    >
+      <${Icon} name="key" />Add a passkey here
+    </button><//
+  >`;
 };
 
 /**

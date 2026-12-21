@@ -14,6 +14,7 @@ import { icons, Occurrences } from './notification-controls.mjs';
 import { ProjectLink } from './project-link.mjs';
 import { reviewExisting } from './terms.mjs';
 import { workTitle } from './truncated-text.mjs';
+import { Time } from './ui.mjs';
 import { UserLink } from './user-link.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
@@ -94,11 +95,7 @@ export const Row = ({ row, project, change }) => {
             >${row.read ? 'Read' : 'Unread'}, ${row.severity}, ${row.kind}. </span
           >${inlineMarkdown(row.kind === 'job' ? workTitle(row.title) : row.title)}</strong
         >
-        <time
-          title=${new Date(row.at).toLocaleString()}
-          datetime=${new Date(row.at).toISOString()}
-          >${ago(row.at)}</time
-        >
+        <${Time} at=${row.at} title=${new Date(row.at).toLocaleString()} />
       </div>
       <p data-expanded=${String(expanded)}>
         ${inlineMarkdown(row.detail, false)}${row.requestedBy ? html` · Asked by <${UserLink} personId=${row.requesterPersonId} at=${row.at} actor=${row.requestedBy} />` : null}

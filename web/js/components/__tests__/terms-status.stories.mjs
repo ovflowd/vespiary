@@ -36,8 +36,7 @@ export const Accepted = {
     const time = canvasElement.querySelector('time');
     await expect(time).toHaveTextContent(ago(at));
     await expect(time).toHaveAttribute('datetime', new Date(at).toISOString());
-    await expect(time).toHaveAttribute(
-      'title',
+    await expect(time).toHaveAccessibleDescription(
       '2026-12-19 11:36 UTC, terms version 2026-12-19'
     );
   },

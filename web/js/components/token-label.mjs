@@ -1,7 +1,7 @@
 import { actorOf } from '../lib/approvals.mjs';
 import { html } from '../lib/html.mjs';
 import { href, jobPath } from '../lib/router.mjs';
-import { JobTitle } from './truncated-text.mjs';
+import { JobTitle, TruncatedText } from './truncated-text.mjs';
 import { Badge, StateBadge } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -27,7 +27,6 @@ const isClient = (scope, label) =>
  * @returns {Markup} The label and any extra scope or purpose
  */
 export const TokenLabel = ({ token: { id, label, scope, job } }) => {
-  const title = id;
   const jobLabel = scope?.startsWith('job:') ? scope.replace(':', ' ') : null;
   const commit = jobLabel !== null && label === `${jobLabel} commit`;
   if (job) {
@@ -44,9 +43,9 @@ export const TokenLabel = ({ token: { id, label, scope, job } }) => {
       </div>
       ${
         commit || ![jobLabel, job.title, scope].includes(label)
-          ? html`<div class="muted small truncate" title=${title}>
-              ${purpose}
-            </div>`
+          ? html`<${TruncatedText} detail=${id} text=${purpose}
+              ><div class="muted small truncate">${purpose}</div><//
+            >`
           : null
       }`;
   }
@@ -55,12 +54,16 @@ export const TokenLabel = ({ token: { id, label, scope, job } }) => {
     const client = actorOf(`token:${label}`);
 
     return html`<div class="row">
-      <span class="token-name truncate" title=${title}>${client.name}</span>
+      <${TruncatedText} detail=${id} text=${client.name}
+        ><span class="token-name truncate">${client.name}</span><//
+      >
       <${Badge} plain=${true} title=${scope}>${client.role}<//>
     </div>`;
   }
 
   const extra = scope && !commit && ![scope, jobLabel].includes(label);
-  return html`<div class="token-name truncate" title=${title}>${label}</div>
+  return html`<${TruncatedText} detail=${id} text=${label}
+      ><div class="token-name truncate">${label}</div><//
+    >
     ${extra ? html`<div class="token-name truncate muted small">${scope}</div>` : null}`;
 };

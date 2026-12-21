@@ -55,7 +55,7 @@ export const McpClient = {
   },
   play: async ({ canvas, canvasElement }) => {
     await expect(canvas.getByText('Desktop')).toBeVisible();
-    await expect(canvasElement.textContent).not.toContain('oc_01demo');
+    await expect(canvasElement.innerText).not.toContain('oc_01demo');
   },
 };
 

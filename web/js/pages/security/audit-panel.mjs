@@ -8,7 +8,7 @@ import { FilterBar } from '../../components/list-controls.mjs';
 import { LiveBadge } from '../../components/live-badge.mjs';
 import { useOlderPages } from '../../components/paging.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
-import { overflowTitle } from '../../components/tooltip.mjs';
+import { TruncatedText } from '../../components/truncated-text.mjs';
 import {
   Card,
   DataTable,
@@ -99,9 +99,7 @@ const AuditRow = ({ entry, names }) => {
       />
     </td>
     <td data-label="Action">
-      <code class="truncate" ref=${overflowTitle(entry.action)}
-        >${entry.action}</code
-      >
+      <${TruncatedText} text=${entry.action}><code>${entry.action}</code><//>
     </td>
     <td data-label="Target" class="small">
       <${Reference}

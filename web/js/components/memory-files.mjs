@@ -38,7 +38,6 @@ export const MemoryFiles = ({
         : html` <${ActionButton}
               class="icon"
               label="Import Markdown"
-              tooltip=${true}
               title="Import Markdown"
               opensDialog=${true}
               onClick=${() => setOpen(true)}
@@ -47,7 +46,6 @@ export const MemoryFiles = ({
             <${ActionButton}
               class="icon"
               label="Export Markdown"
-              tooltip=${true}
               title=${`Export Markdown from ${destination}`}
               onClick=${() => download(scope, status, projectId)}
               ><${Icon} name="download"

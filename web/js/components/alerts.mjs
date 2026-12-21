@@ -9,6 +9,7 @@ import { NudgeDialog } from '../pages/orchestrator/controls.mjs';
 import { CopyButton } from './buttons.mjs';
 import { FilterChips } from './filter-chips.mjs';
 import { Icon } from './icons.mjs';
+import { TruncatedText } from './truncated-text.mjs';
 import { Badge, Card, Time } from './ui.mjs';
 
 /** @import {LiveEvent} from '../types.d.ts' */
@@ -148,30 +149,23 @@ const Row = ({ group, names }) => {
     class=${`alert-item ${severity}${resolved ? ' resolving' : ''}`}
   >
     <div class="alert-line">
-      <button
-        class="ghost alert-toggle"
-        aria-expanded=${open}
-        onClick=${() => toggle(!open)}
+      <${TruncatedText} composite text=${label}
+        ><button
+          class="ghost alert-toggle"
+          aria-expanded=${open}
+          onClick=${() => toggle(!open)}
+        >
+          <${Icon} name=${icons.get(severity) ?? 'alert'} /><span
+            class="sr-only"
+            >${severity}</span
+          >
+          <span class="alert-title truncate">${label}</span>
+          ${many && !bulk ? html`<${Badge}>×${events.length}<//>` : null}<span
+            aria-hidden="true"
+            >${open ? '▴' : '▾'}</span
+          >
+        </button><//
       >
-        <${Icon} name=${icons.get(severity) ?? 'alert'} /><span class="sr-only"
-          >${severity}</span
-        >
-        <span
-          class="alert-title"
-          ref=${(/** @type {HTMLElement|null} */ node) => {
-            if (node && node.scrollWidth > node.clientWidth) {
-              node.title = label;
-            } else {
-              node?.removeAttribute('title');
-            }
-          }}
-          >${label}</span
-        >
-        ${many && !bulk ? html`<${Badge}>×${events.length}<//>` : null}<span
-          aria-hidden="true"
-          >${open ? '▴' : '▾'}</span
-        >
-      </button>
       ${bulk ? null : html`<${Reference} event=${event} names=${names} /><${Revision} sha=${event.data.sha} />`}
       <span class="small muted alert-time"><${Time} at=${event.at} /></span>
       <${Action} group=${group} bulk=${bulk} />

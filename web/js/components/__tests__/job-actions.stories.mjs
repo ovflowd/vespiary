@@ -56,7 +56,7 @@ export const ActiveQueue = {
     await expect(hint).toBeVisible();
     const actions = canvas.getAllByRole('button');
     await expect(actions.at(-1)).toBe(cancel);
-    const priority = canvas.getByTitle('Priority');
+    const priority = canvas.getByRole('button', { description: 'Priority' });
     await expect(actions.indexOf(priority)).toBeLessThan(
       actions.indexOf(canvas.getByRole('button', { name: /^Move to top/ }))
     );
@@ -99,7 +99,9 @@ const refreshDraft = (state, action) => {
       if (menu) {
         await userEvent.click(menu);
       }
-      await userEvent.click(canvas.getByTitle(action));
+      await userEvent.click(
+        canvas.getByRole('button', { description: action })
+      );
       const dialog = await canvas.findByRole('dialog');
       const fields = within(dialog);
       let input;
@@ -178,7 +180,7 @@ const queueDialog = (action, scroll) => ({
     const first = within(row);
     const menu = first.getByRole('button', { name: 'Actions for Job 1' });
     await userEvent.click(menu);
-    await userEvent.click(first.getByTitle(action));
+    await userEvent.click(first.getByRole('button', { description: action }));
     const dialog = first.getByRole('dialog');
     if (!(dialog instanceof HTMLDialogElement)) {
       throw new Error('Expected a native dialog');

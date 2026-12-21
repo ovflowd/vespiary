@@ -1,5 +1,6 @@
 import { expect, userEvent } from 'storybook/test';
 
+import { AgentIcon } from '../agent-label.mjs';
 import {
   JobUsage,
   PoolBar,
@@ -29,6 +30,9 @@ const pool = {
       id: 'j_build',
       provider: 'codex',
       model: 'gpt-5',
+      effort: 'high',
+      accountId: 'team-west',
+      leaseNode: 'builder',
       startedAt: 40000,
       title: 'Build UI',
       current: 3 * gib,
@@ -54,6 +58,7 @@ export default {
   title: 'Status/Capacity',
   component: CapacityPanel,
   subcomponents: {
+    AgentIcon,
     JobTitle,
     JobUsage,
     ListCard,
@@ -68,7 +73,7 @@ export default {
 
 /** @type {StoryObj<typeof CapacityPanel>} */
 export const Healthy = {
-  play: async ({ canvas }) => {
+  play: async ({ canvas, canvasElement }) => {
     const term = canvas.getByText('Host free').getBoundingClientRect();
     const value = canvas.getByText('8.0 GiB').getBoundingClientRect();
     const width = canvas
@@ -76,9 +81,22 @@ export const Healthy = {
       .getBoundingClientRect().width;
     await expect(value.top >= term.bottom).toBe(width < 640);
     await expect(canvas.getByText('9m 20s')).toBeVisible();
-    await expect(
-      canvas.getByTitle('Build UI · 3.0 GiB current / 4.0 GiB estimated')
-    ).toHaveAttribute('colspan', '250');
+    const detail = 'Build UI · 3.0 GiB current / 4.0 GiB estimated';
+    const segment = canvas.getByRole('img', { name: 'Job 1' });
+    await expect(segment.closest('td')).toHaveAttribute('colspan', '250');
+    await expect(segment).toHaveAccessibleDescription(detail);
+    const icon = canvas.getByRole('img', { name: 'OpenAI Codex' });
+    await expect(canvasElement.querySelector('[title]')).toBeNull();
+    await userEvent.hover(icon);
+    await expect(canvas.getByRole('tooltip')).toHaveTextContent(
+      'OpenAI Codex · gpt-5 · high · team-west · builder'
+    );
+    const swatch = canvas.getByText('1', {
+      selector: '.pool-index [data-colour]',
+    });
+    await userEvent.hover(swatch);
+    await expect(canvas.getByRole('tooltip')).toHaveTextContent(detail);
+    await userEvent.unhover(swatch);
     await expect(canvas.getAllByRole('progressbar')).toHaveLength(2);
   },
 };

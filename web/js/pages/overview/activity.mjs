@@ -9,6 +9,7 @@ import {
 import { LiveBadge } from '../../components/live-badge.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { Marker, TIMELINE_KINDS } from '../../components/timeline.mjs';
+import { Tooltip } from '../../components/tooltip.mjs';
 import { TruncatedText, workTitle } from '../../components/truncated-text.mjs';
 import { Card, Empty, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
@@ -66,11 +67,13 @@ const row = entry => {
         <span class="truncate"
           >${entry.text && html`<span class="sr-only">${entry.label} </span>`}${title}</span
         >
-        <time
-          class="muted nowrap"
-          datetime=${new Date(entry.at).toISOString()}
-          title=${dateTime(entry.at)}
-          >${ago(entry.at)}</time
+        <${Tooltip} content=${dateTime(entry.at)} toggleOnClick=${false}
+          ><time
+            tabindex="0"
+            class="muted nowrap"
+            datetime=${new Date(entry.at).toISOString()}
+            >${ago(entry.at)}</time
+          ><//
         >
       </a><//
     >

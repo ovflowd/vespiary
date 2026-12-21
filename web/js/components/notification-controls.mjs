@@ -5,6 +5,7 @@ import { useDebounced } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { href } from '../lib/router.mjs';
 import { Icon } from './icons.mjs';
+import { Tooltip } from './tooltip.mjs';
 /** @import {Markup} from '../types.d.ts' */
 /** @typedef {(action:string,key?:string)=>void} Change */
 /** @type {Record<string,string>} */
@@ -25,17 +26,17 @@ export const icons = {
 const kinds = [...Object.keys(icons), 'alert', 'store'];
 /** @returns {Markup} Personal delivery preferences */
 export const DeliveryLink = () =>
-  html`<a
-    class="small ghost icon button"
-    href=${href('/profile/notifications')}
-    aria-label="Delivery settings"
-    title="Delivery settings"
-    onClick=${() => {
-      open.value = false;
-    }}
-  >
-    <${Icon} name="settings"
-  /></a>`;
+  html`<${Tooltip} content="Delivery settings" toggleOnClick=${false}
+    ><a
+      class="small ghost icon button"
+      href=${href('/profile/notifications')}
+      aria-label="Delivery settings"
+      onClick=${() => {
+        open.value = false;
+      }}
+    >
+      <${Icon} name="settings" /></a
+  ><//>`;
 
 /** @returns Filter values and controls */
 export const useFilters = () => {
@@ -144,9 +145,11 @@ const Filter = ({ controls, data, change }) => {
   const { kind, setKind, severity, setSeverity } = controls;
   return html`
     <details class="inbox-filter">
-      <summary aria-label="Filter" title="Filter">
-        <${Icon} name="filter" /> Filter${kind || severity ? ' •' : ''}
-      </summary>
+      <${Tooltip} content="Filter" toggleOnClick=${false}
+        ><summary aria-label="Filter">
+          <${Icon} name="filter" /> Filter${kind || severity ? ' •' : ''}
+        </summary><//
+      >
       <div class="stack">
         <select
           aria-label="Kind"

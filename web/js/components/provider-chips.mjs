@@ -2,8 +2,8 @@ import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { providerChips, useNodes } from '../lib/provider-hosts.mjs';
+import { AgentIcon } from './agent-label.mjs';
 import { Icon } from './icons.mjs';
-import { IntegrationIcon } from './integration-icon.mjs';
 import { Tooltip } from './tooltip.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
@@ -37,7 +37,7 @@ export const ProviderChips = ({ inherit, select, ...target }) => {
               }
             }}
           >
-            ${id ? html`<${IntegrationIcon} kind=${id} size="small" />` : html`<${Icon} name="bolt" />`}
+            ${id ? html`<${AgentIcon} decorative agent=${{ provider: id }} />` : html`<${Icon} name="bolt" />`}
             ${label}
           </button>
         <//>`

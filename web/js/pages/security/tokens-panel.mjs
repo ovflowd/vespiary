@@ -67,7 +67,7 @@ export const TokenRow = ({ token, names, onRevoke }) => {
   const id = token.job ? null : scopeId(token.scope);
   const job = id ? { id, title: names.get(id) ?? 'Job' } : token.job;
   return html`<tr>
-    <th data-label="Label" scope="row" title=${token.id}>
+    <th data-label="Label" scope="row">
       <${TokenLabel} token=${{ ...token, job }} />
     </th>
     <td data-label="Role">
