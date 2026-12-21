@@ -10,6 +10,7 @@ import {
   needsReconciliation,
   waitingEntry,
 } from './edit-entry.mjs';
+import { rejectDuplicate } from './equivalence.mjs';
 import { inspectCandidate } from './land.mjs';
 import { saveOutcome, deliver } from './queue-audit.mjs';
 import { policyFor, commitRoot } from './queue-policy.mjs';
@@ -18,8 +19,8 @@ import { readLane, saveLane, reviewed } from './queue-state.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /**
  * @typedef {{project:string,id:string,head:string,review:string,autopilot?:boolean}} Enrollment
- * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,observedBase?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,decisionRef?:string,retries?:number,fix?:string}} Entry
- * @typedef {{project:string,name:string,base:string,key:string,paused:boolean,automatic?:boolean,entries:Entry[],grant?:{actor:string,until:number,since:number}}} Lane
+ * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,observedBase?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,decisionRef?:string,retries?:number,fix?:string,sourceBranch?:string,reviewedBase?:string,inspected?:string,rebases?:number,started?:number,transportRetries?:number,credentials?:number,retryAt?:number,attempt?:number,limit?:number,account?:string,alerted?:boolean|string,cause?:string}} Entry
+ * @typedef {{project:string,name:string,base:string,key:string,paused:boolean,sweepAt?:number,automatic?:boolean,entries:Entry[],grant?:{actor:string,until:number,since:number}}} Lane
  */
 export { readLane, saveLane, reviewed };
 
@@ -101,7 +102,10 @@ export function nextEntry(lane) {
       e =>
         e.state === 'waiting' &&
         e.depends.every(id =>
-          lane.entries.some(d => d.id === id && d.state === 'landed')
+          lane.entries.some(
+            d =>
+              d.id === id && ['landed', 'landed-equivalent'].includes(d.state)
+          )
         )
     )
   );
@@ -213,6 +217,7 @@ export async function control(ctx, input, actor, owner) {
       forgetRemoval(entries, job.id);
     }
     addReviewed(entries, job, review, { ...input, requester: actor });
+    await rejectDuplicate(ctx, p, lane, job);
   } else {
     edit(entries, input, actor);
   }
@@ -246,6 +251,7 @@ function addReviewed(entries, job, review, input) {
   entries.push({
     id,
     author: job.createdBy,
+    sourceBranch: job.metadata.mergeBranch ?? job.branch ?? undefined,
     requester: input.requester,
     reviewedAt: Number(review.finishedAt),
     review: review.id,
@@ -296,7 +302,7 @@ function sortEntries(entries) {
   entries.sort((a, b) => {
     if (a.state === 'waiting' && b.state === 'waiting') {
       return (
-        Number(Boolean(b.retries)) - Number(Boolean(a.retries)) ||
+        Number(Boolean(b.attempt)) - Number(Boolean(a.attempt)) ||
         b.priority - a.priority
       );
     }

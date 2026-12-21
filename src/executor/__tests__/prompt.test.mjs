@@ -56,6 +56,17 @@ const review = overrides =>
   });
 
 describe('promptText', () => {
+  it('asks the integration agent to verify the SHA resolved at setup', () => {
+    const tip = 'a'.repeat(40);
+    const text = promptText(paths, {
+      job: job({ baseRef: 'main', metadata: { mergeHead: 'b'.repeat(40) } }),
+      project,
+      workspace: workspace({ baseCommit: tip }),
+      push: true,
+    });
+    assert.ok(text.includes(`resolved at setup is ${tip}. Verify HEAD`));
+  });
+
   it("states the job's rules before its own prompt", () => {
     const text = promptText(paths, {
       job: job({}),

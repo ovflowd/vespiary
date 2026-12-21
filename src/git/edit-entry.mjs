@@ -26,7 +26,9 @@ export function enrollmentOptions(entries, id, review, requested) {
   if (
     previous &&
     (previous.review === review ||
-      ['removed', 'landed', 'landing'].includes(previous.state))
+      ['removed', 'landed', 'landed-equivalent', 'landing'].includes(
+        previous.state
+      ))
   ) {
     throw conflict('Already queued');
   }
@@ -51,7 +53,10 @@ export function edit(entries, input, actor) {
   const { action, id } = input;
   const index = entries.findIndex(e => e.id === id);
   const entry = entries[index];
-  if (!entry || ['landed', 'landing'].includes(entry.state)) {
+  if (
+    !entry ||
+    ['landed', 'landed-equivalent', 'landing'].includes(entry.state)
+  ) {
     throw conflict('No editable entry');
   } else if (needsReconciliation(entry)) {
     throw conflict('Entry needs reconciliation');
@@ -105,6 +110,10 @@ function reorder(entries, index, input) {
 export function waitingEntry(entry) {
   return {
     id: entry.id,
+    sourceBranch: entry.sourceBranch,
+    alerted: entry.alerted,
+    reviewedBase: entry.reviewedBase,
+    account: entry.account,
     author: entry.author,
     requester: entry.requester,
     reviewedAt: entry.reviewedAt,

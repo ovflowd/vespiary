@@ -2,7 +2,7 @@
 const rank = e => (pending(e) ? Number(e.state === 'waiting') : 2);
 /** @param {any} entry - Queue entry */
 export const pending = entry =>
-  !['removed', 'failed', 'landed'].includes(entry.state);
+  !['removed', 'failed', 'landed', 'landed-equivalent'].includes(entry.state);
 
 /** Keep the running entry first even when waiting work has higher priority.
  * @param {any[]} lanes - Daemon queues */
@@ -29,7 +29,7 @@ export function mergeBadge(e) {
   }
   const link = `#/queue?view=merge&entry=${encodeURIComponent(e.id)}&base=${encodeURIComponent(e.target)}`;
   const state = e.state;
-  if (state === 'landed') {
+  if (state === 'landed' || state === 'landed-equivalent') {
     return {
       label: `Landed ${e.candidate.slice(0, 8)}`,
       title: e.candidate,
@@ -66,6 +66,9 @@ export function approval(e, lane) {
     e.approvedHead === e.candidate
   ) {
     return 'Approved';
+  }
+  if (e.state === 'landed-equivalent') {
+    return 'Already landed';
   }
   if (e.state === 'landed' || e.state === 'landing') {
     return 'Authorized';

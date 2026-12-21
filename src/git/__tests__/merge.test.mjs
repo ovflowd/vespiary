@@ -4,7 +4,6 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
-import { git } from '#executor/git.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { regressions } from '../evidence.mjs';
@@ -13,6 +12,7 @@ import { approver } from '../land.mjs';
 import { control, controls, nextEntry, readLane, saveLane } from '../merge.mjs';
 import { processProject, tick } from '../processor.mjs';
 import { saveOutcome } from '../queue-audit.mjs';
+import { repository } from './merge-repo.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Lane} from '../merge.mjs' */
 
@@ -66,36 +66,6 @@ it('accepts fixed or identical baseline failures and blocks new failures', () =>
   );
 });
 
-/** @param {string} home - Scratch directory */
-async function repository(home) {
-  const cwd = join(home, 'remote.git');
-  await mkdir(cwd);
-  /** @param {string[]} args - Git arguments */
-  const run = async (...args) => {
-    const out = await git(args, {
-      cwd,
-      env: {
-        PATH: process.env.PATH ?? '',
-        HOME: home,
-        // The competing commit contains 401, which can look like an HTTP error.
-        GIT_AUTHOR_DATE: '1700000044 +0000',
-        GIT_COMMITTER_DATE: '1700000044 +0000',
-        GIT_AUTHOR_NAME: 'Test',
-        GIT_AUTHOR_EMAIL: 't@example.org',
-        GIT_COMMITTER_NAME: 'Test',
-        GIT_COMMITTER_EMAIL: 't@example.org',
-      },
-    });
-    return out.trim();
-  };
-  await run('init', '--bare', '-b', 'main');
-  const tree = await run('hash-object', '-t', 'tree', '-w', '/dev/null');
-  const base = await run('commit-tree', tree, '-m', 'base');
-  const head = await run('commit-tree', tree, '-p', base, '-m', 'integration');
-  const moved = await run('commit-tree', tree, '-p', base, '-m', 'other');
-  await run('push', cwd, `${base}:refs/heads/main`, `${head}:refs/heads/topic`);
-  return { source: `file://${cwd}`, run, head, base, moved };
-}
 for (const scenario of [
   'exit1',
   'exit255',
@@ -599,6 +569,7 @@ echo ${next} >refs/heads/main
     }
     assert.equal(sha, scenario === 'diverge' ? moved : base);
     assert.equal(final.entries[0].approved, undefined);
+    t.clock.advance(60000);
     await tick(ctx);
     const retried = await readLane(ctx, p);
     assert.equal(retried.entries[0].state, 'rebasing');
@@ -659,7 +630,7 @@ it('rejects forged review data, applies a manual queue policy and picks the last
     /** @type {unknown} */ ({ ...t, isLeader: () => true, log: console })
   );
   const { projects, queue } = t.services;
-  const source = 'https://example.org/repo.git';
+  const source = `file://${t.paths.home}/missing.git`;
   const p = await projects.create({
     name: 'demo',
     sourceKind: 'git',
@@ -726,7 +697,7 @@ async function enrollment(t, autopilot = true, stop = false, pushed = true) {
     /** @type {unknown} */ ({ ...t, isLeader: () => true, log: console })
   );
   const { projects, queue } = t.services;
-  const source = 'https://example.org/repo.git';
+  const source = `file://${t.paths.home}/missing.git`;
   const p = await projects.create({
     name: 'demo',
     sourceKind: 'git',

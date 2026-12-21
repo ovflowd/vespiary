@@ -60,9 +60,13 @@ function MergeLane({ lane, project, approvals, reload }) {
   const paused = blocked || lane.paused;
   const landing = all.some(e => e.state === 'landing');
   const entries = all.filter(e =>
-    approvals ? e.state === 'needs decision' : e.state !== 'landed'
+    approvals
+      ? e.state === 'needs decision'
+      : !['landed', 'landed-equivalent'].includes(e.state)
   );
-  const history = all.filter(e => e.state === 'landed');
+  const history = all.filter(e =>
+    ['landed', 'landed-equivalent'].includes(e.state)
+  );
   const run = commands(lane, reload);
   const automatic = lane.automatic
     ? 'Stop queuing reviewed work'

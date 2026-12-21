@@ -118,6 +118,11 @@ export const promptText = (
       : `- Work only inside ${workspace.cwd}.`,
     `- Scratch files go under $TMPDIR (${scratch}), never /tmp.`,
   ];
+  if (integrationJob(job)) {
+    lines.push(
+      `- The integration base resolved at setup is ${workspace.baseCommit}. Verify HEAD equals this commit before integration. If it differs, report "BLOCKER: The checkout is at <HEAD>, not the requested base ${workspace.baseCommit}".`
+    );
+  }
   if (workspace.commonDir) {
     lines.push(
       `${SHARED_REPO_RULE} ${workspace.commonDir}: a test fixture that inherits GIT_DIR writes into it.`
@@ -165,4 +170,9 @@ function manualReviewInstructions(job, head) {
   return job.autopilot?.policy === 'converge'
     ? [convergenceGuidance, findingsFormat(head)]
     : [decisionFormat(head)];
+}
+
+/** @param {LeasedJob} job - Executor request */
+function integrationJob(job) {
+  return Boolean(job.metadata?.mergeHead);
 }

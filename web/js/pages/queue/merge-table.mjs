@@ -38,7 +38,8 @@ export function iconLink(url, icon, label) {
 
 /** @param {any} e - Queue entry */
 const removable = e =>
-  !needsReconciliation(e) && !['landing', 'landed'].includes(e.state);
+  !needsReconciliation(e) &&
+  !['landing', 'landed', 'landed-equivalent'].includes(e.state);
 
 /** @param {TableProps} props - One lane's active or landed work */
 export function MergeTable(props) {
@@ -309,16 +310,20 @@ function statusCell({ e, lane, index }, active) {
         (/** @type {string} */ id) =>
           !lane.entries.some(
             (/** @type {any} */ item) =>
-              item.id === id && item.state === 'landed'
+              item.id === id &&
+              ['landed', 'landed-equivalent'].includes(item.state)
           )
       ));
   const status = blocked ? 'blocked' : e.state;
 
   const info = statusInfo(e, blocked);
+  const seconds = Math.max(0, Math.ceil((e.retryAt - Date.now()) / 1000));
+  const retry = e.retryAt ? ` · Next retry in ${seconds}s` : '';
   const tones = /** @type {Record<string,string>} */ ({
     failed: 'danger',
     blocked: 'warn',
     landed: 'ok',
+    'landed-equivalent': 'ok',
     approved: 'ok',
   });
   return html`
@@ -328,6 +333,7 @@ function statusCell({ e, lane, index }, active) {
         tone=${active ? 'info' : (tones[status] ?? 'neutral')}
         >${status}<//
       >
+      ${e.attempt && html`<small>Attempt ${e.attempt} of ${e.limit}${retry} · ${e.reason}</small>`}
     </td>
   `;
 }

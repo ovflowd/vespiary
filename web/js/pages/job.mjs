@@ -251,7 +251,7 @@ function MergeAction({ job }) {
     job.state !== 'succeeded' ||
     !job.metadata?.pushed ||
     !job.bases.length ||
-    ['landing', 'landed'].includes(job.merge?.state)
+    ['landing', 'landed', 'landed-equivalent'].includes(job.merge?.state)
   ) {
     return null;
   }

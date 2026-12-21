@@ -114,7 +114,7 @@ async function reviewedTip(source, job, options) {
  * @param {AsyncDisposableStack} cleanup - Temporary credentials
  * @param {Entry} entry - Work
  */
-async function access(ctx, project, cleanup, entry) {
+export async function access(ctx, project, cleanup, entry) {
   const { services, log } = ctx;
   const deps = { services, log, host: hostDeps(ctx) };
   const jobId = `merge-${entry.id}`;
@@ -287,7 +287,7 @@ async function cleanupBranch(
 /** @param {string} source - Project remote
  * @param {string} base - Target branch
  * @param {import('#executor/types.d.ts').GitOptions} options - Private repo */
-async function readBase(source, base, options) {
+export async function readBase(source, base, options) {
   const ref = `refs/heads/${base}`;
 
   const out = await git(['ls-remote', '--symref', source, ref], options);
@@ -370,7 +370,7 @@ export async function inspectCandidate(ctx, project, lane, entry) {
 /** @param {import('#executor/types.d.ts').GitOptions} options - Private repository
  * @param {string} tip - Verified remote base
  * @param {string} candidate - Commit to locate */
-async function includesCommit(options, tip, candidate) {
+export async function includesCommit(options, tip, candidate) {
   const probe = await runCommand(
     'git',
     ['cat-file', '--batch-check=%(objecttype)'],
@@ -400,7 +400,7 @@ async function includesCommit(options, tip, candidate) {
  * @param {string} source - Project remote
  * @param {string} base - Protected branch
  * @param {string} tip - Advertised commit */
-async function fetchHistory(options, source, base, tip) {
+export async function fetchHistory(options, source, base, tip) {
   await git(
     ['fetch', '--no-tags', '--', source, `refs/heads/${base}`],
     options

@@ -7,6 +7,7 @@ import {
   policyFor as reviewPolicyFor,
 } from '#services/review/policy.mjs';
 
+import { incidents } from './queue-alerts.mjs';
 import { digest, laneFor } from './queue-policy.mjs';
 /** @import {Project, Job, Services} from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -57,10 +58,13 @@ export async function saveLane(ctx, old, next) {
   ) {
     throw conflict('Queue changed');
   }
-  const saved = await kv.compareAndSet(ns, old.key, stored, next);
-  if (!saved) {
-    throw conflict('Queue changed');
-  }
+  await kv.transaction(async () => {
+    await incidents(ctx, old, next);
+    const saved = await kv.compareAndSet(ns, old.key, stored, next);
+    if (!saved) {
+      throw conflict('Queue changed');
+    }
+  });
 }
 /** Require a published head on the current round before accepting it for landing.
  * @param {Project} p - Target

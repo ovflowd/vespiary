@@ -48,8 +48,10 @@ vespiary merge-queue pause demo
 vespiary merge-queue resume demo
 ```
 
-Dependencies must already be queued and must land first. The leader records the base
-SHA and queues an integration job to apply the reviewed head. By default the executor
+Dependencies must already be queued and must land first. The executor resolves the
+target branch at setup and gives the integration job the exact SHA to verify.
+The next integration starts from the tip left by the preceding landing, including
+any intervening updates. By default the executor
 commits a squash with the source message. It can also replay a linear range or keep
 the reviewed head as a merge parent. Check jobs record results for the exact base and
 candidate. With baseline failures allowed, a failing check needs the same exit code and
@@ -96,13 +98,29 @@ the approver and checks, then tries to remove the integration branch under
 
 ## Recover a queue
 
-Before an update, a moved base or missing or rewritten candidate sends the work
-back to the front for fresh integration and checks. After an attempt, the only
-automatic retry is when GitHub explicitly refuses a non-fast-forward update
-(HTTP 422) and the read-back shows a tip different from both the old base and
-the candidate. The old decision is discarded. The default limit is three retries.
-A failed entry raises an alert. Inspect its logs, fix and review the work again,
-or use `vespiary merge-queue retry j_first` after a transient failure.
+### Failure handling
+
+The queue rejects duplicate source branches and checks the target for the reviewed
+commit or equivalent patches. A periodic sweep moves waiting work that has already
+landed to history as `landed-equivalent`. A successful integration that reports the
+change already present with a clean checkout at the verified tip has the same
+outcome. The history note records the containing tip and releases dependencies.
+
+A moved target or checkout mismatch discards the old decision and triggers fresh
+integration and checks. Retries back off from five seconds to two minutes, with
+at most eight rebases in 30 minutes. Only missing or rewritten candidates count
+toward `maxRetries` (three by default). After a write attempt, automatic retry
+requires an explicit GitHub non-fast-forward refusal (HTTP 422) and a read-back
+different from both the old base and the candidate.
+
+The queue retries GitHub login refresh after one minute and again two minutes
+later. Three failed attempts raise one account alert per node. The queue row
+shows the attempt, reason and time until retry. For a conflict, policy failure
+or exhausted retries, open the job, correct the problem and review the fix or
+use `vespiary merge-queue retry j_first`. Landing, removal or replacement
+clears the entry alert.
+
+### Uncertain updates
 
 Every other mismatch pauses the queue for that base with **unknown: verify**.
 This includes an unchanged tip, a later commit that contains the candidate,

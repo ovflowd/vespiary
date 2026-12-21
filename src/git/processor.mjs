@@ -1,13 +1,16 @@
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
+import { sweep } from './equivalence.mjs';
 import { compare, validateIntegration } from './evidence.mjs';
+import { check, integrate } from './integration.mjs';
 import { UnknownSwap, approver, remote, ciReady } from './land.mjs';
 import { requestLanding } from './landing-decision.mjs';
 import { control, nextEntry, readLane, reviewed, saveLane } from './merge.mjs';
 import { saveOutcome, deliver } from './queue-audit.mjs';
 import { leaseKey, leased } from './queue-lease.mjs';
 import { policyFor } from './queue-policy.mjs';
+import { requeue, retryTransient } from './queue-retry.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {QueueWork} from './land.mjs' */
@@ -22,7 +25,12 @@ async function land(ctx, p, work) {
   const policy = await policyFor(ctx, p);
   const source = await jobs.get(e.id);
   if (e.checkedHead !== e.candidate || e.checkedBase !== e.base) {
-    return requeue(ctx, p, lane, e);
+    return requeue(
+      work,
+      policy,
+      ctx.clock.now(),
+      e.checkedHead !== e.candidate
+    );
   }
   const integration = await jobs.get(e.integration ?? '');
   const fresh = { ...e };
@@ -33,7 +41,7 @@ async function land(ctx, p, work) {
     policy.mergeMethod
   );
   if (fresh.candidate !== e.candidate || fresh.branch !== e.branch) {
-    return requeue(ctx, p, lane, e);
+    return requeue(work, policy, ctx.clock.now(), true);
   }
   await compare(ctx, fresh, policy, source.metadata.mergeSource);
   if (fresh.state !== 'needs decision') {
@@ -45,70 +53,14 @@ async function land(ctx, p, work) {
       throw conflict('Required checks no longer pass');
     }
   }
+  delete e.reason;
   const sha = await remote(ctx, p, work);
   if (sha !== e.candidate) {
-    return requeue(ctx, p, lane, e);
+    return requeue(work, policy, ctx.clock.now(), sha === e.base);
   }
+
   e.state = 'landed';
 }
-/** @param {ModuleContext} ctx - Leader
- * @param {Project} p - Git project
- * @param {Lane} lane - Current queue
- * @param {Entry} e - Stale work */
-async function requeue(ctx, p, lane, e) {
-  const policy = await policyFor(ctx, p);
-  const retries = (e.retries ?? 0) + 1;
-  if (!policy.requeueOnMovedBase || retries > policy.maxRetries) {
-    throw conflict('Base or candidate changed too many times');
-  }
-  lane.entries.splice(lane.entries.indexOf(e), 1);
-  lane.entries.unshift({
-    retries,
-    requester: e.requester,
-    author: e.author,
-    id: e.id,
-    head: e.head,
-    review: e.review,
-    reviewedAt: e.reviewedAt,
-    depends: e.depends,
-    priority: e.priority,
-    state: 'waiting',
-  });
-}
-/** @param {ModuleContext} ctx - Leader
- * @param {Project} p - Git project
- * @param {import('#services/types.d.ts').Job} source - Reviewed job
- * @param {Entry} e - Next work */
-async function check(ctx, p, source, e) {
-  const { jobs, queue } = ctx.services;
-  const { checks, mergeMethod } = await policyFor(ctx, p);
-  const actor = { by: 'merge-queue' };
-  const common = { project: p.id, parentId: e.id, maxAttempts: 1 };
-  const job = await jobs.get(e.integration ?? '');
-  if (['queued', 'leased', 'running'].includes(job.state)) {
-    return;
-  }
-  validateIntegration(job, e, source.metadata.mergeSource, mergeMethod);
-  e.checks = [];
-  if (checks.length) {
-    for (const baseRef of [e.base, e.candidate]) {
-      const run = await queue.enqueue(
-        {
-          ...common,
-          title: `Check ${baseRef}`,
-          mode: 'ro',
-          baseRef,
-          prompt: 'Run project merge checks',
-          metadata: { checks },
-        },
-        actor
-      );
-      e.checks.push(run.id);
-    }
-  }
-  e.state = 'checking';
-}
-
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {QueueWork} work - Current entry and resources held until persistence */
@@ -120,23 +72,27 @@ async function advance(ctx, p, work) {
   const source = await jobs.get(e.id);
   const review = await reviewed(ctx, p, source);
   if (review.id !== e.review || source.metadata.commit !== e.head) {
-    throw conflict('Reviewed work changed');
+    e.state = 'failed';
+    e.cause = 'superseded';
+    e.reason = 'Superseded by newer reviewed work';
+    return;
   }
   if (e.state === 'landing') {
     return land(ctx, p, work);
   }
   if (e.state === 'waiting') {
     e.base = await remote(ctx, p, work);
-    await integrate(ctx, e, policy, source);
+    await integrate(ctx, work, policy, source);
     return;
+  }
+  if (e.state === 'rebasing') {
+    return check(ctx, p, source, work);
   }
   const current = await remote(ctx, p, work);
   if (current !== e.base) {
-    return requeue(ctx, p, lane, e);
+    return requeue(work, policy, ctx.clock.now());
   }
-  if (e.state === 'rebasing') {
-    return check(ctx, p, source, e);
-  }
+
   const checking = e.state === 'checking';
   if (checking) {
     await compare(ctx, e, policy, source.metadata.mergeSource);
@@ -185,14 +141,16 @@ async function processLane(ctx, p, { base, id }) {
   const lane = structuredClone(old);
   const policy = await policyFor(ctx, p);
 
+  await sweep(ctx, p, lane);
   const entry = nextEntry(lane);
-  if (!entry) {
+  if (!entry || (entry.retryAt ?? 0) > ctx.clock.now()) {
+    if (JSON.stringify(old) !== JSON.stringify(lane)) {
+      await saveLane(ctx, old, lane);
+    }
     return;
   }
   try {
-    if (entry.inFlight) {
-      throw new UnknownSwap();
-    }
+    assertReady(entry, ctx.clock.now());
     if (entry.state === 'landing') {
       entry.inFlight = id;
       await saveLane(ctx, old, lane);
@@ -200,6 +158,14 @@ async function processLane(ctx, p, { base, id }) {
     }
     await advance(ctx, p, { lane, entry, cleanup });
   } catch (error) {
+    const reason = scrubText(String(error)).slice(0, 500);
+    if (
+      !(error instanceof UnknownSwap) &&
+      retryTransient(lane, entry, reason, ctx.clock.now())
+    ) {
+      await saveLane(ctx, old, lane);
+      return;
+    }
     if (policy.pauseOnRedBase && entry.baseline?.some(v => v !== 'ok')) {
       lane.paused = true;
     }
@@ -208,9 +174,16 @@ async function processLane(ctx, p, { base, id }) {
       lane.paused = true;
     }
     delete entry.approved;
-    entry.reason = scrubText(String(error)).slice(0, 500);
+    entry.reason = reason;
   }
   delete entry.inFlight;
+  await persist(ctx, p, old, { lane, entry, cleanup });
+}
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Project
+ * @param {Lane} old - Snapshot
+ * @param {QueueWork} work - Updated queue */
+async function persist(ctx, p, old, { lane, entry }) {
   if (JSON.stringify(old) === JSON.stringify(lane)) {
     return;
   }
@@ -241,27 +214,18 @@ async function processLane(ctx, p, { base, id }) {
  * @param {Entry} entry - Processed work */
 async function notify(ctx, p, lane, entry) {
   const policy = await policyFor(ctx, p);
-  if (entry.state === 'failed' && policy.queueFixOnFailure) {
+  if (
+    entry.state === 'failed' &&
+    entry.credentials !== 3 &&
+    entry.cause !== 'superseded' &&
+    policy.queueFixOnFailure
+  ) {
     await control(
       ctx,
       { action: 'fix', id: entry.id, base: lane.base },
       'merge-queue',
       true
     );
-  }
-  if (['failed', 'unknown: verify'].includes(entry.state)) {
-    await ctx.services.eventsLog.append('alert', {
-      subject: { kind: 'job', id: entry.id },
-      data: {
-        level: 'warn',
-        kind: 'job',
-        jobId: entry.id,
-        text: `${p.name} ${entry.id} ${entry.state} ${entry.reason ?? entry.candidate}`,
-        alertTitle: `Merge ${entry.state}`,
-        sha: entry.candidate,
-        details: { message: entry.reason },
-      },
-    });
   }
 }
 /** @param {ModuleContext} ctx - Daemon */
@@ -363,31 +327,19 @@ async function recoverEnrollment(ctx, key, item) {
   return { ...item, head, review: review.id };
 }
 
-/** @param {ModuleContext} ctx - Leader
- * @param {Entry} e - Next work
- * @param {Awaited<ReturnType<typeof policyFor>>} policy - History policy
- * @param {import('#services/types.d.ts').Job} source - Reviewed job */
-async function integrate(ctx, e, policy, source) {
-  const integration = await ctx.services.queue.enqueue(
-    {
-      project: source.projectId,
-      parentId: e.id,
-      maxAttempts: 1,
-      title: `Integrate ${e.id}`,
-      mode: 'rw',
-      baseRef: e.base,
-      prompt:
-        policy.mergeMethod !== 'squash'
-          ? `Inspect the reviewed change at ${e.head} for integration onto ${e.base}. Leave the checkout clean. The executor will perform the ${policy.mergeMethod} operation. Start your answer with INTEGRATED alone on a line or BLOCKER if unsafe.`
-          : `Apply the complete reviewed change at ${e.head} onto this checkout of ${e.base} as a single squash. Inspect the merge base and preserve both sides' intent including fixes. Leave changes uncommitted. If unresolved, report BLOCKER on the first line. Otherwise start your final answer with INTEGRATED on a line by itself.`,
-      metadata: {
-        mergeMethod: policy.mergeMethod,
-        mergeHead: e.head,
-        mergeMessage: source.metadata.subjectBody ?? source.title,
-      },
-    },
-    { by: 'merge-queue' }
-  );
-  e.integration = integration.id;
-  e.state = 'rebasing';
+/** @param {Entry} entry - Next work
+ * @param {number} now - Leader time */
+function assertReady(entry, now) {
+  delete entry.retryAt;
+  if (
+    entry.cause === 'target' &&
+    entry.state === 'waiting' &&
+    now - (entry.started ?? 0) > 1800000
+  ) {
+    entry.cause = 'retry-limit';
+    throw conflict('Target kept moving for 30 minutes');
+  }
+  if (entry.inFlight) {
+    throw new UnknownSwap();
+  }
 }
