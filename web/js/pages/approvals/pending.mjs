@@ -1,6 +1,6 @@
 import { ApprovalCard } from '../../components/approval-card.mjs';
 import { PagingFooter } from '../../components/paging.mjs';
-import { Skeleton } from '../../components/skeleton.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
 import { Card, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';
 import { plural } from '../../lib/format.mjs';
@@ -71,7 +71,7 @@ export const PendingView = () => {
   return html`<${ErrorNotice} error=${pending.error} retry=${pending.reload} />
     <${Loaded}
       loading=${pending.loading}
-      skeleton=${html`<${Skeleton} grid="grid wide approvals" />`}
+      skeleton=${html`<${SkeletonCard} label="Loading approvals" grid="grid wide approvals" />`}
       empty=${list.length === 0}
       fallback=${html`<${NothingPending} />`}
     >

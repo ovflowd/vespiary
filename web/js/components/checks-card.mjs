@@ -6,7 +6,8 @@ import { ActionButton } from './buttons.mjs';
 import { ChecksList, STATUS_LOOKS } from './checks-list.mjs';
 import { CliCommands } from './cli-commands.mjs';
 import { Icon } from './icons.mjs';
-import { Card, ErrorNotice, Loading, Time } from './ui.mjs';
+import { SkeletonText } from './skeleton.mjs';
+import { Card, ErrorNotice, Time } from './ui.mjs';
 
 /** @import { CheckItem, Markup } from '../types.d.ts' */
 
@@ -18,8 +19,8 @@ import { Card, ErrorNotice, Loading, Time } from './ui.mjs';
  * @returns {Markup} The summary
  */
 const Summary = ({ checks, loading, error, count, open, toggle }) => {
-  if (loading) {
-    return html`<${Loading} label="Running checks…" />`;
+  if (loading && !checks.length) {
+    return html`<${SkeletonText} count=${1} label="Running checks…" />`;
   }
   if (error) {
     return html`<${ErrorNotice} error=${error} />`;
@@ -85,7 +86,7 @@ const Report = props => {
       </div>
     </div>
     ${
-      !loading &&
+      checks.length > 0 &&
       !error &&
       open &&
       html` <${ChecksList}

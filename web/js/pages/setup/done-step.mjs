@@ -3,7 +3,8 @@ import { useState } from 'preact/hooks';
 import { Modal } from '../../components/dialog.mjs';
 import { EnqueueForm } from '../../components/forms/enqueue-form.mjs';
 import { Icon } from '../../components/icons.mjs';
-import { ErrorNotice, Loading } from '../../components/ui.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
+import { ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { DOCS_URL } from '../../lib/constants.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -131,7 +132,7 @@ const FirstJob = ({ projects, onClose }) => {
   }
 
   if (!projects.data) {
-    return html`<${Loading} />`;
+    return html`<${SkeletonCard} shape="form" />`;
   }
 
   return html`<${EnqueueForm}

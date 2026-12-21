@@ -6,7 +6,13 @@ import { classes, html } from '../lib/html.mjs';
 import { Icon } from './icons.mjs';
 import { Notice } from './notice.mjs';
 import { PagingFooter } from './paging.mjs';
-import { Skeleton } from './skeleton.mjs';
+import {
+  LoadingStatus,
+  SkeletonCard,
+  SkeletonRow,
+  SkeletonText,
+  crossfade,
+} from './skeleton.mjs';
 import { overflowTitle, Tooltip } from './tooltip.mjs';
 
 /** @import { Column, Markup, Tone } from '../types.d.ts' */
@@ -129,21 +135,12 @@ export const Card = ({
 };
 
 /**
- * A spinner for buttons and loading states.
+ * Progress inside a busy button.
  *
  * @returns {Markup} The spinner, hidden from assistive tech
  */
 export const Spinner = () =>
   html`<span class="spinner" aria-hidden="true"></span>`;
-
-/**
- * Says that something is loading.
- *
- * @param {{ label?: string }} props - What is loading
- * @returns {Markup} A status line with a spinner
- */
-export const Loading = ({ label = 'Loading…' }) =>
-  html`<div class="loading" role="status"><${Spinner} />${label}</div>`;
 
 /**
  * Shows a failed load, with a retry button when it can be retried.
@@ -202,7 +199,7 @@ export const Empty = ({ title, icon, children }) =>
  */
 export const Loaded = ({ loading, skeleton, empty, fallback, children }) => {
   if (loading) {
-    return skeleton ?? html`<${Loading} />`;
+    return skeleton ?? html`<${SkeletonText} />`;
   }
 
   return empty ? fallback : children;
@@ -365,6 +362,13 @@ const ColumnHeader = ({ column }) => {
 export const ACTIONS_COLUMN = { label: 'Actions', hidden: true };
 
 /**
+ * @param {Markup} caption - The table's accessible name
+ * @returns {string} A spoken status even for rich captions
+ */
+const tableStatus = caption =>
+  typeof caption === 'string' ? `Loading ${caption}` : 'Loading table';
+
+/**
  * A data table with an accessible caption, inside a scroll container.
  *
  * @param
@@ -383,7 +387,18 @@ export const DataTable = ({
   detail,
   children,
 }) => {
+  const busyLabel = tableStatus(caption);
+  const width = columns.filter(Boolean).length;
+  if (busy && card) {
+    return html`<${SkeletonCard}
+      shape="table"
+      columns=${width}
+      detail=${detail}
+      label=${busyLabel}
+    />`;
+  }
   const table = html`<div class=${card ? 'card flush table-wrap' : wrapper}>
+    ${busy ? html`<${LoadingStatus} label=${busyLabel} />` : null}
     <table aria-busy=${busy || paging?.busy}>
       <caption class="sr-only">
         ${caption}
@@ -393,9 +408,9 @@ export const DataTable = ({
           ${columns.map(column => (column ? html`<${ColumnHeader} column=${column} />` : null))}
         </tr>
       </thead>
-      <tbody>
-        ${children}
-        ${busy || paging?.next ? html`<${Skeleton} columns=${columns.filter(Boolean).length} detail=${detail} />` : null}
+      <tbody key=${busy ? 'loading' : 'rows'} ref=${busy ? crossfade : null}>
+        ${!busy && children}
+        ${busy || paging?.next ? html`<${SkeletonRow} columns=${width} detail=${detail} />` : null}
       </tbody>
     </table>
   </div>`;

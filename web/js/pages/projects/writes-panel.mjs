@@ -7,7 +7,6 @@ import {
   useWindowedList,
 } from '../../components/paging.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
-import { Skeleton } from '../../components/skeleton.mjs';
 import {
   Badge,
   Card,
@@ -120,9 +119,7 @@ export const WritesPanel = () => {
     <//>
     <${ErrorNotice} error=${writes.error} retry=${writes.reload} />
     <${Loaded}
-      loading=${writes.loading}
-      skeleton=${html`<${Skeleton} />`}
-      empty=${list.length === 0}
+      empty=${!writes.loading && list.length === 0}
       fallback=${html`<${Card}
         ><${Empty} title="No writes back yet"
           >Changes that jobs make to file projects wait here for approval, then
@@ -131,7 +128,8 @@ export const WritesPanel = () => {
       >`}
     >
       <${DataTable}
-        class="card flush table-wrap"
+        busy=${writes.loading}
+        card=${true}
         paging=${writes.paging}
         caption="Writes back to file remotes"
         columns=${COLUMNS}

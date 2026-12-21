@@ -211,8 +211,7 @@ export const RemotesPanel = () => {
     <//>
     <${ErrorNotice} error=${remotes.error} retry=${remotes.reload} />
     <${Loaded}
-      loading=${remotes.loading}
-      empty=${list.length === 0}
+      empty=${!remotes.loading && list.length === 0}
       fallback=${html`<${Card}
         ><${Empty} title="No file remotes yet"
           >Add an SFTP server, SCP server or Samba share to import folders from
@@ -222,7 +221,9 @@ export const RemotesPanel = () => {
       >`}
     >
       <${DataTable}
-        class="card flush table-wrap"
+        busy=${remotes.loading}
+        detail=${true}
+        card=${true}
         caption="File remotes"
         columns=${COLUMNS}
       >

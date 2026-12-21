@@ -1,5 +1,6 @@
 import { Markdown } from '../../components/markdown.mjs';
-import { Card, ErrorNotice, Loading, Time } from '../../components/ui.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
+import { Card, ErrorNotice, Time } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 
@@ -70,7 +71,7 @@ const Written = ({ view }) => {
 export const BoardCard = ({ id, board }) => {
   const view = board.data ? boardOf(board.data, id) : null;
   /** @type {Markup} */
-  let body = html`<${Loading} />`;
+  let body = null;
   if (view?.text) {
     body = html`<${Markdown}
       source=${view.text}
@@ -78,8 +79,8 @@ export const BoardCard = ({ id, board }) => {
     />`;
   } else if (view) {
     body = html`<p class="muted">${id} has not published a status yet.</p>`;
-  } else if (board.error) {
-    body = null;
+  } else if (!board.error) {
+    return html`<${SkeletonCard} label="Loading board" />`;
   }
 
   return html`<${Card}

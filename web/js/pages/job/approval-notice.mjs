@@ -2,7 +2,7 @@ import { ApprovalKind } from '../../components/approval-card.mjs';
 import { Deadline } from '../../components/deadline.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { PagingFooter } from '../../components/paging.mjs';
-import { Skeleton } from '../../components/skeleton.mjs';
+import { SkeletonRow } from '../../components/skeleton.mjs';
 import { ErrorNotice } from '../../components/ui.mjs';
 import { approvalPath, headline } from '../../lib/approvals.mjs';
 import { html } from '../../lib/html.mjs';
@@ -60,5 +60,5 @@ export const JobApprovals = ({ jobId }) => {
       retry=${pending.reload}
     /><${ApprovalNotice}
       approvals=${pending.items}
-    />${pending.loading ? html`<${Skeleton} count=${1} />` : null}${pending.items.length ? html`<${PagingFooter} paging=${pending.paging} />` : null}`;
+    />${pending.loading ? html`<${SkeletonRow} count=${1} />` : null}${pending.items.length ? html`<${PagingFooter} paging=${pending.paging} />` : null}`;
 };

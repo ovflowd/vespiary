@@ -7,7 +7,7 @@ import { IntegrationIcon } from './integration-icon.mjs';
 import { FilterBar } from './list-controls.mjs';
 import { Markdown } from './markdown.mjs';
 import { useRecords } from './pagination.mjs';
-import { Skeleton } from './skeleton.mjs';
+import { SkeletonCard } from './skeleton.mjs';
 import { Badge, Card, Empty, Loaded } from './ui.mjs';
 
 /** @import {Listing} from '../lib/marketplace.mjs' */
@@ -183,7 +183,7 @@ export const Marketplace = ({
     />
     <${Loaded}
       loading=${loading}
-      skeleton=${html`<${Skeleton} />`}
+      skeleton=${html`<${SkeletonCard} shape="list" rows=${6} label="Loading marketplace" />`}
       empty=${!results.length}
       fallback=${html`<${Empty} title="No matches"><a href=${href(path)}>Clear filters</a><//>`}
     >

@@ -13,6 +13,7 @@ import {
   replacePolicyLists,
 } from '../../components/policy-fields.mjs';
 import { SettingsCard } from '../../components/settings-card.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
 import { Card, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -141,6 +142,9 @@ export function MergeProjects() {
       toast('Merge queue overrides saved.', 'ok');
     }
   };
+  if (projects.loading) {
+    return html`<${SkeletonCard} label="Loading project overrides" />`;
+  }
   return html`<${Card} title="Project overrides">
     <${ErrorNotice} error=${projects.error} />
     <${SelectField}

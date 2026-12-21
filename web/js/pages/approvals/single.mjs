@@ -1,5 +1,6 @@
 import { ApprovalCard } from '../../components/approval-card.mjs';
-import { ErrorNotice, Loading } from '../../components/ui.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
+import { ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -68,7 +69,7 @@ export const SingleView = ({ reference: ref }) => {
       >
     </nav>
     <${ErrorNotice} error=${approval.error} retry=${approval.reload} />
-    ${approval.loading ? html`<${Loading} />` : null}
+    ${approval.loading ? html`<${SkeletonCard} label="Loading approval" />` : null}
     ${
       approval.data
         ? html`<${Card}

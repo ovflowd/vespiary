@@ -4,7 +4,7 @@ import { bytes } from '../../lib/format.mjs';
 import { classes, html } from '../../lib/html.mjs';
 import { Modal } from '../dialog.mjs';
 import { Icon } from '../icons.mjs';
-import { Spinner } from '../ui.mjs';
+import { SkeletonText } from '../skeleton.mjs';
 
 /** @import { ChatFile, Markup } from '../../types.d.ts' */
 
@@ -46,7 +46,7 @@ export const FileChip = ({ file, onRemove, onEdit, uploadSrc }) => {
       image
         ? html`<img src=${uploadSrc(file.upload?.id ?? '')} alt="" />`
         : html`<span class="chat-chip-icon">
-            ${file.state === 'uploading' ? html`<${Spinner} />` : html`<${Icon} name=${icon} />`}
+            ${file.state === 'uploading' ? html`<${SkeletonText} count=${1} label="" />` : html`<${Icon} name=${icon} />`}
           </span>`
     }
     <div class="chat-chip-text">

@@ -15,6 +15,7 @@ import {
   ModelCard,
   RUNTIME_LABELS,
 } from '../../components/model-catalogue.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
 import { Card, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { bytes } from '../../lib/format.mjs';
@@ -208,6 +209,7 @@ const Catalogue = ({ nodes, reload, name }) => {
   const query = browseQuery(raw, RUNTIME_LABELS, FILTERS);
   const back = catalogueHref('/integrations/marketplace', raw);
   const catalogue = useResource(loadCatalogue, []);
+  const { error, reload: retry } = catalogue;
   const reachable = nodes.filter(entry => !entry.error);
   const node = query.has('node')
     ? reachable.find(entry => entry.node.id === query.get('node'))
@@ -219,15 +221,13 @@ const Catalogue = ({ nodes, reload, name }) => {
   const model = models.find(item => item.name === name);
   const entries = model ? [modelListing(model, nodes, node)] : [];
   const eligible = browse(entries, query)[0]?.sizes ?? [];
-  return html`<${ErrorNotice}
-      error=${catalogue.error}
-      retry=${catalogue.reload}
-    />
+  return html`<${ErrorNotice} error=${error} retry=${retry} />
     ${
       name
         ? html`<a href=${back}>← Back to marketplace</a>
             <${Loaded}
               loading=${catalogue.loading}
+              skeleton=${html`<${SkeletonCard} label="Loading model" />`}
               empty=${!model}
               fallback=${html`<${Empty} title="Model not found" />`}
             >
@@ -328,6 +328,7 @@ export const ModelsPanel = ({ name }) => {
             </div>
             <${Loaded}
               loading=${answer.loading}
+              skeleton=${html`<${SkeletonCard} label="Loading installed models" count=${2} />`}
               empty=${nodes.length === 0}
               fallback=${html`<${Card}><${Empty} title="No node runs agents" /><//>`}
             >

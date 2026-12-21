@@ -2,7 +2,8 @@ import { ActionButton } from '../../components/buttons.mjs';
 import { CliCommands } from '../../components/cli-commands.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
-import { Badge, Card, ErrorNotice, Loading } from '../../components/ui.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
+import { Badge, Card, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
@@ -58,8 +59,9 @@ export const SignerPanel = () => {
   /** @type {Markup} */
   let state = null;
   if (signer.loading) {
-    state = html`<${Loading} />`;
-  } else if (signer.data) {
+    return html`<${SkeletonCard} label="Loading signer" />`;
+  }
+  if (signer.data) {
     state = html`<${SignerState} data=${signer.data} />`;
   }
 

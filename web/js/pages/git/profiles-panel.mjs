@@ -158,11 +158,11 @@ export const ProfilesPanel = ({ data, loading, reload }) => {
       </button>
     </div>
     <${Loaded}
-      loading=${loading}
-      empty=${profiles.length === 0}
+      empty=${!loading && profiles.length === 0}
       fallback=${html`<${Card}><${Empty} title="No profiles yet">Without one, commits use each node’s executor.gitUser. A default profile applies on every node, satellites included.<//><//>`}
     >
       <${DataTable}
+        busy=${loading}
         card=${true}
         caption="Git profiles"
         columns=${['Profile', 'Commits as', 'Signing', 'Last check', ACTIONS_COLUMN]}

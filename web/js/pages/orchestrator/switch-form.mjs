@@ -8,8 +8,9 @@ import {
 } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { TargetFields } from '../../components/model-picker.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
 import { StartFailure } from '../../components/terms.mjs';
-import { FormError, Loading } from '../../components/ui.mjs';
+import { FormError } from '../../components/ui.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
@@ -98,7 +99,7 @@ export const SwitchForm = ({ id, status, onSaved }) => {
   const form = useOrchestratorSave(id, edits, onSaved);
 
   if (!status) {
-    return html`<${Loading} />`;
+    return html`<${SkeletonCard} shape="form" />`;
   }
 
   /** @param {string} key - Field name

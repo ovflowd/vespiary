@@ -7,13 +7,8 @@ import { MarkdownField } from '../../components/markdown-field.mjs';
 import { Markdown } from '../../components/markdown.mjs';
 import { PagingFooter, useWindowedList } from '../../components/paging.mjs';
 import { RequestState } from '../../components/request-state.mjs';
-import {
-  Badge,
-  Card,
-  ErrorNotice,
-  Loading,
-  Time,
-} from '../../components/ui.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
+import { Badge, Card, ErrorNotice, Time } from '../../components/ui.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -317,7 +312,7 @@ export const RequestDetail = ({ id, onChanged }) => {
   };
 
   if (request.loading) {
-    return html`<${Loading} />`;
+    return html`<${SkeletonCard} label="Loading request" />`;
   }
 
   if (!data) {

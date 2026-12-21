@@ -34,7 +34,7 @@ import { readMore } from '../../lib/paging.mjs';
 import { Modal } from '../dialog.mjs';
 import { Icon } from '../icons.mjs';
 import { PagingFooter, usePrepend } from '../paging.mjs';
-import { Skeleton } from '../skeleton.mjs';
+import { SkeletonRow } from '../skeleton.mjs';
 import { Tooltip } from '../tooltip.mjs';
 import { Empty, ErrorNotice } from '../ui.mjs';
 import { Composer } from './composer.mjs';
@@ -199,7 +199,7 @@ const ChatState = ({ loading, error, offline, empty, canAttach, onRetry }) => {
       retry=${onRetry}
       title="The chat did not load"
     />
-    ${loading ? html`<${Skeleton} />` : null}
+    ${loading ? html`<${SkeletonRow} />` : null}
     ${
       !loading && !error && empty
         ? html`<div class="chat-empty">

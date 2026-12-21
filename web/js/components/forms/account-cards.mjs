@@ -10,6 +10,7 @@ import { Icon } from '../icons.mjs';
 import { IntegrationIcon } from '../integration-icon.mjs';
 import { ItemCard } from '../item-card.mjs';
 import { LoginTool } from '../login-tool.mjs';
+import { SkeletonCard } from '../skeleton.mjs';
 import { Card, ErrorNotice, Loaded } from '../ui.mjs';
 import { AccountForm } from './account-form.mjs';
 
@@ -113,7 +114,12 @@ export const ProviderAccounts = ({ provider, onSignIn, onDone, onCancel }) => {
 
   return html`<div class="stack">
     <${ErrorNotice} error=${accounts.error} retry=${accounts.reload} />
-    <${Loaded} loading=${accounts.loading} empty=${false} fallback=${null}>
+    <${Loaded}
+      loading=${accounts.loading}
+      skeleton=${html`<${SkeletonCard} grid="grid" label="Loading provider accounts" />`}
+      empty=${false}
+      fallback=${null}
+    >
       ${list.length > 0 ? html`<${AccountCards} accounts=${list} reload=${accounts.reload} onSignIn=${onSignIn} />` : null}
       <${AddAccount}
         count=${list.length}

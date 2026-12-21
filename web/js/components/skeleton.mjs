@@ -1,27 +1,132 @@
-import { html } from '../lib/html.mjs';
+import { classes, html } from '../lib/html.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
+/** @typedef {{count?:number, label?:string}} Placeholder */
+
 /**
- * Placeholder lines, cards in the page's grid, or rows inside a real tbody.
- * @param {{count?:number, columns?:number, grid?:string, detail?:boolean}} props - Shape and repetition
- * @returns {Markup} Placeholder content
+ * Keep a visual copy out of layout while Preact swaps in the real content.
+ * @param {HTMLElement} element - The outgoing placeholder
  */
-export const Skeleton = ({ count = 4, columns, grid, detail }) => {
-  const slots = Array.from({ length: count });
+export const crossfade = element => () => {
+  const parent = element.parentElement;
+  if (
+    !parent ||
+    !matchMedia('(prefers-reduced-motion: no-preference)').matches
+  ) {
+    return;
+  }
+  const { left, top, width, height } = element.getBoundingClientRect();
+  const copy = /** @type {HTMLElement} */ (element.cloneNode(true));
+  queueMicrotask(() => {
+    if (!parent.isConnected || !width || !height) {
+      return;
+    }
+    copy.setAttribute('aria-hidden', 'true');
+    copy.classList.add('sk-outgoing');
+    (parent.closest('dialog[open]') ?? document.body).append(copy);
+    const bounds = {
+      left: `${left}px`,
+      top: `${top}px`,
+      width: `${width}px`,
+      height: `${height}px`,
+    };
+    const fade = copy.animate(
+      [
+        { ...bounds, opacity: 1 },
+        { ...bounds, opacity: 0 },
+      ],
+      150
+    );
+    const remove = copy.remove.bind(copy);
+    fade.addEventListener('finish', remove);
+    fade.addEventListener('cancel', remove);
+  });
+};
+
+/**
+ * Keep the live region outside the busy subtree so its announcement isn't deferred.
+ * @param {{label:string}} props - What is loading
+ */
+export const LoadingStatus = ({ label }) =>
+  label && html`<span class="sr-only" role="status">${label}</span>`;
+
+/** @param {Placeholder} props - Lines of text in an otherwise available section */
+export const SkeletonText = ({ count = 3, label = 'Loading' }) =>
+  html`<${LoadingStatus} label=${label} />
+    <span ref=${crossfade} class="sk-text" aria-busy="true">
+      ${Array.from({ length: count }, () => html`<span class="sk-line"></span>`)}
+    </span>`;
+
+/** @param {Placeholder & {columns?:number,detail?:boolean}} props - List items or cells in a busy table body */
+export const SkeletonRow = ({
+  count = 4,
+  columns,
+  detail,
+  label = 'Loading',
+}) => {
   if (columns) {
-    return html`${slots.map(
+    return html`${Array.from(
+      { length: count },
       () =>
         html`<tr class="sk-row" aria-hidden="true">
           ${Array.from({ length: columns }, (_, index) => html`<td><span class="sk-line"></span>${detail && index === 1 ? html`<span class="sk-line"></span>` : null}</td>`)}
         </tr>`
     )}`;
   }
-  if (grid) {
-    return html`<div class=${grid} role="status">
-      <span class="sr-only">Loading</span
-      >${slots.map(() => html`<div class="card stack" aria-hidden="true"><${Skeleton} /></div>`)}
+  return html`<${LoadingStatus} label=${label} />
+    <div ref=${label ? crossfade : null} class="sk-list" aria-busy="true">
+      ${Array.from({ length: count }, () => html`<div class="sk-item"><span></span><span></span><span></span></div>`)}
     </div>`;
-  }
-  return html`${slots.map(() => html`<span aria-hidden="true" class="sk-line"></span>`)}`;
+};
+
+/**
+ * One background carries the highlight across the whole card and its contents.
+ * @param {Placeholder & {grid?:string, class?:string, shape?:'card'|'stat'|'form'|'charts'|'list'|'table', rows?:number, columns?:number, detail?:boolean}} props - Layout and expected content
+ * @returns {Markup} A single card or the same grid as the loaded collection
+ */
+export const SkeletonCard = ({
+  grid,
+  class: extra,
+  shape = 'card',
+  count = grid ? 4 : 1,
+  rows = 4,
+  columns = 6,
+  detail,
+  label = 'Loading',
+}) => {
+  /** Keep table rows in a real table even before its headers are known. */
+  const content = () => {
+    if (shape === 'table') {
+      return html`<table aria-hidden="true">
+        <tbody>
+          <${SkeletonRow} columns=${columns} count=${rows} detail=${detail} />
+        </tbody>
+      </table>`;
+    }
+    if (shape === 'charts') {
+      return html`<span class="chart"></span><span class="chart"></span
+        ><span class="sk-summary"></span>`;
+    }
+    if (shape === 'list') {
+      return html`<${SkeletonRow} count=${rows} label="" />`;
+    }
+    return html`<span class="sk-summary"></span
+      >${shape !== 'stat' && html`<span class="sk-action"></span>`}`;
+  };
+  const cards = Array.from(
+    { length: count },
+    () =>
+      html` <div
+        ref=${grid ? null : crossfade}
+        class=${classes('sk-card', shape !== 'card' && `sk-${shape}`, extra)}
+        aria-busy="true"
+      >
+        <span class="sk-title"></span>
+        ${content()}
+      </div>`
+  );
+  return html`<${LoadingStatus}
+      label=${label}
+    />${grid ? html`<div ref=${crossfade} class=${grid} aria-busy="true">${cards}</div>` : cards}`;
 };

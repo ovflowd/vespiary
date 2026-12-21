@@ -5,7 +5,8 @@ import { Disclosure } from '../components/disclosure.mjs';
 import { TextField } from '../components/fields.mjs';
 import { Icon } from '../components/icons.mjs';
 import { Notice } from '../components/notice.mjs';
-import { ErrorNotice, FormError, Loading, Spinner } from '../components/ui.mjs';
+import { SkeletonCard } from '../components/skeleton.mjs';
+import { ErrorNotice, FormError, Spinner } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { useSubmit } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
@@ -209,7 +210,10 @@ export const InvitePage = ({ code }) => {
   }, [code]);
 
   /** @type {Markup} */
-  let body = html`<${Loading} label="Checking the invite…" />`;
+  let body = html`<${SkeletonCard}
+    shape="form"
+    label="Checking the invite…"
+  />`;
   if (checkError) {
     body = html`<${ErrorNotice}
         error=${checkError}

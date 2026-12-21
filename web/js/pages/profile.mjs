@@ -2,8 +2,9 @@ import {
   PreferenceCard,
   PreferenceRow,
 } from '../components/preference-card.mjs';
+import { SkeletonCard } from '../components/skeleton.mjs';
 import { Tabs, TabPanel } from '../components/tabs.mjs';
-import { PageHeader, ErrorNotice, Loading } from '../components/ui.mjs';
+import { PageHeader, ErrorNotice } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { actorLabel } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
@@ -29,7 +30,7 @@ const NotificationsTab = () => {
     </p>`;
   }
   return html`<${ErrorNotice} error=${error} retry=${reload} />
-    ${data ? html`<${DeliverySettings} ...${data} refresh=${reload} />` : !error && html`<${Loading} />`}`;
+    ${data ? html`<${DeliverySettings} ...${data} refresh=${reload} />` : !error && html`<${SkeletonCard} shape="form" label="Loading delivery settings" />`}`;
 };
 
 /** @param {{notifications?:boolean}} props - Profile tab from the URL

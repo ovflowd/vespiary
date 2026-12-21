@@ -252,7 +252,9 @@ export const MalformedGate = {
   },
   play: async ({ canvasElement: root }) => {
     await waitFor(() =>
-      expect(root.querySelectorAll('tbody tr')).toHaveLength(4)
+      expect(root.querySelectorAll('tbody [data-label="Scope"]')).toHaveLength(
+        4
+      )
     );
     await fits({ canvasElement: root });
     await expect(root.querySelectorAll('a')).toHaveLength(0);

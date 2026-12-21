@@ -4,6 +4,7 @@ import { useDialogSubmit } from '../../components/dialog.mjs';
 import { TextField } from '../../components/fields.mjs';
 import { FormFooter } from '../../components/forms/form-footer.mjs';
 import { SubmitForm } from '../../components/forms/submit-form.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
 import { ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -39,6 +40,13 @@ const KeyChoices = ({ host, keys, selected, onChoose }) =>
     )}
   </fieldset>`;
 
+/** @param {string} id - Encoded remote ID */
+const useScan = id =>
+  useResource(
+    signal => api.post(`/sources/remotes/${id}/scan`, {}, { signal }),
+    [id]
+  );
+
 /**
  * Pins one of the host keys a server offers: every scanned key is listed,
  * and an admin who has the server's fingerprint can paste it instead.
@@ -50,10 +58,7 @@ const KeyChoices = ({ host, keys, selected, onChoose }) =>
  */
 export const PinForm = ({ remote, onDone, onCancel }) => {
   const id = encodeURIComponent(remote.id);
-  const scan = useResource(
-    signal => api.post(`/sources/remotes/${id}/scan`, {}, { signal }),
-    [remote.id]
-  );
+  const scan = useScan(id);
   /** @type {{ type: string, fingerprint: string }[]} */
   const keys = scan.data?.keys ?? [];
   const [chosen, setChosen] = useState('');
@@ -82,6 +87,7 @@ export const PinForm = ({ remote, onDone, onCancel }) => {
     <${ErrorNotice} error=${scan.error} retry=${scan.reload} />
     <${Loaded}
       loading=${scan.loading}
+      skeleton=${html`<${SkeletonCard} shape="form" label="Reading host keys" />`}
       empty=${keys.length === 0}
       fallback=${html`<p class="muted">The server offered no host key.</p>`}
     >

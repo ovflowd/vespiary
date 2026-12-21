@@ -20,7 +20,7 @@ import { AccessDialogs } from './people/dialogs.mjs';
 import { identitiesOf } from './people/identities.mjs';
 import { LookUpNamesButton, useNameLookup } from './people/names.mjs';
 import { accessOf, PersonPasskeys, useAccess } from './people/passkeys.mjs';
-import { Skeleton } from './skeleton.mjs';
+import { SkeletonCard } from './skeleton.mjs';
 import { Badge, Card, Empty, ErrorNotice, Loaded, Time } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -409,7 +409,7 @@ const PeopleList = ({ people, access, actions, compact, selected }) => {
 
   return html`<${Loaded}
     loading=${people.loading}
-    skeleton=${html`<${Skeleton} />`}
+    skeleton=${html`<${SkeletonCard} grid=${compact ? 'stack' : 'grid wide'} label="Loading people" />`}
     empty=${list.length === 0}
     fallback=${selected ? html`<${Empty} title="Person unavailable">This person is no longer listed.<//>` : html`<${Card}><${Empty} title="Nobody yet">Invite someone, or add yourself as owner.<//><//>`}
   >

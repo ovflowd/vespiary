@@ -220,8 +220,7 @@ export const ProjectsPanel = ({ data, loading, reload }) => {
       <${ImportLink} />
     <//>
     <${Loaded}
-      loading=${loading}
-      empty=${rows.length === 0}
+      empty=${!loading && rows.length === 0}
       fallback=${html`<${Card}
         ><${Empty} title="No projects yet"
           ><p>
@@ -232,6 +231,7 @@ export const ProjectsPanel = ({ data, loading, reload }) => {
       ><//>`}
     >
       <${DataTable}
+        busy=${loading}
         card=${true}
         caption="Repositories"
         columns=${['Project', 'Repository', 'Account', 'Profile', 'Tools', ACTIONS_COLUMN]}

@@ -6,13 +6,13 @@ import { Markdown } from '../../components/markdown.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import { SetupSteps } from '../../components/setup-steps.mjs';
+import { SkeletonRow } from '../../components/skeleton.mjs';
 import { Snippet } from '../../components/snippet.mjs';
 import {
   ACTIONS_COLUMN,
   Badge,
   DataTable,
   ErrorNotice,
-  Loading,
   Time,
 } from '../../components/ui.mjs';
 import { UserLink } from '../../components/user-link.mjs';
@@ -161,8 +161,8 @@ const RootBrowser = ({ node, root }) => {
       ${path ? html`<button type="button" class="small" onClick=${() => setPath(parentOf(path))}><${Icon} name="up" />Up</button>` : null}
     </div>
     <${ErrorNotice} error=${listing.error} retry=${listing.reload} />
-    ${listing.loading ? html`<${Loading} />` : null}
     <${DataTable}
+      busy=${listing.loading}
       caption=${`Files in ${root.name}`}
       columns=${['Name', 'Size', 'Modified']}
     >
@@ -359,7 +359,7 @@ const NodeShare = ({ node }) => {
   const picked = roots.find(root => root.name === open);
 
   if (share.loading) {
-    return html`<${Loading} />`;
+    return html`<${SkeletonRow} />`;
   }
 
   if (!manifest) {

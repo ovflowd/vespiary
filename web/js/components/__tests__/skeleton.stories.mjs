@@ -7,19 +7,56 @@ import shell from '../../../index.html?raw';
 import { html } from '../../lib/html.mjs';
 import { LogTable } from '../log-table.mjs';
 import { PagingFooter, useOlderPages } from '../paging.mjs';
-import { Skeleton } from '../skeleton.mjs';
+import {
+  SkeletonCard,
+  SkeletonRow,
+  SkeletonText,
+  LoadingStatus,
+} from '../skeleton.mjs';
 
 export default {
   title: 'Components/Skeleton',
-  component: Skeleton,
-  subcomponents: { PagingFooter },
+  component: SkeletonCard,
+  subcomponents: { PagingFooter, SkeletonRow, SkeletonText, LoadingStatus },
 };
 
 export const Lines = {
-  render: () => html`<div class="stack"><${Skeleton} /></div>`,
+  render: () => html`<div class="stack"><${SkeletonText} /></div>`,
 };
 export const Rows = { render: () => html`<${LogTable} rows=${[]} busy />` };
 export const Cards = { args: { grid: 'grid node-grid' } };
+export const Requests = {
+  args: { shape: 'list', label: 'Loading requests', rows: 6 },
+  /** @param {{canvasElement:HTMLElement}} context - Rendered placeholders */
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('status')).toHaveTextContent(
+      'Loading requests'
+    );
+    await expect(canvasElement.querySelectorAll('.sk-item')).toHaveLength(6);
+    await expect(canvasElement.querySelector('.card')).toBeNull();
+    await expect(canvasElement.querySelector('.sk-card')).toHaveAttribute(
+      'aria-busy',
+      'true'
+    );
+  },
+};
+export const List = {
+  render: () => html`<${SkeletonRow} label="Loading notifications" />`,
+};
+export const Statistics = {
+  args: { grid: 'stats overview-stats', shape: 'stat', count: 7 },
+};
+export const Settings = { args: { shape: 'form' } };
+export const MergeQueue = { args: { shape: 'table' } };
+export const ReducedMotion = {
+  render: () => html`<div class="sk-static"><${SkeletonCard} /></div>`,
+  /** @param {{canvasElement:HTMLElement}} context - Static preview */
+  play: async ({ canvasElement }) => {
+    const card = canvasElement.querySelector('.sk-card');
+    await expect(card?.getAnimations({ subtree: true })).toHaveLength(0);
+  },
+};
 export const Boot = {
   render: () =>
     html`<div

@@ -15,7 +15,7 @@ import {
 } from './notification-controls.mjs';
 import { Row, useInboxProjects } from './notification-rows.mjs';
 import { PagingFooter } from './paging.mjs';
-import { Skeleton } from './skeleton.mjs';
+import { SkeletonRow } from './skeleton.mjs';
 import { pendingReviews } from './terms.mjs';
 import { ErrorNotice } from './ui.mjs';
 
@@ -236,7 +236,7 @@ export const Notifications = () => {
     />
     <div class="inbox-scroll" ref=${list}>
       <${ErrorNotice} error=${error} retry=${reload} />
-      ${data ? html`<${Inbox} items=${items} change=${change} count=${data.count} />${paging.next && html`<${PagingFooter} paging=${paging} />`}` : !error && html`<${Skeleton} />`}
+      ${data ? html`<${Inbox} items=${items} change=${change} count=${data.count} />${paging.next && html`<${PagingFooter} paging=${paging} />`}` : !error && html`<${SkeletonRow} label="Loading notifications" />`}
     </div>
   </div>`;
   return html`${live}${

@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { CheckField } from '../../components/fields.mjs';
 import { LogBox } from '../../components/log-box.mjs';
 import { PagingFooter, usePrepend } from '../../components/paging.mjs';
-import { Skeleton } from '../../components/skeleton.mjs';
+import { SkeletonText } from '../../components/skeleton.mjs';
 import { Transcript } from '../../components/transcript.mjs';
 import { ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
@@ -443,7 +443,7 @@ export const LogView = ({ jobId, kind, provider, active }) => {
     !active || !streaming
   );
   if (!active && !loaded && !error) {
-    return html`<${Skeleton} />`;
+    return html`<${SkeletonText} />`;
   }
 
   return html`<${LogPanel}

@@ -4,7 +4,6 @@ import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { useRecords } from '../../components/pagination.mjs';
 import { SessionsTable } from '../../components/sessions-table.mjs';
-import { Skeleton } from '../../components/skeleton.mjs';
 import { Card, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -75,12 +74,11 @@ export const SessionsPanel = () => {
     </div>
     <${ErrorNotice} error=${sessions.error} retry=${sessions.reload} />
     <${Loaded}
-      loading=${sessions.loading}
-      skeleton=${html`<${Skeleton} />`}
-      empty=${!sessions.error && list.length === 0}
+      empty=${!sessions.loading && !sessions.error && list.length === 0}
       fallback=${html`<${Card}><${Empty} title="No open sessions">Signing in with a passkey opens one.<//><//>`}
     >
       ${anchor}<${SessionsTable}
+        busy=${sessions.loading}
         sessions=${items}
         passkeys=${credentials.data?.passkeys ?? []}
         onRevoke=${revoke}

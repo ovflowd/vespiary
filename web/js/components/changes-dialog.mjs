@@ -10,8 +10,9 @@ import { Modal } from './dialog.mjs';
 import { DiffView } from './diff-view.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { SearchField } from './fields.mjs';
+import { SkeletonCard } from './skeleton.mjs';
 import { TreeView } from './tree-view.mjs';
-import { Empty, ErrorNotice, Loading } from './ui.mjs';
+import { Empty, ErrorNotice } from './ui.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
 /** @import { TreeFile, TreeNode } from '../lib/file-tree.mjs' */
@@ -222,7 +223,20 @@ const ChangesBody = ({ write, loader }) => {
     null;
 
   if (files.loading) {
-    return html`<${Loading} label="Loading the files…" />`;
+    return html`<div class="changes">
+      <${SkeletonCard}
+        shape="list"
+        rows=${18}
+        class="changes-files"
+        label="Loading the files…"
+      />
+      <${SkeletonCard}
+        shape="table"
+        columns=${4}
+        rows=${14}
+        label="Preparing the diff"
+      />
+    </div>`;
   }
 
   if (files.error) {

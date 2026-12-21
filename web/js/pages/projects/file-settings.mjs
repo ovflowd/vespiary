@@ -1,6 +1,7 @@
 import { Disclosure } from '../../components/disclosure.mjs';
 import { TextField } from '../../components/fields.mjs';
 import { PagingFooter, useWindowedList } from '../../components/paging.mjs';
+import { SkeletonText } from '../../components/skeleton.mjs';
 import { ErrorNotice, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { bytes } from '../../lib/format.mjs';
@@ -95,7 +96,7 @@ export const SnapshotSummary = ({ project }) => {
 
   if (!snapshot) {
     return html`<p class="muted small">
-      ${state.loading ? 'Loading the snapshot…' : 'Not pulled yet.'}
+      ${state.loading ? html`<${SkeletonText} count=${1} label="Loading the snapshot" />` : 'Not pulled yet.'}
     </p>`;
   }
 

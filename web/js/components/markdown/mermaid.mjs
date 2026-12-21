@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { html } from '../../lib/html.mjs';
 import { ActionButton, CopyButton } from '../buttons.mjs';
+import { SkeletonText } from '../skeleton.mjs';
 import { CodeBlock } from './code.mjs';
 import { useDiagram } from './diagram-client.mjs';
 
@@ -86,8 +87,8 @@ const diagramBody = ({ source, showSource, zoom, diagram, error }) => {
   }
   return diagram
     ? html`<${Drawing} diagram=${diagram} zoom=${zoom} />`
-    : html`<p class="md-diagram-loading muted" role="status">
-        Rendering diagram…
+    : html`<p class="md-diagram-loading">
+        <${SkeletonText} count=${8} label="Rendering diagram…" />
       </p>`;
 };
 

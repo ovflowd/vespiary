@@ -1,11 +1,11 @@
 import { AgentLabel } from '../../components/agent-label.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
 import { StartFailure } from '../../components/terms.mjs';
 import {
   Badge,
   Card,
   ErrorNotice,
-  Loading,
   StateBadge,
   Time,
 } from '../../components/ui.mjs';
@@ -142,7 +142,7 @@ export const StateCard = ({ state, actions }) => {
   if (state.data) {
     body = html`<${StateFacts} data=${state.data} />`;
   } else if (state.loading) {
-    body = html`<${Loading} />`;
+    return html`<${SkeletonCard} label="Loading orchestrator state" />`;
   }
 
   return html`<${Card} title="State" class="controls-card" actions=${actions}>

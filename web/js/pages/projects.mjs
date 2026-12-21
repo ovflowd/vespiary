@@ -317,12 +317,12 @@ const ProjectsPanel = () => {
     ${selected && html`<a href=${href('/projects')}>All projects</a>`}
     <${ErrorNotice} error=${projects.error} retry=${projects.reload} />
     <${Loaded}
-      loading=${projects.loading}
-      empty=${list.length === 0}
+      empty=${!projects.loading && list.length === 0}
       fallback=${selected ? html`<${Empty} title="Project unavailable" />` : html`<${Card}><${Empty} title="No projects yet">Import a git repository, a local folder, or a folder on an SFTP server or Samba share to start queueing work.<//><//>`}
     >
       <${DataTable}
-        class="card flush table-wrap"
+        busy=${projects.loading}
+        card=${true}
         caption="Projects"
         columns=${COLUMNS}
       >

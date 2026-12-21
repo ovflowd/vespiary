@@ -5,12 +5,12 @@ import { DeviceSignInLayout } from '../../../components/device-sign-in-layout.mj
 import { Modal } from '../../../components/dialog.mjs';
 import { Icon } from '../../../components/icons.mjs';
 import { ActionsCell } from '../../../components/row-actions.mjs';
+import { SkeletonCard } from '../../../components/skeleton.mjs';
 import {
   ACTIONS_COLUMN,
   Badge,
   DataTable,
   ErrorNotice,
-  Loading,
   StateBadge,
   Time,
 } from '../../../components/ui.mjs';
@@ -84,7 +84,10 @@ const PairBody = ({ pool, slot }) => {
   }
 
   if (!result) {
-    return html`<${Loading} label="Asking the instance for a code…" />`;
+    return html`<${SkeletonCard}
+      shape="form"
+      label="Asking the instance for a code…"
+    />`;
   }
 
   return html`<div class="stack">
@@ -166,7 +169,7 @@ const LoginBody = ({ pool, slot, onDone }) => {
   }
 
   if (!view || view.state === 'starting') {
-    return html`<${Loading} label="Starting the sign-in…" />`;
+    return html`<${SkeletonCard} shape="form" label="Starting the sign-in…" />`;
   }
 
   if (view.state === 'done') {

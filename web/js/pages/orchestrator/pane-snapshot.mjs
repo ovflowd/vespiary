@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { IconButton } from '../../components/buttons.mjs';
 import { LiveBadge } from '../../components/live-badge.mjs';
+import { SkeletonText } from '../../components/skeleton.mjs';
 import { TerminalConsole } from '../../components/terminal-console.mjs';
 import { Card, ErrorNotice, Badge } from '../../components/ui.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
@@ -160,6 +161,7 @@ const usePane = (id, active, size) => {
   }, [active, visible, id, fallback, revision, size]);
   return {
     screen,
+    loading: active && !screen && !error,
     error,
     visible,
     fallback,
@@ -246,7 +248,7 @@ export const PaneSnapshot = ({ id, item }) => {
       report(null);
     }
   }, [expanded]);
-  const { screen, error, visible, fallback, refresh, retry } = usePane(
+  const { screen, loading, error, visible, fallback, refresh, retry } = usePane(
     id,
     !paused && expanded,
     size
@@ -277,6 +279,6 @@ export const PaneSnapshot = ({ id, item }) => {
     <${PaneError} error=${error} retry=${refresh} />
     ${screen?.attached && html`<p class="muted small">A tmux client is attached and controls the window size.</p>`} `;
   return html`<${Card} class="console-card" title=${title} actions=${actions}>
-    ${expanded && html`<${TerminalConsole} name=${id} rows=${screen?.rows ?? []} columns=${screen?.columns} actions=${live} notice=${notice} full=${full} onFull=${setFull} report=${report} />`}
+    ${expanded && html`<${TerminalConsole} name=${id} skeleton=${loading && html`<${SkeletonText} count=${12} />`} rows=${screen?.rows ?? []} columns=${screen?.columns} actions=${live} notice=${notice} full=${full} onFull=${setFull} report=${report} />`}
   <//>`;
 };

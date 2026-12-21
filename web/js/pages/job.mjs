@@ -7,9 +7,10 @@ import { JobActions } from '../components/job-actions.mjs';
 import { Markdown } from '../components/markdown.mjs';
 import { headingTarget } from '../components/markdown/heading-links.mjs';
 import { Notice } from '../components/notice.mjs';
+import { SkeletonCard, SkeletonText } from '../components/skeleton.mjs';
 import { Tabs } from '../components/tabs.mjs';
 import { StartFailure } from '../components/terms.mjs';
-import { Card, ErrorNotice, Loading, PageHeader } from '../components/ui.mjs';
+import { Card, ErrorNotice, PageHeader } from '../components/ui.mjs';
 import { api, ApiError } from '../lib/api.mjs';
 import { ACTIVE_STATES, FINISHED_STATES } from '../lib/constants.mjs';
 import { useResource } from '../lib/hooks.mjs';
@@ -82,13 +83,13 @@ export const ResultBody = ({ text }) =>
  * finished
  * @returns {Markup} The result, or why there is none
  */
-const ResultView = ({ jobId, finished }) => {
+export const ResultView = ({ jobId, finished }) => {
   const result = useResource(
     signal => fetchResult(jobId, signal),
     [jobId, finished]
   );
   if (result.loading) {
-    return html`<${Loading} />`;
+    return html`<${SkeletonText} />`;
   }
 
   if (result.error) {
@@ -218,7 +219,11 @@ export const JobPage = ({ id }) => {
     }
   }, [query]);
   if (job.loading) {
-    return html`<${PageHeader} title="Job" /><${Loading} />`;
+    return html`<${PageHeader} title="Job" /><${SkeletonCard}
+        grid="grid pair"
+        count=${2}
+        label="Loading job"
+      />`;
   }
 
   if (!job.data) {

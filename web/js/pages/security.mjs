@@ -2,8 +2,9 @@ import { useEffect } from 'preact/hooks';
 
 import { CliCommands } from '../components/cli-commands.mjs';
 import { Icon } from '../components/icons.mjs';
+import { SkeletonCard } from '../components/skeleton.mjs';
 import { TabPanel, Tabs } from '../components/tabs.mjs';
-import { Loading, PageHeader } from '../components/ui.mjs';
+import { PageHeader } from '../components/ui.mjs';
 import { html } from '../lib/html.mjs';
 import { href, location, navigate, setQuery } from '../lib/router.mjs';
 import { AuditPanel } from './security/audit-panel.mjs';
@@ -67,7 +68,7 @@ export const SecurityPage = () => {
   }, [moved]);
 
   if (moved) {
-    return html`<${Loading} />`;
+    return html`<${SkeletonCard} />`;
   }
 
   return html`<${PageHeader} title="Security">

@@ -20,7 +20,7 @@ import { Pagination } from '../pagination.mjs';
 import { PagingFooter, useOlderPages } from '../paging.mjs';
 import { PersonCard } from '../people.mjs';
 import { SearchPicker } from '../search-picker.mjs';
-import { Skeleton } from '../skeleton.mjs';
+import { SkeletonText } from '../skeleton.mjs';
 import { TreeView } from '../tree-view.mjs';
 import { DataTable } from '../ui.mjs';
 
@@ -85,7 +85,7 @@ const states = (rows, up = false) => ({
   render: () =>
     html`<div class="stack">
       <h2>First load</h2>
-      <${Skeleton} />
+      <${SkeletonText} />
       ${['Loading next page', 'End of list', 'Error'].map((title, i) => {
         const footer = html`<${PagingFooter}
           up=${up}

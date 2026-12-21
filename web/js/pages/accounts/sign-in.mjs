@@ -10,7 +10,8 @@ import {
 import { Icon } from '../../components/icons.mjs';
 import { LoginTool } from '../../components/login-tool.mjs';
 import { useQrCode } from '../../components/qr-code.mjs';
-import { ErrorNotice, FormError, Loading } from '../../components/ui.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
+import { ErrorNotice, FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { LOGIN_POLL_MS } from '../../lib/constants.mjs';
 import { usePoll, useResource } from '../../lib/hooks.mjs';
@@ -381,7 +382,7 @@ export const SignIn = ({ account, onClose, onDone }) => {
     }
   };
   const ended = loginEnded(session);
-  let body = html`<${Loading} />`;
+  let body = html`<${SkeletonCard} shape="form" />`;
   if (session) {
     body = html`<${SessionProgress}
       ...${{ session, update, info: info.data }}
@@ -404,7 +405,7 @@ export const SignIn = ({ account, onClose, onDone }) => {
           />`
         : null
     }
-    ${info.loading && !session ? null : body}
+    ${info.error && !session ? null : body}
     <${FormActions}>
       ${ended && session.state !== 'done' ? html`<button type="button" onClick=${() => setSession(null)}><${Icon} name="refresh" />Try again</button>` : null}
       <button type="button" class=${ended ? 'primary' : ''} onClick=${onClose}>

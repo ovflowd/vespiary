@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
 import { location, navigate } from '../lib/router.mjs';
-import { Skeleton } from './skeleton.mjs';
+import { SkeletonText } from './skeleton.mjs';
 
 const sizes = [25, 50, 100];
 
@@ -44,7 +44,7 @@ export const Pagination = ({
   label = 'Pagination',
 }) => {
   if (loading) {
-    return html`<${Skeleton} />`;
+    return html`<${SkeletonText} count=${1} label=${`Loading ${label}`} />`;
   }
   const last = Math.max(1, Math.ceil(total / size));
   const start = Math.max(1, Math.min(page - 2, last - 4));

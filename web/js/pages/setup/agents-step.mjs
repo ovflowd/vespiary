@@ -4,7 +4,8 @@ import { DraftStatus } from '../../components/draft-status.mjs';
 import { Fieldset, SelectField, TextField } from '../../components/fields.mjs';
 import { ModelPicker } from '../../components/model-picker.mjs';
 import { ProviderStatus } from '../../components/providers.mjs';
-import { ErrorNotice, FormError, Loading } from '../../components/ui.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
+import { ErrorNotice, FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { numberInput } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -251,7 +252,7 @@ export const AgentsStep = () => {
     const failed = orchestrator.error ?? swarm.error;
     return html`<${ErrorNotice}
         error=${failed}
-      />${failed ? null : html`<${Loading} />`}`;
+      />${failed ? null : html`<${SkeletonCard} shape="form" />`}`;
   }
   const draft = /** @type {AgentsDraft} */ (edits.values);
 

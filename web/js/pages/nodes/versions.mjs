@@ -1,8 +1,9 @@
 import { ActionButton } from '../../components/buttons.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
+import { SkeletonRow } from '../../components/skeleton.mjs';
 import { TunnelBadge } from '../../components/tunnel-status.mjs';
-import { ErrorNotice, Loading, Time } from '../../components/ui.mjs';
+import { ErrorNotice, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { DASH } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -56,7 +57,7 @@ export const NodeUpdatesPanel = ({ node }) => {
   const { row, loading, error, reload } = useNodeUpdates(node.id);
 
   if (loading) {
-    return html`<${Loading} />`;
+    return html`<${SkeletonRow} />`;
   }
 
   if (!row) {
@@ -134,7 +135,7 @@ export const NodeInfo = ({ node }) => {
     <${NodeFacts} node=${node} />
     <h3>Versions</h3>
     <${ErrorNotice} error=${error} retry=${reload} />
-    ${loading ? html`<${Loading} />` : null}
+    ${loading ? html`<${SkeletonRow} />` : null}
     ${
       row
         ? html`<${CheckedLine} node=${row} /><${ComponentsTable} node=${row} />`

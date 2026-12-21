@@ -11,7 +11,7 @@ import { Modal } from '../dialog.mjs';
 import { Disclosure } from '../disclosure.mjs';
 import { Icon } from '../icons.mjs';
 import { Markdown } from '../markdown.mjs';
-import { Loading } from '../ui.mjs';
+import { SkeletonCard } from '../skeleton.mjs';
 import { chatReference } from './references.mjs';
 
 /** @import { ChatMessage, ChatPart, Markup } from '../../types.d.ts' */
@@ -68,7 +68,7 @@ const ApprovalPart = ({ approvalRef }) => {
   }
 
   if (!approval.data) {
-    return html`<${Loading} label="Loading the approval…" />`;
+    return html`<${SkeletonCard} label="Loading the approval…" />`;
   }
 
   return html`<${ApprovalPreview} approval=${approval.data} />`;

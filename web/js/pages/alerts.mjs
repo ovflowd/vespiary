@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { Alerts } from '../components/alerts.mjs';
+import { SkeletonCard } from '../components/skeleton.mjs';
 import { ErrorNotice, PageHeader } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
@@ -54,6 +55,13 @@ export const AlertFeed = ({ full = false }) => {
   const names = useNames(events.map(e => e.subject?.id ?? null));
   for (const node of status.value?.nodes.list ?? []) {
     names.set(node.id, node.name);
+  }
+  if (feed.loading && !feed.data) {
+    return html`<${SkeletonCard}
+      shape="list"
+      rows=${full ? 6 : 2}
+      label="Loading alerts"
+    />`;
   }
   return html`${feed.error ? html`<${ErrorNotice} error=${feed.error} />` : null}
   ${feed.data ? html`<${Alerts} events=${events} names=${names} full=${full} />` : null}

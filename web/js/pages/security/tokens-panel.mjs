@@ -16,7 +16,6 @@ import {
 import { Icon } from '../../components/icons.mjs';
 import { useRecords } from '../../components/pagination.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
-import { Skeleton } from '../../components/skeleton.mjs';
 import { TokenLabel } from '../../components/token-label.mjs';
 import {
   ACTIONS_COLUMN,
@@ -284,12 +283,11 @@ export const TokensPanel = () => {
     </div>
     <${ErrorNotice} error=${tokens.error} retry=${tokens.reload} />
     <${Loaded}
-      loading=${tokens.loading}
-      skeleton=${html`<${Skeleton} />`}
-      empty=${list.length === 0}
+      empty=${!tokens.loading && list.length === 0}
       fallback=${html`<${Card}><${Empty} title="No API tokens yet">Tokens let scripts, MCP clients and other nodes reach this API.<//><//>`}
     >
       ${anchor}<${DataTable}
+        busy=${tokens.loading}
         class="card flush table-wrap security-table tokens-table"
         caption="API tokens"
         columns=${['Label', 'Role', 'Created', 'Last used', 'Expires', ACTIONS_COLUMN]}

@@ -1,5 +1,6 @@
 import { LineChart } from '../components/chart.mjs';
 import { SelectField } from '../components/fields.mjs';
+import { SkeletonCard } from '../components/skeleton.mjs';
 import { StatGrid } from '../components/stat-grid.mjs';
 import { TruncatedText } from '../components/truncated-text.mjs';
 import {
@@ -96,12 +97,15 @@ const PerDay = ({ since }) => {
   );
   const total = days.reduce((sum, row) => sum + totalTokens(row), 0);
 
+  if (daily.loading) {
+    return html`<${SkeletonCard} label="Loading daily usage" />`;
+  }
   return html`<${Card} title="Per day">
     <${ErrorNotice} error=${daily.error} />
     ${
       days.length < 2
         ? html`<p class="muted small">
-            ${daily.loading ? 'Loading…' : 'Not enough days of data for a chart yet.'}
+            Not enough days of data for a chart yet.
           </p>`
         : html`<${LineChart}
             x=${days.map(row => Date.parse(`${row.key}T12:00:00Z`))}
@@ -141,14 +145,14 @@ const Limits = () => {
   return html`<${Card} title="Usage limits" flush=${true}>
     <${ErrorNotice} error=${limits.error} retry=${limits.reload} />
     <${Loaded}
-      loading=${limits.loading}
-      empty=${records.length === 0}
+      empty=${!limits.loading && records.length === 0}
       fallback=${html`<${Empty} title="No usage limits reported yet"
         >Claude Code and Codex report them while a job or the orchestrator runs
         on a subscription login.<//
       >`}
     >
       <${DataTable}
+        busy=${limits.loading}
         caption="Usage limits by account"
         columns=${['Account', 'Provider', 'Windows']}
       >
@@ -259,11 +263,11 @@ export const UsagePage = () => {
       <${PerDay} since=${since} />
       <${Card} title=${`By ${label.toLowerCase()}`} flush=${true}>
         <${Loaded}
-          loading=${grouped.loading}
-          empty=${rows.length === 0}
+          empty=${!grouped.loading && rows.length === 0}
           fallback=${html`<${Empty} title="No usage recorded in this period" />`}
         >
           <${DataTable}
+            busy=${grouped.loading}
             caption=${`Usage by ${by}`}
             columns=${[label, 'Share', ...NUMBER_COLUMNS]}
           >

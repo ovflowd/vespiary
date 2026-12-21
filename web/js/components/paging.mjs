@@ -9,7 +9,7 @@ import {
   RecoveryError,
   REPLAY,
 } from '../lib/paging.mjs';
-import { Skeleton } from './skeleton.mjs';
+import { SkeletonCard, SkeletonRow } from './skeleton.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -190,6 +190,12 @@ const usePrefetch = ({ next, busy, failed, paused, load }, automatic, up) => {
   return marker;
 };
 
+/** @param {{grid?:string}} props - Match the layout above the sentinel */
+const MoreRows = ({ grid }) =>
+  grid
+    ? html`<${SkeletonCard} grid=${grid} label="" />`
+    : html`<${SkeletonRow} label="" />`;
+
 /**
  * Re-observes after each page so short lists can fill a tall viewport.
  * @param {{automatic?:boolean,endLabel?:string,up?:boolean,table?:boolean,grid?:string,paging:Paging}} props - Current paging state
@@ -223,7 +229,7 @@ export const PagingFooter = ({
         ${endLabel}
       </button>`;
   return html`<div ref=${marker} class="paging-footer">
-    ${next && !table ? html`<div class="paging-rows" aria-hidden="true"><${Skeleton} grid=${grid} /></div>` : null}
+    ${next && !table ? html`<div class="paging-rows" aria-hidden="true"><${MoreRows} grid=${grid} /></div>` : null}
     <span class=${paused ? 'muted small' : 'sr-only'} aria-live="polite"
       >${paused ? searchStatus(empty) : message}</span
     >

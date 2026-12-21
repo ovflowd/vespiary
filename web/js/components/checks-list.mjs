@@ -7,7 +7,8 @@ import {
 import { html } from '../lib/html.mjs';
 import { ActionButton, CopyValue } from './buttons.mjs';
 import { Icon } from './icons.mjs';
-import { Empty, Loading } from './ui.mjs';
+import { SkeletonRow } from './skeleton.mjs';
+import { Empty } from './ui.mjs';
 
 /** @import { CheckAction, CheckItem, CheckStatus, Markup } from '../types.d.ts' */
 
@@ -87,7 +88,7 @@ const CheckRow = ({ check }) => {
 export const ChecksList = ({ checks, label, loading, rowsOnly, empty }) => {
   if (checks.length === 0) {
     if (loading) {
-      return html`<${Loading} label="Running checks…" />`;
+      return html`<${SkeletonRow} label="Running checks…" />`;
     }
 
     return empty ?? html`<${Empty} title="No checks to run" />`;
@@ -98,11 +99,9 @@ export const ChecksList = ({ checks, label, loading, rowsOnly, empty }) => {
   return html`<div class="checks">
     ${
       !rowsOnly &&
-      (loading
-        ? html`<${Loading} label="Running checks…" />`
-        : html`<p class=${`checks-summary tone-${look.tone}`}>
-            <${Icon} name=${look.icon} />${checksSummary(checks)}
-          </p>`)
+      html`<p class=${`checks-summary tone-${look.tone}`}>
+        <${Icon} name=${look.icon} />${checksSummary(checks)}
+      </p>`
     }
     <ul
       class="checks-list"

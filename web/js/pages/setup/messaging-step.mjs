@@ -6,7 +6,7 @@ import { PairingPanel } from '../../components/channels/pairing-panel.mjs';
 import { FormActions } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Notice } from '../../components/notice.mjs';
-import { Loading } from '../../components/ui.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
 import { api } from '../../lib/api.mjs';
 import { platformLabel } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -95,14 +95,20 @@ const NotConnected = ({ live }) => {
   }
 
   if (live?.status === 'stopped') {
-    return html`<${Loading} label="Waiting for the channel to start…" />
+    return html`<${SkeletonCard}
+        shape="form"
+        label="Waiting for the channel to start…"
+      />
       <p class="muted small">
         The node that runs the chat connections starts it. If it stays stopped,
         connect it under ${chat}.
       </p>`;
   }
 
-  return html`<${Loading} label="Waiting for the channel to connect…" />`;
+  return html`<${SkeletonCard}
+    shape="form"
+    label="Waiting for the channel to connect…"
+  />`;
 };
 
 /**
@@ -254,7 +260,7 @@ export const MessagingStep = ({ onChange }) => {
   };
 
   if (messaging.loading) {
-    return html`<${Loading} />`;
+    return html`<${SkeletonCard} shape="form" />`;
   }
 
   return html`<div class="stack">

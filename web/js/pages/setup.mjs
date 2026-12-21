@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'preact/hooks';
 
-import { Loading } from '../components/ui.mjs';
+import { SkeletonCard } from '../components/skeleton.mjs';
 import { DraftScope } from '../lib/draft-scope.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
@@ -91,11 +91,14 @@ export const SetupPage = ({ step = '' }) => {
   }, [known, loaded]);
 
   if (!known) {
-    return html`<${Loading} label="Finding where you left off…" />`;
+    return html`<${SkeletonCard}
+      shape="form"
+      label="Finding where you left off…"
+    />`;
   }
 
   if (step === 'done' && !loaded) {
-    return html`<${Loading} />`;
+    return html`<${SkeletonCard} shape="form" />`;
   }
 
   const info = /** @type {StepInfo} */ (STEPS.find(item => item.id === step));

@@ -2,7 +2,8 @@ import { confirmAction } from '../../components/dialog.mjs';
 import { DraftStatus } from '../../components/draft-status.mjs';
 import { FormActions, FormLock } from '../../components/fields.mjs';
 import { swarmPatch } from '../../components/schema-form.mjs';
-import { ErrorNotice, FormError, Loading, Time } from '../../components/ui.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
+import { ErrorNotice, FormError, Time } from '../../components/ui.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
 import { plural } from '../../lib/format.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
@@ -226,7 +227,7 @@ export const SectionEditor = ({ section, tabs, matches, entry }) => {
     return html`<${ErrorNotice}
         error=${entry.error}
         retry=${entry.reload}
-      />${entry.error ? null : html`<${Loading} />`}`;
+      />${entry.error ? null : html`<${SkeletonCard} shape="form" />`}`;
   }
 
   /** Resets the section, then reloads it. */

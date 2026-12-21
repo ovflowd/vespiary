@@ -440,7 +440,7 @@ describe('the Import dialog’s listings, account by account', () => {
     store.close();
   });
 
-  it('stops the spinner of a search given up, and ignores its late answer', async () => {
+  it('clears the pending state of an abandoned search, and ignores its late answer', async () => {
     const { daemon, store, now } = setUp();
     daemon.deaf = true;
     store.list([ops]);

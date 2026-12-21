@@ -9,7 +9,7 @@ import { FilterBar } from '../components/list-controls.mjs';
 import { MemoryFiles } from '../components/memory-files.mjs';
 import { MemoryList } from '../components/memory-list.mjs';
 import { PagingFooter, useCursorList } from '../components/paging.mjs';
-import { Skeleton } from '../components/skeleton.mjs';
+import { SkeletonCard } from '../components/skeleton.mjs';
 import { PageHeader, Card, Empty, ErrorNotice } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
@@ -262,7 +262,11 @@ const NoResults = ({ page }) => {
 const Results = ({ page }) => {
   const { list, projects, admin, personal, setEditing } = page;
   if (list.loading) {
-    return html`<${Skeleton} />`;
+    return html`<${SkeletonCard}
+      grid="memory-list"
+      count=${3}
+      label="Loading memories"
+    />`;
   }
   if (!list.items.length) {
     return list.error ? null : html`<${NoResults} page=${page} />`;

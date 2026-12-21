@@ -4,13 +4,8 @@ import { CliCommands } from '../components/cli-commands.mjs';
 import { Notice } from '../components/notice.mjs';
 import { SettingsMatches } from '../components/schema-form.mjs';
 import { SettingsNav, SettingsSearch } from '../components/settings-nav.mjs';
-import {
-  Card,
-  Empty,
-  ErrorNotice,
-  Loading,
-  PageHeader,
-} from '../components/ui.mjs';
+import { SkeletonCard } from '../components/skeleton.mjs';
+import { Card, Empty, ErrorNotice, PageHeader } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
@@ -51,10 +46,9 @@ const SectionCard = ({ sections, current, tab, query, matches }) => {
     { events: ['settings.changed'] }
   );
   const here = matches?.sections.get(current);
-  const schema = sections[current];
   const tabs = useSectionTabs({
     section: current,
-    schema,
+    schema: sections[current],
     tab,
     query,
     matches: here,
@@ -67,6 +61,13 @@ const SectionCard = ({ sections, current, tab, query, matches }) => {
     <//>`;
   }
 
+  if (entry.loading) {
+    return html`<${SkeletonCard}
+      shape="form"
+      count=${current === 'swarm' ? 2 : 1}
+      label=${`Loading ${humanize(current)}`}
+    />`;
+  }
   const commands = [
     `vespiary config get ${tabs.path}`,
     `vespiary config set ${tabs.path}.<key> <value>`,
@@ -154,7 +155,9 @@ export const SettingsPage = ({ section, tab }) => {
   };
 
   /** @type {Markup} */
-  let body = schema.error ? null : html`<${Loading} />`;
+  let body = schema.error
+    ? null
+    : html`<${SkeletonCard} shape="form" label="Loading settings" />`;
   if (schema.data && current) {
     body = html`<div class="wizard">
       <div class="settings-menu">

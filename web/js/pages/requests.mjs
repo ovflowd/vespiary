@@ -3,7 +3,7 @@ import { openConversation } from '../components/chat/dock.mjs';
 import { Icon } from '../components/icons.mjs';
 import { FilterBar } from '../components/list-controls.mjs';
 import { readPage, usePagination } from '../components/pagination.mjs';
-import { Skeleton } from '../components/skeleton.mjs';
+import { SkeletonCard } from '../components/skeleton.mjs';
 import { Tabs } from '../components/tabs.mjs';
 import {
   Card,
@@ -170,7 +170,14 @@ const EmptyRequests = ({ group, counts }) => {
  * @param {ReturnType<typeof useRequests> & {group:string,id?:string}} props - Selected page and thread
  */
 const RequestPanel = ({ group, id, list, items, anchor, footer }) => {
-  const showDetail = Boolean(id || items.length);
+  const placeholder = list.loading
+    ? html`<${SkeletonCard} label="" />`
+    : html`<${Card}
+        ><${Empty} title="Pick a request"
+          >Its conversation and a reply box appear here.<//
+        ><//
+      >`;
+  const showDetail = Boolean(list.loading || id || items.length);
   return html` <div
     role="tabpanel"
     id=${`panel-${group}`}
@@ -178,29 +185,28 @@ const RequestPanel = ({ group, id, list, items, anchor, footer }) => {
     tabindex="0"
   >
     <div class="grid pair">
-      <${Card} flush=${true}>
-        ${anchor}<${ErrorNotice} error=${list.error} retry=${list.reload} />
-        <${Loaded}
-          loading=${list.loading}
-          skeleton=${html`<${Skeleton} />`}
-          empty=${items.length === 0}
-          fallback=${html`<${EmptyRequests} group=${group} counts=${list.data?.groups} />`}
-        >
-          <${RequestList} items=${items} status=${group} selected=${id} />
-          ${footer}
-        <//>
-      <//>
+      <${Loaded}
+        loading=${list.loading}
+        skeleton=${html`<${SkeletonCard} shape="list" label="Loading requests" rows=${6} class="request-list" />`}
+      >
+        <${Card} flush=${true}>
+          ${anchor}<${ErrorNotice} error=${list.error} retry=${list.reload} />
+          <${Loaded}
+            empty=${items.length === 0}
+            fallback=${html`<${EmptyRequests} group=${group} counts=${list.data?.groups} />`}
+          >
+            <${RequestList} items=${items} status=${group} selected=${id} />
+            ${footer}
+          <//>
+        <//><//
+      >
       ${
         showDetail &&
         html`<div>
           ${
             id
               ? html`<${RequestDetail} id=${id} onChanged=${list.reload} />`
-              : html`<${Card}
-                  ><${Empty} title="Pick a request"
-                    >Its conversation and a reply box appear here.<//
-                  ><//
-                >`
+              : placeholder
           }
         </div>`
       }

@@ -8,7 +8,8 @@ import { toast } from '../../lib/toast.mjs';
 import { ActionButton } from '../buttons.mjs';
 import { FormActions, SelectField, TextField } from '../fields.mjs';
 import { Icon } from '../icons.mjs';
-import { ErrorNotice, Loading } from '../ui.mjs';
+import { SkeletonRow } from '../skeleton.mjs';
+import { ErrorNotice } from '../ui.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -84,7 +85,7 @@ export const GroupPicker = ({ channel, onDone }) => {
   };
 
   if (groups.loading) {
-    return html`<${Loading} label="Loading groups…" />`;
+    return html`<${SkeletonRow} label="Loading groups…" />`;
   }
 
   return html`<div class="stack">

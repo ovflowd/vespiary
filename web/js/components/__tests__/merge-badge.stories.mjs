@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { expect, userEvent, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { mergeEntries, pending } from '../../lib/merge-queue.mjs';
@@ -231,7 +231,9 @@ export const ConcurrentPolicies = {
     };
     try {
       await userEvent.click(canvas.getByRole('button'));
-      await canvas.findAllByRole('option', { name: 'Demo' });
+      await waitFor(() =>
+        expect(canvas.getAllByRole('option', { name: 'Demo' })).toHaveLength(2)
+      );
       for (const select of canvas.getAllByRole('combobox')) {
         await userEvent.selectOptions(select, 'demo');
       }

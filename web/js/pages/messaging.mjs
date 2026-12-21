@@ -6,6 +6,7 @@ import { WebChatCard } from '../components/chat/web-card.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
 import { PeoplePanel, useChatPlatforms } from '../components/people.mjs';
+import { SkeletonCard } from '../components/skeleton.mjs';
 import {
   Card,
   Empty,
@@ -55,6 +56,7 @@ export const ChannelsPanel = () => {
     <div class="grid wide"><${WebChatCard} /></div>
     <${Loaded}
       loading=${messaging.loading}
+      skeleton=${html`<${SkeletonCard} grid="grid wide" label="Loading channels" />`}
       empty=${channels.length === 0}
       fallback=${html`<${Card}><${Empty} title="No channels yet">Add one to reach Vespiary from your phone.<//><//>`}
     >

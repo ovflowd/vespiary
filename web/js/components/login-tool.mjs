@@ -6,7 +6,8 @@ import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { CopyCommand, CopyValue } from './buttons.mjs';
-import { Badge, ErrorNotice, Loading, Spinner } from './ui.mjs';
+import { SkeletonText } from './skeleton.mjs';
+import { Badge, ErrorNotice, Spinner } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @typedef {{id:string, installed:boolean, message:string, command:string|null, canInstall:boolean}} Tool */
@@ -86,7 +87,7 @@ export const LoginTool = ({ id, children }) => {
   }
   if (!check.data) {
     return children
-      ? html`<${Loading} label="Checking installation…" />`
+      ? html`<${SkeletonText} count=${1} label="Checking installation…" />`
       : null;
   }
   const tool = check.data.tools.find(entry => entry.id === id);

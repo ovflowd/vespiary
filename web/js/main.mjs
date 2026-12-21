@@ -4,9 +4,10 @@ import { ConfirmHost } from './components/dialog.mjs';
 import { DraftProvider, DraftTitle } from './components/draft-status.mjs';
 import { Shell } from './components/layout.mjs';
 import { NoAccess } from './components/no-access.mjs';
+import { SkeletonCard } from './components/skeleton.mjs';
 import { TermsHost } from './components/terms.mjs';
 import { Toasts } from './components/toasts.mjs';
-import { Empty, Loading, PageHeader } from './components/ui.mjs';
+import { Empty, PageHeader } from './components/ui.mjs';
 import { onUnauthenticated } from './lib/api.mjs';
 import { DraftScope } from './lib/draft-scope.mjs';
 import { html, render } from './lib/html.mjs';
@@ -61,7 +62,7 @@ const Redirect = ({ to }) => {
     navigate(target, { replace: true });
   }, [target]);
 
-  return html`<${Loading} />`;
+  return html`<${SkeletonCard} />`;
 };
 
 /**
@@ -285,7 +286,7 @@ const screen = (state, invite) => {
 
   if (!state) {
     return html`<main class="auth-page">
-      <${Loading} label="Connecting to Vespiary…" />
+      <${SkeletonCard} label="Connecting to Vespiary…" />
     </main>`;
   }
 

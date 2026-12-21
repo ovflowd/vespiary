@@ -3,7 +3,7 @@ import { CapacityPanel } from '../components/capacity-panel.mjs';
 import { Entry, KeyValues } from '../components/key-values.mjs';
 import { ActiveJobList, NodeCard } from '../components/node-card.mjs';
 import { Notice } from '../components/notice.mjs';
-import { Skeleton } from '../components/skeleton.mjs';
+import { SkeletonCard } from '../components/skeleton.mjs';
 import { StatGrid } from '../components/stat-grid.mjs';
 import { TermsBanner, pendingReviews } from '../components/terms.mjs';
 import {
@@ -12,7 +12,6 @@ import {
   Empty,
   ErrorNotice,
   Loaded,
-  Loading,
   PageHeader,
   Stat,
   StateBadge,
@@ -160,6 +159,12 @@ const Stats = ({ current }) => {
  */
 const OrchestratorCard = ({ current, leader }) => {
   const orchestrator = current?.orchestrator;
+  if (!orchestrator) {
+    return html`<${SkeletonCard}
+      class="overview-orchestrator"
+      label="Loading orchestrator"
+    />`;
+  }
   const leaderName = leader
     ? `${leader.name}${leader.id === current?.node.id ? ' (this node)' : ''}`
     : DASH;
@@ -171,19 +176,13 @@ const OrchestratorCard = ({ current, leader }) => {
     title="Orchestrator"
     actions=${pageAllowed(path) ? html`<a class="button small" href=${href(path)}>Open</a>` : null}
   >
-    ${
-      orchestrator
-        ? html`<${KeyValues}>
-            <${Entry} term="State"
-              ><${StateBadge} state=${orchestrator.state}
-            /><//>
-            <${Entry} term="Since"><${Time} at=${orchestrator.at} /><//>
-            ${orchestrator.provider ? html`<${Entry} term="Agent"><${AgentLabel} agent=${orchestrator} /><//>` : null}
-            <${Entry} term="Leader">${leaderName}<//>
-            ${orchestrator.usageWindows?.length ? html`<${Entry} term="Usage limits"><${UsageWindows} windows=${orchestrator.usageWindows} /><//>` : null}
-          <//>`
-        : html`<${Loading} />`
-    }
+    <${KeyValues}>
+      <${Entry} term="State"><${StateBadge} state=${orchestrator.state} /><//>
+      <${Entry} term="Since"><${Time} at=${orchestrator.at} /><//>
+      ${orchestrator.provider ? html`<${Entry} term="Agent"><${AgentLabel} agent=${orchestrator} /><//>` : null}
+      <${Entry} term="Leader">${leaderName}<//>
+      ${orchestrator.usageWindows?.length ? html`<${Entry} term="Usage limits"><${UsageWindows} windows=${orchestrator.usageWindows} /><//>` : null}
+    <//>
   <//>`;
 };
 
@@ -198,6 +197,14 @@ const RunningJobs = () => {
     [],
     { events: ['job.*'] }
   );
+  if (running.loading) {
+    return html`<${SkeletonCard}
+      shape="list"
+      rows=${2}
+      class="overview-jobs"
+      label="Loading running jobs"
+    />`;
+  }
   /** @type {any[]} */
   const items = running.data?.jobs ?? [];
   return html`<${Card}
@@ -213,8 +220,6 @@ const RunningJobs = () => {
     >
       <${ErrorNotice} error=${running.error} retry=${running.reload} />
       <${Loaded}
-        loading=${running.loading}
-        skeleton=${html`<${Skeleton} />`}
         empty=${!items.length}
         fallback=${html`<p class="muted small">Nothing is running.</p>`}
       >
@@ -249,7 +254,7 @@ export const Hosts = ({ nodes, total }) => {
       <${ErrorNotice} error=${nodes.error} retry=${nodes.reload} />
       <${Loaded}
         loading=${nodes.loading}
-        skeleton=${html`<${Skeleton} grid="grid" />`}
+        skeleton=${html`<${SkeletonCard} label="Loading nodes" grid="grid overview-hosts" />`}
         empty=${list.length === 0}
         fallback=${html`<${Empty} title="No nodes yet" />`}
       >
@@ -297,14 +302,14 @@ export const OverviewPage = () => {
       }
       <${RequestBacklog} count=${current?.requests.behind} />
       <${AlertFeed} />
-      ${current ? html`<${Stats} current=${current} />` : html`<${Loading} />`}
+      ${current ? html`<${Stats} current=${current} />` : html`<${SkeletonCard} shape="stat" count=${7} grid="stats overview-stats" label="Loading statistics" />`}
       <div class="overview-panels">
         <${OrchestratorCard} current=${current} leader=${leader} />
         <${RunningJobs} />
         <${Activity} />
       </div>
       <${ReviewOverview} />
-      <${CapacityPanel} pool=${capacity.data?.pool ?? null} />
+      ${capacity.loading ? html`<${SkeletonCard} label="Loading capacity" />` : html`<${CapacityPanel} pool=${capacity.data?.pool ?? null} />`}
       <${Hosts} nodes=${nodes} total=${current?.nodes.total} />
     </div>`;
 };

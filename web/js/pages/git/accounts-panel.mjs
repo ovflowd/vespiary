@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { CliCommands } from '../../components/cli-commands.mjs';
 import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
 import { Card, Empty, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -90,6 +91,7 @@ export const AccountsPanel = ({ data, loading, reload }) => {
     </div>
     <${Loaded}
       loading=${loading}
+      skeleton=${html`<${SkeletonCard} grid="grid wide" label="Loading Git accounts" />`}
       empty=${accounts.length === 0}
       fallback=${html`<${Card}><${Empty} title="No git accounts yet">Without one, jobs use the daemon user's own git credentials. With a GitHub App, each job gets a one-hour token for its repository only.<//><//>`}
     >

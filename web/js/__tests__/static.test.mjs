@@ -39,6 +39,64 @@ const markup = files.filter(
 );
 
 describe('dashboard sources (strict CSP)', () => {
+  it('pages use the shared loading placeholders', () => {
+    const pages = scripts.filter(({ file }) => file.startsWith('js/pages/'));
+    assert.ok(pages.length);
+    for (const { file, text } of pages) {
+      assert.doesNotMatch(
+        text,
+        /\bsk-[a-z]+|class=[^>\n]*(?:skeleton|shimmer)|Loading(?:…|\.\.\.)|(?:function|const) Skeleton\w*/,
+        file
+      );
+    }
+  });
+
+  it('reserves spinners for busy buttons and loading messages for screen readers', () => {
+    for (const { file, text } of scripts) {
+      if (!file.startsWith('js/') || file.startsWith('js/vendor/')) {
+        continue;
+      }
+      const source = text
+        .replaceAll(/<button\b[\s\S]*?<\/button>/g, button =>
+          button.includes('aria-busy=')
+            ? button.replaceAll('busy ? html`<${Spinner} />', '')
+            : button
+        )
+        .replaceAll(
+          /<\$\{(?:Skeleton(?:Card|Text|Row)|LoadingStatus)\}[\s\S]*?\/>/g,
+          tag =>
+            tag.replaceAll(
+              /label=(?:"Loading[^"]*"|\$\{`Loading [^`]*`\})/g,
+              ''
+            )
+        )
+        .replaceAll(/\/\*[^]*?\*\//g, '');
+      assert.doesNotMatch(
+        source,
+        /<\s*(?:\$\{\s*)?(?:Loading|Spinner)\b/,
+        file
+      );
+      const withoutSpinnerDefinition =
+        file === 'js/components/ui.mjs'
+          ? source.replace(
+              '<span class="spinner" aria-hidden="true"></span>',
+              ''
+            )
+          : source;
+      assert.doesNotMatch(
+        withoutSpinnerDefinition,
+        /class\s*=\s*["'][^"']*\bspinner\b/,
+        file
+      );
+      if (
+        file !== 'js/components/skeleton.mjs' &&
+        file !== 'js/components/ui.mjs'
+      ) {
+        assert.doesNotMatch(source, /\bLoading\b/, file);
+      }
+    }
+  });
+
   it('index.html has no inline script, style or event handler besides the import map placeholder', () => {
     const index = files.find(entry => entry.file === 'index.html');
     assert.ok(index, 'web/index.html exists');

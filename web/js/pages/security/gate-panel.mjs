@@ -134,11 +134,11 @@ export const RecentDecisions = () => {
   return html`<${Card} title="Recent decisions" flush=${true}>
     <${ErrorNotice} error=${audit.error} retry=${audit.reload} />
     <${Loaded}
-      loading=${audit.loading}
-      empty=${entries.length === 0}
+      empty=${!audit.loading && entries.length === 0}
       fallback=${html`<${Empty} title="No gated tool calls yet" />`}
     >
       <${DataTable}
+        busy=${audit.loading}
         class="table-wrap security-table"
         caption="Command gate decisions"
         columns=${['When', 'Scope', 'Decision', 'Call', 'Why']}

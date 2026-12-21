@@ -374,3 +374,27 @@ export const Summary = {
     expect(canvasElement.textContent).toMatch(/1 file not written/);
   },
 };
+
+/** @type {StoryObj<typeof ChangesDialog>} */
+export const LoadingFiles = {
+  args: { loader: { ...fakeLoader(), files: () => new Promise(() => {}) } },
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelector('.changes .sk-list')).toBeVisible()
+    );
+    await expect(
+      canvasElement.querySelector('.changes .sk-table')
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof ChangesDialog>} */
+export const LoadingDiff = {
+  args: { loader: { ...fakeLoader(), diff: () => new Promise(() => {}) } },
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelector('.diff-body .sk-row')).toBeVisible()
+    );
+    await expect(canvasElement.querySelector('.changes-files')).toBeVisible();
+  },
+};

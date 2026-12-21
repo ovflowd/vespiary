@@ -4,14 +4,8 @@ import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { PagingFooter, usePaging } from '../../components/paging.mjs';
 import { SearchPicker } from '../../components/search-picker.mjs';
-import { Skeleton } from '../../components/skeleton.mjs';
-import {
-  Badge,
-  Empty,
-  ErrorNotice,
-  Loaded,
-  Spinner,
-} from '../../components/ui.mjs';
+import { SkeletonRow, SkeletonText } from '../../components/skeleton.mjs';
+import { Badge, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { SEARCH_DEBOUNCE_MS } from '../../lib/constants.mjs';
 import { ago } from '../../lib/format.mjs';
 import { useDebounced } from '../../lib/hooks.mjs';
@@ -73,7 +67,7 @@ export const ResultOption = ({ entry }) =>
   </span>`;
 
 /**
- * What follows a chip's name: a spinner while its account lists, nothing
+ * What follows a chip's name: a placeholder while its account lists, nothing
  * but the failure for screen readers when it failed, else its matches,
  * `100+` when the account has more than the list holds.
  *
@@ -84,7 +78,7 @@ export const ResultOption = ({ entry }) =>
  */
 const chipDetail = (listing, count, more = false) => {
   if (listing?.loading || listing?.searching) {
-    return html`<${Spinner} /><span class="sr-only">, loading</span>`;
+    return html`<${SkeletonText} count=${1} label="Searching account" />`;
   }
 
   if (listing?.error) {
@@ -331,7 +325,7 @@ export const ImportSearch = ({ sources, onManual, onCancel, ...search }) =>
       }}
     />
     <${Loaded}
-      skeleton=${html`<${Skeleton} />`}
+      skeleton=${html`<${SkeletonRow} />`}
       loading=${sources.accounts.loading || sources.remotes.loading}
       empty=${false}
     >

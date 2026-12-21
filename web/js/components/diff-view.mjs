@@ -6,10 +6,10 @@ import { noLinesReason, parsePatch } from '../lib/patch.mjs';
 import { CopyButton } from './buttons.mjs';
 import { Markdown } from './markdown.mjs';
 import { PagingFooter, useWindowedList } from './paging.mjs';
-import { Skeleton } from './skeleton.mjs';
+import { crossfade, LoadingStatus, SkeletonRow } from './skeleton.mjs';
 import { Tabs, TabPanel } from './tabs.mjs';
 import { StatusMark } from './tree-view.mjs';
-import { ErrorNotice, Loading, usePrefixedId } from './ui.mjs';
+import { ErrorNotice, usePrefixedId } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import { TreeFile } from '../lib/file-tree.mjs' */
@@ -73,7 +73,7 @@ export const PatchTable = ({ patch, path }) => {
       </thead>
       <tbody>
         ${items.map(line => html`<${PatchRow} line=${line} />`)}
-        ${paging?.next ? html`<${Skeleton} columns=${4} />` : null}
+        ${paging?.next ? html`<${SkeletonRow} columns=${4} />` : null}
       </tbody>
     </table>
     ${paging ? html`<${PagingFooter} table paging=${paging} />` : null}`;
@@ -151,7 +151,12 @@ export const DiffView = ({ write, file, load }) => {
   let content = null;
 
   if (diff.loading) {
-    content = html`<${Loading} label="Loading the diff…" />`;
+    content = html`<${LoadingStatus} label="Loading the diff…" />
+      <table class="patch" ref=${crossfade} aria-busy="true" aria-hidden="true">
+        <tbody>
+          <${SkeletonRow} columns=${4} count=${14} />
+        </tbody>
+      </table>`;
   } else if (diff.error) {
     content = html`<${ErrorNotice}
       error=${diff.error}

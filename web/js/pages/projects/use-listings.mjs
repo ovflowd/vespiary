@@ -62,7 +62,7 @@ export const largeAccounts = (accounts, listings) =>
  * The listings of every account and the requests that fill them, apart from
  * Preact so they can be tested: each account lists on its own, so a slow or
  * failing host holds up no other; a new search gives up the last one, whose
- * spinners stop; and a failed search stays apart from a failed listing.
+ * placeholders clear; and a failed search stays apart from a failed listing.
  */
 export class Listings {
   /** @type {Record<string, Listing>} */
@@ -202,7 +202,7 @@ export class Listings {
     this.#query = query;
     const targets = query ? accounts : [];
     const ids = new Set(targets.map(account => account.id));
-    // A search given up answers nothing: its spinner stops here.
+    // A search given up answers nothing: clear its pending state here.
     for (const [id, listing] of Object.entries(this.#listings)) {
       if (!ids.has(id) && (listing.searching || listing.searchError)) {
         this.#update(id, { searching: false, searchError: null });

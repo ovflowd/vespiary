@@ -1,6 +1,7 @@
 import { confirmAction } from '../components/dialog.mjs';
 import { ProjectLink } from '../components/project-link.mjs';
 import { RowAction } from '../components/row-actions.mjs';
+import { SkeletonCard } from '../components/skeleton.mjs';
 import { TruncatedText } from '../components/truncated-text.mjs';
 import { Badge, Empty, Card, ErrorNotice, Loaded } from '../components/ui.mjs';
 import { UserLink } from '../components/user-link.mjs';
@@ -41,7 +42,10 @@ export function MergeQueue({ approvals = false }) {
 export function MergeList({ resource, projects = [], approvals = false }) {
   return html`<div class="stack">
     <${ErrorNotice} error=${resource.error} />
-    <${Loaded} loading=${resource.loading}>
+    <${Loaded}
+      loading=${resource.loading}
+      skeleton=${html`<${SkeletonCard} shape="table" columns=${9} label="Loading merge queue" />`}
+    >
       ${!resource.data?.length && html`<p>Enable branch pushes and set a default branch on a Git project to use the merge queue.</p>`}
       ${resource.data?.map((/** @type {any} */ lane) => html`<${MergeLane} key=${lane.key} lane=${lane} project=${projects.find(p => p.id === lane.project)} approvals=${approvals} reload=${resource.reload} />`)}
     <//>

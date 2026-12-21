@@ -2,13 +2,8 @@ import { useState } from 'preact/hooks';
 
 import { ActionButton, CopyButton } from '../components/buttons.mjs';
 import { confirmAction } from '../components/dialog.mjs';
-import {
-  Card,
-  Empty,
-  ErrorNotice,
-  Loading,
-  PageHeader,
-} from '../components/ui.mjs';
+import { SkeletonCard } from '../components/skeleton.mjs';
+import { Card, Empty, ErrorNotice, PageHeader } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
@@ -57,7 +52,7 @@ function FollowupsResource({ id }) {
           >`
     }
     <${ErrorNotice} error=${error} />
-    ${loading && html`<${Loading} />`}
+    ${loading && html`<${SkeletonCard} label="Loading follow-ups" />`}
     ${
       data &&
       html` <${FollowupsList}

@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks';
 import { PairingPanel } from '../../components/channels/pairing-panel.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { EmptyIntegrationCard } from '../../components/integration-card.mjs';
-import { Skeleton } from '../../components/skeleton.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
 import { ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { useWindowsByAccount } from '../../components/usage-windows.mjs';
 import { api } from '../../lib/api.mjs';
@@ -130,7 +130,7 @@ const AgentCards = props => {
  * what is called when finished
  * @returns {Markup} The sign-in
  */
-const GitSignIn = ({ id, onDone }) => {
+export const GitSignIn = ({ id, onDone }) => {
   const accounts = useResource(
     signal => api.get('/git/accounts', { signal }),
     []
@@ -145,6 +145,7 @@ const GitSignIn = ({ id, onDone }) => {
     />
     <${Loaded}
       loading=${accounts.loading}
+      skeleton=${html`<${SkeletonCard} shape="form" label="Loading sign-in methods" />`}
       empty=${!account}
       fallback=${html`<p class="muted">This account no longer exists.</p>`}
     >
@@ -223,7 +224,7 @@ export const IntegrationsList = ({ group, onConnect, list, items }) => {
     <${ErrorNotice} error=${list.error} retry=${list.reload} />
     <${Loaded}
       loading=${list.loading}
-      skeleton=${html`<${Skeleton} grid="integration-grid" />`}
+      skeleton=${html`<${SkeletonCard} label="Loading integrations" grid="integration-grid" />`}
       empty=${false}
       fallback=${null}
     >

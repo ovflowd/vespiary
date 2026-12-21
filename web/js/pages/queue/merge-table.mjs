@@ -10,12 +10,7 @@ import {
 } from '../../components/row-actions.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { JobTitle } from '../../components/truncated-text.mjs';
-import {
-  ACTIONS_COLUMN,
-  Badge,
-  DataTable,
-  Spinner,
-} from '../../components/ui.mjs';
+import { ACTIONS_COLUMN, Badge, DataTable } from '../../components/ui.mjs';
 import { duration } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { approval } from '../../lib/merge-queue.mjs';
@@ -309,7 +304,7 @@ function statusCell({ e, lane, index }, active) {
       <${Badge}
         detail=${info}
         tone=${active ? 'info' : (tones[status] ?? 'neutral')}
-        >${active && html`<${Spinner} />`}${status}<//
+        >${status}<//
       >
     </td>
   `;

@@ -1,8 +1,9 @@
 import { CopyButton } from '../../components/buttons.mjs';
 import { SelectField } from '../../components/fields.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
+import { SkeletonText } from '../../components/skeleton.mjs';
 import { TruncatedText } from '../../components/truncated-text.mjs';
-import { ErrorNotice, Loading } from '../../components/ui.mjs';
+import { ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { DASH } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -250,7 +251,7 @@ export const EditAccountField = ({ source, git, value, onChange }) => {
       retry=${git.retryAccounts}
     />`;
   }
-  return html`<${Loading} label="Loading Git accounts and mappings…" />`;
+  return html`<${SkeletonText} label="Loading Git accounts and mappings" />`;
 };
 
 /**

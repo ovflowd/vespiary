@@ -6,7 +6,7 @@ import { Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
 import { LiveBadge } from '../components/live-badge.mjs';
 import { NodeCard } from '../components/node-card.mjs';
-import { Skeleton } from '../components/skeleton.mjs';
+import { SkeletonCard } from '../components/skeleton.mjs';
 import { TunnelSettings } from '../components/tunnel-summary.mjs';
 import {
   Badge,
@@ -336,7 +336,7 @@ export const NodesPage = () => {
     <${ErrorNotice} error=${nodes.error} retry=${nodes.reload} />
     <${Loaded}
       loading=${nodes.loading}
-      skeleton=${html`<${Skeleton} grid="grid node-grid" />`}
+      skeleton=${html`<${SkeletonCard} label="Loading nodes" grid="grid node-grid" />`}
       empty=${list.length === 0}
       fallback=${html`<${Card}><${Empty} title="No nodes yet" /><//>`}
     >

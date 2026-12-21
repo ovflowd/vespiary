@@ -5,7 +5,7 @@ import { ChannelForm } from '../../components/channels/channel-form.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { ProviderAccounts } from '../../components/forms/account-cards.mjs';
 import { catalogueHref } from '../../components/marketplace.mjs';
-import { Skeleton } from '../../components/skeleton.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
 import {
   Empty,
   PageHeader,
@@ -224,7 +224,7 @@ export const IntegrationCatalogue = ({ id }) => {
       <${ErrorNotice} error=${list.error} retry=${list.reload} />
       <${Loaded}
         loading=${kinds.loading || list.loading}
-        skeleton=${html`<${Skeleton} />`}
+        skeleton=${html`<${SkeletonCard} label="Loading integration" />`}
         empty=${!selected}
         fallback=${html`<${Empty} title="Integration not found" />`}
       >

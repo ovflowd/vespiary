@@ -152,12 +152,13 @@ const SessionRow = ({ session, passkey, onRevoke }) => {
 /**
  * Open sessions with optional credential metadata.
  *
- * @param {{sessions: any[], passkeys: any[], onRevoke: (session: any) => Promise<void>}} props - Records and sign-out action
+ * @param {{busy?:boolean, sessions: any[], passkeys: any[], onRevoke: (session: any) => Promise<void>}} props - Records and sign-out action
  * @returns {Markup} Responsive table
  */
-export const SessionsTable = ({ sessions, passkeys, onRevoke }) => {
+export const SessionsTable = ({ busy, sessions, passkeys, onRevoke }) => {
   const credentials = new Map(passkeys.map(key => [key.id, key]));
   return html`<${DataTable}
+    busy=${busy}
     class="card flush table-wrap security-table sessions-table"
     caption="Sessions"
     columns=${['Person', 'Passkey', 'Browser', 'Address', 'Last seen', 'Expires', ACTIONS_COLUMN]}

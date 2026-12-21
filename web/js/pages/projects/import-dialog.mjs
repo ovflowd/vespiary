@@ -5,6 +5,7 @@ import { ProjectForm } from '../../components/forms/project-form.mjs';
 import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
+import { SkeletonRow } from '../../components/skeleton.mjs';
 import { Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import {
@@ -83,6 +84,7 @@ const BrowseRemote = ({ remote, onPick, onBack }) => {
     <${ErrorNotice} error=${listing.error} retry=${listing.reload} />
     <${Loaded}
       loading=${listing.loading}
+      skeleton=${html`<${SkeletonRow} />`}
       empty=${entries.length === 0}
       fallback=${html`<${Empty} title="Empty folder" />`}
     >

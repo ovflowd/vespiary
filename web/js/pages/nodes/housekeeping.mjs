@@ -6,13 +6,8 @@ import { CheckField } from '../../components/fields.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { Notice } from '../../components/notice.mjs';
-import {
-  Badge,
-  DataTable,
-  ErrorNotice,
-  Loading,
-  Time,
-} from '../../components/ui.mjs';
+import { SkeletonRow } from '../../components/skeleton.mjs';
+import { Badge, DataTable, ErrorNotice, Time } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { bytes, pct } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -181,7 +176,7 @@ const ReportAndRuns = ({ node, blocked }) => {
     No janitor pass has run on ${node.name} yet.
   </p>`;
   if (stored.loading) {
-    body = html`<${Loading} />`;
+    body = html`<${SkeletonRow} />`;
   } else if (report) {
     body = html`<${JanitorReport} report=${report} />`;
   }

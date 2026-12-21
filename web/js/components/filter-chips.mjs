@@ -4,7 +4,7 @@ import { classes, html } from '../lib/html.mjs';
 
 /**
  * One chip: the value it filters by, its text, an icon before it and a detail
- * after it (a count, a spinner, a failure), and `danger` for a choice that
+ * after it (a count, a placeholder, a failure), and `danger` for a choice that
  * failed to load.
  *
  * @typedef {object} FilterChip

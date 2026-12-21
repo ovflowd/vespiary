@@ -2,7 +2,7 @@ import { ActionButton } from '../../../components/buttons.mjs';
 import { Icon } from '../../../components/icons.mjs';
 import { useWindowedList } from '../../../components/paging.mjs';
 import { ActionsCell } from '../../../components/row-actions.mjs';
-import { Skeleton } from '../../../components/skeleton.mjs';
+import { SkeletonRow } from '../../../components/skeleton.mjs';
 import {
   ACTIONS_COLUMN,
   DataTable,
@@ -170,7 +170,7 @@ export const GithubJobs = ({ pool }) => {
   );
 
   if (detail.loading) {
-    return html`<${Skeleton} />`;
+    return html`<${SkeletonRow} />`;
   }
   if (detail.error) {
     return html`<${ErrorNotice}

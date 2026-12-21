@@ -13,7 +13,7 @@ import {
 import { ActionButton, CopyCommand } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { installation } from './login-tool.mjs';
-import { Badge, Card, DataTable, ErrorNotice, Loading } from './ui.mjs';
+import { Badge, Card, DataTable, ErrorNotice } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -228,13 +228,13 @@ const ProviderRow = ({ provider, opencodeMissing, where }) => {
  * The provider table and the install hint for missing CLIs. A local runtime
  * no node can run is left out, and one only some can names them.
  *
- * @param {{ list: any[], nodes?: any[] | null }} props - Entries of GET
+ * @param {{ busy?:boolean, list: any[], nodes?: any[] | null }} props - Entries of GET
  * /providers, and the cluster's nodes, null while unknown
  * @returns {Markup} The table and hint, or nothing for an empty list
  */
-export const ProviderTable = ({ list: all, nodes = null }) => {
+export const ProviderTable = ({ busy, list: all, nodes = null }) => {
   const list = all.filter(provider => providerShown(provider.id, nodes));
-  if (list.length === 0) {
+  if (!busy && list.length === 0) {
     return null;
   }
 
@@ -257,6 +257,7 @@ export const ProviderTable = ({ list: all, nodes = null }) => {
     .map(provider => provider.id);
 
   return html`<${DataTable}
+      busy=${busy}
       caption="Agent CLIs"
       columns=${['Provider', 'Installed', 'Logged in', 'Can be']}
     >
@@ -317,13 +318,10 @@ export const ProviderStatus = () => {
             retry=${providers.reload}
           />`
     }
-    ${
-      providers.loading
-        ? html`<${Loading} label="Detecting installed CLIs…" />`
-        : html`<${ProviderTable}
-            list=${providers.data?.providers ?? []}
-            nodes=${nodes}
-          />`
-    }
+    <${ProviderTable}
+      busy=${providers.loading}
+      list=${providers.data?.providers ?? []}
+      nodes=${nodes}
+    />
   <//>`;
 };

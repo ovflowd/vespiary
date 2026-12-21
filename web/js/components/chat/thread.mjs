@@ -8,7 +8,7 @@ import {
 } from '../../lib/chat.mjs';
 import { truncate } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
-import { Spinner } from '../ui.mjs';
+import { SkeletonText } from '../skeleton.mjs';
 import { ChatMessageItem } from './message.mjs';
 
 /** @import { ChatMessage, Markup } from '../../types.d.ts' */
@@ -114,7 +114,7 @@ export const ThreadItems = ({ messages, uploadSrc, now }) => {
   ${
     awaitingAnswer(messages)
       ? html`<li class="chat-working small muted" key="working">
-          <${Spinner} />Working…
+          <${SkeletonText} count=${1} label="Working…" />
         </li>`
       : null
   }`;

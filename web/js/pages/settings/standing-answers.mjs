@@ -3,7 +3,8 @@ import { useState } from 'preact/hooks';
 import { ActionButton } from '../../components/buttons.mjs';
 import { TextField } from '../../components/fields.mjs';
 import { MarkdownField } from '../../components/markdown-field.mjs';
-import { Card, Empty, ErrorNotice, Loading } from '../../components/ui.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
+import { Card, Empty, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
@@ -78,6 +79,12 @@ const AnswerList = ({ busy, rules, save }) =>
  */
 export const StandingAnswers = () => {
   const { busy, rules, save, settings } = useAnswers();
+  if (settings.loading) {
+    return html`<${SkeletonCard}
+      shape="form"
+      label="Loading standing answers"
+    />`;
+  }
   return html`<${Card} title="Standing answers">
     <p class="muted">
       Vespiary answers matching job questions automatically. Matching ignores
@@ -85,13 +92,11 @@ export const StandingAnswers = () => {
     </p>
     <${ErrorNotice} error=${settings.error} retry=${settings.reload} />
     ${
-      settings.loading
-        ? html`<${Loading} />`
-        : settings.data &&
-          html`
-            <${AnswerList} rules=${rules} busy=${busy} save=${save} />
-            ${isAdmin() && html`<${AnswerForm} save=${save} disabled=${busy || rules.length >= 100} rules=${rules} />`}
-          `
+      settings.data &&
+      html`
+        <${AnswerList} rules=${rules} busy=${busy} save=${save} />
+        ${isAdmin() && html`<${AnswerForm} save=${save} disabled=${busy || rules.length >= 100} rules=${rules} />`}
+      `
     }
   <//>`;
 };

@@ -5,7 +5,6 @@ import { AccountForm } from '../components/forms/account-form.mjs';
 import { Icon } from '../components/icons.mjs';
 import { useRecords } from '../components/pagination.mjs';
 import { ProviderStatus } from '../components/providers.mjs';
-import { Skeleton } from '../components/skeleton.mjs';
 import {
   ACTIONS_COLUMN,
   Card,
@@ -132,13 +131,12 @@ export const AccountsPanel = () => {
     <//>
     <${ErrorNotice} error=${accounts.error} retry=${accounts.reload} />
     <${Loaded}
-      loading=${accounts.loading}
-      skeleton=${html`<${Skeleton} />`}
-      empty=${sorted.length === 0}
+      empty=${!accounts.loading && sorted.length === 0}
       fallback=${html`<${Card}><${Empty} title="No accounts yet">Add an API key or an OAuth token, or sign in on the node.<//><//>`}
     >
       ${anchor}<${DataTable}
-        class="card flush table-wrap"
+        busy=${accounts.loading}
+        card=${true}
         caption="Accounts"
         columns=${ACCOUNT_COLUMNS}
       >

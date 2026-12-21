@@ -1,7 +1,8 @@
 import { LineChart } from '../../components/chart.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { ListCard } from '../../components/list-card.mjs';
-import { Card, ErrorNotice, Loading } from '../../components/ui.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
+import { Card, ErrorNotice } from '../../components/ui.mjs';
 import { UsageCost } from '../../components/usage-cost.mjs';
 import { api } from '../../lib/api.mjs';
 import { bytes, num, pct, totalTokens } from '../../lib/format.mjs';
@@ -126,8 +127,6 @@ export const UsageCards = ({ usage, samples, active, running }) => {
       totals=${totals}
       byModel=${usage.data?.byModel ?? []}
     />`;
-  } else if (!usage.error) {
-    tokens = html`<${Loading} />`;
   }
 
   let load = null;
@@ -136,21 +135,36 @@ export const UsageCards = ({ usage, samples, active, running }) => {
       points=${samples.data.samples ?? []}
       active=${active}
     />`;
-  } else if (!samples.error) {
-    load = html`<${Loading} />`;
   }
 
   return html`<div class="grid pair">
-    <${Card}
-      title="Tokens"
-      actions=${running ? html`<span class="row small live-indicator open"><span class="live-dot" aria-hidden="true"></span>live</span>` : null}
-    >
-      <${ErrorNotice} error=${usage.error} />
-      ${tokens}
-    <//>
-    <${Card} title="CPU and memory" class="job-load-card">
-      <${ErrorNotice} error=${samples.error} />
-      ${load}
-    <//>
+    ${
+      !tokens && !usage.error
+        ? html`<${SkeletonCard}
+            shape="table"
+            columns=${2}
+            rows=${6}
+            label="Loading tokens"
+          />`
+        : html`<${Card}
+            title="Tokens"
+            actions=${running ? html`<span class="row small live-indicator open"><span class="live-dot" aria-hidden="true"></span>live</span>` : null}
+          >
+            <${ErrorNotice} error=${usage.error} />
+            ${tokens}
+          <//>`
+    }
+    ${
+      !load && !samples.error
+        ? html`<${SkeletonCard}
+            shape="charts"
+            class="job-load"
+            label="Loading CPU and memory"
+          />`
+        : html`<${Card} title="CPU and memory" class="job-load-card">
+            <${ErrorNotice} error=${samples.error} />
+            ${load}
+          <//>`
+    }
   </div>`;
 };

@@ -7,6 +7,7 @@ import {
 } from 'preact/hooks';
 
 import { LiveBadge } from '../../components/live-badge.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
 import { Marker, TIMELINE_KINDS } from '../../components/timeline.mjs';
 import { TruncatedText, workTitle } from '../../components/truncated-text.mjs';
 import { Card, Empty, ErrorNotice } from '../../components/ui.mjs';
@@ -126,8 +127,9 @@ const useActivity = (read, listen, state, limit) => {
 /**
  * Count whole tracks only. Size containment lets the grid set the available
  * space independently of the number of links we render.
+ * @param {boolean} loading - Wait until the timeline mounts
  */
-const useActivityRows = () => {
+const useActivityRows = loading => {
   const list = useRef(/** @type {HTMLOListElement | null} */ (null));
   const [rows, setRows] = useState(0);
   useLayoutEffect(() => {
@@ -145,7 +147,7 @@ const useActivityRows = () => {
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [loading]);
   return { list, rows };
 };
 
@@ -168,7 +170,8 @@ export const Activity = ({
     limit ?? preference
   );
   useTick(15_000);
-  const { list, rows } = useActivityRows();
+  const loading = recent.loading && !feed.events.length;
+  const { list, rows } = useActivityRows(loading);
   const entries = useMemo(
     () =>
       activityTimeline(
@@ -179,6 +182,13 @@ export const Activity = ({
     [feed.events, feed.fresh, rows]
   );
 
+  if (loading) {
+    return html`<${SkeletonCard}
+      class="activity-card"
+      shape="list"
+      label="Loading activity"
+    />`;
+  }
   return html`<${Card}
     title="Live activity"
     class="activity-card"

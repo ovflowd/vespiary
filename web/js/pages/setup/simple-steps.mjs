@@ -8,6 +8,7 @@ import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { LoginTool } from '../../components/login-tool.mjs';
 import { PeoplePanel, useChatPlatforms } from '../../components/people.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
+import { SkeletonRow } from '../../components/skeleton.mjs';
 import { Badge, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { AUTH_KIND_LABELS } from '../../lib/constants.mjs';
@@ -278,7 +279,7 @@ export const ProjectStep = ({ onChange }) => {
   return html`<div class="stack">
     <${ErrorNotice} error=${projects.error} retry=${projects.reload} />
     <${ErrorNotice} error=${git.error} retry=${git.reload} />
-    <${Loaded} loading=${projects.loading}>
+    <${Loaded} loading=${projects.loading} skeleton=${html`<${SkeletonRow} />`}>
       <${ProjectList} list=${list} accounts=${git.data?.accounts} />
       ${
         list.length > 0 && !adding

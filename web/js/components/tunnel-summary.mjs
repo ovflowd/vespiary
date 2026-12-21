@@ -8,7 +8,7 @@ import { CopyValue } from './buttons.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { Icon } from './icons.mjs';
 import { PagingFooter, useWindowedList } from './paging.mjs';
-import { Skeleton } from './skeleton.mjs';
+import { SkeletonCard, SkeletonRow } from './skeleton.mjs';
 import { Calls, ReasonBadge, TunnelBadge } from './tunnel-status.mjs';
 import { Badge, Card, DataTable, Time, Stat, PageHeader } from './ui.mjs';
 
@@ -42,7 +42,7 @@ const Counters = ({ node }) => {
     </td>`;
   }
   if (!view) {
-    return html`<td colspan="2"><${Skeleton} count=${1} /></td>`;
+    return html`<td colspan="2"><${SkeletonRow} count=${1} /></td>`;
   }
   const calls = [
     ...Object.values(view.calls),
@@ -161,7 +161,7 @@ const Connections = ({ view }) => {
                   </li>`
               )}
             </ol>
-            ${paging?.busy ? html`<${Skeleton} count=${2} />` : null}
+            ${paging?.busy ? html`<${SkeletonRow} count=${2} />` : null}
             ${paging ? html`<${PagingFooter} paging=${paging} />` : null}
           </div>`
         : html`<p class="muted small">No connection events yet.</p>`
@@ -232,7 +232,7 @@ export const TunnelSummary = ({ view, onAdd, error }) => {
       ><${TunnelSettings} />${hub ? add : null}<//
     >
     ${error}
-    ${loading ? html`<${Skeleton} grid="stats tunnel-stats" /><${Skeleton} count=${6} />` : null}
+    ${loading ? html`<${SkeletonCard} shape="stat" label="Loading tunnel statistics" grid="stats tunnel-stats" /><${SkeletonRow} count=${6} />` : null}
     ${view && !hub ? html`<p>This satellite uses ${view.transport === 'https' ? 'HTTPS' : `a tunnel (${view.state})`} to reach ${view.primary}. Open Tunnel on the primary to see its listener and satellites.</p>` : null}
     ${hub ? html`<${Hub} view=${view} add=${add} />` : null}`;
 };

@@ -8,7 +8,8 @@ import { DeviceSignInLayout } from '../device-sign-in-layout.mjs';
 import { FormActions, TextField } from '../fields.mjs';
 import { Notice } from '../notice.mjs';
 import { DeviceCode } from '../qr-code.mjs';
-import { ErrorNotice, Spinner } from '../ui.mjs';
+import { SkeletonCard } from '../skeleton.mjs';
+import { ErrorNotice } from '../ui.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -163,7 +164,8 @@ const PairingCode = ({ info, error }) => {
 
   return error
     ? null
-    : html`<div class="loading"><${Spinner} />Waiting for a QR code…</div>`;
+    : html`<span class="sr-only">Waiting for a QR code…</span
+        ><${SkeletonCard} class="qr" label="" />`;
 };
 
 /**

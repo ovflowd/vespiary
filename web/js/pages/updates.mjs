@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { ActionButton } from '../components/buttons.mjs';
 import { CliCommands } from '../components/cli-commands.mjs';
 import { Icon } from '../components/icons.mjs';
+import { SkeletonCard } from '../components/skeleton.mjs';
 import {
   Card,
   Empty,
@@ -140,6 +141,7 @@ export const UpdatesPage = () => {
     <${ErrorNotice} error=${updates.error} retry=${updates.reload} />
     <${Loaded}
       loading=${updates.loading}
+      skeleton=${html`<${SkeletonCard} grid="stack" label="Loading updates" />`}
       empty=${nodes.length === 0}
       fallback=${html`<${Card}><${Empty} title="No nodes yet" /><//>`}
     >

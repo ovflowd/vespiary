@@ -13,6 +13,7 @@ import { Modal } from './dialog.mjs';
 import { Icon } from './icons.mjs';
 import { ModelMenu } from './model-menu.mjs';
 import { ProviderChips } from './provider-chips.mjs';
+import { LoadingStatus } from './skeleton.mjs';
 import { usePlacement } from './tooltip.mjs';
 import { usePrefixedId } from './ui.mjs';
 
@@ -94,9 +95,9 @@ const EffortScale = ({ levels, index, preview, commit }) => {
  * @returns {Markup} Status announcement
  */
 const statusText = (busy, loading) =>
-  busy || loading
-    ? html`<small role="status">${busy ? 'Saving…' : 'Loading…'}</small>`
-    : null;
+  busy
+    ? html`<small role="status">Saving…</small>`
+    : loading && html`<${LoadingStatus} label="Loading models" />`;
 
 /**
  * @param {boolean} open - Is the panel active

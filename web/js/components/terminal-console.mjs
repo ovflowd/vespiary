@@ -189,7 +189,7 @@ const CopyScreen = ({ rows, box }) => {
 };
 
 /**
- * @param {{rows:TerminalRow[],columns?:number,height?:number,actions?:Markup,report?:Report,full?:boolean,onFull?:(full:boolean)=>void,name?:string,notice?:Markup}} props - Redacted output and stream controls
+ * @param {{rows:TerminalRow[],columns?:number,height?:number,actions?:Markup,report?:Report,full?:boolean,onFull?:(full:boolean)=>void,name?:string,notice?:Markup,skeleton?:Markup}} props - Redacted output and stream controls
  * @returns {Markup} Read-only terminal with native scrollback
  */
 export const TerminalConsole = props => {
@@ -240,7 +240,7 @@ export const TerminalConsole = props => {
     >
       <span class="console-cell" aria-hidden="true"></span>
       <div class="console-screen">
-        ${shown.map(row => html`<${Line} row=${row} />`)}
+        ${props.skeleton || shown.map(row => html`<${Line} row=${row} />`)}
       </div>
     </div>
     ${!pinned && html`<button type="button" class="small primary console-jump" onClick=${() => setPinned(true)}>Jump to live</button>`}

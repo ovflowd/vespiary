@@ -1626,7 +1626,7 @@ tbody tr:last-child > :is(td, th) {
 }
 /* A card stretched to its row that only says it is empty: centre the message
    in it, as beside a taller card. */
-.card:not(:has(> header)):has(> .empty, > .loading) {
+.card:not(:has(> header)):has(> .empty) {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -1642,16 +1642,10 @@ tbody tr:last-child > :is(td, th) {
   animation: spin 0.8s linear infinite;
   vertical-align: middle;
 }
-.loading {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  color: var(--muted);
-  padding: 1rem 0;
-}
-.card > .loading {
-  justify-content: center;
-  padding: 2rem 1rem;
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
 }
 @keyframes spin {
   to {
@@ -4501,7 +4495,8 @@ button.filter-chip.danger {
   width: 1rem;
   height: 1rem;
 }
-.filter-chip > .spinner {
+.filter-chip > .sk-text,
+.chat-chip-icon > .sk-text {
   width: 0.8rem;
   height: 0.8rem;
 }
@@ -5244,6 +5239,9 @@ button.chat-thumb {
   border: 0;
   background: none;
 }
+.chat-working .sk-text {
+  width: 7rem;
+}
 .chat-working {
   display: flex;
   align-items: center;
@@ -5445,32 +5443,190 @@ button.chat-thumb {
     height: auto;
   }
 }
+tbody.sk-outgoing {
+  display: table;
+  table-layout: fixed;
+}
+.sk-outgoing {
+  position: fixed;
+  pointer-events: none;
+  overflow: hidden;
+  margin: 0;
+  z-index: 1;
+}
+.sk-text,
+.sk-card,
+.sk-list {
+  display: block;
+  min-width: 0;
+  overflow-anchor: none;
+}
+.sk-card,
+.sk-item,
+.sk-line {
+  background-color: color-mix(in srgb, var(--border) 65%, var(--surface));
+}
+.sk-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  border-radius: var(--radius);
+  padding: calc(1rem + 1px) calc(1.1rem + 1px);
+  overflow: hidden;
+}
+.sk-card > span,
+.sk-item > span,
+.sk-card .sk-line {
+  background: light-dark(rgb(255 255 255 / 44%), rgb(255 255 255 / 10%));
+  border-radius: var(--radius-sm);
+}
+.sk-title {
+  width: 52%;
+  height: 1.3rem;
+}
+.sk-summary {
+  height: 2.5rem;
+}
+.sk-action {
+  width: min(7rem, 45%);
+  height: 2rem;
+  margin-top: auto;
+}
+.row > .sk-text {
+  width: min(12rem, 100%);
+}
+.sk-table {
+  padding: 1px;
+  gap: 0;
+}
+.sk-table > .sk-title {
+  margin: 0.65rem 1rem;
+  flex: none;
+}
+.sk-table table,
+.patch[aria-busy] {
+  width: 100%;
+  table-layout: fixed;
+}
+.patch[aria-busy] td:not(:last-child) {
+  width: 3rem;
+}
+.patch[aria-busy] td {
+  height: 1.45em;
+}
+.changes-files.sk-card .sk-item {
+  min-height: 1.7rem;
+  padding-block: 0.2rem;
+  grid-template-columns: 1rem minmax(0, 1fr);
+}
+.changes-files.sk-card .sk-item > span:first-child {
+  height: 1rem;
+  grid-row: auto;
+}
+.changes-files.sk-card .sk-item > span:last-child {
+  display: none;
+}
+.changes > .sk-card {
+  min-height: 0;
+}
+@media (max-width: 600px) {
+  .changes > .sk-card {
+    height: 20rem;
+  }
+}
+.sk-form .sk-summary {
+  height: 14rem;
+  background: repeating-linear-gradient(
+    to bottom,
+    light-dark(rgb(255 255 255 / 44%), rgb(255 255 255 / 10%)) 0 2rem,
+    transparent 2rem 4rem
+  );
+}
+.sk-stat {
+  padding: calc(0.8rem + 1px) calc(1rem + 1px);
+  gap: 0.15rem;
+}
+.sk-stat .sk-title {
+  height: 1.2rem;
+}
+.sk-stat .sk-summary {
+  width: 40%;
+  height: 2.4rem;
+}
+.node-grid .sk-card,
+.overview-hosts .sk-card {
+  min-height: 18rem;
+}
+.approvals .sk-card {
+  min-height: 15rem;
+}
+.sk-card.sk-list {
+  padding: 1px;
+  gap: 0;
+}
+.sk-list > .sk-title {
+  margin: 1rem;
+  height: 0.9375rem;
+  flex: none;
+}
+.sk-item,
+.request-row {
+  min-height: 3.85rem;
+}
+.sk-item {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  align-content: center;
+  gap: 0.35rem 0.6rem;
+  padding: 0.45rem 1rem;
+  border-radius: var(--radius-sm);
+}
+.sk-card .sk-item {
+  background: none;
+}
+.sk-item + .sk-item {
+  margin-top: 0.25rem;
+}
+.sk-card .sk-item + .sk-item {
+  margin: 0;
+}
+.sk-item > span {
+  height: 0.8rem;
+}
+.sk-item > span:first-child {
+  grid-row: span 2;
+  height: 2rem;
+}
+.sk-item > span:last-child {
+  width: 65%;
+}
 .sk-line {
   display: block;
   height: 0.85em;
   border-radius: var(--radius-sm);
-  background: linear-gradient(
-    100deg,
-    var(--border) 35%,
-    var(--surface-2) 50%,
-    var(--border) 65%
-  );
-  background-size: 300% 100%;
 }
 .sk-line + .sk-line {
   margin-top: 0.55em;
   width: 70%;
 }
-.stack > .sk-line:first-child {
-  height: 1.35em;
-  width: 50%;
-}
-.stack > .sk-line:last-child {
-  width: 40%;
-}
 @media (prefers-reduced-motion: no-preference) {
+  .sk-card,
+  .sk-item,
   .sk-line {
+    background-image: linear-gradient(
+      100deg,
+      transparent 35%,
+      light-dark(var(--surface-2), var(--border)) 50%,
+      transparent 65%
+    );
+    background-size: 300% 100%;
     animation: shimmer 1.65s linear infinite;
+  }
+  .sk-card .sk-item,
+  .sk-card .sk-line,
+  .sk-static .sk-card {
+    animation: none;
+    background-image: none;
   }
 }
 @keyframes shimmer {
@@ -5490,13 +5646,6 @@ button.chat-thumb {
 }
 .paging-rows {
   text-align: start;
-}
-.paging-rows > .sk-line {
-  margin: 0.85rem 0;
-  width: 85%;
-}
-.paging-rows > .sk-line:nth-child(even) {
-  width: 60%;
 }
 .paging-footer {
   overflow-anchor: none;
@@ -6423,7 +6572,6 @@ button.preference-switch[aria-checked='true'] {
   column-gap: 0.6rem;
   row-gap: 0.1rem;
   padding: 0.45rem 1rem;
-  min-height: 3.85rem;
   border-top: 1px solid var(--border);
 }
 .request-row:hover,

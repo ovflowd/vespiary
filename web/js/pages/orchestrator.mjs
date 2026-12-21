@@ -1,7 +1,8 @@
 import { useState } from 'preact/hooks';
 
+import { SkeletonCard } from '../components/skeleton.mjs';
 import { TabPanel } from '../components/tabs.mjs';
-import { ErrorNotice, Loading, PageHeader } from '../components/ui.mjs';
+import { ErrorNotice, PageHeader } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
@@ -74,7 +75,11 @@ export const OrchestratorPage = ({ id = MAIN }) => {
         />
       <//>`;
   } else if (fleet.loading) {
-    body = html`<${Loading} />`;
+    body = html`<${SkeletonCard}
+      grid="grid pair"
+      count=${2}
+      label="Loading orchestrators"
+    />`;
   }
 
   return html`<${PageHeader}

@@ -6,7 +6,8 @@ import {
   FormActions,
   TextField,
 } from '../../components/fields.mjs';
-import { Card, ErrorNotice, FormError, Loading } from '../../components/ui.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
+import { Card, ErrorNotice, FormError } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
@@ -179,6 +180,9 @@ const PoolFields = ({ draft, change }) => html`
  */
 export const CapacitySettings = ({ entry }) => {
   const { draft, change, form } = useCapacitySettings(entry);
+  if (entry.loading && !entry.data) {
+    return html`<${SkeletonCard} shape="form" label="Loading capacity" />`;
+  }
   return html`<${Card} title="Capacity">
     <${ErrorNotice} error=${entry.error} retry=${entry.reload} />
     ${
@@ -195,7 +199,7 @@ export const CapacitySettings = ({ entry }) => {
               </button>
             <//>
           </form>`
-        : entry.loading && html`<${Loading} />`
+        : null
     }
     <${PerJobCeiling} />
   <//>`;

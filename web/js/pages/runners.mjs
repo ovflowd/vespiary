@@ -5,7 +5,7 @@ import { CliCommands } from '../components/cli-commands.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
 import { useRecords } from '../components/pagination.mjs';
-import { Skeleton } from '../components/skeleton.mjs';
+import { SkeletonCard } from '../components/skeleton.mjs';
 import {
   Card,
   Empty,
@@ -163,7 +163,7 @@ export const RunnersPanel = () => {
     <${ErrorNotice} error=${runners.error} retry=${runners.reload} />
     <${Loaded}
       loading=${runners.loading}
-      skeleton=${html`<${Skeleton} />`}
+      skeleton=${html`<${SkeletonCard} grid="stack" count=${3} label="Loading pools" />`}
       empty=${pools.length === 0}
       fallback=${html`<${NoPools} add=${() => setForm({ pool: null })} />`}
     >
