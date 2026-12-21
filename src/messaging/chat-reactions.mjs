@@ -140,8 +140,9 @@ export const handleReaction = async (deps, runtime, raw) => {
   await deps.hub.notifyNow({
     kind: approve ? 'approved' : 'rejected',
     text: verdictText(person, approval, approve),
+    approvalId: approval.id,
     channel: runtime.id,
-    replyTo: { [runtime.id]: reaction.messageId },
+    recipientIds: [person.id],
   });
   await recordInbound(
     deps,

@@ -511,6 +511,57 @@
         "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nAdmins receive `requestedBy` and, when available, `requesterPersonId` for pending approvals. Owners who can acknowledge terms receive all pending integrations in `reviews` on every page. Terms notices stay unread until a current receipt is recorded.",
         "parameters": [
           {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "info",
+                "success",
+                "warning",
+                "error",
+                "critical"
+              ]
+            }
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "actions",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "1"
+            }
+          },
+          {
+            "name": "unread",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "1"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
@@ -559,9 +610,60 @@
         "tags": [
           "Status"
         ],
-        "summary": "Read, dismiss or snooze personal notifications",
+        "summary": "Manage personal notifications and test delivery",
         "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.",
         "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "info",
+                "success",
+                "warning",
+                "error",
+                "critical"
+              ]
+            }
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "actions",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "1"
+            }
+          },
+          {
+            "name": "unread",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "1"
+            }
+          },
           {
             "name": "cursor",
             "in": "query",
@@ -599,7 +701,7 @@
                         "const": "delivery"
                       },
                       "kinds": {
-                        "maxItems": 12,
+                        "maxItems": 14,
                         "type": "array",
                         "items": {
                           "type": "string",
@@ -612,10 +714,12 @@
                             "account",
                             "node",
                             "usage",
+                            "activity",
+                            "terms",
+                            "ci",
                             "alert",
                             "store",
-                            "doctor",
-                            "terms"
+                            "doctor"
                           ]
                         }
                       },
@@ -631,6 +735,42 @@
                           ]
                         }
                       },
+                      "onlyCritical": {
+                        "maxItems": 14,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "job",
+                            "request",
+                            "approval",
+                            "security",
+                            "update",
+                            "account",
+                            "node",
+                            "usage",
+                            "activity",
+                            "terms",
+                            "ci",
+                            "alert",
+                            "store",
+                            "doctor"
+                          ]
+                        }
+                      },
+                      "allowCritical": {
+                        "type": "boolean"
+                      },
+                      "startMinute": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 59
+                      },
+                      "endMinute": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 59
+                      },
                       "start": {
                         "type": "integer",
                         "minimum": 0,
@@ -640,6 +780,11 @@
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 23
+                      },
+                      "revision": {
+                        "type": "string",
+                        "minLength": 64,
+                        "maxLength": 64
                       }
                     },
                     "required": [
@@ -670,7 +815,44 @@
                       "action": {
                         "type": "string",
                         "enum": [
+                          "mute",
+                          "unmute"
+                        ]
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "job",
+                          "request",
+                          "approval",
+                          "security",
+                          "update",
+                          "account",
+                          "node",
+                          "usage",
+                          "activity",
+                          "terms",
+                          "ci",
+                          "alert",
+                          "store",
+                          "doctor"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
                           "read",
+                          "unread",
                           "dismiss",
                           "1h",
                           "1d"
@@ -685,6 +867,28 @@
                     "required": [
                       "action",
                       "key"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "test"
+                      },
+                      "channel": {
+                        "type": "string",
+                        "enum": [
+                          "web",
+                          "telegram",
+                          "discord"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "channel"
                     ],
                     "additionalProperties": false
                   }
@@ -1446,7 +1650,7 @@
           "Queue"
         ],
         "summary": "List the queue",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nLeased and running jobs, then queued ones in the order they will run, then parked ones. Jobs run by priority (highest first), then rank, then age. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue. Pass `next` as `after` with the same filters and `limit` to continue. `total` counts all matches and `waiting` counts queued matches (parked for the parked filter).",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nLeased and running jobs, then queued ones in scheduling order, then parked ones. Jobs run by priority (highest first), then rank, then age. The scheduler skips queued reviews marked `reviewStopped` until an owner extends the series. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue. Pass `next` as `after` with the same filters and `limit` to continue. `total` counts all matches and `waiting` counts queued matches (parked for the parked filter).",
         "parameters": [
           {
             "name": "state",
@@ -3844,7 +4048,7 @@
           "Requests"
         ],
         "summary": "Answer a request",
-        "description": "Roles: `admin`, `orchestrator`.\n\nWith `close: true`, closes it too. A closed request returns 409. Reopen it before replying.",
+        "description": "Roles: `admin`, `orchestrator`.\n\nWith `close: true`, closes it too. Reopen a closed request before replying. An active claim held by another orchestrator returns 409 to orchestrator callers.",
         "parameters": [
           {
             "name": "id",
@@ -3915,7 +4119,7 @@
           "Requests"
         ],
         "summary": "Close a request",
-        "description": "Roles: `admin`, `orchestrator`.\n\nIts replies stay readable.",
+        "description": "Roles: `admin`, `orchestrator`.\n\nIts replies stay readable. An active claim held by another orchestrator returns 409 to orchestrator callers.",
         "parameters": [
           {
             "name": "id",
@@ -3957,7 +4161,7 @@
           "Requests"
         ],
         "summary": "Reopen a closed request",
-        "description": "Roles: `admin`, `orchestrator`.\n\nThe orchestrator picks it up again.",
+        "description": "Roles: `admin`, `orchestrator`.\n\nThe orchestrator picks it up again. An active claim held by another orchestrator returns 409 to orchestrator callers.",
         "parameters": [
           {
             "name": "id",
@@ -4103,7 +4307,7 @@
           "Approvals"
         ],
         "summary": "Ask for an approval",
-        "description": "Roles: `admin`, `orchestrator`, `agent`.\n\nWaits up to `wait` seconds (at most 3600) for the decision, and answers with the approval as it stands then. An agent's approval is bound to its job. Kind `queue.clear` is refused.",
+        "description": "Roles: `admin`, `orchestrator`, `agent`.\n\nWaits up to `wait` seconds (at most 3600) for the decision, and answers with the approval as it stands then. An agent's approval is bound to its job. System kinds, including `queue.clear` and `orchestrator.decision`, are refused.",
         "parameters": [
           {
             "name": "wait",
@@ -4408,6 +4612,70 @@
         "x-vespiary-roles": [
           "admin"
         ]
+      }
+    },
+    "/api/v1/approvals/{ref}/choose": {
+      "post": {
+        "operationId": "chooseDecisionOption",
+        "tags": [
+          "Approvals"
+        ],
+        "summary": "Answer a decision by choosing an option",
+        "description": "Roles: `admin`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nAnswers an approval of kind `orchestrator.decision`. Owners and admins only. A landing choice also requires a fresh owner passkey session. The response includes the recorded option and any note.",
+        "parameters": [
+          {
+            "name": "ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "option": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 4000
+                  }
+                },
+                "required": [
+                  "option"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-projects": "scoped"
       }
     },
     "/api/v1/settings": {

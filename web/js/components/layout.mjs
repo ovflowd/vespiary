@@ -450,7 +450,7 @@ export const Shell = ({ children }) => {
       <${SidebarFooter} />
     </aside>
     ${chat ? html`<${ChatDock} key=${chatIdentity.value} />` : null}
-    <main class="main" id="main" tabindex="-1">${children}</main>
     <${Notifications} key=${chatIdentity.value} />
+    <main class="main" id="main" tabindex="-1">${children}</main>
   </div>`;
 };

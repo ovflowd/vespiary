@@ -306,6 +306,7 @@ export const forwardToOrchestrator = async (deps, sent) => {
   await services.kv.set(REQUEST_MESSAGE_NAMESPACE, request.id, {
     channelId: runtime.id,
     messageId: message.messageId,
+    platformId: message.sender.platformId,
   });
   runtime.stats.requests += 1;
 

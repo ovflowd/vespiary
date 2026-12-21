@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { matchesRoles } from '#access/index.mjs';
 import { invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { scrubText } from '#core/scrub.mjs';
@@ -37,12 +38,15 @@ const INTERNAL_KINDS = /** @type {const} */ ([
  */
 export const internalNotifySchema = notifySchema.extend({
   kind: z.enum(INTERNAL_KINDS).default('info'),
+  notificationKeys: z.array(z.string().length(32)).min(1).max(10).optional(),
   recipientRoles: z.record(z.string(), z.array(z.string())).optional(),
   recipientIds: z.array(z.string()).optional(),
+  recipientsSelected: z.literal(true).optional(),
   ownerOnly: z.boolean().optional(),
   approvalId: z.string().optional(),
   alertEventId: z.number().int().optional(),
   projectId: z.string().optional(),
+  requiredPermission: z.string().max(80).optional(),
   ref: z.string().min(4).max(8).nullable().default(null),
   replyTo: z.record(z.string(), z.string()).default({}),
 });
@@ -51,9 +55,8 @@ export const internalNotifySchema = notifySchema.extend({
  * Snapshot the audience once. Delivery only matches immutable person IDs.
  * @param {Services} services - People directory
  * @param {OutboundMessage} message - Validated input
- * @returns {Promise<OutboundMessage>} Ready for storage or immediate delivery
  */
-export const prepareNotification = async (services, message) => {
+const snapshotAudience = async (services, message) => {
   const named = new Set(message.recipientIds);
   const ids = new Set(named);
   /** @type {Record<string, string[]>} */
@@ -70,7 +73,7 @@ export const prepareNotification = async (services, message) => {
         throw invalid('unknown recipient role');
       }
       for (const person of people) {
-        if (person.roles.some(item => item === role)) {
+        if (matchesRoles(person, [role])) {
           ids.add(person.id);
           (recipientRoles[person.id] ??= []).push(role);
         }
@@ -92,17 +95,27 @@ export const prepareNotification = async (services, message) => {
   for (const id of named) {
     delete recipientRoles[id];
   }
-  if (message.dm && !ids.size) {
+  return { ids, recipientRoles };
+};
+
+/** @param {Services} services - People directory
+ * @param {OutboundMessage} message - Validated input
+ * @returns {Promise<OutboundMessage>} Ready for storage or immediate delivery
+ */
+export const prepareNotification = async (services, message) => {
+  const addressed = message.recipientIds !== undefined || message.to.length > 0;
+  const { ids, recipientRoles } = await snapshotAudience(services, message);
+  if (message.dm && !addressed) {
     throw invalid('dm needs a recipient');
   }
   return {
     ...message,
     text: scrubText(message.text, Infinity),
     title: message.title && scrubText(message.title, Infinity),
-    recipientIds: [...ids],
+    recipientIds: addressed ? [...ids] : undefined,
+    recipientsSelected: addressed ? true : undefined,
     recipientRoles,
-    ownerOnly:
-      message.ownerOnly ?? (!message.to.length && !message.recipientIds),
+    ownerOnly: message.ownerOnly ?? (!message.projectId && !addressed),
   };
 };
 

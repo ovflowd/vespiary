@@ -1,6 +1,18 @@
-import { jobInProjects, textSearch } from './utils.mjs';
+import { inProjects, textSearch } from './utils.mjs';
 
 /** @import { Approval, ServiceDeps, SqlCondition } from './types.d.ts' */
+
+const approvalProject = `COALESCE(
+  (SELECT j.project_id FROM jobs j WHERE j.id = approvals.job_id),
+  (SELECT j.project_id FROM jobs j
+    WHERE j.id = approvals.review_series_id OR j.review_series_id = approvals.review_series_id
+    LIMIT 1),
+  (SELECT s.project_id FROM legacy_review_series s WHERE s.series_id = approvals.review_series_id)
+)`;
+
+/** @param {readonly string[] | null | undefined} projectIds - Visible projects */
+export const approvalInProjects = projectIds =>
+  inProjects(approvalProject, projectIds);
 
 /** The columns a search of approvals looks in. */
 const SEARCH_COLUMNS = [
@@ -72,7 +84,7 @@ export const approvalConditions = query => [
         query.fromExpiry,
         query.before ?? '',
       ],
-  jobInProjects('job_id', query.projectIds),
+  approvalInProjects(query.projectIds),
 ];
 
 /**
@@ -84,13 +96,10 @@ export const approvalConditions = query => [
  * @returns {Promise<{ id: string, name: string } | null>} The project
  */
 export const projectOf = async ({ store }, approval) => {
-  if (!approval.jobId) {
-    return null;
-  }
-
   const row = await store.get(
-    'SELECT p.id, p.name FROM jobs j JOIN projects p ON p.id = j.project_id WHERE j.id = ?',
-    [approval.jobId]
+    `SELECT p.id, p.name FROM approvals JOIN projects p ON p.id = ${approvalProject}
+     WHERE approvals.id = ?`,
+    [approval.id]
   );
 
   return row ? { id: row.id, name: row.name } : null;

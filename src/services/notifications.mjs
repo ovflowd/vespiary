@@ -1,159 +1,134 @@
+import { createHash, hash } from 'node:crypto';
+
 import { z } from 'zod';
 
+import { can } from '#access/index.mjs';
+import { NOTIFICATION_TEXT_LIMIT } from '#core/constants.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
+import { truncate } from '#core/text.mjs';
 
-import {
-  item,
-  fleet,
-  accountNotices,
-  storeNotices,
-  webNotices,
-  alertNotices,
-  termsNotices,
-} from './notification-sources.mjs';
-/** @import {Services} from './types.d.ts' */
+import { readState, groupNotices, feedOf } from './notification-groups.mjs';
+import { derive } from './notification-inbox.mjs';
+import { readableProjects } from './read-scope.mjs';
+
+/** @import {Person, Services} from './types.d.ts' */
 /** @import {Item, Scope} from './notification-sources.mjs' */
 const hour = 3600000;
 const namespace = 'notifications';
 export const notificationQuery = z.strictObject({
+  kind: z.string().max(40).optional(),
+  severity: z
+    .enum(['info', 'success', 'warning', 'error', 'critical'])
+    .optional(),
+  query: z.string().max(200).optional(),
+  actions: z.literal('1').optional(),
+  unread: z.literal('1').optional(),
   cursor: z.coerce.number().int().min(0).max(50000).default(0),
   limit: z.coerce.number().int().min(1).max(500).default(100),
 });
+const kinds = z
+  .array(
+    z.enum([
+      'job',
+      'request',
+      'approval',
+      'security',
+      'update',
+      'account',
+      'node',
+      'usage',
+      'activity',
+      'terms',
+      'ci',
+      'alert',
+      'store',
+      'doctor',
+    ])
+  )
+  .max(14);
+const channels = z.array(z.enum(['web', 'telegram', 'discord'])).max(3);
 export const deliverySchema = z.strictObject({
   action: z.literal('delivery'),
-  kinds: z
-    .array(
-      z.enum([
-        'job',
-        'request',
-        'approval',
-        'security',
-        'update',
-        'account',
-        'node',
-        'usage',
-        'alert',
-        'store',
-        'doctor',
-        'terms',
-      ])
-    )
-    .max(12),
-  channels: z.array(z.enum(['web', 'telegram', 'discord'])).max(3),
+  kinds,
+  channels,
+  onlyCritical: kinds.optional(),
+  allowCritical: z.boolean().optional(),
+  startMinute: z.number().int().min(0).max(59).optional(),
+  endMinute: z.number().int().min(0).max(59).optional(),
   start: z.number().int().min(0).max(23),
   end: z.number().int().min(0).max(23),
 });
-export const notificationChange = z.discriminatedUnion('action', [
-  deliverySchema,
+const inboxChange = z.discriminatedUnion('action', [
+  deliverySchema.extend({ revision: z.string().length(64).optional() }),
   z.strictObject({ action: z.literal('readAll') }),
   z.strictObject({
-    action: z.enum(['read', 'dismiss', '1h', '1d']),
+    action: z.enum(['mute', 'unmute']),
+    kind: deliverySchema.shape.kinds.element,
+  }),
+  z.strictObject({
+    action: z.enum(['read', 'unread', 'dismiss', '1h', '1d']),
     key: z.string().length(32),
   }),
 ]);
 
+export const notificationChange = z.discriminatedUnion('action', [
+  ...inboxChange.options,
+  z.strictObject({ action: z.literal('test'), channel: channels.element }),
+]);
+
+/** Keep the personal storage key out of the cluster event log.
+ * @param {string} owner - Inbox key */
+export const inboxRecipient = owner =>
+  createHash('sha256').update(owner).digest('hex');
+
 /**
- * Walk source cursors with a hard work limit even if the source keeps growing.
- * @template {{id:string}} T
- * @param {(before?:string)=>Promise<T[]>} fetch - Fetch up to 1000
- * @returns {Promise<T[]>} Rows in source order
+ * Resolve the same personal visibility used by the dashboard.
+ * @param {Services} services - Current data
+ * @param {Person} person - Current recipient
+ * @param {number} now - Clock
+ * @param {number} [limit] - Delivery window or all current items for history
+ * @returns Scoped inbox
  */
-const collect = async fetch => {
-  const rows = [];
-  let before;
-  for (let i = 0; i < 10; i += 1) {
-    const page = await fetch(before);
-    rows.push(...page);
-    if (page.length < 1000) {
+export const inboxOf = async (services, person, now, limit = 500) => {
+  const projectIds = await readableProjects(services.projects, person);
+  const inbox = await notifications(
+    services,
+    {
+      person,
+      recipientId: person.id,
+      owner: `person:${person.id}`,
+      projectIds,
+      personId: projectIds ? person.id : undefined,
+      admin: can(person, 'settings.edit'),
+    },
+    now,
+    { cursor: 0, limit }
+  );
+  return { ...inbox, projectIds };
+};
+
+/** @param {Item} row - A currently visible digest entry */
+export const digestLine = row =>
+  [row.severity, row.title, row.detail].join(' · ');
+
+/**
+ * Include only keys carried in this batch. Clip a single long item so it
+ * cannot strand that item's delivery or everyone further down the sweep.
+ * @param {ReturnType<typeof digestLine>[]} lines - Eligible lines in order
+ * @param {number} [limit] - Destination text budget
+ */
+export const digestBatch = (lines, limit = NOTIFICATION_TEXT_LIMIT) => {
+  let text = '';
+  let count = 0;
+  for (const line of lines) {
+    if (count && text.length + line.length + 1 > limit) {
       break;
     }
-    before = page.at(-1)?.id;
+    text = count ? `${text}\n${line}` : truncate(line, limit);
+    count += 1;
   }
-  return rows;
-};
-
-/** @param {{id:string,title:string,createdAt:number}} request - Request waiting for this owner */
-const requestItem = request =>
-  item('request', request.id, [
-    request.title,
-    'Waiting for you',
-    request.createdAt,
-    `/requests/${request.id}`,
-  ]);
-
-/**
- * Attribute pending approvals in the owner's inbox.
- * @param {import('./types.d.ts').Approval} a - A visible approval
- * @param {boolean} admin - Whether the caller can open People
- * @returns {Item} The notice
- */
-const approvalNotice = (a, admin) => {
-  const row = item('approval', a.id, [
-    a.summary,
-    a.kind,
-    a.createdAt,
-    `/approvals?ref=${encodeURIComponent(a.ref)}`,
-    'warning',
-    a.ref,
-  ]);
-  if (admin) {
-    row.requestedBy = a.requestedBy;
-    row.requesterPersonId = a.requesterPersonId;
-  }
-  return row;
-};
-
-/**
- * Apply visibility before merging, ordering or counting.
- * @param {Services} s - Live sources
- * @param {Scope} scope - Caller
- * @param {number} now - Clock
- * @returns {Promise<Item[]>} Current inbox
- */
-const derive = async (s, scope, now) => {
-  const { projectIds, personId } = scope;
-  const limit = 1000;
-  const [approvals, requests, jobs, finished] = await Promise.all([
-    collect(before =>
-      s.approvals.list({ projectIds, state: 'pending', limit, before })
-    ),
-    scope.admin
-      ? collect(before => s.requests.notices({ personId, before }))
-      : [],
-    collect(before => s.jobs.notices({ projectIds, before })),
-    s.jobs.notices({ projectIds, finished: true }),
-  ]);
-  const rows = approvals
-    .filter(a => a.expiresAt > now)
-    .map(a => approvalNotice(a, scope.admin));
-  rows.push(...requests.map(requestItem));
-  for (const j of [...jobs, ...finished]) {
-    rows.push({
-      projectId: j.projectId,
-      ...item('job', j.id + j.state + j.attempts, [
-        j.title,
-        j.state,
-        j.at,
-        `/jobs/${j.id}`,
-        new Map([
-          ['succeeded', 'info'],
-          ['failed', 'critical'],
-        ]).get(j.state),
-      ]),
-    });
-  }
-  if (projectIds === null) {
-    if (scope.admin && scope.mayReview !== false) {
-      await termsNotices(s, now, rows);
-    }
-    await fleet(s, now, rows);
-    await alertNotices(s, now, rows);
-    await accountNotices(s, now, rows);
-    await storeNotices(s, scope, now, rows);
-  }
-  await webNotices(s, scope, rows);
-  return rows.toSorted((a, b) => b.at - a.at || a.key.localeCompare(b.key));
+  return { text, count };
 };
 
 /**
@@ -162,77 +137,144 @@ const derive = async (s, scope, now) => {
  * @param {Services} s - Live sources
  * @param {Scope} scope - Caller
  * @param {number} now - Clock
- * @param {z.infer<typeof notificationQuery> & {change?:z.infer<typeof notificationChange>}} page - Window and optional personal action
+ * @param {z.infer<typeof notificationQuery> & {change?:z.infer<typeof inboxChange>}} page - Window and optional personal action
  * @returns Current page and totals
  */
 export const notifications = async (s, scope, now, page) => {
   const { change } = page;
   const rows = await derive(s, scope, now);
   const previous = await s.kv.get(namespace, scope.owner);
-  // Personal actions, including readAll, cannot resolve a required review.
   const state = new Map(
-    rows.filter(row => !row.review).map(row => [row.key, previous?.[row.key]])
+    rows
+      .filter(row => !row.review)
+      .map(row => [row.key, readState(row, previous?.[row.key], now)])
   );
-  if (change?.action === 'delivery') {
-    await s.kv.set('notification-delivery', scope.owner, change);
-  } else if (change) {
-    applyChange(state, rows, change, now);
-    const saved = await s.kv.compareAndSet(
-      namespace,
-      scope.owner,
+  const muted = new Set(/** @type {string[]} */ (previous?.muted ?? []));
+  if (
+    change &&
+    !('key' in change && rows.some(row => row.review && row.key === change.key))
+  ) {
+    const groups = groupNotices(rows, state, now);
+    await saveChanges(s, scope, now, {
+      state,
+      groups,
+      muted,
       previous,
-      Object.fromEntries(state)
-    );
-    if (!saved) {
-      throw conflict('Notifications changed, refresh and try again');
-    }
+      change,
+    });
   }
   const delivery = await s.kv.get('notification-delivery', scope.owner);
-  const visible = rows.filter(row => !(state.get(row.key) > now));
-  const actions = visible.filter(row => row.severity !== 'info');
-  const info = visible.filter(row => row.severity === 'info').slice(0, 50);
-  const items = [...actions, ...info];
+  const feed = feedOf(rows, state, muted, now);
+  const actions = feed.filter(row => row.actionable && !row.read);
+  const query = page.query?.toLowerCase();
+  /** @param {{title:string,detail:string}} row - Searchable occurrence */
+  const matches = row =>
+    !query || `${row.title} ${row.detail}`.toLowerCase().includes(query);
+  const items = (page.actions ? actions : feed).filter(
+    row =>
+      (!page.kind || row.kind === page.kind) &&
+      (!page.severity || row.severity === page.severity) &&
+      (!page.unread || !row.read) &&
+      (matches(row) || row.history?.some(matches))
+  );
   const end = page.cursor + page.limit;
   return scrubRecord({
-    delivery,
+    delivery: deliverySchema.safeParse(delivery).data,
+    deliveryRevision: deliveryRevision(delivery),
     reviews: rows.flatMap(row =>
       row.review ? [{ ...row.review, key: row.key }] : []
     ),
+    activityUnread: feed.some(row => !row.actionable && !row.read),
+    muted: [...muted],
+    unread: feed.filter(row => !row.read).length,
+    latestAt: feed[0]?.at,
     count: actions.length,
     critical: actions.filter(row => row.severity === 'critical').length,
-    items: items
-      .slice(page.cursor, end)
-      .map(row => ({ ...row, read: state.get(row.key) === -1 })),
+    items: items.slice(page.cursor, end),
     next: end < items.length ? end : null,
   });
 };
 
-/** @param {Map<string,number>} state - Read and snooze decisions
- * @param {Item[]} rows - Current inbox
- * @param {Exclude<z.infer<typeof notificationChange>,{action:'delivery'}>} change - Personal action
- * @param {number} now - Snapshot time
+/**
+ * Bind an open form to the exact preferences it loaded, including first use.
+ * @param {unknown} value - Stored preferences
  */
-const applyChange = (state, rows, change, now) => {
-  if (change.action === 'readAll') {
-    for (const [key, value] of state) {
-      if (!value || value <= now) {
-        state.set(key, -1);
+const deliveryRevision = value => hash('sha256', JSON.stringify(value ?? null));
+
+/**
+ * @param {Services} s - Live services
+ * @param {string} owner - Recipient
+ * @param {z.infer<typeof deliverySchema> & {revision?:string}} change - Submitted preferences
+ */
+const saveDelivery = async (s, owner, { revision, ...value }) => {
+  const key = 'notification-delivery';
+  const stored = await s.kv.get(key, owner);
+  if (revision === undefined || deliveryRevision(stored) === revision) {
+    const saved = await s.kv.compareAndSet(key, owner, stored, value);
+    if (saved) {
+      return;
+    }
+  }
+  throw conflict(
+    'Delivery settings changed. Reopen them to see the latest values.'
+  );
+};
+
+/** @param {Services} s - Live sources
+ * @param {Scope} scope - Caller
+ * @param {number} now - Clock
+ * @param {{state:Map<string,number|undefined>,groups:Map<string,Item[]>,muted:Set<string>,previous:any,change?:z.infer<typeof inboxChange>}} snapshot - Current personal state */
+const saveChanges = async (
+  s,
+  scope,
+  now,
+  { state, groups, muted, previous, change }
+) => {
+  if (change?.action === 'delivery') {
+    await saveDelivery(s, scope.owner, change);
+  } else if (change) {
+    if ('kind' in change) {
+      if (change.action === 'mute') {
+        muted.add(change.kind);
+      } else {
+        muted.delete(change.kind);
+      }
+    } else if (change.action === 'readAll') {
+      for (const [key, value] of state) {
+        if (!value || value <= now) {
+          state.set(key, -1);
+        }
+      }
+    } else {
+      if (!state.has(change.key)) {
+        throw notFound('Notification no longer available');
+      }
+      for (const { key } of groups.get(change.key) ?? [change]) {
+        state.set(
+          key,
+          {
+            read: -1,
+            unread: 0,
+            dismiss: Number.MAX_SAFE_INTEGER,
+            '1h': now + hour,
+            '1d': now + 24 * hour,
+          }[change.action]
+        );
       }
     }
-  } else {
-    if (!rows.some(row => row.key === change.key)) {
-      throw notFound('Notification no longer available');
-    }
-    if (state.has(change.key)) {
-      state.set(
-        change.key,
-        {
-          read: -1,
-          dismiss: Number.MAX_SAFE_INTEGER,
-          '1h': now + hour,
-          '1d': now + 24 * hour,
-        }[change.action]
-      );
-    }
+    await s.kv.transaction(async () => {
+      const saved = await s.kv.compareAndSet(namespace, scope.owner, previous, {
+        ...Object.fromEntries(state),
+        muted: [...muted],
+      });
+      if (!saved) {
+        throw conflict('Notifications changed, refresh and try again');
+      }
+      if (['read', 'unread', 'readAll'].includes(change.action)) {
+        await s.eventsLog.append('notification.read', {
+          data: { recipient: inboxRecipient(scope.owner) },
+        });
+      }
+    });
   }
 };

@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+
+import { startTestDaemon } from '#test/daemon.mjs';
+
+import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
+
+/** @import {TestDaemon} from '#test/types.d.ts' */
+
+/** @param {TestDaemon} d - Daemon
+ * @param {string} name - Signed-in person
+ * @param {boolean} [restricted] - Whether the member has limited project access */
+const session = async (d, name, restricted = true) => {
+  const { id } = await d.services.people.create({
+    name,
+    roles: ['member'],
+    permissions: restricted ? { projects: [], actions: ['request'] } : null,
+  });
+  await d.services.webSessions.addCredential({
+    id: name,
+    userLabel: name,
+    personId: id,
+    publicKey: new Uint8Array([1]),
+  });
+  const auth = await d.services.webSessions.create({
+    credentialId: name,
+    ttlMs: 3600000,
+  });
+  return { cookie: `${SESSION_COOKIE_INSECURE}=${auth.sessionId}` };
+};
+
+/** @param {Response} response - Open stream */
+const first = async response => {
+  const reader = response.body?.getReader();
+  assert.ok(reader);
+  const decoder = new TextDecoder();
+  let text = '';
+  while (!text.includes('event: ')) {
+    const chunk = await reader.read();
+    assert.ok(!chunk.done);
+    text += decoder.decode(chunk.value);
+  }
+  await reader.cancel();
+  return text;
+};
+
+it(
+  'streams committed reads to both tabs, including replay, only for that person',
+  { timeout: 15000 },
+  async () => {
+    const d = await startTestDaemon();
+    try {
+      const headers = await session(d, 'Avery');
+      const other = await session(d, 'River', false);
+      const since = await d.services.eventsLog.maxId();
+      const path = '/api/v1/events?types=notification.read';
+      const a = await d.httpFetch(path, { headers });
+      const b = await d.httpFetch(path, { headers });
+      const responses = Promise.all([first(a), first(b)]);
+      /** @param {object} body - Personal action */
+      const change = async body =>
+        d.daemon.server.app.inject({
+          method: 'POST',
+          url: '/api/v1/notifications',
+          headers: {
+            ...headers,
+            host: 'localhost',
+            origin: 'http://localhost',
+            'content-type': 'application/json',
+          },
+          payload: JSON.stringify(body),
+        });
+      const read = await change({ action: 'readAll' });
+      assert.equal(read.statusCode, 200, read.body);
+      const frames = await responses;
+      for (const frame of frames) {
+        assert.match(frame, /event: notification\.read/);
+      }
+      const replay = await d.httpFetch(`${path}&since=${since}`, { headers });
+      const replayed = await first(replay);
+      assert.match(replayed, /event: notification\.read/);
+      const recent = await d.httpFetch(
+        '/api/v1/events/recent?types=notification.read',
+        { headers: other }
+      );
+      const page = await recent.json();
+      assert.deepEqual(page.events, []);
+      const logs = await d.httpFetch(
+        '/api/v1/logs?q=notification.read&limit=1',
+        { headers: other }
+      );
+      assert.equal(logs.status, 200);
+      const logPage = await logs.json();
+      assert.deepEqual(logPage, { entries: [], next: null });
+      const prefs = {
+        action: 'delivery',
+        kinds: ['usage'],
+        channels: ['web'],
+        start: 1,
+        end: 3,
+        startMinute: 45,
+        onlyCritical: ['usage'],
+        allowCritical: true,
+      };
+      const saved = await change(prefs);
+      assert.equal(saved.statusCode, 200);
+      assert.deepEqual(saved.json().delivery, prefs);
+      const invalid = await change({ ...prefs, personId: 'another' });
+      assert.equal(invalid.statusCode, 400);
+      const refused = await change({ action: 'test', channel: 'telegram' });
+      assert.equal(refused.statusCode, 403);
+      const second = await d.httpFetch('/api/v1/notifications', {
+        headers: other,
+      });
+      const own = await second.json();
+      assert.equal(own.delivery, undefined);
+    } finally {
+      await d.stop();
+    }
+  }
+);

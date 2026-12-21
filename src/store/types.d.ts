@@ -72,6 +72,8 @@ export interface Migration {
   /** Earlier id of the same migration on a development branch. */
   previousId?: string;
   developmentId?: string;
+  /** A migration of a development branch whose recorded time this one keeps. */
+  replaces?: string;
   id: string;
   sqlite: string;
   postgres: string;

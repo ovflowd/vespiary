@@ -306,6 +306,14 @@ const signingChecks = settings => {
 export const runtimeChecks = (status, settings, runtime) => [
   ...executorChecks(runtime.executor),
   ...orchestratorChecks(status, settings),
+  ...(status.approvals?.unfiledDecisions ?? []).map(
+    (/** @type {string} */ id) => ({
+      id: `decision:${id}`,
+      label: `orchestrator ${id} decisions`,
+      status: 'warn',
+      detail: 'waiting for a human without a pending approval',
+    })
+  ),
   capacityCheck(settings, runtime.executor),
   ...channelChecks(runtime.channels),
   accountsCheck(runtime.accounts),

@@ -49,17 +49,27 @@ const applyMigration = (store, migration) =>
       return false;
     }
 
-    await db.exec(
-      store.driver === 'postgres' ? migration.postgres : migration.sqlite
-    );
+    let appliedAt;
+    if (migration.replaces) {
+      const previous = await db.get(
+        'SELECT applied_at FROM schema_migrations WHERE id = ?',
+        [migration.replaces]
+      );
+      appliedAt = previous?.applied_at;
+    }
+    if (appliedAt === undefined) {
+      await db.exec(
+        store.driver === 'postgres' ? migration.postgres : migration.sqlite
+      );
 
-    if (migration.backfill) {
-      await migration.backfill(db, { driver: store.driver, now: Date.now() });
+      if (migration.backfill) {
+        await migration.backfill(db, { driver: store.driver, now: Date.now() });
+      }
     }
 
     await db.run(
       'INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)',
-      [migration.id, Date.now()]
+      [migration.id, appliedAt ?? Date.now()]
     );
 
     return true;

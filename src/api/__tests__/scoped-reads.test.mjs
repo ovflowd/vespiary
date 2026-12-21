@@ -549,7 +549,7 @@ describe('reads of a person limited to some projects', () => {
     const inbox = await get(sessions.scoped, '/api/v1/notifications');
     assert.equal(inbox.body.count, 1);
     assert.deepEqual(
-      inbox.body.items.map((/** @type {any} */ row) => row.kind),
+      inbox.body.items.map((/** @type {any} */ row) => row.kind).toSorted(),
       ['approval']
     );
     const approvals = await get(sessions.scoped, '/api/v1/approvals');

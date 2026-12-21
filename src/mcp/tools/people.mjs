@@ -4,6 +4,7 @@ import { invalid } from '#core/errors.mjs';
 import { redactUrl } from '#core/url.mjs';
 import { enqueueNotification } from '#messaging/outbox.mjs';
 import { channelsWithWeb } from '#messaging/web-chat.mjs';
+import { clarify } from '#orchestrator/decisions.mjs';
 
 import { defineTool, result, senderLine, senderView } from './shared.mjs';
 
@@ -102,7 +103,7 @@ export const peopleTools = [
       'Send a message to the humans over the configured chat channels (the group, or DMs). kind: info (FYI), ' +
       'question (needs an answer; replies come back as requests), blocked (you cannot continue without them), alert ' +
       '(something is wrong), progress. to: person names or role:owner, role:approver etc. to mention (default: nobody in particular). ' +
-      'Keep it short; options as a list. Never ask for credentials. For yes/no permission use request_approval.',
+      'Orchestrators use decision_request for all human decisions. Keep notices short and never ask for credentials.',
     access: 'steer',
     input: z.strictObject({
       text: z.string().trim().min(1).max(4000),
@@ -128,6 +129,21 @@ export const peopleTools = [
      * @returns The text and structured result
      */
     async run(args, call) {
+      if (
+        call.auth.role === 'orchestrator' &&
+        ['question', 'blocked'].includes(args.kind)
+      ) {
+        const approval = await call.services.approvals.createDecision(
+          {
+            ...clarify(args.text),
+            title: 'Orchestrator decision',
+          },
+          { by: call.auth.actor }
+        );
+        return result(`Decision ${approval.ref} is waiting in Approvals.`, {
+          approval,
+        });
+      }
       const recipients = args.to ?? [];
       if (args.dm && recipients.length === 0) {
         throw invalid('dm needs at least one name or role in to');

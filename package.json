@@ -32,6 +32,7 @@
   },
   "imports": {
     "#web/*": "./web/js/*",
+    "#access/*": "./src/access/*",
     "#api/*": "./src/api/*",
     "#cli/*": "./src/cli/*",
     "#cluster/*": "./src/cluster/*",
@@ -102,6 +103,7 @@
     "@simplewebauthn/browser": "14.2.0",
     "@simplewebauthn/server": "14.2.0",
     "@slack/bolt": "5.2.0",
+    "@slack/web-api": "8.8.0",
     "@whiskeysockets/baileys": "7.2.0",
     "commander": "15.1.0",
     "discord.js": "14.28.1",

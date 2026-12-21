@@ -231,7 +231,8 @@ const preview = async (deps, input) => {
  * @param {string[]} ids - The jobs, all locked and finished
  * @returns {Promise<void>}
  */
-const deleteRows = async ({ store }, ids) => {
+const deleteRows = async (deps, ids) => {
+  const { store } = deps;
   for (let start = 0; start < ids.length; start += DELETE_CHUNK) {
     const chunk = ids.slice(start, start + DELETE_CHUNK);
     const inChunk = sqlList(chunk);

@@ -5,7 +5,7 @@ import { expectJson, startTestDaemon } from '#test/daemon.mjs';
 
 for (const role of /** @type {const} */ (['orchestrator', 'socket', 'admin'])) {
   for (const action of ['approve', 'deny']) {
-    it(`notification inline ${action} rejects the ${role} requester`, async () => {
+    it(`notification CTA ${action} rejects the ${role} requester`, async () => {
       const d = await startTestDaemon();
       try {
         /** @type {{token:string}|undefined} */
@@ -17,7 +17,7 @@ for (const role of /** @type {const} */ (['orchestrator', 'socket', 'admin'])) {
           });
         }
         /**
-         * Use the same caller for the request, inbox and SingleView decision.
+         * Use the same caller for the request, inbox and approval page decision.
          * @param {string} path - API route
          * @param {object} [body] - POST body
          */
@@ -42,6 +42,7 @@ for (const role of /** @type {const} */ (['orchestrator', 'socket', 'admin'])) {
           (/** @type {{ref?:string}} */ item) => item.ref === approval.ref
         );
         assert.ok(row);
+        assert.equal(row.path, `/approvals?ref=${approval.ref}`);
         const decision = await send(
           `/api/v1/approvals/${row.ref}/${action}`,
           {}

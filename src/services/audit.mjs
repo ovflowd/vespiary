@@ -11,6 +11,13 @@ import {
   whereClause,
 } from './utils.mjs';
 
+/**
+ * Extract a person id from a trusted principal used by approvals.
+ * @param {string|null} [principal] - Authenticated principal
+ */
+export const personPrincipal = principal =>
+  principal?.startsWith(`${ID_PREFIX.person}_`) ? principal : null;
+
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { AuditEntry, ServiceDeps } from './types.d.ts' */
 
@@ -41,7 +48,7 @@ const toEntry = row => ({
  * which surface, to what
  * @returns {Promise<string>} The entry's id
  */
-const record = async ({ store, clock }, entry) => {
+export const record = async ({ store, clock }, entry) => {
   const id = newId(ID_PREFIX.audit);
 
   await store.run(

@@ -18,7 +18,7 @@ import { readLane, saveLane, reviewed } from './queue-state.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /**
  * @typedef {{project:string,id:string,head:string,review:string,autopilot?:boolean}} Enrollment
- * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,observedBase?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,retries?:number,fix?:string}} Entry
+ * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,observedBase?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,decisionRef?:string,retries?:number,fix?:string}} Entry
  * @typedef {{project:string,name:string,base:string,key:string,paused:boolean,automatic?:boolean,entries:Entry[],grant?:{actor:string,until:number,since:number}}} Lane
  */
 export { readLane, saveLane, reviewed };

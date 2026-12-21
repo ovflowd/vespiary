@@ -14,6 +14,7 @@ import {
   TEST_TEXT,
   WEB_CHANNEL_ID,
 } from './constants.mjs';
+import { submitChatReply } from './direct-message.mjs';
 import { formatMessage } from './format.mjs';
 import { deliverInbox } from './notification-delivery.mjs';
 import { createNotifier } from './notifier.mjs';
@@ -83,7 +84,7 @@ export class Hub {
   #router;
   /** @type {ProgressReporter} */
   #progress;
-  /** @type {() => Promise<void>} */
+  /** @type {ReturnType<typeof createOutboxDrain>} */
   #drain;
 
   /**
@@ -171,7 +172,8 @@ export class Hub {
       return false;
     }
 
-    return this.#ctx.verifyLeader();
+    const leader = await this.#ctx.verifyLeader();
+    return leader && this.#running;
   };
 
   /**
@@ -259,16 +261,15 @@ export class Hub {
     });
 
     try {
-      if (message.chatKind === 'dm') {
-        await platform.sendDm({
-          ...options.visibility,
-          to: message.sender.platformId,
-          chatId: message.chatId,
-          text: body,
-        });
-      } else {
-        await platform.sendGroup({ text: body, replyTo: message.messageId });
-      }
+      await submitChatReply(
+        {
+          services: this.#ctx.services,
+          hub: this,
+          clock: this.#ctx.clock,
+          log: this.#log,
+        },
+        { runtime, message, body, options }
+      );
     } catch (error) {
       runtime.stats.failed += 1;
       this.#log.warn({ err: error, channel: runtime.id }, 'chat reply failed');
@@ -352,7 +353,7 @@ export class Hub {
    * @returns {Promise<void>}
    */
   drainOutbox() {
-    return this.#drain();
+    return this.#drain.run();
   }
 
   /**
@@ -454,9 +455,12 @@ export class Hub {
       clearInterval(timer);
     }
 
-    await this.#progress.stop();
     await this.#channels.idle();
-    await this.#channels.stopAll();
+    // A progress batch may be waiting for an adapter to cancel a DM lookup.
+    await Promise.all([this.#progress.stop(), this.#channels.stopAll()]);
+    await this.#drain.idle().catch(error => {
+      this.#log.warn({ err: error }, 'messaging outbox failed during shutdown');
+    });
   }
 
   /**

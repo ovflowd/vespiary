@@ -6,7 +6,9 @@ import {
   HISTORY_STATES,
 } from '../constants.mjs';
 import { toJob } from '../job-model.mjs';
+import { rerunSource } from './continuation.mjs';
 import { enqueue, releaseHold } from './manage.mjs';
+import { assertReviewActive } from './review-stop.mjs';
 
 /** @import { z } from 'zod' */
 /** @import { Actor, Job, QueueDeps, ReleaseOptions } from '../types.d.ts' */
@@ -42,7 +44,7 @@ const requestedBranch = job => {
  * `keepAccount: false` it leaves the account pin behind, for callers that could
  * not have set one when enqueueing (the MCP surface); `release` lets the
  * caller rerun a job held for a runner approval that was never granted
- * @returns {Promise<z.input<typeof enqueueSchema>>} The new job's input
+ * @returns {Promise<z.input<typeof enqueueSchema> & { [rerunSource]: string }>} The new job's input
  * @throws {VespiaryError} `E_FORBIDDEN` for a job held for a runner approval
  * the caller may not release
  */
@@ -64,6 +66,7 @@ export const rerunInput = async (deps, id, options = {}) => {
   // A job cancelled because its runner approval was denied or expired must
   // not come back as a copy, or a rerun would get around the human.
   releaseHold(row, options);
+  await assertReviewActive(deps, job.kind, job.id);
 
   // A parent deleted from the history since would make enqueue reject the
   // copy, so it runs without one.
@@ -79,6 +82,7 @@ export const rerunInput = async (deps, id, options = {}) => {
   // worktree, push, acknowledgement and runner hold, which would be wrong on
   // a new job.
   return {
+    [rerunSource]: id,
     project: job.projectId,
     title: job.title,
     prompt: job.prompt,

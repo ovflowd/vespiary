@@ -173,9 +173,9 @@ export const visibleApproval = async (services, auth, ref) => {
     return approval;
   }
 
-  const projectId = await projectOfJob(services, approval.jobId);
+  const project = await services.approvals.projectOf(approval);
 
-  if (!seesProject(scope, projectId)) {
+  if (!seesProject(scope, project?.id ?? null)) {
     throw notFound(`approval ${ref} not found`);
   }
 
@@ -330,10 +330,13 @@ const remembered = lookup => {
  */
 const subjectChecks = (services, { scope, poster }) => {
   const projectOf = remembered(jobId => projectOfJob(services, jobId));
-  const jobOfApproval = remembered(async ref => {
+  const projectOfApproval = remembered(async ref => {
     const approval = await orNull(services.approvals.get(ref));
-
-    return approval?.jobId ?? null;
+    if (!approval) {
+      return null;
+    }
+    const project = await services.approvals.projectOf(approval);
+    return project?.id ?? null;
   });
   const posterOf = remembered(async id => {
     const request = await orNull(services.requests.get(id));
@@ -366,9 +369,9 @@ const subjectChecks = (services, { scope, poster }) => {
       }
 
       case 'approval': {
-        const jobId = await jobOfApproval(event.subjectId);
+        const projectId = await projectOfApproval(event.subjectId);
 
-        return seesJob(jobId);
+        return seesProject(scope, projectId);
       }
 
       case 'request': {

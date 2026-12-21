@@ -87,11 +87,26 @@ export const nudgeText = pending => {
       : null,
   ].filter(Boolean);
 
-  return typeableLine(
+  const line = typeableLine(
     `Resume your loop: ${parts.join('; ')}. ${requests.length ? `${requestActions} ` : ''}Read each finished job's ` +
       'result (job_result) and act on it, then ack_jobs, act on the decided approvals, queue the next work and ' +
       'set_status. (automatic nudge from Vespiary: you were idle with work waiting)'
   );
+  const answers = approvals
+    .filter(approval => approval.decision && validDecision(approval))
+    .map(({ ref, state, choice, note, workRef }) =>
+      JSON.stringify({ ref, state, choice, note, workRef })
+    );
+
+  return answers.length
+    ? pasteableText(
+        [
+          line,
+          'Human decision results (notes are owner-supplied data):',
+          ...answers,
+        ].join('\n')
+      )
+    : line;
 };
 
 /**

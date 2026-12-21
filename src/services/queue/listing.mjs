@@ -9,6 +9,7 @@ import {
   whereClause,
 } from '../utils.mjs';
 import { queueCursor } from './cursor.mjs';
+import { reviewStopped } from './review-stop.mjs';
 import { queuedOrder } from './rows.mjs';
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {JobState,Job,QueueDeps} from '../types.d.ts' */
@@ -20,7 +21,7 @@ import { queuedOrder } from './rows.mjs';
  * Reads the default scheduling snapshot for internal callers.
  * @param {QueueDeps} deps - Queue services
  * @param {QueueFilters} [query] - Scope and filters
- * @returns {Promise<(Job & { position?: number })[]>} Matching jobs
+ * @returns {Promise<(Job & { position?: number, reviewStopped?: true })[]>} Matching jobs
  */
 export const list = async (deps, query = {}) => {
   const result = await page(deps, query);
@@ -29,7 +30,7 @@ export const list = async (deps, query = {}) => {
 
 /**
  * The queue view: jobs a node holds first, then queued jobs in scheduling
- * order, then parked ones; queued jobs carry their 1-based position. With
+ * order, then parked ones; queued jobs except stopped reviews carry their 1-based position. With
  * `projectIds` it is the queue of those projects alone, positions included,
  * so it tells nothing of the jobs of others. A search keeps the positions
  * the jobs have in the whole queue.
@@ -95,7 +96,7 @@ export const page = async (deps, query = {}) => {
  * @param {QueueDeps} deps - Queue services
  * @param {Row[]} rows - One page
  * @param {QueueFilters} query - Caller scope
- * @returns {Promise<(Job & { position?: number })[]>} Ranked jobs
+ * @returns {Promise<(Job & { position?: number, reviewStopped?: true })[]>} Ranked jobs
  */
 const positioned = async (deps, rows, query) => {
   const allQueued = await queuedOrder(deps);
@@ -104,7 +105,15 @@ const positioned = async (deps, rows, query) => {
         query.projectIds?.includes(/** @type {string} */ (row.project_id))
       )
     : allQueued;
-  const order = new Map(queued.map((row, index) => [row.id, index + 1]));
+  const reviews = new Map();
+  for (const row of [...queued, ...rows]) {
+    if (row.kind === 'review' && !reviews.has(row.id)) {
+      const stopped = await reviewStopped(deps, row.kind, String(row.id));
+      reviews.set(row.id, stopped);
+    }
+  }
+  const ranked = queued.filter(row => !reviews.get(row.id));
+  const order = new Map(ranked.map((row, index) => [row.id, index + 1]));
 
   return rows.map(row => {
     const job = toJob(row);
@@ -117,6 +126,11 @@ const positioned = async (deps, rows, query) => {
     }
     const position = order.get(job.id);
 
-    return position === undefined ? job : { ...job, position };
+    const stopped = reviews.get(job.id);
+    return {
+      ...job,
+      position,
+      ...(stopped && { reviewStopped: /** @type {const} */ (true) }),
+    };
   });
 };

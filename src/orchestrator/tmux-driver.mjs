@@ -10,6 +10,7 @@ import {
   START_BACKOFF_MS,
   STARTING_GRACE_MS,
 } from './constants.mjs';
+import { detectDecision, finalPaneReply } from './decisions.mjs';
 import { evaluateGuard, initialGuardState } from './guard.mjs';
 import { launchTarget } from './instances.mjs';
 import * as panes from './pane.mjs';
@@ -392,7 +393,7 @@ export class TmuxDriver {
     const settings = await runtime.orchestratorSettings();
     const messaging = await runtime.services.settings.get('messaging');
     const provider = runtime.getProvider(session.provider);
-    const { now, view, observation } = await readForGuard(
+    const { now, view, text, observation } = await readForGuard(
       this,
       provider,
       activity
@@ -400,6 +401,15 @@ export class TmuxDriver {
     if (this.#wakeRequests.length && view.ready && !panes.blocksTyping(view)) {
       await runtime.services.requests.recordWake(this.#wakeRequests);
       this.#wakeRequests = [];
+    }
+    if (
+      view.ready &&
+      !view.busy &&
+      !view.dialog &&
+      !view.screen &&
+      !view.prompt
+    ) {
+      await detectDecision(runtime, finalPaneReply(text, provider));
     }
     const pending = await runtime.gatherPending();
     const accountReady = await runtime.accountReady(session, view.screen);

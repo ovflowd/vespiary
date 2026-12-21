@@ -1,8 +1,14 @@
 import { z } from 'zod';
 
+import { can } from '#access/index.mjs';
 import { forbidden } from '#core/errors.mjs';
+import { assertRequestClaim } from '#orchestrator/request-claim.mjs';
 import { requestGroup } from '#services/request-query.mjs';
-import { postSchema, requestTextSchema } from '#services/requests.mjs';
+import {
+  postSchema,
+  replyProjectSchema,
+  requestTextSchema,
+} from '#services/requests.mjs';
 import { idCursor } from '#services/utils.mjs';
 
 import {
@@ -48,7 +54,7 @@ export const cleanupBody = z.strictObject({});
 export const replyBody = z.strictObject({
   text: requestTextSchema,
   close: z.boolean().optional(),
-  projectId: z.string().min(1).max(100).optional(),
+  projectId: replyProjectSchema,
 });
 
 /**
@@ -128,6 +134,26 @@ const postRequest = async (ctx, request, reply) => {
 };
 
 /**
+ * @param {FastifyRequest} request - Authenticated writer
+ */
+const ensureCanAnswer = request => {
+  const auth = authOf(request);
+  if (
+    auth.via === 'web' &&
+    !can(
+      {
+        roles: auth.personRoles ?? [],
+        permissions: auth.personPermissions,
+      },
+      'request.answer',
+      { scope: 'system' }
+    )
+  ) {
+    throw forbidden('You may not answer requests.');
+  }
+};
+
+/**
  * Replies to a request, optionally closing it.
  *
  * @param {RouteContext} ctx - The route context
@@ -136,8 +162,10 @@ const postRequest = async (ctx, request, reply) => {
  * @returns {Promise<unknown>} The reply (201)
  */
 const replyToRequest = async (ctx, request, reply) => {
+  ensureCanAnswer(request);
   const { id } = validate(idParams, request.params, 'params');
   const body = validate(replyBody, request.body, 'body');
+  await assertRequestClaim(ctx.services, ctx.clock, authOf(request), id);
   const created = await ctx.services.requests.reply(id, body.text, {
     ...actorOf(request),
     close: body.close,
@@ -164,7 +192,9 @@ const replyToRequest = async (ctx, request, reply) => {
  * @returns {Promise<unknown>} The closed request
  */
 const closeRequest = async (ctx, request) => {
+  ensureCanAnswer(request);
   const { id } = validate(idParams, request.params, 'params');
+  await assertRequestClaim(ctx.services, ctx.clock, authOf(request), id);
   const closed = await ctx.services.requests.close(id, {
     ...actorOf(request),
     agentOnly: authOf(request).role !== 'admin',
@@ -183,7 +213,9 @@ const closeRequest = async (ctx, request) => {
  * @returns {Promise<unknown>} The reopened request
  */
 const reopenRequest = async (ctx, request) => {
+  ensureCanAnswer(request);
   const { id } = validate(idParams, request.params, 'params');
+  await assertRequestClaim(ctx.services, ctx.clock, authOf(request), id);
   const reopened = await ctx.services.requests.reopen(id, actorOf(request));
 
   await audit(ctx.services, request, { action: 'request.reopen', target: id });

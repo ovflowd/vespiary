@@ -12,6 +12,7 @@ import {
   replyBody,
   cleanupBody,
 } from '#api/routes/requests.mjs';
+import { decisionAnswer } from '#services/decision-input.mjs';
 
 import { V1 } from '../constants.mjs';
 import { ADMIN, ORCHESTRATOR, ORCHESTRATOR_OR_AGENT, READ } from '../roles.mjs';
@@ -94,7 +95,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Requests',
     summary: 'Answer a request',
     description:
-      'With `close: true`, closes it too. A closed request returns 409. Reopen it before replying.',
+      'With `close: true`, closes it too. Reopen a closed request before replying. An active claim held by another orchestrator returns 409 to orchestrator callers.',
     roles: ORCHESTRATOR,
     errors: [409],
     params: idParams,
@@ -107,7 +108,8 @@ export const REQUEST_OPERATIONS = [
     id: 'closeRequest',
     tag: 'Requests',
     summary: 'Close a request',
-    description: 'Its replies stay readable.',
+    description:
+      'Its replies stay readable. An active claim held by another orchestrator returns 409 to orchestrator callers.',
     roles: ORCHESTRATOR,
     errors: [409],
     params: idParams,
@@ -119,7 +121,8 @@ export const REQUEST_OPERATIONS = [
     id: 'reopenRequest',
     tag: 'Requests',
     summary: 'Reopen a closed request',
-    description: 'The orchestrator picks it up again.',
+    description:
+      'The orchestrator picks it up again. An active claim held by another orchestrator returns 409 to orchestrator callers.',
     roles: ORCHESTRATOR,
     errors: [409],
     params: idParams,
@@ -154,7 +157,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Approvals',
     summary: 'Ask for an approval',
     description:
-      "Waits up to `wait` seconds (at most 3600) for the decision, and answers with the approval as it stands then. An agent's approval is bound to its job. Kind `queue.clear` is refused.",
+      "Waits up to `wait` seconds (at most 3600) for the decision, and answers with the approval as it stands then. An agent's approval is bound to its job. System kinds, including `queue.clear` and `orchestrator.decision`, are refused.",
     roles: ORCHESTRATOR_OR_AGENT,
     query: waitQuery,
     body: approvalBody,
@@ -163,4 +166,17 @@ export const REQUEST_OPERATIONS = [
   decision('approve', 'Approve'),
   decision('deny', 'Deny'),
   decision('cancel', 'Cancel a pending approval'),
+  {
+    method: 'POST',
+    path: `${V1}/approvals/:ref/choose`,
+    id: 'chooseDecisionOption',
+    tag: 'Approvals',
+    summary: 'Answer a decision by choosing an option',
+    description:
+      'Answers an approval of kind `orchestrator.decision`. Owners and admins only. A landing choice also requires a fresh owner passkey session. The response includes the recorded option and any note.',
+    roles: ADMIN,
+    projects: 'scoped',
+    params: refParams,
+    body: decisionAnswer,
+  },
 ];

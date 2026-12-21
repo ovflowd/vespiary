@@ -10,6 +10,7 @@ import { forUpdate, parseInput } from './utils.mjs';
 /** @import { Actor, Reply, ServiceDeps } from './types.d.ts' */
 /** The text of a request or of a reply to one. */
 export const requestTextSchema = z.string().trim().min(1).max(50_000);
+export const replyProjectSchema = z.string().trim().min(1).max(100).optional();
 
 /**
  * @param {Row} row - The request or a reply joined to its request
@@ -154,9 +155,14 @@ export const reply = async ({ store, tx, clock }, id, text, options) => {
  * @param {ServiceDeps} deps - Store
  * @param {string} ref - Approval reference
  * @param {string} state - Final approval state
- * @param {string} [by] - Decider
+ * @param {{by:string,choice?:{option:string,note?:string,clarify?:boolean}|null}} [answer] - Decider and selected response
  */
-export const settleRequest = async (deps, ref, state, by = 'Vespiary') => {
+export const settleRequest = async (
+  deps,
+  ref,
+  state,
+  { by, choice } = { by: 'Vespiary' }
+) => {
   const request = await deps.store.get(
     `SELECT r.id, a.summary FROM requests r JOIN approvals a ON r.approval_ref = a.ref
      WHERE a.ref = ? AND r.status = 'open'`,
@@ -165,11 +171,19 @@ export const settleRequest = async (deps, ref, state, by = 'Vespiary') => {
   if (!request) {
     return;
   }
+  if (choice?.clarify && choice.note) {
+    await deps.store.run(
+      "UPDATE requests SET kind = 'question', waiting_on = 'human', approval_ref = NULL WHERE id = ?",
+      [request.id]
+    );
+    await reply(deps, request.id, choice.note, { by, close: false });
+    return;
+  }
   const decision = state === 'approved' ? 'Yes' : 'No';
   await reply(
     deps,
     request.id,
-    `${decision}. Approval ${ref} ${state}.\n${request.summary}`,
+    `${choice?.option ?? decision}. Approval ${ref} ${state}.\n${request.summary}`,
     {
       by,
       close: true,

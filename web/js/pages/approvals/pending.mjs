@@ -2,10 +2,12 @@ import { ApprovalCard } from '../../components/approval-card.mjs';
 import { PagingFooter } from '../../components/paging.mjs';
 import { Skeleton } from '../../components/skeleton.mjs';
 import { Card, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
+import { DECISION_KIND } from '../../lib/constants.mjs';
 import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { deniedReason, isAdmin } from '../../lib/rights.mjs';
 import { decideApproval } from './decide.mjs';
+import { ChooseDecision } from './decision-actions.mjs';
 import { useApprovalFacts } from './facts.mjs';
 import { usePending } from './use-pending.mjs';
 
@@ -77,18 +79,26 @@ export const PendingView = () => {
         ${plural(list.length, 'approval')} shown, the soonest to expire first.
       </p>
       <div class="grid wide approvals">
-        ${list.map(
-          approval =>
-            html`<${ApprovalCard}
-              key=${approval.id}
-              approval=${approval}
-              facts=${factsOf(approval)}
-              onDecide=${decide(approval)}
-              denied=${deniedReason('approve', {
-                name: factsOf(approval).projectName ?? undefined,
-              })}
-              withdraw=${isAdmin()}
-            />`
+        ${list.map(approval =>
+          approval.kind === DECISION_KIND
+            ? html`<${ChooseDecision}
+                key=${approval.id}
+                approval=${approval}
+                onDone=${async () => {
+                  await pending.reload();
+                  focusPageTitle();
+                }}
+              />`
+            : html`<${ApprovalCard}
+                key=${approval.id}
+                approval=${approval}
+                facts=${factsOf(approval)}
+                onDecide=${decide(approval)}
+                denied=${deniedReason('approve', {
+                  name: factsOf(approval).projectName ?? undefined,
+                })}
+                withdraw=${isAdmin()}
+              />`
         )}
       </div>
       <${PagingFooter} grid="grid wide approvals" paging=${pending.paging} />

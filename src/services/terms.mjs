@@ -176,6 +176,23 @@ const reviewTargets = async services => {
   ];
 };
 
+/**
+ * Verify a current terms acceptance initiated by this decision's owner.
+ * @param {Services} services - Current connections and receipts
+ * @param {string} id - Integration's public review id
+ * @param {string} person - Authenticated owner id
+ * @param {number} since - Decision creation time
+ */
+export const verifyDecisionTerms = async (services, id, person, since) => {
+  const targets = await reviewTargets(services);
+  const target = targets.find(item => `${item.group}:${item.ref}` === id);
+  if (!target) {
+    return false;
+  }
+  const receipt = await currentReceipt(services, target, true);
+  return Boolean(receipt?.personId === person && Number(receipt.at) >= since);
+};
+
 /** @param {Services} services - Current connections and shared receipts */
 export const pendingReviews = async services => {
   const targets = await reviewTargets(services);

@@ -1,0 +1,112 @@
+import { useState } from 'preact/hooks';
+
+import {
+  actionDescription,
+  DecisionCard,
+} from '../../components/decision-card.mjs';
+import { confirmAction, Modal } from '../../components/dialog.mjs';
+import { pendingReviews, reviewExisting } from '../../components/terms.mjs';
+import { api } from '../../lib/api.mjs';
+import { html } from '../../lib/html.mjs';
+import { canSignIn } from '../../lib/login.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
+import { signIn } from '../../lib/session.mjs';
+import { toast } from '../../lib/toast.mjs';
+import { ReplaceSecret } from '../accounts/account-dialogs.mjs';
+import { SignIn } from '../accounts/sign-in.mjs';
+
+/** @import { DecisionOption } from '../../components/decision-card.mjs' */
+/** @typedef {{account:any,resolve:(answer:boolean)=>void}} CredentialRequest */
+
+/** @param {{dialog:CredentialRequest, done:(answer:boolean)=>void}} props - Human-only credential workflow */
+const CredentialDialog = ({ dialog, done }) => {
+  const { account } = dialog;
+  const login = account.authKind === 'cli_login' && canSignIn(account);
+  /** Handle the owner's cancellation. */
+  const cancel = () => done(false);
+  /** Handle the owner's credential update. */
+  const saved = () => done(true);
+
+  return html`<${Modal}
+    open=${true}
+    title=${`Reauthorize ${account.label}`}
+    onClose=${cancel}
+  >
+    ${
+      login
+        ? html`<${SignIn}
+            account=${account}
+            onDone=${saved}
+            onClose=${cancel}
+          />`
+        : html`<${ReplaceSecret}
+            account=${account}
+            onDone=${saved}
+            onCancel=${cancel}
+          />`
+    }
+  <//>`;
+};
+
+/** @param {DecisionOption} option - Choice activated by the owner
+ * @param {(dialog:CredentialRequest)=>void} open - Open the credential dialog */
+const confirmChoice = async (option, open) => {
+  const { action } = option;
+  if (action?.type === 'reauthorize') {
+    const account = await api.get(
+      `/accounts/${encodeURIComponent(action.connection ?? '')}`
+    );
+    return new Promise(resolve => open({ account, resolve }));
+  }
+  if (action?.type === 'accept_terms') {
+    const target = pendingReviews.value.find(
+      item => item.id === action.integration
+    );
+    return target ? reviewExisting([target]) : true;
+  }
+  const landing = action?.type === 'land';
+  const accepted = await confirmAction({
+    title: option.label,
+    body: actionDescription(action) || option.consequence,
+    confirmLabel: landing ? 'Confirm with passkey' : 'Confirm choice',
+    danger: action?.type === 'cancel',
+  });
+  if (accepted && landing) {
+    await signIn();
+  }
+  return accepted;
+};
+
+/** @param {{approval:any, onDone:()=>Promise<void>}} props - Decision and refresh callback */
+export const ChooseDecision = ({ approval, onDone }) => {
+  const [dialog, setDialog] = useState(
+    /** @type {CredentialRequest|null} */ (null)
+  );
+
+  /** @param {DecisionOption} option - Selected option
+   * @param {string} note - Owner's note */
+  const choose = async (option, note) => {
+    const accepted = await confirmChoice(option, setDialog);
+    if (accepted) {
+      await api.post(`/approvals/${encodeURIComponent(approval.ref)}/choose`, {
+        option: option.label,
+        note,
+      });
+      toast(`Decision ${approval.ref} answered.`, 'ok');
+      await onDone();
+    }
+    return accepted;
+  };
+
+  /** @param {boolean} accepted - Whether the owner completed the credential dialog */
+  const finish = accepted => {
+    dialog?.resolve(accepted);
+    setDialog(null);
+  };
+  return html`<${DecisionCard}
+      approval=${approval}
+      onChoose=${choose}
+      denied=${isAdmin() ? null : 'Only owners and admins can answer decisions.'}
+    />
+    ${dialog ? html`<${CredentialDialog} dialog=${dialog} done=${finish} />` : null}`;
+};

@@ -2,7 +2,7 @@ import { forbidden, invalid } from '#core/errors.mjs';
 
 import { WHATSAPP_INBOUND_REMEMBERED } from '../constants.mjs';
 import { runAfter, trimOldest } from '../utils.mjs';
-import { PlatformBase } from './base.mjs';
+import { PlatformBase, sendDirectly } from './base.mjs';
 import { normalizeInbound } from './whatsapp-inbound.mjs';
 import { digits, isDmJid } from './whatsapp-jid.mjs';
 import { selfOf, WhatsAppDirectory } from './whatsapp-members.mjs';
@@ -187,7 +187,7 @@ export class WhatsAppPlatform extends PlatformBase {
    * @param {DirectMessage} message - The message
    * @returns {Promise<SentMessage>} Its id
    */
-  async sendDm({ to, text, chatId = null }) {
+  async sendDm({ to, text, chatId = null, dispatch = sendDirectly }) {
     const socket = this.#session.openSocket();
     const phone = digits(to);
 
@@ -201,8 +201,15 @@ export class WhatsAppPlatform extends PlatformBase {
       }
     }
 
-    const jid = chatId && isDmJid(chatId) ? chatId : `${phone}@s.whatsapp.net`;
-    const sent = await socket.sendMessage(jid, { text });
+    let storedPhone = '';
+    if (chatId && isDmJid(chatId)) {
+      storedPhone = await this.#directory.phoneOf([chatId]);
+    }
+    const jid =
+      chatId && storedPhone && storedPhone === phone
+        ? chatId
+        : `${phone}@s.whatsapp.net`;
+    const sent = await dispatch(() => socket.sendMessage(jid, { text }));
 
     return this.#sent(sent);
   }

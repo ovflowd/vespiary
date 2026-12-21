@@ -4,6 +4,10 @@ import { join } from 'node:path';
 import { conflict } from '#core/errors.mjs';
 import { runCommand } from '#core/process.mjs';
 import { git, gitEnvironmentFrom } from '#executor/git.mjs';
+import {
+  DEFAULT_BRANCH_PREFIX,
+  FALLBACK_BRANCH_PREFIX,
+} from '#services/constants.mjs';
 import { assertJobBranch } from '#services/job-branch.mjs';
 
 import { fastForward } from './fast-forward.mjs';
@@ -52,14 +56,6 @@ async function authorize(ctx, project, lane, { entry, options }) {
   const active = state.entries.find(e => e.id === entry.id);
   const job = await services.jobs.get(entry.id);
   const review = await reviewed(ctx, fresh, job);
-  if (job.autopilot) {
-    const branch = String(job.branch);
-    const tip = await readBase(fresh.source, branch, options);
-    if (tip !== entry.head) {
-      await services.reviews.observe(project.id, branch, tip);
-      throw conflict('Reviewed branch moved');
-    }
-  }
   await assertLease(ctx, leaseKey(project.source, lane.base), entry.inFlight);
   const leader = await ctx.verifyLeader();
   if (
@@ -82,6 +78,36 @@ async function authorize(ctx, project, lane, { entry, options }) {
   ) {
     throw conflict('Landing authorization changed');
   }
+  const { branch, tip } = await reviewedTip(fresh.source, job, options);
+  if (tip !== entry.head) {
+    await services.reviews.observe(project.id, branch, tip);
+    throw conflict('Reviewed branch moved');
+  }
+}
+/** The reviewed work branch: the job's own, else the name the executor chose.
+ * @param {string} source - Project remote
+ * @param {{id:string,branch:string|null,metadata:{commit?:unknown}}} job - Reviewed work
+ * @param {import('#executor/types.d.ts').GitOptions} options - Private repo */
+async function reviewedTip(source, job, options) {
+  if (job.branch) {
+    const tip = await readBase(source, job.branch, options);
+    return { branch: job.branch, tip };
+  }
+  const names = [
+    `${DEFAULT_BRANCH_PREFIX}${job.id}`,
+    `${FALLBACK_BRANCH_PREFIX}${job.id}`,
+  ];
+  const found = [];
+  for (const branch of names) {
+    const tip = await readBase(source, branch, options).catch(() => null);
+    if (tip) {
+      found.push({ branch, tip });
+    }
+  }
+  if (!found.length) {
+    throw conflict('Missing or symbolic base');
+  }
+  return found.find(item => item.tip === job.metadata.commit) ?? found[0];
 }
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned remote

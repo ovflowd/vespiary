@@ -666,6 +666,30 @@ export const Open = {
 };
 
 /** @type {StoryObj<typeof ChatPanel>} */
+export const SwitchPanels = {
+  ...Closed,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const bell = canvas.getAllByRole('button', { name: /Notifications,/ })[0];
+    await userEvent.click(bell);
+    const heading = await canvas.findByRole('heading', {
+      name: /Notifications/,
+    });
+    await waitFor(() =>
+      expect(heading.parentElement?.querySelector('button')).toHaveFocus()
+    );
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(bell).toHaveFocus());
+    await userEvent.click(canvas.getAllByRole('button', { name: 'Chat' })[0]);
+    const box = await canvas.findByRole('textbox');
+    await waitFor(() => expect(box).toHaveFocus());
+    await userEvent.keyboard('{Alt>}n{/Alt}');
+    await canvas.findByRole('heading', { name: /Notifications/ });
+    await waitFor(() => expect(canvas.queryByRole('textbox')).toBeNull());
+  },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
 export const NarrowSheet = {
   ...Open,
   globals: { viewport: { value: 'small' } },

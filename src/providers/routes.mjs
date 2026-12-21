@@ -316,6 +316,7 @@ const ownerOf = request => {
 
   return {
     actor: auth.actor,
+    personId: auth.personId,
     via: auth.via,
     key: `${auth.via}:${auth.tokenId ?? auth.sessionHash ?? auth.actor}`,
   };

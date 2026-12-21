@@ -105,7 +105,7 @@ export const linkAccount = async (deps, inbound, code) => {
   runtime.stats.links += 1;
   await replyTo(
     deps,
-    inbound,
+    { ...inbound, person },
     `Linked: this ${platformLabel(runtime.config.platform)} account is ${person.name} now.`
   );
   await recordInbound(deps, inbound, { handledAs: 'link', person });

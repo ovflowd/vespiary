@@ -1,5 +1,9 @@
 import type { NotificationVisibility } from '#services/types.d.ts';
+/** Authorize and synchronously start a content submission, once per attempt. */
+export type DispatchDm = <T>(send: () => Promise<T>) => Promise<T>;
+
 export interface DirectMessage extends NotificationVisibility {
+  dispatch?: DispatchDm;
   to: string;
   text: string;
   chatId?: string | null;

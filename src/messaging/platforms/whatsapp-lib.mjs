@@ -96,6 +96,8 @@ export const makeSocket = (lib, { auth, version, logger }) => {
     browser: BROWSER,
     markOnlineOnConnect: false,
     syncFullHistory: false,
+    // Cached resends bypass both getMessage and the dispatch guard.
+    enableRecentMessageCache: false,
     /**
      * Messages are not stored, so retries of old ones cannot be served.
      *

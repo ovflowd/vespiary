@@ -283,6 +283,8 @@ export interface OutboxEntry {
 }
 
 export interface DeliveryResult {
+  /** The resource behind this delivery no longer needs a notification. */
+  obsolete?: boolean;
   /** Something is left to deliver (keep the outbox entry). */
   pending: boolean;
   retryAt: number | null;
@@ -364,6 +366,8 @@ export interface FormatRequest {
 }
 
 export interface ReplyOptions {
+  person?: Person;
+  private?: boolean;
   visibility?: NotificationVisibility;
   kind?: string;
   header?: boolean;
@@ -427,6 +431,8 @@ export interface CommandSpec {
   roles?: readonly string[];
   /** The permission it needs; wins over `roles`. */
   permission?: PersonAction;
+  /** A read capability required by the reply beyond the command's entry gate. */
+  replyPermission?: NotificationVisibility['requiredPermission'];
   run(ctx: CommandContext, args: string[], rest?: string): Promise<string>;
 }
 
@@ -438,18 +444,6 @@ export interface HubDeps {
   log: Logger;
 }
 
-export interface Delivery {
-  message: OutboundMessage;
-  /** Delivered targets; updated in place. */
-  done: Set<string>;
-  /** Channels it may go to. */
-  runtimes: ChannelRuntime[];
-  /** Who it is for. */
-  people: Person[];
-  /** Outcome so far; updated in place. */
-  result: DeliveryResult;
-}
-
 /** What the router needs on top of the hub's collaborators. */
 export interface RouterDeps extends HubDeps {
   transcriber: Transcriber;
@@ -458,6 +452,7 @@ export interface RouterDeps extends HubDeps {
 
 /** One inbound chat message as the router handles it. */
 export interface Inbound {
+  person?: Person;
   runtime: ChannelRuntime;
   message: PlatformMessage;
 }

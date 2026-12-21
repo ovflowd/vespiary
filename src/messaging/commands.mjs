@@ -1,3 +1,4 @@
+import { can } from '#access/index.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
 import { truncate } from '#core/text.mjs';
 import { ACTIVE_STATES, PERSON_ROLES } from '#services/constants.mjs';
@@ -6,16 +7,12 @@ import { statusLines } from './brief.mjs';
 import {
   CommandError,
   jobLine,
-  jobVisibility,
+  jobProjectScope,
   mayRun,
   refusalFor,
   resolveJob,
 } from './command-utils.mjs';
-import {
-  CHAT_LIST_LIMIT,
-  RECENT_JOBS_SCANNED,
-  RECENTLY_FINISHED,
-} from './constants.mjs';
+import { CHAT_LIST_LIMIT, RECENTLY_FINISHED } from './constants.mjs';
 import { PEOPLE_COMMANDS } from './people-commands.mjs';
 import { QUEUE_COMMANDS } from './queue-commands.mjs';
 
@@ -34,6 +31,17 @@ const UNEXPECTED_CODES = new Set(['E_INTERNAL', 'E_UNAVAILABLE']);
  * @returns {string[]} The rows, or one placeholder
  */
 const orNone = rows => (rows.length ? rows : ['_none_']);
+
+/**
+ * The projects a reader may see in chat job listings.
+ * @param {CommandContext} ctx - Services and the reader
+ * @param {boolean} captureAll - Resolve an unrestricted scope to ids
+ * @returns {Promise<string[] | null>} The projects to query
+ */
+const chatJobProjects = (ctx, captureAll = false) =>
+  can(ctx.person, 'job.view')
+    ? jobProjectScope(ctx, captureAll)
+    : Promise.resolve([]);
 
 /** @type {Record<string, CommandSpec>} */
 const COMMANDS = {
@@ -65,13 +73,22 @@ const COMMANDS = {
     usage: '/status',
     help: 'orchestrator, queue and usage at a glance',
     permission: 'ask',
+    replyPermission: 'job.view',
     /**
      * Answers with the brief's status lines.
      *
      * @param {CommandContext} ctx - Services and the current time
      * @returns {Promise<string>} The status
      */
-    async run({ services, now }) {
+    async run(ctx) {
+      const { services, now, person, visibility } = ctx;
+      if (!can(person, 'instance.owner')) {
+        const projectIds = await chatJobProjects(ctx, true);
+        const counts = await services.jobs.counts({ projectIds });
+        visibility.requiredProjects = projectIds ?? [];
+        return `⚙️ **Jobs** ${counts.running + counts.leased} running, ${counts.queued} queued, ${counts.parked} parked`;
+      }
+      visibility.ownerOnly = true;
       const status = await statusLines(services, now);
 
       return status.lines.join('\n');
@@ -82,6 +99,7 @@ const COMMANDS = {
     usage: '/queue',
     help: 'the next queued jobs',
     permission: 'ask',
+    replyPermission: 'job.view',
     /**
      * Lists the next queued jobs in the person's projects.
      *
@@ -89,27 +107,25 @@ const COMMANDS = {
      * @returns {Promise<string>} The queue
      */
     async run(ctx) {
-      const visible = await jobVisibility(ctx);
-      const all = await ctx.services.queue.list({ state: 'queued' });
-      const queued = all.filter(visible);
+      const projectIds = await chatJobProjects(ctx, true);
+      const { jobs, total } = await ctx.services.queue.page({
+        state: 'queued',
+        projectIds,
+        limit: CHAT_LIST_LIMIT,
+      });
+      ctx.visibility.requiredProjects = projectIds ?? [];
 
-      if (queued.length === 0) {
+      if (total === 0) {
         return 'The queue is empty.';
       }
 
-      // Even jobs beyond the displayed page contribute to the total.
-      ctx.visibility.requiredProjects = [
-        ...new Set(queued.map(job => job.projectId)),
-      ];
       const more =
-        queued.length > CHAT_LIST_LIMIT
-          ? [`_... and ${queued.length - CHAT_LIST_LIMIT} more_`]
-          : [];
-      const shown = queued
-        .slice(0, CHAT_LIST_LIMIT)
-        .map(job => `${job.position ?? '-'}. ${jobLine(job).slice(2)}`);
+        total > jobs.length ? [`_... and ${total - jobs.length} more_`] : [];
+      const shown = jobs.map(
+        (job, index) => `${index + 1}. ${jobLine(job).slice(2)}`
+      );
 
-      return [`**Queue** (${queued.length})`, ...shown, ...more].join('\n');
+      return [`**Queue** (${total})`, ...shown, ...more].join('\n');
     },
   },
 
@@ -117,6 +133,7 @@ const COMMANDS = {
     usage: '/jobs',
     help: 'running and recently finished jobs',
     permission: 'ask',
+    replyPermission: 'job.view',
     /**
      * Lists running and recently finished jobs in the person's projects.
      *
@@ -124,17 +141,17 @@ const COMMANDS = {
      * @returns {Promise<string>} Both lists
      */
     async run(ctx) {
-      const visible = await jobVisibility(ctx);
-      const active = await ctx.services.jobs.list({
+      const projectIds = await chatJobProjects(ctx);
+      const running = await ctx.services.jobs.list({
         state: [...ACTIVE_STATES],
-        limit: RECENT_JOBS_SCANNED,
+        projectIds,
+        limit: CHAT_LIST_LIMIT,
       });
-      const done = await ctx.services.jobs.list({
+      const finished = await ctx.services.jobs.list({
         state: ['succeeded', 'failed', 'parked', 'cancelled'],
-        limit: RECENT_JOBS_SCANNED,
+        projectIds,
+        limit: RECENTLY_FINISHED,
       });
-      const running = active.filter(visible).slice(0, CHAT_LIST_LIMIT);
-      const finished = done.filter(visible).slice(0, RECENTLY_FINISHED);
       ctx.visibility.requiredProjects = [
         ...new Set([...running, ...finished].map(job => job.projectId)),
       ];
@@ -152,6 +169,7 @@ const COMMANDS = {
     usage: '/job <id>',
     help: "one job's details",
     permission: 'ask',
+    replyPermission: 'job.view',
     /**
      * Describes one job for chat: state, branch, error and result summary.
      *
@@ -160,15 +178,12 @@ const COMMANDS = {
      * @returns {Promise<string>} Its details
      */
     async run(ctx, [id]) {
-      const job = await resolveJob(ctx.services, id);
-      const visible = await jobVisibility(ctx);
+      const projectIds = await chatJobProjects(ctx, true);
+      ctx.visibility.requiredProjects = projectIds ?? [];
+      const job = await resolveJob(ctx.services, id, projectIds);
 
-      // The same answer as for a missing job, so ids out of scope are not
-      // confirmed either.
-      if (!visible(job)) {
-        throw new CommandError(`No job \`${id}\`.`);
-      }
       ctx.visibility.projectId = job.projectId;
+      delete ctx.visibility.requiredProjects;
       const optional = [
         job.branch ? `Branch \`${job.branch}\`` : null,
         job.error ? `Error: ${truncate(job.error, 300)}` : null,
@@ -233,7 +248,14 @@ export const dispatchChatCommand = async (ctx, command, visibility = {}) => {
   }
 
   try {
-    if (spec.roles && !spec.permission) {
+    visibility.requiredPermission =
+      spec.replyPermission ??
+      (spec.permission === 'queue' ? 'queue' : undefined);
+    if (
+      spec.roles &&
+      spec.roles.length < PERSON_ROLES.length &&
+      !spec.permission
+    ) {
       visibility.requiredRoles = [...spec.roles];
     }
     return await spec.run({ ...ctx, visibility }, command.args, command.rest);

@@ -123,7 +123,7 @@ export const createCoalescedRunner = pass => {
  * of starting a second one.
  *
  * @param {() => Promise<void>} run - One pass of the work
- * @returns {() => Promise<void>} Starts or joins the current pass
+ * @returns {{ run: () => Promise<void>, idle: () => Promise<void> }} The shared runner
  */
 export const createSharedRunner = run => {
   /** @type {Promise<void> | null} */
@@ -142,10 +142,16 @@ export const createSharedRunner = run => {
     }
   };
 
-  return () => {
-    inFlight ??= once();
-
-    return inFlight;
+  return {
+    /** Starts or joins the current pass. */
+    run() {
+      inFlight ??= once();
+      return inFlight;
+    },
+    /** Waits for the current pass to finish persisting its results. */
+    async idle() {
+      await inFlight;
+    },
   };
 };
 

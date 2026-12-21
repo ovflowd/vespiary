@@ -74,3 +74,62 @@ describe('pollLoop', () => {
     }
   });
 });
+
+for (const burst of [1, 4]) {
+  it(`renders the in-flight response and coalesces ${burst} live refreshes`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    /** @type {unknown[]} */
+    const state = [];
+    /** @type {(() => void)[]} */
+    const handlers = [];
+    t.mock.module('preact/hooks', {
+      namedExports: {
+        useCallback: (/** @type {Function} */ callback) => callback,
+        useEffect: (/** @type {() => void} */ effect) => effect(),
+        useRef: (/** @type {unknown} */ current) => ({ current }),
+        useMemo: (/** @type {() => unknown} */ factory) => factory(),
+        useLayoutEffect: () => {},
+        useState: (/** @type {unknown} */ initial) => {
+          const index = state.push(initial) - 1;
+          return [
+            initial,
+            (/** @type {unknown} */ value) => (state[index] = value),
+          ];
+        },
+      },
+    });
+    t.mock.module(new URL('../live.mjs', import.meta.url), {
+      namedExports: {
+        subscribe: (
+          /** @type {string[]} */ _events,
+          /** @type {() => void} */ listener
+        ) => {
+          handlers.push(listener);
+          return () => handlers.pop();
+        },
+      },
+    });
+    const { useResource } = await import(`../hooks.mjs?test=${burst}`);
+    const first = Promise.withResolvers();
+    const next = Promise.withResolvers();
+    let loads = 0;
+    const loader = t.mock.fn((/** @type {AbortSignal} */ _signal) =>
+      loads++ ? next.promise : first.promise
+    );
+    useResource(loader, [], { events: ['job.queued'], debounceMs: 1 });
+    for (let index = 0; index < burst; index++) {
+      handlers[0]?.();
+      t.mock.timers.tick(1);
+    }
+    assert.equal(loader.mock.callCount(), 1);
+    assert.equal(loader.mock.calls[0]?.arguments[0].aborted, false);
+    first.resolve('listed');
+    await first.promise;
+    assert.equal(state[0], 'listed');
+    assert.equal(state[2], false);
+    assert.equal(loader.mock.callCount(), 2);
+    next.resolve('refreshed');
+    await next.promise;
+    assert.equal(state[0], 'refreshed');
+  });
+}

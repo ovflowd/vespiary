@@ -1,7 +1,14 @@
 import { z } from 'zod';
 
-import { MINUTE_MS } from '#core/constants.mjs';
+import { MINUTE_MS, REF_ALPHABET } from '#core/constants.mjs';
+import { conflict } from '#core/errors.mjs';
+import { checkLandingChoice } from '#git/landing-decision.mjs';
 import { createApprovalSchema } from '#services/approval-input.mjs';
+import {
+  APPROVAL_LONG_REF_LENGTH,
+  APPROVAL_SHORT_REF_LENGTH,
+} from '#services/constants.mjs';
+import { decisionAnswer, isDecision } from '#services/decision-input.mjs';
 import { idCursor } from '#services/utils.mjs';
 
 import {
@@ -14,12 +21,24 @@ import {
 import { readScope, visibleApproval } from '../auth/scope.mjs';
 import { MAX_APPROVAL_WAIT_SEC } from '../constants.mjs';
 import { actorOf, audit, authOf, mountRoutes, validate } from '../helpers.mjs';
+import { consumePasskey } from './merge-queue.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { PersonPermissions } from '#services/types.d.ts' */
 /** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
 
 const STEP_UP_MAX_AGE_MS = 5 * MINUTE_MS;
+
+export const approvalNoticeParams = z.strictObject({
+  ref: z
+    .string()
+    .regex(
+      new RegExp(
+        `^(?:[${REF_ALPHABET}]{${APPROVAL_SHORT_REF_LENGTH}}|[${REF_ALPHABET}]{${APPROVAL_LONG_REF_LENGTH}})$`,
+        'u'
+      )
+    ),
+});
 
 export const refParams = z.strictObject({ ref: z.string().min(1).max(100) });
 
@@ -204,6 +223,33 @@ const decide = action =>
     return approval;
   };
 
+/** @type {RouteSpec['handler']} */
+const choose = async (ctx, request) => {
+  const { ref } = validate(refParams, request.params, 'params');
+  const answer = validate(decisionAnswer, request.body, 'body');
+  const auth = authOf(request);
+  const pending = await visibleApproval(ctx.services, auth, ref);
+  if (!isDecision(pending)) {
+    throw conflict('This approval has no decision options');
+  }
+  const actor = auth.personId ? `person:${auth.personId}` : auth.actor;
+  const landing = await checkLandingChoice(ctx, pending, answer.option, actor);
+  if (landing) {
+    await consumePasskey(ctx, auth);
+  }
+  const { selfDecision: _selfDecision, ...approval } =
+    await ctx.services.approvals.decide(pending.id, {
+      ...answer,
+      approve: true,
+      by: actor,
+      via: auth.via,
+      principal: auth.personId ?? auth.principal ?? auth.actor,
+      passkeyConfirmed: landing,
+      ...deciderOf(auth),
+    });
+  return approval;
+};
+
 /**
  * Cancels a pending approval.
  *
@@ -254,6 +300,12 @@ const ROUTES = [
     url: '/approvals/:ref/deny',
     preHandler: requireAction('approve'),
     handler: decide('deny'),
+  },
+  {
+    method: 'POST',
+    url: '/approvals/:ref/choose',
+    preHandler: requireAdmin(),
+    handler: choose,
   },
   {
     method: 'POST',

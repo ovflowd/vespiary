@@ -6,7 +6,7 @@ import { createProject, createTestServices } from '#test/services.mjs';
 
 import { briefDue, buildBrief, localTime, sendDueBrief } from '../brief.mjs';
 import { BRIEF_NAMESPACE } from '../constants.mjs';
-import { createHarness } from './fixtures/harness.mjs';
+import { PHONES, createHarness } from './fixtures/harness.mjs';
 
 /** @import { Harness } from './fixtures/harness.mjs' */
 
@@ -19,7 +19,8 @@ afterEach(async () => {
 });
 
 /** @param {Harness} harness */
-const groups = harness => harness.sent().filter(item => item.type === 'group');
+const privateNotices = harness =>
+  harness.sent().filter(item => item.type === 'dm');
 
 /**
  * @param {Harness} harness
@@ -63,7 +64,7 @@ describe('progress reporter', () => {
     });
     await h.hub.progress.idle();
     await h.hub.progress.flush();
-    const [batch] = groups(h);
+    const [batch] = privateNotices(h);
     assert.ok(batch);
     assert.match(batch.text, /^⏳|Progress/);
     assert.match(batch.text, /Done `AAAAB2` Fix the login\n/);
@@ -74,7 +75,7 @@ describe('progress reporter', () => {
     assert.match(batch.text, /Local change .*keeps branches local/);
     assert.match(batch.text, /Failed `AAAAC3` Broken: exit 1/);
     assert.doesNotMatch(batch.text, /Queued thing|dummy123/);
-    assert.equal(groups(h).length, 1);
+    assert.equal(privateNotices(h).length, 1);
   });
 
   it('includes everything at the verbose level and only the essentials when quiet', async () => {
@@ -91,8 +92,11 @@ describe('progress reporter', () => {
     });
     await h.hub.progress.idle();
     await h.hub.progress.flush();
-    assert.match(groups(h)[0]?.text ?? '', /Bearer \[redacted\]/);
-    assert.match(groups(h)[0]?.text ?? '', /Queued `AAAAA1` Queued thing/);
+    assert.match(privateNotices(h)[0]?.text ?? '', /Bearer \[redacted\]/);
+    assert.match(
+      privateNotices(h)[0]?.text ?? '',
+      /Queued `AAAAA1` Queued thing/
+    );
 
     await h.services.settings.update('messaging', {
       progress: { level: 'quiet' },
@@ -109,7 +113,7 @@ describe('progress reporter', () => {
     });
     await h.hub.progress.idle();
     await h.hub.progress.flush();
-    const last = groups(h).at(-1)?.text ?? '';
+    const last = privateNotices(h).at(-1)?.text ?? '';
     assert.match(last, /needs a human: `AAAAC3` stuck/);
     assert.doesNotMatch(last, /quietly done/);
   });
@@ -121,7 +125,7 @@ describe('progress reporter', () => {
     await h.hub.progress.idle();
     await h.hub.progress.flush();
     assert.equal(
-      (groups(h)[0]?.text.match(/Orchestrator stale/g) ?? []).length,
+      (privateNotices(h)[0]?.text.match(/Orchestrator stale/g) ?? []).length,
       1
     );
   });
@@ -157,7 +161,7 @@ describe('progress reporter', () => {
     });
     await h.hub.progress.idle();
     await h.hub.progress.flush();
-    const text = groups(h)
+    const text = privateNotices(h)
       .map(item => item.text)
       .join('\n');
     assert.equal((text.match(/Orchestrator stale/g) ?? []).length, 1);
@@ -181,7 +185,7 @@ describe('progress reporter', () => {
     });
     await h.hub.progress.idle();
     await h.hub.progress.flush();
-    assert.equal(groups(h).length, 1);
+    assert.equal(privateNotices(h).length, 1);
     h.clock.advance(3_600_001);
     await emit(h, 'job.succeeded', {
       jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAB4',
@@ -189,10 +193,13 @@ describe('progress reporter', () => {
     });
     await h.hub.progress.idle();
     await h.hub.progress.flush();
-    assert.match(groups(h)[1]?.text ?? '', /1 earlier update\(s\) skipped/);
+    assert.match(
+      privateNotices(h)[1]?.text ?? '',
+      /1 earlier update\(s\) skipped/
+    );
   });
 
-  it('sends alerts by level, mentioning owners only for errors', async () => {
+  it('sends alerts by level to owners privately', async () => {
     h = await createHarness();
     await emit(h, 'alert', {
       level: 'error',
@@ -201,14 +208,16 @@ describe('progress reporter', () => {
     });
     await emit(h, 'alert', { level: 'info', kind: 'chatter', text: 'fyi' });
     await h.settle();
-    const alerts = groups(h);
+    const alerts = privateNotices(h);
     assert.equal(alerts.length, 1);
     assert.match(alerts[0]?.text ?? '', /Alert: disk/);
     assert.doesNotMatch(alerts[0]?.text ?? '', /dummy123/);
-    assert.deepEqual(
-      alerts[0]?.mentions.map(mention => mention.name),
-      ['Alice']
+    assert.equal(alerts[0]?.to, PHONES.alice);
+    assert.ok(
+      h.sent().every(item => item.type !== 'dm' || item.to !== PHONES.bob),
+      'an approver who is not an owner is not told about errors'
     );
+    assert.ok(!h.sent().some(item => item.type === 'group'));
   });
 
   for (const estimated of [true, false]) {
@@ -241,14 +250,14 @@ describe('progress reporter', () => {
       const high = alerts.filter(e => e.data.kind === 'usage.high');
       assert.equal(high[0]?.data.expiresAt, harness.clock.now() + 59 * 60_000);
       assert.equal(high.filter(e => !e.data.resolved).length, 1);
-      assert.equal(groups(harness).length, 1);
+      assert.equal(privateNotices(harness).length, 1);
 
       await record(80);
       await harness.settle();
       harness.clock.advance(60_000);
       await record(95);
       await harness.settle();
-      assert.equal(groups(harness).length, 2);
+      assert.equal(privateNotices(harness).length, 2);
     });
   }
 
@@ -302,10 +311,10 @@ describe('progress reporter', () => {
       broadcast: true,
     });
     await h.settle();
-    const alerts = groups(h);
+    const alerts = privateNotices(h);
     assert.equal(alerts.length, 1);
     assert.match(alerts[0]?.text ?? '', /working again/);
-    assert.deepEqual(alerts[0]?.mentions, []);
+    assert.equal(alerts[0]?.to, PHONES.alice);
   });
 
   it('reminds about requests waiting for a human, at most every 15 minutes', async () => {
@@ -325,18 +334,18 @@ describe('progress reporter', () => {
     h.clock.advance(31 * 60_000);
     await h.hub.progress.checkUnanswered();
     await h.hub.drainOutbox();
-    const [reminder] = groups(h);
+    const [reminder] = privateNotices(h);
     assert.match(reminder?.text ?? '', /\*1\* request\(s\) waiting/);
     assert.match(reminder?.text ?? '', /Carol via WhatsApp/);
-    assert.deepEqual(reminder?.mentions, []);
+    assert.equal(reminder?.to, PHONES.alice);
     h.clock.advance(31 * 60_000);
     await h.hub.progress.checkUnanswered();
     await h.hub.drainOutbox();
     assert.match(
-      groups(h)[1]?.text ?? '',
+      privateNotices(h)[1]?.text ?? '',
       /Native CI assertion diffs _\(token=\.\.\.\)_ _\(via orchestrator\)_/
     );
-    assert.doesNotMatch(groups(h)[1]?.text ?? '', /help me/);
+    assert.doesNotMatch(privateNotices(h)[1]?.text ?? '', /help me/);
   });
 });
 
@@ -462,7 +471,7 @@ describe('daily brief', () => {
     const again = await h.hub.sendBrief();
     assert.equal(again, false);
     await h.hub.drainOutbox();
-    assert.match(groups(h)[0]?.text ?? '', /Daily brief/);
+    assert.match(privateNotices(h)[0]?.text ?? '', /Daily brief/);
     const lastDate = await h.services.kv.get(BRIEF_NAMESPACE, 'lastDate');
     assert.equal(typeof lastDate, 'string');
   });
@@ -482,7 +491,7 @@ it('preserves operational instructions in broadcasts', async () => {
       text,
     });
     await h.settle();
-    assert.ok(groups(h).at(-1)?.text.includes(instruction));
+    assert.ok(privateNotices(h).at(-1)?.text.includes(instruction));
   }
 });
 

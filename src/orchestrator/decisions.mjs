@@ -1,0 +1,142 @@
+import { hash } from 'node:crypto';
+
+import { scrubText } from '#core/scrub.mjs';
+import { isDecision } from '#services/decision-input.mjs';
+
+import { chatView } from './chat-view.mjs';
+import { newestReply } from './pane.mjs';
+
+/** @import { ProviderAdapter } from '#providers/types.d.ts' */
+/** @import { OrchestratorRuntime } from './runtime.mjs' */
+
+const waiting =
+  /\b(?:your decision|(?:waiting|wait) for (?:Claudio|(?:the )?owner)(?:'s (?:decision|answer|approval)| to (?:decide|answer|approve))?)\b/iu;
+const addressed = /^(?:Claudio|owner),\s*/iu;
+const asks =
+  /^(?:(?:should|may|can|could|would|shall|do|does)\s+(?:I|we)\b|(?:go|okay|ready|thoughts|extend|approve|land|cancel|proceed|allow|choose|switch|retry|release)\b)/iu;
+
+/** Look for a question for the owner in the assistant's own final paragraph. A
+ * question to a requester (which, what, can you...) is a normal turn, not a
+ * decision; only an address to the owner, a first-person request for
+ * permission or a decision verb counts.
+ * @param {string} text - Completed assistant output
+ * @returns {string|null} The question or explicit wait
+ */
+export const ownerQuestion = text => {
+  const clean = text
+    .replaceAll(/^```[^\n]*\n[\s\S]*?^```\s*$/gmu, '')
+    .trimEnd();
+  const last =
+    clean
+      .split(/\n\s*\n/u)
+      .at(-1)
+      ?.trim() ?? '';
+  if (!last || /^(?:>|\[tool |[“"])/u.test(last)) {
+    return null;
+  }
+  const tail = last.replace(/^[•●-]\s*/u, '').replaceAll(/[*_]/gu, '');
+  if (
+    /\b(?:opened|filed|created|requested) (?:a |the )?(?:decision|approval)\b/iu.test(
+      tail
+    )
+  ) {
+    return null;
+  }
+  const question = tail
+    .split(/[.!]\s+/u)
+    .at(-1)
+    ?.trim();
+  if (waiting.test(tail)) {
+    return tail;
+  }
+  if (!question?.endsWith('?')) {
+    return null;
+  }
+  return addressed.test(question) || asks.test(question) ? question : null;
+};
+
+/** Read the latest reply without the composer, prompt or provider status.
+ * @param {string} text - Idle pane snapshot
+ * @param {ProviderAdapter} adapter - Provider and its pane grammar
+ */
+export const finalPaneReply = (text, adapter) => {
+  const reply = chatView(text, {
+    provider: adapter.id,
+    hints: adapter.paneHints,
+  });
+  if (reply === text) {
+    return { text: '', turn: '' };
+  }
+  const lines = newestReply(reply.split('\n'), adapter.paneHints);
+  const last = lines.findLastIndex(line =>
+    adapter.paneHints.reply.some(hint => hint.test(line))
+  );
+  return { text: lines.slice(Math.max(0, last)).join('\n'), turn: reply };
+};
+
+/** @param {string} context - Question, with relevant context */
+export const clarify = context => ({
+  context,
+  options: [
+    {
+      label: 'Answer in note',
+      consequence: 'Return your instructions to the orchestrator.',
+    },
+    { label: 'Defer', consequence: 'Leave the item parked.' },
+  ],
+  default: 'Defer',
+});
+
+/** File a passive approval for an owner question accidentally left in a reply.
+ * @param {OrchestratorRuntime} runtime - The speaking orchestrator
+ * @param {{text:string,turn:string}} reply - Completed assistant reply and turn identity
+ */
+export const detectDecision = async (runtime, { text, turn }) => {
+  const question = ownerQuestion(text);
+  if (!question) {
+    return;
+  }
+  const by = runtime.identity.actor;
+  const key = `detected:${runtime.id}:${hash('sha256', JSON.stringify([turn, text.trim()]))}`;
+  if (runtime.lastDetectedDecision === key) {
+    return;
+  }
+  try {
+    const pending = await runtime.services.approvals.pending();
+    if (!pending.some(a => isDecision(a) && a.requestedBy === by)) {
+      await runtime.kvSet('unfiledDecision', true);
+      await runtime.services.approvals.createDecision(
+        {
+          ...clarify(scrubText(text, 12_000)),
+          title: scrubText(question.replaceAll(/\s+/gu, ' '), 200),
+        },
+        { by, key, detected: true }
+      );
+    }
+    await runtime.kvSet('unfiledDecision', false);
+    runtime.lastDetectedDecision = key;
+  } catch (error) {
+    runtime.log.warn({ err: error }, 'Could not file an orchestrator decision');
+  }
+};
+
+/** Record receipt only after a wake reaches the orchestrator.
+ * @param {OrchestratorRuntime} runtime - Requesting orchestrator
+ * @param {string[]} refs - Decisions named in the wake */
+export const recordAnswers = async (runtime, refs) => {
+  await runtime.services.approvals.recordDecisionWake(
+    runtime.identity.actor,
+    refs
+  );
+  for (const ref of refs) {
+    runtime.decidedApprovals.delete(ref);
+  }
+};
+
+/** @param {OrchestratorRuntime} runtime - Speaking orchestrator
+ * @param {string} text - Headless turn output */
+export const detectHeadlessDecision = (runtime, text) =>
+  detectDecision(runtime, {
+    text: text.split(/\n?\[tool [^\n]+\]\n?/u).at(-1) ?? '',
+    turn: String(runtime.clock.now()),
+  });

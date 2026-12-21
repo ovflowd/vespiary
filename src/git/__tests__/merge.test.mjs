@@ -108,6 +108,7 @@ for (const scenario of [
   'land',
   'delete',
   'rewrite',
+  'source-tip',
   'failure',
   'diverge',
   'unknown',
@@ -123,6 +124,8 @@ for (const scenario of [
         verifyLeader: async () => {
           if (scenario === 'lease') {
             await run('push', source, `${moved}:refs/heads/main`);
+          } else if (scenario === 'source-tip') {
+            await run('branch', '-f', 'topic', moved);
           }
           return true;
         },
@@ -418,12 +421,19 @@ echo ${next} >refs/heads/main
       assert.equal(revision, head);
       return;
     }
-    if (['unknown', 'uncertain'].includes(scenario)) {
+    if (['unknown', 'uncertain', 'source-tip'].includes(scenario)) {
       await verifyOutcome();
       return;
     }
     /** Check recovery against the actual remote history. */
     async function verifyOutcome() {
+      if (scenario === 'source-tip') {
+        assert.equal(final.entries[0].state, 'failed');
+        assert.match(String(final.entries[0].reason), /Reviewed branch moved/);
+        const tip = await run('rev-parse', 'main');
+        assert.equal(tip, base);
+        return;
+      }
       kv.set = set;
       assert.equal(final.entries[0].state, 'unknown: verify');
       assert.equal(final.paused, true);
@@ -1282,4 +1292,90 @@ it('retires approved reviews on every confirmed landing', async () => {
       landed ? ['work'] : []
     );
   }
+});
+
+it('lands a manually reviewed job that was queued without a branch', async () => {
+  await using t = await createTestServices();
+  const ctx = /** @type {ModuleContext} */ (
+    /** @type {unknown} */ ({
+      ...t,
+      isLeader: () => true,
+      verifyLeader: async () => true,
+      log: console,
+    })
+  );
+  const { source, run, head, base } = await repository(t.paths.home);
+  const { projects, queue } = t.services;
+  const p = await projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source,
+    defaultBranch: 'main',
+    pushBranches: true,
+    providerOverrides: {
+      review: { enabled: false },
+      land: {
+        enabled: true,
+        requireSignature: false,
+        checks: [['npm', 'test']],
+      },
+    },
+  });
+  const mergeSource = createHash('sha256').update(source).digest('hex');
+  const input = { project: p.id, title: 'work', prompt: 'test' };
+  const work = await queue.enqueue(input, { by: 'test' });
+  assert.equal(work.branch, null);
+  await run('push', source, `${head}:refs/heads/vespiary/${work.id}`);
+  /** @param {string} resultSummary - Outcome
+   * @param {object} metadata - Executor evidence */
+  async function finish(resultSummary, metadata) {
+    const leased = await queue.lease({ nodeId: 'node' });
+    assert.ok(leased);
+    await queue.complete(leased.id, leased.leaseToken, {
+      resultSummary,
+      metadata: { mergeSource, ...metadata },
+    });
+  }
+  await finish('Done', { commit: head, pushed: true });
+  await queue.enqueue(
+    { ...input, kind: 'review', mode: 'ro', parentId: work.id },
+    { by: 'test' }
+  );
+  await finish('APPROVED', { baseCommit: head });
+  await control(ctx, { action: 'add', id: work.id }, 'agent', false);
+  await tick(ctx);
+  let lane = await readLane(ctx, p);
+  assert.equal(lane.entries[0]?.state, 'rebasing', lane.entries[0]?.reason);
+  await finish('INTEGRATED', {
+    baseCommit: base,
+    committed: true,
+    pushed: true,
+    commits: 1,
+    mergeBranch: `vespiary/${work.id}`,
+    commit: head,
+  });
+  await tick(ctx);
+  await finish('', {
+    baseCommit: base,
+    mergeReport: [`1-${'a'.repeat(64)}`],
+  });
+  await finish('', {
+    baseCommit: head,
+    mergeReport: [`1-${'a'.repeat(64)}`],
+  });
+  await tick(ctx);
+  lane = await readLane(ctx, p);
+  assert.equal(lane.entries[0]?.state, 'needs decision');
+  await control(
+    ctx,
+    { action: 'approve', id: work.id, candidate: head, expected: base },
+    'owner',
+    true
+  );
+  await tick(ctx);
+  await processProject(ctx, p, 'main');
+  lane = await readLane(ctx, p);
+  assert.equal(lane.entries[0]?.state, 'landed', lane.entries[0]?.reason);
+  const tip = await run('rev-parse', 'main');
+  assert.equal(tip, head);
 });

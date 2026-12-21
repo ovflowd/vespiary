@@ -1,7 +1,8 @@
 import { forbidden, invalid, unavailable } from '#core/errors.mjs';
 
+import { SUBMISSION_TIMEOUT_MS } from '../constants.mjs';
 import { runDetached } from '../utils.mjs';
-import { PlatformBase } from './base.mjs';
+import { PlatformBase, sendDirectly } from './base.mjs';
 import {
   decodeId,
   displayName,
@@ -192,12 +193,12 @@ export class TelegramPlatform extends PlatformBase {
    * @param {DirectMessage} message - The message
    * @returns {Promise<SentMessage>} Its id
    */
-  async sendDm({ to, text }) {
+  async sendDm({ to, text, dispatch }) {
     if (!this.#bot) {
       throw invalid('telegram channel is not running');
     }
 
-    const messageId = await this.#send(to, text);
+    const messageId = await this.#send(to, text, {}, dispatch);
 
     this.remember(messageId);
 
@@ -483,17 +484,37 @@ export class TelegramPlatform extends PlatformBase {
    * @param {string} chatId - Chat
    * @param {string} text - Telegram HTML
    * @param {Record<string, unknown>} [extra] - More sendMessage options
+   * @param {DirectMessage['dispatch']} [dispatch] - Guard for each attempt
    * @returns {Promise<string>} The message id
    */
-  async #send(chatId, text, extra = {}) {
+  async #send(chatId, text, extra = {}, dispatch = sendDirectly) {
     const bot = this.#bot;
 
     if (!bot) {
       throw unavailable('telegram channel is not running');
     }
 
+    const deadline = AbortSignal.timeout(SUBMISSION_TIMEOUT_MS);
+    // grammY accepts native signals but types them using abort-controller.
+    const signal = /** @type {Parameters<Bot['api']['sendMessage']>[3]} */ (
+      /** @type {unknown} */ (deadline)
+    );
+    /**
+     * Bounds the HTTP request while allowing a submitted message to finish.
+     * @param {string} body - Text to submit
+     * @param {Record<string, unknown>} options - Telegram message options
+     */
+    const send = (body, options) =>
+      dispatch(() => {
+        if (this.#bot !== bot) {
+          throw unavailable('Messaging delivery is interrupted');
+        }
+        deadline.throwIfAborted();
+        return bot.api.sendMessage(chatId, body, options, signal);
+      });
+
     try {
-      const sent = await bot.api.sendMessage(chatId, text, {
+      const sent = await send(text, {
         parse_mode: 'HTML',
         link_preview_options: { is_disabled: true },
         ...extra,
@@ -515,7 +536,7 @@ export class TelegramPlatform extends PlatformBase {
         throw error;
       }
 
-      const sent = await bot.api.sendMessage(chatId, plain(text), extra);
+      const sent = await send(plain(text), extra);
 
       return encodeId(chatId, sent.message_id);
     }

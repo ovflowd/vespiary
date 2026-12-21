@@ -28,7 +28,7 @@ export const approvalTools = [
       'Ask the owners/approvers to approve a risky action (merging to the main branch, force pushing, deleting data, ' +
       'spending money, changing credentials or settings). Returns the approval ref; humans answer in chat or the ' +
       "dashboard. wait_sec blocks up to that long for the decision (keep it below your MCP client's request timeout, " +
-      'often 60 s); otherwise poll approvals_pending. Only proceed once the state is approved.',
+      'often 60 s); otherwise poll approvals_pending. Only proceed once the state is approved. Orchestrators use decision_request for all human choices. Keep this tool for job approvals and actions that require their own approval ref.',
     access: 'agent',
     input: z.strictObject({
       kind: z

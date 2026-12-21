@@ -132,6 +132,7 @@ export interface LoginSessionView {
 /** Who started a sign-in; only they may read or drive it. */
 export interface LoginOwner {
   actor: string;
+  personId?: string | null;
   via: string;
   /** The token or web session, so another session of the same person can't */
   key: string;

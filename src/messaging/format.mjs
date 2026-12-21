@@ -22,7 +22,7 @@ const KINDS = Object.freeze({
 });
 
 /** How much of the agent's text a message carries, before styling. */
-const BODY_LIMITS = Object.freeze({
+export const BODY_LIMITS = Object.freeze({
   whatsapp: 3200,
   telegram: 3600,
   discord: 1700,

@@ -615,6 +615,7 @@ describe('CLI parity with the dashboard', () => {
         { stdin: 'sk-or-test\n' }
       );
       await run(['accounts', 'ls'], { check: true });
+      await run(['accounts', 'show', account.id], { check: true });
       await run(['accounts', 'update', account.id, '--weight', '2'], {
         check: true,
       });
@@ -731,6 +732,21 @@ describe('CLI parity with the dashboard', () => {
         await run(['approvals', 'show', ref], { check: true });
         await run(['approvals', action, ref], { check: true });
       }
+
+      const decision = await d.services.approvals.createDecision(
+        {
+          title: 'Release window',
+          context: 'Choose a release window.',
+          options: [
+            { label: 'Today', consequence: 'Release today.' },
+            { label: 'Defer', consequence: 'Release later.' },
+          ],
+        },
+        { by: 'token:orchestrator' }
+      );
+      await run(['approvals', 'choose', decision.ref, 'Defer'], {
+        check: true,
+      });
 
       await run(['board', 'set', 'all quiet'], { check: true });
       await run(['board'], { check: true });

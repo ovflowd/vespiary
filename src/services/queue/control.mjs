@@ -6,6 +6,7 @@ import { closeObsolete } from '../request-maintenance.mjs';
 import { retainUsageLease } from '../usage-lease.mjs';
 import { forUpdate, fromJson, num, toJson } from '../utils.mjs';
 import { lockForResume } from './continuation.mjs';
+import { assertReviewActive } from './review-stop.mjs';
 import {
   endRank,
   jobSubject,
@@ -154,6 +155,7 @@ export const resume = async (deps, id, actor, options = {}) => {
       );
     }
 
+    await assertReviewActive(deps, row.kind, row.id);
     const metadata = releaseHold(row, options);
 
     await store.run(
@@ -196,6 +198,7 @@ export const retry = async (deps, id, actor, options = {}) => {
       );
     }
 
+    await assertReviewActive(deps, row.kind, row.id);
     const metadata = releaseHold(row, options);
     const rank = await endRank(deps, Number(row.priority));
 

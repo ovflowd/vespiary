@@ -1,6 +1,7 @@
 import { initialWaitingOn } from '#core/request-routing.mjs';
 
 export const id = '035_request_waiting';
+export const replaces = '034_request_waiting';
 
 export const sqlite = `
 ALTER TABLE requests ADD COLUMN waiting_on TEXT NOT NULL DEFAULT 'agent'

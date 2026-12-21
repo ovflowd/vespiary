@@ -1,4 +1,5 @@
 export const id = '034_request_principal';
+export const replaces = '033_request_principal';
 
 // MCP callers can choose account_ref. Only recover authenticated identities.
 export const sqlite = `

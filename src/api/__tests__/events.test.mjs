@@ -429,7 +429,7 @@ describe('an open stream ends once its caller may no longer read it', () => {
     );
     assert.doesNotMatch(revoked, /after the change/);
 
-    const kept = await signIn('Unchanged');
+    const kept = await signIn('Unchanged', { roles: ['owner'] });
     const response = await d.httpFetch('/api/v1/events?types=alert', {
       headers: { cookie: kept.cookie },
     });

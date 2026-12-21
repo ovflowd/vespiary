@@ -1,6 +1,9 @@
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { useState } from 'preact/hooks';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { authState, refreshAuth, signOut } from '../../lib/session.mjs';
 import { RequestView } from '../../pages/requests/request-detail.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -68,6 +71,177 @@ export const Open = {
         'target',
         '_blank'
       );
+    }
+  },
+};
+
+/** @type {StoryObj<typeof RequestView>} */
+export const ReplyDraftNavigation = {
+  render: args => {
+    const [other, setOther] = useState(false);
+    const data = other
+      ? { ...args.data, id: 'r_other', title: 'Another request' }
+      : { ...args.data, id: 'r_draft' };
+    return html`<button onClick=${() => setOther(!other)}>
+        Switch request
+      </button>
+      <${RequestView} ...${args} data=${data} />`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const editor = () => canvas.getByRole('textbox', { name: 'Reply' });
+    const close = () =>
+      canvas.getByRole('checkbox', { name: 'Close the request' });
+    const switchRequest = () =>
+      userEvent.click(canvas.getByRole('button', { name: 'Switch request' }));
+    const send = () =>
+      userEvent.click(canvas.getByRole('button', { name: 'Send reply' }));
+    const post = api.post;
+    api.post = fn()
+      .mockRejectedValueOnce(new Error('Delivery unavailable'))
+      .mockResolvedValueOnce({});
+    try {
+      await userEvent.type(editor(), 'Unsent reply');
+      await userEvent.click(close());
+      await switchRequest();
+      await expect(editor()).toHaveValue('');
+      await expect(close()).not.toBeChecked();
+      await switchRequest();
+      await expect(editor()).toHaveValue('Unsent reply');
+      await expect(close()).toBeChecked();
+      await send();
+      await waitFor(() => expect(editor()).toBeEnabled());
+      await switchRequest();
+      await switchRequest();
+      await expect(editor()).toHaveValue('Unsent reply');
+      await send();
+      await waitFor(() => expect(editor()).toHaveValue(''));
+      await switchRequest();
+      await switchRequest();
+      await expect(editor()).toHaveValue('');
+      await expect(close()).not.toBeChecked();
+    } finally {
+      api.post = post;
+    }
+  },
+};
+
+/** @type {StoryObj<typeof RequestView>} */
+export const ReplyDraftReload = {
+  args: { data: { ...OPEN, id: 'r_reload' } },
+  render: args => {
+    const [View, setView] = useState(() => RequestView);
+    return html`<button
+        onClick=${async () => {
+          const path = '../../pages/requests/request-detail.mjs';
+          const url = new URL(path, import.meta.url);
+          url.searchParams.set('reload', String(performance.now()));
+          /** @type {typeof import('../../pages/requests/request-detail.mjs')} */
+          const fresh = await import(/* @vite-ignore */ url.href);
+          setView(() => fresh.RequestView);
+        }}
+      >
+        Reload editor
+      </button>
+      <${View} ...${args} />`;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const editor = () => canvas.getByRole('textbox', { name: 'Reply' });
+    const close = () =>
+      canvas.getByRole('checkbox', { name: 'Close the request' });
+    const reload = async () => {
+      const previous = canvas.queryByRole('textbox', { name: 'Reply' });
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Reload editor' })
+      );
+      await waitFor(() => expect(editor()).not.toBe(previous));
+    };
+    const previous = authState.peek();
+    const get = api.get;
+    const post = api.post;
+    const expired = {
+      ...previous,
+      authenticated: false,
+      user: null,
+      session: null,
+    };
+    const getState = fn().mockResolvedValue(previous);
+    api.get = getState;
+    api.post = fn().mockResolvedValue({});
+    try {
+      await userEvent.type(editor(), 'Survives reload');
+      await userEvent.click(close());
+      await reload();
+      await expect(editor()).toHaveValue('Survives reload');
+      await expect(close()).toBeChecked();
+      getState.mockResolvedValueOnce(expired);
+      await refreshAuth();
+      await expect(authState.value?.authenticated).toBe(false);
+      getState.mockResolvedValueOnce({
+        ...previous,
+        user: {
+          ...previous?.user,
+          actor: 'passkey:another',
+          person: { id: 'person_another', name: 'Another reader' },
+        },
+      });
+      await refreshAuth();
+      await reload();
+      await expect(editor()).toHaveValue('');
+      await expect(close()).not.toBeChecked();
+      await refreshAuth();
+      await reload();
+      await expect(editor()).toHaveValue('Survives reload');
+      await expect(close()).toBeChecked();
+      await userEvent.click(canvas.getByRole('button', { name: 'Send reply' }));
+      await waitFor(() => expect(editor()).toHaveValue(''));
+      await reload();
+      await expect(editor()).toHaveValue('');
+      await expect(close()).not.toBeChecked();
+      await userEvent.type(editor(), 'Discard on sign-out');
+      await userEvent.click(close());
+      getState.mockResolvedValueOnce(expired);
+      await signOut();
+      await refreshAuth();
+      await reload();
+      await expect(editor()).toHaveValue('');
+      await expect(close()).not.toBeChecked();
+    } finally {
+      api.get = get;
+      api.post = post;
+      authState.value = previous;
+    }
+  },
+};
+
+/** @type {StoryObj<typeof RequestView>} */
+export const ClosingReply = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const post = api.post;
+    const pending = Promise.withResolvers();
+    api.post = fn(() => pending.promise);
+    try {
+      const editor = canvas.getByRole('textbox', { name: 'Reply' });
+      const close = canvas.getByRole('checkbox', { name: 'Close the request' });
+      await userEvent.type(editor, 'Use main');
+      await userEvent.click(close);
+      await userEvent.click(canvas.getByRole('button', { name: 'Send reply' }));
+      await expect(api.post).toHaveBeenCalledWith(
+        `/requests/${OPEN.id}/reply`,
+        {
+          text: 'Use main',
+          close: true,
+        }
+      );
+      await expect(editor).toBeDisabled();
+      await expect(close).toBeDisabled();
+      pending.resolve({});
+      await waitFor(() => expect(editor).toBeEnabled());
+    } finally {
+      pending.resolve({});
+      api.post = post;
     }
   },
 };

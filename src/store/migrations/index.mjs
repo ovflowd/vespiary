@@ -43,6 +43,17 @@ import * as personalContextOwners from './042_personal_context_owners.mjs';
 import * as replyProject from './043_reply_project.mjs';
 import * as installationHistory from './044_installation_history.mjs';
 import * as reviewFollowups from './045_review_followups.mjs';
+import * as activity from './046_notification_activity.mjs';
+import * as legacyChatAggregates from './047_legacy_chat_aggregates.mjs';
+import * as chatReplyPermissions from './048_chat_reply_permissions.mjs';
+import * as decisions from './049_decisions.mjs';
+import * as typedDecisions from './050_typed_decisions.mjs';
+import * as legacyDecisionAnswers from './051_legacy_decision_answers.mjs';
+import * as recoveredDecisionAnswers from './052_recover_decision_answers.mjs';
+import * as reviewSeries from './053_review_series.mjs';
+import * as durableReviewSeries from './054_durable_review_series.mjs';
+import * as decisionRecipient from './055_decision_recipient.mjs';
+import * as reconcileReviewGrants from './056_reconcile_review_grants.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -93,4 +104,15 @@ export const MIGRATIONS = [
   replyProject,
   installationHistory,
   reviewFollowups,
+  activity,
+  legacyChatAggregates,
+  chatReplyPermissions,
+  decisions,
+  typedDecisions,
+  legacyDecisionAnswers,
+  recoveredDecisionAnswers,
+  reviewSeries,
+  durableReviewSeries,
+  decisionRecipient,
+  reconcileReviewGrants,
 ];

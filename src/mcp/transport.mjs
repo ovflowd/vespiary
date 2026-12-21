@@ -324,6 +324,7 @@ const openSession = async (deps, { auth, request, reply }) => {
   if (transport.sessionId) {
     await ctx.services.audit.record({
       actor: auth.actor,
+      actorPersonId: auth.personId,
       via: 'mcp',
       action: 'mcp.session',
       target: transport.sessionId,

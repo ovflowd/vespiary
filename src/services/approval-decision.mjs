@@ -1,6 +1,9 @@
+import { can } from '#access/index.mjs';
 import { forbidden, invalid } from '#core/errors.mjs';
 
 import { SYSTEM_UPDATE_KIND } from './constants.mjs';
+import { isDecision } from './decision-input.mjs';
+import { decisionDetail } from './decisions.mjs';
 
 /** @import { Approval, ApprovalDecision } from './types.d.ts' */
 
@@ -24,7 +27,7 @@ export const checkSelfDecision = (approval, row, decision) => {
     decision.approve &&
     approval.kind === SYSTEM_UPDATE_KIND &&
     decision.via === 'web' &&
-    decision.roles.includes('owner') &&
+    can(decision, 'instance.owner') &&
     decision.principal &&
     row.requester_id === decision.principal;
   if (selfDecision && ownUpgrade && !decision.passkeyConfirmed) {
@@ -32,7 +35,7 @@ export const checkSelfDecision = (approval, row, decision) => {
       'Sign in again with a passkey after requesting the upgrade and confirm its reference within five minutes.'
     );
   }
-  if (selfDecision && !ownUpgrade) {
+  if (selfDecision && !ownUpgrade && !clarifiesRequest(approval, decision)) {
     throw forbidden('requesters cannot decide their own approvals');
   }
 
@@ -43,7 +46,7 @@ export const checkSelfDecision = (approval, row, decision) => {
 function checkReviewDecision(approval, decision) {
   if (
     ['approval', 'review-cap'].includes(approval.kind) &&
-    !decision.roles.includes('owner')
+    !can(decision, 'instance.owner')
   ) {
     throw forbidden('Only owners can decide review escalations');
   }
@@ -53,4 +56,18 @@ function checkReviewDecision(approval, decision) {
   ) {
     throw invalid('Review choices apply only to review loop approvals');
   }
+}
+
+/** @param {Approval} approval - Pending approval
+ * @param {ApprovalDecision} decision - Authenticated response */
+function clarifiesRequest(approval, decision) {
+  return (
+    isDecision(approval) &&
+    Boolean(decision.note?.trim()) &&
+    decisionDetail(approval).options.some(
+      option =>
+        option.label === decision.option &&
+        option.action?.type === 'request_clarification'
+    )
+  );
 }

@@ -2,8 +2,11 @@ import { ID_PREFIX } from '#core/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 
-import { effectivePermissions, listensTo } from './permissions.mjs';
-import { sqlList, bindOperations, fromJson, toJson } from './utils.mjs';
+import { postKind } from './notification-posts.mjs';
+import { bindOperations, toJson } from './utils.mjs';
+import { messageOf, list, readState, notices } from './web-chat-history.mjs';
+
+/** @import {ChatDeps} from './web-chat-history.mjs' */
 
 /** @import { Row } from '#store/types.d.ts' */
 /**
@@ -16,26 +19,6 @@ import { sqlList, bindOperations, fromJson, toJson } from './utils.mjs';
  *   WebChatUploadInput,
  * } from './types.d.ts'
  */
-
-/** The most messages one read returns. */
-const PAGE_LIMIT = 200;
-
-/**
- * A message row as the API returns it.
- *
- * @param {Row} row - The row
- * @returns {WebChatMessage} The message
- */
-const messageOf = row => ({
-  id: Number(row.id),
-  direction: row.direction,
-  kind: row.kind,
-  text: row.text,
-  parts: fromJson(row.parts, []),
-  requestId: row.request_id ?? null,
-  receivedAt: row.received_at === null ? null : Number(row.received_at),
-  createdAt: Number(row.created_at),
-});
 
 /**
  * An upload row, with where it is stored.
@@ -66,186 +49,27 @@ const uploadOf = row => ({
 const append = async ({ store, clock }, input) => {
   const row = await store.get(
     `INSERT INTO web_chat_messages
-       (person_id, direction, kind, text, parts, request_id, created_at, owner_only, approval_id, project_id, required_roles, required_projects)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+       (person_id, direction, kind, text, parts, request_id, created_at, owner_only, approval_id, project_id, required_roles, required_projects, notification_kind, required_permission)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
     [
       input.personId,
       input.direction,
-      input.kind,
-      input.kind === 'approval' ? '' : input.text,
-      toJson(input.parts ?? []),
+      input.notificationKeys ? 'digest' : input.kind,
+      input.notificationKeys || input.kind === 'approval' ? '' : input.text,
+      toJson(input.notificationKeys ?? input.parts ?? []),
       input.requestId ?? null,
       clock.now(),
       input.ownerOnly ? 1 : 0,
       input.approvalId ?? null,
       input.projectId ?? null,
       input.requiredRoles ? toJson(input.requiredRoles) : null,
-      input.requiredProjects ? toJson(input.requiredProjects) : null,
+      toJson(input.requiredProjects ?? []),
+      postKind(input),
+      input.requiredPermission ?? null,
     ]
   );
 
   return messageOf(/** @type {Row} */ (row));
-};
-
-/** @typedef {ServiceDeps & {people: import('./types.d.ts').Services['people']}} ChatDeps */
-
-/** @typedef {'all'|'conversation'|'notifications'} View */
-
-// Old digests have no per-item access metadata. Keep the rows but never
-// replay them, whether the adapter stored them as text or as notices.
-const legacy = `required_projects IS NULL AND direction = 'out'
-  AND (request_id IS NULL OR request_id = '')`;
-const digest = `(${legacy}
-  AND kind IN ('text', 'notice')
-  AND (text LIKE 'warning · %' OR text LIKE 'critical · %' OR text LIKE 'info · %'))`;
-
-// Old job answers lack a trustworthy project list. Only unrestricted
-// readers can see them, even if a short job ID now resolves elsewhere.
-const legacyJobReply = `(${legacy} AND kind = 'text' AND project_id IS NULL AND (
-  text LIKE '**%** %State %, priority %, attempt %'
-  OR text LIKE '**Queue** (%)%' OR text LIKE '**Running** (%)%'
-  OR text LIKE 'Cancelled \`%\` %' OR text LIKE 'Parked \`%\`.'
-  OR text LIKE 'Resumed \`%\`.' OR text LIKE 'Moved \`%\` %'
-  OR text LIKE '\`%\` now has priority %' OR text LIKE 'This cancels % queued job(s)%'
-  OR text LIKE 'You may not change jobs of %'
-))`;
-
-// The previous adapter used text for both titled info notices and command replies.
-const conversation = `(
-  (kind = 'text' AND (direction = 'in' OR (request_id IS NOT NULL AND request_id <> '') OR
-    text NOT LIKE 'ℹ️ **%**%'))
-  OR (kind = 'progress' AND request_id IS NOT NULL AND request_id <> '')
-)`;
-
-/**
- * Apply the same current rights before pagination and before counting.
- * @param {ChatDeps} deps - Services
- * @param {string} personId - Thread owner
- * @param {View} view - Part of the stored history to read
- * @returns {Promise<{sql:string, params:string[]}>} Visible rows
- */
-const visibility = async ({ people, store }, personId, view) => {
-  const person = await people.get(personId, { idOnly: true });
-  const { projects, actions } = effectivePermissions(person);
-  const conditions = ['person_id = ?', `NOT ${digest}`];
-  const params = [personId];
-  if (view === 'conversation') {
-    conditions.push(conversation);
-  } else if (view === 'notifications') {
-    // The inbox already derives approval cards from current pending decisions.
-    conditions.push(
-      `direction = 'out' AND kind <> 'approval' AND NOT ${conversation}`
-    );
-  }
-  if (
-    !listensTo(person, { chatKind: 'dm', channelId: 'web' }) ||
-    !actions.some(action => action === 'ask' || action === 'request')
-  ) {
-    conditions.push('1=0');
-  }
-  if (!person.roles.includes('owner')) {
-    conditions.push('owner_only = 0');
-  }
-  const matches = person.roles.map(role => {
-    params.push(`%"${role}"%`);
-    return 'required_roles LIKE ?';
-  });
-  conditions.push(`(${['required_roles IS NULL', ...matches].join(' OR ')})`);
-  if (!actions.includes('approve')) {
-    conditions.push("kind <> 'approval'");
-  }
-  conditions.push(
-    "(kind <> 'approval' OR EXISTS (SELECT 1 FROM approvals a WHERE a.id = web_chat_messages.approval_id))"
-  );
-  if (projects) {
-    const required =
-      store.driver === 'postgres'
-        ? 'jsonb_array_elements_text(required_projects) AS needed(value)'
-        : 'json_each(required_projects)';
-    const allowed = projects.length
-      ? `SELECT id FROM projects WHERE id IN ${sqlList(projects)} OR name IN ${sqlList(projects)}`
-      : 'SELECT id FROM projects WHERE 1=0';
-    conditions.push(
-      `NOT ${legacyJobReply}`,
-      `((project_id IS NULL AND kind <> 'approval') OR project_id IN (${allowed}))`,
-      // A legacy relay could stop before recording the message id. If no reply
-      // matches this copy, any restricted reply on the request could be its source.
-      `NOT (direction = 'out' AND project_id IS NULL AND EXISTS (
-        SELECT 1 FROM replies p WHERE p.request_id = web_chat_messages.request_id
-          AND p.project_id IS NOT NULL AND p.project_id NOT IN (${allowed})
-          AND (p.platform_message_id = CAST(web_chat_messages.id AS TEXT) OR NOT EXISTS (
-            SELECT 1 FROM replies matched WHERE matched.request_id = p.request_id
-              AND matched.platform_message_id = CAST(web_chat_messages.id AS TEXT)
-          ))
-      ))`,
-      `NOT EXISTS (SELECT 1 FROM ${required} WHERE value NOT IN (${allowed}))`
-    );
-    const bindings = [...projects, ...projects];
-    params.push(...bindings, ...bindings, ...bindings);
-  }
-  return { sql: conditions.join(' AND '), params };
-};
-
-/**
- * A person's messages after `after`, oldest first; without `after`, the
- * newest page.
- *
- * @param {ChatDeps} deps - The store
- * @param {string} personId - Whose thread
- * @param {{ after?: number, before?:number, limit?: number, view?:View }} [page] - Where to start, and
- * how many
- * @returns {Promise<WebChatMessage[]>} The messages
- */
-const list = async (deps, personId, page = {}) => {
-  const { store } = deps;
-  const { sql, params } = await visibility(deps, personId, page.view ?? 'all');
-  const limit = Math.min(page.limit ?? PAGE_LIMIT, PAGE_LIMIT);
-
-  if (page.after !== undefined) {
-    const rows = await store.all(
-      `SELECT * FROM web_chat_messages WHERE ${sql} AND id > ?
-       ORDER BY id LIMIT ?`,
-      [...params, page.after, limit]
-    );
-
-    return rows.map(messageOf);
-  }
-
-  const rows = await store.all(
-    `SELECT * FROM web_chat_messages WHERE ${sql}
-     ${page.before === undefined ? '' : 'AND id < ?'} ORDER BY id DESC LIMIT ?`,
-    page.before === undefined
-      ? [...params, limit]
-      : [...params, page.before, limit]
-  );
-
-  return rows.map(messageOf).toReversed();
-};
-
-/**
- * How far a person read, and how many answers came after that.
- *
- * @param {ChatDeps} deps - The store
- * @param {string} personId - Whose thread
- * @param {View} [view] - Part of the stored history to count
- * @returns {Promise<{ readId: number, unread: number }>} The last message
- * read, and the answers since
- */
-const readState = async (deps, personId, view = 'all') => {
-  const { store } = deps;
-  const { sql, params } = await visibility(deps, personId, view);
-  const read = await store.get(
-    'SELECT read_id FROM web_chat_reads WHERE person_id = ?',
-    [personId]
-  );
-  const readId = read ? Number(read.read_id) : 0;
-  const count = await store.get(
-    `SELECT COUNT(*) AS n FROM web_chat_messages
-     WHERE ${sql} AND direction = 'out' AND id > ?`,
-    [...params, readId]
-  );
-
-  return { readId, unread: Number(count?.n ?? 0) };
 };
 
 /**
@@ -509,6 +333,7 @@ export const createWebChatService = deps =>
     append,
     list,
     readState,
+    notices,
     markRead,
     markReceived,
     addUpload,

@@ -34,6 +34,25 @@ const APPROVAL_COLUMNS = [
   { key: 'summary', max: 70 },
 ];
 
+/** @param {Io} io - Streams and environment
+ * @param {Command} approvals - Parent command */
+const registerChoose = (io, approvals) => {
+  const choose = approvals
+    .command('choose')
+    .argument('<ref>', APPROVAL_REF)
+    .argument('<option>', 'exact option label')
+    .option('--note <text>', 'return a note with the choice')
+    .description('answer a decision request');
+  bind(io, clientOptions(choose), async (ctx, ref, option) => {
+    const client = await ctx.client();
+    const approval = await client.post(`/approvals/${enc(ref)}/choose`, {
+      option,
+      note: ctx.opts.note,
+    });
+    ctx.out.result(approval);
+  });
+};
+
 /**
  * Registers `vespiary approvals`: approvals agents asked humans for.
  *
@@ -93,6 +112,7 @@ export const registerApprovalCommands = (io, program) => {
     ctx.out.result(approval);
   });
 
+  registerChoose(io, approvals);
   registerDecisions(io, approvals);
 };
 

@@ -11,6 +11,7 @@ import { closeObsolete } from '../request-maintenance.mjs';
 import { toJson } from '../utils.mjs';
 import { rejectModel } from './fallbacks.mjs';
 import { schedulingMetadata } from './metadata.mjs';
+import { reviewStopped } from './review-stop.mjs';
 import { jobSubject } from './rows.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
@@ -47,22 +48,23 @@ import { jobSubject } from './rows.mjs';
  * @param {Row} row - The job's row
  * @param {Failure} failure - What went wrong
  * @param {number} attempts - The attempts made, this one included
+ * @param {boolean} stopped - Whether the owner stopped the review series
  * @returns {FailureOutcome} The outcome
  */
 const failureOutcome = (
   row,
   { retryable, usageLimited, memoryRetry },
-  attempts
+  attempts,
+  stopped
 ) => {
-  if (usageLimited || memoryRetry) {
-    return 'requeued';
-  }
-
-  if (!retryable) {
+  if (!usageLimited && !retryable && !memoryRetry) {
     return 'failed';
   }
 
-  return attempts >= Number(row.max_attempts) ? 'parked' : 'requeued';
+  return stopped ||
+    (!usageLimited && !memoryRetry && attempts >= Number(row.max_attempts))
+    ? 'parked'
+    : 'requeued';
 };
 
 /**
@@ -85,7 +87,7 @@ const requeueReason = reason => {
  * @param {QueueDeps} deps - The clock and backoff
  * @param {Row} row - The job's row
  * @param
- * {{ outcome: FailureOutcome, common: SqlValue[], modelRejected:boolean, incompatible:boolean, attempts: number, memoryRetry?: boolean, usageLimited?: JobFailure['usageLimited'] }}
+ * {{ outcome: FailureOutcome, common: SqlValue[], modelRejected:boolean, parkReason:string, memoryRetry?:boolean, attempts: number, usageLimited?: JobFailure['usageLimited'] }}
  * failure - The outcome, the leading parameters every outcome sets
  * (attempts, error, exit code), the attempt count and the usage limit, if any
  * @returns {FailureChange} The change
@@ -107,7 +109,7 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
   if (outcome === 'parked') {
     const metadata = {
       ...schedulingMetadata(row),
-      parkReason: failure.incompatible ? 'target' : 'attempts',
+      parkReason: failure.parkReason,
     };
 
     return {
@@ -190,6 +192,14 @@ const rejectedModel = (failure, usageLimited) =>
   (failure.modelRejected ?? MODEL_REJECTION.test(failure.error));
 
 /**
+ * Memory recovery and provider cooldown retries do not spend a normal attempt.
+ * @param {Failure} failure - Failed execution
+ * @param {JobFailure['usageLimited']} usageLimited - Remaining cooldown retry
+ */
+const spendsAttempt = (failure, usageLimited) =>
+  !usageLimited && !failure.memoryRetry;
+
+/**
  * Shared by `fail` and `reclaimExpired`: back to queued with backoff, or
  * parked once attempts run out, or failed when not retryable.
  *
@@ -202,16 +212,22 @@ export const applyFailure = async (deps, row, failure) => {
   const requeues = schedulingMetadata(row).usageLimitRequeues ?? 0;
   const usageLimited =
     requeues < MAX_USAGE_LIMIT_REQUEUES ? failure.usageLimited : undefined;
-  const spentAttempt = !usageLimited && !failure.memoryRetry;
-  const attempts = Number(row.attempts) + Number(spentAttempt);
+  const attempts =
+    Number(row.attempts) + Number(spendsAttempt(failure, usageLimited));
   let error = scrubText(failure.error, JOB_ERROR_MAX, failure.guardToken);
   const modelRejected = rejectedModel(failure, usageLimited);
-  let outcome = failureOutcome(row, { ...failure, usageLimited }, attempts);
-  let incompatible = false;
+  const stopped = await reviewStopped(deps, row.kind, row.id);
+  let outcome = failureOutcome(
+    row,
+    { ...failure, usageLimited },
+    attempts,
+    stopped
+  );
+  let parkReason = stopped ? 'held' : 'attempts';
   if (modelRejected && outcome === 'requeued') {
     const next = await rejectModel(deps, row);
     if (next && 'park' in next) {
-      incompatible = true;
+      parkReason = 'target';
       outcome = 'parked';
       error = scrubText(next.park, JOB_ERROR_MAX, failure.guardToken);
     } else if (!next) {
@@ -221,8 +237,8 @@ export const applyFailure = async (deps, row, failure) => {
   const change = failureChange(deps, row, {
     outcome,
     modelRejected,
-    incompatible,
     memoryRetry: failure.memoryRetry,
+    parkReason,
     common: [attempts, error, failure.exitCode ?? null],
     attempts,
     usageLimited,

@@ -31,6 +31,7 @@ import { MessagingPage } from './pages/messaging.mjs';
 import { NodesPage } from './pages/nodes.mjs';
 import { OrchestratorPage } from './pages/orchestrator.mjs';
 import { OverviewPage } from './pages/overview.mjs';
+import { ProfilePage } from './pages/profile.mjs';
 import { ProjectsPage } from './pages/projects.mjs';
 import { QueuePage } from './pages/queue.mjs';
 import { RequestsPage } from './pages/requests.mjs';
@@ -155,6 +156,12 @@ const ROUTES = [
     '/runners/:rest',
     'Integrations',
     () => html`<${Redirect} to="/integrations/runners" />`,
+  ],
+  ['/profile', 'Profile', () => html`<${ProfilePage} />`],
+  [
+    '/profile/notifications',
+    'Notifications',
+    () => html`<${ProfilePage} notifications />`,
   ],
   ['/people', 'People', () => html`<${MessagingPage} />`],
   ['/messaging', 'People', () => html`<${Redirect} to="/people" />`],

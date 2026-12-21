@@ -2,10 +2,17 @@ import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import {
+  loadRequestReplyDraft,
+  requestReplyDraftKey,
+  saveRequestReplyDraft,
+} from '../../lib/request-reply-drafts.mjs';
+import { authState } from '../../lib/session.mjs';
 import { AuditTable } from '../../pages/security/audit-panel.mjs';
 import { RecentDecisions } from '../../pages/security/gate-panel.mjs';
 import { SessionsPanel } from '../../pages/security/sessions-panel.mjs';
 import { TokensPanel } from '../../pages/security/tokens-panel.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -405,6 +412,55 @@ export const DuplicatePeople = {
     }
   },
 };
+
+/**
+ * Exercises the session-ending actions against a saved reply.
+ * @param {'Sign out' | 'Sign out everywhere'} action - Button label
+ * @returns {StoryObj<typeof AuditTable>} The session action story
+ */
+const signOutWithDraft = action => ({
+  render: () => html`<${SessionsPanel} /><${ConfirmHost} />`,
+  beforeEach: () => {
+    const previous = authState.value;
+    const key = requestReplyDraftKey('person', 'request');
+    const get = spyOn(api, 'get').mockImplementation(async path =>
+      path === '/auth/sessions'
+        ? { sessions: [{ id: 'current', current: true, expiresAt: entry.at }] }
+        : { authenticated: false }
+    );
+    const del = spyOn(api, 'del').mockResolvedValue({});
+    const post = spyOn(api, 'post').mockResolvedValue({});
+    saveRequestReplyDraft(key, { text: 'Discard this reply', close: true });
+    return () => {
+      sessionStorage.removeItem(key);
+      authState.value = previous;
+      get.mockRestore();
+      del.mockRestore();
+      post.mockRestore();
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const button = await canvas.findByRole('button', {
+      name: new RegExp(`^${action}$`),
+    });
+    await userEvent.click(button);
+    if (action === 'Sign out everywhere') {
+      const dialog = within(document.body).getByRole('dialog');
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: action })
+      );
+    }
+    await waitFor(() =>
+      expect(
+        loadRequestReplyDraft(requestReplyDraftKey('person', 'request'))
+      ).toBeUndefined()
+    );
+  },
+});
+
+export const CurrentSessionSignOut = signOutWithDraft('Sign out');
+export const EverywhereSignOut = signOutWithDraft('Sign out everywhere');
 
 /** @type {StoryObj<typeof AuditTable>} */
 export const ForbiddenLookup = {

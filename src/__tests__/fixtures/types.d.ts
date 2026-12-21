@@ -38,6 +38,7 @@ export interface TestStoreOptions {
 }
 
 export interface TestServicesOptions {
+  migrate?: boolean;
   driver?: StoreDriver;
   nodeId?: string;
   queue?: QueueOptions;

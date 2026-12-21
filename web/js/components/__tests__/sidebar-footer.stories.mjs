@@ -27,7 +27,7 @@ const given = ({ state = 'open', node = null, count = 0, person }) => {
     status: status.value,
     auth: authState.value,
   };
-  notificationTotals.value = { count, critical: 0 };
+  notificationTotals.value = { count, critical: 0, activityUnread: false };
   connection.value = state;
   status.value = /** @type {any} */ (
     node ? { node, chat: { enabled: true } } : null
@@ -121,7 +121,7 @@ export const LongName = {
       await expect(action).toHaveAttribute('aria-label');
     }
     const bell = canvas.getByRole('button', {
-      name: 'Notifications, 126 need action',
+      name: 'Notifications, 126 need attention',
     });
     await expect(bell).toHaveTextContent('126');
     const chat = canvas.getByRole('button', { name: 'Chat' });

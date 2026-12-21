@@ -7,11 +7,13 @@ import { ApprovalNotice } from '../../pages/job/approval-notice.mjs';
 import { LogPanel, LogView } from '../../pages/job/log-view.mjs';
 import { LogsPage } from '../../pages/logs.mjs';
 import { WriteRow } from '../../pages/projects/writes-panel.mjs';
+import { JobsTable } from '../../pages/queue.mjs';
 import { RequestList } from '../../pages/requests.mjs';
 import { JobHistory } from '../../pages/runners/kinds/github-runners.mjs';
 import { TokenRow } from '../../pages/security/tokens-panel.mjs';
 import { ApprovalCard } from '../approval-card.mjs';
 import { ThreadItems } from '../chat/thread.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 import { PatchTable } from '../diff-view.mjs';
 import { NodeCard } from '../node-card.mjs';
 import { Pagination } from '../pagination.mjs';
@@ -26,6 +28,7 @@ export default {
   title: 'Lists/Loading',
   component: PagingFooter,
   subcomponents: {
+    JobsTable,
     PersonCard,
     TreeView,
     RequestList,
@@ -395,5 +398,52 @@ export const Prefetch = {
     await expect(canvas.getByText('1 requests')).toBeVisible();
     await expect(table.querySelectorAll('.sk-row')).toHaveLength(0);
     await expect(box.scrollTop).toBe(top);
+  },
+};
+
+const job = {
+  id: 'j_demo',
+  projectId: 'web',
+  title: 'Verify deployment',
+  provider: 'codex',
+  position: 1,
+  createdAt: now,
+  finishedAt: now,
+  attempts: 0,
+  maxAttempts: 1,
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof JobsTable>} */
+export const ActiveQueue = {
+  render: () =>
+    html`<${JobsTable}
+        active
+        list=${[{ ...job, state: 'queued', model: 'gpt-6.3-astra', kind: 'review', priority: 2 }]}
+        projects=${[]}
+      /><${ConfirmHost} />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const menu = canvas.queryByRole('button', {
+      name: `Actions for ${job.title}`,
+    });
+    if (menu) {
+      await userEvent.click(menu);
+    }
+    const cancel = canvas.getByRole('button', {
+      name: `Cancel job ${job.title}`,
+    });
+    cancel.focus();
+    const hint = await canvas.findByRole('tooltip', { name: 'Cancel job' });
+    await expect(hint).toBeVisible();
+    await userEvent.keyboard('{Enter}');
+    const dialog = await within(document.body).findByRole('dialog', {
+      name: `Cancel “${job.title}”?`,
+    });
+    await expect(
+      within(dialog).getByRole('button', { name: 'Cancel job' })
+    ).toBeVisible();
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Keep running' })
+    );
   },
 };

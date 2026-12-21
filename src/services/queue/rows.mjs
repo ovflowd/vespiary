@@ -116,11 +116,11 @@ export const renumber = async ({ store }, priority) => {
  * The queued jobs in scheduling order.
  *
  * @param {ServiceDeps} deps - The store
- * @returns {Promise<Row[]>} Their ids, projects, priorities and ranks
+ * @returns {Promise<Row[]>} Their ids, kinds, projects, priorities and ranks
  */
 export const queuedOrder = ({ store }) =>
   store.all(
-    "SELECT id, project_id, priority, rank FROM jobs WHERE state = 'queued' ORDER BY priority DESC, rank ASC, created_at ASC,id ASC"
+    "SELECT id, kind, project_id, priority, rank FROM jobs WHERE state = 'queued' ORDER BY priority DESC, rank ASC, created_at ASC,id ASC"
   );
 
 /**

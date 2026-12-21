@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { can } from '#access/index.mjs';
 import { findByIdOrName } from '#core/ids.mjs';
 import {
   ADMIN_EVENT_TYPES,
@@ -8,6 +9,7 @@ import {
   LOG_LEVELS,
 } from '#services/log-levels.mjs';
 import { cursorOf, LOG_PAGE, MAX_LOG_PAGE } from '#services/logs.mjs';
+import { canReadAlert } from '#services/notification-posts.mjs';
 
 import { requireRead } from '../auth/guard.mjs';
 import { eventScope, visibleProject } from '../auth/scope.mjs';
@@ -19,9 +21,9 @@ import { timeSchema } from './usage.mjs';
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { Clock, VespiaryEvent } from '#core/types.d.ts' */
 /** @import { LogEntry, LogQuery } from '#services/types.d.ts' */
-/** @import { RouteContext, RouteSpec } from '../types.d.ts' */
+/** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
 
-/** @typedef {NonNullable<Awaited<ReturnType<typeof eventScope>>>} EventScope */
+/** @typedef {NonNullable<Awaited<ReturnType<typeof logScope>>>} EventScope */
 
 /**
  * The query of `GET /logs`; its times are read against the clock's now.
@@ -169,6 +171,32 @@ const listInScope = async (ctx, query, scope) => {
 };
 
 /**
+ * @param {RouteContext} ctx - Daemon
+ * @param {Auth} auth - Current caller
+ */
+const logScope = async (ctx, auth) => {
+  const scope = await eventScope(ctx.services, auth);
+  if (!auth.personId) {
+    return scope;
+  }
+  const person = await ctx.services.people.get(auth.personId, { idOnly: true });
+  if (can(person, 'notifications.receive:alert', { scope: 'system' })) {
+    return scope;
+  }
+  return {
+    projects: scope?.projects,
+    /** @param {VespiaryEvent} event - Current log entry */
+    async filter(event) {
+      if (event.type === 'alert') {
+        const allowed = await canReadAlert(ctx.services, event, person);
+        return allowed ? event : null;
+      }
+      return scope ? scope.filter(event) : event;
+    },
+  };
+};
+
+/**
  * One page of the log, newest first: events, and for an admin the audit log.
  * A caller limited to some projects reads only the events about them
  * (`eventScope`).
@@ -202,9 +230,13 @@ const listLogs = async (ctx, request) => {
     since: query.since,
     until: query.until,
     includeAudit: auth.role === 'admin',
-    excludeTypes: auth.role === 'admin' ? undefined : ADMIN_EVENT_TYPES,
+    excludeTypes: [
+      'notification.read',
+      'webchat.message',
+      ...(auth.role === 'admin' ? [] : ADMIN_EVENT_TYPES),
+    ],
   };
-  const scope = await eventScope(ctx.services, auth);
+  const scope = await logScope(ctx, auth);
 
   // Relative durations resolve against a different clock on each request.
   const raw = /** @type {{since?:string, until?:string}} */ (request.query);

@@ -1,3 +1,6 @@
+import { can } from '#access/index.mjs';
+import { isDecision } from '#services/decision-input.mjs';
+
 import { FINISHED_JOB_EVENTS, WATCHED_SECTIONS } from './constants.mjs';
 import { orchestratorOfActor } from './instances.mjs';
 import {
@@ -117,7 +120,7 @@ const onRequestPosted = async (wiring, event) => {
 
   const person = await services.people.get(data.personId).catch(() => null);
   const request = await services.requests.get(data.requestId);
-  if (!person?.roles.includes('owner')) {
+  if (!person || !can(person, 'decision.authorize')) {
     headless.wake();
 
     return;
@@ -156,6 +159,11 @@ const onApproval = async ({ runtime, headless }, event) => {
     !validDecision(approval) ||
     approval.requestedBy !== runtime.identity.actor
   ) {
+    return;
+  }
+
+  if (isDecision(approval)) {
+    headless.wake();
     return;
   }
 

@@ -6,7 +6,11 @@ import { createTestServices, createProject } from '#test/services.mjs';
 import { syncBody } from '#updates/schemas.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
-import { notifications } from '../notifications.mjs';
+import {
+  deliverySchema,
+  notificationChange,
+  notifications,
+} from '../notifications.mjs';
 
 const all = { projectIds: null, owner: 'alice', admin: true };
 const page = { cursor: 0, limit: 100 };
@@ -63,7 +67,7 @@ it('scopes before counting, keeps decisions separate and drops resolved approval
     change: { action: 'readAll' },
   });
   assert.equal(read.items[0]?.read, true);
-  assert.equal(read.count, 1);
+  assert.equal(read.count, 0);
   const muted = await notifications(s, all, now, {
     ...page,
     change: { action: '1h', key },
@@ -122,14 +126,13 @@ it('derives updates, packages, advisories, offline nodes, alerts and requests', 
     fromLabel: 'bob',
   });
   const result = await notifications(s, all, now + 180000, page);
-  assert.equal(result.count, 5);
+  assert.equal(result.count, 3);
   assert.equal(result.critical, 2);
   assert.deepEqual(result.items.map(r => r.kind).toSorted(), [
-    'alert',
+    'activity',
     'node',
     'request',
     'security',
-    'update',
     'update',
   ]);
   await s.kv.set('updates', 'report:n1', { checkedAt: now, items: [] });
@@ -182,8 +185,8 @@ it('resolves tunnel, account and usage conditions without exposing errors', asyn
   const data = await notifications(s, all, now, page);
   assert.deepEqual(data.items.map(r => r.kind).toSorted(), [
     'account',
+    'activity',
     'node',
-    'usage',
   ]);
   assert.doesNotMatch(JSON.stringify(data), /sensitive reason/);
   const notice = data.items.find(row => row.kind === 'account');
@@ -206,16 +209,18 @@ it('resurfaces a snoozed job and replaces it with a finished notice', async () =
   );
   await s.queue.park(job.id, actor);
   const pending = await notifications(s, all, clock.now(), page);
-  assert.equal(pending.count, 1);
+  assert.equal(pending.count, 0);
+  assert.equal(pending.items.length, 1);
   const key = pending.items[0]?.key ?? '';
   const muted = await notifications(s, all, clock.now(), {
     ...page,
     change: { action: '1h', key },
   });
   assert.equal(muted.count, 0);
+  assert.deepEqual(muted.items, []);
   clock.advance(3600000);
   const again = await notifications(s, all, clock.now(), page);
-  assert.equal(again.count, 1);
+  assert.equal(again.items.length, 1);
   await s.queue.resume(job.id, actor);
   const lease = await s.queue.lease({ nodeId: 'n1' });
   assert.ok(lease);
@@ -280,7 +285,7 @@ it('scrubs every update confirmation field from stored reports', async () => {
     ],
   });
   const result = await notifications(s, all, clock.now(), page);
-  assert.ok(result.items[0]?.update?.item.latest);
+  assert.equal(result.items[0]?.path, '/updates');
   assert.doesNotMatch(JSON.stringify(result), /samplevalue/);
 });
 
@@ -358,6 +363,80 @@ it('accepts package manager versions and rejects unsafe satellite versions', () 
   }
 });
 
+it('collapses repeated alerts before paging and applies personal changes to the whole row', async () => {
+  await using t = await createTestServices();
+  const { services: s, clock } = t;
+  for (const text of ['same', 'different', 'same']) {
+    await s.eventsLog.append('alert', {
+      data: { kind: 'hooks', level: 'error', text },
+    });
+    clock.advance(1000);
+  }
+  const now = clock.now();
+  const first = await notifications(s, all, now, { cursor: 0, limit: 1 });
+  assert.equal(first.next, 1);
+  assert.equal(first.items[0]?.occurrences, 2);
+  assert.equal(first.count, 2);
+  const key = first.items[0]?.key ?? '';
+  const read = await notifications(s, all, now, {
+    ...page,
+    actions: '1',
+    change: { action: 'read', key },
+  });
+  assert.equal(read.items.length, 1);
+  assert.equal(read.count, 1);
+  assert.equal(read.critical, 1);
+  assert.notEqual(read.items[0]?.key, key);
+  const event = await s.eventsLog.latest('notification.read');
+  assert.ok(event);
+  assert.ok(!JSON.stringify(event).includes(key));
+  const unread = await notifications(s, all, now, {
+    ...page,
+    query: 'same',
+    change: { action: 'unread', key },
+  });
+  assert.equal(unread.unread, 2);
+  assert.equal(unread.count, 2);
+  const muted = await notifications(s, all, now, {
+    ...page,
+    change: { action: 'mute', kind: 'alert' },
+  });
+  assert.equal(muted.count, 0);
+  const restored = await notifications(s, all, now, {
+    ...page,
+    change: { action: 'unmute', kind: 'alert' },
+  });
+  assert.equal(restored.items.length, 2);
+});
+
+it('rejects a stale delivery draft without changing the saved preferences', async () => {
+  await using t = await createTestServices();
+  const { services, clock } = t;
+  const now = clock.now();
+  const initial = await notifications(services, all, now, page);
+  const change = notificationChange.parse({
+    action: 'delivery',
+    channels: ['web'],
+    kinds: ['terms'],
+    start: 9,
+    end: 0,
+    revision: initial.deliveryRevision,
+  });
+  assert.equal(change.action, 'delivery');
+  const saved = await notifications(services, all, now, { ...page, change });
+  assert.notEqual(saved.deliveryRevision, initial.deliveryRevision);
+  await assert.rejects(
+    notifications(services, all, now, {
+      ...page,
+      change: { ...change, start: 10 },
+    }),
+    { code: 'E_CONFLICT' }
+  );
+  const current = await notifications(services, all, now, page);
+  assert.equal(current.delivery?.start, 9);
+  assert.ok(deliverySchema.safeParse(current.delivery).success);
+});
+
 it('keeps each outstanding terms version actionable for all eligible owners until a shared receipt exists', async () => {
   await using t = await createTestServices();
   const { services: s, clock } = t;
@@ -419,4 +498,51 @@ it('keeps each outstanding terms version actionable for all eligible owners unti
   });
   const cleared = await notifications(s, { ...all, owner: 'bob' }, now, page);
   assert.equal(cleared.count, 0);
+});
+
+it('lists a decision only for people who may choose an option', async () => {
+  await using t = await createTestServices();
+  const { services: s, clock } = t;
+  const owner = await s.people.create({ name: 'Olga', roles: ['owner'] });
+  const approver = await s.people.create({ name: 'Axel', roles: ['approver'] });
+  const decision = await s.approvals.createDecision(
+    {
+      title: 'Ship it?',
+      context: 'Needs an owner.',
+      options: [
+        { label: 'Ship', consequence: 'Go.' },
+        { label: 'Hold', consequence: 'Wait.' },
+      ],
+    },
+    { by: 'token:orchestrator' }
+  );
+  const command = await s.approvals.create({
+    kind: 'command',
+    summary: 'rm build',
+    requestedBy: 'orchestrator',
+    timeoutSec: 60,
+  });
+  /** @param {typeof owner} person - The reader */
+  const refsFor = async person => {
+    const inbox = await notifications(
+      s,
+      {
+        person,
+        recipientId: person.id,
+        owner: `person:${person.id}`,
+        projectIds: null,
+        admin: false,
+      },
+      clock.now(),
+      page
+    );
+    return inbox.items
+      .map(row => row.ref)
+      .filter(ref => ref === decision.ref || ref === command.ref)
+      .toSorted();
+  };
+  const ownerRefs = await refsFor(owner);
+  assert.deepEqual(ownerRefs, [command.ref, decision.ref].toSorted());
+  const approverRefs = await refsFor(approver);
+  assert.deepEqual(approverRefs, [command.ref]);
 });

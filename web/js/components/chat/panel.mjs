@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { api } from '../../lib/api.mjs';
 import {
@@ -12,6 +12,7 @@ import {
   chatLoading,
   chatMessages,
   chatOpen,
+  inboxOpen,
   chatPreference,
   saveChatPreference,
   chatSending,
@@ -37,7 +38,12 @@ import { Skeleton } from '../skeleton.mjs';
 import { Tooltip } from '../tooltip.mjs';
 import { Empty, ErrorNotice } from '../ui.mjs';
 import { Composer } from './composer.mjs';
-import { toggleFromOpener, useOpenFocus } from './dock.mjs';
+import {
+  useNarrow,
+  useDockTransition,
+  toggleFromOpener,
+  useOpenFocus,
+} from './dock.mjs';
 import { uploadUrl } from './message.mjs';
 import {
   Announcer,
@@ -59,31 +65,6 @@ const DOCK_ID = 'chat-dock';
 
 /** The most unread answers the button counts; more show as 9+. */
 const UNREAD_CAP = 9;
-
-/**
- * Whether the panel would be too narrow beside the page, so it opens as a
- * dialog instead.
- *
- * @returns {boolean} True below 760 px
- */
-const useNarrow = () => {
-  const query = '(width < 760px)';
-  const [narrow, setNarrow] = useState(
-    () => typeof matchMedia === 'function' && matchMedia(query).matches
-  );
-
-  useEffect(() => {
-    const list = matchMedia(query);
-    /** Follows the window's width. */
-    const change = () => setNarrow(list.matches);
-
-    list.addEventListener('change', change);
-
-    return () => list.removeEventListener('change', change);
-  }, []);
-
-  return narrow;
-};
 
 /** @returns {number} Page width excluding the fixed desktop sidebar */
 const usableWidth = () => {
@@ -378,41 +359,6 @@ const useDockWidth = () => {
 };
 
 /**
- * Keeps the dock mounted through its exit transition, if motion is enabled.
- *
- * @param {boolean} open - Whether chat is open
- * @param {boolean} narrow - Whether the dialog replaces the dock
- * @param {{ current: HTMLElement | null }} slot - The animated column
- * @returns {boolean} Whether the column still needs the thread
- */
-const useDockTransition = (open, narrow, slot) => {
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => {
-    if (open || narrow) {
-      setMounted(open && !narrow);
-      return undefined;
-    }
-
-    // Keep the thread in place until the slot finishes shrinking.
-    const transition = slot.current?.getAnimations()[0];
-    if (!transition) {
-      setMounted(false);
-      return undefined;
-    }
-    /** Releases the hidden composer after the transition. */
-    const finish = () => setMounted(false);
-    transition.addEventListener('finish', finish);
-    transition.addEventListener('cancel', finish);
-    return () => {
-      transition.removeEventListener('finish', finish);
-      transition.removeEventListener('cancel', finish);
-    };
-  }, [open, narrow]);
-
-  return mounted;
-};
-
-/**
  * The chat beside the page, wired to the thread: open with the chat button
  * or the shortcut, and as a dialog on a narrow screen. Opening it focuses the
  * text box; closing it gives focus back to the chat button.
@@ -434,7 +380,7 @@ export const ChatDock = () => {
     }
   }, [width, open, narrow]);
 
-  if (!open && (narrow || !mounted)) {
+  if (!open && (inboxOpen.value || narrow || !mounted)) {
     return null;
   }
 

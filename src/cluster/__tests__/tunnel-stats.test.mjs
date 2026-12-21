@@ -531,21 +531,29 @@ describe('tunnel status', () => {
       async () => {
         const view = await hub.stats('n_status');
 
-        return view.disconnects[0]?.reason === 'missed-pong';
+        return (
+          view.disconnects.some(entry => entry.reason === 'missed-pong') &&
+          view.disconnects.some(entry => entry.reason === 'replaced')
+        );
       },
-      { what: 'the missed pong' }
+      { what: 'the replacement and missed pong' }
     );
 
     const { disconnects } = await hub.stats('n_status');
-
-    assert.equal(disconnects[1].reason, 'replaced');
-    assert.equal(disconnects[1].code, 4000);
+    assert.equal(
+      disconnects.find(entry => entry.reason === 'replaced')?.code,
+      4000
+    );
     const result = await primary.adminFetch('/api/v1/cluster/tunnel');
     const summary = await result.json();
     assert.equal(summary.connected, 0);
     assert.ok(summary.satellites[0].lastReconnect);
-    assert.equal(summary.events[0].event, 'disconnected');
-    assert.equal(summary.events[0].reason, 'missed-pong');
+    assert.ok(
+      summary.events.some(
+        (/** @type {{event:string,reason:string}} */ entry) =>
+          entry.event === 'disconnected' && entry.reason === 'missed-pong'
+      )
+    );
     await closedSecond;
     assert.equal(second.readyState, WebSocket.CLOSED);
   });

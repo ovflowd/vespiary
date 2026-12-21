@@ -1,5 +1,3 @@
-import { hasErrorCode } from '#core/errors.mjs';
-
 import {
   OUTBOX_NAMESPACE,
   OUTBOX_RETRY_MS,
@@ -23,7 +21,7 @@ const RECOVERY = 'messaging-outbox-recovery';
 
 /**
  * @typedef {object} DrainDeps
- * @property {Services} services - kv and approvals
+ * @property {Services} services - Outbox storage
  * @property {Clock} clock - Time source
  * @property {Logger} log - Logger
  * @property {() => Promise<boolean>} leading - Whether this node still leads
@@ -31,27 +29,6 @@ const RECOVERY = 'messaging-outbox-recovery';
  * {(message: OutboundMessage, done: Set<string>) => Promise<DeliveryResult>}
  * deliver - Delivers a message
  */
-
-/**
- * Tells whether an approval can still be answered.
- *
- * @param {DrainDeps} deps - Services and clock
- * @param {string} ref - The approval's ref
- * @returns {Promise<boolean>} False once it was decided, expired or deleted
- */
-const approvalIsOpen = async ({ services, clock }, ref) => {
-  try {
-    const approval = await services.approvals.get(ref);
-
-    return approval.state === 'pending' && approval.expiresAt > clock.now();
-  } catch (error) {
-    if (hasErrorCode(error, 'E_NOT_FOUND')) {
-      return false;
-    }
-
-    throw error;
-  }
-};
 
 /**
  * Tells whether an entry is a day old, after which it is dropped undelivered.
@@ -72,25 +49,6 @@ const expired = ({ log }, entry, now) => {
   );
 
   return true;
-};
-
-/**
- * Tells whether an entry announces an approval that can no longer be answered.
- *
- * @param {DrainDeps} deps - Services and clock
- * @param {OutboxEntry} entry - The entry
- * @returns {Promise<boolean>} True to drop it
- */
-const announcesClosedApproval = async (deps, entry) => {
-  const { kind, ref } = entry.message;
-
-  if (kind !== 'approval' || !ref) {
-    return false;
-  }
-
-  const open = await approvalIsOpen(deps, ref);
-
-  return !open;
 };
 
 /**
@@ -148,20 +106,21 @@ const drainEntry = async (deps, key, entry) => {
     return;
   }
 
-  const closed = await announcesClosedApproval(deps, entry);
+  const result = await deps.deliver(entry.message, done);
 
-  if (closed) {
-    await finishEntry(services, key, entry, done);
+  if (result.obsolete) {
+    await services.kv.delete(OUTBOX_NAMESPACE, key);
 
     return;
   }
 
-  const result = await deps.deliver(entry.message, done);
-
   if (!result.pending) {
-    await finishEntry(services, key, entry, done);
+    const leading = await deps.leading();
+    if (leading) {
+      await finishEntry(services, key, entry, done);
 
-    return;
+      return;
+    }
   }
 
   await services.kv.set(
@@ -175,6 +134,30 @@ const drainEntry = async (deps, key, entry) => {
     },
     { encrypt: true }
   );
+};
+
+/** @param {OutboundMessage} message - Stored selection */
+const unresolvedAudience = message =>
+  (!message.recipientIds &&
+    (message.dm || message.to.length > 0 || !message.recipientRoles)) ||
+  (message.dm && !message.recipientRoles && !message.recipientIds?.length) ||
+  (!message.recipientRoles && message.to.some(item => /role:/i.test(item)));
+
+/** @param {OutboundMessage} message - Stored selection */
+const normalizeAudience = message => {
+  // Older entries pinned all broadcasts as an empty list. An explicit
+  // role selector is still identifiable by the stored selector.
+  if (
+    message.recipientIds?.length === 0 &&
+    message.recipientRoles &&
+    message.ownerOnly !== undefined &&
+    !message.recipientsSelected &&
+    !message.to.length &&
+    !message.dm
+  ) {
+    message.recipientIds = undefined;
+  }
+  return message;
 };
 
 /**
@@ -219,16 +202,15 @@ const drainOnce = async deps => {
       continue;
     }
     const message = parsed.data;
-    if (
-      !message.recipientIds ||
-      (message.dm && !message.recipientIds.length) ||
-      (!message.recipientRoles && message.to.some(item => /role:/i.test(item)))
-    ) {
+    if (unresolvedAudience(message)) {
       await services.kv.set(OUTBOX_NAMESPACE, key, entry, { encrypt: true });
       await services.kv.set(RECOVERY, key, 'audience');
       continue;
     }
-    await drainEntry(deps, key, { ...entry, message });
+    await drainEntry(deps, key, {
+      ...entry,
+      message: normalizeAudience(message),
+    });
   }
 };
 
@@ -237,7 +219,7 @@ const drainOnce = async deps => {
  * entry is never delivered twice at once.
  *
  * @param {DrainDeps} deps - Drain dependencies
- * @returns {() => Promise<void>} Starts or joins a pass
+ * @returns {{ run: () => Promise<void>, idle: () => Promise<void> }} The drain
  */
 export const createOutboxDrain = deps =>
   createSharedRunner(() => drainOnce(deps));

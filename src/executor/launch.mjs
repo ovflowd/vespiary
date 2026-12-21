@@ -246,17 +246,16 @@ const prepareAndStart = async (runtime, item) => {
   const launcher = await chooseLauncher(runtime, executor, prepared.env);
   const { queue } = runtime;
   const { job, attempt } = item.state;
-  if (
-    !item.stopping &&
+  const replacedUsageAttempt =
     job.restart &&
     job.agent &&
     'remote' in queue &&
-    queue.supports(USAGE_SETTLEMENT_FEATURE)
-  ) {
-    // Cancellation or expiry can leave only the predecessor's receipt if
-    // the replacement starts before its usage attempt is bound.
+    queue.supports(USAGE_SETTLEMENT_FEATURE);
+  if (!item.stopping && (job.kind === 'review' || replacedUsageAttempt)) {
+    // A review must clear Stop before its wrapper can run. Register remote
+    // replacements here too so settlement can verify the new attempt.
     await queue.markRunning(item.id, item.token, {
-      attempt,
+      ...(job.agent && { attempt }),
       branch: prepared.workspace.branch,
     });
   }

@@ -1,3 +1,4 @@
+import { can } from '#access/index.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
 import { nameUpdate } from '#services/identity-names.mjs';
 import { listensTo, may } from '#services/permissions.mjs';
@@ -155,6 +156,7 @@ const runCommand = async (deps, inbound, command) => {
     return;
   }
 
+  /** @type {import('./types.d.ts').CommandContext['visibility']} */
   const visibility = {};
   const output = await dispatchChatCommand(
     {
@@ -173,7 +175,16 @@ const runCommand = async (deps, inbound, command) => {
     inbound,
     output ??
       `Unknown command \`/${command.name}\`. Send \`/help\` for the list.`,
-    { visibility }
+    {
+      visibility,
+      private: Boolean(
+        visibility.requiredPermission ||
+        visibility.projectId ||
+        visibility.requiredProjects ||
+        visibility.requiredRoles?.length ||
+        visibility.ownerOnly
+      ),
+    }
   );
   runtime.stats.commands += 1;
   await recordInbound(deps, inbound, { handledAs: 'command', person });
@@ -285,7 +296,7 @@ const handleMessage = async (deps, runtime, raw) => {
     return undefined;
   }
 
-  if (!may(person, 'ask') && !may(person, 'request')) {
+  if (!can(person, 'chat.ask') && !may(person, 'request')) {
     await replyTo(
       deps,
       sent,

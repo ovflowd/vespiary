@@ -138,6 +138,7 @@ export const audit = async (call, action, target, data) => {
 
   await call.services.audit.record({
     actor: call.auth.actor,
+    actorPersonId: call.auth.personId,
     via: 'mcp',
     action,
     target,

@@ -1,16 +1,19 @@
 import { startOfUtcDay } from '#core/clock.mjs';
+import { forbidden } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
 import { isTrusted } from '#messaging/model.mjs';
-import { unconfirmedChats } from '#messaging/notification-delivery.mjs';
+import { deliveryStatus } from '#messaging/notification-delivery.mjs';
 import { webChatOn } from '#messaging/web-chat.mjs';
-import { orchestratorSpecs } from '#orchestrator/instances.mjs';
+import { identityOf, orchestratorSpecs } from '#orchestrator/instances.mjs';
 import { USAGE_LIMITED_KV } from '#services/constants.mjs';
+import { isDecision } from '#services/decision-input.mjs';
 import {
   notificationChange,
   notificationQuery,
   notifications,
 } from '#services/notifications.mjs';
 
+import { inboxOwner } from '../auth/event-filter.mjs';
 import { requireRead } from '../auth/guard.mjs';
 import { readScope, requestPosterOf } from '../auth/scope.mjs';
 import { authOf, mountRoutes, validate } from '../helpers.mjs';
@@ -184,6 +187,35 @@ const orchestratorSummary = async (services, limited) => {
   };
 };
 
+/** @param {RouteContext} ctx - Daemon
+ * @param {string[] | null} projectIds - Visible projects
+ * @param {boolean} admin - Whether daemon diagnostics are visible */
+const decisionStatus = async (ctx, projectIds, admin) => {
+  const { services, paths } = ctx;
+  const staleDecisions = await services.approvals.staleDecisions({
+    projectIds,
+  });
+  const unfiledDecisions = [];
+  if (admin) {
+    const pending = await services.approvals.pending();
+    const settings = await services.settings.get('orchestrator');
+    for (const spec of orchestratorSpecs(settings).filter(o => o.enabled)) {
+      const identity = identityOf(spec.id, paths);
+      const unfiled = await services.kv.get(identity.kv, 'unfiledDecision');
+      if (
+        unfiled &&
+        !pending.some(
+          approval =>
+            isDecision(approval) && approval.requestedBy === identity.actor
+        )
+      ) {
+        unfiledDecisions.push(spec.id);
+      }
+    }
+  }
+  return { staleDecisions, unfiledDecisions };
+};
+
 /**
  * The instance at a glance: this node, the orchestrator, jobs, requests,
  * approvals, today's usage, the cluster and the hold on the store's files.
@@ -209,6 +241,11 @@ const getStatus = async (ctx, request) => {
   const pendingApprovals = await services.approvals.countPending({
     projectIds,
   });
+  const decisions = await decisionStatus(
+    ctx,
+    projectIds,
+    auth.role === 'admin'
+  );
   const usageToday = await services.usage.totals({
     since: startOfUtcDay(now),
     projectIds,
@@ -228,7 +265,7 @@ const getStatus = async (ctx, request) => {
     orchestrators,
     jobs: counts,
     requests,
-    approvals: { pending: pendingApprovals },
+    approvals: { pending: pendingApprovals, ...decisions },
     usage: { today: usageToday },
     nodes: nodesSummary(nodes),
     ...extras,
@@ -243,16 +280,26 @@ const getStatus = async (ctx, request) => {
  */
 const inbox = async (ctx, request) => {
   const auth = authOf(request);
+  const personId = auth.personId;
+  const person = await (personId
+    ? ctx.services.people.get(personId, { idOnly: true })
+    : Promise.resolve(undefined));
   const projectIds = await readScope(ctx.services, auth);
+  const change =
+    request.method === 'POST'
+      ? validate(notificationChange, request.body, 'body')
+      : undefined;
+  if (change?.action === 'test' && !auth.personId) {
+    throw forbidden('Sign in with a linked profile to test delivery.');
+  }
   const page = await notifications(
     ctx.services,
     {
+      person,
       projectIds,
       recipientId: auth.personId ?? undefined,
       personId: requestPosterOf(auth),
-      owner: auth.personId
-        ? `person:${auth.personId}`
-        : (auth.tokenId ?? auth.actor),
+      owner: inboxOwner(auth),
       admin: auth.role === 'admin',
       mayReview:
         auth.via === 'socket' ||
@@ -261,17 +308,20 @@ const inbox = async (ctx, request) => {
     ctx.clock.now(),
     {
       ...validate(notificationQuery, request.query, 'query'),
-      change:
-        request.method === 'POST'
-          ? validate(notificationChange, request.body, 'body')
-          : undefined,
+      change: change?.action === 'test' ? undefined : change,
     }
   );
   if (!auth.personId) {
     return page;
   }
-  const pending = await unconfirmedChats(ctx.services, auth.personId);
-  return { ...page, unconfirmedChats: pending };
+  const status = await deliveryStatus(
+    ctx.services,
+    auth.personId,
+    change?.action === 'test'
+      ? { channel: change.channel, now: ctx.clock.now() }
+      : undefined
+  );
+  return { ...page, ...status };
 };
 
 /** @type {RouteSpec[]} */

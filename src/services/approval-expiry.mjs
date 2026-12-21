@@ -1,20 +1,23 @@
-import { get } from './approval-read.mjs';
+import { get, toApproval } from './approval-read.mjs';
+import { isDecision } from './decision-input.mjs';
+import { applyChoice } from './decision-result.mjs';
+import { decisionDetail, remindDecisions } from './decisions.mjs';
 import { settleRequest } from './request-thread.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { ServiceDeps, ApprovalsDeps, Approval } from './types.d.ts' */
+/** @import { ApprovalsDeps, Approval } from './types.d.ts' */
 
 /**
  * Expires a pending approval.
  *
- * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {ApprovalsDeps} deps - The store, transactor and clock
  * @param {Row | Approval} row - The approval's row
  * @returns {Promise<boolean>} Whether this call expired it
  */
 export const expireRow = async (deps, row) => {
   const { store, tx, clock } = deps;
   const result = await store.run(
-    "UPDATE approvals SET state = 'expired', decided_at = ? WHERE id = ? AND state = 'pending'",
+    "UPDATE approvals SET state = 'expired', decided_at = ?, decision_key = NULL WHERE id = ? AND state = 'pending'",
     [clock.now(), row.id]
   );
 
@@ -22,11 +25,29 @@ export const expireRow = async (deps, row) => {
     return false;
   }
 
-  await settleRequest(deps, row.ref, 'expired');
+  const approval =
+    'expiresAt' in row ? /** @type {Approval} */ (row) : toApproval(row);
+  const option = isDecision(approval) ? decisionDetail(approval).default : null;
+  const answer = option ? { option } : null;
+  await settleRequest(deps, row.ref, 'expired', {
+    by: 'Vespiary',
+    choice: answer,
+  });
+  if (isDecision(approval)) {
+    await applyChoice(deps, approval, answer, {
+      by: 'Vespiary',
+      via: 'expiry',
+    });
+  }
   await tx.append(
     'approval.expired',
     { kind: 'approval', id: row.id },
-    { approvalId: row.id, ref: row.ref, kind: row.kind }
+    {
+      approvalId: row.id,
+      ref: row.ref,
+      kind: row.kind,
+      ...(option && { option }),
+    }
   );
 
   return true;
@@ -35,11 +56,12 @@ export const expireRow = async (deps, row) => {
 /**
  * Expires every pending approval past its deadline.
  *
- * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {ApprovalsDeps} deps - The store, transactor and clock
  * @returns {Promise<string[]>} The ids this call expired
  */
 export const expireDue = deps =>
   deps.tx.run(async () => {
+    await remindDecisions(deps);
     const rows = await deps.store.all(
       "SELECT * FROM approvals WHERE state = 'pending' AND expires_at <= ?",
       [deps.clock.now()]

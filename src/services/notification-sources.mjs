@@ -8,29 +8,33 @@ import { storeFilesProblem } from '#store/files-watch.mjs';
 import { getReport } from '#updates/state.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
-import { countedAlerts } from './alerts.mjs';
 import { pendingReviews } from './terms.mjs';
 
 /** @import {Services} from './types.d.ts' */
-/** @typedef {{projectIds:string[]|null,recipientId?:string,personId?:string,owner:string,admin:boolean,mayReview?:boolean}} Scope */
-/** @typedef {{key:string,kind:string,title:string,detail:string,at:number,path:string,severity:string,account?:Pick<import('./models.d.ts').Account,'authKind'|'provider'|'lastErrorClass'|'cooldownUntil'>,ref?:string,requestedBy?:string,requesterPersonId?:string,projectId?:string,review?:{id:string,kind:string,name:string,version:string},update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
+/** @typedef {{person?:import('./types.d.ts').Person,mayReview?:boolean,projectIds:string[]|null,personId?:string,recipientId?:string,owner:string,admin:boolean}} Scope */
+/** @typedef {{key:string,kind:string,title:string,detail:string,at:number,path:string,severity:string,ref?:string,account?:Pick<import('./models.d.ts').Account,'authKind'|'provider'|'lastErrorClass'|'cooldownUntil'>,activity?:string,initiallyRead?:boolean,projectId?:string,projectName?:string,personId?:string,personName?:string,requestedBy?:string,requesterPersonId?:string,review?:{id:string,kind:string,name:string,version:string},update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
 const hour = 3600000;
 /**
  * Make a stable identity independent of presentation and polling time.
  * @param {string} kind - Source
  * @param {string} id - Occurrence
  * @param {[string,string,number,string,string?,string?]} fields - Title, detail, time, route, severity and approval reference
+ * @param {string} [source] - Stable source for the key when the displayed kind changes
  * @returns {Item} Public fields
  */
 export const item = (
   kind,
   id,
-  [title, detail, at, path, severity = 'warning', ref]
+  [title, detail, at, path, severity = 'warning', ref],
+  source = kind
 ) => ({
-  key: createHash('sha256').update(`${kind}:${id}`).digest('hex').slice(0, 32),
+  key: createHash('sha256')
+    .update(`${source}:${id}`)
+    .digest('hex')
+    .slice(0, 32),
   kind,
-  title: scrubText(title, kind === 'notice' ? Infinity : 200),
-  detail: scrubText(detail, kind === 'notice' ? Infinity : 200),
+  title: scrubText(title, 120),
+  detail: scrubText(detail, kind === 'activity' ? 12000 : 200),
   at,
   path,
   severity,
@@ -99,13 +103,8 @@ export const fleet = async (s, now, rows) => {
           `${node.name} · ${part.installed} → ${part.latest}`,
           report.checkedAt,
           '/updates',
+          'info',
         ]);
-        if (part.applicable && !part.restartPending) {
-          notice.update = {
-            node: { id: node.id, name: scrubText(node.name, 120) },
-            item: { id: part.id, label: notice.title, latest: part.latest },
-          };
-        }
         rows.push(notice);
       }
       for (const advisory of part.advisories ?? []) {
@@ -127,6 +126,7 @@ export const fleet = async (s, now, rows) => {
           `${node.name} · ${pkg.installed} → ${pkg.candidate}`,
           report.checkedAt,
           '/updates',
+          'info',
         ])
       );
     }
@@ -164,12 +164,6 @@ export const accountNotices = async (s, now, rows) => {
   for (const a of accounts) {
     if (a.enabled && a.lastError) {
       rows.push({
-        account: {
-          authKind: a.authKind,
-          provider: a.provider,
-          lastErrorClass: a.lastErrorClass,
-          cooldownUntil: a.cooldownUntil,
-        },
         ...item('account', a.id + a.lastErrorAt, [
           a.label,
           `${a.provider} needs attention`,
@@ -177,6 +171,12 @@ export const accountNotices = async (s, now, rows) => {
           '/accounts',
           'critical',
         ]),
+        account: {
+          provider: a.provider,
+          authKind: a.authKind,
+          lastErrorClass: a.lastErrorClass,
+          cooldownUntil: a.cooldownUntil,
+        },
       });
     }
   }
@@ -199,64 +199,25 @@ const usageNotices = async (s, now, rows) => {
         stale ||
         ((w.usedPercent ?? 0) >= 90 && (w.resetsAt ?? Infinity) > now)
       ) {
-        rows.push(
-          item(
-            'usage',
+        rows.push({
+          ...item(
+            'activity',
             [u.provider, u.accountId, w.kind, w.resetsAt, stale].join(':'),
             [
               u.label ?? u.provider,
               w.kind + (stale ? ' · stale usage' : ` · ${w.usedPercent}% used`),
               w.observedAt,
               '/usage',
-            ]
-          )
-        );
+              'info',
+            ],
+            'usage'
+          ),
+          activity: 'usage',
+        });
       }
     }
   }
 };
-/**
- * Limit event-only notices to a day.
- * @param {Services} s - Live sources
- * @param {number} now - Clock
- * @param {Item[]} rows - Destination
- * @returns {Promise<void>}
- */
-export const alertNotices = async (s, now, rows) => {
-  const alerts = await s.eventsLog.recent({ types: ['alert'], limit: 50 });
-  const current = alerts.filter(
-    e => !e.data.resolved && e.at > now - 24 * hour
-  );
-  for (const e of countedAlerts(current)) {
-    const suffix = e.data.count > 1 ? ` ×${e.data.count}` : '';
-    if (
-      ![
-        'usage.high',
-        'usage.normal',
-        'node.stale',
-        'request.blocker',
-        'request.stale',
-        'updates.security',
-        'orchestrator.needs_login',
-        'orchestrator.needs_setup',
-      ].includes(String(e.data.kind))
-    ) {
-      rows.push(
-        item('alert', String(e.id), [
-          `${e.data.alertTitle ?? e.data.kind ?? 'Alert'}${suffix}`,
-          String(e.data.subjectTitle ?? e.data.cta ?? ''),
-          e.at,
-          '/alerts',
-          new Map([
-            ['error', 'critical'],
-            ['warn', 'warning'],
-          ]).get(String(e.data.level)) ?? 'info',
-        ])
-      );
-    }
-  }
-};
-
 /**
  * Store file diagnostics are for administrators.
  * @param {Services} s - Live sources
@@ -331,42 +292,5 @@ export const termsNotices = async (services, now, rows) => {
     ]);
     notice.review = { ...review, name: scrubText(name, 120) };
     rows.push(notice);
-  }
-};
-
-/**
- * Include personal deliveries only in the dashboard, so a digest cannot
- * trigger another digest. Use the same work bound as other inbox sources.
- * @param {Services} s - Live sources
- * @param {Scope} scope - Caller
- * @param {Item[]} rows - Destination
- */
-export const webNotices = async (s, { recipientId }, rows) => {
-  if (!recipientId) {
-    return;
-  }
-  let before;
-  for (let page = 0; page < 50; page++) {
-    const notices = await s.webChat.list(recipientId, {
-      view: 'notifications',
-      before,
-      limit: 200,
-    });
-    for (const notice of notices) {
-      const [title, ...body] = notice.text.split('\n');
-      rows.push(
-        item('notice', String(notice.id), [
-          title || 'Notification',
-          body.join('\n').trim(),
-          notice.createdAt,
-          '/',
-          title?.startsWith('ℹ️ **') ? 'info' : 'warning',
-        ])
-      );
-    }
-    if (notices.length < 200) {
-      break;
-    }
-    before = notices[0]?.id;
   }
 };

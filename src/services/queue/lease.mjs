@@ -13,10 +13,11 @@ import { getValue, setValue } from '../kv.mjs';
 import { runsAgents, runsProviderJobs } from '../nodes.mjs';
 import { withPreviousReview } from '../review-context.mjs';
 import { childRoot } from '../review/children.mjs';
-import { sqlList, toJson } from '../utils.mjs';
+import { forUpdate, sqlList, toJson } from '../utils.mjs';
 import { parkTarget } from './failure.mjs';
 import { routeJob, recordFallback, fallbackPolicy } from './fallbacks.mjs';
 import { estimateMemory } from './memory.mjs';
+import { reviewStopped } from './review-stop.mjs';
 import { claim, jobSubject } from './rows.mjs';
 
 /** @import { Row, SqlValue, StoreDriver } from '#store/types.d.ts' */
@@ -82,7 +83,7 @@ const replayedLease = async (deps, { nodeId, requestId }) => {
   }
 
   return deps.store.get(
-    "SELECT * FROM jobs WHERE id = ? AND lease_node = ? AND state = 'leased'",
+    `SELECT * FROM jobs WHERE id = ? AND lease_node = ? AND state = 'leased'${forUpdate(deps.store)}`,
     [last.jobId, nodeId]
   );
 };
@@ -274,6 +275,35 @@ const reviewOnHold = async (deps, candidate, paused) => {
 };
 
 /**
+ * Lock a review before checking the series decision that governs its claim.
+ * @param {QueueDeps} deps - Transaction and settings
+ * @param {Row} candidate - Eligible job
+ * @param {boolean} paused - Whether the review scheduler is paused
+ */
+const canClaim = async (deps, candidate, paused) => {
+  const held = await reviewOnHold(deps, candidate, paused);
+  if (held || candidate.kind !== 'review') {
+    return !held;
+  }
+  const lock =
+    deps.store.driver === 'postgres' ? ' FOR UPDATE SKIP LOCKED' : '';
+  const row = await deps.store.get(
+    `SELECT id FROM jobs WHERE id = ? AND state = 'queued'${lock}`,
+    [candidate.id]
+  );
+  if (!row) {
+    return false;
+  }
+  const stopped = await reviewStopped(
+    deps,
+    candidate.kind,
+    candidate.id,
+    'try'
+  );
+  return !stopped;
+};
+
+/**
  * Estimate only when the node sent a memory offer.
  * @param {QueueDeps} deps - Queue storage
  * @param {Row} row - Routed job
@@ -321,8 +351,8 @@ const claimFirst = async (deps, request, filter) => {
       offset,
     });
     for (const candidate of candidates) {
-      const held = await reviewOnHold(deps, candidate, review.paused);
-      if (held) {
+      const allowed = await canClaim(deps, candidate, review.paused);
+      if (!allowed) {
         continue;
       }
       const decision = await routeJob(deps, candidate, request.nodeId, routing);
@@ -385,7 +415,8 @@ const leaseInTx = async (deps, request) => {
   const replayed = await replayedLease(deps, request);
 
   if (replayed) {
-    return toLeasedJob(replayed);
+    const stopped = await reviewStopped(deps, replayed.kind, replayed.id, true);
+    return stopped ? null : toLeasedJob(replayed);
   }
 
   const node = await nodeRow(deps, request.nodeId);

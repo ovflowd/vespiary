@@ -1,0 +1,123 @@
+import { expect, fn, userEvent, within } from 'storybook/test';
+
+import { api } from '../../lib/api.mjs';
+import { html } from '../../lib/html.mjs';
+import { toasts } from '../../lib/toast.mjs';
+import { ProfilePage } from '../../pages/profile.mjs';
+import { DeliverySettings } from '../../pages/profile/delivery.mjs';
+import { PreferenceCard, PreferenceRow } from '../preference-card.mjs';
+
+/** @import {StoryObj} from '@storybook/preact-vite' */
+export default {
+  title: 'Profile/Notifications',
+  component: DeliverySettings,
+  subcomponents: { PreferenceCard, PreferenceRow },
+  args: { connected: ['web'], unconfirmedChats: ['telegram'], refresh: fn() },
+  beforeEach: () => {
+    const post = api.post;
+    api.post = fn(async () => ({}));
+    return () => {
+      api.post = post;
+      toasts.value = [];
+    };
+  },
+};
+
+/** @type {StoryObj<typeof DeliverySettings>} */
+export const Defaults = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const web = canvas.getByRole('switch', { name: 'Web chat' });
+    await expect(web).not.toBeChecked();
+    await expect(
+      canvas.getByRole('link', { name: 'Connect Telegram' })
+    ).toHaveAttribute('href', '#/profile/notifications?connect=telegram');
+    await userEvent.click(web);
+    await canvas.findByText('Saved');
+    await userEvent.click(
+      canvas.getByRole('checkbox', { name: 'Only critical for Jobs' })
+    );
+    await expect(api.post).toHaveBeenLastCalledWith(
+      '/notifications',
+      expect.objectContaining({
+        channels: ['web'],
+        onlyCritical: ['job'],
+        action: 'delivery',
+      })
+    );
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Send test to Web chat' })
+    );
+    await expect(api.post).toHaveBeenLastCalledWith('/notifications', {
+      action: 'test',
+      channel: 'web',
+    });
+  },
+};
+
+/** @type {StoryObj<typeof DeliverySettings>} */
+export const Overnight = {
+  args: {
+    connected: ['web', 'discord'],
+    delivery: {
+      channels: ['discord'],
+      kinds: ['security', 'job'],
+      onlyCritical: ['job'],
+      start: 22,
+      end: 7,
+      allowCritical: true,
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByLabelText('From')).toHaveAttribute('type', 'time');
+    await expect(
+      canvas.getByRole('switch', { name: /Allow critical/ })
+    ).toBeChecked();
+    await userEvent.click(
+      canvas.getByRole('switch', { name: 'Pause delivery' })
+    );
+    await expect(api.post).toHaveBeenCalledWith(
+      '/notifications',
+      expect.objectContaining({ start: 0, end: 0 })
+    );
+    await expect(canvas.queryByLabelText('Until')).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof DeliverySettings>} */
+export const SaveFailed = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    api.post = fn(async () => {
+      throw new Error('Offline');
+    });
+    const web = canvas.getByRole('switch', { name: 'Web chat' });
+    await userEvent.click(web);
+    await canvas.findByText(/Previous settings restored/);
+    await expect(web).not.toBeChecked();
+  },
+};
+
+/** @type {StoryObj<typeof DeliverySettings>} */
+export const MemberProfile = {
+  parameters: { rights: { admin: false, projects: [], actions: ['request'] } },
+  beforeEach: () => {
+    const get = api.get;
+    api.get = async () => ({ connected: ['web'], offline: ['discord'] });
+    return () => {
+      api.get = get;
+    };
+  },
+  render: () => html`<${ProfilePage} notifications />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText('Offline');
+    await expect(
+      canvas.getByRole('tab', { name: 'Notifications' })
+    ).toHaveAttribute('aria-selected', 'true');
+    await expect(
+      canvas.getByRole('switch', { name: 'Telegram' })
+    ).toBeEnabled();
+  },
+};

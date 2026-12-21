@@ -49,7 +49,7 @@ const liveTail = text =>
  * @param {string[]} lines - Transcript above the composer
  * @param {PaneHints} hints - Provider markers
  */
-const newestReply = (lines, hints) => {
+export const newestReply = (lines, hints) => {
   const turn = lines.findLastIndex(line => matchesAny(hints.prompt, line));
   return turn < 0 ? [] : lines.slice(turn + 1);
 };

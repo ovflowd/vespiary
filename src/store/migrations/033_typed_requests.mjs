@@ -1,4 +1,5 @@
 export const id = '033_typed_requests';
+export const replaces = '032_typed_requests';
 
 export const sqlite = `
 ALTER TABLE requests ADD COLUMN kind TEXT NOT NULL DEFAULT 'question'

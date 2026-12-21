@@ -1,3 +1,5 @@
+import { approvalNoticeParams } from '#api/routes/approvals.mjs';
+
 import { DOCUMENT_PATH, REDOC_PATH, REFERENCE_PATH } from '../constants.mjs';
 import { PUBLIC, READ } from '../roles.mjs';
 
@@ -57,6 +59,17 @@ export const ROOT_OPERATIONS = [
     projects: 'whole',
     loopback: true,
     produces: 'prometheus',
+  },
+  {
+    ...hidden(
+      'GET',
+      '/approvals/:ref',
+      'Open an approval in the dashboard',
+      PUBLIC
+    ),
+    params: approvalNoticeParams,
+    status: 302,
+    errors: [400],
   },
   hidden('GET', '/', 'The dashboard', PUBLIC),
   hidden('GET', '/ui/*', "The dashboard's modules and styles", PUBLIC),

@@ -1,8 +1,15 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { setTimeout as delay } from 'node:timers/promises';
+
 import { forbidden, invalid, unavailable } from '#core/errors.mjs';
 
-import { DISCORD_CONTENT_LIMIT, DISCORD_CANNOT_DM } from '../constants.mjs';
+import {
+  DISCORD_CONTENT_LIMIT,
+  DISCORD_CANNOT_DM,
+  SUBMISSION_TIMEOUT_MS,
+} from '../constants.mjs';
 import { runAfter } from '../utils.mjs';
-import { PlatformBase } from './base.mjs';
+import { PlatformBase, sendDirectly } from './base.mjs';
 import {
   describeDiscordUser,
   discordCode,
@@ -18,6 +25,7 @@ import { normalizeMessage, normalizeReaction } from './discord-events.mjs';
  *   MessageReaction,
  *   PartialMessageReaction,
  *   PartialUser,
+ *   REST,
  *   SendableChannels,
  *   User,
  * } from 'discord.js'
@@ -53,6 +61,35 @@ const DISALLOWED_INTENTS = /disallowed intents/i;
 const TOKEN_ERROR = /token/i;
 
 /**
+ * Waits outside the SDK rate-limit queue so shutdown can interrupt retries.
+ * @param {REST} rest - Client REST manager
+ * @param {typeof import('discord.js').RateLimitError} RateLimitError - SDK rate-limit error
+ * @param {AbortSignal} lifetime - Adapter shutdown
+ * @returns {REST['request']} The request function
+ */
+const retryRateLimitedRequests = (rest, RateLimitError, lifetime) => {
+  const request = rest.request.bind(rest);
+  return async options => {
+    const signal = options.signal
+      ? AbortSignal.any([lifetime, options.signal])
+      : lifetime;
+    for (;;) {
+      signal.throwIfAborted();
+      try {
+        return await request(options);
+      } catch (error) {
+        signal.throwIfAborted();
+        if (!(error instanceof RateLimitError)) {
+          throw error;
+        }
+        const wait = Math.max(error.retryAfter, error.timeToReset);
+        await delay(wait, undefined, { signal, ref: false });
+      }
+    }
+  };
+};
+
+/**
  * Why login failed, for people.
  *
  * @param {unknown} error - The login failure
@@ -86,6 +123,9 @@ export class DiscordPlatform extends PlatformBase {
   #library;
   /** @type {Client | null} */
   #client = null;
+  #lifetime = new AbortController();
+  /** @type {AsyncLocalStorage<NonNullable<DirectMessage['dispatch']>>} */
+  #dispatch = new AsyncLocalStorage();
   /** @type {Promise<void>} */
   #inbound = Promise.resolve();
 
@@ -115,7 +155,8 @@ export class DiscordPlatform extends PlatformBase {
 
     this.setStatus('connecting');
 
-    const client = this.#createClient(this.#library);
+    this.#lifetime = new AbortController();
+    const client = this.#createClient(this.#library, this.#lifetime.signal);
 
     this.#client = client;
 
@@ -136,6 +177,7 @@ export class DiscordPlatform extends PlatformBase {
     const client = this.#client;
 
     this.#client = null;
+    this.#lifetime.abort(unavailable('Messaging delivery is interrupted'));
 
     if (client) {
       await client.destroy();
@@ -189,7 +231,7 @@ export class DiscordPlatform extends PlatformBase {
    * @param {DirectMessage} message - The message
    * @returns {Promise<SentMessage>} Its id
    */
-  async sendDm({ to, text }) {
+  async sendDm({ to, text, dispatch }) {
     const client = this.#client;
 
     if (!client) {
@@ -198,10 +240,13 @@ export class DiscordPlatform extends PlatformBase {
 
     try {
       const user = await client.users.fetch(to);
-      const sent = await user.send({
-        content: text,
-        allowedMentions: { parse: [] },
-      });
+      const target = await user.createDM();
+      /** Submits the content to the resolved DM channel. */
+      const send = () =>
+        target.send({ content: text, allowedMentions: { parse: [] } });
+      const sent = await (dispatch
+        ? this.#dispatch.run(dispatch, () => dispatch(send))
+        : send());
 
       this.remember(sent.id);
 
@@ -300,13 +345,52 @@ export class DiscordPlatform extends PlatformBase {
   }
 
   /**
+   * discord.js may queue or retry a content request after the adapter starts it.
+   * @param {typeof import('discord.js').DefaultRestOptions} defaults - REST defaults
+   * @param {AbortSignal} lifetime - Adapter shutdown
+   * @returns {typeof defaults.makeRequest} Authorization at each HTTP attempt
+   */
+  #guardRestRequest(defaults, lifetime) {
+    return (url, init) => {
+      const dispatch = this.#dispatch.getStore() ?? sendDirectly;
+      return dispatch(() => {
+        lifetime.throwIfAborted();
+        const posting =
+          init.method === 'POST' && new URL(url).pathname.endsWith('/messages');
+        const deadline = posting
+          ? AbortSignal.timeout(SUBMISSION_TIMEOUT_MS)
+          : lifetime;
+        const signal = init.signal
+          ? AbortSignal.any([deadline, init.signal])
+          : deadline;
+        return defaults.makeRequest(url, { ...init, signal });
+      });
+    };
+  }
+
+  /**
    * Creates the client and wires its events.
    *
    * @param {typeof import('discord.js')} library - discord.js
+   * @param {AbortSignal} lifetime - Adapter shutdown
    * @returns {Client} The client, not logged in
    */
-  #createClient({ Client, GatewayIntentBits: Intents, Partials, Events }) {
+  #createClient(
+    {
+      Client,
+      GatewayIntentBits: Intents,
+      Partials,
+      Events,
+      DefaultRestOptions,
+      RateLimitError,
+    },
+    lifetime
+  ) {
     const client = new Client({
+      rest: {
+        makeRequest: this.#guardRestRequest(DefaultRestOptions, lifetime),
+        rejectOnRateLimit: ['/'],
+      },
       intents: [
         Intents.Guilds,
         Intents.GuildMessages,
@@ -323,7 +407,21 @@ export class DiscordPlatform extends PlatformBase {
       ],
       allowedMentions: { parse: [] },
     });
+    client.rest.request = retryRateLimitedRequests(
+      client.rest,
+      RateLimitError,
+      lifetime
+    );
+    this.#listen(client, Events);
+    return client;
+  }
 
+  /**
+   * Routes gateway events through the adapter.
+   * @param {Client} client - Discord client
+   * @param {typeof import('discord.js').Events} Events - Gateway event names
+   */
+  #listen(client, Events) {
     client.on(Events.ClientReady, ready => {
       this.setAccount(ready.user?.tag ?? null);
       this.setStatus('connected');
@@ -355,8 +453,6 @@ export class DiscordPlatform extends PlatformBase {
         'discord reaction failed'
       )
     );
-
-    return client;
   }
 
   /**

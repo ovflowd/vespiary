@@ -1,14 +1,14 @@
 import { notFound } from '#core/errors.mjs';
 import { normalizeApprovalRef } from '#core/ids.mjs';
 
-import { approvalConditions, personId } from './approval-query.mjs';
 import {
-  fromJson,
-  num,
-  clampLimit,
-  jobInProjects,
-  whereClause,
-} from './utils.mjs';
+  approvalConditions,
+  approvalInProjects,
+  personId,
+} from './approval-query.mjs';
+import { DECISION_KIND } from './constants.mjs';
+import { STALE_DECISION_MS } from './decision-input.mjs';
+import { fromJson, num, clampLimit, whereClause } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { ApprovalQuery } from './approval-query.mjs' */
@@ -148,14 +148,19 @@ export const findByMessage = async ({ store }, channelId, messageId) => {
  * How many approvals are pending and not yet expired.
  *
  * @param {ServiceDeps} deps - The store and clock
- * @param {{ projectIds?: readonly string[] | null }} [query] - Only those of
+ * @param {{ projectIds?: readonly string[] | null, staleDecisions?: boolean }} [query] - Only those of
  * jobs of these projects
  * @returns {Promise<number>} The count
  */
 export const countPending = async ({ store, clock }, query = {}) => {
   const { where, params } = whereClause([
     ["state = 'pending' AND expires_at > ?", clock.now()],
-    jobInProjects('job_id', query.projectIds),
+    query.staleDecisions && [
+      'kind = ? AND created_at <= ?',
+      DECISION_KIND,
+      clock.now() - STALE_DECISION_MS,
+    ],
+    approvalInProjects(query.projectIds),
   ]);
   const row = await store.get(
     `SELECT COUNT(*) AS n FROM approvals ${where}`,

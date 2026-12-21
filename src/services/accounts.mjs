@@ -7,6 +7,7 @@ import { newId } from '#core/ids.mjs';
 
 import { toAccount, setError, setCooldown, verify } from './account-health.mjs';
 import { exhausted, limitedNow } from './account-limits.mjs';
+import { record } from './audit.mjs';
 import {
   ACCOUNT_COOLDOWN_MS,
   ACCOUNT_LABEL_MAX,
@@ -16,7 +17,13 @@ import {
 } from './constants.mjs';
 import { refToId } from './secrets.mjs';
 import { forgetAccountWindows, rankByHeadroom } from './usage-windows.mjs';
-import { bindOperations, parseInput, toFlag, toJson } from './utils.mjs';
+import {
+  forUpdate,
+  bindOperations,
+  parseInput,
+  toFlag,
+  toJson,
+} from './utils.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
 /**
@@ -252,13 +259,20 @@ const credentialChange = async ({ secretsService }, row, value) => {
  * @param {AccountsDeps} deps - The store, transactor and secrets service
  * @param {string} id - The account id
  * @param {z.input<typeof updateSchema>} patch - The fields to change
+ * @param {import('./types.d.ts').Actor & {via:string}} [actor] - Authenticated credential editor
  * @returns {Promise<Account>} The updated account
  */
-const update = async (deps, id, patch) => {
+const update = async (deps, id, patch, actor) => {
   const data = parseInput(updateSchema, patch, 'account update');
 
   await deps.tx.run(async () => {
-    const row = await getRow(deps, id);
+    const row = await deps.store.get(
+      `SELECT * FROM accounts WHERE id = ?${forUpdate(deps.store)}`,
+      [id]
+    );
+    if (!row) {
+      throw notFound(`account ${id} not found`);
+    }
     /** @type {[string, SqlValue | undefined][]} */
     const fields = [
       ['label = ?', data.label],
@@ -292,6 +306,17 @@ const update = async (deps, id, patch) => {
       );
     }
 
+    if (data.secret && actor?.personId) {
+      const current = await getRow(deps, id);
+      await record(deps, {
+        actor: actor.by,
+        actorPersonId: actor.personId,
+        via: actor.via,
+        target: id,
+        action: 'account.credential.replace',
+        data: { revision: current.credential_revision },
+      });
+    }
     if (data.secret !== undefined) {
       await forgetAccountWindows(deps, id);
     }

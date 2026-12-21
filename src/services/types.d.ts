@@ -50,9 +50,12 @@ import type { createWebSessionsService } from './web-sessions.mjs';
 
 export type * from './chat-models.d.ts';
 export type * from './models.d.ts';
+export type { ApprovalsDeps } from './decision-types.d.ts';
 
 export interface ApprovalDecision {
   reviewChoice?: 'land' | 'another' | 'three' | 'sweep';
+  option?: string;
+  note?: string;
   /** Only the REST guard can attest to an interactive confirmation. */
   passkeyConfirmed?: boolean;
   principal?: string;
@@ -296,6 +299,9 @@ export interface Services extends ReviewServices {
   logs: LogsService;
   webSessions: WebSessionsService;
   kv: KvService;
+  withNotificationLock: ReturnType<
+    typeof import('./notification-lock.mjs').createNotificationLock
+  >;
   leases: LeasesService;
   health: {
     ping(): Promise<void>;
@@ -369,21 +375,11 @@ export interface AccountsDeps extends ServiceDeps {
   testers: Map<string, AccountTester>;
 }
 
-export interface RequestDeps extends JobsDeps {
-  settings: SettingsService;
-  approvals: ApprovalsService;
-  audit: AuditService;
-}
+export type { RequestDeps } from './request-types.d.ts';
 
 export interface JobsDeps extends ServiceDeps {
   paths: Paths;
   projects: ProjectsService;
-}
-
-export interface ApprovalsDeps extends ServiceDeps, Pick<Services, 'kv'> {
-  settings: SettingsService;
-  projects: ProjectsService;
-  pollMs: number;
 }
 
 export interface QueueDeps extends ServiceDeps {

@@ -1,4 +1,5 @@
 import { MAX_LISTED, NUDGES_BEFORE_RESTART } from './constants.mjs';
+import { recordAnswers } from './decisions.mjs';
 import {
   hasPendingWork,
   HEARTBEAT_TEXT,
@@ -291,9 +292,7 @@ export const sendWake = async (driver, action, planned) => {
       }
       // Measure the final response interval from confirmation.
       runtime.guard.lastNudgeAt = runtime.clock.now();
-      for (const ref of action.approvalRefs) {
-        runtime.decidedApprovals.delete(ref);
-      }
+      await recordAnswers(runtime, action.approvalRefs);
     }
     await runtime.logNudge({
       reason: action.type === 'nudge' ? 'work' : 'heartbeat',

@@ -707,6 +707,50 @@ describe('API server', () => {
     assert.equal(approved.state, 'approved');
   });
 
+  for (const action of ['reply', 'close', 'reopen']) {
+    it(`honors an orchestrator claim on request ${action}`, async () => {
+      const credentials = await d.services.tokens.create({
+        label: 'second',
+        role: 'orchestrator',
+        scope: 'orchestrator:second',
+      });
+      const request = await d.services.requests.post({
+        source: 'mcp',
+        fromLabel: 'worker',
+        text: 'Question for main',
+      });
+      if (action === 'reopen') {
+        await d.services.requests.close(request.id, { by: 'main' });
+      }
+      const name = `orchestrator.claim:request:${request.id}`;
+      const { acquired, lease } = await d.services.leases.acquire(
+        name,
+        'main',
+        60_000
+      );
+      assert.ok(acquired && lease);
+      const path = `/api/v1/requests/${request.id}/${action}`;
+      const options = {
+        token: credentials.token,
+        method: 'POST',
+        ...(action === 'reply' && {
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ text: 'Answer' }),
+        }),
+      };
+      const original = await d.services.requests.get(request.id);
+      const denied = await d.httpFetch(path, options);
+      const conflict = await expectJson(denied, 409);
+      assert.match(conflict.error.message, /handled by orchestrator main/);
+      const unchanged = await d.services.requests.get(request.id);
+      assert.deepEqual(unchanged, original);
+
+      await d.services.leases.release(name, 'main', lease.epoch);
+      const accepted = await d.httpFetch(path, options);
+      await expectJson(accepted, action === 'reply' ? 201 : 200);
+    });
+  }
+
   it('handles requests, approvals and people', async () => {
     const posted = await d.adminFetch('/api/v1/requests', {
       method: 'POST',

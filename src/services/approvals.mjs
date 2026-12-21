@@ -1,11 +1,10 @@
-import { ID_PREFIX } from '#core/constants.mjs';
-import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
-import { newApprovalRef, newId } from '#core/ids.mjs';
+import { can, projectResource } from '#access/index.mjs';
+import { conflict, forbidden } from '#core/errors.mjs';
 
+import { create } from './approval-create.mjs';
 import { checkSelfDecision } from './approval-decision.mjs';
 import { expireRow, expireDue, waitFor } from './approval-expiry.mjs';
-import { createApprovalSchema, scrubApproval } from './approval-input.mjs';
-import { personId, projectOf } from './approval-query.mjs';
+import { projectOf } from './approval-query.mjs';
 import {
   toApproval,
   getRow,
@@ -16,22 +15,21 @@ import {
   findByMessage,
   countPending,
 } from './approval-read.mjs';
+import { personPrincipal } from './audit.mjs';
 import {
-  APPROVAL_LONG_REF_LENGTH,
   APPROVAL_POLL_MS,
-  APPROVAL_REF_ATTEMPTS,
-  APPROVAL_SHORT_REF_ATTEMPTS,
-  APPROVAL_SHORT_REF_LENGTH,
   CATALOG_APPROVAL_KINDS as catalog,
-  SYSTEM_APPROVAL_KINDS,
 } from './constants.mjs';
+import { createDecision } from './decision-create.mjs';
+import { isDecision, mayChoose } from './decision-input.mjs';
+import { applyChoice, choiceOf } from './decision-result.mjs';
+import { decisionAnswers, recordDecisionWake } from './decision-wake.mjs';
+import { reviewAllowance, staleDecisions } from './decisions.mjs';
 import { assertLandDecision } from './land-decision.mjs';
-import { may } from './permissions.mjs';
 import { settleRequest } from './request-thread.mjs';
 import { assertOwnerChoice } from './review/owner.mjs';
-import { bindOperations, parseInput, toJson } from './utils.mjs';
+import { bindOperations, toJson } from './utils.mjs';
 
-/** @import { z } from 'zod' */
 /**
  * @import {
  *   Actor,
@@ -40,149 +38,31 @@ import { bindOperations, parseInput, toJson } from './utils.mjs';
  *   ApprovalsDeps,
  *   ApprovalsService,
  *   ServiceDeps,
+ *   QueueService,
+ *   SettingsService,
  * } from './types.d.ts'
  */
 
 /**
- * Kinds Vespiary files and later acts on. Nobody else may create one, so what
- * humans approve under such a kind is always Vespiary's own wording of the
- * action, never a caller's.
- */
-const SYSTEM_KINDS = new Set(SYSTEM_APPROVAL_KINDS);
-
-/**
- * Picks a ref no approval uses yet: short ones first, longer ones once those
- * keep colliding.
- *
- * @param {ServiceDeps} deps - The store
- * @returns {Promise<string>} The ref
- */
-const uniqueRef = async ({ store }) => {
-  for (let attempt = 0; attempt < APPROVAL_REF_ATTEMPTS; attempt++) {
-    const ref = newApprovalRef(
-      attempt < APPROVAL_SHORT_REF_ATTEMPTS
-        ? APPROVAL_SHORT_REF_LENGTH
-        : APPROVAL_LONG_REF_LENGTH
-    );
-    const existing = await store.get('SELECT id FROM approvals WHERE ref = ?', [
-      ref,
-    ]);
-
-    if (!existing) {
-      return ref;
-    }
-  }
-
-  throw conflict('could not allocate an approval ref');
-};
-
-/**
- * Rejects a job id that does not exist.
- *
- * @param {ServiceDeps} deps - The store
- * @param {string | null | undefined} jobId - The job the approval is for
- * @returns {Promise<void>}
- */
-const assertJobExists = async ({ store }, jobId) => {
-  if (!jobId) {
-    return;
-  }
-
-  const job = await store.get('SELECT id FROM jobs WHERE id = ?', [jobId]);
-
-  if (!job) {
-    throw notFound(`job ${jobId} not found`);
-  }
-};
-
-/**
- * Files an approval for humans to decide.
- *
- * @param {ApprovalsDeps} deps - The store, transactor, clock and settings
- * @param {z.input<typeof createApprovalSchema>} input - What needs approving
- * @param {{ system?: boolean, escalatedBy?: string }} [origin] - Trusted
- * daemon context for a reserved kind or an escalated decision
- * @returns {Promise<Approval>} The pending approval
- */
-const create = async (deps, input, origin = {}) => {
-  const { store, tx, clock, settings } = deps;
-  const data = parseInput(createApprovalSchema, input, 'approval');
-
-  if (SYSTEM_KINDS.has(data.kind) && !origin.system) {
-    throw invalid(`approval kind ${data.kind} is reserved for Vespiary itself`);
-  }
-
-  if (data.kind === 'land' && !data.detail.queue) {
-    throw forbidden('Unbound Land requests are disabled');
-  }
-  if (!origin.system) {
-    scrubApproval(data);
-  }
-  await assertJobExists(deps, data.jobId);
-
-  const messaging = await settings.get('messaging');
-  const timeoutMs = (data.timeoutSec ?? messaging.approvals.timeoutSec) * 1000;
-  const id = newId(ID_PREFIX.approval);
-
-  await tx.run(async () => {
-    const ref = await uniqueRef(deps);
-    const now = clock.now();
-
-    await store.run(
-      `INSERT INTO approvals (id, ref, kind, summary, detail, requested_by, requester_id, escalated_by, session_id, job_id, state, created_at,
-         expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
-      [
-        id,
-        ref,
-        data.kind,
-        data.summary,
-        toJson(data.detail),
-        data.requestedBy,
-        data.requesterId ?? data.requestedBy,
-        origin.escalatedBy ?? null,
-        data.sessionId ?? null,
-        data.jobId ?? null,
-        now,
-        now + timeoutMs,
-      ]
-    );
-    await tx.append(
-      'approval.requested',
-      { kind: 'approval', id },
-      {
-        approvalId: id,
-        ref,
-        kind: data.kind,
-        summary: data.summary,
-        requestedBy: data.requestedBy,
-        jobId: data.jobId ?? null,
-        expiresAt: now + timeoutMs,
-      }
-    );
-  });
-
-  return get(deps, id);
-};
-
-/**
  * Records a decision on a pending approval, inside the caller's transaction.
  *
- * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {ApprovalsDeps} deps - The store, transactor and clock
  * @param {Approval} approval - The pending approval
  * @param {ApprovalDecision} decision - The decision
+ * @param {string|null} reviewSeriesId - Bound review series
  * @returns {Promise<void>}
  */
-const recordDecision = async (deps, approval, decision) => {
+const recordDecision = async (deps, approval, decision, reviewSeriesId) => {
   const { store, tx, clock } = deps;
   const state = decision.approve ? 'approved' : 'denied';
   const result = await store.run(
-    `UPDATE approvals SET state = ?, decided_by = ?, decided_via = ?, decider_person_id = ?, decided_at = ?, detail = ?
+    `UPDATE approvals SET state = ?, decided_by = ?, decided_via = ?, decider_person_id = ?, decided_at = ?, detail = ?, decision_key = NULL
      WHERE id = ? AND state = 'pending'`,
     [
       state,
       decision.by,
       decision.via,
-      personId(decision.principal),
+      personPrincipal(decision.principal),
       clock.now(),
       toJson(
         approval.kind === 'approval'
@@ -202,7 +82,11 @@ const recordDecision = async (deps, approval, decision) => {
     throw conflict(`approval ${approval.ref} was decided concurrently`);
   }
 
-  await settleRequest(deps, approval.ref, state, decision.by);
+  const choice = choiceOf(approval, decision);
+  await settleRequest(deps, approval.ref, state, { by: decision.by, choice });
+  if (isDecision(approval)) {
+    await applyChoice(deps, approval, choice, { ...decision, reviewSeriesId });
+  }
   await tx.append(
     'approval.decided',
     { kind: 'approval', id: approval.id },
@@ -214,6 +98,7 @@ const recordDecision = async (deps, approval, decision) => {
       state,
       by: decision.by,
       via: decision.via,
+      ...(choice && { option: choice.option }),
       jobId: approval.jobId,
     }
   );
@@ -231,12 +116,15 @@ const recordDecision = async (deps, approval, decision) => {
  */
 const assertMayDecide = async (deps, approval, decision) => {
   assertLandDecision(approval, decision);
-  if (catalog.includes(approval.kind) && !decision.roles.includes('owner')) {
+  if (isDecision(approval) && !mayChoose(decision)) {
+    throw forbidden('Only owners and admins can answer decisions');
+  }
+  if (catalog.includes(approval.kind) && !can(decision, 'instance.owner')) {
     throw forbidden('Only owners can decide catalog approvals');
   }
   const project = await projectOf(deps, approval);
 
-  if (!may(decision, 'approve', { project })) {
+  if (!can(decision, 'job.approve', projectResource(project))) {
     throw forbidden(
       `${decision.by} may not decide approvals ${project ? `for ${project.name}` : 'outside their projects'}`
     );
@@ -249,13 +137,13 @@ const assertMayDecide = async (deps, approval, decision) => {
  * approvers, or whoever their own permissions allow); one found expired is
  * marked so and refused.
  *
- * @param {ApprovalsDeps} deps - The store, transactor, clock and project settings
+ * @param {ApprovalsDeps} deps - The approvals and queue dependencies
  * @param {string} ref - The ref (any case) or id
  * @param {ApprovalDecision} decision - The decision and who took it
  * @returns {Promise<Approval & { selfDecision: boolean }>} The decision and its audit flag
  */
 const decide = async (deps, ref, decision) => {
-  if (!may(decision, 'approve')) {
+  if (!can(decision, 'job.approve')) {
     throw forbidden('only owners and approvers can decide approvals');
   }
 
@@ -278,7 +166,7 @@ const decide = async (deps, ref, decision) => {
     const selfDecision = checkSelfDecision(approval, row, decision);
 
     await assertOwnerChoice(deps, approval, decision);
-    await recordDecision(deps, approval, decision);
+    await recordDecision(deps, approval, decision, row.review_series_id);
 
     return { id: approval.id, selfDecision };
   });
@@ -305,15 +193,20 @@ export const cancel = async (deps, idOrRef, actor) => {
 
   await tx.run(async () => {
     const result = await store.run(
-      "UPDATE approvals SET state = 'cancelled', decided_by = ?, decider_person_id = ?, decided_at = ? WHERE id = ? AND state = 'pending'",
-      [actor.by, actor.personId ?? null, clock.now(), approval.id]
+      "UPDATE approvals SET state = 'cancelled', decided_by = ?, decider_person_id = ?, decided_at = ?, decision_key = NULL WHERE id = ? AND state = 'pending'",
+      [
+        actor.by,
+        actor.personId ?? personPrincipal(actor.principal),
+        clock.now(),
+        approval.id,
+      ]
     );
 
     if (result.changes === 0) {
       throw conflict(`approval ${approval.ref} is not pending`);
     }
 
-    await settleRequest(deps, approval.ref, 'cancelled', actor.by);
+    await settleRequest(deps, approval.ref, 'cancelled', actor);
     await tx.append(
       'approval.decided',
       { kind: 'approval', id: approval.id },
@@ -336,14 +229,14 @@ export const cancel = async (deps, idOrRef, actor) => {
  * agrees, over chat or the dashboard.
  *
  * @param {ServiceDeps} deps - The store, transactor, clock and event bus
- * @param {Pick<ApprovalsDeps,'settings'|'projects'|'kv'>} services - Current project and swarm settings
+ * @param {{ settings: SettingsService, projects: ApprovalsDeps['projects'], kv: ApprovalsDeps['kv'], queue: ApprovalsDeps['queue'], verifyTerms: ApprovalsDeps['verifyTerms'] }} services - Settings and queue
  * @param {{ pollMs?: number }} [options] - How often `waitFor` re-reads the
  * row
  * @returns The approvals service
  */
 export const createApprovalsService = (
   deps,
-  { settings, projects, kv },
+  { settings, projects, kv, queue, verifyTerms },
   options = {}
 ) =>
   bindOperations(
@@ -352,11 +245,18 @@ export const createApprovalsService = (
       settings,
       projects,
       kv,
+      queue,
+      verifyTerms,
       pollMs: options.pollMs ?? APPROVAL_POLL_MS,
     },
     {
       get,
       create,
+      createDecision,
+      reviewAllowance,
+      staleDecisions,
+      decisionAnswers,
+      recordDecisionWake,
       list,
       pending,
       decide,

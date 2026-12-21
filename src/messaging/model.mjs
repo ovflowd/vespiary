@@ -1,9 +1,8 @@
 import { z } from 'zod';
 
+import { can } from '#access/index.mjs';
+import { NOTIFICATION_TEXT_LIMIT } from '#core/constants.mjs';
 import { TRUSTED_ROLES } from '#services/constants.mjs';
-import { may } from '#services/permissions.mjs';
-
-import { NOTIFICATION_CHARS } from './constants.mjs';
 
 /** @import { Person } from '#services/types.d.ts' */
 
@@ -85,7 +84,7 @@ export const NOTIFY_KINDS = /** @type {const} */ ([
  */
 export const notifySchema = z.strictObject({
   kind: z.enum(NOTIFY_KINDS).default('info'),
-  text: z.string().trim().min(1).max(NOTIFICATION_CHARS),
+  text: z.string().trim().min(1).max(NOTIFICATION_TEXT_LIMIT),
   to: z.array(z.string().trim().min(1).max(64)).max(32).default([]),
   dm: z.boolean().default(false),
   channel: z.string().min(1).max(64).nullable().default(null),
@@ -112,7 +111,7 @@ export const isTrusted = person =>
  * permissions
  * @returns {boolean} True when they may approve somewhere
  */
-export const mayApprove = person => may(person, 'approve');
+export const mayApprove = person => can(person, 'job.approve');
 
 /**
  * Tells whether a person holds the owner role.
@@ -120,7 +119,7 @@ export const mayApprove = person => may(person, 'approve');
  * @param {{ roles: readonly string[] }} person - Person with their roles
  * @returns {boolean} True for owners
  */
-export const isOwner = person => person.roles.includes('owner');
+export const isOwner = person => can(person, 'instance.owner');
 
 /**
  * The product name of a platform, as people know it.

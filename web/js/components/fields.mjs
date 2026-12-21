@@ -51,6 +51,7 @@ export const Field = ({ label, hint, error, children, required }) => {
  * @property {string} [type] - Input type, `text` by default
  * @property {string} [placeholder] - Placeholder text
  * @property {boolean} [required] - Marks the field as required
+ * @property {boolean} [disabled] - Disables editing
  * @property {string} [autocomplete] - Autocomplete hint, `off` by default
  * @property {boolean} [multiline] - A textarea instead of an input
  * @property {number} [rows] - Rows of the textarea
@@ -88,6 +89,7 @@ export const TextField = props => {
             class=${mono}
             rows=${props.rows ?? 5}
             value=${props.value}
+            disabled=${props.disabled}
             placeholder=${props.placeholder}
             spellcheck=${props.spellcheck ?? true}
             onInput=${onInput}
@@ -100,6 +102,7 @@ export const TextField = props => {
             max=${props.max}
             step=${props.step}
             value=${props.value}
+            disabled=${props.disabled}
             placeholder=${props.placeholder}
             autocomplete=${props.autocomplete ?? 'off'}
             inputmode=${props.inputmode}

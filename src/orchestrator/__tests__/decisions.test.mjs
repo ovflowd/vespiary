@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+
+import { createTestServices } from '#test/services.mjs';
+
+import { detectDecision, ownerQuestion } from '../decisions.mjs';
+import { nudgeText } from '../messages.mjs';
+/** @import { OrchestratorRuntime } from '../runtime.mjs' */
+
+it('detects an unresolved decision at the end of the assistant turn', () => {
+  for (const text of [
+    'The checks are green. Extend the usage refresh review cap by one round?',
+    'The checks are green.\n\nShould I land the tested commit?',
+    'Waiting for Claudio to decide.',
+    'Your decision is needed before release.',
+    'Waiting for the owner.',
+    'Claudio, which of the two branches should win?',
+  ]) {
+    assert.ok(ownerQuestion(text), text);
+  }
+  for (const text of [
+    'What should we do? I filed a decision in Approvals.',
+    '> Should I land?',
+    'The test covers the string:\n\n```text\nShould I land?\n```',
+    'Still waiting for the checks to pass.',
+    'Release pending. The issue is parked.',
+    '[tool decision_request]',
+    'Which environment did you deploy to?',
+    'Can you share the failing log?',
+    'What error do you see?',
+    'Waiting for you to confirm the version.',
+  ]) {
+    assert.equal(ownerQuestion(text), null, text);
+  }
+});
+
+it('includes the chosen option and note in the orchestrator wake', () => {
+  const wake = nudgeText({
+    jobs: [],
+    requests: [],
+    approvals: [
+      {
+        state: 'approved',
+        ref: 'K7Q2',
+        summary: 'Release window',
+        decision: true,
+        choice: 'Tuesday',
+        note: 'After the freeze.',
+      },
+    ],
+  });
+  assert.match(wake, /"choice":"Tuesday","note":"After the freeze\."/u);
+});
+
+it('files a missed question once per completed turn and records its origin', async () => {
+  await using t = await createTestServices();
+  const identity = { actor: 'token:orchestrator' };
+  const runtime = /** @type {OrchestratorRuntime} */ (
+    /** @type {unknown} */ ({
+      id: 'main',
+      identity,
+      services: t.services,
+      log: console,
+      kvSet: (/** @type {string} */ key, /** @type {unknown} */ value) =>
+        t.services.kv.set('orchestrator', key, value),
+    })
+  );
+  const reply = {
+    text: 'Extend the usage refresh review cap by one round?',
+    turn: 'turn-1',
+  };
+  await detectDecision(runtime, reply);
+  const [first] = await t.services.approvals.pending();
+  assert.ok(first);
+  assert.equal(first.detail.detected, true);
+  assert.equal(first.detail.context, reply.text);
+
+  await t.services.approvals.cancel(first.ref, { by: 'Owner' });
+  await detectDecision(runtime, reply);
+  const pending = await t.services.approvals.pending();
+  assert.deepEqual(pending, []);
+
+  await detectDecision(runtime, { ...reply, turn: 'turn-2' });
+  const [second] = await t.services.approvals.pending();
+  assert.notEqual(second?.ref, first.ref);
+});
+
+it('leaves a plain question for a requester alone but files an owner question at the end of a turn', async () => {
+  await using t = await createTestServices();
+  const runtime = /** @type {OrchestratorRuntime} */ (
+    /** @type {unknown} */ ({
+      id: 'main',
+      identity: { actor: 'token:orchestrator' },
+      services: t.services,
+      log: console,
+      kvSet: (/** @type {string} */ key, /** @type {unknown} */ value) =>
+        t.services.kv.set('orchestrator', key, value),
+    })
+  );
+  await detectDecision(runtime, {
+    text: 'I replied to the requester.\n\nWhich environment did you deploy to?',
+    turn: 'turn-1',
+  });
+  const none = await t.services.approvals.pending();
+  assert.deepEqual(none, []);
+  await detectDecision(runtime, {
+    text: 'The checks are green.\n\nShould I land the tested commit?',
+    turn: 'turn-2',
+  });
+  const [filed] = await t.services.approvals.pending();
+  assert.ok(filed);
+  assert.equal(filed.detail.detected, true);
+});

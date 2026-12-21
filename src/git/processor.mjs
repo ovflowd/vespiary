@@ -3,6 +3,7 @@ import { scrubText } from '#core/scrub.mjs';
 
 import { compare, validateIntegration } from './evidence.mjs';
 import { UnknownSwap, approver, remote, ciReady } from './land.mjs';
+import { requestLanding } from './landing-decision.mjs';
 import { control, nextEntry, readLane, reviewed, saveLane } from './merge.mjs';
 import { saveOutcome, deliver } from './queue-audit.mjs';
 import { leaseKey, leased } from './queue-lease.mjs';
@@ -143,6 +144,7 @@ async function advance(ctx, p, work) {
       return;
     }
   }
+  await requestLanding(ctx, p, work, policy);
   const who = approver(
     lane,
     e,

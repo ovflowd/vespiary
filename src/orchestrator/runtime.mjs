@@ -76,6 +76,8 @@ export class OrchestratorRuntime {
   /** @type {Map<string, DecidedApproval>} */
   decidedApprovals = new Map();
 
+  lastDetectedDecision = '';
+
   #guardSaved = '';
 
   /**
@@ -621,6 +623,9 @@ export class OrchestratorRuntime {
     const now = this.clock.now();
     const requests = await this.services.requests.unanswered(0);
     const jobs = await this.services.jobs.unacked({ limit: 50 });
+    const answers = await this.services.approvals.decisionAnswers(
+      this.identity.actor
+    );
     const creators = new Map(jobs.map(job => [job.id, job.createdBy]));
     const all = {
       requests: requests.map(request => ({
@@ -634,10 +639,12 @@ export class OrchestratorRuntime {
         state: job.state,
         title: job.title,
       })),
-      approvals: this.decidedApprovals
-        .values()
-        .map(({ ref, state, summary }) => ({ ref, state, summary }))
-        .toArray(),
+      approvals: [
+        ...answers,
+        ...this.decidedApprovals
+          .values()
+          .map(({ ref, state, summary }) => ({ ref, state, summary })),
+      ],
     };
 
     return this.coordinator.share(this.id, all, creators);

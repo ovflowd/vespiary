@@ -62,9 +62,9 @@ export async function createHarness(options = {}) {
   }
   let leader = true;
   await t.services.settings.update('messaging', {
-    channels: options.channels ?? [
-      { id: 'wa', platform: 'whatsapp', group: GROUP },
-    ],
+    channels: (
+      options.channels ?? [{ id: 'wa', platform: 'whatsapp', group: GROUP }]
+    ).map(channel => ({ dm: true, ...channel })),
     ...options.messaging,
   });
   const ctx = {

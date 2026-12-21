@@ -391,6 +391,7 @@ const grantCode = async ({ ctx, store }, { auth, client, pending, chosen }) => {
   });
   await ctx.services.audit.record({
     actor: auth.actor,
+    actorPersonId: auth.personId,
     via: 'web',
     action: 'oauth.authorize',
     target: client.id,
@@ -445,6 +446,7 @@ export const answerConsent = async ({ ctx, store }, request, reply) => {
   if (form.decision !== 'approve') {
     await ctx.services.audit.record({
       actor: auth.actor,
+      actorPersonId: auth.personId,
       via: 'web',
       action: 'oauth.deny',
       target: client.id,

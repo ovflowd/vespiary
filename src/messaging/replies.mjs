@@ -9,6 +9,7 @@ import {
   REQUEST_MESSAGE_NAMESPACE,
   WEB_CHANNEL_ID,
 } from './constants.mjs';
+import { guardReply, lookupRecipient } from './direct-message.mjs';
 import { identityOn } from './model.mjs';
 import { createCoalescedRunner } from './utils.mjs';
 import { canUseWebChat } from './web-chat.mjs';
@@ -37,29 +38,6 @@ import { canUseWebChat } from './web-chat.mjs';
  */
 
 /**
- * Looks a person up, treating one deleted since as unknown.
- *
- * @param {Services} services - People access
- * @param {string | null} personId - Person id, if the request had one
- * @returns {Promise<Person | null>} The person, or null
- */
-const personOf = async (services, personId) => {
-  if (!personId) {
-    return null;
-  }
-
-  try {
-    return await services.people.get(personId, { idOnly: true });
-  } catch (error) {
-    if (hasErrorCode(error, 'E_NOT_FOUND')) {
-      return null;
-    }
-
-    throw error;
-  }
-};
-
-/**
  * Sends a reply to the private chat it came from, and remembers it as the
  * context for their answer.
  *
@@ -69,10 +47,21 @@ const personOf = async (services, personId) => {
  * @returns {Promise<{ messageId: string } | 'drop'>} Drop when the person cannot be reached on
  * this platform
  */
-const sendDirect = async ({ services, hub, clock }, target, reply) => {
-  const { runtime, platform, person, platformId } = target;
+const sendDirect = async (deps, target, reply) => {
+  const { services, hub, clock } = deps;
+  const { runtime, platform, person } = target;
+  const direct = reply.chatKind === 'dm';
+  const visibility = { projectId: reply.projectId ?? undefined };
+  const origin = await services.kv.get(
+    REQUEST_MESSAGE_NAMESPACE,
+    reply.requestId
+  );
+  const platformId =
+    origin?.channelId === runtime.id
+      ? (origin?.platformId ?? target.platformId)
+      : target.platformId;
 
-  if (!platformId) {
+  if (!person || !platformId || (!direct && !runtime.config.dm)) {
     return 'drop';
   }
 
@@ -82,25 +71,31 @@ const sendDirect = async ({ services, hub, clock }, target, reply) => {
     header: false,
   });
 
+  const dispatch = guardReply(deps, {
+    person,
+    runtime,
+    destination: platformId,
+    visibility,
+    deferred: true,
+  });
   const sent = await platform.sendDm({
+    ...visibility,
+    dispatch,
     to: platformId,
-    chatId: reply.chatId,
-    projectId: reply.projectId ?? undefined,
+    chatId: direct ? reply.chatId : null,
     text,
     requestId: reply.requestId,
   });
 
-  if (person) {
-    await services.kv.set(DM_CONTEXT_NAMESPACE, `${runtime.id}:${person.id}`, {
-      at: clock.now(),
-      kind: 'info',
-      // Follow-up requests have no project scope. Clear any previous context.
-      text:
-        reply.projectId === null
-          ? reply.text.slice(0, DM_CONTEXT_STORED_CHARS)
-          : '',
-    });
-  }
+  await services.kv.set(DM_CONTEXT_NAMESPACE, `${runtime.id}:${person.id}`, {
+    at: clock.now(),
+    kind: 'info',
+    // Follow-up requests have no project scope. Clear any previous context.
+    text:
+      reply.projectId === null
+        ? reply.text.slice(0, DM_CONTEXT_STORED_CHARS)
+        : '',
+  });
 
   return sent;
 };
@@ -154,6 +149,30 @@ const canReadReply = async (services, person, projectId) => {
 };
 
 /**
+ * Checks that the person is still reachable and allowed to read the reply.
+ *
+ * @param {RelayDeps['services']} services - Current people and projects
+ * @param {Platform} platform - The connected adapter
+ * @param {PendingReply} reply - The reply
+ * @returns {Promise<{ person: Person | null } | 'drop' | 'later'>} The
+ * recipient, or what the sweep does with the reply instead
+ */
+const recipientOf = async (services, platform, reply) => {
+  const person = await lookupRecipient(services, reply.personId);
+  if (reply.personId && !person) {
+    return 'drop';
+  }
+  if (reply.source === 'web' && platform.platform !== 'web') {
+    return 'later';
+  }
+  if (platform.platform === 'web' && (!person || !canUseWebChat(person))) {
+    return 'drop';
+  }
+  const visible = await canReadReply(services, person, reply.projectId);
+  return visible ? { person } : 'drop';
+};
+
+/**
  * Sends one reply back to its chat.
  *
  * @param {RelayDeps} deps - Relay dependencies
@@ -179,27 +198,19 @@ const deliver = async (deps, reply) => {
     return 'later';
   }
 
-  const person = await personOf(services, reply.personId);
-  if (reply.personId && !person) {
-    return 'drop';
+  const recipient = await recipientOf(services, platform, reply);
+  if (typeof recipient === 'string') {
+    return recipient;
   }
-  if (reply.source === 'web' && platform.platform !== 'web') {
-    return 'later';
-  }
-  if (platform.platform === 'web' && (!person || !canUseWebChat(person))) {
-    return 'drop';
-  }
-  const visible = await canReadReply(services, person, reply.projectId);
-  if (!visible) {
-    return 'drop';
-  }
+  const { person } = recipient;
   const target = {
     runtime,
     platform,
     person,
     platformId: identityOn(person, runtime.config.platform),
   };
-  const send = reply.chatKind === 'dm' ? sendDirect : sendToGroup;
+  const send =
+    reply.chatKind === 'dm' || reply.projectId ? sendDirect : sendToGroup;
   const outcome = await send(deps, target, reply);
 
   if (outcome !== 'drop') {
@@ -320,8 +331,8 @@ const sweepOnce = async deps => {
 
 /**
  * The orchestrator answers a chat message by replying on its request; the
- * answer goes back to the same chat: a DM stays a DM, a group answer mentions
- * only the asker and quotes their message. Each reply is sent once; a failed
+ * answer goes back privately when scoped to a project or sent from a DM.
+ * Other group answers mention only the asker and quote their message. A failed
  * send stays undelivered and is retried on the next sweep, unless the platform
  * refused it for good (E_FORBIDDEN: the person blocked the bot or left the
  * group), which drops it.

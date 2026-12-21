@@ -1,20 +1,33 @@
-import { hasErrorCode } from '#core/errors.mjs';
-import { deliverySchema, notifications } from '#services/notifications.mjs';
-import { listensTo } from '#services/permissions.mjs';
+import { isDeepStrictEqual } from 'node:util';
+
+import { NOTIFICATION_TEXT_LIMIT } from '#core/constants.mjs';
+import { forbidden } from '#core/errors.mjs';
+import {
+  deliverySchema,
+  digestBatch,
+  digestLine,
+  inboxOf,
+} from '#services/notifications.mjs';
+import { effectivePermissions, listensTo } from '#services/permissions.mjs';
 import { readableProjects } from '#services/read-scope.mjs';
 
+import {
+  dmOn,
+  guardDispatch,
+  lookupRecipient,
+  verifiedDestination,
+} from './direct-message.mjs';
+import { BODY_LIMITS } from './format.mjs';
 import { identityOn } from './model.mjs';
-import { dmOn } from './notifier.mjs';
-import { internalNotifySchema } from './outbox.mjs';
-import { WebPlatform } from './platforms/web.mjs';
-import { canUseWebChat } from './web-chat.mjs';
+import { enqueueInternal, internalNotifySchema } from './outbox.mjs';
+import { channelsWithWeb } from './web-chat.mjs';
 
 /** @import {ChannelRuntime, HubDeps} from './types.d.ts' */
-/** @import {Item} from '#services/notification-sources.mjs' */
+/** @import {DispatchDm} from './direct-message.d.ts' */
 /** @import {Person} from '#services/types.d.ts' */
 
 /**
- * Equal hours turn off the quiet period. Hours use UTC across all nodes.
+ * Equal times disable quiet hours. All three values use the same UTC unit.
  * @param {number} start - First quiet hour
  * @param {number} end - First audible hour
  * @param {number} hour - Current UTC hour
@@ -23,41 +36,22 @@ import { canUseWebChat } from './web-chat.mjs';
 export const quiet = (start, end, hour) =>
   start > end ? hour >= start || hour < end : hour >= start && hour < end;
 
-/**
- * Resolve the same personal visibility used by the dashboard.
- * @param {HubDeps['services']} services - Current data
- * @param {Person} person - Current recipient
- * @param {string} owner - Preference key
- * @param {number} now - Clock
- * @returns Scoped inbox
- */
-const inboxOf = async (services, person, owner, now) => {
-  const projectIds = await readableProjects(services.projects, person);
-  return notifications(
-    services,
-    {
-      owner,
-      projectIds,
-      personId: projectIds ? person.id : undefined,
-      admin: person.roles.includes('owner'),
-    },
-    now,
-    { cursor: 0, limit: 500 }
-  );
-};
+const platforms = /** @type {const} */ (['web', 'telegram', 'discord']);
 
 /**
- * Identify linked accounts that still need proof from the delivery bot.
+ * Resolve the same permitted bot as the digest, without returning chat IDs.
  * @param {HubDeps['services']} services - Current data
  * @param {string} personId - Signed-in person
- * @returns Platforms awaiting confirmation
+ * @param {{channel:typeof platforms[number], now:number}} [test] - Single private test
  */
-export const unconfirmedChats = async (services, personId) => {
-  const person = await services.people.get(personId);
-  const { channels } = await services.settings.get('messaging');
-  const pending = [];
-  for (const platform of /** @type {const} */ (['telegram', 'discord'])) {
-    const id = identityOn(person, platform);
+export const deliveryStatus = async (services, personId, test) => {
+  const person = await services.people.get(personId, { idOnly: true });
+  const settings = await services.settings.get('messaging');
+  const channels = channelsWithWeb(settings);
+  const connected = [];
+  const offline = [];
+  const unconfirmedChats = [];
+  for (const platform of platforms) {
     const bot = channels.find(
       channel =>
         channel.platform === platform &&
@@ -65,24 +59,53 @@ export const unconfirmedChats = async (services, personId) => {
         channel.dm &&
         listensTo(person, { channelId: channel.id, chatKind: 'dm' })
     );
-    if (id && bot) {
-      const confirmed = await services.people.verifiedDm(person, platform, {
-        channelId: bot.id,
-        id,
+    if (!bot) {
+      continue;
+    }
+    const verified = await verifiedDestination(services, person, bot);
+    if (verified) {
+      const report = await services.eventsLog.latest('messaging.status', {
+        subjectId: bot.id,
       });
-      if (!confirmed) {
-        pending.push(platform);
+      if (report && report.data.status !== 'connected') {
+        offline.push(platform);
+        continue;
       }
+      connected.push(platform);
+      if (test?.channel === platform) {
+        await enqueueInternal(
+          services,
+          {
+            kind: 'test',
+            text: 'Test notification from Vespiary.',
+            recipientIds: [personId],
+            channel: bot.id,
+            dm: true,
+          },
+          test.now
+        );
+      }
+    } else if (platform !== 'web' && identityOn(person, platform)) {
+      unconfirmedChats.push(platform);
     }
   }
-  return pending;
+  if (test && !connected.includes(test.channel)) {
+    throw forbidden('Connect this channel before sending a test.');
+  }
+  return { connected, unconfirmedChats, offline };
+};
+
+/** @param {HubDeps['services']} services - Current data
+ * @param {string} personId - Signed-in person */
+export const unconfirmedChats = async (services, personId) => {
+  const status = await deliveryStatus(services, personId);
+  return status.unconfirmedChats;
 };
 
 /**
- * Resolve a permitted bot and verify its private destination.
  * @param {HubDeps} deps - Messaging
  * @param {Person} person - Current recipient
- * @param {'telegram'|'discord'|'web'} channel - Preferred platform
+ * @param {typeof platforms[number]} channel - Preferred platform
  */
 const privateRuntime = async ({ services, hub }, person, channel) => {
   const runtime = hub
@@ -97,62 +120,112 @@ const privateRuntime = async ({ services, hub }, person, channel) => {
   if (!runtime) {
     return null;
   }
-  if (channel !== 'web') {
-    const verified = await services.people.verifiedDm(person, channel, {
-      channelId: runtime.id,
-      id: identityOn(person, channel),
-    });
-    if (!verified) {
-      return null;
-    }
-  }
-  return runtime;
+  const verified = await verifiedDestination(services, person, runtime.config);
+  return verified ? runtime : null;
 };
 
-/**
- * A recipient may have been removed since the sweep began.
- * @param {HubDeps['services']} services - Current data
- * @param {string} personId - Recipient id
+/** Apply quiet hours and category restrictions independently.
+ * @param {ReturnType<typeof deliverySchema.parse>} prefs - Stored UTC preferences
+ * @param {number} now - Delivery instant
+ * @returns {(row:{kind:string,severity:string,activity?:string})=>boolean} Eligible categories
  */
-const recipient = async (services, personId) => {
-  try {
-    return await services.people.get(personId, { idOnly: true });
-  } catch (error) {
-    if (hasErrorCode(error, 'E_NOT_FOUND')) {
-      return;
-    }
-    throw error;
-  }
-};
-
-/**
- * Web sessions fetch the current inbox on refresh. A stored digest cannot
- * recheck the project and role restrictions of its individual items.
- * @param {HubDeps} deps - Messaging
- * @param {ChannelRuntime} runtime - Recipient's channel
- * @param {Person} person - Current recipient
- * @param {Item[]} pending - New items
- * @returns {Promise<boolean>} Whether delivery succeeded
- */
-const sendDigest = async (deps, runtime, person, pending) => {
-  if (String(runtime.config.platform) === 'web') {
-    if (!(runtime.platform instanceof WebPlatform) || !canUseWebChat(person)) {
+export const deliveryFilter = (prefs, now) => {
+  const date = new Date(now);
+  const silent = quiet(
+    prefs.start * 60 + (prefs.startMinute ?? 0),
+    prefs.end * 60 + (prefs.endMinute ?? 0),
+    date.getUTCHours() * 60 + date.getUTCMinutes()
+  );
+  return row => {
+    const category = row.activity === 'usage' ? 'usage' : row.kind;
+    if (!prefs.kinds.some(kind => kind === category)) {
       return false;
     }
-    runtime.platform.announce(person.id);
-    runtime.stats.sent += 1;
-    return true;
+    if (row.severity === 'critical') {
+      return !silent || prefs.allowCritical === true;
+    }
+    return !silent && !prefs.onlyCritical?.some(kind => kind === category);
+  };
+};
+
+/** @typedef {{
+ * person: Person, channel: typeof platforms[number], runtime: ChannelRuntime,
+ * projectIds: string[] | null, preferences: unknown
+ * }} PreparedDigest */
+
+/**
+ * Discard a prepared digest if its authorization or destination changed.
+ * @param {HubDeps} deps - Leader messaging
+ * @param {PreparedDigest} prepared - The settings and scope used to prepare the digest
+ * @returns {Promise<Person | undefined>} The recipient when delivery is still permitted
+ */
+const revalidate = async (
+  deps,
+  { person, channel, runtime, projectIds, preferences }
+) => {
+  const { services } = deps;
+  const latest = await lookupRecipient(services, person.id);
+  if (!latest) {
+    return;
   }
-  const text = pending
-    .map(row => [row.severity, row.title, row.detail].join(' · '))
-    .join('\n');
-  const sent = await dmOn(
-    deps,
-    runtime,
-    person,
-    internalNotifySchema.parse({ kind: 'info', text, dm: true })
+  const [destination, projects, delivery] = await Promise.all([
+    privateRuntime(deps, latest, channel),
+    readableProjects(services.projects, latest),
+    services.kv.get('notification-delivery', `person:${person.id}`),
+  ]);
+  if (
+    destination === runtime &&
+    isDeepStrictEqual(latest.roles, person.roles) &&
+    isDeepStrictEqual(
+      effectivePermissions(latest),
+      effectivePermissions(person)
+    ) &&
+    isDeepStrictEqual(projects, projectIds) &&
+    isDeepStrictEqual(delivery, preferences)
+  ) {
+    return latest;
+  }
+};
+
+/**
+ * Apply digest preferences and scope at the adapter's submission boundary.
+ * @param {HubDeps} deps - Leader messaging
+ * @param {PreparedDigest} prepared - Settings and scope used to prepare the digest
+ * @param {() => boolean} allowedNow - Whether quiet hours permit delivery
+ * @returns {DispatchDm} The digest guard
+ */
+const digestDispatch = (deps, prepared, allowedNow) =>
+  guardDispatch(deps, {
+    ...prepared,
+    digest: true,
+    allowedNow,
+    /** Recheck this digest's rights and quiet hours. */
+    authorize() {
+      return revalidate(deps, prepared);
+    },
+  });
+
+/**
+ * Sends one digest through the guarded private route.
+ * @param {HubDeps} deps - Leader messaging
+ * @param {PreparedDigest} prepared - The settings and scope used to prepare it
+ * @param {{text:string, keys:string[], prefs:ReturnType<typeof deliverySchema.parse>, pending:{kind:string,severity:string,activity?:string}[]}} batch - The text and its items
+ * @returns {ReturnType<typeof dmOn>} The send outcome
+ */
+const sendBatch = (deps, prepared, { text, keys, prefs, pending }) => {
+  const message = internalNotifySchema.parse({
+    kind: 'info',
+    text,
+    dm: true,
+    notificationKeys: prepared.channel === 'web' ? keys : undefined,
+  });
+  const dispatch = digestDispatch(deps, prepared, () =>
+    pending.every(deliveryFilter(prefs, deps.clock.now()))
   );
-  return sent === 'sent';
+  return dmOn(deps, prepared.runtime, prepared.person, {
+    ...message,
+    dispatch,
+  });
 };
 
 /**
@@ -163,53 +236,53 @@ const sendDigest = async (deps, runtime, person, pending) => {
  * @returns {Promise<void>}
  */
 const deliverPerson = async (deps, personId) => {
-  const { services, clock } = deps;
+  const { services } = deps;
   const owner = `person:${personId}`;
   const raw = await services.kv.get('notification-delivery', owner);
-  const saved = deliverySchema.safeParse(raw);
-  if (!saved.success) {
-    return;
-  }
-  for (const channel of new Set(saved.data.channels)) {
+  const initial = deliverySchema.safeParse(raw).data;
+  for (const channel of new Set(initial?.channels)) {
     const id = `${owner}:${channel}`;
     const previous = await services.kv.get('notification-sent', id);
-    const person = await recipient(services, personId);
+    const person = await lookupRecipient(services, personId);
     if (!person) {
       return;
     }
     const current = await services.kv.get('notification-delivery', owner);
-    const latest = deliverySchema.safeParse(current);
-    if (!latest.success) {
-      return;
-    }
-    const { kinds, channels, start, end } = latest.data;
-    const now = clock.now();
-    if (
-      !kinds.length ||
-      !channels.includes(channel) ||
-      quiet(start, end, new Date(now).getUTCHours())
-    ) {
+    const prefs = deliverySchema.safeParse(current).data;
+    if (!prefs?.kinds.length || !prefs.channels.includes(channel)) {
       continue;
     }
     const runtime = await privateRuntime(deps, person, channel);
     if (!runtime) {
       continue;
     }
-    const { items } = await inboxOf(services, person, owner, now);
+    const now = deps.clock.now();
+    const { items, projectIds } = await inboxOf(services, person, now);
+    const eligible = deliveryFilter(prefs, now);
     const seen = new Set(previous);
-    const pending = items
-      .filter(
-        row =>
-          !row.read && kinds.some(k => k === row.kind) && !seen.has(row.key)
-      )
+    const unsent = items
+      .filter(row => !row.read && eligible(row) && !seen.has(row.key))
       .slice(0, 10);
-    if (!pending.length) {
+    if (!unsent.length) {
       continue;
     }
-    const sent = await sendDigest(deps, runtime, person, pending);
-    if (sent) {
-      const keys = [...seen, ...pending.map(row => row.key)].slice(-1000);
-      await services.kv.set('notification-sent', id, keys);
+    const { text, count } = digestBatch(
+      unsent.map(digestLine),
+      Math.min(BODY_LIMITS[channel], NOTIFICATION_TEXT_LIMIT)
+    );
+    const pending = unsent.slice(0, count);
+    const keys = pending.map(row => row.key);
+    const outcome = await sendBatch(
+      deps,
+      { person, channel, runtime, projectIds, preferences: current },
+      { text, keys, prefs, pending }
+    );
+    if (outcome === 'sent') {
+      await services.kv.set(
+        'notification-sent',
+        id,
+        [...seen, ...keys].slice(-1000)
+      );
     }
   }
 };
@@ -225,7 +298,14 @@ export const deliverInbox = async deps => {
     return;
   }
   const people = await deps.services.people.list();
-  for (const person of people.slice(0, 100)) {
-    await deliverPerson(deps, person.id);
+  for (const person of people) {
+    try {
+      await deliverPerson(deps, person.id);
+    } catch (error) {
+      deps.log.warn(
+        { err: error, personId: person.id },
+        'notification digest failed'
+      );
+    }
   }
 };

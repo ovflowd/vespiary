@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 import { describe, it } from 'node:test';
 
 import * as baileys from '@whiskeysockets/baileys';
+import { MessageRetryManager } from '@whiskeysockets/baileys/lib/Utils/message-retry-manager.js';
 
 import { waitUntil } from '#test/wait.mjs';
 
@@ -13,6 +14,7 @@ import {
   memoryKv,
   platformOptions,
   record,
+  silentLog,
   tick,
 } from './fixtures/fakes.mjs';
 
@@ -595,6 +597,57 @@ describe('whatsapp platform', () => {
     assert.equal(reacted, true);
     assert.equal(sock().sent.at(-1).content.react.key.id, 'IN9');
     await platform.stop();
+  });
+
+  for (const [chatId, expected] of [
+    [`${ALICE}:3@s.whatsapp.net`, `${ALICE}:3@s.whatsapp.net`],
+    [ALICE_LID, ALICE_LID],
+    ['15555550199@s.whatsapp.net', `${ALICE}@s.whatsapp.net`],
+    ['98765432109999@lid', `${ALICE}@s.whatsapp.net`],
+    ['98765432108888@lid', `${ALICE}@s.whatsapp.net`],
+  ]) {
+    it(`only reuses a stored WhatsApp DM address for the linked number: ${chatId}`, async test => {
+      const { platform, sock } = await setup({
+        linked: true,
+        group: null,
+        lids: {
+          [ALICE_LID]: `${ALICE}@s.whatsapp.net`,
+          '98765432109999@lid': '15555550199@s.whatsapp.net',
+        },
+      });
+      test.after(() => platform.stop());
+      await platform.start();
+      sock().open();
+      await platform.sendDm({ to: ALICE, chatId, text: 'Private reply' });
+      assert.equal(sock().sent[0].jid, expected);
+    });
+  }
+
+  it('keeps private sends out of the Baileys retry cache', async test => {
+    const { platform, sock } = await setup({ linked: true, group: null });
+    test.after(() => platform.stop());
+    await platform.start();
+    sock().open();
+    const { config } = sock();
+    const settings = { ...baileys.DEFAULT_CONNECTION_CONFIG, ...config };
+    const manager = settings.enableRecentMessageCache
+      ? new MessageRetryManager(silentLog, settings.maxMsgRetryCount)
+      : undefined;
+    const sent = await platform.sendDm({
+      to: ALICE,
+      text: 'Private alert',
+      dispatch: start => start(),
+    });
+    const [{ jid, content }] = sock().sent;
+    manager?.addRecentMessage(jid, sent.messageId, {
+      conversation: content.text,
+    });
+    const stored = await settings.getMessage({
+      remoteJid: jid,
+      id: sent.messageId,
+    });
+    assert.equal(stored, undefined);
+    assert.equal(manager?.getRecentMessage(jid, sent.messageId), undefined);
   });
 
   it('lists groups and members', async () => {

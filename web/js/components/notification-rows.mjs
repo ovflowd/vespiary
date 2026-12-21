@@ -1,0 +1,171 @@
+import { useState } from 'preact/hooks';
+
+import { api } from '../lib/api.mjs';
+import { inboxOpen as open } from '../lib/chat.mjs';
+import { ago } from '../lib/format.mjs';
+import { useResource } from '../lib/hooks.mjs';
+import { html } from '../lib/html.mjs';
+import { href } from '../lib/router.mjs';
+import { needsSignIn } from './account-status.mjs';
+import { ActionButton } from './buttons.mjs';
+import { Icon } from './icons.mjs';
+import { inlineMarkdown } from './markdown.mjs';
+import { icons, Occurrences } from './notification-controls.mjs';
+import { ProjectLink } from './project-link.mjs';
+import { reviewExisting } from './terms.mjs';
+import { workTitle } from './truncated-text.mjs';
+import { UserLink } from './user-link.mjs';
+
+/** @import {Markup} from '../types.d.ts' */
+/** @import {Entry, Change} from './notifications.mjs' */
+
+const labels = new Map([
+  ['approval', 'Review approval'],
+  ['request', 'View request'],
+  ['job', 'Open job'],
+  ['terms', 'Review terms'],
+  ['account', 'Re-authorize'],
+  ['security', 'View security alert'],
+  ['update', 'View updates'],
+  ['node', 'View nodes'],
+  ['ci', 'View CI failure'],
+]);
+
+/**
+ * The text of a row's main link.
+ * @param {Entry} row - Notification
+ * @returns {string} Link text
+ */
+const actionLabel = row => {
+  if (row.path.startsWith('/jobs/')) {
+    return 'Open job';
+  }
+  if (row.kind === 'account') {
+    return row.account && needsSignIn(row.account) ? 'Sign in' : 'Open';
+  }
+  return labels.get(row.kind) ?? 'View details';
+};
+
+/**
+ * Load the viewer's project list only when a row refers to one.
+ * @param {Entry[]} items - Visible rows
+ * @returns {Map<string,import('./project-link.mjs').Project>} Visible projects
+ */
+export const useInboxProjects = items => {
+  const hasProjects = items.some(row => row.projectId);
+  const projects = useResource(
+    signal =>
+      hasProjects ? api.get('/projects', { signal }) : Promise.resolve(null),
+    [hasProjects]
+  );
+  return new Map(
+    (projects.data?.projects ?? []).map((/** @type {any} */ project) => [
+      project.id,
+      project,
+    ])
+  );
+};
+
+/**
+ * @param {{row:Entry,project?:import('./project-link.mjs').Project,change:Change}} props - Notice, its resolved project and state writer
+ * @returns {Markup} A single destination with independent controls
+ */
+export const Row = ({ row, project, change }) => {
+  const [expanded, expand] = useState(false);
+  /** Follow the target even when saving the read state fails. */
+  const visit = () => {
+    if (!row.read) {
+      change('read', row.key);
+    }
+    open.value = false;
+  };
+  return html`<li
+    class="inbox-row"
+    data-read=${String(row.read)}
+    data-tone=${row.severity}
+  >
+    <span class="inbox-symbol" data-tone=${row.severity}
+      ><${Icon} name=${icons[row.kind] ?? 'bell'}
+    /></span>
+    <div class="inbox-copy">
+      <div class="inbox-line">
+        <strong
+          ><span class="sr-only"
+            >${row.read ? 'Read' : 'Unread'}, ${row.severity}, ${row.kind}. </span
+          >${inlineMarkdown(row.kind === 'job' ? workTitle(row.title) : row.title)}</strong
+        >
+        <time
+          title=${new Date(row.at).toLocaleString()}
+          datetime=${new Date(row.at).toISOString()}
+          >${ago(row.at)}</time
+        >
+      </div>
+      <p data-expanded=${String(expanded)}>
+        ${inlineMarkdown(row.detail, false)}${row.requestedBy ? html` · Asked by <${UserLink} personId=${row.requesterPersonId} at=${row.at} actor=${row.requestedBy} />` : null}
+      </p>
+      <div class="inbox-buttons">
+        ${row.projectId && html`<${ProjectLink} project=${project} fallback=${row.projectName ?? row.projectId} onClick=${visit} />`}
+        ${row.personName && row.personId && html`<a href=${href('/people')} onClick=${visit}>${row.personName}</a>`}
+        <${Occurrences} row=${row} expanded=${expanded} expand=${expand} />
+      </div>
+    </div>
+    <div class="inbox-row-actions">
+      ${
+        row.review
+          ? html`<${ActionButton}
+              opensDialog=${true}
+              class="small primary"
+              onClick=${() => reviewExisting([/** @type {any} */ (row.review)])}
+              >Review terms<//
+            >`
+          : row.path &&
+            html`<a
+              class=${row.actionable ? 'button primary' : 'button small'}
+              href=${href(row.path)}
+              onClick=${visit}
+              >${actionLabel(row)}</a
+            >`
+      }
+      ${!row.review && html`<${More} row=${row} change=${change} />`}
+    </div>
+    <${History} row=${row} expanded=${expanded} visit=${visit} />
+  </li>`;
+};
+
+/** @param {{row:Entry,expanded:boolean,visit:()=>void}} props - Activity group
+ * @returns {Markup} Earlier posts with their own destinations */
+const History = ({ row, expanded, visit }) =>
+  expanded &&
+  row.history &&
+  html`<ul class="inbox-review break-anywhere" aria-label="Earlier activity">
+    ${row.history.map(
+      line =>
+        html`<li key=${line.key}>
+          <a href=${href(line.path)} onClick=${visit}
+            >${inlineMarkdown(line.title)}</a
+          >
+          <time datetime=${new Date(line.at).toISOString()}
+            >${ago(line.at)}</time
+          >
+          <div>${inlineMarkdown(line.detail)}</div>
+        </li>`
+    )}
+  </ul>`;
+
+/** @param {{row:Entry,change:Change}} props - Personal controls
+ * @returns {Markup} Native action menu */
+const More = ({ row, change }) => html`
+  <select
+    class="inbox-more"
+    aria-label=${`More options for ${row.title}`}
+    onChange=${(/** @type {Event} */ event) => {
+      const menu = /** @type {HTMLSelectElement} */ (event.currentTarget);
+      change(menu.value, row.key);
+      menu.value = '';
+    }}
+  >
+    <option value="" disabled selected>•••</option>
+    ${!row.read && html`<option value="read">Mark read</option>`}
+    <option value="dismiss">Dismiss</option>
+  </select>
+`;

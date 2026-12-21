@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { computed, signal as observable } from '@preact/signals';
 
 import { ActionButton } from '../../components/buttons.mjs';
 import { CheckField } from '../../components/fields.mjs';
@@ -19,8 +19,14 @@ import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { requestDraft } from '../../lib/request-drafts.mjs';
+import {
+  loadRequestReplyDraft,
+  requestReplyDraftKey,
+  saveRequestReplyDraft,
+} from '../../lib/request-reply-drafts.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { setQuery } from '../../lib/router.mjs';
+import { authState } from '../../lib/session.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { SingleView } from '../approvals/single.mjs';
 import { Requester } from './request-list.mjs';
@@ -58,50 +64,113 @@ const Replies = ({ replies, openRouteLinksInNewTab }) => {
     ${paging ? html`<${PagingFooter} paging=${paging} />` : null}`;
 };
 
+/** @typedef {{ text: string, close: boolean, busy: boolean, pendingClose?: boolean }} ReplyDraft */
+/** @type {Map<string, import('@preact/signals').Signal<ReplyDraft>>} */
+const drafts = new Map();
+const draftOwner = computed(() => {
+  const user = authState.value?.user;
+  return user?.person?.id ?? user?.actor;
+});
+draftOwner.subscribe(() => drafts.clear());
+/**
+ * Sends the reply as it was when the user clicked Send.
+ * @param {string} id - Request id
+ * @param {ReplyDraft} draft - Submitted snapshot
+ */
+const sendReply = async (id, { text, close }) => {
+  await api.post(`/requests/${encodeURIComponent(id)}/reply`, {
+    text: text.trim(),
+    close,
+  });
+  toast(close ? 'Replied and closed.' : 'Reply sent.', 'ok');
+};
+
+/**
+ * Share an editor with later visits to the same request in this session.
+ * @param {string} id - Request id
+ */
+const replyDraft = id => {
+  const owner = draftOwner.value;
+  const key = owner ? requestReplyDraftKey(owner, id) : null;
+  let draft = drafts.get(id);
+  if (!draft) {
+    const saved = key ? loadRequestReplyDraft(key) : undefined;
+    draft = observable(
+      /** @type {ReplyDraft} */ ({
+        close: false,
+        ...saved,
+        text: saved?.text || requestDraft(`reply:${id}`).text,
+        busy: false,
+      })
+    );
+    drafts.set(id, draft);
+  }
+  /** @param {Partial<ReplyDraft>} changes - Edits or submission state */
+  const update = changes => {
+    const previous = draft.peek();
+    const next = { ...previous, ...changes };
+    if (
+      key &&
+      drafts.get(id) === draft &&
+      (next.text !== previous.text || next.close !== previous.close)
+    ) {
+      saveRequestReplyDraft(key, next);
+      if (next.text !== previous.text) {
+        requestDraft(`reply:${id}`).setText(next.text);
+      }
+    }
+    draft.value = next;
+    return next;
+  };
+  return { draft, update };
+};
+
+/** @param {string} text - Stored reply
+ * @param {() => void} discard - Clear the draft
+ */
+const unsentReply = (text, discard) =>
+  text &&
+  html`<h3>Unsent reply</h3>
+    <pre>${text}</pre>
+    <button type="button" onClick=${discard}>Discard draft</button>`;
+
 /**
  * Replies to an open request and optionally closes it.
  *
  * @param {{ id: string, readOnly?: boolean, onSent: (closed: boolean) => Promise<void> | void }}
- * props - The request id and a callback told whether the reply closed it
+ * props - Request id, editability and the callback after sending
  * @returns {Markup} The form
  */
-export const ReplyForm = ({ id, onSent, readOnly }) => {
-  const { text, setText, discard } = requestDraft(`reply:${id}`);
-  const [close, setClose] = useState(false);
-  const [busy, setBusy] = useState(false);
+export const ReplyForm = ({ id, readOnly, onSent }) => {
+  const { draft, update } = replyDraft(id);
+  const { text, close, busy, pendingClose } = draft.value;
+  /** Clears the stored reply. */
+  const discard = () => update({ text: '', close: false });
 
   if (readOnly) {
-    return (
-      text &&
-      html`<h3>Unsent reply</h3>
-        <pre>${text}</pre>
-        <button type="button" onClick=${discard}>Discard draft</button>`
-    );
+    return unsentReply(text, discard);
   }
 
   /** @param {SubmitEvent} event - The form's submit */
   const reply = async event => {
     event.preventDefault();
 
-    if (!text.trim()) {
+    if (draft.peek().busy || !text.trim()) {
       return;
     }
 
-    setBusy(true);
+    const submitted = update({ busy: true, pendingClose: close });
 
     try {
-      await api.post(`/requests/${encodeURIComponent(id)}/reply`, {
-        text: text.trim(),
-        close,
-      });
-      toast(close ? 'Replied and closed.' : 'Reply sent.', 'ok');
-      discard();
-      setClose(false);
-      await onSent(close);
+      await sendReply(id, submitted);
+      if (draft.peek() === submitted) {
+        update({ text: '', close: false });
+      }
+      await onSent(submitted.close);
     } catch (error) {
       toast(/** @type {Error} */ (error).message, 'danger');
     } finally {
-      setBusy(false);
+      update({ busy: false, pendingClose: false });
     }
   };
 
@@ -110,15 +179,17 @@ export const ReplyForm = ({ id, onSent, readOnly }) => {
       softBreaks
       label="Reply"
       value=${text}
-      onInput=${setText}
+      onInput=${(/** @type {string} */ value) => update({ text: value })}
+      textarea=${{ disabled: pendingClose }}
       rows=${4}
       hint="Delivered to where the request came from (same chat, DM stays DM)."
     />
     <div class="row between">
       <${CheckField}
         label="Close the request"
+        disabled=${pendingClose}
         checked=${close}
-        onChange=${setClose}
+        onChange=${(/** @type {boolean} */ checked) => update({ close: checked })}
       />
       <button
         type="submit"

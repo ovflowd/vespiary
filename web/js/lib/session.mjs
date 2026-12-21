@@ -7,6 +7,7 @@ import {
 
 import { api, ApiError } from './api.mjs';
 import { clearRequestDrafts, setRequestDraftOwner } from './request-drafts.mjs';
+import { clearRequestReplyDrafts } from './request-reply-drafts.mjs';
 
 /**
  * @import {
@@ -184,6 +185,7 @@ export const signOut = async () => {
 /** Clear local data after an intentional session revocation. */
 export const endSession = async () => {
   clearRequestDrafts();
+  clearRequestReplyDrafts();
   authState.value = null;
   await refreshAuth();
 };

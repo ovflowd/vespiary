@@ -18,16 +18,21 @@ export const jobNotices = async (
     before && ['id < ?', before],
   ]);
   const order = finished ? 'finished_at DESC, id DESC' : 'id DESC';
+  const reason =
+    store.driver === 'postgres'
+      ? "metadata ->> 'parkReason'"
+      : "json_extract(metadata, '$.parkReason')";
   const rows = await store.all(
-    `SELECT id,project_id,title,state,attempts,updated_at,finished_at FROM jobs ${where} ORDER BY ${order} LIMIT ?`,
+    `SELECT id,project_id,title,state,attempts,updated_at,finished_at, ${reason} AS reason FROM jobs ${where} ORDER BY ${order} LIMIT ?`,
     [...params, finished ? 50 : 1000]
   );
   return rows.map(row => ({
     id: String(row.id),
-    title: String(row.title),
     projectId: String(row.project_id),
+    title: String(row.title),
     state: String(row.state),
     attempts: Number(row.attempts),
+    held: row.state === 'parked' && row.reason === 'held',
     at: Number(row.finished_at ?? row.updated_at),
   }));
 };
@@ -40,17 +45,19 @@ export const jobNotices = async (
  */
 export const requestNotices = async ({ store }, { personId, before }) => {
   const { where, params } = whereClause([
-    ["waiting_on = 'human' AND kind <> 'approval'"],
+    ["waiting_on = 'human' AND kind NOT IN ('approval', 'info')"],
     personId && ['person_id = ?', personId],
     before && ['id < ?', before],
   ]);
   const rows = await store.all(
-    `SELECT id,title,updated_at AS created_at FROM requests ${where} ORDER BY id DESC LIMIT 1000`,
+    `SELECT id,title,updated_at AS created_at,person_id,from_label FROM requests ${where} ORDER BY id DESC LIMIT 1000`,
     params
   );
   return rows.map(row => ({
     id: String(row.id),
     title: String(row.title),
     createdAt: Number(row.created_at),
+    personId: row.person_id ? String(row.person_id) : undefined,
+    personName: row.person_id ? String(row.from_label) : undefined,
   }));
 };

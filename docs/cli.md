@@ -115,13 +115,13 @@ The rest are groups of subcommands:
   and `rm --all [--project <name>] [--state <states>]` every one that matches
 - `requests` to the orchestrator: `ls`, `show`, `reply`, `close`, `close-obsolete`, `reopen`,
   `add --kind question|info|blocker|approval`
-- `approvals`: `ls`, `show`, `approve`, `deny`, `cancel`
+- `approvals`: `ls`, `show`, `approve`, `deny`, `cancel`, `choose` for a [human decision](decisions.md)
 - `board`, the orchestrator's status board: `show`, `set`
 - `memory` to [search, export, import and manage notes](memories.md#cli-and-rest)
 - `integrations`, [everything Vespiary connects to](#integrations) in one place: `ls`, `kinds`,
   `show`, `test`, `rm`, and `add`, `login`, `repos` and `pin`, which hand off to the group
   commands below
-- `accounts`, provider credentials: `ls` (with each account's 5-hour and weekly usage), `add`,
+- `accounts`, provider credentials: `ls` (with each account's 5-hour and weekly usage), `show`, `add`,
   `login`, `update`, `enable`, `disable`, `rm`, `test`. `accounts login <id>` signs an account in
   through the daemon's node: it prints a link and a code to open on any device, reads a pasted code
   (a hidden prompt, or stdin), and works against a remote daemon with `--url`

@@ -63,7 +63,7 @@ export const reviewExisting = async (targets, reload) => {
   );
   const accepted = await confirmReviews(targets);
   if (!accepted) {
-    return;
+    return false;
   }
   try {
     for (const [index, target] of targets.entries()) {
@@ -78,6 +78,7 @@ export const reviewExisting = async (targets, reload) => {
   } finally {
     reload?.();
   }
+  return true;
 };
 
 /** @param {string} kind - Integration to summarize */

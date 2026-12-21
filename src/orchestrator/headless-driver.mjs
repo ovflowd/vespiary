@@ -12,7 +12,7 @@ import {
 } from './headless.mjs';
 import { launchTarget } from './instances.mjs';
 import {
-  acknowledgeDecisions,
+  completeTurn,
   headlessSessionKey,
   resumeHeadlessTurn,
   evaluateHeadless,
@@ -315,7 +315,7 @@ export class HeadlessDriver {
       const result = await this.#runTurn(prompt, reason, receipt);
       rejected = result?.completed === false;
       if (result?.completed) {
-        await acknowledgeDecisions(runtime, refs, requests);
+        await completeTurn(runtime, { refs, requests }, result.text);
       }
       return result;
     } catch (error) {

@@ -1,10 +1,12 @@
 import { conflict, invalid } from '#core/errors.mjs';
 
+import { workRoot } from '../decisions.mjs';
 import { assertJobBranch, currentBranchRules } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
 import { startReview } from '../review/completion.mjs';
 import { activeSeries, transition } from '../review/state.mjs';
 import { forUpdate, fromJson } from '../utils.mjs';
+import { assertReviewActive } from './review-stop.mjs';
 import { lockJob } from './rows.mjs';
 
 /** @import { z } from 'zod' */
@@ -128,6 +130,9 @@ const resolveWork = async (deps, projectId, data) => {
   recordFix(data, toJob(source));
 };
 
+// A JSON enqueue request cannot supply the source of a trusted rerun.
+export const rerunSource = Symbol('rerunSource');
+
 /** Serialize fixes with the controller before either caller can enqueue.
  * @param {QueueDeps} deps - Queue
  * @param {string} id - Continued work
@@ -157,13 +162,39 @@ async function assertFixSlot(deps, id, managed) {
   }
 }
 
+/** The review series a new job belongs to, from its parent or rerun source.
+ * @param {QueueDeps} deps - Services
+ * @param {string} projectId - Destination project
+ * @param {z.output<typeof enqueueSchema>} data - Validated job
+ * @param {string|undefined} rerunId - Verified rerun source
+ * @returns {Promise<string|null>} The series' work root */
+async function seriesOf(deps, projectId, data, rerunId) {
+  const sourceId = rerunId ?? data.parentId;
+  let source;
+  if (sourceId) {
+    source = await deps.store.get(
+      'SELECT id FROM jobs WHERE id = ? AND project_id = ?',
+      [sourceId, projectId]
+    );
+  }
+  if (rerunId && !source) {
+    throw invalid(`rerun source ${rerunId} not found in this project`);
+  }
+  if (!source) {
+    return null;
+  }
+  return data.kind === 'review'
+    ? assertReviewActive(deps, data.kind, source.id)
+    : workRoot(deps, source.id);
+}
+
 /** A fix can name a review which resolves to a different parent.
  * @param {QueueDeps} deps - Services
  * @param {string} projectId - Destination project
  * @param {z.output<typeof enqueueSchema>} data - Validated job
- * @param {boolean} [managed] - Continue the parent's published branch
+ * @param {{managed:boolean, rerunId?:string}} origin - Managed continuation and verified rerun source
  */
-export const linkWork = async (deps, projectId, data, managed = false) => {
+export const linkWork = async (deps, projectId, data, { managed, rerunId }) => {
   const requested = data.parentId;
   await resolveWork(deps, projectId, data);
   if (data.mode === 'rw' && data.metadata.fixOf && data.parentId) {
@@ -183,7 +214,9 @@ export const linkWork = async (deps, projectId, data, managed = false) => {
     assertJobBranch(parent.branch, rules);
     data.branch = parent.branch;
   }
-  return new Set([requested, data.parentId, data.metadata.rerunOf]);
+  const reviewSeries = await seriesOf(deps, projectId, data, rerunId);
+  const sources = new Set([requested, data.parentId, data.metadata.rerunOf]);
+  return { sources, reviewSeries };
 };
 
 /** Preserve the restriction even if retention removes the parent first.

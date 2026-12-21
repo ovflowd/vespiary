@@ -11,12 +11,13 @@ import { checkRequestedBranch } from '../job-branch.mjs';
 import { pinReview } from '../merge-policy.mjs';
 import { startReview } from '../review/completion.mjs';
 import { parseInput, prioritySchema, toJson } from '../utils.mjs';
-import { linkWork, inheritContext } from './continuation.mjs';
+import { linkWork, inheritContext, rerunSource } from './continuation.mjs';
 import { initialMetadata, jobLabels } from './metadata.mjs';
 import { resolveTarget } from './model.mjs';
 import { endRank, jobSubject, reload } from './rows.mjs';
 
-/** @import { Actor, Job, QueueDeps } from '../types.d.ts' */
+/** @import { Row } from '#store/types.d.ts' */
+/** @import { Actor, Job, JobState, QueueDeps } from '../types.d.ts' */
 
 export const enqueueSchema = z.strictObject({
   project: z.string().min(1),
@@ -48,60 +49,65 @@ export const enqueueSchema = z.strictObject({
   metadata: z.record(z.string(), z.unknown()).default({}),
 });
 
+const INSERT_JOB = `INSERT INTO jobs (id, project_id, title, prompt, kind, parent_id, provider, model, effort, node_targets, account_id, mode, base_ref,
+         branch, labels, node_affinity, priority, rank, state, attempts, max_attempts, created_by, created_at,
+         updated_at, metadata, requester_id, review_series_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?, ?, ?)`;
+
 /**
  * Queues a job at the end of its priority. Fields left out come from the
  * swarm settings and the project.
  *
  * @param {QueueDeps} deps - The service's dependencies
- * @param {z.input<typeof enqueueSchema>} input - The job
+ * @param {z.input<typeof enqueueSchema> & { [rerunSource]?: string }} input - The job
  * @param {Actor} actor - Who queued it
  * @returns {Promise<Job>} The queued job
  */
 export const enqueue = async (deps, input, actor) => {
+  const { store, tx } = deps;
   const data = parseInput(enqueueSchema, input, 'job');
   const { project, swarm, provider, target } = await prepare(deps, data);
   const id = newId(ID_PREFIX.job);
   const managed = ['review-autopilot', 'review-triage'].includes(actor.by);
-  await deps.tx.run(async () => {
+  await tx.run(async () => {
     data.mode ??= data.kind === 'review' ? 'ro' : swarm.defaultMode;
-    const sources = await linkWork(deps, project.id, data, managed);
+    const linked = await linkWork(deps, project.id, data, {
+      managed,
+      rerunId: input[rerunSource],
+    });
     const now = deps.clock.now();
     const rank = await endRank(deps, data.priority);
-    await deps.store.run(
-      `INSERT INTO jobs (id, project_id, title, prompt, kind, parent_id, provider, model, effort, node_targets, account_id, mode, base_ref,
-         branch, labels, node_affinity, priority, rank, state, attempts, max_attempts, created_by, created_at,
-         updated_at, metadata, requester_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        project.id,
-        data.title,
-        data.prompt,
-        data.kind,
-        data.parentId ?? null,
-        provider,
-        target.model,
-        target.effort,
-        target.targets,
-        data.accountId ?? null,
-        data.mode,
-        data.baseRef ?? project.defaultBranch,
-        data.branch ?? null,
-        toJson(data.labels),
-        data.nodeAffinity ?? null,
-        data.priority,
-        rank,
-        data.maxAttempts ?? swarm.maxAttempts,
-        actor.by,
-        now,
-        now,
-        toJson(initialMetadata(data.metadata)),
-        actor.personId ?? null,
-      ]
-    );
+
+    await store.run(INSERT_JOB, [
+      id,
+      project.id,
+      data.title,
+      data.prompt,
+      data.kind,
+      data.parentId ?? null,
+      provider,
+      target.model,
+      target.effort,
+      target.targets,
+      data.accountId ?? null,
+      data.mode,
+      data.baseRef ?? project.defaultBranch,
+      data.branch ?? null,
+      toJson(data.labels),
+      data.nodeAffinity ?? null,
+      data.priority,
+      rank,
+      data.maxAttempts ?? swarm.maxAttempts,
+      actor.by,
+      now,
+      now,
+      toJson(initialMetadata(data.metadata)),
+      actor.personId ?? null,
+      linked.reviewSeries,
+    ]);
     await startReview(deps, id, data, managed);
-    await inheritContext(deps, id, sources);
-    await deps.tx.append('job.queued', jobSubject({ id }), {
+    await inheritContext(deps, id, linked.sources);
+    await tx.append('job.queued', jobSubject({ id }), {
       jobId: id,
       projectId: project.id,
       title: data.title,

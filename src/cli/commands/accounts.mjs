@@ -157,6 +157,20 @@ const accountPatch = async ctx => {
   return patch;
 };
 
+/** @param {Io} io - Streams and environment
+ * @param {Command} accounts - Parent command */
+const registerShow = (io, accounts) => {
+  const show = accounts
+    .command('show')
+    .argument('<id>', 'account id or label')
+    .description('show one account');
+  bind(io, clientOptions(show), async (ctx, id) => {
+    const client = await ctx.client();
+    const account = await client.get(`/accounts/${enc(id)}`);
+    ctx.out.result(account);
+  });
+};
+
 /**
  * Registers `accounts ls` and `accounts add`.
  *
@@ -337,6 +351,7 @@ export const registerAccountCommands = (io, program) => {
     .description('provider credentials the swarm and orchestrator use');
 
   registerListAndAdd(io, accounts);
+  registerShow(io, accounts);
   registerLogin(io, accounts);
   registerUpdate(io, accounts);
   registerAccountChecks(io, accounts);

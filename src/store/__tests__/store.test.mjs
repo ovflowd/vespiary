@@ -94,6 +94,17 @@ for (const driver of DRIVERS) {
         '043_reply_project',
         '044_installation_history',
         '045_review_followups',
+        '046_notification_activity',
+        '047_legacy_chat_aggregates',
+        '048_chat_reply_permissions',
+        '049_decisions',
+        '050_typed_decisions',
+        '051_legacy_decision_answers',
+        '052_recover_decision_answers',
+        '053_review_series',
+        '054_durable_review_series',
+        '055_decision_recipient',
+        '056_reconcile_review_grants',
       ]);
       const second = await migrate(t.store);
       assert.deepEqual(second, []);
@@ -156,7 +167,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '045_review_followups']
+        ['030_audit_publication', '056_reconcile_review_grants']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -196,6 +207,17 @@ for (const driver of DRIVERS) {
         '043_reply_project',
         '044_installation_history',
         '045_review_followups',
+        '046_notification_activity',
+        '047_legacy_chat_aggregates',
+        '048_chat_reply_permissions',
+        '049_decisions',
+        '050_typed_decisions',
+        '051_legacy_decision_answers',
+        '052_recover_decision_answers',
+        '053_review_series',
+        '054_durable_review_series',
+        '055_decision_recipient',
+        '056_reconcile_review_grants',
       ]);
       await store.all('SELECT publication, actor_person_id FROM audit');
       await store.all('SELECT decider_person_id FROM approvals');

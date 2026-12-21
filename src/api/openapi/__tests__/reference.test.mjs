@@ -50,6 +50,17 @@ const get = (url, authorization, headers = {}) =>
     headers: authorization ? { authorization, ...headers } : headers,
   });
 
+it('redirects an approval notice to the dashboard without serving approval data', async () => {
+  const response = await get('/approvals/K7QF');
+  assert.equal(response.statusCode, 302);
+  assert.equal(response.headers.location, '/#/approvals?ref=K7QF');
+  assert.equal(response.body, '');
+
+  const invalid = await get('/approvals/K7QF%2F');
+  assert.equal(invalid.statusCode, 400);
+  assert.equal(invalid.headers.location, undefined);
+});
+
 describe('the API reference at /api/docs', () => {
   it('sends a browser without a session to the dashboard to sign in', async () => {
     const response = await get(REFERENCE_PATH);

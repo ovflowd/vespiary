@@ -163,6 +163,8 @@ describe('people chat commands', () => {
       { by: 'test' }
     );
     const outside = await run('mel', `/cancel ${other.id}`);
-    assert.match(outside, /You may not change jobs of api/);
+    assert.equal(outside, `No job \`${other.id}\`.`);
+    const stored = await t.services.jobs.get(other.id);
+    assert.equal(stored.state, 'queued');
   });
 });

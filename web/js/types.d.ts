@@ -196,7 +196,7 @@ export interface Status {
   };
   jobs: Record<string, number>;
   requests: { open: number; waitingForHuman?: number; behind?: number };
-  approvals: { pending: number };
+  approvals: { pending: number; staleDecisions?: number };
   usage: { today: Record<string, number> };
   nodes: { total: number; draining: number; list: any[] };
   /** Whether the dashboard chat is on, and the caller may attach files. */

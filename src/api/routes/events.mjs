@@ -1,13 +1,9 @@
 import { z } from 'zod';
 
-import {
-  ADMIN_EVENT_TYPES,
-  categoryOf,
-  levelName,
-  levelOf,
-} from '#services/log-levels.mjs';
+import { categoryOf, levelName, levelOf } from '#services/log-levels.mjs';
 import { publicEventData } from '#services/logs.mjs';
 
+import { callerFilter, PRIVATE_PREFIX } from '../auth/event-filter.mjs';
 import { requireRead } from '../auth/guard.mjs';
 import { accessHolds, eventScope } from '../auth/scope.mjs';
 import { RECENT_SCAN_PAGES, REPLAY_PAGE } from '../constants.mjs';
@@ -17,18 +13,13 @@ import { closeWhenAccessEnds, openSse } from '../sse.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
-/** @import { Auth, RouteContext, RouteSpec, SseStream } from '../types.d.ts' */
+/** @import { RouteContext, RouteSpec, SseStream } from '../types.d.ts' */
 
 /** @typedef {(event: VespiaryEvent) => Promise<VespiaryEvent | null>} EventFilter */
-/** @typedef {NonNullable<Awaited<ReturnType<typeof eventScope>>>} EventScope */
-
 export const streamQuery = z.object({
   since: z.coerce.number().int().min(0).optional(),
   types: queryList,
 });
-
-/** Events about one person's dashboard chat, for their sessions only. */
-const PRIVATE_PREFIX = 'webchat.';
 
 export const recentQuery = z.object({
   before: z.string().min(1).max(256).optional(),
@@ -96,7 +87,7 @@ const eventData = event => frame(event).data;
  * `RECENT_SCAN_PAGES` pages.
  *
  * @param {RouteContext} ctx - The route context
- * @param {{ limit: number,before?:number, types?: string[] }} query - How many, and types
+ * @param {{ limit: number,before?:number, types?: string[], admin:boolean }} query - How many, and types
  * @param {EventFilter} filter - What the caller may hear of an event
  * @returns {Promise<{events:VespiaryEvent[], next:number|null, exhausted?:false, scanned?:number}>} The events and scan boundary
  */
@@ -113,6 +104,7 @@ const recentInScope = async (ctx, query, filter) => {
         ? { types: query.types }
         : {}),
       limit: REPLAY_PAGE,
+      types: query.admin ? query.types : undefined,
     });
 
     for (const event of events) {
@@ -156,7 +148,7 @@ const recentEvents = async (ctx, request) => {
   const query = validate(recentQuery, request.query, 'query');
   const auth = authOf(request);
   const scope = await eventScope(ctx.services, auth);
-  const filter = callerFilter(auth, scope);
+  const filter = callerFilter(auth, ctx.services, scope);
   const cursor = continuation(ctx.clock, auth, scope?.projects, {
     events: query.types ?? [],
   });
@@ -167,25 +159,17 @@ const recentEvents = async (ctx, request) => {
       ? validate(z.coerce.number().int().positive(), query.before, 'query')
       : Number(cursor.decode(query.before));
   }
-  const selection = { ...query, before };
-  if (filter) {
-    const { events, next, ...scan } = await recentInScope(
-      ctx,
-      selection,
-      filter
-    );
-    return {
-      ...scan,
-      events: events.map(eventData),
-      next: cursor.encode(next),
-    };
-  }
-  const events = await ctx.services.eventsLog.recent(selection);
+  const selection = {
+    ...query,
+    before,
+    admin: auth.role === 'admin' && !scope,
+  };
+
+  const { events, next, ...scan } = await recentInScope(ctx, selection, filter);
   return {
+    ...scan,
     events: events.map(eventData),
-    next: cursor.encode(
-      events.length === query.limit ? (events.at(-1)?.id ?? null) : null
-    ),
+    next: cursor.encode(next),
   };
 };
 
@@ -209,63 +193,12 @@ const resumeFrom = (request, since) => {
 };
 
 /**
- * An event as a caller may hear of it.
- *
- * @param {EventFilter | null} filter - The caller's scope, null for all
- * @param {VespiaryEvent} event - The event
- * @returns {Promise<VespiaryEvent | null>} The event, or null to leave out
- */
-const heard = async (filter, event) => (filter ? filter(event) : event);
-
-/**
- * What a caller may hear of an event: everything for an admin within their
- * scope, and for anyone else nothing of the types only admins read.
- *
- * @param {Auth} auth - The caller
- * @param {EventScope | null} scope - The caller's scope, null for all
- * @returns {EventFilter | null} The filter, null for every event as is
- */
-const callerFilter = (auth, scope) => {
-  if (auth.role === 'admin') {
-    return scope?.filter ?? null;
-  }
-
-  return async event =>
-    ADMIN_EVENT_TYPES.includes(event.type)
-      ? null
-      : heard(scope?.filter ?? null, event);
-};
-
-/**
- * What a caller may hear of a live event: a dashboard chat event only when it
- * is about their own thread, whoever they are (admins included), and any
- * other event as `filter` says. Chat events are never stored, so a replay
- * never meets one.
- *
- * @param {Auth} auth - The caller
- * @param {EventFilter | null} filter - What they may hear of other events
- * @returns {EventFilter} The filter
- */
-const liveFilter = (auth, filter) => async event => {
-  if (event.type.startsWith(PRIVATE_PREFIX)) {
-    const own =
-      auth.via === 'web' &&
-      Boolean(auth.personId) &&
-      event.data.personId === auth.personId;
-
-    return own ? event : null;
-  }
-
-  return heard(filter, event);
-};
-
-/**
  * Sends the stored events after `since`, page by page, as the caller may hear
  * of them.
  *
  * @param {RouteContext} ctx - The route context
  * @param
- * {{ stream: SseStream, since: number, types: string[] | undefined, filter: EventFilter | null }}
+ * {{ stream: SseStream, since: number, types: string[] | undefined, filter: EventFilter }}
  * replay - The stream, the last event id the client has, the type filter and
  * the caller's scope
  * @returns {Promise<Set<number>>} The ids read
@@ -289,7 +222,7 @@ const replayStored = async (ctx, { stream, since, types, filter }) => {
 
       replayed.add(event.id);
 
-      const shown = await heard(filter, event);
+      const shown = await filter(event);
 
       if (shown) {
         stream.send(frame(shown));
@@ -312,8 +245,8 @@ const replayStored = async (ctx, { stream, since, types, filter }) => {
  * change the stream ends, and the browser reconnects under the new ones.
  *
  * @param {SseStream} stream - The stream
- * @param {{ filter: EventFilter | null, holds: () => Promise<boolean> }}
- * access - What the caller may hear, null for all, and the check of its access
+ * @param {{ filter: EventFilter, holds: () => Promise<boolean> }}
+ * access - What the caller may hear and the check of its access
  * @param {(error: unknown) => void} onError - Called when a lookup fails
  * @returns {(event: VespiaryEvent) => void} The sender
  */
@@ -340,7 +273,7 @@ const liveSender = (stream, { filter, holds }, onError) => {
         return;
       }
 
-      const shown = await heard(filter, event);
+      const shown = await filter(event);
 
       if (shown && !stream.closed()) {
         stream.send(frame(shown));
@@ -371,7 +304,7 @@ const streamEvents = async (ctx, request, reply) => {
   const since = resumeFrom(request, query.since);
   const auth = authOf(request);
   const scope = await eventScope(ctx.services, auth);
-  const filter = callerFilter(auth, scope);
+  const filter = callerFilter(auth, ctx.services, scope);
   const holds = await accessHolds(ctx.services, auth);
   const stream = openSse(request, reply, { streams: ctx.streams });
   /**
@@ -384,11 +317,7 @@ const streamEvents = async (ctx, request, reply) => {
     request.log.warn({ err: error }, 'event scope lookup failed');
     stream.close();
   };
-  const send = liveSender(
-    stream,
-    { filter: liveFilter(auth, filter), holds },
-    fail
-  );
+  const send = liveSender(stream, { filter, holds }, fail);
 
   closeWhenAccessEnds(stream, holds, fail);
 

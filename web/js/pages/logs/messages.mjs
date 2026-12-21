@@ -243,6 +243,7 @@ const templates = new Map([
     ],
   ],
   ['webchat.message', ({ person }) => ['Chat message for ', person]],
+  ['notification.read', () => ['Notification read status changed']],
   [
     'janitor.pass',
     ({ d }) => {

@@ -1,11 +1,13 @@
 import { ApprovalCard } from '../../components/approval-card.mjs';
 import { ErrorNotice, Loading } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
+import { DECISION_KIND } from '../../lib/constants.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { deniedReason, isAdmin } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { decideApproval } from './decide.mjs';
+import { ChooseDecision } from './decision-actions.mjs';
 import { useApprovalFacts } from './facts.mjs';
 import { focusPageTitle } from './pending.mjs';
 
@@ -57,6 +59,7 @@ export const SingleView = ({ reference: ref }) => {
     { events: ['approval.*'] }
   );
   const pending = approval.data?.state === 'pending';
+  const Card = approval.data?.kind === DECISION_KIND ? ChooseDecision : OneCard;
 
   return html`<nav aria-label="Approvals">
       <a href=${href(pending ? '/approvals' : '/approvals?view=history')}
@@ -66,5 +69,14 @@ export const SingleView = ({ reference: ref }) => {
     </nav>
     <${ErrorNotice} error=${approval.error} retry=${approval.reload} />
     ${approval.loading ? html`<${Loading} />` : null}
-    ${approval.data ? html`<${OneCard} approval=${approval.data} reload=${approval.reload} />` : null}`;
+    ${
+      approval.data
+        ? html`<${Card}
+            key=${approval.data.ref}
+            approval=${approval.data}
+            onDone=${approval.reload}
+            reload=${approval.reload}
+          />`
+        : null
+    }`;
 };

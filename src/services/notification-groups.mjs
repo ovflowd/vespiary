@@ -1,0 +1,150 @@
+/** @import {Item} from './notification-sources.mjs' */
+
+const hour = 3600000;
+const day = 24 * hour;
+const limit = 50;
+const actions = new Set([
+  'approval',
+  'request',
+  'security',
+  'terms',
+  'ci',
+  'account',
+  'node',
+  'store',
+  'doctor',
+]);
+
+/** @param {Item} row - Current notice */
+const actionable = row =>
+  ['critical', 'error'].includes(row.severity) ||
+  actions.has(row.kind) ||
+  (row.kind === 'job' && row.severity !== 'info') ||
+  (row.kind === 'alert' && row.severity === 'critical');
+
+/**
+ * Archive old activity before personal decisions so dismissing a group can't
+ * uncover a backlog. Keep the underlying job and chat history intact.
+ * @param {Item[]} rows - Scoped, newest first
+ * @param {number} now - Snapshot time
+ */
+export const retained = (rows, now) => {
+  let activity = 0;
+  return rows.filter(
+    row =>
+      row.kind !== 'activity' || (row.at > now - 7 * day && ++activity <= limit)
+  );
+};
+
+/**
+ * A snooze that expires after the activity ages out of unread should not
+ * make it new again. Keep explicit read and unread overrides.
+ * @param {Item} row - Current notice
+ * @param {number | undefined} saved - Personal override
+ * @param {number} now - Snapshot time
+ */
+export const readState = (row, saved, now) => {
+  if (saved !== undefined && (saved < 0 || saved > now)) {
+    return saved;
+  }
+  if (!actionable(row) && (row.initiallyRead || row.at <= now - day)) {
+    return -1;
+  }
+  return saved === 0 ? 0 : undefined;
+};
+
+/** @param {Item[]} rows - Visible occurrences, newest first
+ * @param {number} now - Snapshot time
+ * @returns Group caption with the time range only when it applies */
+const caption = (rows, now) => {
+  const [row] = rows;
+  let label = row.kind === 'activity' ? 'updates' : row.kind;
+  if (row.activity === 'finished') {
+    label = 'jobs finished';
+  }
+  const oldest = rows.at(-1)?.at ?? now;
+  let period = '';
+  if (oldest > now - hour) {
+    period = ' in the last hour';
+  } else if (oldest > now - day) {
+    period = ' in the last day';
+  }
+  return `${rows.length} ${label}${period}`;
+};
+
+/**
+ * Collapse before paging. The newest visible occurrence is the handle for
+ * read, snooze and dismiss, while each member keeps its own personal state.
+ * @param {Item[]} rows - Scoped, newest first
+ * @param {Map<string,number|undefined>} state - Read and snooze decisions
+ * @param {number} now - Snapshot time
+ */
+export const groupNotices = (rows, state, now) => {
+  /** @type {Map<string,Item[]>} */
+  const groups = new Map();
+  for (const row of rows) {
+    if ((state.get(row.key) ?? 0) > now) {
+      continue;
+    }
+    let id = row.key;
+    if (!actionable(row) && row.kind !== 'job') {
+      id = JSON.stringify([
+        row.kind,
+        row.activity,
+        row.severity,
+        new Date(row.at).toDateString(),
+      ]);
+    } else if (row.kind === 'alert') {
+      id = JSON.stringify([row.title, row.detail, row.severity]);
+    }
+    const group = groups.get(id) ?? [];
+    group.push(row);
+    groups.set(id, group);
+  }
+  return new Map([...groups.values()].map(group => [group[0].key, group]));
+};
+
+/** @param {Item} row - Current notice */
+const priority = row =>
+  (row.severity === 'critical' ? 3 : 0) +
+  (row.severity === 'error' ? 2 : 0) +
+  Number(actionable(row));
+
+/**
+ * Rebuild after a personal change so hidden rows cannot stay in a group.
+ * @param {Item[]} rows - Current sources
+ * @param {Map<string,number|undefined>} state - Personal decisions
+ * @param {Set<string>} muted - Hidden kinds
+ * @param {number} now - Snapshot time
+ */
+export const feedOf = (rows, state, muted, now) => {
+  const groups = groupNotices(rows, state, now);
+  let informational = 0;
+  return [...groups.values()]
+    .toSorted(([a], [b]) => priority(b) - priority(a) || b.at - a.at)
+    .filter(
+      ([row]) =>
+        row.review ||
+        (!muted.has(row.kind) && (actionable(row) || ++informational <= limit))
+    )
+    .map(group => {
+      const [row, ...earlier] = group;
+      const expand = !actionable(row) && earlier.length;
+      return {
+        ...row,
+        actionable: actionable(row),
+        read: group.every(entry => state.get(entry.key) === -1),
+        occurrences: group.length,
+        summary: expand ? caption(group, now) : undefined,
+        history: expand
+          ? earlier.map(({ key, title, detail, path, at }) => ({
+              key,
+              title,
+              detail,
+              path,
+              at,
+            }))
+          : undefined,
+      };
+    });
+};

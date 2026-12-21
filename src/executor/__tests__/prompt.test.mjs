@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { createPaths } from '#core/paths.mjs';
+import { reviewPrompt } from '#src/review/review-prompt.mjs';
 
 import { promptText } from '../prompt.mjs';
 
@@ -41,6 +42,18 @@ const workspace = overrides => ({
   created: true,
   ...overrides,
 });
+
+/**
+ * @param {Partial<LeasedJob>} overrides
+ * @returns {LeasedJob}
+ */
+const review = overrides =>
+  job({
+    kind: 'review',
+    mode: 'ro',
+    parentId: 'job-0',
+    ...overrides,
+  });
 
 describe('promptText', () => {
   it("states the job's rules before its own prompt", () => {
@@ -118,5 +131,70 @@ describe('promptText', () => {
       /on branch vespiary\/job-1\. Leave your changes uncommitted: .*commits them when you finish and pushes the branch\. Do not push yourself\./
     );
     assert.doesNotMatch(text, /Commit there/);
+  });
+
+  describe('review jobs', () => {
+    const FIRST_LINE_RULE = /Start your final answer with APPROVED|BLOCKER\./;
+    const reviewWorkspace = workspace({ baseCommit: 'abc123' });
+
+    it('gives a review-autopilot review only the protocol of its own prompt', () => {
+      const prompt = reviewPrompt(
+        /** @type {any} */ ({
+          branch: 'vespiary/job-0',
+          baseRef: 'main',
+          metadata: { commit: 'abc123' },
+        }),
+        /** @type {any} */ ({
+          convergence: 'converge',
+          template: '',
+          triage: '',
+          checks: '',
+        }),
+        []
+      );
+      const text = promptText(paths, {
+        job: review({
+          createdBy: 'review-autopilot',
+          autopilot: { root: 'job-0', status: null, policy: 'converge' },
+          prompt,
+        }),
+        project,
+        workspace: reviewWorkspace,
+        push: false,
+      });
+      assert.match(text, /vespiary-review/);
+      assert.match(text, /Each finding has id, class, severity/);
+      assert.doesNotMatch(text, FIRST_LINE_RULE);
+      assert.doesNotMatch(text, /VERDICT: APPROVED abc123/);
+    });
+
+    it('gives a manual review the decision format only', () => {
+      const text = promptText(paths, {
+        job: review({ createdBy: 'owner' }),
+        project,
+        workspace: reviewWorkspace,
+        push: false,
+      });
+      assert.match(
+        text,
+        /VERDICT: APPROVED abc123.*VERDICT: CHANGES REQUESTED abc123/s
+      );
+      assert.doesNotMatch(text, FIRST_LINE_RULE);
+      assert.doesNotMatch(text, /vespiary-review/);
+    });
+
+    it('gives a manual converge review the findings format', () => {
+      const text = promptText(paths, {
+        job: review({
+          createdBy: 'owner',
+          autopilot: { root: 'job-0', status: null, policy: 'converge' },
+        }),
+        project,
+        workspace: reviewWorkspace,
+        push: false,
+      });
+      assert.match(text, /vespiary-review/);
+      assert.doesNotMatch(text, FIRST_LINE_RULE);
+    });
   });
 });

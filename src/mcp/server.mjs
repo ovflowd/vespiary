@@ -13,6 +13,7 @@ import { registerResources } from './resources.mjs';
 import { approvalTools } from './tools/approvals.mjs';
 import { claimTools } from './tools/claims.mjs';
 import { confirmsDestructive } from './tools/confirm.mjs';
+import { decisionTools } from './tools/decisions.mjs';
 import { fleetTools } from './tools/fleet.mjs';
 import { historyTools } from './tools/history.mjs';
 import { integrationTools } from './tools/integrations.mjs';
@@ -55,7 +56,7 @@ export const TOOL_GROUPS = Object.freeze([
   { title: 'Jobs', tools: [...jobTools, ...historyTools] },
   { title: 'Requests', tools: requestTools },
   { title: 'Memory', tools: memoryTools },
-  { title: 'Approvals', tools: approvalTools },
+  { title: 'Approvals', tools: [...approvalTools, ...decisionTools] },
   { title: 'People and projects', tools: peopleTools },
   { title: 'Integrations', tools: [...integrationTools, ...modelTools] },
   { title: 'Orchestrators, accounts and the fleet', tools: fleetTools },

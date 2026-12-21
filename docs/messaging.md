@@ -2,7 +2,7 @@
 
 Vespiary posts progress, questions and approvals to chat, and takes requests and commands from it.
 Each external **channel** is one bot on one platform, with one **group** (a group chat, or a Discord or Slack
-channel) for progress, commands and approvals, plus direct messages with the people it knows. You
+channel) for commands, plus direct messages with the people it knows. You
 can add several channels. Only the cluster leader connects them.
 
 This page uses the CLI. The dashboard's Integrations page does the same under Chat, with guided
@@ -128,14 +128,15 @@ Vespiary checks each message in this order:
    is on. To ignore reactions, set `messaging.approvals.reactions` off
    (`vespiary messaging approvals --reactions off`). A file project's write back whose change list
    is longer than the announcement shows can only be denied here: approve it on the dashboard or
-   with `vespiary approvals approve`, where the whole list can be read.
+   with `vespiary approvals approve`, where the whole list can be read. Text acknowledgments in
+   the group are generic. Receipt details go by DM while the sender still has access.
 2. **Commands:** `/help`, `/status`, `/queue`, `/jobs`, `/job <id>`, `/cancel <id>`,
    `/prio <id> up|down|top|bottom|<n>`, `/park <id>`, `/resume <id>`, `/clear [project]` (send the returned command to confirm),
    `/link <code>` and the owners' [people commands](#managing-people-from-chat), each allowed by
    role or permission as above.
 3. **Requests:** anything else in a direct message, or in the group when it mentions the bot or
-   replies to it, goes to the orchestrator. The reply comes back to the same chat, so a direct
-   message stays private.
+   replies to it, goes to the orchestrator. Project-scoped replies go by DM, with access checked
+   on each delivery attempt. Other replies come back to the originating chat.
 
 Per channel, `--no-commands` turns `/commands` into ordinary messages and `--no-dm` ignores direct
 messages. Pass them to `messaging add`, or change them later with
@@ -154,14 +155,14 @@ instructions.
   - `quiet`: approvals, errors, and jobs parked after their last attempt.
   - `normal` (default): also jobs finishing or failing, and warnings.
   - `verbose`: also jobs queued, starting, retried or cancelled, and the agents' progress lines.
-- **Questions, blockers and alerts** from the orchestrator (`notify_humans`), mentioning only the
+- **Questions, blockers and alerts** from the orchestrator (`notify_humans`) go to the
   people or roles it names. Use `role:owner` to select owners. A bare `owner` names a person.
-  Vespiary resolves names and roles when it queues the message.
+  Vespiary resolves names when it queues the message and checks access before sending it privately.
 - **Usage-limit notices**: when a [usage limit](architecture.md#usage-limits) pauses the
-  orchestrator and when it resumes, to every channel whatever the progress level. Someone who writes
+  orchestrator and when it resumes, delivered privately regardless of progress level. Someone who writes
   during the pause gets one reply saying their message is saved and when the limit resets.
-- **Approvals**, with a short reference such as `K7Q2`, mentioning owners and approvers. Only
-  Vespiary sends these: the orchestrator and the API cannot post an approval message.
+- **Approvals**, with a short reference such as `K7Q2`, go privately to people who may
+  approve the underlying action. Vespiary creates approval notices from pending decisions.
 - **A daily brief** at `messaging.progress.dailyBrief` (11:00 by default, in `instance.timezone`).
 
 ```sh
@@ -191,10 +192,10 @@ request, and the answer comes back to the thread, with a link to the request. We
 approval decisions. The thread has no separate conversations: the orchestrator gets
 the last answer it sent as context, as in any direct message.
 
-The thread shows your messages, replies to your dashboard requests and collapsed progress
-linked to a request. The chat button counts unread answers. Open the sidebar bell for alerts,
-reminders, job updates and approval requests. Decisions require `approve` for the project.
-Requesters cannot approve or deny their own requests on any channel.
+Notifications addressed to you appear in the notification center. The chat button counts unread
+conversation messages. Decisions require `approve` for the project. Open the approval link in the
+notification center to review and decide on the Approvals page. Requesters cannot approve or deny
+their own requests on any channel. See [access grants](access.md) for how recipients are chosen.
 
 Owners and approvers can attach files (Attach, a drop or a pasted image). Each is checked like any
 chat attachment, against `messaging.attachments.types` and `maxBytes`, and stored once, under

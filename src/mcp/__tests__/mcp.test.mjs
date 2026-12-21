@@ -4,6 +4,8 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it } from 'node:test';
 
+import { landingDecision } from '#git/landing-decision.mjs';
+import { readLane, saveLane } from '#git/queue-state.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
@@ -24,6 +26,8 @@ import {
 
 const ORCHESTRATOR_ONLY = [
   'set_status',
+  'decision_request',
+  'review_allowance',
   'list_requests',
   'request_escalate',
   'reply',
@@ -203,6 +207,125 @@ describe('MCP server', () => {
     await ok(clients.orchestrator, 'memory_forget', { id });
   });
 
+  it('files a decision with validated options for an owner to answer', async () => {
+    const input = {
+      title: 'Release window',
+      context: 'Which window should the team use?',
+      options: [
+        { label: 'Today', consequence: 'Schedule the release today.' },
+        { label: 'Defer', consequence: 'Park the release.' },
+      ],
+      recommendation: 'Today',
+      default: 'Defer',
+    };
+    const invalid = await call(clients.orchestrator, 'decision_request', {
+      ...input,
+      options: [input.options[0]],
+    });
+    assert.equal(invalid.isError, true);
+    const filed = await ok(clients.orchestrator, 'decision_request', input);
+    const { approval } = filed.data;
+    assert.equal(approval.kind, 'orchestrator.decision');
+    assert.equal(approval.detail.recommendation, 'Today');
+    await d.services.approvals.decide(approval.ref, {
+      roles: ['owner'],
+      by: 'Owner',
+      via: 'test',
+      approve: true,
+      option: 'Defer',
+    });
+  });
+
+  it('files and attaches a fresh landing approval after Keep parked', async () => {
+    await using isolated = await startTestDaemon({
+      modules: [createMcpModule()],
+    });
+    await using cleanup = new AsyncDisposableStack();
+    const { approvals, projects, queue } = isolated.services;
+    const ctx = isolated.daemon.ctx;
+    const token = await isolated.services.tokens.create({
+      label: 'landing test',
+      role: 'orchestrator',
+    });
+    const client = await connect(isolated.url, token.token);
+    cleanup.defer(() => client.close());
+    const project = await projects.create({
+      name: 'landing-followup',
+      sourceKind: 'git',
+      source: 'https://example.test/owner/landing.git',
+      defaultBranch: 'main',
+      pushBranches: true,
+      providerOverrides: { mergeQueue: { enabled: true } },
+    });
+    const job = await queue.enqueue(
+      { project: project.id, title: 'Tested work', prompt: 'Implement it.' },
+      { by: 'author' }
+    );
+    const old = await readLane(ctx, project);
+    const sha = 'b'.repeat(40);
+    const base = 'c'.repeat(40);
+    /** @type {import('#git/merge.mjs').Entry} */
+    const entry = {
+      id: job.id,
+      head: 'a'.repeat(40),
+      candidate: sha,
+      base,
+      checkedHead: sha,
+      checkedBase: base,
+      reviewedAt: ctx.clock.now(),
+      review: 'review',
+      priority: 0,
+      depends: [],
+      state: 'needs decision',
+      requester: 'author',
+      author: 'author',
+    };
+    const lane = { ...old, entries: [entry] };
+    await landingDecision(ctx, lane, entry);
+    await saveLane(ctx, old, lane);
+    assert.ok(entry.decisionRef);
+    await approvals.decide(entry.decisionRef, {
+      roles: ['owner'],
+      by: 'Owner',
+      via: 'web',
+      approve: true,
+      option: 'Keep parked',
+    });
+    const input = {
+      title: 'Reconsider landing',
+      context: 'The same tested candidate is ready.',
+      work_ref: job.id,
+      options: [
+        {
+          label: 'Land',
+          consequence: 'Authorize this candidate.',
+          action: { type: 'land', workItem: job.id, sha },
+        },
+        { label: 'Keep parked', consequence: 'Wait for another decision.' },
+      ],
+    };
+    const filed = await ok(client, 'decision_request', input);
+    const { approval } = filed.data;
+    assert.equal(approval.state, 'pending');
+    assert.notEqual(approval.ref, entry.decisionRef);
+    const repeated = await ok(client, 'decision_request', input);
+    assert.equal(repeated.data.approval.ref, approval.ref);
+    const attached = await readLane(ctx, project);
+    assert.equal(attached.entries[0]?.decisionRef, approval.ref);
+    await approvals.decide(approval.ref, {
+      roles: ['owner'],
+      by: 'Owner',
+      via: 'web',
+      approve: true,
+      option: 'Land',
+      passkeyConfirmed: true,
+    });
+    const next = attached.entries[0];
+    assert.ok(next);
+    await landingDecision(ctx, attached, next);
+    assert.equal(next.approvedHead, sha);
+  });
+
   it('lets the orchestrator answer, close or hand off only its queue', async () => {
     const { requests } = d.services;
     const queue = await Promise.all(
@@ -234,12 +357,57 @@ describe('MCP server', () => {
     assert.equal(item.waitingOn, 'human');
     assert.equal(item.escalationReason, 'Owner decision');
     assert.deepEqual(item.replies, []);
-    await ok(clients.admin, 'request_reply', {
-      id: handoff,
-      text: 'Owner response',
-      close: true,
+    assert.ok(item.approvalRef);
+    await d.services.approvals.decide(item.approvalRef, {
+      roles: ['owner'],
+      by: 'Owner',
+      via: 'test',
+      approve: true,
+      option: 'Answer in note',
+      note: 'Owner response',
     });
+    const closed = await requests.get(String(handoff));
+    assert.equal(closed.status, 'closed');
   });
+
+  for (const requester of /** @type {const} */ (['member', 'owner'])) {
+    for (const tool of ['request_reply', 'reply']) {
+      it(`delivers an orchestrator ${tool} that ends in a question to a ${requester} and keeps the request open`, async () => {
+        const { requests, approvals, people } = d.services;
+        const person = await people.create({
+          name: `Asker ${requester} ${tool}`,
+          roles: [requester],
+        });
+        const posted = await requests.post({
+          text: 'The deploy failed',
+          source: 'chat',
+          chatKind: 'dm',
+          personId: person.id,
+          fromLabel: 'someone via Telegram DM',
+        });
+        const filed = await approvals.pending();
+        const text =
+          'I see the failure.\n\nShould I rerun it with the staging config?';
+        const sent = await ok(clients.orchestrator, tool, {
+          id: posted.id,
+          text,
+        });
+        assert.equal(sent.data.approval, undefined);
+        assert.equal(sent.data.reply.text, text);
+        const item = await requests.get(posted.id);
+        assert.equal(item.status, 'open');
+        assert.notEqual(item.kind, 'approval');
+        assert.equal(item.approvalRef ?? null, null);
+        assert.notEqual(item.waitingOn, 'human');
+        assert.deepEqual(
+          item.replies?.map(reply => reply.text),
+          [text]
+        );
+        const pending = await approvals.pending();
+        assert.equal(pending.length, filed.length);
+      });
+    }
+  }
 
   it('lists exactly the tools each role may use', async () => {
     const admin = await toolNames(clients.admin);
@@ -827,15 +995,15 @@ describe('MCP server', () => {
     );
     const sent = await ok(clients.orchestrator, 'notify_humans', {
       dm: true,
-      text: 'Blocked on a decision',
-      kind: 'blocked',
+      text: 'Private progress update',
+      kind: 'info',
       to: ['Alice'],
     });
     assert.match(sent.text, /Queued for delivery \(web\)/);
     const event = await d.services.eventsLog.latest('messaging.notify');
     assert.deepEqual(event?.data, {
       id: event?.data.id,
-      kind: 'blocked',
+      kind: 'info',
       count: 1,
     });
     assert.match(String(event?.data.id), /^mo_/);
@@ -843,7 +1011,7 @@ describe('MCP server', () => {
     assert.deepEqual(emitted?.data, event?.data);
     const logs = await d.services.logs.list({
       includeAudit: true,
-      q: 'Blocked on a decision',
+      q: 'Private progress update',
     });
     assert.deepEqual(logs.entries, []);
     const people = await ok(clients.observer, 'list_people');
@@ -1175,6 +1343,17 @@ describe('MCP server', () => {
       });
       assert.equal(refused.isError, true);
       assert.match(refused.text, /handled by orchestrator second/);
+      const blockedDecision = await call(main, 'decision_request', {
+        title: 'Claimed request',
+        context: 'Choose a response.',
+        work_ref: theirs.id,
+        options: [
+          { label: 'Proceed', consequence: 'Continue.' },
+          { label: 'Defer', consequence: 'Keep waiting.' },
+        ],
+      });
+      assert.equal(blockedDecision.isError, true);
+      assert.match(blockedDecision.text, /handled by orchestrator second/);
       await ok(second, 'reply', { id: theirs.id, text: 'done', close: true });
       await ok(main, 'reply', { id: mine.id, text: 'done', close: true });
 

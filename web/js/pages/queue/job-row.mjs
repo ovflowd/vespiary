@@ -115,6 +115,7 @@ export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
     </td>
     <td class="nowrap">
       <${StateBadge} state=${job.state} /> <${MergeBadge} job=${job} />
+      ${job.reviewStopped ? html`<div class="muted small">Review series stopped by owner</div>` : null}
       <${PushBadge}
         reason=${job.pushError ?? (job.pushSkipped ? 'Project keeps job branches local.' : null)}
       />

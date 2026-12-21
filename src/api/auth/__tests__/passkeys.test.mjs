@@ -227,6 +227,7 @@ describe('first-run setup', () => {
     const audit = await d.services.audit.list({ action: 'auth.passkey.add' });
     assert.equal(audit.length, 1);
     assert.equal(audit[0]?.data.person, 'Claudio');
+    assert.equal(audit[0]?.actorPersonId, claudio.id);
     const created = await d.services.audit.list({ action: 'person.create' });
     assert.equal(created.length, 1);
     assert.equal(created[0]?.target, claudio.id);
@@ -374,6 +375,9 @@ describe('sign-in', () => {
     const stored = await d.services.webSessions.getCredential(owner.id);
     assert.ok(stored && stored.counter >= 2);
     assert.ok(stored.lastUsedAt);
+    const person = await d.services.people.get('Claudio');
+    const events = await d.services.audit.list({ action: 'auth.login' });
+    assert.equal(events.at(0)?.actorPersonId, person.id);
   });
 
   it('refuses a cloned authenticator whose counter went backwards', async () => {

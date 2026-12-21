@@ -1,3 +1,10 @@
+import type {
+  JobsDeps,
+  SettingsService,
+  ApprovalsService,
+  AuditService,
+} from './types.d.ts';
+
 export interface Reply {
   id: string;
   requestId: string;
@@ -56,4 +63,10 @@ export interface RequestPoster {
   personId?: string;
   status?: 'open' | 'closed';
   limit?: number;
+}
+
+export interface RequestDeps extends JobsDeps {
+  settings: SettingsService;
+  approvals: ApprovalsService;
+  audit: AuditService;
 }

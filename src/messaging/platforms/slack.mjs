@@ -4,6 +4,11 @@ import { SLACK_THREADS_KEPT } from '../constants.mjs';
 import { trimOldest } from '../utils.mjs';
 import { PlatformBase } from './base.mjs';
 import {
+  createSlackCall,
+  DISPATCH_INTERRUPTED,
+  DISPATCH_REFUSED,
+} from './slack-api.mjs';
+import {
   BoltLogger,
   describeSlackUser,
   listChannelMembers,
@@ -50,6 +55,7 @@ const DM_REFUSALS = new Set([
   'user_not_found',
   'cannot_dm_bot',
   'user_disabled',
+  DISPATCH_REFUSED,
 ]);
 /**
  * Threads the bot has answered in, kept across restarts so follow-ups there
@@ -78,6 +84,9 @@ export class SlackPlatform extends PlatformBase {
   #lib;
   /** @type {App | null} */
   #app = null;
+  #lifetime = new AbortController();
+  /** @type {ReturnType<typeof createSlackCall> | null} */
+  #call = null;
   /** @type {string | null} */
   #botUserId = null;
   /** @type {Set<string>} Insertion-ordered, so the oldest thread is dropped first */
@@ -115,6 +124,12 @@ export class SlackPlatform extends PlatformBase {
 
     const app = this.#createApp(library);
 
+    this.#lifetime = new AbortController();
+    this.#call = createSlackCall(
+      app.webClientOptions,
+      this.#secrets.botToken,
+      this.#lifetime.signal
+    );
     this.#app = app;
 
     try {
@@ -137,6 +152,7 @@ export class SlackPlatform extends PlatformBase {
         refused ? 'credentials' : null
       );
       this.#app = null;
+      this.#call = null;
     }
   }
 
@@ -149,6 +165,8 @@ export class SlackPlatform extends PlatformBase {
     const app = this.#app;
 
     this.#app = null;
+    this.#call = null;
+    this.#lifetime.abort(unavailable('Messaging delivery is interrupted'));
 
     if (app) {
       await app.stop();
@@ -165,7 +183,7 @@ export class SlackPlatform extends PlatformBase {
    * @returns {Promise<SentMessage>} Its id
    */
   async sendGroup({ text, mentions = [], replyTo = null }) {
-    if (!this.#app) {
+    if (!this.#call) {
       throw invalid('slack channel is not running');
     }
 
@@ -177,8 +195,12 @@ export class SlackPlatform extends PlatformBase {
 
     const tags = mentions.map(mention => `<@${mention.platformId}>`);
     const body = tags.length ? `${text}\n${tags.join(' ')}` : text;
-
-    return this.#post(group, body, replyTo ? decodeId(replyTo).ts : null);
+    return this.#post(
+      this.#call,
+      group,
+      body,
+      replyTo ? decodeId(replyTo).ts : null
+    );
   }
 
   /**
@@ -187,17 +209,30 @@ export class SlackPlatform extends PlatformBase {
    * @param {DirectMessage} message - The message
    * @returns {Promise<SentMessage>} Its id
    */
-  async sendDm({ to, text }) {
-    if (!this.#app) {
+  async sendDm({ to, text, dispatch }) {
+    if (!this.#app || !this.#call) {
       throw invalid('slack channel is not running');
     }
 
-    try {
-      const opened = await this.#app.client.conversations.open({ users: to });
+    const call = dispatch
+      ? createSlackCall(
+          this.#app.webClientOptions,
+          this.#secrets.botToken,
+          this.#lifetime.signal,
+          dispatch
+        )
+      : this.#call;
 
-      return await this.#post(String(opened.channel?.id), text, null);
+    try {
+      const opened = await call('conversations.open', { users: to });
+      const { channel } = /** @type {{ channel?: { id?: string } }} */ (opened);
+      return await this.#post(call, String(channel?.id), text, null);
     } catch (error) {
-      if (DM_REFUSALS.has(slackError(error))) {
+      const code = slackError(error);
+      if (code === DISPATCH_INTERRUPTED) {
+        throw unavailable('Messaging delivery is interrupted', error);
+      }
+      if (DM_REFUSALS.has(code)) {
         throw forbidden('Slack refused the private message', error);
       }
 
@@ -214,14 +249,14 @@ export class SlackPlatform extends PlatformBase {
   async react({ messageId, emoji }) {
     const name = REACTION_NAMES.get(emoji);
 
-    if (!this.#app || !name) {
+    if (!this.#call || !name) {
       return false;
     }
 
     const target = decodeId(messageId);
 
     try {
-      await this.#app.client.reactions.add({
+      await this.#call('reactions.add', {
         channel: target.chatId,
         timestamp: target.ts,
         name,
@@ -372,17 +407,14 @@ export class SlackPlatform extends PlatformBase {
   /**
    * Posts a message, remembering the thread it went to.
    *
+   * @param {import('@slack/web-api').WebClient['apiCall']} call - Web API request
    * @param {string} chatId - Channel
    * @param {string} text - Slack mrkdwn
    * @param {string | null} threadTs - Thread to answer in
    * @returns {Promise<SentMessage>} Its id
    */
-  async #post(chatId, text, threadTs) {
-    if (!this.#app) {
-      throw unavailable('slack channel is not running');
-    }
-
-    const response = await this.#app.client.apiCall('chat.postMessage', {
+  async #post(call, chatId, text, threadTs) {
+    const response = await call('chat.postMessage', {
       channel: chatId,
       text,
       mrkdwn: true,

@@ -2,6 +2,7 @@ import { hasErrorCode } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 
 import { RESUME_REASONS } from './constants.mjs';
+import { detectHeadlessDecision, recordAnswers } from './decisions.mjs';
 import { evaluateGuard, holdsWakes } from './guard.mjs';
 import { wakePrompt } from './headless.mjs';
 import { nudgeLine, withRequestWake } from './messages.mjs';
@@ -419,8 +420,18 @@ export const acknowledgeDecisions = async (runtime, refs, requests) => {
   const leading = await runtime.stillLeader('recording headless approvals');
   if (leading) {
     await runtime.services.requests.recordWake(requests);
-    for (const ref of refs) {
-      runtime.decidedApprovals.delete(ref);
-    }
+    await recordAnswers(runtime, refs);
   }
+};
+
+/**
+ * Settle a completed headless turn: file a decision it left as a question, then
+ * record what it received.
+ * @param {OrchestratorRuntime} runtime - Active session
+ * @param {{refs: string[], requests: import('./types.d.ts').PendingWork['requests']}} receipt - Delivered decisions and requests
+ * @param {string} text - The turn's assistant text
+ */
+export const completeTurn = async (runtime, { refs, requests }, text) => {
+  await detectHeadlessDecision(runtime, text);
+  await acknowledgeDecisions(runtime, refs, requests);
 };

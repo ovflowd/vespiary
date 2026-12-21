@@ -35,6 +35,31 @@ for (const driver of DRIVERS) {
       assert.equal(value.review.paused, true);
     });
 
+    it('preserves stored capacity and review settings from the previous primary', async () => {
+      for (const [section, stored] of /** @type {const} */ ([
+        [
+          'swarm',
+          {
+            maxConcurrentJobs: 0,
+            maxAttempts: 8,
+            review: { paused: true, maxRounds: 4 },
+          },
+        ],
+        [
+          'executor',
+          { launcher: 'detached', limits: { memoryMax: null, tasksMax: 512 } },
+        ],
+      ])) {
+        await t.store.run(
+          'INSERT INTO settings (key, value, version, updated_at) VALUES (?, ?, 3, ?)',
+          [section, JSON.stringify(stored), t.clock.now()]
+        );
+        const entry = await t.services.settings.entry(section);
+        assert.equal(entry.version, 3);
+        assert.partialDeepStrictEqual(entry.value, stored);
+      }
+    });
+
     it('merge-patches, validates and bumps the version', async () => {
       const first = await t.services.settings.update(
         'swarm',

@@ -28,7 +28,9 @@ export { TEST_KEY };
  * disposable with `await using`
  */
 export const createTestServices = async (options = {}) => {
-  const testStore = await createTestStore(options.driver ?? 'sqlite');
+  const testStore = await createTestStore(options.driver ?? 'sqlite', {
+    migrate: options.migrate,
+  });
   const home = await mkdtempDisposable(join(tmpdir(), 'vespiary-home-'));
   const { store } = testStore;
   const clock = createManualClock();

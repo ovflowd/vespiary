@@ -3,7 +3,11 @@ import { EventEmitter } from 'node:events';
 import { PLATFORM_IDS_REMEMBERED } from '../constants.mjs';
 import { sameStatus, trimOldest } from '../utils.mjs';
 
+/** @import { DispatchDm } from '../direct-message.d.ts' */
 /** @import { ChannelStatus, StatusInfo, StatusReason } from '../types.d.ts' */
+
+/** @type {DispatchDm} Submit a direct message that has no dispatch guard. */
+export const sendDirectly = send => send();
 
 /**
  * Status tracking, event fan-out and a memory of recently sent message ids,

@@ -1,0 +1,144 @@
+import { invalid, notFound } from '#core/errors.mjs';
+import { scrubRecord } from '#core/scrub.mjs';
+
+import { create } from './approval-create.mjs';
+import { DECISION_KIND } from './constants.mjs';
+import { decisionInput, isReviewAction } from './decision-input.mjs';
+import { workRoot } from './decisions.mjs';
+import { forUpdate, parseInput } from './utils.mjs';
+
+/** @import { ApprovalsDeps, Approval } from './types.d.ts' */
+/** @import { DecisionInput, DecisionOrigin } from './decision-types.d.ts' */
+
+/** @param {DecisionInput['options'][number]['action']} action - Proposed action */
+const actionTarget = action => {
+  if (action && 'workItem' in action) {
+    return action.workItem;
+  }
+  return action && 'job' in action ? action.job : null;
+};
+
+/** @param {ApprovalsDeps} deps - Request store
+ * @param {string|undefined} ref - Optional request or job reference */
+const linkedRequest = async (deps, ref) => {
+  if (!ref?.startsWith('r_')) {
+    return null;
+  }
+  const request = await deps.store.get(
+    `SELECT job_id, status, approval_ref, requester_id, from_label FROM requests WHERE id = ?${forUpdate(deps.store)}`,
+    [ref]
+  );
+  if (!request) {
+    throw notFound(`request ${ref} not found`);
+  }
+  if (request.status !== 'open' || request.approval_ref) {
+    throw invalid('The request must be open and have no approval');
+  }
+  if (!request.requester_id) {
+    throw invalid(
+      'Original requester unknown. Ask them to post a new request.'
+    );
+  }
+  return request;
+};
+
+/** @param {DecisionInput['options'][number]['action']} action - Proposed action
+ * @param {string} [work] - Linked work or request */
+const assertClarificationTarget = (action, work) => {
+  if (action?.type === 'request_clarification' && !work?.startsWith('r_')) {
+    throw invalid('Clarification requires a linked request');
+  }
+};
+
+/** Validate references between choices and keep expiry safe.
+ * @param {DecisionInput} data - Validated input
+ * @param {DecisionOrigin} origin - Trusted filing context
+ */
+const validateChoices = (data, origin) => {
+  const options = new Map(data.options.map(option => [option.label, option]));
+  if (options.size !== data.options.length) {
+    throw invalid('Decision option labels must be unique');
+  }
+  if (data.recommendation && !options.has(data.recommendation)) {
+    throw invalid('Recommendation must name an option');
+  }
+  if (
+    data.default &&
+    (!options.has(data.default) || options.get(data.default)?.action)
+  ) {
+    throw invalid('Default must name an option without an action');
+  }
+  for (const { action } of data.options) {
+    if (action?.type === 'land' && !origin.landing) {
+      throw invalid(
+        'The merge queue files landing decisions for tested candidates'
+      );
+    }
+    assertClarificationTarget(action, data.work_ref);
+    const job = actionTarget(action);
+    if (job && job !== data.work_ref) {
+      throw invalid('The job in an option action must match work_ref');
+    }
+  }
+};
+
+/** @param {ApprovalsDeps} deps - Approval store
+ * @param {import('zod').z.input<typeof decisionInput>} input - Decision, without trusted metadata
+ * @param {DecisionOrigin} origin - Trusted filing context
+ * @returns {Promise<Approval>} Recorded decision
+ */
+export const createDecision = async (deps, input, origin) => {
+  const { title, expires_in, ...detail } = parseInput(
+    decisionInput,
+    scrubRecord(input),
+    'decision'
+  );
+  validateChoices({ title, expires_in, ...detail }, origin);
+  return deps.tx.run(async () => {
+    const work = detail.work_ref;
+    const request = await linkedRequest(deps, work);
+    const jobId = request ? request.job_id : work;
+    const reviewAction = detail.options.find(option =>
+      isReviewAction(option.action)
+    )?.action;
+    let reviewSeriesId;
+    if (isReviewAction(reviewAction)) {
+      reviewSeriesId = await workRoot(deps, reviewAction.workItem);
+    }
+    const approval = await create(
+      deps,
+      {
+        kind: DECISION_KIND,
+        summary: title,
+        detail: {
+          ...detail,
+          detected: origin.detected ?? false,
+          landing: origin.landing,
+        },
+        requestedBy: request?.from_label ?? origin.by,
+        requesterId: request?.requester_id ?? origin.principal,
+        timeoutSec: expires_in,
+        jobId,
+      },
+      {
+        system: true,
+        decisionKey: origin.key,
+        reviewSeriesId,
+        escalatedBy: request ? (origin.principal ?? origin.by) : undefined,
+        decisionRecipient: origin.by,
+      }
+    );
+    if (request && work) {
+      await deps.store.run(
+        "UPDATE requests SET kind = 'approval', waiting_on = 'human', approval_ref = ?, escalation_reason = ?, updated_at = ? WHERE id = ?",
+        [approval.ref, detail.context.slice(0, 2000), deps.clock.now(), work]
+      );
+      await deps.tx.append(
+        'request.escalated',
+        { kind: 'request', id: work },
+        { requestId: work, ref: approval.ref }
+      );
+    }
+    return approval;
+  });
+};

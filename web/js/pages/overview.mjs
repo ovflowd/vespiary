@@ -285,6 +285,16 @@ export const OverviewPage = () => {
     <div class="stack">
       ${isAdmin() ? html`<${TermsBanner} reviews=${pendingReviews.value} /><${GettingStarted} />` : null}
       <${UsageLimitBanner} current=${current} />
+      ${
+        (current?.approvals.staleDecisions ?? 0) > 0
+          ? html`<${Notice} tone="warning" title="Owner decisions overdue">
+              <p>
+                <a href=${href('/approvals')}>Open Approvals</a> to review
+                decisions waiting longer than one hour.
+              </p>
+            <//>`
+          : null
+      }
       <${RequestBacklog} count=${current?.requests.behind} />
       <${AlertFeed} />
       ${current ? html`<${Stats} current=${current} />` : html`<${Loading} />`}

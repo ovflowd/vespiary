@@ -18,7 +18,7 @@ export const WIDTH_KEY = 'vespiary.chat.width';
 
 /** The panel's narrowest and default widths, in pixels. */
 export const MIN_WIDTH = 320;
-export const DEFAULT_WIDTH = 384;
+export const DEFAULT_WIDTH = 416;
 
 /** The share of the window the panel may take at most. */
 const MAX_SHARE = 0.6;
@@ -32,6 +32,7 @@ export const OPEN_KEY = 'vespiary.chat.open';
 
 /** Whether the panel is open. */
 export const chatOpen = signal(false);
+export const inboxOpen = signal(false);
 
 /** The person's thread, oldest first. */
 export const chatMessages = signal(/** @type {ChatMessage[]} */ ([]));
@@ -482,6 +483,9 @@ export const deleteChatUpload = async id => {
 export const toggleChat = (open = !chatOpen.value) => {
   chatOpen.value = open;
   saveChatPreference(OPEN_KEY, String(open));
+  if (open) {
+    inboxOpen.value = false;
+  }
 };
 
 /**

@@ -109,6 +109,7 @@ const isFinal = session => FINAL_STATES.has(session.state);
 const auditAs = async ({ deps }, session, action) => {
   await deps.services.audit.record({
     actor: session.owner.actor,
+    actorPersonId: session.owner.personId,
     via: session.owner.via,
     action,
     target: session.account.id,

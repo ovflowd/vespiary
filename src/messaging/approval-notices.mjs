@@ -1,5 +1,6 @@
+import { accessFor, projectResource } from '#access/index.mjs';
 import { truncate } from '#core/text.mjs';
-import { may } from '#services/permissions.mjs';
+import { isDecision, mayChoose } from '#services/decision-input.mjs';
 
 import { approvableInChat } from './chat-utils.mjs';
 import {
@@ -126,6 +127,18 @@ const announcement = (approval, options) => {
   ].join('\n');
 };
 
+/** @param {Approval} approval - Decision
+ * @param {string|null} publicUrl - Dashboard URL
+ * @param {boolean} overdue - Escalating reminder */
+const decisionNotice = (approval, publicUrl, overdue) => {
+  const title = overdue ? 'Decision overdue' : 'Decision requested';
+  const path = `/approvals/${encodeURIComponent(approval.ref)}`;
+  const link = publicUrl
+    ? `[Open Approvals](${new URL(path, publicUrl).href})`
+    : 'Open the dashboard’s Approvals tab';
+  return `${title} · ${approval.ref}. ${link} to choose an option.`;
+};
+
 /**
  * Who an approval mentions: everyone allowed to approve, by role or by their
  * own permissions, and nobody whose own permissions took it away.
@@ -136,10 +149,12 @@ const announcement = (approval, options) => {
  */
 const approvers = async (services, approval) => {
   const project = await services.approvals.projectOf(approval);
-  const people = await services.people.list();
-
+  const people = await accessFor(services.people).peopleWith(
+    'job.approve',
+    projectResource(project)
+  );
   return people
-    .filter(person => may(person, 'approve', { project }))
+    .filter(person => !isDecision(approval) || mayChoose(person))
     .map(person => person.id);
 };
 
@@ -160,16 +175,24 @@ export const announceApproval = async ({ services, hub, clock }, event) => {
   }
 
   const instance = await services.settings.get('instance');
-  const text = announcement(approval, {
-    timezone: instance.timezone,
-    reactions: hub.messagingSettings().approvals.reactions,
-  });
+  const text = isDecision(approval)
+    ? decisionNotice(approval, instance.publicUrl, event.data.reminder === true)
+    : announcement(approval, {
+        timezone: instance.timezone,
+        reactions: hub.messagingSettings().approvals.reactions,
+      });
 
   const recipientIds = await approvers(services, approval);
 
   await enqueueInternal(
     services,
-    { kind: 'approval', text, ref: approval.ref, recipientIds },
+    {
+      kind: 'approval',
+      text,
+      approvalId: approval.id,
+      ref: approval.ref,
+      recipientIds,
+    },
     clock.now()
   );
 };
@@ -184,6 +207,14 @@ const outcomeNotice = event => {
   const data = /** @type {Record<string, any>} */ (event.data);
   const ref = `\`${String(data.ref)}\``;
 
+  if (isDecision({ kind: data.kind })) {
+    return event.type === 'approval.expired'
+      ? { kind: 'expired', text: `Decision ${ref} expired.` }
+      : {
+          kind: 'info',
+          text: `Decision ${ref} was ${data.state === 'cancelled' ? 'withdrawn' : 'answered'}.`,
+        };
+  }
   if (event.type === 'approval.expired') {
     return {
       kind: 'expired',
@@ -256,7 +287,9 @@ export const recordApprovalMessage = async (services, sent) => {
     return;
   }
 
-  const approval = await services.approvals.get(message.ref);
+  const approval = await services.approvals.get(
+    message.approvalId ?? message.ref
+  );
 
   await services.approvals.addMessage(approval.id, runtime.id, messageId);
 

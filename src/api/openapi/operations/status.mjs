@@ -78,7 +78,7 @@ export const STATUS_OPERATIONS = [
     path: `${V1}/notifications`,
     id: 'changeNotifications',
     tag: 'Status',
-    summary: 'Read, dismiss or snooze personal notifications',
+    summary: 'Manage personal notifications and test delivery',
     roles: READ,
     projects: 'scoped',
     body: notificationChange,

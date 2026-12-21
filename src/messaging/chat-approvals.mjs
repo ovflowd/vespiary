@@ -1,5 +1,7 @@
+import { can, projectResource } from '#access/index.mjs';
 import { forbidden, hasErrorCode } from '#core/errors.mjs';
-import { effectivePermissions, may } from '#services/permissions.mjs';
+import { isDecision } from '#services/decision-input.mjs';
+import { effectivePermissions } from '#services/permissions.mjs';
 
 import {
   acknowledge,
@@ -89,6 +91,9 @@ const firstKnown = async ({ services }, refs) => {
  * @returns {Promise<void>}
  */
 export const decide = async (deps, who, approval, approve) => {
+  if (isDecision(approval)) {
+    throw forbidden('Choose an option on the dashboard’s Approvals page');
+  }
   if (who.runtime.id === WEB_CHANNEL_ID) {
     throw forbidden('Open the Approvals page to approve or deny this request');
   }
@@ -133,7 +138,23 @@ const canReveal = async ({ services }, { message, person }, approval) => {
     return true;
   }
   const project = await services.approvals.projectOf(approval);
-  return may(person, 'approve', { project });
+  return can(person, 'job.approve', projectResource(project));
+};
+
+/**
+ * Keep a private receipt scoped to the approval's current project.
+ * @param {HubDeps['services']} services - Approval lookups
+ * @param {Approval} approval - Decision being acknowledged
+ * @returns {Promise<import('./types.d.ts').ReplyOptions>} Receipt visibility
+ */
+const approvalReply = async (services, approval) => {
+  const project = await services.approvals.projectOf(approval);
+  return {
+    visibility: {
+      requiredPermission: 'job.approve',
+      projectId: project?.id ?? approval.jobId ?? undefined,
+    },
+  };
 };
 
 /**
@@ -155,7 +176,8 @@ const explainMissing = async (deps, inbound, answer) => {
 
   const visible = await canReveal(deps, inbound, known);
   if (known && visible) {
-    await replyTo(deps, inbound, notOpen(known));
+    const options = await approvalReply(deps.services, known);
+    await replyTo(deps, inbound, notOpen(known), options);
 
     return true;
   }
@@ -203,6 +225,7 @@ const refusal = ({ hub }, { message, runtime }, person) => {
  */
 const applyAnswer = async (deps, answered, target, approve) => {
   const { runtime, message, person } = answered;
+  const options = await approvalReply(deps.services, target);
 
   try {
     await decide(deps, { runtime, person }, target, approve);
@@ -211,7 +234,8 @@ const applyAnswer = async (deps, answered, target, approve) => {
       await replyTo(
         deps,
         answered,
-        `Not decided: ${/** @type {Error} */ (error).message}.`
+        `Not decided: ${/** @type {Error} */ (error).message}.`,
+        options
       );
 
       return;
@@ -221,7 +245,7 @@ const applyAnswer = async (deps, answered, target, approve) => {
       throw error;
     }
 
-    await replyTo(deps, answered, notOpen(target));
+    await replyTo(deps, answered, notOpen(target), options);
 
     return;
   }
@@ -229,14 +253,13 @@ const applyAnswer = async (deps, answered, target, approve) => {
   const fallback = verdictText(person, target, approve);
 
   if (deps.hub.messagingSettings().approvals.reactions) {
-    await acknowledge(
-      deps,
-      answered,
-      approve ? THUMBS_UP : THUMBS_DOWN,
-      fallback
-    );
+    await acknowledge(deps, answered, approve ? THUMBS_UP : THUMBS_DOWN, {
+      text: fallback,
+      options,
+    });
   } else {
     await replyTo(deps, answered, fallback, {
+      ...options,
       kind: approve ? 'approved' : 'rejected',
       header: true,
     });

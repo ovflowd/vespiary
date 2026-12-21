@@ -32,6 +32,7 @@ the reference lists every command, setting and route.
   sessions or GitHub Actions jobs, run on your nodes with one isolated user per session
 - [Updates](updates.md): agent CLI, system and Vespiary versions per node, what Vespiary updates
   itself and the commands for the rest
+- [Human decisions](decisions.md): owner approvals, options and review extensions
 - [Architecture](architecture.md): how it works: the daemon, the store,
   [the queue](architecture.md#the-queue), [jobs](architecture.md#jobs) and
   [failover](architecture.md#leadership-and-failover)
@@ -62,6 +63,7 @@ the reference lists every command, setting and route.
 
 ## Security
 
+- [Access](access.md) for feature grants and notification recipients
 - [Security](security.md): what Vespiary protects and where that stops. Read
   [Running it safely](security.md#running-it-safely) before you give it credentials.
 - [Reporting a vulnerability](../SECURITY.md): how to report one privately, and what happens next

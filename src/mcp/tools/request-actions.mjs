@@ -1,36 +1,14 @@
 import { z } from 'zod';
 
-import { conflict } from '#core/errors.mjs';
-import { CLAIM_PREFIX } from '#orchestrator/constants.mjs';
-import { orchestratorOfScope } from '#orchestrator/instances.mjs';
-import { requestTextSchema } from '#services/requests.mjs';
+import { clarify } from '#orchestrator/decisions.mjs';
+import { assertRequestClaim } from '#orchestrator/request-claim.mjs';
+import { replyProjectSchema, requestTextSchema } from '#services/requests.mjs';
 
 import { audit, defineTool, result } from './shared.mjs';
 
 /** @import { ToolCall } from '../types.d.ts' */
 
 const idSchema = z.string().min(1).max(100);
-
-/** Respect another orchestrator's current claim on the request.
- * @param {ToolCall} call - Authenticated caller
- * @param {string} id - Request
- */
-export const assertRequestClaim = async (call, id) => {
-  const self = orchestratorOfScope(call.auth.scope);
-  if (!self) {
-    return;
-  }
-  const claim = await call.services.leases.get(`${CLAIM_PREFIX}request:${id}`);
-  if (
-    claim &&
-    claim.expiresAt > call.ctx.clock.now() &&
-    claim.holder !== self
-  ) {
-    throw conflict(
-      `request ${id} is handled by orchestrator ${claim.holder}; leave it to them`
-    );
-  }
-};
 
 /** @param {ToolCall} call - Authenticated caller */
 export const requestActor = call => ({
@@ -42,11 +20,15 @@ export const requestReply = defineTool({
   name: 'request_reply',
   title: 'Answer a request',
   description:
-    'Answer an open request within one wake. The reply returns to its sender. Use close=true to close the thread too.',
+    'Answer an open request within one wake. Set project_id for project details in chat replies so delivery checks the sender’s current access. ' +
+    'Use close=true to close the thread too. Use decision_request if a human must choose.',
   access: 'steer',
   input: z.strictObject({
     id: idSchema,
     text: requestTextSchema,
+    project_id: replyProjectSchema.describe(
+      'The project ID for a reply containing project details'
+    ),
     close: z.boolean().default(false),
   }),
   annotations: { destructiveHint: false, openWorldHint: true },
@@ -55,10 +37,11 @@ export const requestReply = defineTool({
    * @param call - Authenticated caller
    */
   async run(args, call) {
-    await assertRequestClaim(call, args.id);
+    await assertRequestClaim(call.services, call.ctx.clock, call.auth, args.id);
     const reply = await call.services.requests.reply(args.id, args.text, {
       ...requestActor(call),
       close: args.close,
+      projectId: args.project_id,
     });
     await audit(call, 'request.reply', args.id, { close: args.close });
     return result(
@@ -75,7 +58,7 @@ export const requestEscalate = defineTool({
   name: 'request_escalate',
   title: 'Hand off a request to a human',
   description:
-    'Move a request from the orchestrator queue to the human queue. Explain why a human must answer. This does not grant approval or send a reply.',
+    'File a decision approval for an open request. Use decision_request with work_ref for structured choices or executable options.',
   access: 'orchestrator',
   input: z.strictObject({ id: idSchema, reason: requestTextSchema.max(2000) }),
   annotations: { destructiveHint: false, openWorldHint: false },
@@ -84,9 +67,27 @@ export const requestEscalate = defineTool({
    * @param call - Authenticated caller
    */
   async run(args, call) {
-    await assertRequestClaim(call, args.id);
-    await call.services.requests.handOff(args.id, args.reason, call.actor);
-    await audit(call, 'request.escalate', args.id);
-    return result(`${args.id} is waiting for a human.`, { waitingOn: 'human' });
+    await assertRequestClaim(call.services, call.ctx.clock, call.auth, args.id);
+    return fileRequestDecision(call, args.id, args.reason);
   },
 });
+
+/** @param {ToolCall} call - Authenticated caller
+ * @param {string} id - Open thread
+ * @param {string} text - Reason for the owner */
+const fileRequestDecision = async (call, id, text) => {
+  const request = await call.services.requests.get(id);
+  const approval = await call.services.approvals.createDecision(
+    {
+      ...clarify(text.slice(0, 12_000)),
+      title: request.title.slice(0, 200),
+      work_ref: id,
+    },
+    { by: call.auth.actor }
+  );
+  await audit(call, 'request.escalate', id, { ref: approval.ref });
+  return result(`Decision ${approval.ref} is waiting in Approvals.`, {
+    approval,
+    waitingOn: 'human',
+  });
+};

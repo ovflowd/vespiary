@@ -82,6 +82,7 @@ export const EVENT_TYPES = Object.freeze([
   'messaging.inbound',
   'messaging.notify',
   'webchat.message',
+  'notification.read',
   'janitor.pass',
   'daemon.log',
   'alert',
@@ -196,3 +197,6 @@ export const REDACT_PATHS = [
   '*.authorization',
   '*.cookie',
 ];
+
+/** Maximum text length for a notification submission. */
+export const NOTIFICATION_TEXT_LIMIT = 6000;

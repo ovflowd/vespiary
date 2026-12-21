@@ -216,10 +216,7 @@ export const PLATFORMS = [
   },
 ];
 
-/**
- * Kept equal to EVENT_TYPES in src/core/events.mjs (a test checks): EventSource
- * only delivers named events.
- */
+/** EventSource needs each named event from src/core/constants.mjs. */
 export const EVENT_TYPES = [
   'job.queued',
   'job.review',
@@ -263,6 +260,7 @@ export const EVENT_TYPES = [
   'messaging.inbound',
   'messaging.notify',
   'webchat.message',
+  'notification.read',
   'janitor.pass',
   'daemon.log',
   'alert',
@@ -293,6 +291,8 @@ export const STATUS_EVENTS = [
   'alert',
 ];
 
+export const DECISION_KIND = 'orchestrator.decision';
+
 /**
  * Approval kinds only Vespiary itself files, so their summary is always its
  * own wording of the action, never a caller's.
@@ -300,6 +300,7 @@ export const STATUS_EVENTS = [
 export const SYSTEM_APPROVAL_KINDS = [
   'review-cap',
   'approval',
+  DECISION_KIND,
   'mcp-server',
   'unsigned-skill',
   'queue.clear',
@@ -385,9 +386,7 @@ export const MINUTE_S = 60;
 export const HOUR_S = 3600;
 export const DAY_S = 86_400;
 
-/**
- * Upper bounds in seconds, exclusive, after which `ago` moves to the next unit.
- */
+/** Exclusive thresholds in seconds for `ago`. */
 export const AGO_LIMITS = Object.freeze({
   seconds: 45,
   minutes: 2700,

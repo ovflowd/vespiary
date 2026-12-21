@@ -121,6 +121,7 @@ function fakeDiscord(options = {}) {
     },
   };
   class Client extends EventEmitter {
+    rest = { request: async () => {} };
     /** @param {any} config */
     constructor(config) {
       super();
@@ -134,14 +135,16 @@ function fakeDiscord(options = {}) {
       this.users = {
         fetch: async (/** @type {string} */ id) => ({
           id,
-          /** @param {any} payload */
-          send: async payload => {
-            if (options.dmError) {
-              throw options.dmError;
-            }
-            sent.push({ to: id, payload });
-            return { id: `D${sent.length}` };
-          },
+          createDM: async () => ({
+            /** @param {any} payload */
+            send: async payload => {
+              if (options.dmError) {
+                throw options.dmError;
+              }
+              sent.push({ to: id, payload });
+              return { id: `D${sent.length}` };
+            },
+          }),
         }),
       };
       this.guilds = {

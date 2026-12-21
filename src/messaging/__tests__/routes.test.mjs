@@ -427,9 +427,12 @@ describe('messaging routes', () => {
       assert.equal(forged.status, 400);
     }
     await module.hub()?.drainOutbox();
-    const sent = platforms.get('telegram')?.memory.sent.at(-1);
-    assert.ok(sent?.type === 'group');
-    assert.match(sent.text, /build is green/);
+    const sent = platforms.get('telegram')?.memory.sent ?? [];
+    assert.ok(
+      !sent.some(
+        item => item.type === 'group' && item.text.includes('build is green')
+      )
+    );
   });
 
   it('previews and sends the daily brief', async () => {

@@ -21,11 +21,14 @@ const groupTexts = harness =>
     .filter(item => item.type === 'group')
     .map(item => item.text);
 /** @param {Harness} harness */
+const lastDm = harness =>
+  harness.sent().findLast(item => item.type === 'dm')?.text ?? '';
+/** @param {Harness} harness */
 const reactions = harness =>
   harness.sent().filter(item => item.type === 'react');
 
 /**
- * An approval announced in the group, as the orchestrator's gate would create
+ * An approval delivered privately, as the orchestrator's gate would create
  * it.
  * @param {Harness} harness
  * @param {string} [summary]
@@ -39,14 +42,14 @@ async function announced(harness, summary = 'git push origin main') {
   await harness.settle();
   const message = harness
     .sent()
-    .find(item => item.type === 'group' && item.text.includes(approval.ref));
-  assert.ok(message, 'approval announced in the group');
+    .find(item => item.type === 'dm' && item.text.includes(approval.ref));
+  assert.ok(message, 'approval delivered privately');
   return { approval, messageId: message.messageId };
 }
 
 /**
  * A write back whose change list is longer than a chat announcement shows,
- * announced in the group.
+ * delivered privately.
  * @param {Harness} harness
  */
 async function announcedWrite(harness) {
@@ -69,8 +72,8 @@ async function announcedWrite(harness) {
   await harness.settle();
   const message = harness
     .sent()
-    .find(item => item.type === 'group' && item.text.includes(approval.ref));
-  assert.ok(message?.type === 'group', 'approval announced in the group');
+    .find(item => item.type === 'dm' && item.text.includes(approval.ref));
+  assert.ok(message?.type === 'dm', 'approval delivered privately');
   return { approval, messageId: message.messageId, text: message.text };
 }
 
@@ -194,7 +197,7 @@ describe('messaging router', () => {
       const pending = await h.services.approvals.get(approval.id);
       assert.equal(pending.state, 'pending');
       assert.match(
-        groupTexts(h).at(-1) ?? '',
+        lastDm(h),
         /Not decided: .*lists more files than a chat message shows/
       );
 
@@ -219,7 +222,7 @@ describe('messaging router', () => {
       await h.receive({ from: PHONES.alice, text: `yes ${approval.ref}` });
       await h.receive({ from: PHONES.bob, text: `no ${approval.ref}` });
       assert.match(
-        groupTexts(h).at(-1) ?? '',
+        lastDm(h),
         new RegExp(
           `Ref \`${approval.ref}\` is not open any more \\(approved\\)`
         )
@@ -233,10 +236,7 @@ describe('messaging router', () => {
       h.clock.advance(3_600_000);
       await h.services.approvals.expireDue();
       await h.receive({ from: PHONES.alice, text: `yes ${approval.ref}` });
-      assert.match(
-        groupTexts(h).at(-1) ?? '',
-        /is not open any more \((expired|rejected)\)/
-      );
+      assert.match(lastDm(h), /is not open any more \((expired|rejected)\)/);
     });
 
     it('refuses answers from members and observers', async () => {
@@ -262,23 +262,18 @@ describe('messaging router', () => {
         permissions: { actions: ['ask', 'approve'], projects: ['web'] },
       });
       const { approval } = await announced(h);
-      const notice = h
+      const notices = h
         .sent()
-        .find(
-          item => item.type === 'group' && item.text.includes(approval.ref)
-        );
-      assert.ok(notice?.type === 'group');
-      assert.deepEqual(
-        notice.mentions.map(mention => mention.name).toSorted(),
-        ['Alice', 'Bob']
-      );
+        .filter(item => item.type === 'dm')
+        .filter(item => item.text.includes(approval.ref));
+      assert.deepEqual(notices.map(item => item.to).toSorted(), [
+        PHONES.alice,
+        PHONES.bob,
+      ]);
       await h.receive({ from: PHONES.carol, text: `yes ${approval.ref}` });
       const stored = await h.services.approvals.get(approval.id);
       assert.equal(stored.state, 'pending');
-      assert.match(
-        groupTexts(h).at(-1) ?? '',
-        /Not decided: .*outside their projects/
-      );
+      assert.equal(groupTexts(h).at(-1), 'This answer is private.');
       await h.services.people.update('Carol', {
         permissions: { actions: ['approve'] },
       });
@@ -338,10 +333,10 @@ describe('messaging router', () => {
       assert.equal(stored.state, 'approved');
       const confirmation = h
         .sent()
-        .filter(item => item.type === 'group')
+        .filter(item => item.type === 'dm')
         .at(-1);
-      assert.ok(confirmation?.type === 'group');
-      assert.equal(confirmation.replyTo, messageId);
+      assert.ok(confirmation?.type === 'dm');
+      assert.equal(confirmation.to, PHONES.bob);
       assert.match(confirmation.text, /Bob approved ref/);
     });
 
@@ -383,7 +378,8 @@ describe('messaging router', () => {
       const stored = await h.services.approvals.get(approval.id);
       assert.equal(stored.state, 'pending');
       await h.receive({ from: PHONES.alice, text: `yes ${approval.ref}` });
-      assert.match(groupTexts(h).at(-1) ?? '', /Alice approved ref/);
+      assert.equal(groupTexts(h).at(-1), 'This answer is private.');
+      assert.match(lastDm(h), /Alice approved ref/);
     });
   });
 
@@ -798,8 +794,14 @@ describe('messaging router', () => {
     it('answers /status and /help', async () => {
       await h.receive({ from: PHONES.dave, text: '/help' });
       assert.match(groupTexts(h).at(-1) ?? '', /\/status/);
+      const group = groupTexts(h);
       await h.receive({ from: PHONES.dave, text: '/status' });
-      assert.match(groupTexts(h).at(-1) ?? '', /queued|Queue|jobs/i);
+      assert.deepEqual(groupTexts(h), group);
+      const reply = h
+        .sent()
+        .find(item => item.type === 'dm' && item.to === PHONES.dave);
+      assert.ok(reply?.type === 'dm');
+      assert.match(reply.text, /queued|Queue|jobs/i);
     });
 
     it('refuses owner commands to other roles', async () => {

@@ -15,7 +15,7 @@ import { Skeleton } from './skeleton.mjs';
 
 /**
  * Serializes requests from the observer and keyboard, cancelling on filter changes.
- * @param {string} key - Applied filters
+ * @param {string | object} key - Applied filters or authoritative snapshot
  * @param {string|null} next - Cursor or end
  * @param {(cursor:string,signal:AbortSignal,budget:PageBudget)=>Promise<number>} append - Returns how many rows were added
  * @param {PageBudget} [initial] - Budget used to seed this list
@@ -85,7 +85,7 @@ export const usePaging = (key, next, append, initial) => {
 
 /**
  * Keeps older pages alongside a first page which may refresh independently.
- * @param {string} key - Applied filters
+ * @param {string | object} key - Applied filters or authoritative snapshot
  * @param {{items:any[],next:string|null}|undefined} first - Current first page
  * @param {(cursor:string,signal:AbortSignal)=>Promise<{items:any[],next:string|null}>} read - Fetch another page
  * @returns Combined rows and paging state

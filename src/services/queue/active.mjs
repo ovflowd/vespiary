@@ -10,6 +10,7 @@ import { retainUsageLease, startUsage } from '../usage-lease.mjs';
 import { toJson } from '../utils.mjs';
 import { applyFailure } from './failure.mjs';
 import { recordMemory } from './memory.mjs';
+import { assertReviewActive } from './review-stop.mjs';
 import { assertHolder, jobSubject, lockJob, reload } from './rows.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -68,6 +69,9 @@ export const markRunning = async (deps, id, token, info = {}) => {
     const row = await lockJob(deps, id);
 
     assertHolder(row, token);
+    if (row.state === 'leased') {
+      await assertReviewActive(deps, row.kind, id);
+    }
     await startUsage(deps, row, info.attempt);
 
     const now = clock.now();

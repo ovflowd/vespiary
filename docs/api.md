@@ -6,15 +6,23 @@ to reach it, sign in and follow its conventions, and lists every route; the
 
 ## Notifications
 
-`GET /api/v1/notifications?limit=100&cursor=0` returns `items`, the actionable `count`,
+`GET /api/v1/notifications?limit=100&cursor=0` returns `items`, the unread action `count`,
 the number `critical` and the next offset in `next` (null at the end). Pages reflect current
 state and may shift when a condition changes. Restart at zero on source events.
 Use `vespiary notifications` or MCP `list_notifications` for the same read.
 
 POST to the same path with `{"action":"1h","key":"…"}` to snooze one item. Other
-operations are `1d`, `read`, `dismiss` and `readAll` (omit the key). To opt into private
+operations are `1d`, `read`, `unread`, `dismiss` and `readAll` (omit the key). Use `mute` or
+`unmute` with a `kind` instead of a key. The feed groups repeated alerts and returns their
+`occurrences` and the overall `unread` count. Filter with `kind`, `severity`, `query`,
+`actions=1` or `unread=1`. To opt into private
 chat delivery, send for example
 `{"action":"delivery","channels":["web"],"kinds":["approval"],"start":22,"end":7}`.
+The `start` and `end` hours are UTC. Optional `startMinute` and `endMinute` default to zero.
+Equal times disable quiet hours. Use `onlyCritical` for an array of categories that should
+deliver only critical messages and `allowCritical: true` to let them through quiet hours.
+Use `{"action":"test","channel":"web"}` to queue a test on a connected private channel.
+The personal `notification.read` event tells clients to refresh their counts and lists.
 Delivery uses the signed-in person. Token and socket inboxes have separate state.
 Decisions still go through the ordinary approval routes.
 
@@ -169,7 +177,7 @@ The instance at a glance, the orchestrator board, usage, the audit log and backu
 | `POST /capacity/reset` | admin        | Reset learned peak memory estimates                   |
 | `POST /memories`       | read, agent  | Search, export, import or manage memories             |
 | `GET /notifications`   | read         | List personal notifications and action counts         |
-| `POST /notifications`  | read         | Read, dismiss or snooze personal notifications        |
+| `POST /notifications`  | read         | Manage personal notifications and test delivery       |
 | `GET /status`          | read         | Show the instance at a glance                         |
 | `GET /board`           | read         | Read the status board and each orchestrator's section |
 | `PUT /board`           | orchestrator | Replace the board's text                              |
@@ -253,14 +261,15 @@ Requests for the orchestrator, from people, agents and remote runners, with thei
 
 Decisions people take for agents and the orchestrator: asked for here, decided by an admin.
 
-| Route                          | Who                 | What                      |
-| ------------------------------ | ------------------- | ------------------------- |
-| `GET /approvals`               | read                | List approvals            |
-| `GET /approvals/:ref`          | read                | Read an approval          |
-| `POST /approvals`              | orchestrator, agent | Ask for an approval       |
-| `POST /approvals/:ref/approve` | may approve         | Approve                   |
-| `POST /approvals/:ref/deny`    | may approve         | Deny                      |
-| `POST /approvals/:ref/cancel`  | admin               | Cancel a pending approval |
+| Route                          | Who                 | What                                    |
+| ------------------------------ | ------------------- | --------------------------------------- |
+| `GET /approvals`               | read                | List approvals                          |
+| `GET /approvals/:ref`          | read                | Read an approval                        |
+| `POST /approvals`              | orchestrator, agent | Ask for an approval                     |
+| `POST /approvals/:ref/approve` | may approve         | Approve                                 |
+| `POST /approvals/:ref/deny`    | may approve         | Deny                                    |
+| `POST /approvals/:ref/cancel`  | admin               | Cancel a pending approval               |
+| `POST /approvals/:ref/choose`  | admin               | Answer a decision by choosing an option |
 
 ### Settings
 

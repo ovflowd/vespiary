@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { digest } from '#git/queue-policy.mjs';
 
+import { reviewGrants } from '../decisions.mjs';
 import { toJob } from '../job-model.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { forUpdate, fromJson, sqlList } from '../utils.mjs';
@@ -108,6 +109,38 @@ async function checkReview(ctx, job) {
   await decide(ctx, job);
 }
 
+/** End a series the owner cancelled, withdrawing any open owner request.
+ * @param {Context} ctx - Locked series */
+async function stopSeries(ctx) {
+  await withdrawOwnerRequest(ctx.deps, ctx.data);
+  return save(ctx, 'stopped', 'The owner stopped this review series.');
+}
+
+/** Attach a newer pinned review that finished while the series was waiting.
+ * @param {Deps} deps - Services
+ * @param {import('#store/types.d.ts').Row} row - Locked root
+ * @param {Job} work - Current work
+ * @param {Series} data - Locked series
+ * @returns {Promise<boolean>} Whether a review was attached */
+async function reattach(deps, row, work, data) {
+  if (work.state !== 'succeeded' || !(data.reviewId || data.approvalId)) {
+    return false;
+  }
+  const latest = await latestPinnedReview(deps, work);
+  if (!latest || latest.id === data.reviewId || data.triageId) {
+    return false;
+  }
+  await attachReview(deps, row, work, latest.id);
+  return true;
+}
+
+/** Lock the work a series currently follows.
+ * @param {Deps} deps - Services
+ * @param {import('#store/types.d.ts').Row} row - Locked root
+ * @param {Series} data - Series state */
+const lockWork = (deps, row, data) =>
+  data.workId === row.id ? row : lockJob(deps, data.workId);
+
 /** Re-read under lock so two leaders cannot advance the same series.
  * @param {Deps} deps - Services
  * @param {string} id - Root work id */
@@ -125,24 +158,29 @@ async function step(deps, id) {
   /** @type {Series} */
   const data = fromJson(row.review_data, { workId: id, history: [] });
   policy.convergence = data.policy ?? 'strict';
-  let source = row;
-  if (data.workId !== id) {
-    source = await lockJob(deps, data.workId);
-  }
+  const source = await lockWork(deps, row, data);
   const work = toJob(source);
-  const ctx = { deps, root, project, work, policy, data };
+  const grants = await reviewGrants(deps, root.id);
+  const ctx = {
+    deps,
+    root,
+    project,
+    work,
+    policy: { ...policy, maxRounds: policy.maxRounds + grants.extra },
+    data,
+  };
+  if (grants.cancelled) {
+    return stopSeries(ctx);
+  }
   if (
     root.metadata.mergeSource &&
     root.metadata.mergeSource !== digest(project.source)
   ) {
     return save(ctx, 'stopped', 'The project source changed during review.');
   }
-  if (work.state === 'succeeded' && (data.reviewId || data.approvalId)) {
-    const latest = await latestPinnedReview(deps, work);
-    if (latest && latest.id !== data.reviewId && !data.triageId) {
-      await attachReview(deps, row, work, latest.id);
-      return;
-    }
+  const attached = await reattach(deps, row, work, data);
+  if (attached) {
+    return;
   }
   if (row.review_status !== 'review cancelled') {
     await advance(ctx);

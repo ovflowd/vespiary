@@ -1,6 +1,6 @@
 import { forbidden, unavailable } from '#core/errors.mjs';
 
-import { PlatformBase } from './base.mjs';
+import { PlatformBase, sendDirectly } from './base.mjs';
 import { tooLarge } from './download.mjs';
 import { PLATFORM_SPECS } from './index.mjs';
 
@@ -349,19 +349,21 @@ export class MemoryPlatform extends PlatformBase {
    * @param {DirectMessage} message - The message
    * @returns {Promise<SentMessage>} Its id
    */
-  async sendDm({ to, text, chatId = null }) {
-    this.#assertUp();
+  async sendDm({ to, text, chatId = null, dispatch = sendDirectly }) {
+    return dispatch(async () => {
+      this.#assertUp();
 
-    if (this.memory.refuses(to)) {
-      throw forbidden(`${to} cannot be reached privately`);
-    }
+      if (this.memory.refuses(to)) {
+        throw forbidden(`${to} cannot be reached privately`);
+      }
 
-    const messageId = this.memory.nextId();
+      const messageId = this.memory.nextId();
 
-    this.memory.sent.push({ type: 'dm', to, chatId, text, messageId });
-    this.remember(messageId);
+      this.memory.sent.push({ type: 'dm', to, chatId, text, messageId });
+      this.remember(messageId);
 
-    return { messageId };
+      return { messageId };
+    });
   }
 
   /**

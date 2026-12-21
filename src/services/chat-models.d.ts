@@ -15,7 +15,14 @@ export type WebChatPart =
 export type WebChatKind = 'text' | 'progress' | 'approval' | 'notice';
 
 export interface NotificationVisibility {
+  notificationKeys?: string[];
   requiredRoles?: string[];
+  /** A command reply needs the same capability when read back. */
+  requiredPermission?:
+    | 'job.view'
+    | 'job.approve'
+    | 'queue'
+    | `notifications.receive:${string}`;
   ownerOnly?: boolean;
   approvalId?: string;
   projectId?: string;

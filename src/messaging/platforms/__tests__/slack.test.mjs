@@ -37,6 +37,38 @@ function fakeBolt(options = {}) {
       /** @type {Record<string, (args: any) => Promise<void>>} */
       this.handlers = {};
       this.stopped = false;
+      this.webClientOptions = {
+        /** @type {import('@slack/web-api').FetchFunction} */
+        fetch: async (url, init) => {
+          const args = new URLSearchParams(String(init?.body));
+          const method = new URL(url).pathname.split('/').at(-1);
+          if (method === 'conversations.open') {
+            if (options.openError) {
+              return Response.json({ ok: false, error: options.openError });
+            }
+            return Response.json({
+              ok: true,
+              channel: { id: `D_${args.get('users')}` },
+            });
+          }
+          if (method === 'reactions.add') {
+            calls.push([method, Object.fromEntries(args)]);
+            return Response.json({ ok: true });
+          }
+          const result = await this.client.apiCall(
+            'chat.postMessage',
+            Object.fromEntries(
+              [...args].map(([key, value]) => [
+                key,
+                key === 'mrkdwn' || key === 'unfurl_links'
+                  ? JSON.parse(value)
+                  : value,
+              ])
+            )
+          );
+          return Response.json({ ok: true, ...result });
+        },
+      };
       this.client = {
         auth: {
           test: async () => ({
@@ -54,13 +86,6 @@ function fakeBolt(options = {}) {
           };
         },
         conversations: {
-          /** @param {any} args */
-          open: async args => {
-            if (options.openError) {
-              throw options.openError;
-            }
-            return { channel: { id: `D_${args.users}` } };
-          },
           /** @param {any} args */
           list: async args =>
             args.cursor
@@ -84,12 +109,6 @@ function fakeBolt(options = {}) {
           info: async ({ user }) => ({
             user: USERS.get(user) ?? { is_bot: true, name: 'other-bot' },
           }),
-        },
-        reactions: {
-          /** @param {any} args */
-          add: async args => {
-            calls.push(['reactions.add', args]);
-          },
         },
       };
       instance = this;
@@ -305,9 +324,7 @@ describe('slack platform', () => {
 
   it('maps refused DMs to E_FORBIDDEN', async () => {
     const { platform } = await setup({
-      openError: Object.assign(new Error('x'), {
-        data: { error: 'user_not_found' },
-      }),
+      openError: 'user_not_found',
     });
     await assert.rejects(platform.sendDm({ to: 'U404', text: 'x' }), {
       code: 'E_FORBIDDEN',

@@ -7,6 +7,7 @@ import { sweepSites } from '#src/review/convergence.mjs';
 import { toJob } from '../job-model.mjs';
 import { setValue } from '../kv.mjs';
 import { latestRound } from '../merge-policy.mjs';
+import { assertReviewActive } from '../queue/review-stop.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { fromJson } from '../utils.mjs';
 import { canShipAfterTriage } from './convergence.mjs';
@@ -84,6 +85,7 @@ async function lockOwnerRound(deps, approval) {
     throw conflict('Review decision has no work item');
   }
   const root = await lockJob(deps, approval.jobId);
+  await assertReviewActive(deps, 'review', root.id);
   /** @type {Series} */
   const data = fromJson(root.review_data, {});
   const status =

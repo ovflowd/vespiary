@@ -1,5 +1,6 @@
 import { truncate } from '#core/text.mjs';
 import { publicEventData } from '#services/logs.mjs';
+import { alertProject, classify } from '#services/notification-posts.mjs';
 
 import { announceApproval, announceOutcome } from './approval-notices.mjs';
 import {
@@ -64,6 +65,25 @@ const levelOf = ({ hub }) =>
   PROGRESS_LEVELS[hub.messagingSettings().progress.level];
 
 /**
+ * The chat text of an alert: its title with the subject, unless the producer
+ * wrote a broadcast text of its own.
+ *
+ * @param {Record<string, any>} data - The alert event's public data
+ * @returns {string} The text, clipped for chat
+ */
+const alertText = data =>
+  truncate(
+    String(
+      data.alertTitle &&
+        data.kind !== 'security' &&
+        !(data.broadcast && data.text)
+        ? [data.subjectTitle, data.alertTitle].filter(Boolean).join(' · ')
+        : (data.text ?? data.kind ?? 'alert')
+    ),
+    ALERT_CHARS
+  );
+
+/**
  * Queues an alert for the channels when the progress level wants it, or
  * always when it is for everyone; the most severe ones mention the owners.
  *
@@ -85,24 +105,23 @@ const onAlert = async (deps, event) => {
     return;
   }
 
+  const project = await alertProject(deps.services, event);
+  const kind = classify(
+    String(data.kind ?? 'Alert'),
+    String(data.text ?? ''),
+    name
+  );
   await enqueueInternal(
     deps.services,
     {
       kind: 'alert',
       alertEventId: event.id,
-      text: truncate(
-        String(
-          data.alertTitle &&
-            data.kind !== 'security' &&
-            !(data.broadcast && data.text)
-            ? [data.subjectTitle, data.alertTitle].filter(Boolean).join(' · ')
-            : (data.text ?? data.kind ?? 'alert')
-        ),
-        ALERT_CHARS
-      ),
+      text: alertText(data),
       title: data.kind ? `Alert: ${String(data.kind)}` : null,
-      to: alertLevel === 0 ? ['role:owner'] : [],
-      ownerOnly: true,
+      to: alertLevel === 0 && !project ? ['role:owner'] : [],
+      ownerOnly: !project,
+      projectId: project?.id,
+      requiredPermission: project ? `notifications.receive:${kind}` : undefined,
     },
     deps.clock.now()
   );

@@ -97,19 +97,25 @@ describe('chat commands', () => {
     await createProject(t.services, 'secret');
     const visible = await enqueue('demo work');
     const hidden = await t.services.queue.enqueue(
-      { project: 'secret', title: 'secret work', prompt: 'do it' },
+      {
+        project: 'secret',
+        title: 'secret work',
+        prompt: 'do it',
+        priority: 10,
+      },
       { by: 'test' }
     );
     people.scoped = await t.services.people.create({
       name: 'Sid',
-      permissions: { actions: ['ask'], projects: ['demo'] },
+      permissions: { actions: ['ask', 'queue'], projects: ['demo'] },
     });
     people.silent = await t.services.people.create({
       name: 'Nia',
       permissions: { actions: [] },
     });
     const queue = await run('scoped', 'queue');
-    assert.match(queue ?? '', /demo work/);
+    assert.match(queue ?? '', /1\. .*demo work/);
+    await expectReply('scoped', 'status', /0 running, 1 queued/);
     assert.doesNotMatch(queue ?? '', /secret work/);
     const jobs = await run('scoped', 'jobs');
     assert.doesNotMatch(jobs ?? '', /secret work/);
@@ -117,6 +123,7 @@ describe('chat commands', () => {
     const peek = await run('scoped', `job ${hidden.id}`);
     assert.doesNotMatch(peek ?? '', /secret work/);
     assert.match(peek ?? '', /No job/);
+    await expectReply('scoped', `prio ${visible.id} bottom`, /now #1\./);
     for (const command of ['status', 'queue', 'jobs', `job ${visible.id}`]) {
       await expectReply('silent', command, /needs the ask permission/);
     }
@@ -127,6 +134,37 @@ describe('chat commands', () => {
     await expectReply('member', `job ${job.id.slice(-6)}`, /look me up/);
     await expectReply('member', 'job xyz', /at least 4 characters/);
   });
+
+  for (const [command, args] of [
+    ['job', ''],
+    ['cancel', ''],
+    ['prio', ' top'],
+    ['park', ''],
+    ['resume', ''],
+  ]) {
+    it(`answers /${command} for out-of-scope exact job IDs like missing IDs`, async () => {
+      const hidden = await createProject(t.services, 'secret');
+      const job = await t.services.queue.enqueue(
+        { project: hidden.id, title: 'Private work', prompt: 'do it' },
+        { by: 'test' }
+      );
+      people.scoped = await t.services.people.create({
+        name: 'Sid',
+        permissions: { actions: ['ask', 'queue'], projects: ['demo'] },
+      });
+      const missing = `j_${'0'.repeat(job.id.length - 2)}`;
+      const absent = await run(
+        'scoped',
+        `${command} \`${missing.toUpperCase()}\`${args}`
+      );
+      const hiddenReply = await run(
+        'scoped',
+        `${command} \`${job.id.toUpperCase()}\`${args}`
+      );
+      assert.equal(absent, `No job \`${missing}\`.`);
+      assert.equal(hiddenReply, absent.replace(missing, job.id));
+    });
+  }
 
   it('refuses queue changes to members', async () => {
     const job = await enqueue('x');

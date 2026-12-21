@@ -139,7 +139,12 @@ export interface PendingWork {
   /** Finished jobs not acknowledged (ack_jobs). */
   jobs: { id: string; state: string; title: string }[];
   /** Decided approvals it asked for. */
-  approvals: { ref: string; state: string; summary: string }[];
+  approvals: (Omit<DecidedApproval, 'at'> & {
+    decision?: boolean;
+    choice?: string;
+    note?: string;
+    workRef?: string;
+  })[];
 }
 
 export type GuardSettings = Settings['orchestrator']['guard'];

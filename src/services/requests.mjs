@@ -41,7 +41,7 @@ import {
   prioritySchema,
 } from './utils.mjs';
 
-export { requestTextSchema };
+export { replyProjectSchema, requestTextSchema } from './request-thread.mjs';
 /** @import { Actor, HumanRequest, RequestDeps, ServiceDeps } from './types.d.ts' */
 
 export const postSchema = z.strictObject({

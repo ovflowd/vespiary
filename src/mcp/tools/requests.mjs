@@ -6,7 +6,8 @@ import { forbidden } from '#core/errors.mjs';
 import { ago } from '#core/time.mjs';
 import { CLAIM_PREFIX } from '#orchestrator/constants.mjs';
 import { orchestratorOfScope } from '#orchestrator/instances.mjs';
-import { requestTextSchema } from '#services/requests.mjs';
+import { assertRequestClaim } from '#orchestrator/request-claim.mjs';
+import { replyProjectSchema, requestTextSchema } from '#services/requests.mjs';
 import { idCursor } from '#services/utils.mjs';
 
 import { chatContexts } from './memories.mjs';
@@ -17,7 +18,6 @@ import {
   requestSummary,
 } from './post-request.mjs';
 import {
-  assertRequestClaim,
   requestActor,
   requestEscalate,
   requestReply,
@@ -307,12 +307,15 @@ export const requestTools = [
     name: 'reply',
     title: 'Reply to a request',
     description:
-      'Reply to an open request. The reply goes back where it came from (the same chat or DM, or the asking agent). ' +
-      'close=true marks the request done.',
+      'Reply to an open request. Set project_id for project details in chat replies so delivery checks the sender’s current access. ' +
+      'close=true marks the request done. Use decision_request whenever a human needs to choose.',
     access: 'steer',
     input: z.strictObject({
       id: z.string().min(1).max(100),
       text: requestTextSchema,
+      project_id: replyProjectSchema.describe(
+        'The project ID for a reply containing project details'
+      ),
       escalate: z
         .boolean()
         .optional()
@@ -330,7 +333,12 @@ export const requestTools = [
      * @returns The text and structured result
      */
     async run(args, call) {
-      await assertRequestClaim(call, args.id);
+      await assertRequestClaim(
+        call.services,
+        call.ctx.clock,
+        call.auth,
+        args.id
+      );
 
       if (args.escalate) {
         if (!canUse('orchestrator', call.auth.role)) {
@@ -351,6 +359,7 @@ export const requestTools = [
       const reply = await call.services.requests.reply(args.id, args.text, {
         ...requestActor(call),
         close: args.close,
+        projectId: args.project_id,
       });
       await audit(call, 'request.reply', args.id, { close: args.close });
 
@@ -378,7 +387,12 @@ export const requestTools = [
      * @returns The text and structured result
      */
     async run(args, call) {
-      await assertRequestClaim(call, args.id);
+      await assertRequestClaim(
+        call.services,
+        call.ctx.clock,
+        call.auth,
+        args.id
+      );
       const closed = await call.services.requests.close(
         args.id,
         requestActor(call)

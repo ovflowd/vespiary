@@ -13,20 +13,28 @@ say: hover, focus or tap it to read it.
 
 ## Notifications
 
-Open the bell next to chat or press **Alt+N**. The count includes pending actions even after
-you read them. Red indicates a critical item. Use **Review** to decide an approval with the
-same confirmation as on the Approvals page. Owners can reply inline and request supported updates. Sign in opens the relevant page.
-The panel refreshes on live events and checks again every minute while the page is visible.
+Open the bell next to chat or press **Alt+N**. **Needs attention** shows pending decisions
+and urgent notices first. The bell counts unread notices in that section and displays a dot
+for unread **Activity**. Opening an item's link marks it read and takes you to the page
+where you can act. Pending approval and request notices clear when someone handles them.
 
-**More** hides a notice for an hour, a day or until dismissed state is cleared with its source.
-Reading and dismissing only change your inbox. The information feed shows at most 50 notices.
-People limited to projects see their projects’ jobs and approvals and their own requests.
-Fleet notices are omitted for these people.
+Activity groups related updates under **Today**, **Yesterday** and **Earlier**.
+Expand a group to see its updates. Search the feed or filter by kind and severity.
+Use **Mark all read**, or use an item's menu to mark it read or dismiss it.
+Activity is marked read after 24 hours. People see notices within their current
+[access grants](access.md).
 
-Under **Chat delivery**, choose kinds and private destinations for additional messages.
-The leader checks every minute and uses connected channels that allow direct messages.
-Quiet hours use UTC and can span midnight. Set both hours equal to disable quiet hours.
-Existing group notifications are independent.
+Notifications and chat share a panel beside the sidebar. Opening either closes the other.
+Escape closes the panel. On phones the panel fills the screen.
+
+Open the gear in the panel header or select your name in the sidebar and choose
+**Notifications** (`#/profile/notifications`). Extra private digests start off. Choose
+a connected channel and use **Send test** to check it. **Only critical** limits one
+category to critical alerts.
+
+The leader checks every minute. Quiet hours are off by default. Choose local start and end
+times, including across midnight. The schedule is stored in UTC, so the displayed times can
+change with daylight saving time. You can let critical alerts through during quiet hours.
 
 ## Pages
 

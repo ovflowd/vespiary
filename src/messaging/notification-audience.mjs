@@ -1,0 +1,125 @@
+import {
+  matchesRoles,
+  projectResource,
+  recipientsFor,
+} from '#access/index.mjs';
+import { hasErrorCode } from '#core/errors.mjs';
+
+/** @import { Person } from '#services/types.d.ts' */
+/** @import { HubDeps, OutboundMessage } from './types.d.ts' */
+/** @import { AccessEvent } from '#access/index.mjs' */
+
+/**
+ * Resolve the live approval and its project before reading the people directory.
+ * @param {HubDeps} deps - Current resources
+ * @param {OutboundMessage} message - Stored delivery
+ */
+const approvalAccess = async ({ services, clock }, message) => {
+  try {
+    const approval = await services.approvals.get(
+      message.approvalId ?? message.ref ?? ''
+    );
+    if (
+      message.kind === 'approval' &&
+      (approval.state !== 'pending' || approval.expiresAt <= clock.now())
+    ) {
+      return null;
+    }
+    const project = await services.approvals.projectOf(approval);
+    if (approval.jobId && !project) {
+      return null;
+    }
+    return {
+      approvalId: approval.id,
+      projectId: project?.id,
+      resource: projectResource(project),
+    };
+  } catch (error) {
+    if (hasErrorCode(error, 'E_NOT_FOUND')) {
+      return null;
+    }
+    throw error;
+  }
+};
+
+/**
+ * @param {HubDeps} deps - Current resources
+ * @param {OutboundMessage} input - Stored delivery
+ * @returns {Promise<{message:OutboundMessage,event:AccessEvent|null}|null>} Scope and message
+ */
+const accessOf = async (deps, input) => {
+  if (input.kind === 'approval' || input.approvalId) {
+    const access = await approvalAccess(deps, input);
+    if (!access) {
+      return null;
+    }
+    const { approvalId, projectId, resource } = access;
+    return {
+      message: { ...input, approvalId, projectId },
+      event: { permission: 'notifications.receive:approval', resource },
+    };
+  }
+  if (input.projectId) {
+    const project = await deps.services.projects.find(input.projectId, {
+      idOnly: true,
+    });
+    if (!project) {
+      return null;
+    }
+    return {
+      message: input,
+      event: {
+        permission: input.ownerOnly
+          ? 'instance.owner'
+          : (input.requiredPermission ?? 'notifications.receive:activity'),
+        resource: projectResource(project),
+      },
+    };
+  }
+  if (input.ownerOnly || input.recipientIds === undefined) {
+    return {
+      message: input,
+      event: {
+        permission: 'instance.owner',
+        resource: { scope: 'system' },
+      },
+    };
+  }
+  return { message: input, event: null };
+};
+
+/**
+ * Resolve a queued event against current identities and grants.
+ * @param {HubDeps} deps - Messaging
+ * @param {OutboundMessage} input - Stored event
+ * @param {string} [personId] - Recheck one destination just before sending
+ * @returns {Promise<{message:OutboundMessage, people:Person[]}|null>} Current audience, or null for an obsolete delivery
+ */
+export const currentAudience = async (deps, input, personId) => {
+  const scoped = await accessOf(deps, input);
+  if (!scoped) {
+    return null;
+  }
+  const { event, message } = scoped;
+  const everyone = await deps.services.people.list();
+  const candidates = everyone.filter(person => {
+    const roles = message.recipientRoles?.[person.id];
+    return (
+      (!personId || person.id === personId) &&
+      (!message.recipientIds || message.recipientIds.includes(person.id)) &&
+      (!roles || matchesRoles(person, roles))
+    );
+  });
+  const people = event
+    ? recipientsFor(event, candidates)
+    : candidates.flatMap(person =>
+        recipientsFor(
+          {
+            permission: `notifications.receive:${input.kind}`,
+            resource: { scope: 'person', id: person.id },
+          },
+          [person]
+        )
+      );
+  return { message, people };
+};

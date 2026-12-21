@@ -186,12 +186,15 @@ export const CATALOG_APPROVAL_KINDS = Object.freeze([
   'mcp-server',
   'unsigned-skill',
 ]);
+export const DECISION_KIND = 'orchestrator.decision';
+
 /** Every approval kind only Vespiary itself may file (see approvals.mjs). */
 export const SYSTEM_APPROVAL_KINDS = Object.freeze([
   ...CATALOG_APPROVAL_KINDS,
   'land',
   'review-cap',
   'approval',
+  DECISION_KIND,
   QUEUE_CLEAR_KIND,
   RUNNER_JOB_KIND,
   NODE_FILES_FETCH_KIND,

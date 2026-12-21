@@ -5,8 +5,10 @@ import { join } from 'node:path';
 import { notFound } from '#core/errors.mjs';
 
 import { allowSource } from '../csp.mjs';
+import { validate } from '../helpers.mjs';
 import { registerApiReferenceRoutes } from '../openapi/routes.mjs';
-import { markdownAssetHeaders, MERMAID_ASSET } from './markdown-assets.mjs';
+import { approvalNoticeParams } from './approvals.mjs';
+import { MERMAID_ASSET, markdownAssetHeaders } from './markdown-assets.mjs';
 import {
   IMPORT_MAP_MARKER,
   importMapJson,
@@ -150,6 +152,10 @@ export const registerWebRoutes = async app => {
     return sendAsset(request, reply, { asset: page, cacheControl: 'no-cache' });
   });
 
+  app.get('/approvals/:ref', async (request, reply) => {
+    const { ref } = validate(approvalNoticeParams, request.params, 'params');
+    return reply.redirect(`/#/approvals?ref=${ref}`);
+  });
   app.get('/ui/*', STATIC_ROUTE, serveUi(ui));
   app.get('/vendor/*', STATIC_ROUTE, serve(vendor, 'no-cache'));
   await registerApiReferenceRoutes(app);

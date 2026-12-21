@@ -4,7 +4,7 @@ import { afterEach, it } from 'node:test';
 import { backfill } from '#store/migrations/024_notification_roles.mjs';
 
 import { OUTBOX_NAMESPACE } from '../constants.mjs';
-import { enqueueNotification } from '../outbox.mjs';
+import { enqueueInternal, enqueueNotification } from '../outbox.mjs';
 import { createHarness } from './fixtures/harness.mjs';
 
 /** @type {import('./fixtures/harness.mjs').Harness} */
@@ -47,7 +47,56 @@ it('rechecks each role before delivery, history and unread counts while retainin
   assert.equal(after.unread, 2);
 });
 
-it('pins legacy DMs at migration, keeps private questions neutral and quarantines unknown or broken rows', async () => {
+it('hides earlier project alerts from a person who may no longer receive that kind', async () => {
+  h = await createHarness();
+  const { people, projects, webChat } = h.services;
+  const project = await projects.create({
+    name: 'release',
+    sourceKind: 'git',
+    source: 'https://example.org/release.git',
+    defaultBranch: 'main',
+  });
+  const reader = await people.create({
+    name: 'Reader',
+    roles: ['approver'],
+    permissions: { actions: ['ask', 'approve'], projects: null },
+  });
+  const alert = (/** @type {string} */ text) =>
+    enqueueInternal(
+      h.services,
+      {
+        kind: 'alert',
+        text,
+        to: ['Reader'],
+        projectId: project.id,
+        requiredPermission: 'notifications.receive:alert',
+      },
+      h.clock.now()
+    );
+  await alert('Build failed');
+  await h.hub.drainOutbox();
+  const shown = await webChat.list(reader.id);
+  assert.deepEqual(
+    shown.map(row => row.text.includes('Build failed')),
+    [true]
+  );
+  const unread = await webChat.readState(reader.id);
+  assert.equal(unread.unread, 1);
+  await people.update(reader.id, {
+    permissions: { actions: ['ask'], projects: null },
+  });
+  const hidden = await webChat.list(reader.id);
+  assert.deepEqual(hidden, []);
+  const none = await webChat.readState(reader.id);
+  assert.equal(none.unread, 0);
+  await people.update(reader.id, {
+    permissions: { actions: ['ask', 'approve'], projects: null },
+  });
+  const restored = await webChat.list(reader.id);
+  assert.equal(restored.length, 1);
+});
+
+it('pins legacy DMs at migration, keeps question text private and quarantines unknown or broken rows', async () => {
   h = await createHarness();
   const { kv, people } = h.services;
   for (const [key, name] of [
@@ -84,7 +133,7 @@ it('pins legacy DMs at migration, keeps private questions neutral and quarantine
       .length,
     2
   );
-  assert.equal(sent.filter(item => item.type === 'group').length, 1);
+  assert.equal(sent.filter(item => item.type === 'group').length, 0);
   assert.ok(
     !sent.some(item => item.type === 'group' && item.text.includes('PRIVATE'))
   );
@@ -207,9 +256,36 @@ it('scrubs spaced and quoted credentials before persistence and approval renderi
   await h.settle();
   const rendered = h
     .sent()
-    .filter(item => item.type === 'group')
+    .filter(item => item.type === 'dm')
     .map(item => item.text)
     .join('');
   assert.match(rendered, /tail/);
   assert.doesNotMatch(rendered, leaked);
+});
+
+it('distinguishes omitted recipients from empty live and snapshotted selections', async t => {
+  for (const [label, to, expected] of /** @type {const} */ ([
+    ['omitted', [], 1],
+    ['unmatched role', ['role:observer'], 0],
+    ['matched role', ['role:owner'], 1],
+  ])) {
+    await t.test(label, async () => {
+      await using fixture = new AsyncDisposableStack();
+      const harness = await createHarness({ people: false });
+      fixture.defer(() => harness.stop());
+      await harness.services.people.create({
+        name: 'Owner',
+        roles: ['owner'],
+        identities: { whatsapp: ['15550000001'] },
+      });
+      const notice = { text: 'Selected audience', to: [...to] };
+      await harness.hub.notifyNow(notice);
+      assert.equal(harness.sent().length, expected);
+      await enqueueNotification(harness.services, notice, {
+        now: harness.clock.now(),
+      });
+      await harness.hub.drainOutbox();
+      assert.equal(harness.sent().length, 2 * expected);
+    });
+  }
 });

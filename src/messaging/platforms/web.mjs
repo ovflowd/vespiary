@@ -1,7 +1,7 @@
 import { invalid } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
-import { PlatformBase } from './base.mjs';
+import { PlatformBase, sendDirectly } from './base.mjs';
 
 /** @import { EventBus } from '#core/events.mjs' */
 /** @import { WebChatKind, WebChatPart, WebChatService } from '#services/types.d.ts' */
@@ -147,20 +147,25 @@ export class WebPlatform extends PlatformBase {
    * @returns {Promise<SentMessage>} Its id
    */
   async sendDm(message) {
-    const stored = await this.#chat.append({
-      personId: message.to,
-      direction: 'out',
-      kind: webKind(message.kind),
-      text:
-        message.kind === 'approval' ? '' : scrubText(message.text, Infinity),
-      requiredRoles: message.requiredRoles,
-      ownerOnly: message.ownerOnly,
-      projectId: message.projectId,
-      requiredProjects: message.requiredProjects ?? [],
-      approvalId: message.approvalId,
-      parts: partsOf(message),
-      requestId: message.requestId ?? null,
-    });
+    const dispatch = message.dispatch ?? sendDirectly;
+    const stored = await dispatch(() =>
+      this.#chat.append({
+        personId: message.to,
+        direction: 'out',
+        kind: webKind(message.kind),
+        text:
+          message.kind === 'approval' ? '' : scrubText(message.text, Infinity),
+        notificationKeys: message.notificationKeys,
+        requiredRoles: message.requiredRoles,
+        requiredPermission: message.requiredPermission,
+        ownerOnly: message.ownerOnly,
+        projectId: message.projectId,
+        requiredProjects: message.requiredProjects ?? [],
+        approvalId: message.approvalId,
+        parts: partsOf(message),
+        requestId: message.requestId ?? null,
+      })
+    );
     const messageId = String(stored.id);
 
     this.remember(messageId);

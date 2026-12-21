@@ -27,10 +27,14 @@ export const jobLine = job =>
  *
  * @param {Services} services - Jobs access
  * @param {string} wanted - Part of a job id, lower case
+ * @param {string[] | null} projectIds - Visible projects
  * @returns {Promise<Job[]>} The matching jobs
  */
-const jobsMatching = async (services, wanted) => {
-  const recent = await services.jobs.list({ limit: RECENT_JOBS_SCANNED });
+const jobsMatching = async (services, wanted, projectIds) => {
+  const recent = await services.jobs.list({
+    projectIds,
+    limit: RECENT_JOBS_SCANNED,
+  });
 
   return recent.filter(
     job =>
@@ -46,10 +50,11 @@ const jobsMatching = async (services, wanted) => {
  *
  * @param {Services} services - Jobs access
  * @param {string | undefined} arg - What the person typed
+ * @param {string[] | null} projectIds - Visible projects
  * @returns {Promise<Job>} The one job it names
  * @throws {CommandError} When it names no job or several
  */
-export const resolveJob = async (services, arg) => {
+export const resolveJob = async (services, arg, projectIds) => {
   if (!arg) {
     throw new CommandError('Which job? Give its id.');
   }
@@ -57,7 +62,10 @@ export const resolveJob = async (services, arg) => {
   const wanted = arg.replaceAll(/^`|`$/g, '').toLowerCase();
 
   try {
-    return await services.jobs.get(wanted);
+    const job = await services.jobs.get(wanted);
+    if (seesProject(projectIds, job.projectId)) {
+      return job;
+    }
   } catch (error) {
     if (!hasErrorCode(error, 'E_NOT_FOUND')) {
       throw error;
@@ -70,7 +78,7 @@ export const resolveJob = async (services, arg) => {
     );
   }
 
-  const matches = await jobsMatching(services, wanted);
+  const matches = await jobsMatching(services, wanted, projectIds);
   const [only] = matches;
 
   if (matches.length === 1 && only) {
@@ -96,8 +104,11 @@ export const resolveJob = async (services, arg) => {
  * @throws {CommandError} When it names no job or a job out of their reach
  */
 export const resolveQueueJob = async (ctx, arg) => {
-  const job = await resolveJob(ctx.services, arg);
+  const projectIds = await jobProjectScope(ctx, true);
+  ctx.visibility.requiredProjects = projectIds ?? [];
+  const job = await resolveJob(ctx.services, arg, projectIds);
   ctx.visibility.projectId = job.projectId;
+  delete ctx.visibility.requiredProjects;
   const project = await ctx.services.projects.get(job.projectId);
 
   if (!may(ctx.person, 'queue', { project })) {
@@ -108,17 +119,22 @@ export const resolveQueueJob = async (ctx, arg) => {
 };
 
 /**
- * Tells which jobs a person may read about in chat: all of them unless their
- * permissions name projects, so read commands never leak job titles from
- * projects out of their scope.
- *
- * @param {CommandContext} ctx - Who asks
- * @returns {Promise<(job: Job) => boolean>} True for a job they may see
+ * Resolve projects for a chat command, capturing all current ids when an
+ * aggregate answer needs its scope stored for history.
+ * @param {CommandContext} ctx - Services and the reader
+ * @param {boolean} [captureAll] - Resolve an unrestricted scope to ids
+ * @returns {Promise<string[] | null>} The projects to query
  */
-export const jobVisibility = async ctx => {
-  const scope = await readableProjects(ctx.services.projects, ctx.person);
-
-  return job => seesProject(scope, job.projectId);
+export const jobProjectScope = async (
+  { services, person },
+  captureAll = false
+) => {
+  const ids = await readableProjects(services.projects, person);
+  if (ids !== null || !captureAll) {
+    return ids;
+  }
+  const projects = await services.projects.list();
+  return projects.map(project => project.id);
 };
 
 /**

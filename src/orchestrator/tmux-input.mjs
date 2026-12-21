@@ -87,7 +87,7 @@ const observeReceipt = async (driver, snapshot) => {
  * @param {TmuxDriver} driver - Interactive session
  * @param {import('#providers/types.d.ts').ProviderAdapter} provider - Active provider
  * @param {boolean} activity - Whether the provider spent tokens
- * @returns {Promise<{ now: number, view: PaneView, observation: PaneObservation }>} The captured pane and guard inputs
+ * @returns {Promise<{ now: number, view: PaneView, text: string, observation: PaneObservation }>} The captured pane and guard inputs
  */
 export const readForGuard = async (driver, provider, activity) => {
   const { runtime } = driver;
@@ -113,6 +113,7 @@ export const readForGuard = async (driver, provider, activity) => {
   return {
     now,
     view,
+    text,
     observation: {
       alive: true,
       ready: view.ready,
