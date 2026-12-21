@@ -18,6 +18,7 @@ import {
 } from './constants.mjs';
 import { subscribeEvents } from './controller-events.mjs';
 import { soloCoordinator } from './coordinator.mjs';
+import { doctorSummary } from './doctor-policy.mjs';
 import { usageLimitedOf } from './guard.mjs';
 import { HeadlessDriver } from './headless-driver.mjs';
 import { statusTarget, identityOf } from './instances.mjs';
@@ -344,6 +345,7 @@ export class Orchestrator {
 
     return {
       id: this.id,
+      doctor: session?.mode === 'tmux' ? doctorSummary(guard.doctor) : null,
       state: runtime.state,
       since: runtime.stateSince,
       active: runtime.active,

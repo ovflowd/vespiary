@@ -1,4 +1,5 @@
 import { hash } from 'node:crypto';
+import { stripVTControlCharacters } from 'node:util';
 
 import { collapseWhitespace, truncate } from '#core/text.mjs';
 import { parseResetsAt } from '#providers/limits.mjs';
@@ -604,10 +605,14 @@ const captureForInput = async (tmux, hints) => {
 export const inputReader = tmux => {
   /** @type {{rows:string[], firstRow?:number} | null} */
   let transcript = null;
-  /** @param {PaneHints} hints - Provider patterns */
-  return async hints => {
+  /**
+   * @param {PaneHints} hints - Provider patterns
+   * @param {boolean} preserveSuggestions - Treat grey placeholders as occupied
+   */
+  return async (hints, preserveSuggestions = false) => {
     const positioned = await captureForInput(tmux, hints);
-    const pane = inputPane(positioned.text, hints);
+    const read = preserveSuggestions ? stripVTControlCharacters : inputPane;
+    const pane = read(positioned.text, hints);
     const lines = pane.split('\n');
     const box = inputBox(lines, hints.composer);
     if (!box || !lines[box.start].startsWith('›')) {
@@ -620,11 +625,10 @@ export const inputReader = tmux => {
       const { firstRow } = positioned;
       transcript = { rows: lines.slice(0, start), firstRow };
     }
-    if (box.framed) {
+    if (box.framed || !transcript) {
       return pane;
     }
-    const framed =
-      transcript && frameCodexInput(lines, box, transcript, positioned);
+    const framed = frameCodexInput(lines, box, transcript, positioned);
     if (!framed) {
       transcript = null;
     }

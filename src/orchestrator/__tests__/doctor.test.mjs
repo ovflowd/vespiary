@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+
+import {
+  doctorAction,
+  observeDoctor,
+  STALE_MS,
+  RESPONSE_MS,
+} from '../doctor-policy.mjs';
+import { workKeys } from '../wake.mjs';
+import { createHarness, READY_PANE } from './fixtures/fakes.mjs';
+
+const pending = {
+  requests: [{ id: 'one', title: 'work' }],
+  jobs: [],
+  approvals: [],
+};
+
+it('requires a full stale interval for the same work and resets on status', () => {
+  const state = observeDoctor(undefined, pending, null, 0);
+  assert.equal(doctorAction(state, STALE_MS - 1, true), 'watch');
+  assert.equal(doctorAction(state, STALE_MS, true), 'wake');
+  assert.equal(doctorAction(state, STALE_MS, false), 'blocked');
+  const updated = observeDoctor(state, pending, STALE_MS, STALE_MS);
+  assert.equal(doctorAction(updated, STALE_MS, true), 'watch');
+  const empty = observeDoctor(
+    state,
+    { ...pending, requests: [] },
+    null,
+    STALE_MS
+  );
+  assert.equal(doctorAction(empty, STALE_MS, true), 'watch');
+});
+
+it('waits after a failed wake, then recovers once and gives up once', () => {
+  const state = observeDoctor(undefined, pending, null, 0);
+  state.phase = 'wake attempted';
+  assert.equal(doctorAction(state, RESPONSE_MS - 1, true), 'hold');
+  assert.equal(doctorAction(state, RESPONSE_MS, false), 'blocked');
+  assert.equal(doctorAction(state, RESPONSE_MS, true), 'recover');
+  state.phase = 'recovery attempted';
+  assert.equal(doctorAction(state, RESPONSE_MS, true), 'alert');
+  state.phase = 'gave up';
+  assert.equal(doctorAction(state, 2 * RESPONSE_MS, true), 'hold');
+});
+
+it('preserves drafts and grey suggestions across wake and recovery, then alerts only once', async t => {
+  const h = await createHarness();
+  t.after(() => h.close());
+  const { orchestrator, tmux, clock } = h;
+  await orchestrator.start();
+  await orchestrator.tick();
+  await h.services.requests.post({
+    text: 'work',
+    source: 'mcp',
+    fromLabel: 'worker',
+  });
+  tmux.state.pane = 'Claude\n\n> draft\n';
+  await orchestrator.tick();
+  clock.advance(STALE_MS);
+  await orchestrator.tick();
+  tmux.state.pane = 'Claude\n\n> \x1b[2mtry this\x1b[0m\n';
+  await orchestrator.tick();
+  assert.deepEqual(tmux.typed, []);
+  tmux.state.pane = READY_PANE;
+  await orchestrator.tick();
+  assert.equal(tmux.typed.length, 2);
+  clock.advance(RESPONSE_MS);
+  tmux.state.pane = 'Claude\n\n> draft\n';
+  await orchestrator.tick();
+  assert.equal(tmux.state.kills, 0);
+  tmux.state.pane = READY_PANE;
+  await orchestrator.tick();
+  assert.equal(tmux.state.kills, 1);
+  assert.ok(tmux.sessions[1]?.argv.includes('--continue'));
+  clock.advance(RESPONSE_MS);
+  await orchestrator.tick();
+  clock.advance(STALE_MS);
+  await orchestrator.tick();
+  assert.equal(tmux.state.kills, 1);
+  assert.equal(
+    h.recorded.filter(
+      e => e.type === 'alert' && e.data.kind === 'orchestrator.doctor'
+    ).length,
+    1
+  );
+});
+
+it('rechecks the composer before killing tmux and resets after a board update', async t => {
+  const h = await createHarness();
+  t.after(() => h.close());
+  const { orchestrator, tmux, clock, services } = h;
+  await orchestrator.start();
+  await orchestrator.tick();
+  await services.requests.post({
+    text: 'work',
+    source: 'mcp',
+    fromLabel: 'worker',
+  });
+  tmux.state.pane = 'Claude\n\n> draft\n';
+  await orchestrator.tick();
+  clock.advance(STALE_MS);
+  tmux.state.pane = READY_PANE;
+  await orchestrator.tick();
+  const audit = await services.audit.list({
+    action: 'orchestrator.doctor.wake',
+  });
+  assert.equal(audit[0]?.target, 'main');
+  clock.advance(RESPONSE_MS);
+  tmux.captures.push(READY_PANE, READY_PANE);
+  tmux.state.pane = 'Claude\n\n> still writing\n';
+  await orchestrator.tick();
+  assert.equal(tmux.state.kills, 0);
+  assert.equal(tmux.typed.length, 2);
+  const blocked = await orchestrator.status();
+  assert.equal(blocked.doctor?.blocked, true);
+  await services.board.set(
+    'checking work',
+    { by: 'orchestrator' },
+    { section: 'main' }
+  );
+  await orchestrator.tick();
+  const status = await orchestrator.status();
+  assert.equal(status.doctor?.phase, 'watching');
+  assert.equal(status.doctor?.lastStatusAt, clock.now());
+  assert.ok(!Object.hasOwn(status.doctor ?? {}, 'waiting'));
+});
+
+const replacements = {
+  requests: { ...pending, requests: [{ id: 'two', title: 'next' }] },
+  jobs: {
+    requests: [],
+    jobs: [{ id: 'two', title: 'next', state: 'failed' }],
+    approvals: [],
+  },
+  approvals: {
+    requests: [],
+    jobs: [],
+    approvals: [{ ref: 'A777', state: 'approved', summary: '' }],
+  },
+};
+
+for (const [kind, next] of Object.entries(replacements)) {
+  const both = { ...next, requests: [...pending.requests, ...next.requests] };
+
+  it(`retries fresh work after a draft clears following exhaustion (${kind})`, async t => {
+    const h = await createHarness();
+    t.after(() => h.close());
+    const { orchestrator, tmux, clock } = h;
+    const { runtime } = orchestrator;
+    await orchestrator.start();
+    await orchestrator.tick();
+    const episode = observeDoctor(undefined, pending, null, clock.now());
+    runtime.guard.doctor = {
+      ...episode,
+      phase: 'gave up',
+      episodeKeys: Object.keys(episode.waiting),
+    };
+    t.mock.method(runtime, 'gatherPending', async () => both);
+    tmux.state.pane = 'Claude\n\n> draft\n';
+    await orchestrator.tick();
+    assert.deepEqual(tmux.typed, []);
+    tmux.state.pane = READY_PANE;
+    await orchestrator.tick();
+    assert.equal(tmux.typed.length, 2);
+    assert.deepEqual(Object.keys(runtime.guard.deliveredAt), workKeys(next));
+    clock.advance(STALE_MS);
+    await orchestrator.tick();
+    assert.equal(tmux.typed.length, 2);
+  });
+
+  it(`restores a legacy guard without exhausting later arrivals (${kind})`, () => {
+    const minute = 60_000;
+    const legacy = observeDoctor(undefined, pending, null, 0);
+    legacy.phase = 'gave up';
+    legacy.since = 25 * minute;
+    Object.assign(
+      legacy.waiting,
+      observeDoctor(undefined, next, null, 26 * minute).waiting
+    );
+    delete legacy.episodeKeys;
+
+    const restored = observeDoctor(legacy, next, null, 27 * minute);
+    assert.equal(doctorAction(restored, 40 * minute, true), 'watch');
+    assert.equal(doctorAction(restored, 41 * minute, false), 'blocked');
+    assert.equal(doctorAction(restored, 41 * minute, true), 'wake');
+  });
+
+  it(`resets escalation when the original work disappears (${kind})`, () => {
+    const minute = 60_000;
+    const state = observeDoctor(undefined, pending, null, 0);
+    const wake = observeDoctor(state, pending, null, STALE_MS);
+    wake.phase = 'wake attempted';
+    wake.since = STALE_MS;
+    const joined = observeDoctor(wake, both, null, 19 * minute);
+    assert.equal(doctorAction(joined, 20 * minute, true), 'recover');
+    joined.phase = 'recovery attempted';
+    joined.since = 20 * minute;
+    const remaining = observeDoctor(joined, next, null, 21 * minute);
+    assert.equal(doctorAction(remaining, 25 * minute, true), 'watch');
+    assert.equal(doctorAction(remaining, 34 * minute, true), 'wake');
+  });
+}

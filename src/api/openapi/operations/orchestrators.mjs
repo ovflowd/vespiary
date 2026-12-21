@@ -39,15 +39,15 @@ const controls = named => {
   const which = named ? 'an orchestrator' : 'the `main` orchestrator';
 
   return [
-    {
-      method: 'GET',
-      path: `${base}/status`,
-      id: `getOrchestratorStatus${suffix}`,
+    ...['status', 'doctor'].map(view => ({
+      method: /** @type {const} */ ('GET'),
+      path: `${base}/${view}`,
+      id: `getOrchestrator${view === 'status' ? 'Status' : 'Doctor'}${suffix}`,
       ...common,
-      summary: `Read the state of ${which}`,
+      summary: `Read the ${view === 'status' ? 'state' : 'automatic recovery state'} of ${which}`,
       roles: READ,
-      projects: 'whole',
-    },
+      projects: /** @type {const} */ ('whole'),
+    })),
     {
       method: 'GET',
       path: `${base}/pane`,

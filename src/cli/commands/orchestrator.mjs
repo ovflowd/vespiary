@@ -196,6 +196,17 @@ const registerLifecycle = (io, orchestrator) => {
     ctx.out.result(body, data => printOrchestratorStatus(ctx.out, data));
   });
 
+  const doctor = orchestrator
+    .command('doctor')
+    .description('show automatic recovery and the last status update');
+  bind(io, clientOptions(doctor), async ctx => {
+    const client = await ctx.client();
+    const body = await client.get('/orchestrator/doctor');
+    ctx.out.result(body, data =>
+      printOrchestratorStatus(ctx.out, { state: data.state, ...data.doctor })
+    );
+  });
+
   for (const [name, description] of LIFECYCLE) {
     const command = orchestrator.command(name).description(description);
 

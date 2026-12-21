@@ -1,6 +1,8 @@
 import { clusterView } from '#cluster/health.mjs';
 import { startOfUtcDay } from '#core/clock.mjs';
 import { ago } from '#core/time.mjs';
+import { KV } from '#orchestrator/constants.mjs';
+import { doctorSummary } from '#orchestrator/doctor-policy.mjs';
 import { describeReset } from '#providers/limits.mjs';
 import { ACTIVE_STATES, USAGE_LIMITED_KV } from '#services/constants.mjs';
 import { scrubText } from '#services/logs.mjs';
@@ -84,12 +86,15 @@ const readParts = async ({ services, ctx }) => {
     USAGE_LIMITED_KV.namespace,
     USAGE_LIMITED_KV.key
   );
+  const guard = await services.kv.get(KV, 'guard');
   const cluster = await clusterView(ctx);
   const board = await services.board.get();
   const progress = await latestProgress(services, active);
 
   return {
     now,
+    doctor:
+      orchestrator?.data.mode === 'tmux' ? doctorSummary(guard?.doctor) : null,
     counts,
     active,
     queued,
@@ -152,6 +157,7 @@ export const liveSnapshot = async call => {
     leader: cluster.leader,
     orchestrator: {
       ...orchestratorSummary(orchestrator),
+      doctor: parts.doctor,
       usageLimited: parts.usageLimited,
       usageWindows: parts.usageWindows,
     },
@@ -256,6 +262,7 @@ const headerLines = snapshot => {
           `Paused on its usage limit since ${isoTime(limited.since)}; resets ${describeReset(limited.resetsAt)}: ${limited.text}`,
         ]
       : []),
+    ...(orchestrator.doctor ? [`Doctor: ${orchestrator.doctor.phase}`] : []),
     ...windowsLines(orchestrator.usageWindows, now),
     `Jobs: ${jobs}`,
     `Open requests: ${snapshot.requests.open} | pending approvals: ${snapshot.approvals.length} | unacknowledged finished jobs: ${snapshot.unacked.length}`,

@@ -11,6 +11,7 @@ import {
   STARTING_GRACE_MS,
 } from './constants.mjs';
 import { detectDecision, finalPaneReply } from './decisions.mjs';
+import { manageDoctor } from './doctor.mjs';
 import { evaluateGuard, initialGuardState } from './guard.mjs';
 import { launchTarget } from './instances.mjs';
 import * as panes from './pane.mjs';
@@ -128,6 +129,7 @@ export class TmuxDriver {
     runtime.guard = {
       ...initialGuardState(runtime.clock.now()),
       lastRestartAt: runtime.guard.lastRestartAt,
+      doctor: runtime.guard.doctor,
       alerts: runtime.guard.alerts,
       recoveredKeys: runtime.guard.recoveredKeys,
       // A new session on a limited account is limited too; busy or spending
@@ -385,7 +387,7 @@ export class TmuxDriver {
    *
    * @param {Session} session - The running session
    * @param {boolean} activity - It spent tokens since the last tick
-   * @returns {Promise<{ result: GuardResult, view: PaneView }>} The guard's
+   * @returns {Promise<{ result: GuardResult, view: PaneView, pending: PendingWork }>} The guard's
    * verdict and what the pane shows
    */
   async #watch(session, activity) {
@@ -433,7 +435,7 @@ export class TmuxDriver {
       dialog: view.dialog || view.prompt !== null,
     });
 
-    return { result, view };
+    return { result, view, pending };
   }
 
   /**
@@ -486,9 +488,13 @@ export class TmuxDriver {
     }
 
     const activity = await this.usage.collect();
-    const { result, view } = await this.#watch(session, activity);
+    const { result, view, pending } = await this.#watch(session, activity);
     const sent = await deliverQueuedToPane(this);
     if (sent) {
+      return;
+    }
+    await manageDoctor(this, result, pending, activity || view.busy);
+    if (runtime.session !== session) {
       return;
     }
     for (const action of result.actions) {
@@ -499,6 +505,16 @@ export class TmuxDriver {
       return;
     }
 
+    await this.#publishState(view, result);
+  }
+
+  /**
+   * Publish the observed state after deliveries have settled.
+   * @param {PaneView} view - Captured controls
+   * @param {GuardResult} result - Guard pass
+   */
+  async #publishState(view, result) {
+    const { runtime } = this;
     const starting =
       runtime.state === 'starting' &&
       !view.busy &&

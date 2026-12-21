@@ -395,26 +395,28 @@ API tokens. A token has one role and, for jobs and runners, a scope.
 
 The orchestrator agents: their state, tmux panes and sessions, and the list of them.
 
-| Route                                | Who   | What                                           |
-| ------------------------------------ | ----- | ---------------------------------------------- |
-| `GET /orchestrator/status`           | read  | Read the state of the `main` orchestrator      |
-| `GET /orchestrator/pane`             | admin | Read the tmux pane of the `main` orchestrator  |
-| `GET /orchestrator/pane/stream`      | admin | Follow the terminal of the `main` orchestrator |
-| `POST /orchestrator/start`           | admin | Start the orchestrator session                 |
-| `POST /orchestrator/stop`            | admin | Stop the orchestrator session                  |
-| `POST /orchestrator/restart`         | admin | Restart the orchestrator session               |
-| `POST /orchestrator/nudge`           | admin | Nudge the `main` orchestrator                  |
-| `GET /orchestrators`                 | read  | List the orchestrators                         |
-| `POST /orchestrators`                | admin | Add an orchestrator                            |
-| `PATCH /orchestrators/:id`           | admin | Change an orchestrator                         |
-| `DELETE /orchestrators/:id`          | admin | Remove an orchestrator                         |
-| `GET /orchestrators/:id/status`      | read  | Read the state of an orchestrator              |
-| `GET /orchestrators/:id/pane`        | admin | Read the tmux pane of an orchestrator          |
-| `GET /orchestrators/:id/pane/stream` | admin | Follow the terminal of an orchestrator         |
-| `POST /orchestrators/:id/start`      | admin | Start an orchestrator session                  |
-| `POST /orchestrators/:id/stop`       | admin | Stop an orchestrator session                   |
-| `POST /orchestrators/:id/restart`    | admin | Restart an orchestrator session                |
-| `POST /orchestrators/:id/nudge`      | admin | Nudge an orchestrator                          |
+| Route                                | Who   | What                                                         |
+| ------------------------------------ | ----- | ------------------------------------------------------------ |
+| `GET /orchestrator/status`           | read  | Read the state of the `main` orchestrator                    |
+| `GET /orchestrator/doctor`           | read  | Read the automatic recovery state of the `main` orchestrator |
+| `GET /orchestrator/pane`             | admin | Read the tmux pane of the `main` orchestrator                |
+| `GET /orchestrator/pane/stream`      | admin | Follow the terminal of the `main` orchestrator               |
+| `POST /orchestrator/start`           | admin | Start the orchestrator session                               |
+| `POST /orchestrator/stop`            | admin | Stop the orchestrator session                                |
+| `POST /orchestrator/restart`         | admin | Restart the orchestrator session                             |
+| `POST /orchestrator/nudge`           | admin | Nudge the `main` orchestrator                                |
+| `GET /orchestrators`                 | read  | List the orchestrators                                       |
+| `POST /orchestrators`                | admin | Add an orchestrator                                          |
+| `PATCH /orchestrators/:id`           | admin | Change an orchestrator                                       |
+| `DELETE /orchestrators/:id`          | admin | Remove an orchestrator                                       |
+| `GET /orchestrators/:id/status`      | read  | Read the state of an orchestrator                            |
+| `GET /orchestrators/:id/doctor`      | read  | Read the automatic recovery state of an orchestrator         |
+| `GET /orchestrators/:id/pane`        | admin | Read the tmux pane of an orchestrator                        |
+| `GET /orchestrators/:id/pane/stream` | admin | Follow the terminal of an orchestrator                       |
+| `POST /orchestrators/:id/start`      | admin | Start an orchestrator session                                |
+| `POST /orchestrators/:id/stop`       | admin | Stop an orchestrator session                                 |
+| `POST /orchestrators/:id/restart`    | admin | Restart an orchestrator session                              |
+| `POST /orchestrators/:id/nudge`      | admin | Nudge an orchestrator                                        |
 
 ### Chat
 

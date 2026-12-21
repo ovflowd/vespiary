@@ -125,6 +125,7 @@ const StateFacts = ({ data }) =>
     <${Entry} term="Tokens today">${tokensToday(data)}<//>
     <${Entry} term="Node">${nodeOf(data)}<//>
     ${typeof data.idleSec === 'number' ? html`<${Entry} term="Idle">${duration(data.idleSec * 1000)}<//>` : null}
+    ${data.doctor ? html`<${Entry} term="Doctor">${data.doctor.phase}${data.doctor.blocked ? ' · waiting for a safe prompt' : ''}${data.doctor.lastStatusAt ? html` · last status <${Time} at=${data.doctor.lastStatusAt} />` : null}<//>` : null}
     <${StateHistory} data=${data} />
   <//>`;
 

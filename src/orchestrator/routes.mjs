@@ -209,7 +209,7 @@ const viewerSize = request => {
 };
 
 /**
- * Mounts the status, pane, session and nudge routes of one orchestrator
+ * Mounts the status and doctor routes of one orchestrator
  * under a prefix: `/orchestrator` for `main`, as before there were several,
  * and `/orchestrators/:id` for each.
  *
@@ -220,11 +220,31 @@ const viewerSize = request => {
  * mount - Where, and how a request names the orchestrator
  * @returns {void}
  */
-const registerControls = (app, ctx, fleet, { prefix, idOf }) => {
+const registerStatus = (app, ctx, fleet, { prefix, idOf }) => {
   app.get(`${prefix}/status`, { preHandler: requireWholeRead() }, request =>
     statusOf(ctx, fleet, idOf(request))
   );
 
+  app.get(
+    `${prefix}/doctor`,
+    { preHandler: requireWholeRead() },
+    async request => {
+      const status = await statusOf(ctx, fleet, idOf(request));
+      return { state: status.state, doctor: status.doctor ?? null };
+    }
+  );
+};
+
+/**
+ * Mount the session controls next to the read-only status routes.
+ * @param {FastifyInstance} app - API server
+ * @param {RouteContext} ctx - Module context
+ * @param {Fleet} fleet - Local orchestrators
+ * @param {Parameters<typeof registerStatus>[3]} mount - Instance selector
+ */
+const registerControls = (app, ctx, fleet, mount) => {
+  registerStatus(app, ctx, fleet, mount);
+  const { prefix, idOf } = mount;
   app.get(`${prefix}/pane`, { preHandler: requireAdmin() }, async request => {
     const { lines, view } = validate(paneQuery, request.query, 'query');
 

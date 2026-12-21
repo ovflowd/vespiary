@@ -1,11 +1,7 @@
-import type { Tmux } from './tmux-types.d.ts';
-export type {
-  PaneState,
-  Presence,
-  Tmux,
-  TmuxProbe,
-  TmuxRunner,
-} from './tmux-types.d.ts';
+import type { DoctorState, Tmux } from './tmux-types.d.ts';
+export type { DoctorState, Tmux };
+export type { PaneState, Presence } from './tmux-types.d.ts';
+export type { TmuxProbe, TmuxRunner } from './tmux-types.d.ts';
 import type { ChildProcess } from 'node:child_process';
 
 import type { Settings } from '#config/types.d.ts';
@@ -150,6 +146,7 @@ export interface PendingWork {
 export type GuardSettings = Settings['orchestrator']['guard'];
 
 export interface Wake {
+  preserveSuggestions?: boolean;
   requests?: PendingWork['requests'];
   onReply?: () => Promise<void>;
   valid?: () => Promise<boolean>;
@@ -161,6 +158,7 @@ export interface Wake {
 }
 
 export interface GuardState {
+  doctor?: DoctorState;
   /** Pane fingerprint at the last snapshot. */
   signature: string | null;
   /** Last change made by the agent itself (or seen busy), not by our typing. */
@@ -416,6 +414,7 @@ export interface Actor {
 
 /** The orchestrator's status as the API reports it. */
 export interface OrchestratorStatus {
+  doctor?: Omit<DoctorState, 'waiting' | 'episodeKeys'> | null;
   id: string;
   state: OrchestratorState;
   since: number;

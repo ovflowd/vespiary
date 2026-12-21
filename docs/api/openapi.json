@@ -12709,6 +12709,36 @@
         "x-vespiary-projects": "whole"
       }
     },
+    "/api/v1/orchestrator/doctor": {
+      "get": {
+        "operationId": "getOrchestratorDoctorMain",
+        "tags": [
+          "Orchestrators"
+        ],
+        "summary": "Read the automatic recovery state of the `main` orchestrator",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "whole"
+      }
+    },
     "/api/v1/orchestrator/pane": {
       "get": {
         "operationId": "getOrchestratorPaneMain",
@@ -13239,6 +13269,47 @@
           "Orchestrators"
         ],
         "summary": "Read the state of an orchestrator",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,23}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "whole"
+      }
+    },
+    "/api/v1/orchestrators/{id}/doctor": {
+      "get": {
+        "operationId": "getOrchestratorDoctor",
+        "tags": [
+          "Orchestrators"
+        ],
+        "summary": "Read the automatic recovery state of an orchestrator",
         "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects is refused (403): this covers every project.",
         "parameters": [
           {

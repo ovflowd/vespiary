@@ -48,3 +48,12 @@ export interface CursorCapture {
   /** Number of scrollback rows above the bounded capture. */
   firstRow?: number;
 }
+
+export interface DoctorState {
+  phase: 'watching' | 'wake attempted' | 'recovery attempted' | 'gave up';
+  since: number;
+  lastStatusAt: number | null;
+  blocked: boolean;
+  episodeKeys?: string[];
+  waiting: Record<string, number>;
+}

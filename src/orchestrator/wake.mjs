@@ -33,8 +33,15 @@ export const retireInput = guard => {
   }
 };
 
+/** @param {import('./types.d.ts').DoctorState} doctor - May predate explicit membership */
+export const doctorParticipants = doctor =>
+  doctor.episodeKeys ??
+  Object.keys(doctor.waiting).filter(
+    key => doctor.waiting[key] <= doctor.since
+  );
+
 /** @param {PendingWork} pending - Work in a snapshot or batch */
-const workKeys = pending => [
+export const workKeys = pending => [
   ...pending.requests.map(requestKey),
   ...pending.jobs.map(item => `job:${item.id}`),
   ...pending.approvals.map(item => `approval:${item.ref}`),
@@ -44,18 +51,21 @@ const workKeys = pending => [
  * @param {GuardState} state - Guard snapshot
  * @param {PendingWork} pending - Work below the job cap
  * @param {number} now - Delivery time
- * @param {number} cooldown - Minimum interval between reminders in ms
+ * @param {object} options - Reminder policy
+ * @param {number} options.cooldown - Minimum interval between reminders in ms
+ * @param {Set<string>} [options.excluded] - Exhausted doctor work
  * @returns {GuardAction|null} Only items actually named in this prompt
  */
-export const planBatch = (state, pending, now, cooldown) => {
+export const planBatch = (state, pending, now, { cooldown, excluded }) => {
   // Short reminder cooldowns must leave room for a full response interval.
   const waitingForResponse =
     state.nudgesInRow >= NUDGES_BEFORE_RESTART &&
     now - state.lastNudgeAt < RESPONSE_MS;
   /** @param {string} key - Item key */
   const due = key =>
-    state.deliveredAt[key] === undefined ||
-    (!waitingForResponse && now - state.deliveredAt[key] >= cooldown);
+    !excluded?.has(key) &&
+    (state.deliveredAt[key] === undefined ||
+      (!waitingForResponse && now - state.deliveredAt[key] >= cooldown));
   const batch = {
     requests: pending.requests
       .filter(item => due(requestKey(item)))
@@ -409,7 +419,9 @@ export const wakeAction = (
     return heartbeatAction(state, { now, settings });
   }
 
-  const restart = ignoredRestart(state, now, idleMs, settings);
+  const exhausted =
+    state.doctor?.phase === 'gave up' ? state.doctor : undefined;
+  const restart = !exhausted && ignoredRestart(state, now, idleMs, settings);
   if (restart) {
     return restart;
   }
@@ -426,14 +438,20 @@ export const wakeAction = (
     return null;
   }
 
-  return planBatch(
-    state,
-    pending,
-    now,
-    idleMs < settings.nudgeAfterIdleSec * 1000
-      ? Infinity
-      : settings.nudgeCooldownSec * 1000
-  );
+  if (exhausted) {
+    // Retry new keys until sendWake commits
+    // their receipts, without spending batch slots on the exhausted work.
+    return planBatch(state, pending, now, {
+      cooldown: Infinity,
+      excluded: new Set(doctorParticipants(exhausted)),
+    });
+  }
+  return planBatch(state, pending, now, {
+    cooldown:
+      idleMs < settings.nudgeAfterIdleSec * 1000
+        ? Infinity
+        : settings.nudgeCooldownSec * 1000,
+  });
 };
 
 /** @param {PaneObservation} observation - Current pane */
@@ -470,7 +488,7 @@ export const submissionPass = (state, observation, pending, now) => {
     (observation.stuckInput || discardedInput(state, observation, pending))
   ) {
     const plan = hasPendingWork(pending)
-      ? () => planBatch(state, pending, now, 0)
+      ? () => planBatch(state, pending, now, { cooldown: 0 })
       : undefined;
     return watchSubmission(state, observation.stuckInput ?? '', now, plan);
   }

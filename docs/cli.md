@@ -95,7 +95,7 @@ The rest are groups of subcommands:
 
 - `config`, settings ([configuration.md](configuration.md)): `get`, `set`, `unset`, `add`,
   `remove`, `reset`, `edit`, `export`, `import`, `schema`
-- `orchestrator`, the default orchestrator `main`: `status`, `start`, `stop`, `restart`, `nudge`,
+- `orchestrator`, the default orchestrator `main`: `status`, `doctor`, `start`, `stop`, `restart`, `nudge`,
   `pane`, `attach`, `use`, `enable`, `disable`, `prompt`
 - `orchestrators`, [several of them](#orchestrators): `ls`, `add`, `set`, `rm`, and `status`,
   `start`, `stop`, `restart`, `nudge`, `pane`, `attach` with an orchestrator id
