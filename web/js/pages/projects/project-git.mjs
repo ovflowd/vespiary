@@ -50,7 +50,9 @@ export const useProjectGit = () => {
 
   return {
     accounts: accounts.data?.accounts ?? [],
-    accountReady: Boolean(accounts.data && mappings.data),
+    accountReady: Boolean(
+      accounts.data && mappings.data && !accounts.error && !mappings.error
+    ),
     accountError: accounts.error ?? mappings.error,
     retryAccounts,
     rows: new Map(

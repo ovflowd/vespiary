@@ -623,9 +623,10 @@ const gitDemo = {
 /**
  * Exercises the same project edit with either Git resource arriving last.
  * @param {'accounts' | 'mappings'} delayed - The request held after opening
+ * @param {boolean} [fails] - Whether the delayed request fails
  * @returns {StoryObj<typeof ModelPicker>} The project edit story
  */
-const preserveProjectAccount = delayed => ({
+const preserveProjectAccount = (delayed, fails = false) => ({
   render: () => {
     const [closed, close] = useState(false);
     const git = useProjectGit();
@@ -660,6 +661,12 @@ const preserveProjectAccount = delayed => ({
       }
       if (path.endsWith(`/git/${delayed}`)) {
         await gate.promise;
+        if (fails) {
+          return Response.json(
+            { error: { message: 'Git unavailable' } },
+            { status: 503 }
+          );
+        }
       }
       if (path.endsWith('/git/accounts')) {
         return Response.json({
@@ -679,7 +686,15 @@ const preserveProjectAccount = delayed => ({
     try {
       await userEvent.type(canvas.getByLabelText('Setup command'), 'npm ci');
       gate.resolve(undefined);
-      await canvas.findByText('Git data loaded');
+      if (fails) {
+        await canvas.findByText('Could not load Git accounts or mappings');
+        await expect(canvas.queryByLabelText('Git account')).toBeNull();
+        await expect(
+          canvas.getByRole('button', { name: 'Try again' })
+        ).toBeVisible();
+      } else {
+        await canvas.findByText('Git data loaded');
+      }
       await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
       await canvas.findByText('Finished editing');
       await expect(writes).toEqual([
@@ -699,6 +714,14 @@ export const PreserveAccountWhileAccountsLoad =
   preserveProjectAccount('accounts');
 export const PreserveAccountWhileMappingsLoad =
   preserveProjectAccount('mappings');
+export const PreserveAccountWhenAccountsFail = preserveProjectAccount(
+  'accounts',
+  true
+);
+export const PreserveAccountWhenMappingsFail = preserveProjectAccount(
+  'mappings',
+  true
+);
 
 /** @type {StoryObj<typeof ModelPicker>} */
 export const RetryProjectMapping = {

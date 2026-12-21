@@ -23,6 +23,7 @@ const project = {
   createdAt: 1,
 };
 const git = {
+  accountReady: true,
   accounts: [{ id: 'a1', host: 'github.com', label: 'Work account' }],
   rows: new Map(),
   remotes: new Map(),

@@ -1,6 +1,6 @@
 import { api } from '../../lib/api.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
-import { saveAccount } from './project-git.mjs';
+import { accountOnHost, saveAccount } from './project-git.mjs';
 import { isFileProject, syncBody, syncDraft } from './sources.mjs';
 
 /** @param {any} project - Saved project
@@ -137,8 +137,20 @@ export async function saveProjectFields(form, project, only, onPatched) {
 
 /** @param {ReturnType<typeof useDraftForm>} form - Project draft
  * @param {any} project - Server project
- * @param {{row:Parameters<typeof saveAccount>[1],account:string,onPatched?:(project:any)=>void}} options - Mapping and project list update */
-export async function saveProject(form, project, { row, account, onPatched }) {
+ * @param {{git:import('./project-git.mjs').ProjectGit,onPatched?:(project:any)=>void}} options - Mapping and project list update */
+export async function saveProject(form, project, { git, onPatched }) {
+  const { source, account: picked } = form.values;
+  const editMapping =
+    project.sourceKind === 'git' &&
+    git.accountReady &&
+    (source !== form.serverValue.source || picked !== form.serverValue.account);
+  const account = editMapping
+    ? accountOnHost(source, git.accounts, picked)
+    : picked;
+  if (account !== picked) {
+    form.set('account')(account);
+  }
+
   let saved;
   try {
     saved = await saveProjectFields(
@@ -152,6 +164,7 @@ export async function saveProject(form, project, { row, account, onPatched }) {
   }
 
   if (
+    !editMapping ||
     form.valueOf('account') !== account ||
     (!saved &&
       (Object.keys(form.pending).length ||
@@ -162,7 +175,7 @@ export async function saveProject(form, project, { row, account, onPatched }) {
   try {
     await form.save(
       async () => {
-        await saveAccount(project, row, account);
+        await saveAccount(project, git.rows.get(project.id), account);
         return {
           value: { ...form.latest(), account },
           revision: form.latestRevision(),

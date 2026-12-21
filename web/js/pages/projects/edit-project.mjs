@@ -18,7 +18,7 @@ import { toast } from '../../lib/toast.mjs';
 import { ProjectPolicies } from '../settings/merge-project.mjs';
 import { SnapshotSummary, SyncFields } from './file-settings.mjs';
 import { saveProject, useProjectDraft } from './project-draft.mjs';
-import { AccountField, accountOnHost } from './project-git.mjs';
+import { EditAccountField } from './project-git.mjs';
 import { ReviewSettings } from './review-settings.mjs';
 import { isFileProject, kindLabel } from './sources.mjs';
 
@@ -129,9 +129,9 @@ const SourceFields = ({ project, icon, git, draft, set }) => html`
     onInput=${set('source')}
     mono=${true}
   />
-  <${AccountField}
+  <${EditAccountField}
     source=${gitSource(project, draft.source)}
-    accounts=${git.accounts}
+    git=${git}
     value=${draft.account}
     onChange=${set('account')}
   />
@@ -168,7 +168,6 @@ export const EditProject = ({
     onPatched,
     onDone,
     invalid,
-    row,
   });
   const preferences = {
     values: draft.preferences,
@@ -232,32 +231,15 @@ function useProjectPolicies(project, form) {
 }
 
 /** @param {ReturnType<typeof useProjectDraft>} form - Editable values
- * @param {Pick<Parameters<typeof EditProject>[0], 'project'|'git'|'onPatched'|'onDone'> & {invalid:boolean,row:any}} props - Project and callbacks */
-function useProjectSave(
-  form,
-  { project, git, onPatched, onDone, invalid, row }
-) {
+ * @param {Pick<Parameters<typeof EditProject>[0], 'project'|'git'|'onPatched'|'onDone'> & {invalid:boolean}} props - Project and callbacks */
+function useProjectSave(form, { project, git, onPatched, onDone, invalid }) {
   const [notice, setNotice] = useDraftValue('project-notice', '');
-  const { values: draft, set } = form;
-
   const submit = useDialogSubmit(
     async () => {
       if (invalid || form.busy) {
         return;
       }
-      const picked = accountOnHost(
-        gitSource(project, draft.source),
-        git.accounts,
-        draft.account
-      );
-      if (picked !== draft.account) {
-        set('account')(picked);
-      }
-      const results = await saveProject(form, project, {
-        row,
-        account: picked,
-        onPatched,
-      });
+      const results = await saveProject(form, project, { git, onPatched });
       const error = results.pop();
       setNotice(results.join(' '));
       if (error) {
