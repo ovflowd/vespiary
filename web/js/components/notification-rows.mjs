@@ -69,11 +69,17 @@ export const useInboxProjects = items => {
   );
 };
 
+/** @param {Entry} row - Notification
+ * @returns {string|undefined} Group label for actionable alerts */
+export const alertSummary = row =>
+  row.actionable && row.history?.length ? row.summary : undefined;
+
 /**
  * @param {{row:Entry,check?:import('../types.d.ts').Markup,project?:import('./project-link.mjs').Project,change:Change}} props - Notice, its resolved project and state writer
  * @returns {Markup} A single destination with independent controls
  */
 export const Row = ({ row, project, change, check }) => {
+  const grouped = alertSummary(row);
   const [expanded, expand] = useState(false);
   /** Follow the target even when saving the read state fails. */
   const visit = () => {
@@ -92,46 +98,71 @@ export const Row = ({ row, project, change, check }) => {
     /></span>
     <div class="inbox-copy">
       <div class="inbox-line">
-        ${check}
         <strong
           ><span class="sr-only"
             >${row.read ? 'Read' : 'Unread'}, ${row.severity}, ${row.kind}. </span
-          >${inlineMarkdown(row.kind === 'job' ? workTitle(row.title) : row.title)}</strong
+          >${grouped || inlineMarkdown(row.kind === 'job' ? workTitle(row.title) : row.title)}</strong
         >
         <${Time} at=${row.at} title=${new Date(row.at).toLocaleString()} />
       </div>
-      <p data-expanded=${String(expanded)}>
-        ${inlineMarkdown(row.detail, false)}${row.requestedBy ? html` · Asked by <${UserLink} personId=${row.requesterPersonId} at=${row.at} actor=${row.requestedBy} />` : null}
-      </p>
+      ${
+        !grouped &&
+        html`<p data-expanded=${String(expanded)}>
+          ${inlineMarkdown(row.detail, false)}${row.requestedBy ? html` · Asked by <${UserLink} personId=${row.requesterPersonId} at=${row.at} actor=${row.requestedBy} />` : null}
+        </p>`
+      }
       <div class="inbox-buttons">
         ${row.projectId && html`<${ProjectLink} project=${project} fallback=${row.projectName ?? row.projectId} onClick=${visit} />`}
         ${row.personName && row.personId && html`<a href=${href('/people')} onClick=${visit}>${row.personName}</a>`}
-        <${Occurrences} row=${row} expanded=${expanded} expand=${expand} />
+        ${!grouped && html`<${Occurrences} row=${row} expanded=${expanded} expand=${expand} />`}
       </div>
     </div>
     <div class="inbox-row-actions">
-      ${
-        row.review
-          ? html`<${ActionButton}
-              opensDialog=${true}
-              class="small primary"
-              onClick=${() => reviewExisting([/** @type {any} */ (row.review)])}
-              >Review terms<//
-            >`
-          : row.path &&
-            html`<a
-              class=${row.actionable ? 'button primary' : 'button small'}
-              href=${href(row.path)}
-              onClick=${visit}
-              >${actionLabel(row)}</a
-            >`
-      }
+      <${Destination}
+        row=${row}
+        change=${change}
+        visit=${visit}
+        expanded=${expanded}
+        expand=${expand}
+      />
       <${CiActions} target=${row.ci} />
       ${!row.review && row.path && html`<${JobNoticeAction} ...${{ row, project, change, title: workTitle(row.title) }} />`}
-      ${!row.review && html`<${More} row=${row} change=${change} />`}
+      ${check} ${!row.review && html`<${More} row=${row} change=${change} />`}
     </div>
     <${History} row=${row} expanded=${expanded} visit=${visit} />
   </li>`;
+};
+
+/** @param {{row:Entry,change:Change,visit:()=>void,expanded:boolean,expand:(value:boolean)=>void}} props - Row actions
+ * @returns {Markup} Main destination or group controls */
+const Destination = ({ row, change, visit, expanded, expand }) => {
+  if (alertSummary(row)) {
+    return html`<button
+        class="small primary"
+        aria-expanded=${expanded}
+        onClick=${() => expand(!expanded)}
+      >
+        ${expanded ? 'Hide alerts' : 'View alerts'}
+      </button>
+      ${!row.read && html`<button class="small" onClick=${() => change('read', row.key)}>Mark group read</button>`}`;
+  }
+  if (row.review) {
+    return html`<${ActionButton}
+      opensDialog
+      class="small primary"
+      onClick=${() => reviewExisting([/** @type {any} */ (row.review)])}
+      >Review terms<//
+    >`;
+  }
+  return (
+    row.path &&
+    html`<a
+      class=${row.actionable ? 'button primary' : 'button small'}
+      href=${href(row.path)}
+      onClick=${visit}
+      >${actionLabel(row)}</a
+    >`
+  );
 };
 
 /** @param {{row:Entry,expanded:boolean,visit:()=>void}} props - Activity group
@@ -139,8 +170,11 @@ export const Row = ({ row, project, change, check }) => {
 const History = ({ row, expanded, visit }) =>
   expanded &&
   row.history &&
-  html`<ul class="inbox-review break-anywhere" aria-label="Earlier activity">
-    ${row.history.map(
+  html`<ul
+    class="inbox-review"
+    aria-label=${row.actionable ? 'Alerts' : 'Earlier activity'}
+  >
+    ${(row.actionable ? [row, ...row.history] : row.history).map(
       line =>
         html`<li key=${line.key}>
           <a href=${href(line.path)} onClick=${visit}
@@ -159,7 +193,7 @@ const History = ({ row, expanded, visit }) =>
 const More = ({ row, change }) => html`
   <select
     class="inbox-more"
-    aria-label=${`More options for ${row.title}`}
+    aria-label=${`More options for ${alertSummary(row) ?? row.title}`}
     onChange=${(/** @type {Event} */ event) => {
       const menu = /** @type {HTMLSelectElement} */ (event.currentTarget);
       change(menu.value, row.key);
@@ -167,7 +201,7 @@ const More = ({ row, change }) => html`
     }}
   >
     <option value="" disabled selected>•••</option>
-    ${!row.read && html`<option value="read">Mark read</option>`}
+    ${!row.read && !alertSummary(row) && html`<option value="read">Mark read</option>`}
     <option value="dismiss">Dismiss</option>
   </select>
 `;

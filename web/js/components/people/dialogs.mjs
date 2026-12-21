@@ -1,5 +1,8 @@
 import { html } from '../../lib/html.mjs';
+import { SecretOnce } from '../buttons.mjs';
 import { Modal } from '../dialog.mjs';
+import { PersonForm } from '../forms/person-form.mjs';
+import { Time } from '../ui.mjs';
 import { InviteForm, InviteLink } from './invites.mjs';
 import { PasskeyForm } from './passkeys.mjs';
 
@@ -93,3 +96,79 @@ export const AccessDialogs = props =>
   html`<${InviteDialog} ...${props} />
     <${LinkDialog} ...${props} />
     <${PasskeyDialog} ...${props} />`;
+
+/** @typedef {{ person: any, code: string, expiresAt: number }} LinkCode */
+/**
+ * The message a person sends to link their chat account.
+ *
+ * @param {{ linkCode: LinkCode | null }} props - The created link code
+ * @returns {Markup} The instructions, or nothing
+ */
+const LinkCodeBody = ({ linkCode }) => {
+  if (!linkCode) {
+    return null;
+  }
+
+  return html`<p>
+      Ask ${linkCode.person.name} to send this message to the bot or the group
+      from the chat account to link:
+    </p>
+    <${SecretOnce} value=${`/link ${linkCode.code}`} note="" />
+    <p class="muted small">
+      Works once, until <${Time} at=${linkCode.expiresAt} />.
+    </p>`;
+};
+
+/**
+ * The add, edit and link-code dialogs of the people panel.
+ *
+ * @param
+ * {{ adding: boolean, editing: any, linkCode: LinkCode | null, platforms: string[] | null, chatSetup?: string, close: () => void, saved: () => void }}
+ * props - Which dialog is open and with what, the platforms with a chat
+ * channel (null when unknown), where to set one up, a close handler, and what
+ * to do after a save
+ * @returns {Markup} The dialogs
+ */
+export const PeopleDialogs = ({
+  adding,
+  editing,
+  linkCode,
+  platforms,
+  chatSetup,
+  close,
+  saved,
+}) =>
+  html`<${Modal}
+      open=${adding}
+      title="Add a person"
+      onClose=${close}
+      wide=${true}
+    >
+      <${PersonForm}
+        platforms=${platforms}
+        chatSetup=${chatSetup}
+        onDone=${saved}
+        onCancel=${close}
+      />
+    <//>
+    <${Modal}
+      open=${Boolean(editing)}
+      title=${`Edit ${editing?.name ?? ''}`}
+      onClose=${close}
+      wide=${true}
+    >
+      <${PersonForm}
+        person=${editing}
+        platforms=${platforms}
+        chatSetup=${chatSetup}
+        onDone=${saved}
+        onCancel=${close}
+      />
+    <//>
+    <${Modal}
+      open=${Boolean(linkCode)}
+      title=${`Link code for ${linkCode?.person.name ?? ''}`}
+      onClose=${saved}
+    >
+      <${LinkCodeBody} linkCode=${linkCode} />
+    <//>`;

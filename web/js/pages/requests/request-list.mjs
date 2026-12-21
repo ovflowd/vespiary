@@ -122,7 +122,7 @@ export const RequestList = ({
           <ul aria-label=${`${label} · ${status}`}>
             ${rows.map(
               item =>
-                html`<li key=${item.id} class="request-row">
+                html`<li key=${item.id} class="request-row" data-row=${item.id}>
                   <span class="request-kind" data-kind=${kind}
                     ><${Icon} name=${icon}
                   /></span>

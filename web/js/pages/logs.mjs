@@ -259,7 +259,7 @@ const LogList = ({ log, filters, names }) => {
   return html`<${LogTable}
     rows=${log.entries.map(entry => toRow(entry, names))}
     busy=${log.loading}
-    paging=${log.loading ? null : log.paging}
+    paging=${log.loading ? null : { ...log.paging, count: log.entries.length }}
   /> `;
 };
 

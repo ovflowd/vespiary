@@ -91,6 +91,7 @@ const OBSERVER = {
  * observer may see what it serves.
  */
 const READS = new Set([
+  'GET /api/v1/auth/profile',
   'GET /api/v1/followups',
   'GET /api/v1/followups/:id',
   'GET /api/v1/review/metrics',

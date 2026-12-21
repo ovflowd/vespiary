@@ -2,8 +2,8 @@ import { api } from './api.mjs';
 import { useResource } from './hooks.mjs';
 import { loadSection } from './settings.mjs';
 
-/** @typedef {{name:string,label?:string,description?:string,disabledReason?:string,efforts?:string[],context?:number|null}} Choice */
-/** @typedef {{provider?:string,models:Choice[],efforts:string[],preferredModels?:string[]}} Catalogue */
+/** @typedef {{name:string,disabledEfforts?:Record<string,string>,defaultEffort?:string,label?:string,description?:string,disabledReason?:string,efforts?:string[],context?:number|null}} Choice */
+/** @typedef {{provider?:string,defaultEffort?:string,models:Choice[],efforts:string[],preferredModels?:string[]}} Catalogue */
 
 const LATEST_COUNT = 5;
 
@@ -47,15 +47,16 @@ export const modelGroups = (list, value, query) => {
  * @returns {string} A supported effort or the default
  */
 export const modelEffort = (list, model, level) => {
-  const { levels } = display(list, model, level);
-  if (levels.includes(level)) {
+  const state = display(list, model, level);
+  const levels = new Set(state.levels.filter(item => !state.disabled[item]));
+  if (levels.has(level)) {
     return level;
   }
   const order = ['low', 'medium', 'high', 'xhigh', 'max'];
   return (
     order
       .slice(0, Math.max(0, order.indexOf(level)))
-      .findLast(item => levels.includes(item)) ?? ''
+      .findLast(item => levels.has(item)) ?? ''
   );
 };
 
@@ -117,6 +118,7 @@ const combine = (info, cluster, node, id) => {
   }
   return {
     provider: id,
+    defaultEffort: info.defaultEffort,
     preferredModels: info.preferredModels,
     efforts: info.efforts ?? [],
     models: [...models.values()],
@@ -153,21 +155,32 @@ const fallbackLevels = (list, value) => {
  * @param {Catalogue|undefined} list - Discovered capabilities
  * @param {string} value - Selected id
  * @param {string} level - Current effort
- * @returns {{name:string,levels:string[],index:number}} Visible choices
+ * @returns {{name:string,levels:string[],disabled:Record<string,string>,defaultIndex:number,index:number}} Visible choices
  */
 export const display = (list, value, level) => {
   const selected = list?.models.find(m => m.name === value);
-  const levels = ['', ...(selected?.efforts ?? fallbackLevels(list, value))];
+  const levels = selected?.efforts ?? fallbackLevels(list, value);
+  const disabled = selected?.disabledEfforts ?? {};
+  const available = levels.filter(item => !disabled[item]);
+  const preferred = [
+    selected?.defaultEffort,
+    list?.defaultEffort,
+    'medium',
+    available[0],
+  ].find(item => item && available.includes(item));
+  const defaultIndex = Math.max(0, levels.indexOf(preferred ?? ''));
   return {
-    levels,
-    index: Math.max(0, levels.indexOf(level)),
+    levels: available.length ? levels : [],
+    disabled,
+    defaultIndex,
+    index: available.includes(level) ? levels.indexOf(level) : defaultIndex,
     name: selected?.label || value || 'Provider default',
   };
 };
 
 /**
  * @param {{open:boolean,catalogue?:Catalogue,provider:string,node:string,refresh:number,value:string,level:string}} state - Picker state
- * @returns {{list?:Catalogue,loading:boolean,levels:string[],index:number,name:string}} Available controls
+ * @returns {{list?:Catalogue,loading:boolean,levels:string[],disabled:Record<string,string>,defaultIndex:number,index:number,name:string}} Available controls
  */
 export const useListing = ({
   open,
@@ -193,4 +206,45 @@ export const useListing = ({
     loading: !catalogue && loading,
     ...display(list, value, level),
   };
+};
+
+const families = new Map([
+  ['gpt', 'GPT'],
+  ['mlx', 'MLX'],
+  ['llama', 'Llama'],
+  ['qwen', 'Qwen'],
+  ['deepseek', 'DeepSeek'],
+  ['claude', 'Claude'],
+  ['grok', 'Grok'],
+]);
+
+/**
+ * Format catalogue IDs without changing the value sent to the provider.
+ * @param {string} provider - Agent id
+ * @param {string} id - Model id or alias
+ * @returns {string} Display name
+ */
+export const prettyModelName = (provider, id) => {
+  if (!id) {
+    return provider ? 'Provider default' : 'Swarm default';
+  }
+  const name =
+    provider === 'claude' && /^(opus|sonnet|haiku|fable)\b/i.test(id)
+      ? `claude-${id}`
+      : id;
+  return name
+    .replace(/^(claude-\w+|gpt)-(\d+)-(\d+)\b/i, '$1-$2.$3')
+    .split(/[-_: /]+/)
+    .map(word =>
+      word
+        .replace(
+          /^[a-z]+/i,
+          part =>
+            families.get(part.toLowerCase()) ??
+            part[0].toUpperCase() + part.slice(1)
+        )
+        .replace(/(\d)b$/i, '$1B')
+    )
+    .join(' ')
+    .replace(/^GPT (?=\d)/, 'GPT-');
 };

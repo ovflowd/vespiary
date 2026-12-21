@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useRef } from 'preact/hooks';
 
 import { useBulk } from '../lib/bulk.mjs';
 import { html } from '../lib/html.mjs';
@@ -6,49 +6,13 @@ import { scopes } from '../lib/memory-filters.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { authState } from '../lib/session.mjs';
 import { ActionButton } from './buttons.mjs';
-import { Markdown } from './markdown.mjs';
+import { ClampedMarkdown } from './markdown.mjs';
 import { ProjectLink } from './project-link.mjs';
 import { RowAction, RowActions } from './row-actions.mjs';
 import { Badge, Card, Time } from './ui.mjs';
 import { UserLink } from './user-link.mjs';
 
 /** @typedef {{projects?:import('./project-link.mjs').Project[],items:any[],pages?:import('../lib/bulk.mjs').Pages<any>,remove?:(items:any[])=>Promise<void>,admin?:boolean,personal?:boolean,edit?:(item:any)=>void,change?:(action:string,item:any)=>unknown,openRouteLinksInNewTab?:boolean}} ListProps */
-
-/** Measure the rendered reference after it loads and when its size changes.
- * @param {{body:string,openRouteLinksInNewTab?:boolean}} props - Markdown reference and navigation policy
- */
-const Reference = ({ body, openRouteLinksInNewTab }) => {
-  const [expanded, setExpanded] = useState(false);
-  const [clipped, setClipped] = useState(false);
-  const ref = useRef(/** @type {HTMLDivElement|null} */ (null));
-  useLayoutEffect(() => {
-    const node = ref.current;
-    const content = node?.firstElementChild;
-    if (!node || !content || expanded) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(() =>
-      setClipped(node.scrollHeight > node.clientHeight + 1)
-    );
-    observer.observe(node);
-    observer.observe(content);
-    return () => observer.disconnect();
-  }, [body, expanded]);
-  return html`<div
-      ref=${ref}
-      class=${expanded ? 'memory-text' : 'memory-text clamped'}
-      inert=${!expanded && clipped}
-    >
-      <${Markdown}
-        source=${body}
-        lazy
-        softBreaks
-        variant="compact"
-        openRouteLinksInNewTab=${openRouteLinksInNewTab}
-      />
-    </div>
-    ${expanded || clipped ? html`<button type="button" class="ghost small" aria-expanded=${expanded} onClick=${() => setExpanded(!expanded)}>${expanded ? 'Show less' : 'Show more'}</button>` : null}`;
-};
 
 /** @param {{item:any,edit:(item:any)=>void,change:(action:string,item:any)=>unknown}} props - Allowed row operations */
 const Actions = ({ item, edit, change }) => {
@@ -182,7 +146,7 @@ export const MemoryList = ({
           actions=${writable && edit && change ? html`<${Actions} item=${item} edit=${edit} change=${change} />` : null}
         >
           ${item.needsReview ? html`<strong>Needs review. Edit and save this memory before it can appear in automatic context.</strong>` : null}
-          <${Reference}
+          <${ClampedMarkdown}
             body=${item.body}
             openRouteLinksInNewTab=${openRouteLinksInNewTab}
           />

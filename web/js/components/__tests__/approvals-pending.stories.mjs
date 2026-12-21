@@ -1,0 +1,122 @@
+import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
+
+import { html } from '../../lib/html.mjs';
+import { PendingView } from '../../pages/approvals/pending.mjs';
+import { ConfirmHost } from '../dialog.mjs';
+
+/** @import {Meta,StoryObj} from '@storybook/preact-vite' */
+
+/** @type {Meta<typeof PendingView>} */
+export default {
+  title: 'Pages/ApprovalsPending',
+  component: PendingView,
+  render: () => html`<${PendingView} /><${ConfirmHost} />`,
+  beforeEach: ({ parameters }) => {
+    const real = globalThis.fetch;
+    let approvals = Array.from(
+      { length: parameters.pendingCount ?? 40 },
+      (_, i) => ({
+        id: `ap_${i}`,
+        ref: `A${100 + i}`,
+        kind: 'deploy',
+        summary: `Deploy release ${i}`,
+        detail: {},
+        state: 'pending',
+        requestedBy: 'token:orch',
+        createdAt: Date.now() - 60000,
+        expiresAt: Date.now() + 3600000,
+      })
+    );
+    globalThis.fetch = async input => {
+      const { pathname, searchParams } = new URL(String(input), location.href);
+      if (pathname.endsWith('/approvals/A120/deny')) {
+        approvals = approvals.filter(item => item.ref !== 'A120');
+        return Response.json({});
+      }
+      if (pathname.endsWith('/approvals')) {
+        const start =
+          approvals.findIndex(item => item.id === searchParams.get('before')) +
+          1;
+        return Response.json({ approvals: approvals.slice(start, start + 50) });
+      }
+      if (/\/(projects|nodes)$/.test(pathname)) {
+        return Response.json({ projects: [], nodes: [] });
+      }
+      return real(input);
+    };
+    return () => {
+      globalThis.fetch = real;
+    };
+  },
+};
+
+/** @type {StoryObj<typeof PendingView>} */
+export const KeepPosition = {
+  play: async ({ canvas }) => {
+    const deny = await canvas.findByRole('button', { name: 'Deny A120' });
+    deny.scrollIntoView({ block: 'center' });
+    const position = window.scrollY;
+    await expect(position).toBeGreaterThan(0);
+    await userEvent.click(deny);
+    const dialog = await canvas.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Deny' }));
+    const next = canvas
+      .getByRole('button', { name: 'Deny A121' })
+      .closest('article');
+    await waitFor(() =>
+      expect(next?.contains(document.activeElement)).toBe(true)
+    );
+    await expect(window.scrollY).toBe(position);
+  },
+};
+
+/** @param {number} pendingCount - Matches before the decision
+ * @returns {StoryObj<typeof PendingView>} */
+const selectAllThenDeny = pendingCount => ({
+  parameters: { pendingCount },
+  play: async ({ canvas }) => {
+    const first = await canvas.findByLabelText('Select deploy A100');
+    await userEvent.click(first);
+    const all = canvas.queryByRole('button', { name: /Select all/ });
+    if (!all) {
+      await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+    }
+    await userEvent.click(
+      all ?? canvas.getByRole('menuitem', { name: /Select all/ })
+    );
+    await canvas.findByText(`${pendingCount} selected`);
+    await userEvent.click(canvas.getByRole('button', { name: 'Deny A120' }));
+    const dialog = await canvas.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Deny' }));
+    await canvas.findByText(`${pendingCount - 1} selected`);
+    await expect(canvas.queryByLabelText('Select deploy A120')).toBeNull();
+    await expect(canvas.getByLabelText('Select deploy A100')).toBeChecked();
+
+    const download = spyOn(
+      HTMLAnchorElement.prototype,
+      'click'
+    ).mockImplementation(() => {});
+    const urls = spyOn(URL, 'createObjectURL');
+    try {
+      await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+      await userEvent.click(canvas.getByRole('menuitem', { name: /Export/ }));
+      const blob = /** @type {Blob} */ (urls.mock.calls[0][0]);
+      const json = await blob.text();
+      const rows = JSON.parse(json);
+      await expect(rows).toHaveLength(pendingCount - 1);
+      await expect(rows).toContainEqual(
+        expect.objectContaining({ id: `ap_${pendingCount - 1}` })
+      );
+      await expect(rows).not.toContainEqual(
+        expect.objectContaining({ id: 'ap_20' })
+      );
+    } finally {
+      urls.mockRestore();
+      download.mockRestore();
+    }
+  },
+});
+
+export const SelectAllThenDeny = selectAllThenDeny(50);
+export const SelectAllThenDenyAcrossPages = selectAllThenDeny(51);
+export const SelectAllThenDenyWithOffPageSelection = selectAllThenDeny(52);

@@ -48,10 +48,34 @@ const CredentialDialog = ({ dialog, done }) => {
   <//>`;
 };
 
-/** @param {DecisionOption} option - Choice activated by the owner
- * @param {(dialog:CredentialRequest)=>void} open - Open the credential dialog */
-const confirmChoice = async (option, open) => {
+/** @param {DecisionOption} option - Selected option
+ * @param {string} note - Note sent with the choice */
+const confirmNoteAndChoice = (option, note) => {
   const { action } = option;
+  const effect = actionDescription(action) || option.consequence;
+  return confirmAction({
+    title: option.label,
+    body: note.trim() ? `${effect}\n\nNote: ${note}` : effect,
+    confirmLabel:
+      action?.type === 'land' ? 'Confirm with passkey' : 'Confirm choice',
+    danger: action?.type === 'cancel',
+  });
+};
+
+/** @param {DecisionOption} option - Choice activated by the owner
+ * @param {string} note - Note sent with the choice
+ * @param {(dialog:CredentialRequest)=>void} open - Open the credential dialog */
+const confirmChoice = async (option, note, open) => {
+  const { action } = option;
+  const landing = action?.type === 'land';
+  const separateDialog =
+    action?.type === 'reauthorize' || action?.type === 'accept_terms';
+  if (!separateDialog || note.trim()) {
+    const accepted = await confirmNoteAndChoice(option, note);
+    if (!accepted) {
+      return false;
+    }
+  }
   if (action?.type === 'reauthorize') {
     const account = await api.get(
       `/accounts/${encodeURIComponent(action.connection ?? '')}`
@@ -64,17 +88,10 @@ const confirmChoice = async (option, open) => {
     );
     return target ? reviewExisting([target]) : true;
   }
-  const landing = action?.type === 'land';
-  const accepted = await confirmAction({
-    title: option.label,
-    body: actionDescription(action) || option.consequence,
-    confirmLabel: landing ? 'Confirm with passkey' : 'Confirm choice',
-    danger: action?.type === 'cancel',
-  });
-  if (accepted && landing) {
+  if (landing) {
     await signIn();
   }
-  return accepted;
+  return true;
 };
 
 /** @param {{approval:any, onDone:()=>Promise<void>}} props - Decision and refresh callback */
@@ -86,7 +103,7 @@ export const ChooseDecision = ({ approval, onDone }) => {
   /** @param {DecisionOption} option - Selected option
    * @param {string} note - Owner's note */
   const choose = async (option, note) => {
-    const accepted = await confirmChoice(option, setDialog);
+    const accepted = await confirmChoice(option, note, setDialog);
     if (accepted) {
       await api.post(`/approvals/${encodeURIComponent(approval.ref)}/choose`, {
         option: option.label,

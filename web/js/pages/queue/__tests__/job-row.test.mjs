@@ -11,8 +11,8 @@ globalThis.window = /** @type {any} */ ({
 });
 const { JobRow } = await import('../job-row.mjs');
 
-const { AgentLabel, shortModel } =
-  await import('../../../components/agent-label.mjs');
+const { JobModelButton } = await import('../../../components/model-picker.mjs');
+const { shortModel } = await import('../../../components/agent-label.mjs');
 const { ProjectLink } = await import('../../../components/project-link.mjs');
 const project = {
   id: 'p_1',
@@ -104,7 +104,7 @@ describe('queue job row', () => {
     });
     const row = nodes(cells(review));
     assert.equal(
-      row.find(node => node.type === AgentLabel)?.props.agent,
+      row.find(node => node.type === JobModelButton)?.props.job,
       review
     );
     assert.equal(

@@ -240,9 +240,11 @@ const ChannelControls = ({ channel, actions, onOpen, onChanged }) => {
  * @returns {Markup} The dialog
  */
 const TestMessageDialog = ({ channel, open, onClose }) => {
+  const [busy, setBusy] = useState(false);
   const [text, setText] = useState('Hello from Vespiary');
   /** Sends the message and reports the outcome as a toast. */
   const send = async () => {
+    setBusy(true);
     try {
       const result = await api.post(
         `/messaging/channels/${encodeURIComponent(channel.id)}/test`,
@@ -253,9 +255,13 @@ const TestMessageDialog = ({ channel, open, onClose }) => {
         result?.detail ?? (failed ? 'The test failed.' : 'Test message sent.'),
         failed ? 'danger' : 'ok'
       );
-      onClose();
+      if (!failed) {
+        onClose();
+      }
     } catch (caught) {
       toastError(caught);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -263,9 +269,11 @@ const TestMessageDialog = ({ channel, open, onClose }) => {
     open=${open}
     title="Send a test message"
     onClose=${onClose}
+    busy=${busy}
     onSubmit=${send}
   >
     <${MarkdownField}
+      plain
       label="Message"
       value=${text}
       onInput=${setText}

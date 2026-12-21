@@ -229,7 +229,19 @@ it('repairs one missing report and files a downgraded finding against the pinned
   const [item] = page.items;
   await assert.rejects(followups.get({ projects: [] }, item.id), /not found/);
   assert.equal(item.issueUrl, null);
-  const dismissed = await followups.update(scope, item.id, 'owner');
+  const queued = await followups.queueJob(scope, [item.id], { by: 'owner' });
+  const job = await jobs.get(queued.jobId);
+  assert.ok(job.prompt.includes(item.finding.suggestion));
+  await assert.rejects(
+    followups.queueJob(scope, [item.id], { by: 'owner' }),
+    /open/
+  );
+  const dismissed = await followups.update(scope, item.id, 'owner', {
+    reason: 'Covered elsewhere',
+  });
+  assert.equal(dismissed.jobId, queued.jobId);
+  assert.equal(dismissed.dismissalReason, 'Covered elsewhere');
+  assert.equal(dismissed.dismissedBy, 'owner');
   assert.ok(dismissed.dismissedAt);
   const count = await followups.count(scope);
   assert.equal(count, 0);

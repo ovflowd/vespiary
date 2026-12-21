@@ -1,136 +1,361 @@
 import { useState } from 'preact/hooks';
 
-import { ActionButton, CopyButton } from '../components/buttons.mjs';
-import { confirmAction } from '../components/dialog.mjs';
 import { RelatedRunAgain } from '../components/job-actions.mjs';
-import { SkeletonCard } from '../components/skeleton.mjs';
-import { Card, Empty, ErrorNotice, PageHeader } from '../components/ui.mjs';
+import { FilterBar } from '../components/list-controls.mjs';
+import { Markdown } from '../components/markdown.mjs';
+import { Pagination } from '../components/pagination.mjs';
+import { ActionsCell, RowAction } from '../components/row-actions.mjs';
+import { SelectionBar } from '../components/selection-bar.mjs';
+import { JobTitle, TruncatedText } from '../components/truncated-text.mjs';
+import {
+  ACTIONS_COLUMN,
+  Badge,
+  DataTable,
+  Empty,
+  ErrorNotice,
+  PageHeader,
+  Time,
+} from '../components/ui.mjs';
+import { UserLink } from '../components/user-link.mjs';
 import { api } from '../lib/api.mjs';
+import { DOCS_URL } from '../lib/constants.mjs';
+import { DraftScope } from '../lib/draft-scope.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
+import { FindingActions, MoreActions } from './followup-actions.mjs';
+import {
+  bulkScope,
+  defaults,
+  filterFindings,
+  statuses,
+  statusOf,
+} from './followup-filters.mjs';
+
+const columns = [
+  'Severity',
+  'Class',
+  'Finding',
+  'Source',
+  'Location',
+  'Age',
+  ACTIONS_COLUMN,
+];
+/** Link to the daemon review policy. */
+const settings = () =>
+  html`<a href=${href('/settings/swarm/review')}>Settings → Review</a>`;
+
+/** Counts and recurrence include all visible dispositions across API cursors.
+ * @param {AbortSignal} signal - Superseded refresh
+ * @param {string} [id] - Deep link */
+async function registry(signal, id) {
+  const items = [];
+  let after = '';
+  let review;
+  do {
+    const result = await api.get(
+      `/followups?dismissed=1&limit=200${after ? `&after=${encodeURIComponent(after)}` : ''}`,
+      { signal }
+    );
+    items.push(...result.items);
+    review = result.review;
+    after = result.next;
+  } while (after);
+  if (id) {
+    const detail = await api.get(`/followups/${encodeURIComponent(id)}`, {
+      signal,
+    });
+    const match = items.find(item => item.id === id);
+    return { items, review, detail: { ...match, ...detail } };
+  }
+  return { items, review };
+}
 
 /** @param {{id?:string}} props - Optional registry record */
 export function FollowupsPage({ id }) {
-  // Remount the loader when the route changes so the response shape matches.
-  return html`<${FollowupsResource} key=${id ?? ''} id=${id} />`;
+  return html`<${Registry} key=${id ?? ''} id=${id} />`;
 }
 
 /** @param {{id?:string}} props - Optional registry record */
-function FollowupsResource({ id }) {
-  const [after, setAfter] = useState('');
-  const [includeDismissed, setIncludeDismissed] = useState(false);
-  const query = new URLSearchParams({
-    dismissed: includeDismissed ? '1' : '0',
-  });
-  if (after) {
-    query.set('after', after);
-  }
-  const resource = useResource(
-    signal =>
-      id
-        ? api.get(`/followups/${encodeURIComponent(id)}`, { signal })
-        : api.get(`/followups?${query}`, { signal }),
-    [id, after, includeDismissed],
-    { events: ['job.review'] }
+function Registry({ id }) {
+  const { data, error, loading, reload } = useResource(
+    signal => registry(signal, id),
+    [id],
+    { events: ['job.review', 'job.updated', 'job.queued', 'settings.changed'] }
   );
-  const { data, loading, error, reload } = resource;
-  return html`<${PageHeader} title="Review follow-ups" />
-    ${
-      id
-        ? html`<a href=${href('/followups')}>All follow-ups</a>`
-        : html` <label
-            ><input
-              type="checkbox"
-              checked=${includeDismissed}
-              onChange=${() => {
-                setAfter('');
-                setIncludeDismissed(!includeDismissed);
-              }}
-            />
-            Include dismissed</label
-          >`
-    }
+  return html`<${PageHeader}
+      title="Review follow-ups"
+      description="Minor findings from reviews that did not block landing. Dismiss them, turn them into jobs or export them as issues."
+    >
+      ${id ? html`<a href=${href('/followups')}>All follow-ups</a>` : isAdmin() && settings()}
+      <${RowAction}
+        labelled
+        icon="refresh"
+        label="Refresh"
+        title="Refresh"
+        onClick=${reload}
+    /><//>
     <${ErrorNotice} error=${error} />
-    ${loading && html`<${SkeletonCard} label="Loading follow-ups" />`}
-    ${
-      data &&
-      html` <${FollowupsList}
-          items=${id ? [data] : data.items}
-          refresh=${reload}
-        />
-        ${after && html`<${ActionButton} onClick=${() => setAfter('')}>First page<//>`}
-        ${data.next && html`<${ActionButton} onClick=${() => setAfter(data.next)}>Next page<//>`}`
-    }`;
+    ${loading && html`<${DataTable} caption="Review follow-ups" columns=${columns} card busy />`}
+    ${data && html`<${FollowupsList} ...${data} refresh=${reload} />`} `;
 }
 
-/** @param {{items:any[],refresh:()=>void,admin?:boolean}} props - One page of findings */
-export function FollowupsList({ items, refresh, admin = isAdmin() }) {
-  if (!items.length) {
-    return html`<${Empty} title="No review follow-ups" />`;
+/** @param {{items:any[],detail?:any,review?:any,refresh:()=>void,admin?:boolean}} props - Authorized registry */
+export function FollowupsList({
+  items,
+  detail,
+  review,
+  refresh,
+  admin = isAdmin(),
+}) {
+  const state = useFindings(items, detail, admin);
+  const { visible, selectable, checked, check, apply } = state;
+  if (!items.length && !detail) {
+    return html`<${EmptyRegistry} review=${review} />`;
   }
-  const groups = Map.groupBy(
-    items,
-    item => `${item.project} · ${item.finding.class}`
-  );
-  return html`<div class="stack">
-    ${[...groups]
-      .toSorted(([a], [b]) => a.localeCompare(b))
-      .map(
-        ([title, group]) =>
-          html` <${Card} key=${title} title=${title}>
-            <ul>
-              ${group.map(item => html`<${Followup} key=${item.id} item=${item} refresh=${refresh} admin=${admin} />`)}
-            </ul>
-          <//>`
-      )}
-  </div>`;
+  return html`<${DraftScope} name="followupDismissals"
+    ><div class="stack">
+      ${!detail && html`<${FindingFilters} items=${items} ...${state} />`}
+      ${
+        visible.length
+          ? html`
+              ${
+                selectable &&
+                html`<${Selection} state=${state} refresh=${refresh} />`
+              }
+              <${DataTable}
+                class="card flush table-wrap finding-table"
+                caption="Review follow-ups"
+                columns=${[selectable ? 'Select' : null, ...columns]}
+              >
+                ${visible.map(item => html`<${FindingRow} key=${item.id} item=${item} admin=${admin} detail=${Boolean(detail)} items=${items} refresh=${refresh} checked=${checked.includes(item.id)} toggle=${selectable ? () => check(checked.includes(item.id) ? checked.filter(id => id !== item.id) : [...checked, item.id]) : null} />`)}
+              <//>
+              ${!detail && state.rows.length > 25 && html`<${Pagination} page=${state.page} size=${state.size} total=${state.rows.length} change=${state.change} />`}
+            `
+          : html`<${Empty} title="No matching follow-ups"
+              ><button type="button" onClick=${() => apply(defaults)}>
+                Reset filters
+              <//><//
+            >`
+      }
+    </div><//
+  >`;
 }
 
-/** @param {{item:any,refresh:()=>void,admin:boolean}} props - Registered issue */
-function Followup({ item, refresh, admin }) {
-  const { finding } = item;
-  const file = `${finding.location.file}:${finding.location.line}`;
-  const id = encodeURIComponent(item.id);
-  /** @param {'export'|'dismiss'} action - Registry action */
-  const update = async action => {
-    if (action === 'export') {
-      const confirmed = await confirmAction({
-        title: 'Create a git host issue?',
-        body: 'Publish this finding to the project’s connected repository.',
-        confirmLabel: 'Create issue',
-      });
-      if (!confirmed) {
-        return;
-      }
-    }
-    if (action === 'export') {
-      await api.post(`/followups/${id}/export`, { issue: true });
-    } else {
-      await api.post(`/followups/${id}/dismiss`, {});
-    }
-    refresh();
-  };
-  return html`<li class="break-anywhere">
-    ${item.fileUrl ? html`<a href=${item.fileUrl}>${file}</a>` : html`<strong>${file}</strong>`}
-    · ${finding.severity}
-    <p>${finding.suggestion}</p>
-    ${finding.reproduction && html`<p>${finding.reproduction}</p>`}
-    <p>Policy rule ${item.rule}</p>
-    <div class="row">
-      <a href=${href(jobPath(item.workId))}>Work item</a
-      ><${RelatedRunAgain} id=${item.workId} />
-      <a href=${href(jobPath(item.reviewId))}>Review report</a
-      ><${RelatedRunAgain} id=${item.reviewId} />
-      ${item.issueUrl && html`<a href=${item.issueUrl}>Exported issue</a>`}
-      <${CopyButton}
-        label="Copy finding"
-        text=${[file, finding.suggestion, finding.reproduction].filter(Boolean).join('\n\n')}
-      />
-      ${admin && !item.issueUrl && !item.privateContext && html`<${ActionButton} onClick=${() => update('export')}>Create issue<//>`}
-      ${admin && !item.dismissedAt && html`<${ActionButton} onClick=${() => update('dismiss')}>Dismiss<//>`}
-      ${item.dismissedAt && html`<span>Dismissed</span>`}
+/** @param {{item:any,items:any[],detail:boolean,admin:boolean,checked:boolean,toggle:(()=>void)|null,refresh:()=>void}} props - One finding */
+function FindingRow({ item, items, detail, admin, checked, toggle, refresh }) {
+  const [expanded, expand] = useState(detail);
+  const f = item.finding;
+  const file = `${f.location.file}:${f.location.line}`;
+  const code = html`<code class="truncate finding-ref">${file}</code>`;
+  return html`<tr>
+      ${toggle && html`<td><input type="checkbox" aria-label=${`Select ${file}`} checked=${checked} onChange=${toggle} /></td>`}
+      <td>
+        <${Badge}
+          tone=${{ critical: 'danger', high: 'danger', medium: 'warn' }[String(f.severity)] ?? 'neutral'}
+          >${f.severity}<//
+        >
+      </td>
+      <td><${Badge} plain>${f.class}<//></td>
+      <td class="finding-summary">
+        <${TruncatedText} text=${f.suggestion}
+          ><button
+            type="button"
+            class="ghost truncate finding-title"
+            aria-expanded=${expanded}
+            onClick=${() => expand(!expanded)}
+          >
+            ${f.suggestion}
+          </button><//
+        >
+      </td>
+      <td>
+        <div class="row-actions">
+          <${JobTitle}
+            job=${{ title: item.workTitle || 'Work item' }}
+            href=${href(jobPath(item.workId))}
+            class="badge truncate finding-ref"
+          />
+          <a href=${href(jobPath(item.reviewId))} aria-label="Review report"
+            ><${Badge} plain>Review<//></a
+          >
+        </div>
+      </td>
+      <td>
+        ${item.fileUrl ? html`<a href=${item.fileUrl}>${code}</a>` : code}
+      </td>
+      <td class="finding-age"><${Time} at=${item.createdAt} /></td>
+      <${ActionsCell}>
+        ${admin && statusOf(item) === 'Open' && html`<${FindingActions} items=${[item]} refresh=${refresh} />`}
+        ${item.issueUrl && html`<a href=${item.issueUrl}>Exported issue</a>`}
+        ${item.jobId && html`<a href=${href(jobPath(item.jobId))}>Queued job</a>`}
+        <${MoreActions} item=${item}
+      /><//>
+    </tr>
+    ${expanded && html`<${FindingDetail} item=${item} items=${items} file=${file} selectable=${Boolean(toggle)} />`}`;
+}
+
+/** @param {{item:any,items:any[],file:string,selectable:boolean}} props - Evidence and history */
+function FindingDetail({ item, items, file, selectable }) {
+  const f = item.finding;
+  return html`<tr>
+    <td colspan=${columns.length + Number(selectable)}>
+      <div class="stack finding-detail break-anywhere">
+        <strong
+          >${item.project} ·
+          ${items.filter(i => i.projectId === item.projectId && i.finding.class === f.class).length}
+          in class ${f.class}</strong
+        >
+        <span
+          >${file} ·
+          ${[f.location.component, f.location.symbol, f.origin, f.reachable, item.rule].filter(Boolean).join(' · ')}</span
+        >
+        <strong>Reproduction</strong
+        ><${Markdown} source=${f.reproduction || 'Unavailable'} />
+        <strong>Suggestion</strong><${Markdown} source=${f.suggestion} />
+        <div class="row">
+          <a href=${href(jobPath(item.workId))}>Work item</a
+          ><${RelatedRunAgain} id=${item.workId} />
+          <a href=${href(jobPath(item.reviewId))}>Review report</a
+          ><${RelatedRunAgain} id=${item.reviewId} />
+        </div>
+        <div class="row">
+          Filed by <${UserLink} actor="review-autopilot" />
+          <${Time} at=${item.createdAt} />
+          ${item.dismissedAt && html`Dismissed by <${UserLink} actor=${item.dismissedBy || 'Unknown'} /> <${Time} at=${item.dismissedAt} /> ${item.dismissalReason}`}
+        </div>
+      </div>
+    </td>
+  </tr>`;
+}
+
+/** @param {{items:any[], filters:typeof defaults,counts:Record<string,number>,apply:(changes:Partial<typeof defaults>)=>void}} props - Registry facets */
+function FindingFilters({ items, filters, counts, apply }) {
+  /** @param {'project'|'severity'|'category'} key - Facet
+   * @param {string} label - Accessible name
+   * @param {string[]} values - Available options */
+  const facet = (key, label, values) =>
+    html`<label
+      >${label}<select
+        value=${filters[key]}
+        onChange=${(/** @type {Event} */ e) => apply({ [key]: /** @type {HTMLSelectElement} */ (e.currentTarget).value })}
+      >
+        <option value="">All</option>
+        ${[...new Set([...values, filters[key]])]
+          .filter(Boolean)
+          .toSorted()
+          .map(value => html`<option value=${value}>${value}</option>`)}
+      </select></label
+    >`;
+  return html`<${FilterBar}>
+    <label
+      >Search<input
+        type="search"
+        placeholder="Findings, files or work items"
+        value=${filters.search}
+        onInput=${(/** @type {Event} */ e) => apply({ search: /** @type {HTMLInputElement} */ (e.currentTarget).value })}
+    /></label>
+    ${facet(
+      'project',
+      'Project',
+      items.map(i => i.project)
+    )}
+    ${facet(
+      'category',
+      'Class',
+      items.map(i => i.finding.class)
+    )}
+    ${facet(
+      'severity',
+      'Severity',
+      items.map(i => i.finding.severity)
+    )}
+    <div class="policy-segments" role="group" aria-label="Status">
+      ${statuses.map(status => html`<button class="small" type="button" aria-pressed=${filters.status === status} onClick=${() => apply({ status })}>${status} (${counts[status]})</button>`)}
     </div>
-  </li>`;
+  <//>`;
+}
+/** @param {{review:any}} props - Daemon defaults */
+function EmptyRegistry({ review }) {
+  const off =
+    review &&
+    [
+      !review.enabled ? 'Review autopilot is off' : '',
+      review.enabled && review.paused ? 'Review autopilot is paused' : '',
+      review.convergence === 'strict' ? 'Convergence mode is off' : '',
+    ]
+      .filter(Boolean)
+      .join('. ');
+  return html`<${Empty} icon="check" title="No follow-ups yet">
+    <p>
+      Review autopilot files minor findings here when reviews use the structured
+      contract.
+    </p>
+    ${off && html`<p>${off}. ${settings()}</p>`}
+    <a href=${`${DOCS_URL}/review-convergence.md`}
+      >How review follow-ups work</a
+    ><//
+  >`;
+}
+
+/** @param {any[]} items - Registry
+ * @param {any} detail - Direct link
+ * @param {boolean} admin - Owner controls */
+function useFindings(items, detail, admin) {
+  const [filters, setFilters] = useState(defaults);
+  const [checked, check] = useState(/** @type {string[]} */ ([]));
+  const [number, setNumber] = useState(1);
+  const [size, setSize] = useState(25);
+  const { rows, counts } = filterFindings(items, filters);
+  const page = Math.min(number, Math.max(1, Math.ceil(rows.length / size)));
+  const visible = detail
+    ? [detail]
+    : rows.slice((page - 1) * size, page * size);
+  const { selected } = bulkScope(visible, checked);
+  const selectable = admin && !detail && filters.status === 'Open';
+  /** @param {number} target - Page
+   * @param {number} limit - Page size */
+  function change(target, limit) {
+    check([]);
+    setNumber(target);
+    setSize(limit);
+  }
+  /** @param {Partial<typeof defaults>} values - Changed facets */
+  function apply(values) {
+    change(1, size);
+    setFilters({ ...filters, ...values });
+  }
+  return {
+    filters,
+    counts,
+    apply,
+    visible,
+    selectable,
+    selected,
+    check,
+    checked,
+    rows,
+    page,
+    size,
+    change,
+  };
+}
+
+/** @param {{state:ReturnType<typeof useFindings>,refresh:()=>void}} props - Current page */
+function Selection({ state, refresh }) {
+  const { selected, visible, check } = state;
+  return html`<div class="row">
+    <label
+      ><input
+        type="checkbox"
+        checked=${selected.length === visible.length}
+        onChange=${() => check(selected.length === visible.length ? [] : visible.map(i => i.id))}
+      />
+      Select page</label
+    >
+    <${SelectionBar} count=${selected.length} clear=${() => check([])}
+      ><${FindingActions} items=${selected} bulk refresh=${refresh}
+    /><//>
+  </div>`;
 }

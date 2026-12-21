@@ -110,11 +110,6 @@ const ROUTES = [
   ],
   ['/integrations', 'Integrations', () => html`<${IntegrationsPage} />`],
   [
-    '/integrations/catalogue',
-    'Add integration',
-    () => html`<${IntegrationsPage} section="marketplace" />`,
-  ],
-  [
     '/integrations/catalogue/:id',
     'Integration',
     params => html`<${IntegrationCatalogue} id=${params.id} />`,
@@ -126,12 +121,6 @@ const ROUTES = [
       html`<${PageHeader} title="Model" /><${ModelsPanel}
           name=${params.name}
         />`,
-  ],
-  // The CI section became Runners, which holds every kind of pool.
-  [
-    '/integrations/ci',
-    'Integrations',
-    () => html`<${Redirect} to="/integrations/runners" />`,
   ],
   [
     '/integrations/git/checks',
@@ -166,6 +155,7 @@ const ROUTES = [
     'Notifications',
     () => html`<${ProfilePage} notifications />`,
   ],
+  ['/profile/sessions', 'Sessions', () => html`<${ProfilePage} sessions />`],
   ['/people', 'People', () => html`<${MessagingPage} />`],
   ['/messaging', 'People', () => html`<${Redirect} to="/people" />`],
   ['/settings', 'Settings', () => html`<${SettingsPage} />`],

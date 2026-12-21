@@ -131,6 +131,7 @@ export interface AuthState {
     actor: string;
     via: string;
     role: string;
+    roles?: string[];
     credentialId: string | null;
     /** The person a web session's passkey belongs to. */
     person: { id: string; name: string } | null;

@@ -182,8 +182,8 @@ Some of this differs from chat on purpose, or reaches further:
   may not pin an account, a node, node labels or the GPU, a parent job or metadata, which are an
   owner's, but it may pick the provider, model, mode and priority.
 - A request they post has a priority of at most 0, as in chat.
-- They can't manage their own passkeys or sessions, or add a passkey for a new device: an owner
-  invites them again for that.
+- They can view their own People details, chat identities, passkeys and sessions from their
+  profile. Only owners can manage passkeys and sessions or invite them to add another device.
 
 When someone who is not an owner signs an MCP client in through [OAuth](mcp.md#oauth), it gets
 `observer` only, and a passkey that belongs to nobody on People can't sign one in. A client keeps

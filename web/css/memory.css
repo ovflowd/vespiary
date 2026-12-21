@@ -32,6 +32,9 @@
   min-width: 0;
 }
 .memory-toolbar .filter-chips {
+  padding: 0;
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--border);
   flex-wrap: nowrap;
   overflow-x: auto;
   scrollbar-width: none;
@@ -55,6 +58,7 @@
   outline-offset: -2px;
 }
 .memory-fields {
+  display: contents;
   border: 0;
   padding: 0;
   gap: inherit;
@@ -143,10 +147,6 @@
 }
 .memory-card > header h2 {
   flex: 1 1 9rem;
-}
-.memory-text.clamped {
-  max-block-size: 3lh;
-  overflow: hidden;
 }
 .memory-card > .row {
   margin-top: 0.75rem;
@@ -255,4 +255,81 @@
 }
 .retrieval-match meter {
   width: 4rem;
+}
+.tag-input {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  position: relative;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.2rem;
+}
+.tag-input .chip {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.tag-input input,
+.row.filters .tag-input input {
+  flex: 1 1 7rem;
+  min-width: 0;
+  border: 0;
+  padding: 0.2rem;
+  min-height: 1.75rem;
+  background: transparent;
+}
+.tag-input [role='listbox'] {
+  position: absolute;
+  inset: 100% 0 auto;
+  z-index: 5;
+  max-height: min(14rem, 30vh);
+  overflow: auto;
+  margin: 0.2rem 0;
+  padding: 0.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.15);
+}
+dialog .tag-input [role='listbox'] {
+  bottom: 100%;
+  top: auto;
+}
+.tag-input [role='option'] {
+  display: flex;
+  justify-content: space-between;
+  cursor: pointer;
+  padding: 0.4rem;
+  overflow-wrap: anywhere;
+}
+.tag-input [role='option']:is(:hover, [aria-selected='true']) {
+  background: var(--accent-soft);
+}
+.memory-title {
+  display: flex;
+  align-items: end;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+.memory-title > :is(.field, .row) {
+  flex: 1 1 10rem;
+}
+.memory-title > .field:last-child {
+  flex: 3 1 16rem;
+}
+.memory-title > .row {
+  align-self: center;
+}
+.memory-fields .field:has(.tag-input) {
+  grid-template-columns: auto 1fr;
+  & .hint {
+    grid-area: 1 / 2;
+    justify-self: end;
+  }
+  & :is(.tag-input, .error) {
+    grid-column: 1 / -1;
+  }
 }

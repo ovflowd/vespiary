@@ -5,6 +5,7 @@ import { INTEGRATION_GROUPS } from '#integrations/constants.mjs';
 
 import {
   GROUP_TITLES,
+  integrationView,
   SECTIONS,
   sectionOf,
   sectionPath,
@@ -365,4 +366,56 @@ it('shows legacy Git sign-ins without guessing whether they created the account'
   assert.equal(row?.category, 'git');
   assert.equal(row?.event, 'sign-in');
   assert.equal(row?.name, 'git_1');
+});
+
+it('restores a saved view only on a bare route and redirects legacy links', () => {
+  const query = new URLSearchParams();
+  assert.equal(integrationView(undefined, 'files', query), 'files');
+  assert.equal(integrationView(undefined, 'obsolete', query), 'overview');
+  assert.equal(integrationView('agents', 'files', query), 'agents');
+  assert.equal(integrationView('ci', null, query), 'runners');
+  assert.equal(integrationView('catalogue', null, query), 'marketplace');
+  assert.equal(integrationView('all', null, query), 'installed');
+  assert.equal(
+    integrationView(undefined, 'git', new URLSearchParams('view=activity')),
+    'installed'
+  );
+});
+
+it('counts sign-in, terms, broken connections and missing CLI nodes once each', async () => {
+  const { attentionCounts, integrationTabs } =
+    await import('../integrations/navigation.mjs');
+  const items = [
+    {
+      kind: 'codex',
+      group: 'agent',
+      signIn: true,
+      acceptance: true,
+      status: 'untested',
+    },
+    { kind: 'claude', group: 'agent', status: 'ok' },
+    { kind: 'git', group: 'git', status: 'failing' },
+    { kind: 'ollama', group: 'agent', status: 'failing' },
+    { kind: 'codex', group: 'agent', status: 'disabled' },
+    { kind: 'chat', group: 'chat', status: 'ok' },
+  ];
+  const nodes = ['codex,claude', 'optional'].map(names => ({
+    report: {
+      items: names
+        .split(',')
+        .map(name => ({ id: `agent:${name}`, state: 'missing' })),
+    },
+  }));
+  const counts = attentionCounts(items, nodes);
+  const tabs = integrationTabs(counts, false);
+  assert.equal(
+    tabs.find(tab => tab.id === 'agents')?.text,
+    'Agents · 3 needing attention'
+  );
+  assert.equal(tabs[0]?.text, 'Overview · Integrations need attention');
+  assert.deepEqual(counts, {
+    agent: 3,
+    git: 1,
+    models: 1,
+  });
 });

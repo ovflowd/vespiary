@@ -7,6 +7,22 @@ import { html } from '../lib/html.mjs';
  * aria-label on the control.
  */
 const PATHS = /** @type {Record<string, string[]>} */ ({
+  maximize: ['M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6'],
+  minimize: ['M10 4v6H4m16 0h-6V4m0 16v-6h6M4 14h6v6'],
+  bold: ['M6 4h7a4 4 0 0 1 0 8H6zM6 12h9a4 4 0 0 1 0 8H6z'],
+  italic: ['M10 4h10M4 20h10M15 4 9 20'],
+  strike: ['M18 7c-1-5-13-5-12 1l2 2M4 12h16M6 17c1 5 14 4 12-2'],
+  heading: ['M5 4v16M19 4v16M5 12h14'],
+  quote: ['M4 6h6v8l-5 5 2-6H4zM14 6h6v8l-5 5 2-6h-3z'],
+  ordered: ['M9 6h12M9 12h12M9 18h12M3 4h1v5M3 15q3-3 3 0l-3 4h3'],
+  table: ['M3 4h18v16H3zM3 10h18M3 15h18M12 10v10'],
+  image: ['M3 4h18v16H3zM3 17l6-6 4 4 3-3 5 5M15 8h.1'],
+  hash: ['M10 3 6 21M18 3l-4 18M4 9h17M3 15h17'],
+  mention: [
+    'M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0v-4 6a2.5 2.5 0 0 0 5 0v-2a9 9 0 1 0-5 8',
+  ],
+  undo: ['M9 4 3 10l6 6M3 10h11q7 0 7 9'],
+  redo: ['M15 4l6 6-6 6M21 10H10q-7 0-7 9'],
   search: ['M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0', 'M15 15l6 6'],
   pin: ['M8 3h8l-1 7 4 4v1H5v-1l4-4z', 'M12 15v7'],
   archive: ['M3 4h18v5H3z', 'M5 9v11h14V9', 'M10 13h4'],
@@ -154,6 +170,7 @@ const PATHS = /** @type {Record<string, string[]>} */ ({
     'M12 15V3',
   ],
   token: ['M12 2l9 5v10l-9 5-9-5V7z', 'M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0'],
+  lock: ['M5 10h14v11H5z', 'M8 10V7a4 4 0 0 1 8 0v3', 'M12 14v3'],
   key: [
     'M11.4 11.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8z',
     'M11.4 11.6L21 2',

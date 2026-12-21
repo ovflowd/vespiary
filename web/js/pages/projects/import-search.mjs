@@ -214,8 +214,9 @@ const NoMatches = ({ query }) =>
 const NothingConnected = () =>
   html`<${Empty} title="No Git account or file remote yet">
     Connect a GitHub, GitLab, Gitea or Forgejo account, or add an SFTP, SCP or
-    Samba remote, in <a href=${href('/integrations')}>Integrations</a>, then
-    import from it here. You can also type a Git URL or local folder.
+    Samba remote, in
+    <a href=${href('/integrations/overview')}>Integrations</a>, then import from
+    it here. You can also type a Git URL or local folder.
   <//>`;
 
 /**

@@ -63,7 +63,7 @@ export const useIntegrations = group =>
           })
         : api.get('/integrations', { signal }),
     [group],
-    { events: INTEGRATION_EVENTS }
+    { events: INTEGRATION_EVENTS, intervalMs: 30_000 }
   );
 
 /**
@@ -208,15 +208,17 @@ const visibleGroups = items =>
  * dialog right here.
  *
  * @param
- * {{ list:any,items:any[],group?: string, onConnect: (group: string) => void }}
+ * {{ list:any,items:any[],group?: string, showEmpty?:boolean, onConnect: (group: string) => void }}
  * props - One group, or every group when unset, and what opens Add
  * integration at a group's kinds
  * @returns {Markup} The panel
  */
-export const IntegrationsList = ({ group, onConnect, list, items }) => {
+export const IntegrationsList = props => {
+  const { group, onConnect, list, items, showEmpty } = props;
   const [signing, setSigning] = useState(/** @type {any} */ (null));
   const [pairing, setPairing] = useState(/** @type {any} */ (null));
-  const groups = group ? [group] : visibleGroups(items);
+  const visible = showEmpty ? Object.keys(GROUP_TITLES) : visibleGroups(items);
+  const groups = group ? [group] : visible;
   /** Reloads the list. */
   const reload = () => void list.reload();
 

@@ -3,8 +3,10 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { DialogActions, Modal } from '../dialog.mjs';
+import { CancelButton, ConfirmHost, DialogActions, Modal } from '../dialog.mjs';
 import { FormLock, TextField } from '../fields.mjs';
+import { FormFooter } from '../forms/form-footer.mjs';
+import { MarkdownField } from '../markdown-field.mjs';
 import { opened } from './opened.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -26,7 +28,7 @@ const Opener = props => {
 export default {
   title: 'Overlays/Modal',
   component: Modal,
-  subcomponents: { DialogActions },
+  subcomponents: { CancelButton, DialogActions },
   args: {
     title: 'Edit the project',
     children: html`<p>Projects are the repositories agents work in.</p>`,
@@ -179,3 +181,51 @@ export const ForgetsItsContentOnClose = {
     expect(find('output').textContent).toBe('');
   },
 };
+
+/** @type {StoryObj<typeof Modal>} */
+export const ExtraLarge = {
+  args: { size: 'xl' },
+  play: async ({ canvas }) => {
+    const dialog = await canvas.findByRole('dialog');
+    await expect(dialog).toHaveAttribute('data-size', 'xl');
+    await userEvent.click(canvas.getByRole('button', { name: 'Fullscreen' }));
+    await expect(dialog).toHaveAttribute('data-size', 'fullscreen');
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Exit fullscreen' })
+    );
+    await expect(dialog).toHaveAttribute('data-size', 'xl');
+  },
+};
+
+/** @param {{footer:boolean}} props - Use the nested form footer */
+const DocumentModal = ({ footer }) => {
+  const [open, setOpen] = useState(true);
+  const [value, setValue] = useState('');
+  /** Close the editor. */
+  const close = () => setOpen(false);
+  return html`<${Modal} open=${open} title="Document" onClose=${close}>
+      <${MarkdownField} label="Draft" value=${value} onInput=${setValue} />
+      ${footer ? html`<${FormFooter} busy=${false} label="Save" error=${null} onCancel=${close} />` : html`<${DialogActions} label="Save" onCancel=${close} />`} <//
+    ><${ConfirmHost} />`;
+};
+
+/** @param {boolean} footer - Use FormFooter
+ * @returns {StoryObj<typeof Modal>} A dirty editor */
+const guardedCancel = footer => ({
+  render: () => html`<${DocumentModal} footer=${footer} />`,
+  play: async ({ canvas }) => {
+    const draft = canvas.getByRole('textbox');
+    await userEvent.type(draft, 'Draft');
+    for (const name of ['Keep editing', 'Discard']) {
+      await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
+      const choice = await canvas.findByRole('button', { name });
+      await userEvent.click(choice);
+      if (name === 'Keep editing') {
+        await expect(draft).toHaveValue('Draft');
+      }
+    }
+    await waitFor(() => expect(draft).not.toBeInTheDocument());
+  },
+});
+export const GuardDialogActions = guardedCancel(false);
+export const GuardFormFooter = guardedCancel(true);

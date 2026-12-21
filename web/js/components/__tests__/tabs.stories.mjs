@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { expect, userEvent, waitFor } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
+import { integrationTabs } from '../../pages/integrations/navigation.mjs';
 import { SECTIONS } from '../../pages/integrations/sections.mjs';
 import { TabPanel, Tabs } from '../tabs.mjs';
 
@@ -81,8 +82,7 @@ export const FocusedFromKeyboard = {
 };
 
 /**
- * The Integrations page's sections, Runners selected: seven tabs that scroll
- * sideways on a phone rather than wrap.
+ * The default scrollable variant with a long list of sections.
  *
  * @type {StoryObj<typeof Tabs>}
  */
@@ -143,5 +143,55 @@ export const FadesOnlyWhenScrolling = {
 
     /** @type {HTMLElement} */ (scrolls).scrollLeft = 10_000;
     await waitFor(() => expect(scrolls?.dataset.more).toBe('start'));
+  },
+};
+
+/** Integrations navigation with live selection and status badges. */
+function IntegrationNavigation() {
+  const [tab, select] = useState('agents');
+  return html`<${Tabs}
+      primary
+      label="Integrations"
+      value=${tab}
+      tabs=${integrationTabs({ agent: 3, git: 1, chat: 2 }, true)}
+      onChange=${select}
+    />
+    <${TabPanel} id=${tab}
+      >${SECTIONS.find(section => section.id === tab)?.label}<//
+    >`;
+}
+
+/** @type {StoryObj<typeof Tabs>} */
+export const AttentionBadges = {
+  render: () => html`<${IntegrationNavigation} />`,
+  play: async ({ canvas }) => {
+    const selected = canvas.getByRole('tab', { selected: true });
+    await expect(selected).toHaveTextContent('Agents3');
+    selected.focus();
+    await userEvent.keyboard('{End}');
+    await waitFor(() =>
+      expect(canvas.getByRole('tab', { selected: true })).toHaveFocus()
+    );
+    await expect(canvas.getByRole('tabpanel')).toHaveTextContent('Marketplace');
+  },
+};
+
+/** @type {StoryObj<typeof Tabs>} */
+export const NarrowNavigation = {
+  render: () =>
+    html`<div class="row filters">
+      <div class="field"><${IntegrationNavigation} /></div>
+    </div>`,
+  play: async ({ canvas }) => {
+    const more = await canvas.findByRole('combobox', {
+      name: 'More Integrations',
+    });
+    await userEvent.selectOptions(more, 'chat');
+    await waitFor(() =>
+      expect(canvas.getByRole('tab', { selected: true })).toHaveTextContent(
+        'Chat2'
+      )
+    );
+    await expect(canvas.getByRole('tabpanel')).toHaveTextContent('Chat');
   },
 };

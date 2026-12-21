@@ -75,6 +75,17 @@ const SECURITY = [
 const SIGN_IN = [
   {
     method: 'GET',
+    path: `${V1}/auth/profile`,
+    id: 'getOwnProfile',
+    projects: 'scoped',
+    tag: 'Sign-in',
+    summary: 'Read your People profile, passkeys and sessions',
+    description:
+      'Requires a dashboard session linked to a person. Returns 404 for other callers with read access.',
+    roles: READ,
+  },
+  {
+    method: 'GET',
     path: `${V1}/auth/state`,
     id: 'getAuthState',
     tag: 'Sign-in',

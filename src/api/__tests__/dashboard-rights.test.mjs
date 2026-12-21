@@ -123,6 +123,18 @@ describe('dashboard rights', () => {
     });
     assert.equal(asMember.body.user.role, 'observer');
     const asScoped = await send(scoped.headers, 'GET', '/api/v1/auth/state');
+    assert.deepEqual(asScoped.body.user.roles, ['member']);
+    const profile = await send(
+      scoped.headers,
+      'GET',
+      `/api/v1/auth/profile?person=${owner.id}`
+    );
+    assert.equal(profile.status, 200);
+    assert.equal(profile.body.person.id, scoped.id);
+    assert.equal(profile.body.passkeys.length, 1);
+    assert.equal(profile.body.passkeys[0].id, scoped.credentialId);
+    assert.equal(profile.body.sessions.length, 1);
+    assert.equal(profile.body.sessions[0].person.id, scoped.id);
     const site = await d.services.projects.get('site');
     assert.deepEqual(asScoped.body.user.rights, {
       admin: false,

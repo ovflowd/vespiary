@@ -2,7 +2,7 @@ import { HOUR_MS } from '#core/constants.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
 
 import { audit, authOf, validate } from '../helpers.mjs';
-import { requireAdmin } from './guard.mjs';
+import { requireAdmin, requireRead } from './guard.mjs';
 import { toPasskey } from './passkeys.mjs';
 import { clearSessionCookies, dashboardBaseUrl } from './relying-party.mjs';
 import {
@@ -140,7 +140,7 @@ const updatePasskey = async (ctx, request) => {
  *
  * @param {AuthContext} ctx - The auth route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ sessions: Record<string, unknown>[] }>} The sessions,
+ * @returns The sessions,
  * identified by the hash of their id
  */
 const listSessions = async (ctx, request) => {
@@ -300,10 +300,40 @@ const createInvite = async (ctx, request, reply) => {
   return { ...invite, url: `${base}/#/invite/${invite.code}` };
 };
 
+/**
+ * Only the session identifies whose profile to return. Tokens have no profile.
+ * @param {AuthContext} ctx - The auth route context
+ * @param {FastifyRequest} request - The signed-in caller
+ * @returns {Promise<unknown>} Their person and sign-in records
+ */
+const profile = async (ctx, request) => {
+  const auth = authOf(request);
+  if (auth.via !== 'web' || !auth.personId) {
+    throw notFound('no linked person');
+  }
+  const person = await ctx.services.people.get(auth.personId);
+  if (person.id !== auth.personId) {
+    throw notFound('no linked person');
+  }
+  const { passkeys } = await listPasskeys(ctx, request);
+  const { sessions } = await listSessions(ctx, request);
+  return {
+    person,
+    passkeys: passkeys.filter(key => key.person?.id === auth.personId),
+    sessions: sessions.filter(session => session.person?.id === auth.personId),
+  };
+};
+
 const admin = requireAdmin();
 
 /** @type {RouteSpec<AuthContext>[]} */
 export const ADMIN_ROUTES = [
+  {
+    method: 'GET',
+    url: '/auth/profile',
+    preHandler: requireRead(),
+    handler: profile,
+  },
   {
     method: 'POST',
     url: '/auth/setup-code',

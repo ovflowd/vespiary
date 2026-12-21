@@ -288,12 +288,13 @@ export const TokensPanel = () => {
     >
       ${anchor}<${DataTable}
         busy=${tokens.loading}
+        footer=${footer}
         class="card flush table-wrap security-table tokens-table"
         caption="API tokens"
         columns=${['Label', 'Role', 'Created', 'Last used', 'Expires', ACTIONS_COLUMN]}
       >
-        ${items.map(token => html`<${TokenRow} token=${token} names=${names} onRevoke=${revoke} />`)} <//
-      >${footer}
+        ${items.map(token => html`<${TokenRow} token=${token} names=${names} onRevoke=${revoke} />`)}
+      <//>
     <//>
     <${CreateTokenDialog}
       open=${open}

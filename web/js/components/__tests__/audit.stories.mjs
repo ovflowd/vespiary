@@ -65,7 +65,11 @@ export const Live = {
   play: async ({ canvasElement: root }) => {
     const canvas = within(root);
     await canvas.findByText('Live');
-    await expectLiveAlignment(root, canvas.getByText('Pause'));
+    const pause = canvas.getByText('Pause');
+    await expectLiveAlignment(root, pause);
+    await expect(canvas.getByText('Live').getBoundingClientRect().height).toBe(
+      pause.getBoundingClientRect().height
+    );
     await expect(url).toBe(`/audit/stream?${filters}&after=au_2`);
     const bar = canvas.getByRole('search');
     const controls = [...bar.querySelectorAll('input,button')];
@@ -92,7 +96,7 @@ export const Live = {
       await expect(style.borderRadius).toBe(search.borderRadius);
       await expect(style.backgroundColor).toBe(search.backgroundColor);
     }
-    await expect(getComputedStyle(bar).alignItems).toBe('end');
+    await expect(getComputedStyle(bar).alignItems).toBe('center');
     await expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth);
     window.scrollTo({ top: 0 });
     send('au_3');

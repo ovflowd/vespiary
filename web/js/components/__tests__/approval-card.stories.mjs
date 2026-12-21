@@ -1,11 +1,13 @@
-import { expect, within } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import {
   ApprovalCard,
   ApprovalKind,
   ApprovalState,
+  ApprovalRow,
 } from '../approval-card.mjs';
+import { CommitChip, ReviewDetails } from '../approval-review.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -67,7 +69,14 @@ const WRITE = {
 export default {
   title: 'Data/ApprovalCard',
   component: ApprovalCard,
-  subcomponents: { ApprovalKind, ApprovalState },
+  subcomponents: {
+    ApprovalKind,
+    ApprovalState,
+    ApprovalRow,
+    CommitChip,
+
+    ReviewDetails,
+  },
   args: { onDecide: async () => {} },
 };
 
@@ -89,6 +98,8 @@ export const ReviewLoop = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await expect(canvas.getByText('#7 Changes requested')).not.toBeVisible();
+    await userEvent.click(canvas.getByText('Details'));
     await expect(canvas.getByText('#7 Changes requested')).toBeVisible();
     for (const name of [
       'Another round',
@@ -141,7 +152,58 @@ export const DisabledLand = {
 };
 
 /** @type {StoryObj<typeof ApprovalCard>} */
-export const InTheRequestersWords = { args: { approval: approval({}) } };
+export const InTheRequestersWords = {
+  args: { approval: approval({ summary: 'Deploy the new release.' }) },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('article').getBoundingClientRect().height
+    ).toBeLessThanOrEqual(120);
+    await expect(
+      canvas.getByRole('button', { name: 'Approve R2DN' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Deny R2DN' })
+    ).toBeVisible();
+    await userEvent.click(canvas.getByText('Details'));
+    const description = await canvas.findByText('Deploy the new release.');
+    await expect(description).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Show more' })
+    ).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof ApprovalCard>} */
+export const OwnerActions = {
+  args: { approval: approval({}), withdraw: true },
+  play: async ({ canvas }) => {
+    const card = canvas.getByRole('article');
+    card.style.width = '40rem';
+    const withdraw = canvas.getByRole('button', { name: /^Withdraw / });
+    const details = canvas.getByText('Details').getBoundingClientRect();
+    const button = withdraw.getBoundingClientRect();
+    await expect(
+      button.right <= details.left || button.top >= details.bottom
+    ).toBe(true);
+    await userEvent.click(withdraw);
+  },
+};
+
+/** @type {StoryObj<typeof ApprovalCard>} */
+export const OwnerDetails = {
+  args: { approval: approval({}) },
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByText('Details'));
+    await userEvent.click(canvas.getByRole('button', { name: 'Raw details' }));
+    await expect(canvas.getByRole('dialog')).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Copy JSON' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('region', { name: 'Approval JSON' })
+    ).toHaveTextContent('v4.18.0');
+  },
+};
 
 /** @type {StoryObj<typeof ApprovalCard>} */
 export const WriteBack = {
@@ -186,9 +248,9 @@ export const Decided = {
   args: {
     approval: approval({
       state: 'denied',
-      decidedBy: 'Claudio',
+      decidedBy: 'passkey:Claudio',
       deciderPersonId: 'person_story',
-      decidedVia: 'discord:ch_demo',
+      decidedVia: 'web',
       decidedAt: Date.now() - 20 * MINUTE,
     }),
   },
@@ -239,8 +301,22 @@ export const InAGrid = {
  * @type {StoryObj<typeof ApprovalCard>}
  */
 export const DecidingDenied = {
+  parameters: { rights: { admin: false, actions: [], projects: null } },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText('Only an owner can decide', { selector: '.badge' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Another round' })
+    ).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(canvas.getByText('Details'));
+    await expect(canvas.queryByText('Raw details')).toBeNull();
+  },
   args: {
-    approval: approval({}),
+    approval: approval({
+      kind: 'approval',
+      detail: { choices: ['another', 'cancel'], head: 'a'.repeat(40) },
+    }),
     denied:
       'Your roles don’t let you decide approvals. An owner can make you an approver on the People page.',
     withdraw: false,
@@ -259,5 +335,167 @@ export const ToolCall = {
         arguments: { path: 'notes.md', text: 'Notes' },
       },
     }),
+  },
+};
+
+/** @type {StoryObj<typeof ApprovalCard>} */
+export const JobApproval = {
+  args: {
+    approval: approval({ kind: 'runner.job', jobId: 'j_runner' }),
+    facts: {
+      job: { title: 'Refresh the staging site', state: 'parked' },
+      projectName: 'Website',
+    },
+  },
+};
+
+/** @type {StoryObj<typeof ApprovalCard>} */
+export const PermissionRequest = {
+  args: {
+    approval: approval({ kind: 'mcp.confirm', detail: { tool: 'publish' } }),
+  },
+};
+
+/** @type {StoryObj<typeof ApprovalCard>} */
+export const Expired = {
+  args: {
+    approval: approval({ state: 'expired', expiresAt: Date.now() - HOUR }),
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('article').getBoundingClientRect().height
+    ).toBeLessThanOrEqual(120);
+    await expect(canvas.getByText('Expired')).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: /Approve/ })).toBeNull();
+  },
+};
+
+const head = '7d1f813bc28b87d2b96f6b7e1d4aae7047fa1da4';
+
+/** @type {StoryObj<typeof ApprovalCard>} */
+export const FailedTwice = {
+  args: {
+    approval: approval({
+      kind: 'approval',
+      ref: '7V6Y',
+      requestedBy: 'review-autopilot',
+      jobId: 'j_root',
+      expiresAt: Date.now() + 21 * HOUR,
+      detail: {
+        head,
+        reason: 'Reviewer failed twice.',
+        choices: ['another', 'cancel'],
+        rounds: [1, 2].map(i => ({
+          jobId: `j_review_${i}`,
+          head,
+          result: 'review failed',
+          blockers: 0,
+          minors: 0,
+        })),
+        report: '**Check failed**',
+      },
+    }),
+    facts: {
+      projectName: 'Vespiary',
+      job: { title: 'Improve approvals', state: 'succeeded' },
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('article').getBoundingClientRect().height
+    ).toBeLessThanOrEqual(120);
+    await userEvent.click(canvas.getByText('Details'));
+    await expect(
+      canvas.getByText('7d1f813', { selector: '.approval-commit code' })
+    ).toBeVisible();
+    await expect(canvas.getAllByRole('row')).toHaveLength(3);
+    const report = await canvas.findByText('Check failed');
+    await expect(report.tagName).toBe('STRONG');
+  },
+};
+
+/** @type {StoryObj<typeof ApprovalCard>} */
+export const VeryLongText = {
+  args: {
+    approval: approval({
+      kind: head.repeat(6),
+      summary: head.repeat(30),
+      requestedBy: head.repeat(3),
+    }),
+    facts: { projectName: head.repeat(5) },
+  },
+  play: async ({ canvas }) => {
+    const heading = canvas.getByRole('heading');
+    await expect(getComputedStyle(heading).whiteSpace).toBe('nowrap');
+    await expect(heading.scrollWidth).toBeLessThanOrEqual(
+      heading.clientWidth + 1
+    );
+    const card = canvas.getByRole('article');
+    await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth + 1);
+    await expect(card.getBoundingClientRect().height).toBeLessThanOrEqual(120);
+  },
+};
+
+/** @type {StoryObj<typeof ApprovalCard>} */
+export const LongReview = {
+  args: {
+    approval: approval({
+      kind: 'approval',
+      requestedBy: 'review-autopilot',
+      jobId: 'j_root',
+      summary: `The review is paused. ${'Investigate the remaining blockers before continuing. '.repeat(
+        15
+      )}`,
+      detail: {
+        head,
+        choices: ['another', 'three', 'sweep', 'cancel', 'land'],
+        history: Array.from(
+          { length: 12 },
+          (_, i) =>
+            `#${i + 1} j_review_123456${i} ${head} changes requested (2 blockers, 3 MINOR)`
+        ).join('\n'),
+        rootCauses: ['Draft loss'],
+        report: 'The latest report. '.repeat(100),
+        minors: ['Rename the local variable.'],
+      },
+    }),
+    facts: {
+      job: {
+        title: 'Keep drafts when switching between projects and review rounds',
+        state: 'succeeded',
+      },
+    },
+  },
+  play: async ({ canvas }) => {
+    const row = canvas.getByRole('article');
+    await expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(120);
+    await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
+    await expect(canvas.getByText('Verdict')).not.toBeVisible();
+    for (const name of [
+      'Another round',
+      'Three more rounds',
+      'Class sweep',
+      'Cancel loop',
+      'Land as is with follow-ups',
+    ]) {
+      await expect(canvas.getByRole('button', { name })).toBeVisible();
+    }
+    await userEvent.click(canvas.getByText('Details'));
+    await expect(canvas.getAllByRole('row')).toHaveLength(13);
+    await expect(canvas.getByRole('link', { name: '1234560' })).toHaveAttribute(
+      'href',
+      '#/jobs/j_review_1234560'
+    );
+    const more = await canvas.findByRole('button', { name: 'Show more' });
+    const [description] = canvas.getAllByText(/The review is paused/);
+    await expect(canvas.getAllByText(/The review is paused/)).toHaveLength(1);
+    const preview = description.closest('.markdown-preview');
+    await expect(preview?.clientHeight).toBe(
+      Math.round(
+        3 * Number.parseFloat(getComputedStyle(description).lineHeight)
+      )
+    );
+    await userEvent.click(more);
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
   },
 };

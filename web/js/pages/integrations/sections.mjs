@@ -1,18 +1,23 @@
 /**
- * The sections of the Integrations page: `all`, then one per group, each at
+ * The sections of the Integrations page: Overview, then one per group, each at
  * `#/integrations/<id>`. Runners manages the pools of every kind, the `ci`
  * group's GitHub Actions pools among them. Models, the local model browser,
  * is no group of its own: its runtimes are agent integrations.
  */
 export const SECTIONS = [
-  { id: 'all', label: 'Installed', group: null },
-  { id: 'agents', label: 'Agents', group: 'agent' },
-  { id: 'models', label: 'Models', group: null },
-  { id: 'marketplace', label: 'Marketplace', group: null },
-  { id: 'git', label: 'Git', group: 'git' },
-  { id: 'files', label: 'File remotes', group: 'file' },
-  { id: 'runners', label: 'Runners', group: 'ci' },
-  { id: 'chat', label: 'Chat', group: 'chat' },
+  { id: 'overview', icon: 'overview', label: 'Overview', group: null },
+  { id: 'agents', icon: 'accounts', label: 'Agents', group: 'agent' },
+  { id: 'models', icon: 'chip', label: 'Models', group: null },
+  { id: 'git', icon: 'git', label: 'Git', group: 'git' },
+  { id: 'files', icon: 'projects', label: 'File remotes', group: 'file' },
+  { id: 'runners', icon: 'runners', label: 'Runners', group: 'ci' },
+  { id: 'chat', icon: 'chat', label: 'Chat', group: 'chat' },
+  {
+    id: 'marketplace',
+    icon: 'integrations',
+    label: 'Marketplace',
+    group: null,
+  },
 ];
 
 /** What each group is called on the page. */
@@ -52,3 +57,24 @@ export const usersText = users =>
   users
     .map(user => `${user.kind.replaceAll('-', ' ')} ${user.name}`)
     .join(', ');
+
+/**
+ * Explicit paths win over the saved view. Old inventory links carry filters
+ * on the bare Integrations route.
+ * @param {string|undefined} section - Path segment
+ * @param {string|null} saved - Last view in this browser
+ * @param {URLSearchParams} query - Current filters
+ */
+export function integrationView(section, saved, query) {
+  const view = section ?? (query.size ? 'installed' : saved);
+  if (view === 'installed' || view === 'all') {
+    return 'installed';
+  }
+  if (view === 'catalogue') {
+    return 'marketplace';
+  }
+  if (view === 'ci') {
+    return 'runners';
+  }
+  return SECTIONS.find(item => item.id === view)?.id ?? 'overview';
+}

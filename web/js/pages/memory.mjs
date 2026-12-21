@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { confirmAction } from '../components/dialog.mjs';
-import { ChipsField, SearchField } from '../components/fields.mjs';
+import { SearchField } from '../components/fields.mjs';
 import { FilterChips } from '../components/filter-chips.mjs';
 import { Icon } from '../components/icons.mjs';
 import { FilterBar } from '../components/list-controls.mjs';
@@ -9,6 +9,7 @@ import { MemoryFiles } from '../components/memory-files.mjs';
 import { MemoryList } from '../components/memory-list.mjs';
 import { PagingFooter, useCursorList } from '../components/paging.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
+import { TagInput } from '../components/tag-input.mjs';
 import { PageHeader, Card, Empty, ErrorNotice } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { batchOptions } from '../lib/bulk.mjs';
@@ -64,6 +65,7 @@ const useMemoryData = filters => {
     summary,
     admin,
     personal,
+    groups: facets?.counts ?? [],
     tags: facets?.tags ?? [],
     counts: memoryCounts(filters, facets?.counts ?? []),
     projects: /** @type {Project[]} */ (projects.data?.projects ?? []),
@@ -181,9 +183,10 @@ const Toolbar = ({ page }) => {
         maxLength=${300}
         onChange=${(/** @type {string} */ search) => update({ search })}
       />
-      <${ChipsField}
-        label="Tags"
-        compact=${true}
+      <${TagInput}
+        groups=${page.groups}
+        scope=${filters.scope}
+        project=${filters.project}
         suggestions=${page.tags}
         values=${filters.tags}
         onChange=${(/** @type {string[]} */ tags) => update({ tags })}
@@ -324,6 +327,7 @@ export const MemoryPage = () => {
             projects=${projects}
             admin=${admin}
             personal=${personal}
+            groups=${page.groups}
             suggestions=${page.tags}
             close=${() => setEditing(null)}
             refresh=${page.refresh}

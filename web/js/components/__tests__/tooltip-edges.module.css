@@ -1,0 +1,13 @@
+.edges {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: space-between;
+  align-content: space-between;
+  overflow: hidden;
+}
+.edges.panel {
+  inset: 2rem;
+  overflow: scroll;
+}

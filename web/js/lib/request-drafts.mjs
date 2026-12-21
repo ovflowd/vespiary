@@ -7,6 +7,9 @@ import { signal } from '@preact/signals';
 
 const KEY = 'vespiary.request-drafts';
 const EMPTY = { text: '', title: '' };
+/** @param {Draft} draft - Stored request fields */
+const hasContent = draft => Boolean(draft.title || draft.text);
+
 const active = signal(/** @type {Drafts | null} */ (null));
 /** @type {Drafts | null} */
 let retained = null;
@@ -102,7 +105,7 @@ export const requestDraft = key => {
     }
     const entries = new Map(drafts.entries.peek());
     const next = { ...(entries.get(key) ?? EMPTY), ...changes };
-    if (next.text || next.title) {
+    if (hasContent(next)) {
       entries.set(key, next);
     } else {
       entries.delete(key);
@@ -120,5 +123,18 @@ export const requestDraft = key => {
   const setText = text => edit({ text });
   /** @param {string} title - Updated request title */
   const setTitle = title => edit({ title });
-  return { ...(draft ?? EMPTY), setText, setTitle, discard };
+  /** @param {string} text - Chat message including any request title */
+  const setMessage = text => edit({ text, title: '' });
+  return {
+    ...(draft ?? EMPTY),
+    hasContent: hasContent(draft ?? EMPTY),
+    setText,
+    setTitle,
+    setMessage,
+    discard,
+  };
 };
+
+/** Resume a draft previously moved to the dock before starting a new request. */
+export const composerKey = () =>
+  requestDraft('migrated-chat').hasContent ? 'migrated-chat' : 'compose';

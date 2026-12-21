@@ -4,6 +4,7 @@ import { expect, userEvent, waitFor } from 'storybook/test';
 import { html } from '../../lib/html.mjs';
 import { Modal } from '../dialog.mjs';
 import { Tooltip } from '../tooltip.mjs';
+import styles from './tooltip-edges.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -233,3 +234,44 @@ export const ScrollingCloses = {
     }
   },
 };
+
+/**
+ * @param {boolean} inset - Use a smaller scrolling panel
+ * @returns {StoryObj<typeof Tooltip>} Corner triggers cover both axes at once
+ */
+const edges = inset => ({
+  render: () =>
+    html`<div class=${inset ? `${styles.edges} ${styles.panel}` : styles.edges}>
+      ${['Top left', 'Top right', 'Bottom left', 'Bottom right'].map(label => html`<${Tooltip} content=${'long-label-'.repeat(14)}><button type="button">${label}</button><//>`)}
+    </div>`,
+  play: async ({ canvasElement }) => {
+    const panel = /** @type {HTMLElement} */ (
+      canvasElement.querySelector(`.${styles.edges}`)
+    );
+    const bounds = panel.getBoundingClientRect();
+    for (const trigger of panel.querySelectorAll('button')) {
+      trigger.focus();
+      const tip = /** @type {HTMLElement} */ (
+        document.getElementById(trigger.getAttribute('aria-describedby') ?? '')
+      );
+      await waitFor(() => expect(tip).toBeVisible());
+      const box = tip.getBoundingClientRect();
+      await expect(box.left).toBeGreaterThanOrEqual(bounds.left + 8);
+      await expect(box.right).toBeLessThanOrEqual(bounds.right - 8);
+      await expect(box.top).toBeGreaterThanOrEqual(bounds.top + 8);
+      await expect(box.bottom).toBeLessThanOrEqual(bounds.bottom - 8);
+      const anchor = trigger.getBoundingClientRect();
+      const arrow = Number.parseFloat(getComputedStyle(tip, '::before').left);
+      await expect(box.left + arrow).toBeCloseTo(
+        anchor.left + anchor.width / 2,
+        1
+      );
+      await expect(box.top >= anchor.bottom || box.bottom <= anchor.top).toBe(
+        true
+      );
+    }
+  },
+});
+
+export const ViewportEdges = { ...edges(false) };
+export const PanelEdges = { ...edges(true) };

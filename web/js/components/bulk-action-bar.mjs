@@ -358,7 +358,7 @@ function Bar(props) {
     : `Select all ${format(total)} matching`;
   useShortcuts(nav, props, Boolean(disabled || dialog), confirm);
   return html`<div
-    class="bulk-bar"
+    class="bulk-bar control-row"
     ref=${root}
     role="group"
     aria-label="Bulk actions"

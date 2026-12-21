@@ -6,6 +6,7 @@ import { useBulk } from '../../lib/bulk.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';
 import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { afterRow } from '../../lib/list-focus.mjs';
 import { deniedReason, isAdmin } from '../../lib/rights.mjs';
 import { decideApproval } from './decide.mjs';
 import { ChooseDecision } from './decision-actions.mjs';
@@ -42,6 +43,34 @@ const NothingPending = () =>
   >`;
 
 /**
+ * One pending approval with its bulk checkbox.
+ *
+ * @param
+ * {{ approval: any, check: Markup, facts: any, decide: (decision: Decision) => Promise<void>, finished: (id: string) => Promise<void> }}
+ * props - The approval, its checkbox, facts and decision handlers
+ * @returns {Markup} The card
+ */
+const PendingCard = ({ approval, check, facts, decide, finished }) =>
+  html`<div class="bulk-card">
+    ${check}${
+      approval.kind === DECISION_KIND
+        ? html`<${ChooseDecision}
+            approval=${approval}
+            onDone=${() => finished(approval.id)}
+          />`
+        : html`<${ApprovalCard}
+            approval=${approval}
+            facts=${facts}
+            onDecide=${decide}
+            denied=${deniedReason('approve', {
+              name: facts.projectName ?? undefined,
+            })}
+            withdraw=${isAdmin()}
+          />`
+    }
+  </div>`;
+
+/**
  * The pending approvals, the one that expires first first, each with what
  * it does and its decision buttons.
  *
@@ -61,6 +90,17 @@ export const PendingView = () => {
     list.some(item => item.kind === 'source.write') ? 'pending' : ''
   );
 
+  /** @param {string} id - Approval leaving the pending list */
+  const finished = async id => {
+    const focus = afterRow(
+      '.approvals .approval',
+      id,
+      '.approval-actions button.primary, .approval-actions:not(:has(.primary)) button, .decision-options button'
+    );
+    await pending.reload();
+    focus();
+  };
+
   /**
    * Decides one approval, then reloads the list.
    *
@@ -70,8 +110,7 @@ export const PendingView = () => {
   const decide = approval => async decision => {
     const done = await decideApproval(approval, decision, factsOf(approval));
     if (done) {
-      await pending.reload();
-      focusPageTitle();
+      await finished(approval.id);
     }
   };
 
@@ -89,27 +128,14 @@ export const PendingView = () => {
       <div class="grid wide approvals">
         ${list.map(
           approval =>
-            html`<div class="bulk-card" key=${approval.id}>
-              ${bulk.check(approval)}${
-                approval.kind === DECISION_KIND
-                  ? html`<${ChooseDecision}
-                      approval=${approval}
-                      onDone=${async () => {
-                        await pending.reload();
-                        focusPageTitle();
-                      }}
-                    />`
-                  : html`<${ApprovalCard}
-                      approval=${approval}
-                      facts=${factsOf(approval)}
-                      onDecide=${decide(approval)}
-                      denied=${deniedReason('approve', {
-                        name: factsOf(approval).projectName ?? undefined,
-                      })}
-                      withdraw=${isAdmin()}
-                    />`
-              }
-            </div>`
+            html`<${PendingCard}
+              key=${approval.id}
+              approval=${approval}
+              check=${bulk.check(approval)}
+              facts=${factsOf(approval)}
+              decide=${decide(approval)}
+              finished=${finished}
+            />`
         )}
       </div>
       <${PagingFooter} grid="grid wide approvals" paging=${pending.paging} />

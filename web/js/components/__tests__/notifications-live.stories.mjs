@@ -4,6 +4,7 @@ import { api } from '../../lib/api.mjs';
 import { inboxOpen } from '../../lib/chat.mjs';
 import { html } from '../../lib/html.mjs';
 import { connectLive, disconnectLive } from '../../lib/live.mjs';
+import { Shell } from '../layout.mjs';
 import { Bell, Inbox, Notifications } from '../notifications.mjs';
 
 const items = Array.from({ length: 50 }, (_, i) => ({
@@ -182,4 +183,87 @@ export const RevokedDuringLoad = {
     await expect(signal?.aborted).toBe(true);
     await expect(canvas.queryByText('Private job 31')).toBeNull();
   },
+};
+
+const alerts = items.slice(0, 32).map((row, i) => ({
+  ...row,
+  kind: 'security',
+  severity: 'critical',
+  read: false,
+  path: '/updates',
+  title: `UBUNTU-CVE-2026-1234567-${i}`,
+  detail: 'vespiary-job-3 · Ubuntu 24.04',
+}));
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const GroupedAlerts = {
+  parameters: { layout: 'fullscreen' },
+  render: () => html`<${Shell}><h1>Queue</h1><//>`,
+  beforeEach: () => {
+    const group = {
+      ...alerts[0],
+      key: 'group',
+      summary: '32 security alerts on vespiary-job-3',
+      occurrences: 32,
+      history: alerts.slice(1),
+    };
+    feed = liveFeed([
+      {
+        ...alerts[0],
+        key: 'single',
+        title: 'UBUNTU-CVE-2026-1234567-SECURITY-UPDATE',
+      },
+      group,
+      ...parked,
+    ]);
+    return feed.cleanup;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getAllByRole('button', { name: /Notifications,/ })[0]
+    );
+    const link = await canvas.findByRole('link', {
+      name: 'View security alert',
+    });
+    const sheet = /** @type {HTMLElement} */ (
+      link.closest('.chat-dock, .chat-sheet')
+    );
+    await waitFor(() =>
+      expect(sheet.getBoundingClientRect().right).toBe(
+        document.documentElement.clientWidth
+      )
+    );
+    await expect(sheet.clientHeight).toBe(window.innerHeight);
+    await expect(sheet.offsetWidth).toBe(Math.min(448, window.innerWidth));
+    const row = /** @type {HTMLElement} */ (link.closest('.inbox-row'));
+    const title = /** @type {HTMLElement} */ (row.querySelector('strong'));
+    const time = /** @type {HTMLElement} */ (row.querySelector('time'));
+    const menu = within(row).getByRole('combobox');
+    await expect(getComputedStyle(title).overflowWrap).toBe('normal');
+    await expect(time.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      title.getBoundingClientRect().bottom
+    );
+    await expect(menu.getBoundingClientRect().top).toBeLessThan(
+      link.getBoundingClientRect().bottom
+    );
+    await expect(row.scrollWidth).toBe(row.clientWidth);
+    await userEvent.click(canvas.getByRole('button', { name: 'View alerts' }));
+    const list = canvas.getByRole('list', { name: 'Alerts' });
+    await expect(list.children).toHaveLength(32);
+    const read = canvas.getByRole('button', { name: 'Mark group read' });
+    await userEvent.click(read);
+    await waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith('/notifications', {
+        action: 'read',
+        key: 'group',
+      })
+    );
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+export const CompactAlerts = {
+  ...GroupedAlerts,
+  globals: { viewport: { value: 'compact' } },
 };

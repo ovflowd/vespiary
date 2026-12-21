@@ -1,5 +1,11 @@
+import { expect } from 'storybook/test';
+
 import { html } from '../../lib/html.mjs';
-import { PageHeader } from '../ui.mjs';
+import { CliCommands } from '../cli-commands.mjs';
+import { SelectField } from '../fields.mjs';
+import { FilterChips } from '../filter-chips.mjs';
+import { FilterBar } from '../list-controls.mjs';
+import { Badge, PageHeader, SectionHeader } from '../ui.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -28,4 +34,71 @@ export const WithActions = {
       <button type="button" class="primary">Queue a job</button>
     <//>`,
   args: { description: 'Jobs waiting for a node.' },
+};
+
+/** @type {StoryObj<typeof PageHeader>} */
+export const ControlRows = {
+  render: () =>
+    html`<div class="stack">
+      <${PageHeader} title="Models">
+        <${CliCommands} commands=${['vespiary models ls']} />
+        <button type="button" class="primary">Pull model</button>
+        <button type="button">Browse</button>
+      <//>
+      <${SectionHeader} description="Manage people">
+        <button type="button">Invite a person</button>
+        <button type="button" class="primary">Add person</button>
+      <//>
+      <div class="row control-row" data-size="small">
+        <${Badge} tone="ok">Active<//>
+        <${Badge} detail="An owner must approve each candidate."
+          >Per-entry approval<//
+        >
+        <button type="button">Pause</button>
+      </div>
+      <${FilterBar} label="Memory filters">
+        <div class="field">
+          <span class="label">Scope</span>
+          <${FilterChips}
+            label="Scope"
+            chips=${[
+              { value: 'all', label: 'All' },
+              { value: 'project', label: 'Project' },
+            ]}
+            value="all"
+            onChange=${() => {}}
+          />
+        </div>
+        <${SelectField}
+          label="Status"
+          value="Active"
+          options=${['Active', 'Pending']}
+          onChange=${() => {}}
+        />
+        <button type="button" class="small">Clear</button>
+      <//>
+      <div class="row control-row" data-size="large">
+        <${Badge}>Available<//>
+        <button type="button" class="primary">Install</button>
+      </div>
+    </div>`,
+  play: async ({ canvasElement }) => {
+    const rows = canvasElement.querySelectorAll('.control-row, .filters');
+    await expect(rows).toHaveLength(5);
+    const sizes = new Set();
+    for (const row of rows) {
+      const controls = row.querySelectorAll(
+        ':scope > button, :scope > .badge, select, .filter-chip'
+      );
+      const heights = Array.from(
+        controls,
+        item => item.getBoundingClientRect().height
+      );
+      await expect(getComputedStyle(row).alignItems).toBe('center');
+      await expect(heights.length).toBeGreaterThan(1);
+      await expect(new Set(heights).size).toBe(1);
+      sizes.add(heights[0]);
+    }
+    await expect(sizes.size).toBe(3);
+  },
 };

@@ -69,12 +69,11 @@ export const shortModel = (id, label) => {
   return name;
 };
 
-/**
- * Keep the full id available even while the catalogue is loading.
- * @param {{provider:string, model:string, effort?:string|null, icon:Markup, detail:string}} props - Selected model and tooltip
- * @returns {Markup} Copy control
+/** Resolve the catalogue name once per provider and session.
+ * @param {string} provider - Provider id
+ * @param {string} model - Stored id
  */
-const Model = ({ provider, model, effort, detail, icon }) => {
+export const useModelName = (provider, model) => {
   const session = authState.value;
   const [labels, setLabels] = useState(
     /** @type {Map<string,string>|null} */ (null)
@@ -83,7 +82,7 @@ const Model = ({ provider, model, effort, detail, icon }) => {
     let active = true;
     /** Ignore a response for a previous session or an unmounted row. */
     const resolve = async () => {
-      if (!session?.user) {
+      if (!model || !session?.user) {
         return;
       }
       const result = await labelsFor(session, provider);
@@ -95,9 +94,18 @@ const Model = ({ provider, model, effort, detail, icon }) => {
     return () => {
       active = false;
     };
-  }, [session, provider]);
+  }, [session, provider, model]);
+  return shortModel(model, labels?.get(model));
+};
+
+/**
+ * Keep the full id available even while the catalogue is loading.
+ * @param {{provider:string, model:string, effort?:string|null, icon:Markup, detail:string}} props - Selected model and tooltip
+ * @returns {Markup} Copy control
+ */
+const Model = ({ provider, model, effort, detail, icon }) => {
   const [copied, copy] = useCopy(model);
-  const name = shortModel(model, labels?.get(model));
+  const name = useModelName(provider, model);
   return html`<${TruncatedText}
     composite
     text=${copied ? 'Copied' : name}

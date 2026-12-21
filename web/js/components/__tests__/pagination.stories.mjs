@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { expect, within } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { Pagination } from '../pagination.mjs';
@@ -35,25 +35,40 @@ const example = (page, total = 340, loading = false) => ({
     html`<${Demo} initial=${page} total=${total} loading=${loading} />`,
 });
 export const FirstPage = example(1);
-export const MiddlePage = example(2);
+export const MiddlePage = example(5, 1000);
 export const LastPage = example(7);
 export const Loading = example(2, 340, true);
+export const SinglePage = example(1, 35);
+export const OneItem = example(1, 1);
+export const Thousands = example(2356, 500000);
+export const LongCounts = example(12345678, 1000000000);
 export const Empty = example(1, 0);
 /** @type {import('@storybook/preact-vite').StoryObj<typeof Demo>} */
 export const SmallScreen = {
   ...example(4),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    canvas.getByRole('button', { name: 'Last' }).click();
-    await canvas.findByText('Showing 301–340 of 340');
-    await expect(canvas.getByRole('button', { name: 'Next' })).toBeDisabled();
-    const select = /** @type {HTMLSelectElement} */ (
-      canvas.getByRole('combobox')
-    );
-    select.value = '25';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-    await canvas.findByText('Showing 1–25 of 340');
-    canvas.getByRole('button', { name: 'Page 3' }).click();
-    await canvas.findByText('Showing 51–75 of 340');
+    const next = canvas.getByRole('button', { name: 'Next' });
+    const previous = canvas.getByRole('button', { name: 'Previous' });
+    const first = canvas.queryByRole('button', { name: 'Page 1' }) ?? previous;
+    const last = canvas.queryByRole('button', { name: 'Page 7' }) ?? next;
+    previous.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    await expect(first === previous ? next : first).toHaveFocus();
+    await userEvent.keyboard('{End}');
+    await expect(last).toHaveFocus();
+    await userEvent.keyboard('{Home}');
+    await expect(first).toHaveFocus();
+    await userEvent.keyboard('{End}{ArrowLeft}');
+    await expect(
+      canvas.queryByRole('button', { name: 'Page 6' }) ?? previous
+    ).toHaveFocus();
+    next.click();
+    await canvas.findByText('201–250 of 340');
+    await userEvent.selectOptions(canvas.getByRole('combobox'), '10');
+    await canvas.findByText('1–10 of 340');
+    await expect(
+      canvas.getByRole('button', { name: 'Previous' })
+    ).toBeDisabled();
   },
 };

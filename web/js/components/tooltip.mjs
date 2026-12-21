@@ -8,69 +8,18 @@ import {
 } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
+import { positionOverlay, scrollParents } from './tooltip-placement.mjs';
+
+export { placeTooltip } from './tooltip-placement.mjs';
 
 /** @import { RefObject } from 'preact' */
 /** @import { Markup } from '../types.d.ts' */
-
-/** Space between a tooltip and its trigger, in CSS pixels. */
-const GAP = 6;
-
-/** The closest a tooltip comes to the edge of the viewport, in CSS pixels. */
-const MARGIN = 8;
 
 /**
  * How long a tooltip stays once the pointer leaves its trigger, so the
  * pointer can move onto the tooltip without it going away (WCAG 1.4.13).
  */
 const HIDE_DELAY_MS = 150;
-
-/**
- * Keeps a number between two bounds, the lower one winning when they cross.
- *
- * @param {number} value - The number
- * @param {number} low - Lower bound
- * @param {number} high - Upper bound
- * @returns {number} The number within the bounds
- */
-const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
-
-/**
- * Where a tooltip goes: centred above its trigger, below it when there is no
- * room above, on the roomier side when neither fits, and always moved back
- * inside the viewport. Nowhere once its trigger has scrolled out of view, so
- * it is not left at the edge pointing at nothing.
- *
- * @param
- * {{ top: number, bottom: number, left: number, right: number, width: number }}
- * anchor - The trigger's box, in viewport coordinates
- * @param {{ width: number, height: number }} size - The tooltip's size
- * @param {{ width: number, height: number }} viewport - The viewport's size
- * @returns {{ top: number, left: number } | null} The tooltip's top left
- * corner, or null when the trigger is out of view
- */
-export const placeTooltip = (anchor, size, viewport) => {
-  if (
-    anchor.bottom <= 0 ||
-    anchor.right <= 0 ||
-    anchor.top >= viewport.height ||
-    anchor.left >= viewport.width
-  ) {
-    return null;
-  }
-
-  const above = anchor.top - GAP - size.height;
-  const below = anchor.bottom + GAP;
-  const fitsAbove = above >= MARGIN;
-  const fitsBelow = below + size.height <= viewport.height - MARGIN;
-  const roomierAbove = anchor.top > viewport.height - anchor.bottom;
-  const top = fitsAbove || (!fitsBelow && roomierAbove) ? above : below;
-  const left = anchor.left + anchor.width / 2 - size.width / 2;
-
-  return {
-    top: clamp(top, MARGIN, viewport.height - MARGIN - size.height),
-    left: clamp(left, MARGIN, viewport.width - MARGIN - size.width),
-  };
-};
 
 /**
  * Shows an open tooltip in the top layer, where the browser has popovers, so
@@ -86,14 +35,21 @@ export const placeTooltip = (anchor, size, viewport) => {
 export const usePlacement = (open, close, anchor, tip) => {
   useLayoutEffect(() => {
     const element = tip.current;
-    if (!open || !element) {
+    if (!open || !element || !anchor.current) {
       return undefined;
     }
 
-    // Without popovers the tooltip is a fixed element above the page.
+    const tooltip = element.getAttribute('role') === 'tooltip';
+    const panels = tooltip ? scrollParents(anchor.current) : [];
+    // Native popovers portal into the top layer. On older browsers keep
+    // the portal inside the active dialog so it stays accessible.
+    const placeholder = document.createComment('tooltip');
     const popover = typeof element.showPopover === 'function';
     if (popover) {
       element.showPopover();
+    } else if (tooltip) {
+      element.replaceWith(placeholder);
+      (anchor.current.closest('dialog') ?? document.body).append(element);
     }
 
     /** Moves the tooltip next to its trigger. */
@@ -103,33 +59,39 @@ export const usePlacement = (open, close, anchor, tip) => {
         return;
       }
 
-      const root = document.documentElement;
-      const spot = placeTooltip(
-        trigger.getBoundingClientRect(),
-        { width: element.offsetWidth, height: element.offsetHeight },
-        { width: root.clientWidth, height: root.clientHeight }
-      );
-      if (!spot) {
-        close();
-        return;
-      }
-
-      element.style.setProperty('--tooltip-top', `${Math.round(spot.top)}px`);
-      element.style.setProperty('--tooltip-left', `${Math.round(spot.left)}px`);
+      positionOverlay(trigger, element, panels, close);
     };
     place();
     const options = { capture: true, passive: true };
-    const scroll = element.getAttribute('role') === 'tooltip' ? close : place;
+    /** @param {Event} event - Scrolling inside a long tip keeps it open. */
+    const scroll = event => {
+      if (!tooltip) {
+        place();
+      } else if (!element.contains(/** @type {Node} */ (event.target))) {
+        close();
+      }
+    };
     window.addEventListener('scroll', scroll, options);
     window.addEventListener('resize', place, options);
     // A live update can change the text while the tooltip is open.
     const resized = new ResizeObserver(place);
     resized.observe(element);
+    resized.observe(anchor.current);
+    for (const panel of panels) {
+      resized.observe(panel);
+    }
+    window.visualViewport?.addEventListener('resize', place);
+    window.visualViewport?.addEventListener('scroll', place);
 
     return () => {
       window.removeEventListener('scroll', scroll, options);
       window.removeEventListener('resize', place, options);
       resized.disconnect();
+      window.visualViewport?.removeEventListener('resize', place);
+      window.visualViewport?.removeEventListener('scroll', place);
+      if (placeholder.isConnected) {
+        placeholder.replaceWith(element);
+      }
       if (popover && element.isConnected && element.matches(':popover-open')) {
         element.hidePopover();
       }
@@ -348,7 +310,7 @@ export const Tooltip = ({
     hidden=${!state.open}
     onPointerEnter=${state.enterTip}
     onPointerLeave=${state.leave}
-    >${body}</span
+    ><span class="tooltip-body">${body}</span></span
   >`;
   // Trees and listboxes only permit items as direct children.
   const inside = own.role === 'treeitem' || own.role === 'option';

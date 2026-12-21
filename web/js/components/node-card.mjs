@@ -2,10 +2,10 @@ import { bytes, DASH, duration, pct } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { capacityLabel, nodeMetrics } from '../lib/node-stats.mjs';
 import { href, jobPath } from '../lib/router.mjs';
-import { AgentLabel } from './agent-label.mjs';
 import { JobActions } from './job-actions.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
 import { ListCard } from './list-card.mjs';
+import { JobModelButton } from './model-picker.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { JobTitle } from './truncated-text.mjs';
 import { TunnelBadge } from './tunnel-status.mjs';
@@ -166,7 +166,7 @@ export const ActiveJobList = ({ jobs, label, reload }) => {
         html`<li key=${job.id} class="active-job small">
           <${JobTitle} job=${job} href=${href(jobPath(job.id))} />
           <span class="muted"
-            ><${AgentLabel} agent=${job} /> ·
+            ><${JobModelButton} key=${job.id} job=${job} reload=${reload} /> ·
             ${job.startedAt ? html`<${Time} at=${job.startedAt} />` : 'starting'}</span
           >
           ${reload ? html`<${JobActions} job=${job} reload=${reload} />` : null}

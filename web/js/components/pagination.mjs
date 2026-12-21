@@ -4,14 +4,36 @@ import { html } from '../lib/html.mjs';
 import { location, navigate } from '../lib/router.mjs';
 import { SkeletonText } from './skeleton.mjs';
 
-const sizes = [25, 50, 100];
+const sizes = [10, 25, 50, 100];
+
+/** @param {string} prefix - Distinguishes lists sharing a route */
+const storageKey = prefix => {
+  const { path, query } = location.value;
+  const table = path.startsWith('/requests/') ? '/requests' : path;
+  const tab = table === '/security' ? (query.get('tab') ?? 'sessions') : '';
+  return `vespiary.rows.${table}.${tab}.${prefix}`;
+};
+
+/** @param {string} prefix - Query key prefix */
+const savedSize = prefix => {
+  try {
+    return localStorage.getItem(storageKey(prefix));
+  } catch {
+    return null;
+  }
+};
 
 /**
  * @param {URLSearchParams} query - Applied filters
  * @param {string} [prefix] - Query key prefix
  */
 export const readPage = (query, prefix = '') => {
-  const size = Number(query.get(`${prefix}size`));
+  // Older links used numeric size. The model catalogue uses named download sizes.
+  const legacy = Number(query.get(`${prefix}size`));
+  const size = Number(
+    query.get(`${prefix}rows`) ??
+      (sizes.includes(legacy) ? legacy : savedSize(prefix))
+  );
   const page = Number(query.get(`${prefix}page`));
   const limit = sizes.includes(size) ? size : 50;
   const current =
@@ -28,8 +50,67 @@ export const readPage = (query, prefix = '') => {
 export const pageQuery = (query, page, size, prefix = '') => {
   const next = new URLSearchParams(query);
   next.set(`${prefix}page`, String(page));
-  next.set(`${prefix}size`, String(size));
+  if (sizes.includes(Number(next.get(`${prefix}size`)))) {
+    next.delete(`${prefix}size`);
+  }
+  next.set(`${prefix}rows`, String(size));
   return next;
+};
+
+/**
+ * Keep both endpoints and spend at most five slots on gaps and neighbours.
+ * @param {number} page - Current page
+ * @param {number} last - Number of pages
+ */
+export const pageRange = (page, last) => {
+  if (last <= 7) {
+    return Array.from({ length: last }, (_, i) => i + 1);
+  }
+  if (page <= 4) {
+    return [1, 2, 3, 4, 5, '…', last];
+  }
+  if (page >= last - 3) {
+    return [1, '…', last - 4, last - 3, last - 2, last - 1, last];
+  }
+  return [1, '…', page - 1, page, page + 1, '…', last];
+};
+
+/**
+ * @param {string} key - Navigation key
+ * @param {number} index - Focused button in the enabled, visible set
+ * @param {number[]} pages - Indices of numbered buttons
+ * @param {number} count - Enabled, visible buttons
+ */
+export const focusIndex = (key, index, pages, count) => {
+  switch (key) {
+    case 'Home':
+      return pages[0] ?? 0;
+    case 'End':
+      return pages.at(-1) ?? count - 1;
+    case 'ArrowLeft':
+      return Math.max(0, index - 1);
+    case 'ArrowRight':
+      return Math.min(count - 1, index + 1);
+    default:
+      return undefined;
+  }
+};
+
+/** @param {KeyboardEvent} event - Navigate visible controls without changing the page */
+const moveFocus = event => {
+  const group = /** @type {HTMLElement} */ (event.currentTarget);
+  const buttons = Array.from(group.querySelectorAll('button')).filter(
+    button => !button.disabled && button.offsetWidth
+  );
+  const index = buttons.findIndex(button => button === event.target);
+  const pages = buttons.flatMap((button, i) =>
+    button.hasAttribute('data-page') ? [i] : []
+  );
+  const target = focusIndex(event.key, index, pages, buttons.length);
+  if (target !== undefined) {
+    event.preventDefault();
+    buttons[target]?.focus();
+  }
 };
 
 /**
@@ -47,39 +128,52 @@ export const Pagination = ({
     return html`<${SkeletonText} count=${1} label=${`Loading ${label}`} />`;
   }
   const last = Math.max(1, Math.ceil(total / size));
-  const start = Math.max(1, Math.min(page - 2, last - 4));
   const offset = (page - 1) * size;
   /**
    * @param {number} target - Destination page
-   * @param {string} [text] - Button label
+   * @param {string} [icon] - Direction
+   * @param {string} [name] - Accessible label
    */
-  const button = (target, text) =>
-    html`<button
+  const button = (target, icon, name) => {
+    const disabled =
+      target < 1 || target > last || Boolean(icon && target === page);
+    const current = !icon && target === page;
+    return html`<button
       type="button"
-      class=${!text && target === page ? 'small primary' : 'small'}
-      disabled=${target < 1 || target > last || Boolean(text && target === page)}
-      aria-current=${!text && target === page ? 'page' : undefined}
-      aria-label=${text ?? `Page ${target}`}
+      class=${current ? 'primary' : ''}
+      data-page=${icon ? undefined : target}
+      disabled=${disabled}
+      aria-disabled=${disabled}
+      aria-current=${current ? 'page' : undefined}
+      aria-label=${name ?? `Page ${target}`}
       onClick=${() => change(target, size)}
     >
-      ${text ?? target}
+      ${icon ?? target}
     </button>`;
-  return html`<nav class="row filters" aria-label=${label}>
-    <span role="status"
-      >${total ? `Showing ${offset + 1}–${Math.min(total, offset + size)} of ${total}` : 'Showing 0 of 0'}</span
+  };
+  return html`<nav class="pagination" aria-label=${label}>
+    <span class="page-count" role="status" aria-live="polite"
+      >${total ? `${offset + 1}–${Math.min(total, offset + size)} of ${total}` : '0 of 0'}</span
     >
-    <label
-      >Per page
-      <select
-        value=${size}
-        onChange=${(/** @type {Event} */ event) => change(1, Number(/** @type {HTMLSelectElement} */ (event.currentTarget).value))}
-      >
-        ${sizes.map(n => html`<option value=${n}>${n}</option>`)}
-      </select></label
-    >
-    ${button(1, 'First')}${button(page - 1, 'Previous')}
-    ${Array.from({ length: Math.min(5, last) }, (_, i) => button(start + i))}
-    ${button(page + 1, 'Next')}${button(last, 'Last')}
+    ${
+      last > 1 &&
+      html`<div class="page-buttons" onKeyDown=${moveFocus}>
+          ${button(1, '«', 'First')}${button(page - 1, '‹', 'Previous')}
+          ${pageRange(page, last).map(n => (typeof n === 'number' ? button(n) : html`<span aria-hidden="true">…</span>`))}
+          <span class="page-position">${page} / ${last}</span>
+          ${button(page + 1, '›', 'Next')}${button(last, '»', 'Last')}
+        </div>
+        <label
+          ><span>Rows</span>
+          <select
+            aria-label="Rows per page"
+            value=${size}
+            onChange=${(/** @type {Event} */ event) => change(1, Number(/** @type {HTMLSelectElement} */ (event.currentTarget).value))}
+          >
+            ${sizes.map(n => html`<option value=${n}>${n}</option>`)}
+          </select></label
+        >`
+    }
   </nav>`;
 };
 
@@ -101,8 +195,16 @@ export const usePagination = (total, prefix = '') => {
    * @param {number} limit - Rows per page
    * @param {boolean} [replace] - Correct an invalid page
    */
-  const change = (target, limit, replace = false) =>
+  const change = (target, limit, replace = false) => {
+    if (limit !== size) {
+      try {
+        localStorage.setItem(storageKey(prefix), String(limit));
+      } catch {
+        // The URL still works when storage is disabled.
+      }
+    }
     navigate(`${path}?${pageQuery(query, target, limit, prefix)}`, { replace });
+  };
   useLayoutEffect(() => {
     if (current !== page) {
       change(current, size, true);
@@ -118,7 +220,7 @@ export const usePagination = (total, prefix = '') => {
     size,
     anchor: html`<div ref=${top} tabindex="-1"></div>`,
     footer:
-      total !== undefined && (total > 25 || size !== 50)
+      total !== undefined
         ? html`<${Pagination}
             page=${current}
             size=${size}

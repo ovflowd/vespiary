@@ -1,7 +1,9 @@
+import { useState } from 'preact/hooks';
+
 import {
+  actorOf,
   approvalEffect,
-  DECISIONS,
-  decisionText,
+  decidedWhere,
   kindLabel,
   stateLabel,
   summaryVoice,
@@ -11,20 +13,21 @@ import { DEADLINE_TICK_MS } from '../lib/constants.mjs';
 import { dateTime } from '../lib/format.mjs';
 import { useTick } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
+import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
-import { ActionButton } from './buttons.mjs';
+import { ReviewDetails } from './approval-review.mjs';
+import { ActionButton, CopyButton } from './buttons.mjs';
 import { WriteChanges } from './changes-dialog.mjs';
-import { Deadline } from './deadline.mjs';
+import { Modal } from './dialog.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { Icon } from './icons.mjs';
-import { ItemCard } from './item-card.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
 import { LogBox } from './log-box.mjs';
-import { Markdown } from './markdown.mjs';
+import { ClampedMarkdown } from './markdown.mjs';
 import { Notice } from './notice.mjs';
 import { ProjectLink } from './project-link.mjs';
-import { JobTitle } from './truncated-text.mjs';
-import { Badge, StateBadge, Time } from './ui.mjs';
+import { JobTitle, TruncatedText } from './truncated-text.mjs';
+import { Badge, StateBadge, Time, usePrefixedId } from './ui.mjs';
 import { UserLink } from './user-link.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
@@ -83,23 +86,6 @@ export const ApprovalState = ({ state }) =>
       >`;
 
 /**
- * Who asked, and when.
- *
- * @param {{ approval: any }} props - The approval
- * @returns {Markup} The line
- */
-const AskedBy = ({ approval }) => {
-  return html`Asked by
-    <${UserLink}
-      personId=${approval.requesterPersonId}
-      actor=${approval.requestedBy}
-      displayOnly=${approval.kind === 'request'}
-      at=${approval.createdAt}
-    />
-    · <${Time} at=${approval.createdAt} />`;
-};
-
-/**
  * What is asked: the summary, labelled with who wrote it. A write back shows
  * its summary's first line, its counts and a button that opens every file
  * and its diff; the summary's own list stops after 20 files.
@@ -113,7 +99,7 @@ const Asked = ({ approval, write }) => {
 
   return html`<div class="approval-asked">
     <p class="eyebrow">${summaryVoice(approval.kind)}</p>
-    <${Markdown} softBreaks source=${text} openRouteLinksInNewTab />
+    <${ClampedMarkdown} body=${text} openRouteLinksInNewTab />
     ${
       write
         ? html`<${WriteChanges}
@@ -135,8 +121,7 @@ const Asked = ({ approval, write }) => {
 };
 
 /**
- * Where it applies and until when: project, job, node, the deadline or how
- * it was decided.
+ * Where the approval applies and its exact deadline.
  *
  * @param {{ approval: any, facts: ApprovalFacts }} props - The approval and
  * what else is known
@@ -144,17 +129,6 @@ const Asked = ({ approval, write }) => {
  */
 const Facts = ({ approval, facts }) => {
   const { job, projectName, nodeName } = facts;
-  const verb = DECISIONS[approval.state];
-
-  const decision = verb
-    ? html`${verb} by
-        <${UserLink}
-          personId=${approval.deciderPersonId}
-          actor=${approval.decidedBy}
-          at=${approval.decidedAt}
-          via=${approval.decidedVia}
-        />`
-    : decisionText(approval);
   const jobLink = approval.jobId
     ? html`<${JobTitle}
         job=${job ?? { id: approval.jobId }}
@@ -166,151 +140,192 @@ const Facts = ({ approval, facts }) => {
     ${projectName ? html`<${Entry} term="Project"><${ProjectLink} project=${facts.project} fallback=${projectName} /><//>` : null}
     ${jobLink ? html`<${Entry} term="Job"><span class="job-line">${jobLink} ${job ? html`<${StateBadge} state=${job.state} />` : null}</span><//>` : null}
     ${nodeName ? html`<${Entry} term="Node">${nodeName}<//>` : null}
-    ${
-      approval.state === 'pending'
-        ? html`<${Entry} term="Expires"
-            >${dateTime(approval.expiresAt)}, then it counts as denied<//
-          >`
-        : html`<${Entry} term="Decision"
-            >${decision} · <${Time} at=${approval.decidedAt}
-          /><//>`
-    }
+    <${Entry} term="Expires">${dateTime(approval.expiresAt)}<//>
   <//>`;
 };
 
-/** @param {Parameters<typeof Decisions>[0]} props - Owner choices */
-const ReviewDecisions = ({ approval, onDecide, denied }) =>
-  html`<div class="row approval-actions">
-    <${ActionButton} denied=${denied} onClick=${() => onDecide('deny')}
-      >Cancel loop<//
-    >
-    ${
-      (approval.detail.choices?.includes('another') ?? true) &&
-      html`<${ActionButton}
-        denied=${denied}
-        onClick=${() => onDecide('approve')}
-        >Another round<//
-      >`
-    }
-    ${
-      approval.detail.choices?.includes('three') &&
-      html`<${ActionButton} denied=${denied} onClick=${() => onDecide('three')}
-        >Three more rounds<//
-      >`
-    }
-    ${
-      approval.detail.choices?.includes('sweep') &&
-      html`<${ActionButton} denied=${denied} onClick=${() => onDecide('sweep')}
-        >Class sweep<//
-      >`
-    }
-    ${
-      (approval.detail.choices?.includes('land') ?? true) &&
-      html`<${ActionButton}
-        class="danger"
-        denied=${denied}
-        onClick=${() => onDecide('land')}
-        >Land as is with follow-ups<//
-      >`
-    }
+/** @param {{approval:any}} props - The deadline and its effect */
+const Expiry = ({ approval }) => {
+  const left = approval.expiresAt - Date.now();
+  const expired = left <= 0 || approval.state === 'expired';
+  const tone = left < 7200000 ? 'warn' : 'neutral';
+  const remaining =
+    left < 3600000
+      ? `${Math.ceil(left / 60000)} min`
+      : `${Math.round(left / 3600000)} h`;
+  return html`<${Badge}
+    tone=${expired ? 'danger' : tone}
+    title=${dateTime(approval.expiresAt)}
+    >${expired ? 'Expired' : `Expires in ${remaining}`}<//
+  >`;
+};
+
+/** @param {{approval:any}} props - Decision record */
+const Outcome = ({ approval: a }) => {
+  const who = actorOf(a.decidedBy);
+  const via = who.role === 'passkey' ? 'passkey' : decidedWhere(a);
+  return html`<div class="approval-line muted small">
+    <span class="approval-cut"
+      ><${UserLink}
+        personId=${a.deciderPersonId}
+        actor=${a.decidedBy}
+        at=${a.decidedAt}
+        via=${a.decidedVia}
+    /></span>
+    ${via && html`<span class="approval-cut">${via === 'passkey' && html`<${Icon} name="key" />`} via ${via}</span>`}
+    <${Time} at=${a.decidedAt} />
+    ${a.kind === 'approval' && a.detail?.choice ? html`<${Badge}>${a.detail.choice}<//>` : html`<${ApprovalState} state=${a.state} />`}
   </div>`;
-/**
- * Withdraw, then deny and approve, for a pending approval: withdrawing only
- * when the person may, and the other two saying why when they may not.
- *
- * @param
- * {{ approval: any, onDecide: (decision: Decision) => Promise<unknown>, denied?: string | null, withdraw?: boolean }}
- * props - The approval, what decides it, why the person may not decide it,
- * and whether they may withdraw it
- * @returns {Markup} The button row
- */
-const Decisions = ({ approval, onDecide, denied, withdraw = true }) =>
-  approval.kind === 'approval'
-    ? ReviewDecisions({ approval, onDecide, denied })
-    : html`<div class="row between approval-actions">
-        ${
-          withdraw && approval.kind !== 'land'
-            ? html`<${ActionButton}
-                class="small ghost"
-                label=${`Withdraw ${approval.ref}`}
-                onClick=${() => onDecide('cancel')}
-                >Withdraw<//
-              >`
-            : html`<span></span>`
-        }
-        <div class="row">
-          <${ActionButton}
-            class="danger"
-            label=${`Deny ${approval.ref}`}
-            onClick=${() => onDecide('deny')}
-            denied=${denied}
-            ><${Icon} name="close" />Deny<//
+};
+
+/** @param {ApprovalCardProps & {effect:string}} props - Available decisions */
+const Decisions = ({
+  approval: a,
+  denied,
+  withdraw = true,
+  onDecide,
+  effect,
+}) => {
+  const review = a.kind === 'approval';
+  const choices = a.detail?.choices ?? ['another', 'land'];
+  const disabled = a.kind === 'land';
+  /** @param {Decision} decision - Command
+   * @param {string} label - Button label
+   * @param {string} help - Effect */
+  const action = (decision, label, help) =>
+    html`<${ActionButton}
+      class=${classes('small', { three: '', sweep: '', approve: 'primary', deny: 'danger', land: 'danger', cancel: 'ghost' }[decision])}
+      denied=${decision === 'cancel' ? undefined : denied}
+      label=${review ? label : `${label} ${a.ref}`}
+      opensDialog
+      title=${help}
+      onClick=${() => onDecide?.(decision)}
+      >${label}<//
+    >`;
+  const lock =
+    denied &&
+    html`<${Badge} icon="lock" title=${denied}
+      >${denied === 'Only an owner can decide' ? denied : 'Permission required'}<//
+    >`;
+  if (review) {
+    return html`<div class="row approval-actions">
+      ${lock}
+      ${choices.includes('another') && action('approve', 'Another round', 'Queue one more review round for this commit')}
+      ${choices.includes('three') && action('three', 'Three more rounds', 'Allow three additional rounds')}
+      ${choices.includes('sweep') && action('sweep', 'Class sweep', 'Authorize a class sweep')}
+      ${action('deny', 'Cancel loop', 'Stop the review loop without landing')}
+      ${choices.includes('land') && action('land', 'Land as is with follow-ups', 'Accept outstanding findings and record minor follow-ups for this commit')}
+    </div>`;
+  }
+  return html`<div class="row approval-actions">
+    ${lock}
+    ${disabled ? html`<span>Land is disabled</span>` : action('approve', 'Approve', effect)}
+    ${action('deny', 'Deny', 'Reject this request and notify the requester')}
+    ${!disabled && withdraw && action('cancel', 'Withdraw', 'Cancel the request and notify the requester')}
+  </div>`;
+};
+
+/** @param {{approval:any}} props - Raw evidence */
+const RawDetail = ({ approval }) => {
+  const [open, setOpen] = useState(false);
+  const text = open ? JSON.stringify(approval.detail, null, 2) : '';
+  return html`<button
+      type="button"
+      class="small ghost"
+      onClick=${() => setOpen(true)}
+    >
+      Raw details
+    </button>
+    ${open && html`<${Modal} open title=${`Raw details · ${approval.ref}`} onClose=${() => setOpen(false)} actions=${html`<${CopyButton} text=${text} label="Copy JSON" />`}><${LogBox} label="Approval JSON" text=${text} /><//>`}`;
+};
+
+/** @param {{approval:any,title:string,actions:Markup,children:Markup,tone?:string}} props - Request and evidence */
+export function ApprovalRow({ approval: a, title, actions, children, tone }) {
+  const id = usePrefixedId('approval');
+  const pending = a.state === 'pending';
+  return html`<article
+    class=${classes('card', 'approval', tone && `risk-${tone}`)}
+    data-row=${a.id}
+    aria-labelledby=${id}
+  >
+    <div class="approval-header">
+      <div class="approval-heading">
+        <div class="approval-line">
+          <h3 id=${id}>
+            <${TruncatedText} text=${title}><span>${title}</span><//>
+          </h3>
+          <code class="ref">${a.ref}</code>
+        </div>
+        <div class="approval-line muted small">
+          <${Badge}
+            ><span class="approval-cut"
+              >${title === kindLabel(a.kind) ? a.kind : html`<${ApprovalKind} kind=${a.kind} />`}</span
+            ><//
           >
-          ${
-            approval.kind === 'land'
-              ? null
-              : html`
-                  <${ActionButton}
-                    class="primary"
-                    label=${`Approve ${approval.ref}`}
-                    onClick=${() => onDecide('approve')}
-                    denied=${denied}
-                    ><${Icon} name="check" />Approve<//
-                  >
-                `
-          }
+          ${a.requestedBy && html`<${UserLink} personId=${a.requesterPersonId} actor=${a.requestedBy} displayOnly=${a.kind === 'request'} at=${a.createdAt} />`}
+          <${Time} at=${a.createdAt} />
+          ${(pending || a.state === 'expired') && html`<${Expiry} approval=${a} />`}
         </div>
-      </div>`;
+      </div>
+      ${actions}
+    </div>
+    <${Disclosure} label="Details"><div class="stack">${children}</div><//>
+  </article>`;
+}
 
-/** @param {{approval:any}} props - Evidence for the owner */
-const ReviewDetails = ({ approval: { kind, detail } }) =>
-  kind !== 'approval'
-    ? null
-    : html`
-        <div class="stack">
-          <strong>Review rounds</strong>
-          <pre>${detail.history}</pre>
-          ${
-            detail.rootCauses?.length > 0 &&
-            html`<details open>
-              <summary>Consolidated root causes</summary>
-              <pre>${detail.rootCauses.join('\n')}</pre>
-            </details>`
-          }
-          ${
-            detail.report &&
-            html`<details>
-              <summary>Latest report</summary>
-              <pre>${detail.report}</pre>
-            </details>`
-          }
-          ${
-            detail.minors?.length > 0 &&
-            html`<details>
-              <summary>MINOR follow-ups</summary>
-              <pre>${detail.minors.join('\n\n')}</pre>
-            </details>`
-          }
-        </div>
-      `;
+/** @param {ApprovalCardProps & {open:boolean,effect:string}} props - Current decision or available actions */
+function Actions({ approval: a, open, onDecide, withdraw, denied, effect }) {
+  if (!open || !onDecide) {
+    return (
+      !['pending', 'expired'].includes(a.state) &&
+      html`<${Outcome} approval=${a} />`
+    );
+  }
+  const ownerOnly =
+    ['approval', 'review-cap', 'mcp-server', 'unsigned-skill'].includes(
+      a.kind
+    ) && !isAdmin();
+  return html`<${Decisions}
+    approval=${a}
+    effect=${effect}
+    onDecide=${onDecide}
+    denied=${ownerOnly ? 'Only an owner can decide' : denied}
+    withdraw=${withdraw}
+  />`;
+}
+
+/** @param {{approval:any}} props - Tool inputs and underlying request data */
+function Evidence({ approval: a }) {
+  return html`
+    ${
+      a.kind === 'mcp-server' &&
+      a.detail?.tool &&
+      html`${
+          a.detail.description !== a.summary &&
+          html`<strong>Untrusted tool description</strong>
+            <p>${a.detail.description}</p>`
+        }
+        <strong>Arguments</strong>
+        <pre>${JSON.stringify(a.detail.arguments, null, 2)}</pre>`
+    }
+    ${isAdmin() && a.detail && Object.keys(a.detail).length > 0 && html`<${RawDetail} approval=${a} />`}
+  `;
+}
+
+/** @param {any} approval - Request without a loaded job title */
+function fallbackTitle(approval) {
+  return (
+    approval.jobId ||
+    (vespiaryWorded(approval.kind)
+      ? kindLabel(approval.kind)
+      : 'Approval request')
+  );
+}
 
 /**
- * The approval's raw detail, for whoever wants every field.
- *
- * @param {{ approval: any }} props - The approval
- * @returns {Markup} A collapsed section, or nothing without detail
+ * @param {any} approval - Decision and its available actions
+ * @returns {boolean} Whether a positive choice is available
  */
-const RawDetail = ({ approval }) =>
-  approval.detail && Object.keys(approval.detail).length > 0
-    ? html`<${Disclosure} icon="info" label="Raw details">
-        <${LogBox}
-          label=${`Details of ${approval.ref}`}
-          text=${JSON.stringify(approval.detail, null, 2)}
-        />
-      <//>`
-    : null;
-
-/** @param {any} approval - Decision and its available actions */
 function hasApprovalAction(approval) {
   const choices = approval.detail?.choices;
   return (
@@ -319,66 +334,30 @@ function hasApprovalAction(approval) {
   );
 }
 
-/**
- * One approval, laid out for a decision: what is asked and by whom, what
- * approving does and how much it can break (the card's edge and the notice
- * take that tone), where it applies, and until when. A pending one has the
- * decision buttons, unless it already ran out; a decided one says who decided
- * and how.
- *
- * @param {ApprovalCardProps} props - The approval, what else is known, and
- * what decides it
- * @returns {Markup} The card
- */
+/** @param {ApprovalCardProps} props - Request, facts and commands */
 export const ApprovalCard = ({
-  approval,
+  approval: a,
   facts = {},
   onDecide,
   denied,
   withdraw,
 }) => {
   useTick(DEADLINE_TICK_MS);
-  const pending = approval.state === 'pending';
-  const open = pending && approval.expiresAt > Date.now();
-  const disabled = pending && approval.kind === 'land';
-  const effect = approvalEffect(approval, facts);
-
-  return html`<${ItemCard}
-    class=${classes('approval', open && `risk-${effect.tone}`)}
-    title=${html`<${ApprovalKind} kind=${approval.kind} />${' '}<code
-        class="ref"
-        >${approval.ref}</code
-      >`}
-    subtitle=${html`<${AskedBy} approval=${approval} />`}
-    aside=${pending ? html`<${Deadline} at=${approval.expiresAt} />` : html`<${ApprovalState} state=${approval.state} />`}
+  const pending = a.state === 'pending';
+  const open = pending && a.expiresAt > Date.now();
+  const review = a.kind === 'approval';
+  const effect = approvalEffect(a, facts);
+  const title = a.title || facts.job?.title || fallbackTitle(a);
+  return html`<${ApprovalRow}
+    approval=${a}
+    title=${title}
+    tone=${open ? effect.tone : undefined}
+    actions=${html`<${Actions} approval=${a} effect=${effect.text} open=${open} onDecide=${onDecide} denied=${denied} withdraw=${withdraw} />`}
   >
-    <div class="approval-body">
-      <${Asked} approval=${approval} write=${facts.write} />
-      ${
-        approval.kind === 'mcp-server' && approval.detail.tool
-          ? html`<div>
-              <strong>Untrusted tool description</strong>
-              <p>${approval.detail.description}</p>
-              <strong>Arguments</strong>
-              <pre>${JSON.stringify(approval.detail.arguments, null, 2)}</pre>
-            </div>`
-          : null
-      }
-      <div class="stack">
-        ${disabled ? html`<p>Land is disabled</p>` : null}
-        ${
-          open && hasApprovalAction(approval)
-            ? html`<${Notice} tone=${effect.tone} title="If you approve">
-                <p>${effect.text}</p>
-              <//>`
-            : null
-        }
-        <${Facts} approval=${approval} facts=${facts} />
-      </div>
-    </div>
-    <${ReviewDetails} approval=${approval} />
-    <${RawDetail} approval=${approval} />
-    ${open && onDecide ? html`<${Decisions} approval=${approval} onDecide=${onDecide} denied=${denied} withdraw=${withdraw} />` : null}
-    ${pending && !open ? html`<p class="muted small">It timed out and counts as denied. It shows as expired shortly.</p>` : null}
+    <${Asked} approval=${a} write=${facts.write} />
+    ${open && hasApprovalAction(a) && effect.text !== a.summary && html`<${Notice} tone=${effect.tone} title="If you approve"><p>${effect.text}</p><//>`}
+    <${Facts} approval=${a} facts=${facts} />
+    ${review && html`<${ReviewDetails} detail=${a.detail} />`}
+    <${Evidence} approval=${a} />
   <//>`;
 };

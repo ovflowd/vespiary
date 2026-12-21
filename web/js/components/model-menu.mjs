@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { html } from '../lib/html.mjs';
 import { modelGroups } from '../lib/model-choices.mjs';
 import { Icon } from './icons.mjs';
+import { Tooltip } from './tooltip.mjs';
 import { TruncatedText } from './truncated-text.mjs';
 import { usePrefixedId } from './ui.mjs';
 
@@ -186,13 +187,24 @@ export const ModelMenu = props => {
       </div>
     </div>
     ${!state.groups.length && list && html`<small role="status">No matching models</small>`}
-    <div class="model-scope">
-      <button class="small" type="button" onClick=${() => edit(true)}>
-        Other model id…
-      </button>
-      <button class="small" type="button" onClick=${refresh}>
-        Refresh models
-      </button>
-    </div>
+    <${MenuActions} refresh=${refresh} custom=${() => edit(true)} />
   </div>`;
 };
+
+/** @param {{refresh:()=>void,custom:()=>void}} props - Catalogue actions */
+const MenuActions = ({ refresh, custom }) => html`
+  <div class="model-scope">
+    <button class="small" type="button" onClick=${custom}>
+      Other model id…
+    </button>
+    <${Tooltip} content="Refresh models" toggleOnClick=${false}
+      ><button
+        class="small"
+        type="button"
+        aria-label="Refresh models"
+        onClick=${refresh}
+      >
+        <${Icon} name="refresh" /></button
+    ><//>
+  </div>
+`;

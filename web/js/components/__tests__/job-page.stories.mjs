@@ -107,6 +107,14 @@ export const Header = {
 
 /** @type {StoryObj<typeof JobHeader>} */
 export const HeaderRunning = {
+  play: async ({ canvas }) => {
+    const trigger = canvas.getByRole('button', {
+      name: /Cannot change: job already running/,
+    });
+    await expect(trigger).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(trigger);
+    await expect(canvas.queryByRole('dialog')).toBeNull();
+  },
   render: () => {
     const job = { ...JOB, state: 'running' };
 
@@ -337,5 +345,29 @@ export const TabsSetup = {
     await expect(
       within(canvasElement).getByRole('region', { name: 'Setup log' })
     ).toHaveTextContent('setup exited with code 0');
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const QueuedHeader = {
+  render: () =>
+    html`<${JobHeader}
+      job=${{ ...JOB, state: 'queued', accountId: null, effort: 'high' }}
+    />`,
+  play: async ({ canvas }) => {
+    await userEvent.click(
+      canvas.getByRole('button', { name: /Model of .*5\.5 high/ })
+    );
+    await expect(canvas.getByRole('button', { name: 'Apply' })).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const QueuedDetails = {
+  render: () => html`<${JobDetailsCard} job=${{ ...JOB, state: 'queued' }} />`,
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: /Model of/ }));
+    await expect(canvas.getByRole('dialog')).toBeVisible();
+    await expect(canvas.queryByRole('group', { name: 'Provider' })).toBeNull();
   },
 };

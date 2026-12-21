@@ -233,7 +233,7 @@ const AuditHistory = ({ query: key, restart }) => {
           title=${key ? 'No matching audit entries' : 'No audit entries yet'}
       /><//>`;
   return html`<div class="stack">
-    <div class="row">
+    <div class="row control-row" data-size="small">
       ${live.paused ? html`<span class="badge">Paused</span>` : html`<${LiveBadge} state=${live.open ? 'open' : 'connecting'} />`}
       <button
         type="button"

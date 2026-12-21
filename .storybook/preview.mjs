@@ -44,6 +44,11 @@ export const parameters = {
   layout: 'padded',
   viewport: {
     options: {
+      compact: {
+        name: 'Compact (360 × 800)',
+        styles: { width: '360px', height: '800px' },
+        type: 'mobile',
+      },
       small: {
         name: 'Small (414 × 896)',
         styles: { width: '414px', height: '896px' },

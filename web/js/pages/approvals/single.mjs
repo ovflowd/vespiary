@@ -10,7 +10,6 @@ import { href } from '../../lib/router.mjs';
 import { decideApproval } from './decide.mjs';
 import { ChooseDecision } from './decision-actions.mjs';
 import { useApprovalFacts } from './facts.mjs';
-import { focusPageTitle } from './pending.mjs';
 
 /** @import { Decision } from '../../components/approval-card.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
@@ -33,7 +32,6 @@ const OneCard = ({ approval, reload }) => {
     const done = await decideApproval(approval, decision, facts);
     if (done) {
       await reload();
-      focusPageTitle();
     }
   };
 
@@ -62,6 +60,28 @@ export const SingleView = ({ reference: ref }) => {
   const pending = approval.data?.state === 'pending';
   const Card = approval.data?.kind === DECISION_KIND ? ChooseDecision : OneCard;
 
+  /** Keep focus on the decided card, including inside a request. */
+  const finished = async () => {
+    const card = document.querySelector(
+      `.approval[data-row="${CSS.escape(approval.data.id)}"]`
+    );
+    // The shorter status badge can unwrap the heading on phones. Keep
+    // the body anchored and leave room for the disappearing action bar.
+    if (card && window.scrollY > 0) {
+      for (const part of [card, card.firstElementChild]) {
+        if (part) {
+          const minHeight = `${part.getBoundingClientRect().height}px`;
+          part.animate([{ minHeight }, { minHeight }], { fill: 'forwards' });
+        }
+      }
+    }
+    await approval.reload();
+    if (card instanceof HTMLElement) {
+      card.tabIndex = -1;
+      card.focus({ preventScroll: true });
+    }
+  };
+
   return html`<nav aria-label="Approvals">
       <a href=${href(pending ? '/approvals' : '/approvals?view=history')}
         ><span aria-hidden="true">‹</span
@@ -75,8 +95,8 @@ export const SingleView = ({ reference: ref }) => {
         ? html`<${Card}
             key=${approval.data.ref}
             approval=${approval.data}
-            onDone=${approval.reload}
-            reload=${approval.reload}
+            onDone=${finished}
+            reload=${finished}
           />`
         : null
     }`;

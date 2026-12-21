@@ -81,7 +81,7 @@ export const SecurityPage = () => {
       label="Security"
       value=${tab}
       tabs=${TABS}
-      onChange=${(/** @type {string} */ next) => setQuery({ page: null, tab: next === 'sessions' ? null : next })}
+      onChange=${(/** @type {string} */ next) => setQuery({ page: null, rows: null, size: null, tab: next === 'sessions' ? null : next })}
     />
     <${TabPanel} id=${tab}><${Panel} /><//>`;
 };

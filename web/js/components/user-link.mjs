@@ -1,10 +1,13 @@
 import { actorOf, viaLabel } from '../lib/approvals.mjs';
-import { classes, html } from '../lib/html.mjs';
+import { actorLabel, dateTime } from '../lib/format.mjs';
+import { html } from '../lib/html.mjs';
 import { usePeople } from '../lib/people.mjs';
 import { isAdmin, pageAllowed } from '../lib/rights.mjs';
+import { href as routeHref } from '../lib/router.mjs';
 import { authState } from '../lib/session.mjs';
+import { CopyButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
-import { Tooltip, useTruncated } from './tooltip.mjs';
+import { Toggletip, Tooltip, useTruncated } from './tooltip.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -47,7 +50,7 @@ const usePerson = id => {
   return id ? people?.get(id) : undefined;
 };
 
-/** @typedef {{personId?:string|null,detail?:string, actor?:string|null, displayOnly?:boolean, name?:string, via?:string|null, footer?:boolean, onClick?:()=>void, at?:number|null, ip?:string|null, location?:string|null, jobHref?:string}} IdentityProps */
+/** @typedef {{personId?:string|null,detail?:string, actor?:string|null, displayOnly?:boolean, name?:string, via?:string|null, onClick?:()=>void, at?:number|null, ip?:string|null, location?:string|null, jobHref?:string}} IdentityProps */
 
 /**
  * Chat decisions record a display name. Request labels can also contain
@@ -125,6 +128,15 @@ const credentialOf = (raw, label, sender) => {
 };
 
 /**
+ * @param {IdentityProps['at']} at - Recorded event time
+ * @returns {Date | null} A timestamp safe to format or copy
+ */
+const eventDate = at => {
+  const date = typeof at === 'number' ? new Date(at) : null;
+  return date && Number.isFinite(date.getTime()) ? date : null;
+};
+
+/**
  * @param {IdentityProps} props - Recorded event
  * @param {string} label - Visible identity
  * @returns {string[]} Only the additional event details
@@ -137,8 +149,9 @@ const eventDetails = ({ via, at, ip, location }, label) => {
   if (channel && label.toLowerCase() !== channel.toLowerCase()) {
     details.push(`via ${channel}`);
   }
-  if (typeof at === 'number' && Number.isFinite(new Date(at).getTime())) {
-    details.push(new Date(at).toISOString());
+  const date = eventDate(at);
+  if (date) {
+    details.push(dateTime(date.getTime()));
   }
   if (isAdmin()) {
     details.push(ip, location);
@@ -157,7 +170,6 @@ export const IdentityChip = ({
   label,
   person,
   via = null,
-  footer,
   onClick,
   at,
   ip,
@@ -186,7 +198,7 @@ export const IdentityChip = ({
   return html`<${Tooltip} content=${details.join(' · ')} toggleOnClick=${!href}>
     <${Tag}
       onClick=${href && onClick}
-      class=${classes('user-link', footer && 'footer-who')}
+      class="user-link"
       href=${href}
       tabindex=${!href && details.length ? 0 : undefined}
     >
@@ -216,12 +228,52 @@ export const UserLink = props => {
     sender ||
     (principal && actorOf(principal).name) ||
     'Unknown person';
+  const date = eventDate(props.at);
   const [labelRef, clipped] = useTruncated(label);
   return html`<${IdentityChip}
-    ...${props}
-    label=${label}
-    person=${person}
-    labelRef=${labelRef}
-    clipped=${clipped}
-  />`;
+      ...${props}
+      label=${label}
+      person=${person}
+      labelRef=${labelRef}
+      clipped=${clipped}
+    />${date ? html`<${CopyButton} compact text=${date.toISOString()} label="Copy ISO timestamp" />` : null}`;
+};
+
+/**
+ * @returns {Markup} The signed-in person's profile and account shortcuts
+ */
+export const FooterIdentity = () => {
+  const user = authState.value?.user;
+  const name = user?.person?.name ?? actorLabel(user?.actor);
+  const person = user?.person;
+  const role =
+    user?.roles?.join(', ') || (person && isAdmin() ? 'owner' : user?.role);
+  return html`<div class="footer-who">
+      <span class="avatar" aria-hidden="true">${initials(name)}</span>
+      <span class="footer-label">
+        <span class="truncate">${name}</span>
+        <small class="truncate muted">${role}</small>
+      </span>
+      <${Tooltip}
+        content=${[name, role].filter(Boolean).join(' · ')}
+        toggleOnClick=${false}
+      >
+        <a href=${routeHref('/profile')} aria-label="Open your profile"></a>
+      <//>
+    </div>
+    <${Toggletip}
+      label="Account menu"
+      icon=${html`<${Icon} name="more" />`}
+      closeOnSelect
+    >
+      <nav aria-label="Account" class="stack">
+        <a href=${routeHref('/profile')}
+          >${person ? 'Profile and passkeys' : 'Profile'}</a
+        >
+        ${person && html`<a href=${routeHref('/profile/sessions')}>Sessions</a>`}
+        <a href=${routeHref('/profile/notifications')}
+          >Notification preferences</a
+        >
+      </nav>
+    <//>`;
 };

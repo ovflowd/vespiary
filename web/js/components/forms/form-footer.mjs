@@ -1,5 +1,6 @@
 import { html } from '../../lib/html.mjs';
 import { SubmitButton } from '../buttons.mjs';
+import { CancelButton } from '../dialog.mjs';
 import { FormActions } from '../fields.mjs';
 import { FormError } from '../ui.mjs';
 
@@ -25,6 +26,6 @@ export const FormFooter = ({
 }) =>
   html`<${FormError} message=${error} />
     <${FormActions}>
-      ${onCancel ? html`<button type="button" onClick=${onCancel}>${cancelLabel}</button>` : null}
+      ${onCancel ? html`<${CancelButton} onCancel=${onCancel}>${cancelLabel}<//>` : null}
       <${SubmitButton} busy=${busy} disabled=${disabled}>${label}<//>
     <//>`;

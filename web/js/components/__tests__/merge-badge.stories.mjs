@@ -5,6 +5,7 @@ import { html } from '../../lib/html.mjs';
 import { mergeEntries, pending } from '../../lib/merge-queue.mjs';
 import { MergeList } from '../../pages/merge-queue.mjs';
 import { MergeProjects } from '../../pages/settings/merge-project.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 import { MergeBadge } from '../merge-badge.mjs';
 import { Tabs, TabPanel } from '../tabs.mjs';
 import { Badge, StateBadge } from '../ui.mjs';
@@ -273,5 +274,58 @@ export const ConcurrentPolicies = {
     } finally {
       globalThis.fetch = real;
     }
+  },
+};
+
+/** A refreshed queue without the removed entry. */
+function LongQueue() {
+  const [rows, setRows] = useState(() =>
+    Array.from({ length: 36 }, (_, i) => ({
+      ...entries[2],
+      id: `entry_${i}`,
+      title: `Entry ${i}`,
+    }))
+  );
+  const resource = {
+    data: [{ ...lane, entries: rows }],
+    reload: async () => setRows(rows.filter(row => row.id !== 'entry_17')),
+  };
+  return html`<${MergeList} resource=${resource} /><${ConfirmHost} />`;
+}
+
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const RemoveInPlace = {
+  render: () => html`<${LongQueue} />`,
+  beforeEach: () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async () => Response.json({});
+    return () => {
+      globalThis.fetch = real;
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const row = canvas.getByText('Entry 17').closest('tr');
+    const next = canvas.getByText('Entry 18').closest('tr');
+    if (!row || !next) {
+      throw new Error('Missing entries');
+    }
+    row.scrollIntoView({ block: 'center' });
+    const top = window.scrollY;
+    await expect(top).toBeGreaterThan(0);
+    const menu = within(row).queryByRole('button', {
+      name: 'Actions for Entry 17',
+    });
+    if (menu) {
+      await userEvent.click(menu);
+    }
+    await userEvent.click(within(row).getByRole('button', { name: 'Remove' }));
+    const dialog = await canvas.findByRole('dialog');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Remove' })
+    );
+    await waitFor(() => expect(row).not.toBeInTheDocument());
+    await expect(next.contains(document.activeElement)).toBe(true);
+    await expect(window.scrollY).toBe(top);
   },
 };

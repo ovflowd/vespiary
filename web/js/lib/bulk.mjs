@@ -28,7 +28,7 @@ export function exportAction(name, rows) {
 }
 
 /** @template T
- * @typedef {{items:T[],key:string,next:string|null,total?:number,read:(cursor:string,signal:AbortSignal)=>Promise<{items:T[],next:string|null}>}} Pages */
+ * @typedef {{items:T[],key:string,snapshot?:object,next:string|null,total?:number,read:(cursor:string,signal:AbortSignal)=>Promise<{items:T[],next:string|null}>}} Pages */
 
 /** @template T
  * @param {Pages<T>} pages - Current result and continuation
@@ -56,21 +56,23 @@ export async function collectRows(pages, key, signal) {
 
 /** @template T
  * @param {T[]|Pages<T>} source - Visible records or a paged result
- * @param {(row:T)=>string} key - Row identity */
-function useRows(source, key) {
+ * @param {(row:T)=>string} key - Row identity
+ * @param {Set<string>} ids - Current selection */
+function useRows(source, key, ids) {
   const pages = Array.isArray(source) ? null : source;
+  // Cursor lists rebuild items on render and append, but replace the base
+  // snapshot only on refresh. Offset lists supply the server array directly.
+  const snapshot = pages?.snapshot ?? pages?.items;
   const [extra, cache] = useState(/** @type {T[]|null} */ (null));
   const pending = useRef(new AbortController());
-  useLayoutEffect(() => {
-    cache(null);
-    pending.current = new AbortController();
-    return () => pending.current.abort();
-  }, [pages?.key, pages?.total]);
+  const filter = pages?.key;
+  const previousFilter = useRef(filter);
+  const [refreshing, setRefreshing] = useState(false);
   const items = Array.isArray(source) ? source : source.items;
   const rows = extra
     ? [...new Map([...extra, ...items].map(row => [key(row), row])).values()]
     : items;
-  /** Fetch remaining records only on an explicit request. */
+  /** Fetch the complete snapshot for selection or reconciliation. */
   async function allRows() {
     if (!pages?.next) {
       return rows;
@@ -82,12 +84,44 @@ function useRows(source, key) {
     cache(result);
     return result;
   }
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    pending.current = controller;
+    cache(null);
+    // A refresh can move selected rows past the visible page boundary.
+    // Rebuild from fresh records so removed rows stay out of bulk actions.
+    const reconcile =
+      pages?.next &&
+      previousFilter.current === filter &&
+      ids.size > items.filter(row => ids.has(key(row))).length;
+    previousFilter.current = filter;
+    setRefreshing(Boolean(reconcile));
+    /** Ignore cancelled reads when another snapshot arrives. */
+    async function refresh() {
+      try {
+        await allRows();
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          toastError(error);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setRefreshing(false);
+        }
+      }
+    }
+    if (reconcile) {
+      void refresh();
+    }
+    return () => controller.abort();
+  }, [filter, pages?.total, snapshot]);
   return {
+    refreshing,
     rows,
     allRows,
     total: pages?.total ?? rows.length,
     more: Boolean(pages?.next && !extra && pages.total === undefined),
-    filter: pages?.key,
+    filter,
   };
 }
 
@@ -97,9 +131,14 @@ function useRows(source, key) {
  * @param {(row:T)=>string} key - Stable key
  * @param {(row:T)=>string} label - Accessible row name */
 export function useBulk(name, source, key, label) {
-  const { rows, allRows, total, more, filter } = useRows(source, key);
-  const [busy, lock] = useState(false);
   const [ids, set] = useState(new Set(/** @type {string[]} */ ([])));
+  const { rows, allRows, total, more, filter, refreshing } = useRows(
+    source,
+    key,
+    ids
+  );
+  const [selecting, lock] = useState(false);
+  const busy = selecting || refreshing;
   const selected = rows.filter(row => ids.has(key(row)));
   /** Clears the selection. */
   const clear = () => set(new Set());

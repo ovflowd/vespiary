@@ -224,7 +224,10 @@ export const GithubCredentialFields = props => {
         props.pool === null
           ? undefined
           : html`Test the pool's credential and permissions from its card under
-              CI in <a href=${href('/integrations')}>Integrations → All</a>.`
+              CI in
+              <a href=${href('/integrations/overview')}
+                >Integrations → Overview</a
+              >.`
       }
     />
     <${SourceInputs}

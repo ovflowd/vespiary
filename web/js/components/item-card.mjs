@@ -10,12 +10,13 @@ import { usePrefixedId } from './ui.mjs';
  * the things a section lists.
  *
  * @param
- * {{ title: Markup, subtitle?: Markup, aside?: Markup, class?: string, children?: Markup }}
+ * {{ rowId?:string, title: Markup, subtitle?: Markup, aside?: Markup, class?: string, children?: Markup }}
  * props - Heading, a muted line below it, what goes at the end of the heading
  * row, extra classes and the body
  * @returns {Markup} The card
  */
 export const ItemCard = ({
+  rowId,
   title,
   subtitle,
   aside,
@@ -27,6 +28,7 @@ export const ItemCard = ({
 
   return html`<article
     class=${classes('card stack', extra)}
+    data-row=${rowId}
     aria-labelledby=${headingId}
   >
     <div class="row between">

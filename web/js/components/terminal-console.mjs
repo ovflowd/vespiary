@@ -211,7 +211,7 @@ export const TerminalConsole = props => {
     }
   }, [shown, size, expanded, pinned]);
   return html`<div class=${classes('console', expanded && 'console-full')}>
-    <div class="row console-tools">
+    <div class="row control-row console-tools" data-size="small">
       ${actions}
       <${FontControls}
         size=${size}

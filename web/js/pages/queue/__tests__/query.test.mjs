@@ -79,21 +79,60 @@ describe('queue filters in the URL', () => {
   });
 });
 
-const { readPage, pageQuery } =
+const { readPage, pageQuery, pageRange, focusIndex } =
   await import('../../../components/pagination.mjs');
 const { toggled } = await import('../selection.mjs');
 
 describe('record pages', () => {
+  it('moves focus across visible buttons and keeps Tab native', () => {
+    const pages = [2, 3, 4];
+    assert.equal(focusIndex('Home', 3, pages, 7), 2);
+    assert.equal(focusIndex('End', 3, pages, 7), 4);
+    assert.equal(focusIndex('ArrowLeft', 3, pages, 7), 2);
+    assert.equal(focusIndex('ArrowRight', 3, pages, 7), 4);
+    assert.equal(focusIndex('Tab', 3, pages, 7), undefined);
+    assert.equal(focusIndex('Home', 1, [], 2), 0);
+    assert.equal(focusIndex('End', 0, [], 2), 1);
+    assert.equal(focusIndex('ArrowRight', 0, [], 1), 0);
+    assert.equal(focusIndex('ArrowLeft', 0, [], 1), 0);
+  });
+  it('only skips pages when more than seven slots are needed', () => {
+    assert.deepEqual(pageRange(1, 0), []);
+    assert.deepEqual(pageRange(1, 1), [1]);
+    assert.deepEqual(pageRange(4, 7), [1, 2, 3, 4, 5, 6, 7]);
+    assert.deepEqual(pageRange(4, 8), [1, 2, 3, 4, 5, '…', 8]);
+    assert.deepEqual(pageRange(5, 8), [1, '…', 4, 5, 6, 7, 8]);
+    assert.deepEqual(pageRange(5, 20), [1, '…', 4, 5, 6, '…', 20]);
+    assert.deepEqual(pageRange(10000, 10000), [
+      1,
+      '…',
+      9996,
+      9997,
+      9998,
+      9999,
+      10000,
+    ]);
+  });
   it('preserves filters and the previous URL across page and size changes', () => {
     const first = new URLSearchParams('q=fix&view=history');
     const next = pageQuery(first, 3, 25);
-    assert.equal(String(next), 'q=fix&view=history&page=3&size=25');
+    assert.equal(String(next), 'q=fix&view=history&page=3&rows=25');
     assert.deepEqual(readPage(next), { page: 3, size: 25, offset: 50 });
     assert.deepEqual(readPage(first), { page: 1, size: 50, offset: 0 });
     assert.deepEqual(
       readPage(new URLSearchParams('page=-2&size=500')),
       readPage(first)
     );
+  });
+  it('keeps download filters and migrates legacy row limits', () => {
+    const filters = new URLSearchParams('size=small');
+    assert.equal(
+      String(pageQuery(filters, 2, 10)),
+      'size=small&page=2&rows=10'
+    );
+    const old = new URLSearchParams('size=25');
+    assert.equal(readPage(old).size, 25);
+    assert.equal(String(pageQuery(old, 1, 100)), 'page=1&rows=100');
   });
   it('keeps other pages selected when toggling a whole page', () => {
     const first = toggled(new Set(), ['a', 'b'], true);

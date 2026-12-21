@@ -137,6 +137,7 @@ export const AccountsPanel = () => {
       ${anchor}<${DataTable}
         busy=${accounts.loading}
         card=${true}
+        footer=${footer}
         caption="Accounts"
         columns=${ACCOUNT_COLUMNS}
       >
@@ -149,8 +150,8 @@ export const AccountsPanel = () => {
               onReplace=${(/** @type {any} */ replacing) => setDialog({ replacing })}
               onLogin=${(/** @type {any} */ loggingIn) => setDialog({ loggingIn })}
             />`
-        )} <//
-      >${footer}
+        )}
+      <//>
     <//>
     <${ProviderStatus} />
     <${AccountDialogs}

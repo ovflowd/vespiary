@@ -47,6 +47,32 @@ export default {
   render: args => html`<${RequestView} ...${args} />`,
 };
 
+/**
+ * Check the rendered gaps, including any margins inherited from card styles.
+ * @param {HTMLElement} root - Story canvas
+ */
+const checkSpacing = async root => {
+  const rem = Number.parseFloat(
+    getComputedStyle(document.documentElement).fontSize
+  );
+  /** @param {string} selector - Part of the request */
+  const box = selector =>
+    /** @type {HTMLElement} */ (
+      root.querySelector(selector)
+    ).getBoundingClientRect();
+  const heading = box('.request-thread > h3');
+  const replies = box('.request-replies');
+  const footer = box('.detail-footer');
+  await expect(
+    heading.top - box('.request-thread > .markdown').bottom
+  ).toBeCloseTo(rem, 1);
+  await expect(replies.top - heading.bottom).toBeCloseTo(rem, 1);
+  await expect(footer.top - replies.bottom).toBeCloseTo(1.25 * rem, 1);
+  await expect(
+    box('.request-detail').bottom - footer.bottom
+  ).toBeGreaterThanOrEqual(rem);
+};
+
 /** @type {StoryObj<typeof RequestView>} */
 export const Open = {
   args: {
@@ -57,6 +83,7 @@ export const Open = {
     },
   },
   play: async ({ canvasElement }) => {
+    await checkSpacing(canvasElement);
     const canvas = within(canvasElement);
     await expect(canvas.getByRole('textbox', { name: 'Reply' })).toBeVisible();
     await expect(
@@ -257,6 +284,7 @@ export const Closed = {
     },
   },
   play: async ({ canvasElement, args }) => {
+    await checkSpacing(canvasElement);
     const canvas = within(canvasElement);
     await expect(
       canvas.queryByRole('checkbox', { name: 'Close the request' })
@@ -292,3 +320,59 @@ const replyAudience = chatKind => ({
 
 export const GroupReply = { ...replyAudience('group') };
 export const DirectReply = { ...replyAudience('dm') };
+
+/** @type {StoryObj<typeof RequestView>} */
+export const Empty = {
+  args: { data: { ...OPEN, replies: [] } },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('No replies yet.')).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof RequestView>} */
+export const Obsolete = {
+  args: {
+    data: {
+      ...OPEN,
+      status: 'closed',
+      closeReason: 'obsolete',
+      closedAt: Date.now(),
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.queryByRole('button', { name: 'Reopen' })).toBeNull();
+    await expect(canvas.queryByRole('textbox')).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof RequestView>} */
+export const LongReply = {
+  args: {
+    data: {
+      ...OPEN,
+      replies: [
+        ...OPEN.replies,
+        {
+          ...OPEN.replies[0],
+          id: 'rp_2',
+          text:
+            'The preview includes the following changes. '.repeat(30) +
+            'docs/'.repeat(70),
+        },
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const thread = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('.request-thread')
+    );
+    const [first, second] = thread.querySelectorAll('.request-replies > li');
+    const rem = Number.parseFloat(
+      getComputedStyle(document.documentElement).fontSize
+    );
+    await expect(
+      second.getBoundingClientRect().top - first.getBoundingClientRect().bottom
+    ).toBeCloseTo(0.75 * rem, 1);
+    await expect(thread.scrollWidth).toBeLessThanOrEqual(thread.clientWidth);
+  },
+};

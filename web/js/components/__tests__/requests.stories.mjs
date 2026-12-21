@@ -9,7 +9,7 @@ import {
 } from '../../lib/chat.mjs';
 import { html } from '../../lib/html.mjs';
 import { connectLive, disconnectLive } from '../../lib/live.mjs';
-import { requestDraft } from '../../lib/request-drafts.mjs';
+import { composerKey, requestDraft } from '../../lib/request-drafts.mjs';
 import { location as route, navigate } from '../../lib/router.mjs';
 import { authState, refreshAuth, signOut } from '../../lib/session.mjs';
 import { status } from '../../lib/status.mjs';
@@ -94,6 +94,11 @@ const fixtures =
             Object.entries(queues).map(([name, rows]) => [name, rows.length])
           ),
         });
+      }
+      if (path.endsWith('/close')) {
+        const row = requests.find(item => item.id === path.split('/')[1]);
+        Object.assign(row, { status: 'closed', waitingOn: 'none' });
+        return Response.json({});
       }
       if (path.startsWith('requests/')) {
         return Response.json(requests.find(row => path.endsWith(row.id)));
@@ -482,15 +487,24 @@ export const SendMigratedDraft = {
     const post = spyOn(api, 'post');
     const messages = chatMessages.peek();
     try {
-      for (const success of [false, true]) {
+      for (const [key, success] of /** @type {const} */ ([
+        ['compose', false],
+        ['compose', true],
+        ['migrated-chat', false],
+        ['migrated-chat', true],
+      ])) {
         const pending = Promise.withResolvers();
         post.mockReturnValueOnce(pending.promise);
-        requestDraft('compose').setText('Pending message');
+        const draft = requestDraft(key);
+        draft.setText('Original message');
+        draft.setTitle('Pending title');
+        draft.setText('');
+        await expect(composerKey()).toBe(key);
         await userEvent.click(open);
         const box = await body.findByPlaceholderText(
           'Message the orchestrator'
         );
-        await waitFor(() => expect(box).toHaveValue('Pending message'));
+        await waitFor(() => expect(box).toHaveValue('Pending title'));
         await userEvent.click(body.getByRole('button', { name: 'Send' }));
         await expect(chatSending.peek()).toBe(true);
         chatOpen.value = false;
@@ -499,7 +513,7 @@ export const SendMigratedDraft = {
           pending.resolve({
             message: {
               id: 1,
-              text: 'Pending message',
+              text: 'Pending title',
               createdAt: now,
               direction: 'in',
             },
@@ -508,8 +522,12 @@ export const SendMigratedDraft = {
           pending.reject(new Error('Offline'));
         }
         await waitFor(() => expect(chatSending.peek()).toBe(false));
-        const expected = success ? '' : 'Pending message';
+        const expected = success ? '' : 'Pending title';
         await expect(requestDraft('migrated-chat').text).toBe(expected);
+        for (const source of ['compose', 'migrated-chat']) {
+          await expect(requestDraft(source).title).toBe('');
+        }
+        await expect(requestDraft('compose').text).toBe('');
         await userEvent.click(open);
         const reopened = await body.findByPlaceholderText(
           'Message the orchestrator'
@@ -601,5 +619,95 @@ export const ReplySavedForReload = {
     await expect(
       sessionStorage.getItem('vespiary.request-drafts') ?? ''
     ).toContain('Keep this reply across a reload');
+  },
+};
+
+/** Start on the leader with chat disabled and a saved request. */
+const chatDisabled = () => {
+  const cleanup = fixtures([])();
+  status.value = /** @type {any} */ ({
+    ...status.value,
+    chat: { enabled: false },
+  });
+  requestDraft('compose').setTitle('Deployment');
+  requestDraft('compose').setText('Check the rollout');
+  return cleanup;
+};
+
+/** @type {StoryObj<typeof RequestsPage>} */
+export const SendWithoutChat = {
+  parameters: {
+    rights: { admin: false, actions: ['request'], projects: null },
+  },
+  beforeEach: chatDisabled,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const button = canvas.getByRole('button', {
+      name: 'Message the orchestrator',
+    });
+    await expect(button).toBeEnabled();
+    await userEvent.click(button);
+    const message = await canvas.findByRole('textbox', { name: 'Message' });
+    await expect(message).toBeVisible();
+    await expect(message).toHaveValue('Check the rollout');
+    await expect(canvas.getByDisplayValue('Deployment')).toBeVisible();
+    const post = spyOn(api, 'post').mockResolvedValue({
+      id: 'r_new',
+      waitingOn: 'agent',
+    });
+    try {
+      await userEvent.click(canvas.getByRole('button', { name: 'Send' }));
+      await expect(post).toHaveBeenCalledWith('/requests', {
+        title: 'Deployment',
+        text: 'Check the rollout',
+      });
+      await waitFor(() => expect(requestDraft('compose').text).toBe(''));
+      await expect(
+        sessionStorage.getItem('vespiary.request-drafts')
+      ).toBeNull();
+    } finally {
+      post.mockRestore();
+    }
+  },
+};
+
+/** @type {StoryObj<typeof RequestsPage>} */
+export const NoRequestPermissionWithoutChat = {
+  parameters: { rights: { admin: false, actions: ['ask'], projects: null } },
+  beforeEach: chatDisabled,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.queryByRole('button', { name: 'Message the orchestrator' })
+    ).toBeNull();
+    await expect(canvas.queryByRole('textbox', { name: 'Message' })).toBeNull();
+    await expect(requestDraft('compose').text).toBe('Check the rollout');
+  },
+};
+
+/** @type {StoryObj<typeof RequestsPage>} */
+export const CloseInPlace = {
+  args: { id: 'r_17' },
+  beforeEach: () =>
+    fixtures(
+      Array.from({ length: 36 }, (_, i) => ({
+        ...items[2],
+        id: `r_${i}`,
+        title: `Request ${i}`,
+      }))
+    )(),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const close = await canvas.findByRole('button', { name: 'Close' });
+    const title = await canvas.findByText('Request 18');
+    const next = title.closest('a');
+    const list = title.closest('.request-list');
+    next?.scrollIntoView({ block: 'center' });
+    const top = list?.scrollTop;
+    await expect(top).toBeGreaterThan(0);
+    await userEvent.click(close);
+    await waitFor(() => expect(next).toHaveFocus());
+    await expect(route.value.query.get('group')).toBe('waiting');
+    await expect(list?.scrollTop).toBe(top);
   },
 };

@@ -316,7 +316,7 @@ export const newSubmitState = () => ({
  *
  * @template T
  * @param {() => Promise<T>} action - Runs on submit, with the latest render's values
- * @param {{ describe?: (error: unknown) => string, onSuccess?: (value: T) => void | Promise<void>, setPending?: (pending: boolean) => void, retained?: SubmitState, onSaved?: () => void }} [options]
+ * @param {{ savesDraft?: boolean, describe?: (error: unknown) => string, onSuccess?: (value: T) => void | Promise<void>, setPending?: (pending: boolean) => void, retained?: SubmitState, onSaved?: () => void }} [options]
  * - Error text, completion while mounted, the dialog's close lock and optional
  * state kept outside the form
  * @returns {Submission} State to render and handlers for submit and other actions
@@ -347,8 +347,9 @@ export const useSubmit = (action, options = {}) => {
     };
   }, [state, setPending]);
 
-  /** @param {() => Promise<unknown>} task - The action to run while locked */
-  const run = async task => {
+  /** @param {() => Promise<unknown>} task - The action to run while locked
+   * @param {HTMLFormElement|null} [form] - Submitted form */
+  const run = async (task, form = null) => {
     if (status.peek().busy) {
       return;
     }
@@ -358,6 +359,9 @@ export const useSubmit = (action, options = {}) => {
     try {
       const result = await task();
       const finish = state.complete;
+      if (options.savesDraft) {
+        form?.dispatchEvent(new Event('draftsaved', { bubbles: true }));
+      }
       onSaved?.();
       await finish?.(result);
     } catch (caught) {
@@ -375,11 +379,15 @@ export const useSubmit = (action, options = {}) => {
   /** @param {SubmitEvent} event - The form's submit event */
   const onSubmit = event => {
     event.preventDefault();
-    return run(action);
+    return run(action, /** @type {HTMLFormElement} */ (event.target));
   };
 
   return { ...view, onSubmit, run };
 };
+
+/** Reset editor history and dirty state only after persistence succeeds.
+ * @param {() => Promise<void>} save - Write the document */
+export const useDraftSubmit = save => useSubmit(save, { savesDraft: true });
 
 /**
  * Form state as one object, with a change-handler factory per field, and an

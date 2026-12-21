@@ -98,7 +98,7 @@ export const PasskeyDetails = ({ passkey }) => {
 /**
  * Keep the current browser distinct from other sessions of the same passkey.
  *
- * @param {{ session: any, passkey: any, onRevoke: (session: any) => Promise<void> }} props - Session, credential and end action
+ * @param {{ session: any, passkey: any, onRevoke?: (session: any) => Promise<void> }} props - Session, credential and end action
  * @returns {Markup} The row
  */
 const SessionRow = ({ session, passkey, onRevoke }) => {
@@ -142,32 +142,42 @@ const SessionRow = ({ session, passkey, onRevoke }) => {
     <td data-label="Expires" class="muted small">
       <${Time} at=${session.expiresAt} />
     </td>
-    <${ActionsCell} label="Actions">
-      <${ActionButton}
-        class="small icon"
-        label=${session.current ? 'Sign out' : `End session for ${name} on ${session.label ?? 'this device'}`}
-        title=${`${session.current ? 'Sign out' : 'End session'} (${session.id})`}
-        onClick=${() => onRevoke(session)}
-      >
-        <${Icon} name="logout" />
-      <//>
-    <//>
+    ${
+      onRevoke &&
+      html`<${ActionsCell} label="Actions">
+        <${ActionButton}
+          class="small icon"
+          label=${session.current ? 'Sign out' : `End session for ${name} on ${session.label ?? 'this device'}`}
+          title=${`${session.current ? 'Sign out' : 'End session'} (${session.id})`}
+          onClick=${() => onRevoke(session)}
+        >
+          <${Icon} name="logout" />
+        <//>
+      <//>`
+    }
   </tr>`;
 };
 
 /**
  * Open sessions with optional credential metadata.
  *
- * @param {{busy?:boolean, sessions: any[], passkeys: any[], onRevoke: (session: any) => Promise<void>}} props - Records and sign-out action
+ * @param {{busy?:boolean, footer?: Markup, sessions: any[], passkeys: any[], onRevoke?: (session: any) => Promise<void>}} props - Records and sign-out action
  * @returns {Markup} Responsive table
  */
-export const SessionsTable = ({ busy, sessions, passkeys, onRevoke }) => {
+export const SessionsTable = ({
+  busy,
+  sessions,
+  passkeys,
+  onRevoke,
+  footer,
+}) => {
   const credentials = new Map(passkeys.map(key => [key.id, key]));
   return html`<${DataTable}
     busy=${busy}
+    footer=${footer}
     class="card flush table-wrap security-table sessions-table"
     caption="Sessions"
-    columns=${['Person', 'Passkey', 'Browser', 'Address', 'Last seen', 'Expires', ACTIONS_COLUMN]}
+    columns=${['Person', 'Passkey', 'Browser', 'Address', 'Last seen', 'Expires', ...(onRevoke ? [ACTIONS_COLUMN] : [])]}
   >
     ${sessions.map(session => html`<${SessionRow} key=${session.id} session=${session} passkey=${credentials.get(session.credentialId)} onRevoke=${onRevoke} />`)}
   <//>`;

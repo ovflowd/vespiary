@@ -239,6 +239,7 @@ Jobs in every state: details, output and logs, results, usage, samples, and dele
 | `POST /jobs/:id/push`           | admin         | Push a finished job's branch                                    |
 | `DELETE /jobs/:id`              | admin         | Delete a finished job from the history                          |
 | `POST /jobs/delete`             | admin         | Delete finished jobs from the history                           |
+| `POST /followups/job`           | admin         | Queue one job for open review follow-ups in one project         |
 | `GET /followups`                | read          | List registered review follow-ups                               |
 | `GET /followups/:id`            | read          | Read one review follow-up                                       |
 | `POST /followups/:id/dismiss`   | admin         | Dismiss a review follow-up                                      |
@@ -609,26 +610,27 @@ The confirmation gate, its audit log and the commit signer.
 
 Passkey sign-in, the setup code, invites, passkeys and web sessions.
 
-| Route                            | Who    | What                      |
-| -------------------------------- | ------ | ------------------------- |
-| `GET /auth/state`                | anyone | Read the sign-in state    |
-| `POST /auth/setup/check`         | anyone | Check a setup code        |
-| `POST /auth/invites/check`       | anyone | Check an invite code      |
-| `POST /auth/login/options`       | anyone | Start a passkey sign-in   |
-| `POST /auth/login/verify`        | anyone | Finish a passkey sign-in  |
-| `POST /auth/logout`              | anyone | Sign out                  |
-| `POST /auth/register/options`    | anyone | Start adding a passkey    |
-| `POST /auth/register/verify`     | anyone | Finish adding a passkey   |
-| `POST /auth/setup-code`          | admin  | Create a fresh setup code |
-| `GET /auth/invites`              | admin  | List open invites         |
-| `POST /auth/invites`             | admin  | Create an invite          |
-| `DELETE /auth/invites/:id`       | admin  | Revoke an invite          |
-| `GET /auth/passkeys`             | admin  | List passkeys             |
-| `PATCH /auth/passkeys/:id`       | admin  | Rename or move a passkey  |
-| `DELETE /auth/passkeys/:id`      | admin  | Remove a passkey          |
-| `GET /auth/sessions`             | admin  | List web sessions         |
-| `DELETE /auth/sessions/:id`      | admin  | Revoke a web session      |
-| `POST /auth/sessions/revoke-all` | admin  | Revoke every web session  |
+| Route                            | Who    | What                                            |
+| -------------------------------- | ------ | ----------------------------------------------- |
+| `GET /auth/profile`              | read   | Read your People profile, passkeys and sessions |
+| `GET /auth/state`                | anyone | Read the sign-in state                          |
+| `POST /auth/setup/check`         | anyone | Check a setup code                              |
+| `POST /auth/invites/check`       | anyone | Check an invite code                            |
+| `POST /auth/login/options`       | anyone | Start a passkey sign-in                         |
+| `POST /auth/login/verify`        | anyone | Finish a passkey sign-in                        |
+| `POST /auth/logout`              | anyone | Sign out                                        |
+| `POST /auth/register/options`    | anyone | Start adding a passkey                          |
+| `POST /auth/register/verify`     | anyone | Finish adding a passkey                         |
+| `POST /auth/setup-code`          | admin  | Create a fresh setup code                       |
+| `GET /auth/invites`              | admin  | List open invites                               |
+| `POST /auth/invites`             | admin  | Create an invite                                |
+| `DELETE /auth/invites/:id`       | admin  | Revoke an invite                                |
+| `GET /auth/passkeys`             | admin  | List passkeys                                   |
+| `PATCH /auth/passkeys/:id`       | admin  | Rename or move a passkey                        |
+| `DELETE /auth/passkeys/:id`      | admin  | Remove a passkey                                |
+| `GET /auth/sessions`             | admin  | List web sessions                               |
+| `DELETE /auth/sessions/:id`      | admin  | Revoke a web session                            |
+| `POST /auth/sessions/revoke-all` | admin  | Revoke every web session                        |
 
 ### Health
 

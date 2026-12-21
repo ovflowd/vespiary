@@ -10,6 +10,7 @@ import { batchOptions } from '../lib/bulk.mjs';
 import { plural } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { afterRow } from '../lib/list-focus.mjs';
 import { mergeEntries } from '../lib/merge-queue.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, location } from '../lib/router.mjs';
@@ -158,6 +159,21 @@ async function confirmOutcome(id, extra) {
 }
 
 /** @param {any} lane - Branch
+ * @param {any[]} items - Entries to remove
+ * @returns {Promise<boolean>} Whether the owner confirmed */
+function confirmRemoval(lane, items) {
+  return confirmAction({
+    title:
+      items.length === 1
+        ? `Remove “${items[0].title || items[0].id}”?`
+        : `Remove ${items.length} selected entries?`,
+    body: `This removes work from the merge queue for ${lane.name} → ${lane.base}. The jobs and branches are kept.`,
+    confirmLabel: 'Remove',
+    danger: true,
+  });
+}
+
+/** @param {any} lane - Branch
  * @param {()=>Promise<void>} reload - Refresh after edits */
 function commands(lane, reload) {
   /** @param {string} action - Queue command
@@ -165,19 +181,15 @@ function commands(lane, reload) {
    * @param {object} [extra] - Command arguments */
   async function run(action, items = [{ id: lane.project }], extra = {}) {
     if (action === 'remove') {
-      const ok = await confirmAction({
-        title:
-          items.length === 1
-            ? `Remove “${items[0].title || items[0].id}”?`
-            : `Remove ${items.length} selected entries?`,
-        body: `This removes work from the merge queue for ${lane.name} → ${lane.base}. The jobs and branches are kept.`,
-        confirmLabel: 'Remove',
-        danger: true,
-      });
+      const ok = await confirmRemoval(lane, items);
       if (!ok) {
         return;
       }
     }
+    const focus =
+      action === 'remove' || action === 'approve'
+        ? afterRow('.merge-lane tr[data-row]', items[0].id, 'button')
+        : undefined;
     try {
       const options = [
         'removeConfirmed',
@@ -208,6 +220,7 @@ function commands(lane, reload) {
     } finally {
       await reload();
     }
+    focus?.();
   }
 
   return run;
@@ -229,7 +242,7 @@ function Toolbar({
 
   const status = landing ? 'Landing' : 'Active';
   const tone = landing ? 'info' : 'ok';
-  return html` <div class="row merge-toolbar">
+  return html` <div class="row control-row merge-toolbar" data-size="small">
     <h2 class="job-line">
       <${ProjectLink} project=${project} fallback=${lane.name} /> →
       <${TruncatedText} text=${lane.base}><span>${lane.base}</span><//>

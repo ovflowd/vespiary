@@ -100,7 +100,10 @@ for (const driver of DRIVERS) {
     });
 
     const applied = await migrate(store);
-    assert.deepEqual(applied, ['060_review_convergence_mode']);
+    assert.deepEqual(applied, [
+      '060_review_convergence_mode',
+      '061_followup_actions',
+    ]);
     const recorded = await modes(store);
     assert.deepEqual(recorded, {
       j_approved: 'strict',

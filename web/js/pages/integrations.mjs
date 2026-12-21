@@ -1,3 +1,5 @@
+import { useEffect } from 'preact/hooks';
+
 import { CliCommands } from '../components/cli-commands.mjs';
 import { Icon } from '../components/icons.mjs';
 import { TabPanel, Tabs } from '../components/tabs.mjs';
@@ -7,71 +9,106 @@ import { navigate, location } from '../lib/router.mjs';
 import { AccountsPanel } from './accounts.mjs';
 import { GitPanel } from './git.mjs';
 import { ModelsPanel } from './integrations/models.mjs';
-import { SECTIONS, sectionPath } from './integrations/sections.mjs';
-import { Store } from './integrations/store.mjs';
+import {
+  attentionCounts,
+  integrationTabs,
+} from './integrations/navigation.mjs';
+import { IntegrationsList } from './integrations/overview.mjs';
+import { sectionPath, integrationView } from './integrations/sections.mjs';
+import { Store, useInventory } from './integrations/store.mjs';
 import { ChannelsPanel } from './messaging.mjs';
 import { RemotesPanel } from './projects/remotes-panel.mjs';
 import { RunnersPanel } from './runners.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
-const PANELS =
-  /** @type {Record<string,(props:{marketplace?:boolean,name?:string})=>Markup>} */ ({
-    all: Store,
-    marketplace: Store,
-    agents: AccountsPanel,
-    models: ModelsPanel,
-    git: GitPanel,
-    files: RemotesPanel,
-    runners: RunnersPanel,
-    chat: ChannelsPanel,
-  });
+const PANELS = /** @type {Record<string,(props:{name?:string})=>Markup>} */ ({
+  agents: AccountsPanel,
+  models: ModelsPanel,
+  git: GitPanel,
+  files: RemotesPanel,
+  runners: RunnersPanel,
+  chat: ChannelsPanel,
+});
 
-/**
- * Every connection to something outside in one place: provider accounts and
- * local models, git hosts, file remotes, runner pools of every kind and chat
- * channels, each section with its group's own forms and sign-ins.
- *
- * @param {{ section?: string }} props - The section, `all` when unset
- * @returns {Markup} The page
- */
-export const IntegrationsPage = ({ section = 'all' }) => {
-  const current = Object.hasOwn(PANELS, section) ? section : 'all';
-  const Panel = PANELS[current] ?? Store;
+const savedView = 'vespiary.integrations.view';
 
-  if (current === 'models') {
-    return html`<${ModelsPanel} />`;
-  }
-  const tab = current === 'marketplace' ? current : 'all';
+/** @param {{section?:string}} props - Explicit view, or the last selection */
+export const IntegrationsPage = ({ section }) => {
   const query = new URLSearchParams(location.value.query);
+  const search = query.toString();
+  const view = integrationView(section, localStorage.getItem(savedView), query);
+  const tab = view === 'installed' ? 'marketplace' : view;
+  const Panel = PANELS[tab];
+  const { list, reports } = useInventory();
+  const items = list.data?.integrations ?? [];
+  const counts = attentionCounts(items, reports.data?.nodes ?? []);
+  useEffect(() => {
+    localStorage.setItem(savedView, view);
+    if (view !== section) {
+      navigate(sectionPath(view) + (search ? `?${search}` : ''), {
+        replace: true,
+      });
+    }
+  }, [view, section, search]);
   for (const key of new Set(query.keys())) {
     if (!['category', 'q', 'node'].includes(key)) {
       query.delete(key);
     }
   }
-  return html`<${PageHeader}
-      title="Integrations"
-      description="Manage connections and local models or discover tools for your jobs."
-    >
-      <${CliCommands}
-        commands=${['vespiary integrations ls', 'vespiary integrations kinds']}
-      />
-      <button
-        type="button"
-        class="primary"
-        onClick=${() => navigate('/integrations/marketplace')}
-      >
-        <${Icon} name="plus" />Add integration
-      </button>
-    <//>
+  /** @param {string} next - Selected destination */
+  const select = next =>
+    navigate(sectionPath(next) + (query.size ? `?${query}` : ''), {
+      replace: true,
+      keepFocus: true,
+    });
+  let content = Panel
+    ? html`<${Panel} />`
+    : html`<${IntegrationsList}
+        list=${list}
+        items=${items}
+        showEmpty
+        onConnect=${(/** @type {string} */ group) => navigate(`/integrations/marketplace?category=${group}`)}
+      />`;
+  if (tab === 'marketplace') {
+    content = html`<${Store}
+      list=${list}
+      reports=${reports}
+      marketplace=${view === 'marketplace'}
+      onChange=${select}
+    />`;
+  }
+  // Models brings its own page header with its pull and browse actions.
+  return html`${tab === 'models' ? null : html`<${IntegrationHeader} />`}
     <${Tabs}
+      primary
       label="Integrations"
       value=${tab}
-      tabs=${SECTIONS.filter(item => ['all', 'marketplace'].includes(item.id))}
-      onChange=${(/** @type {string} */ next) => navigate(sectionPath(next) + (query.size ? `?${query}` : ''))}
+      tabs=${integrationTabs(counts, Boolean(list.error || reports.error))}
+      onChange=${(/** @type {string} */ next) => {
+        if (next !== tab) {
+          select(next);
+        }
+      }}
     />
-    <${TabPanel} id=${tab}>
-      ${current !== tab ? html`<a href="#/integrations">← Installed</a>` : null}
-      <${Panel} marketplace=${tab === 'marketplace'} />
-    <//> `;
+    <${TabPanel} id=${tab}>${content}<//>`;
 };
+
+/** The shared heading and discovery action. */
+function IntegrationHeader() {
+  return html`<${PageHeader}
+    title="Integrations"
+    description="Manage connections and local models or discover tools for your jobs."
+  >
+    <${CliCommands}
+      commands=${['vespiary integrations ls', 'vespiary integrations kinds']}
+    />
+    <button
+      type="button"
+      class="primary"
+      onClick=${() => navigate('/integrations/marketplace')}
+    >
+      <${Icon} name="plus" />Add integration
+    </button>
+  <//>`;
+}

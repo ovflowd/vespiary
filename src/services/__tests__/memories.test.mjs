@@ -510,6 +510,11 @@ it('previews the owner’s job context without recording use and scopes list fac
   assert.ok('facets' in list);
   assert.deepEqual(list.facets?.tags, ['test', 'unit']);
   assert.equal(list.facets?.counts.length, 3);
+  assert.deepEqual(
+    list.facets?.counts.find(group => group.projectId === project.id)
+      ?.tagCounts,
+    [{ tag: 'test', count: 1 }]
+  );
   assert.equal(list.items[0].lastUsed, null);
   assert.equal(list.items[0].uses, 0);
   const job = await s.queue.enqueue(

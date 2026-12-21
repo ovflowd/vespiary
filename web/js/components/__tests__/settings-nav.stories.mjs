@@ -55,30 +55,30 @@ const Menu = ({ query: initial }) => {
   const [query, setQuery] = useState(initial);
   const matches = searchSettings(INDEX, NAMES, query);
 
-  return html`<div class="wizard">
-    <div class="settings-menu">
-      <${SettingsSearch}
-        query=${query}
-        onQuery=${setQuery}
-        matches=${matches}
-      />
-      <${SettingsNav}
-        names=${NAMES}
-        current="providers"
-        matches=${matches}
-        link=${(/** @type {string} */ name) => `#/settings/${name}`}
-      />
-    </div>
-    <${Card} title="Providers">
-      <${SettingsMatches.Provider} value=${matches?.paths ?? new Set()}>
-        <${SchemaForm}
-          section="providers.claude"
-          schema=${SECTIONS.providers.properties.claude}
-          value=${CLAUDE}
-          onChange=${() => {}}
-        />
+  return html`<div class="settings-menu">
+    <${SettingsSearch} query=${query} onQuery=${setQuery} matches=${matches} />
+    <${SettingsNav}
+      names=${NAMES}
+      current="providers"
+      matches=${matches}
+      onChange=${() => {}}
+    />
+    <div
+      role="tabpanel"
+      id="panel-settings-providers"
+      aria-labelledby="tab-settings-providers"
+    >
+      <${Card} title="Providers">
+        <${SettingsMatches.Provider} value=${matches?.paths ?? new Set()}>
+          <${SchemaForm}
+            section="providers.claude"
+            schema=${SECTIONS.providers.properties.claude}
+            value=${CLAUDE}
+            onChange=${() => {}}
+          />
+        <//>
       <//>
-    <//>
+    </div>
   </div>`;
 };
 
@@ -98,7 +98,9 @@ const box = root =>
  * @returns {string[]} The links' text
  */
 const shown = root =>
-  [...root.querySelectorAll('nav a')].map(link => link.textContent ?? '');
+  [...root.querySelectorAll("[role='tab']")].map(
+    link => link.textContent ?? ''
+  );
 
 /** @type {Meta<typeof SettingsSearch>} */
 export default {
@@ -135,7 +137,7 @@ export const Matches = {
 export const NoMatches = {
   args: { query: 'kubernetes' },
   play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector('nav')).toBeNull();
+    await expect(shown(canvasElement)).toEqual(['Providers']);
     await expect(canvasElement).toHaveTextContent('vespiary config get');
     await expect(
       canvasElement.querySelector('[role="status"]')
@@ -152,7 +154,7 @@ export const Keyboard = {
   play: async ({ canvasElement }) => {
     const input = box(canvasElement);
     const link = /** @type {HTMLElement} */ (
-      canvasElement.querySelector('nav a')
+      canvasElement.querySelector("[role='tab']")
     );
     // The shortcut is listened for once the menu has rendered.
     await waitFor(async () => {
@@ -163,7 +165,7 @@ export const Keyboard = {
     await expect(input.value).toBe('');
     await userEvent.keyboard('retention');
     await waitFor(() =>
-      expect(shown(canvasElement)).toEqual(['Janitor, 1 match'])
+      expect(shown(canvasElement)).toEqual(['Providers', 'Janitor, 1 match'])
     );
     await userEvent.keyboard('{Escape}');
     await waitFor(() =>

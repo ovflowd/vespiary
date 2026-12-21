@@ -2,7 +2,6 @@ import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 
 import { chatAvailable, chatIdentity, chatOpen } from '../lib/chat.mjs';
 import { RELEASES_URL } from '../lib/constants.mjs';
-import { actorLabel } from '../lib/format.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { CONNECTION_TEXT, connection } from '../lib/live.mjs';
 import { pageAllowed } from '../lib/rights.mjs';
@@ -18,7 +17,7 @@ import { Icon } from './icons.mjs';
 import { JobPalette } from './job-actions.mjs';
 import { Bell, Notifications } from './notifications.mjs';
 import { Tooltip } from './tooltip.mjs';
-import { UserLink } from './user-link.mjs';
+import { FooterIdentity } from './user-link.mjs';
 
 /** @import { Markup, NavItem, Rights, Status } from '../types.d.ts' */
 
@@ -251,21 +250,6 @@ const NodeBlock = () => {
   </div>`;
 };
 
-/**
- * @returns {Markup} The signed-in identity and its passkey
- */
-const FooterIdentity = () => {
-  const user = authState.value?.user;
-  const passkey = actorLabel(user?.actor);
-  const name = user?.person?.name ?? passkey;
-  return html`<${UserLink}
-    personId=${user?.person?.id}
-    name=${name}
-    actor=${user?.actor}
-    footer
-  />`;
-};
-
 /** @returns {Markup} The identity and action rows */
 const UserFooter = () =>
   html`<div class="footer-user"><${FooterIdentity} /></div>
@@ -448,9 +432,9 @@ export const Shell = ({ children }) => {
       <${Navigation} />
       <${SidebarFooter} />
     </aside>
+    <main class="main" id="main" tabindex="-1">${children}</main>
     ${chat ? html`<${ChatDock} key=${chatIdentity.value} />` : null}
     <${JobPalette} />
     <${Notifications} key=${chatIdentity.value} />
-    <main class="main" id="main" tabindex="-1">${children}</main>
   </div>`;
 };

@@ -1,11 +1,25 @@
 import { idParams } from '#api/helpers.mjs';
-import { exportInput, followupQuery } from '#api/routes/followups.mjs';
+import {
+  jobInput,
+  dismissInput,
+  exportInput,
+  followupQuery,
+} from '#api/routes/followups.mjs';
 
 import { V1 } from '../constants.mjs';
 import { ADMIN, READ } from '../roles.mjs';
 
 /** @type {import('../types.d.ts').Operation[]} */
 export const FOLLOWUP_OPERATIONS = [
+  {
+    method: 'POST',
+    path: `${V1}/followups/job`,
+    id: 'queueReviewFollowups',
+    tag: 'Jobs',
+    roles: ADMIN,
+    body: jobInput,
+    summary: 'Queue one job for open review follow-ups in one project',
+  },
   {
     method: 'GET',
     path: `${V1}/followups`,
@@ -33,7 +47,7 @@ export const FOLLOWUP_OPERATIONS = [
     tag: 'Jobs',
     roles: ADMIN,
     params: idParams,
-    body: 'none',
+    body: dismissInput,
     summary: 'Dismiss a review follow-up',
   },
   {

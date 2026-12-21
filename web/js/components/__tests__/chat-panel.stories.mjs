@@ -230,7 +230,24 @@ export default {
 };
 
 /** @type {StoryObj<typeof ChatPanel>} */
-export const Empty = {};
+export const Empty = {
+  play: async ({ canvas }) => {
+    const box = canvas.getByRole('textbox', { name: 'Message' });
+    await expect(box).toHaveAccessibleDescription(/\/ lists commands/);
+    await expect(
+      canvas.getByRole('button', { name: 'Attach files' })
+    ).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Send' })).toBeDisabled();
+    await userEvent.type(box, '**hello**');
+    await userEvent.keyboard('{Control>}{Shift>}p{/Shift}{/Control}');
+    await expect(box).toBeVisible();
+    await expect(canvas.queryByRole('tab')).toBeNull();
+    await expect(
+      canvas.queryByText(/characters|tokens|Markdown help/)
+    ).toBeNull();
+    await userEvent.clear(box);
+  },
+};
 
 /** @type {StoryObj<typeof ChatPanel>} */
 export const Conversation = { args: { messages: CONVERSATION } };
@@ -611,38 +628,40 @@ export const ReopenDuringSend = {
  * A signed-in dashboard with a saved chat preference and a local thread.
  *
  * @param {boolean} open - Whether to restore the chat on load
+ * @param {ChatMessage[]} [messages] - Thread history
  * @returns {() => () => void} Story setup and cleanup
  */
-const dashboard = open => () => {
-  const previous = status.value;
-  const saved = chatPreference(OPEN_KEY);
-  const real = globalThis.fetch;
-  localStorage.setItem(`${OPEN_KEY}.person_story`, String(open));
-  status.value = /** @type {any} */ ({
-    node: { leader: true, name: 'Hive', version: '0.3.0' },
-    jobs: {},
-    requests: {},
-    approvals: {},
-    chat: { enabled: true },
-  });
-  chatCommands.value = COMMANDS;
-  globalThis.fetch = async () =>
-    Response.json({ messages: CONVERSATION, readId: 99 });
+const dashboard =
+  (open, messages = CONVERSATION) =>
+  () => {
+    const previous = status.value;
+    const saved = chatPreference(OPEN_KEY);
+    const real = globalThis.fetch;
+    localStorage.setItem(`${OPEN_KEY}.person_story`, String(open));
+    status.value = /** @type {any} */ ({
+      node: { leader: true, name: 'Hive', version: '0.3.0' },
+      jobs: {},
+      requests: {},
+      approvals: {},
+      chat: { enabled: true },
+    });
+    chatCommands.value = COMMANDS;
+    globalThis.fetch = async () => Response.json({ messages, readId: 99 });
 
-  return () => {
-    globalThis.fetch = real;
-    status.value = previous;
-    chatOpen.value = false;
-    chatCommands.value = null;
-    chatMessages.value = [];
-    chatReadId.value = 0;
-    if (saved === null) {
-      localStorage.removeItem(`${OPEN_KEY}.person_story`);
-    } else {
-      localStorage.setItem(`${OPEN_KEY}.person_story`, saved);
-    }
+    return () => {
+      globalThis.fetch = real;
+      status.value = previous;
+      chatOpen.value = false;
+      chatCommands.value = null;
+      chatMessages.value = [];
+      chatReadId.value = 0;
+      if (saved === null) {
+        localStorage.removeItem(`${OPEN_KEY}.person_story`);
+      } else {
+        localStorage.setItem(`${OPEN_KEY}.person_story`, saved);
+      }
+    };
   };
-};
 
 /** @type {StoryObj<typeof ChatPanel>} */
 export const Closed = {
@@ -663,6 +682,20 @@ export const Open = {
     const box = await within(canvasElement).findByRole('textbox');
     await waitFor(() => expect(box).toHaveFocus());
   },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const LongThread = {
+  ...Open,
+  beforeEach: dashboard(
+    true,
+    Array.from({ length: 40 }, (_, i) =>
+      message(i + 1, {
+        text: `Build ${i + 1} completed for the dashboard notification and chat layout changes.`,
+        direction: i % 2 ? 'in' : 'out',
+      })
+    )
+  ),
 };
 
 /** @type {StoryObj<typeof ChatPanel>} */
@@ -720,10 +753,11 @@ export const OpeningReducedMotion = {
     const sheet = canvas.queryByRole('dialog');
     const panel = sheet ?? canvas.getByRole('complementary', { name: 'Chat' });
     const bounds = panel.getBoundingClientRect();
-    await expect(bounds.left).toBe(sheet ? 0 : left);
-    await expect(page.getBoundingClientRect().left).toBe(
-      sheet ? left : bounds.right
-    );
+    await expect(bounds.right).toBe(document.documentElement.clientWidth);
+    await expect(bounds.top).toBe(0);
+    await expect(bounds.height).toBe(window.innerHeight);
+    await expect(bounds.width).toBe(sheet ? window.innerWidth : 448);
+    await expect(page.getBoundingClientRect().left).toBe(left);
     await expect(canvasElement.scrollWidth).toBe(canvasElement.clientWidth);
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(button()).toHaveFocus());

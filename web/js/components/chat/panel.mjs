@@ -94,7 +94,7 @@ const ResizeHandle = ({ width, onResize }) => {
     const start = event.clientX;
     /** @param {PointerEvent} move - The pointer moving */
     const onMove = move =>
-      onResize(clampWidth(width + move.clientX - start, usableWidth()));
+      onResize(clampWidth(width + start - move.clientX, usableWidth()));
     handle.setPointerCapture(event.pointerId);
 
     /** Stops following the pointer. */
@@ -110,8 +110,8 @@ const ResizeHandle = ({ width, onResize }) => {
   /** @param {KeyboardEvent} event - A key on the edge */
   const onKeyDown = event => {
     const next = {
-      ArrowLeft: width - RESIZE_STEP,
-      ArrowRight: width + RESIZE_STEP,
+      ArrowLeft: width + RESIZE_STEP,
+      ArrowRight: width - RESIZE_STEP,
       Home: MIN_WIDTH,
       End: max,
     }[event.key];
@@ -418,8 +418,8 @@ export const ChatDock = () => {
     data-open=${String(open)}
   >
     <aside class="chat-dock" aria-labelledby="chat-title">
-      ${panel}
       <${ResizeHandle} width=${width} onResize=${resize} />
+      ${panel}
     </aside>
   </div>`;
 };

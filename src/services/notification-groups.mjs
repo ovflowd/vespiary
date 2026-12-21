@@ -59,6 +59,9 @@ export const readState = (row, saved, now) => {
 const caption = (rows, now) => {
   const [row] = rows;
   let label = row.kind === 'activity' ? 'updates' : row.kind;
+  if (row.kind === 'alert') {
+    label = `alerts · ${row.title}`;
+  }
   if (row.activity === 'finished') {
     label = 'jobs finished';
   }
@@ -87,7 +90,9 @@ export const groupNotices = (rows, state, now) => {
       continue;
     }
     let id = row.key;
-    if (!actionable(row) && row.kind !== 'job') {
+    if (row.sourceNode) {
+      id = JSON.stringify([row.kind, row.sourceNode.id, row.severity]);
+    } else if (!actionable(row) && row.kind !== 'job') {
       id = JSON.stringify([
         row.kind,
         row.activity,
@@ -95,7 +100,13 @@ export const groupNotices = (rows, state, now) => {
         new Date(row.at).toDateString(),
       ]);
     } else if (row.kind === 'alert') {
-      id = JSON.stringify([row.title, row.detail, row.severity]);
+      id = JSON.stringify([
+        row.title,
+        row.detail,
+        row.severity,
+        row.path,
+        row.projectId,
+      ]);
     }
     const group = groups.get(id) ?? [];
     group.push(row);
@@ -128,14 +139,17 @@ export const feedOf = (rows, state, muted, now) => {
         (!muted.has(row.kind) && (actionable(row) || ++informational <= limit))
     )
     .map(group => {
-      const [row, ...earlier] = group;
-      const expand = !actionable(row) && earlier.length;
+      const [{ sourceNode, ...row }, ...earlier] = group;
+      const expand = earlier.length > 0;
+      const summary = sourceNode
+        ? `${group.length} security alerts on ${sourceNode.name}`
+        : caption(group, now);
       return {
         ...row,
         actionable: actionable(row),
         read: group.every(entry => state.get(entry.key) === -1),
         occurrences: group.length,
-        summary: expand ? caption(group, now) : undefined,
+        summary: expand ? summary : undefined,
         history: expand
           ? earlier.map(({ key, title, detail, path, at }) => ({
               key,

@@ -251,7 +251,10 @@ const sectionSearch = (section, tab) => ({
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const search = await canvas.findByRole('searchbox');
-    const selected = await canvas.findByRole('tab', { selected: true });
+    const panel = await canvas.findByRole('tabpanel', {
+      name: new RegExp(section, 'i'),
+    });
+    const selected = await within(panel).findByRole('tab', { selected: true });
     await expect(selected.id).toBe(`tab-${section}-${tab}`);
     for (const letter of section) {
       await userEvent.type(search, letter);
@@ -378,9 +381,9 @@ export const OrchestratorResetPending = resetPending(
 /** @type {StoryObj<typeof SettingsPage>} */
 export const Dashboard = {
   play: async ({ canvas }) => {
-    const link = await canvas.findByRole('link', { name: 'Dashboard' });
-    await expect(link).toHaveAttribute('href', '#/settings/dashboard');
-    navigate('/settings/dashboard', { replace: true });
+    const tab = await canvas.findByRole('tab', { name: 'Dashboard' });
+    await userEvent.click(tab);
+    await expect(location.value.path).toBe('/settings/dashboard');
     const count = await canvas.findByRole('spinbutton', {
       name: 'Live activity events',
     });

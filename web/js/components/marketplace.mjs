@@ -36,7 +36,7 @@ export const changeFilter = key => value => {
   const next = new URLSearchParams(query);
   if (key !== 'node') {
     next.delete('limit');
-    next.delete('modelpage');
+    next.delete('page');
   }
   if (value) {
     next.set(key, value);
@@ -90,7 +90,7 @@ export const browseQuery = (raw, categories, filters) => {
     if (
       key === 'q' ||
       key === 'node' ||
-      (['limit', 'modelpage', 'modelsize'].includes(key) &&
+      (['limit', 'page', 'rows'].includes(key) &&
         /^[1-9][0-9]{0,5}$/.test(value)) ||
       (key === 'category' && Object.hasOwn(categories, value)) ||
       (Object.hasOwn(filters, key) && Object.hasOwn(filters[key].values, value))
@@ -151,7 +151,7 @@ const showMore = limit => event => {
 /** @param {Controls} props - Search and dropdown choices */
 const BrowseControls = ({ query, filters, compact, count }) => html`
   <${FilterBar}
-    summary=${html`<span class="small muted" aria-live="polite">${count}</span>`}
+    summary=${html`<span class="page-count" aria-live="polite">${count}</span>`}
   >
     <${SearchField}
       label=${compact ? html`<span class="sr-only">Search models</span>` : 'Search'}
@@ -197,7 +197,7 @@ const ActiveFilters = ({ query, filters, categories, categoryLabel, path }) => {
   return html`
     ${
       active.length > 0 &&
-      html`<div class="row">
+      html`<div class="row control-row" data-size="small">
         ${active.map(([key, filter]) => {
           const value = query.get(key) ?? '';
           const label = `${filter.label} · ${key === 'q' ? value : filter.values[value]}`;
@@ -210,7 +210,7 @@ const ActiveFilters = ({ query, filters, categories, categoryLabel, path }) => {
             ${label} ×
           </button>`;
         })}
-        <a href=${href(path)}>Clear filters</a>
+        <a class="button ghost" href=${href(path)}>Clear filters</a>
       </div>`
     }
   `;
@@ -244,8 +244,7 @@ export const Marketplace = ({
 }) => {
   const query = browseQuery(raw, categories, filters);
   const results = browse(items, query);
-  // The model catalogue already uses size for its download filter.
-  const page = useRecords(results, 'model', loading || !paginated);
+  const page = useRecords(results, '', loading || !paginated);
   const limit = Math.max(12, Number(query.get('limit')));
   const shown = paginated ? page.items.length : Math.min(limit, results.length);
   const total = results.length;
@@ -303,7 +302,7 @@ export const MarketplaceDetail = ({ item, action, metadata, children }) =>
             >
           </div>
         </div>
-        <div class="row">${action}</div>
+        <div class="row control-row">${action}</div>
       </div>
       <div class="row">
         <${Badge}>${item.kindLabel ?? item.category}<//><${Tags} item=${item} />

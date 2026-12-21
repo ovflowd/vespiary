@@ -6,14 +6,10 @@ import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { SelectField, TextField } from '../fields.mjs';
+import { ModelPicker } from '../model-popover.mjs';
 import { FormFooter } from './form-footer.mjs';
 
 /** @import { AuthKind, Markup, ProviderInfo } from '../../types.d.ts' */
-
-const PROVIDER_OPTIONS = ACCOUNT_PROVIDERS.map(item => ({
-  value: item.id,
-  label: item.label,
-}));
 
 /**
  * A provider that takes accounts, by id, else the first one.
@@ -120,11 +116,14 @@ const ProviderAndKind = ({
   error,
 }) =>
   html`<div class="form-grid">
-      <${SelectField}
+      <${ModelPicker}
+        summary
+        providerOnly
+        account
         label="Provider"
-        value=${provider}
-        onChange=${setProvider}
-        options=${PROVIDER_OPTIONS}
+        provider=${provider}
+        value=""
+        onProvider=${setProvider}
       />
       <${SelectField}
         label="Credential"

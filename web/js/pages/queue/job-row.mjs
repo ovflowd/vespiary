@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import { AgentLabel } from '../../components/agent-label.mjs';
 import { AutopilotBadge, loopLabel } from '../../components/autopilot.mjs';
 import { CiChip } from '../../components/ci.mjs';
 import { JobActions } from '../../components/job-actions.mjs';
 import { PriorityBadge } from '../../components/job-priority.mjs';
 import { MergeBadge } from '../../components/merge-badge.mjs';
+import { JobModelButton } from '../../components/model-picker.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
 import { JobTitle } from '../../components/truncated-text.mjs';
 import { Badge, StateBadge, Time } from '../../components/ui.mjs';
@@ -123,7 +123,7 @@ export const JobRow = ({ job, active, project, reload, selected, onSelect }) =>
       />
     </td>
     <td class="small job-agent">
-      <${AgentLabel} agent=${job} />
+      <${JobModelButton} key=${job.id} job=${job} reload=${reload} />
     </td>
     <td class="small nowrap">
       <${Time} at=${active ? job.createdAt : job.finishedAt} />

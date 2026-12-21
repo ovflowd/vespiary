@@ -107,12 +107,13 @@ const SelectAll = ({ list, selection }) => {
  * The jobs table of a view; the history's rows can be picked.
  *
  * @param
- * {{ active: boolean, busy:boolean, list: any[], projects: any[], reload: () => void, selection?: Selection }}
+ * {{ footer?: Markup, active: boolean, busy:boolean, list: any[], projects: any[], reload: () => void, selection?: Selection }}
  * props - Whether the active view is shown, the jobs, the projects, a reload
  * and, in the history, the selection
  * @returns {Markup} The table
  */
 export const JobsTable = ({
+  footer,
   active,
   busy,
   list,
@@ -123,6 +124,7 @@ export const JobsTable = ({
   const byId = new Map(projects.map(item => [item.id, item]));
 
   return html`<${DataTable}
+    footer=${footer}
     busy=${busy}
     detail
     card=${true}
@@ -247,14 +249,15 @@ const JobsPanel = ({ query, jobs, projects, selection }) => {
       /><//>`}
     >
       <${JobsTable}
+        footer=${jobs.footer}
         busy=${jobs.loading}
         active=${active}
         list=${list}
         projects=${projects}
         reload=${jobs.reload}
         selection=${selection}
-      /> <//
-    >${jobs.footer}
+      />
+    <//>
   </div>`;
 };
 

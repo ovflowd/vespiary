@@ -17,10 +17,26 @@ import { newSubmitState, useSubmit } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { FormActions, FormLock } from './fields.mjs';
 import { Icon } from './icons.mjs';
+import { Tooltip } from './tooltip.mjs';
 import { usePrefixedId } from './ui.mjs';
 
 /** @import { Signal } from '@preact/signals' */
 /** @import { ConfirmOptions, ConfirmRequest, Markup, Submission } from '../types.d.ts' */
+
+const DismissGuard = createContext(
+  /** @type {((close: () => void) => Promise<void>) | null} */ (null)
+);
+
+/** @param {{onCancel:()=>void, children:Markup}} props - Footer cancellation inside or outside a modal */
+export const CancelButton = ({ onCancel, children }) => {
+  const guard = useContext(DismissGuard);
+  return html`<button
+    type="button"
+    onClick=${guard ? () => guard(onCancel) : onCancel}
+  >
+    ${children}
+  </button>`;
+};
 
 const DialogPending = createContext(
   /** @type {Signal<boolean> | null} */ (null)
@@ -116,9 +132,10 @@ const LOCKED_FORM = '.form-lock:disabled';
  * Tracks nested forms that can change their lock without re-rendering the modal.
  * @param {{ current: HTMLDialogElement | null }} ref - The modal element
  * @param {boolean} open - Whether content is mounted
- * @returns {boolean} Whether a form has locked its controls
+ * @returns {{locked:boolean,editing:boolean}} Nested form state
  */
 const useDialogFormLock = (ref, open) => {
+  const [editing, setEditing] = useState(false);
   const [locked, setLocked] = useState(false);
 
   useLayoutEffect(() => {
@@ -128,7 +145,10 @@ const useDialogFormLock = (ref, open) => {
     }
 
     /** Updates the header after a nested form changes. */
-    const sync = () => setLocked(Boolean(dialog.querySelector(LOCKED_FORM)));
+    const sync = () => {
+      setLocked(Boolean(dialog.querySelector(LOCKED_FORM)));
+      setEditing(Boolean(dialog.querySelector('.md-editor[data-document]')));
+    };
     const observer = new MutationObserver(sync);
     observer.observe(dialog, {
       subtree: true,
@@ -140,7 +160,7 @@ const useDialogFormLock = (ref, open) => {
     return () => observer.disconnect();
   }, [open]);
 
-  return locked;
+  return { locked, editing };
 };
 
 /**
@@ -169,40 +189,60 @@ const ModalBody = ({ header, children, onSubmit, busy }) => {
   </form>`;
 };
 
-/**
- * Modal on the native <dialog> element: focus is trapped and Escape closes it,
- * natively.
- *
- * @param
- * {{ open: boolean, title: Markup, onClose: () => void, children: Markup, wide?: boolean | 'full', onSubmit?: (event: SubmitEvent) => void, keepMounted?: boolean, busy?: boolean, actions?: Markup, focusTitle?: boolean, focusClose?: boolean, class?: string }}
- * props - Whether it is open, its title, close handler, content, width
- * (`full` for nearly the whole screen), `onSubmit` to make the body a form,
- * `busy` to lock that form during saves,
- * small buttons beside the title, `focusTitle` to focus the title on open
- * instead of the first control, for a dialog whose first control is a link
- * or a copy button that should not look picked, `focusClose` to start on Close,
- * `keepMounted` to preserve form state on close, and extra classes
- * @returns {Markup} The dialog element
- */
-export const Modal = ({
-  open,
-  title,
-  onClose,
-  children,
-  wide,
-  onSubmit,
-  busy,
-  actions,
-  focusTitle,
-  focusClose,
-  keepMounted,
-  class: extra,
-}) => {
-  const ref = useRef(/** @type {HTMLDialogElement | null} */ (null));
-  const [pending] = useState(() => signal(false));
-  const titleId = usePrefixedId('dialog');
-  const formLocked = useDialogFormLock(ref, open);
+/** @param {{current:HTMLDialogElement|null}} ref - Dialog
+ * @param {boolean} open - Open state
+ * @param {boolean} editing - Contains a document
+ * @param {{size?:string,actions?:Markup}} props - Size and actions */
+const useDimensions = (ref, open, editing, { size, actions }) => {
+  const [expanded, setExpanded] = useState(false);
+  const normal = size ?? (editing ? 'xl' : undefined);
+  const fullscreen = expanded
+    ? normal !== 'fullscreen'
+    : normal === 'fullscreen';
+  const restored = normal === 'fullscreen' ? 'xl' : normal;
+  const dimension = fullscreen ? 'fullscreen' : restored;
+  const toggle = fullscreen ? 'Exit fullscreen' : 'Fullscreen';
+  const dirty = useRef(false);
+  useLayoutEffect(() => {
+    dirty.current = false;
+    setExpanded(false);
+    const dialog = ref.current;
+    /** A successful save starts a fresh draft. */
+    const saved = () => {
+      dirty.current = false;
+    };
+    /** Track toolbar and chip changes as well as native edits. */
+    const changed = () => {
+      dirty.current = true;
+    };
+    dialog?.addEventListener('draftchange', changed);
+    dialog?.addEventListener('draftsaved', saved);
+    return () => {
+      dialog?.removeEventListener('draftsaved', saved);
+      dialog?.removeEventListener('draftchange', changed);
+    };
+  }, [open]);
 
+  const controls =
+    editing || size
+      ? html`${actions}<${Tooltip} content=${toggle} toggleOnClick=${false}
+            ><button
+              type="button"
+              class="small icon ghost"
+              aria-label=${toggle}
+              onClick=${() => setExpanded(!expanded)}
+            >
+              <${Icon} name=${fullscreen ? 'minimize' : 'maximize'} /></button
+          ><//>`
+      : actions;
+  return { controls, dimension, dirty };
+};
+
+/** @param {{current:HTMLDialogElement|null}} ref - Dialog
+ * @param {boolean} open - Requested state
+ * @param {string} titleId - Title target
+ * @param {boolean} [focusTitle] - Start on the heading */
+const useModalFocus = (ref, open, titleId, focusTitle) => {
   useLayoutEffect(() => {
     const dialog = ref.current;
     if (open && dialog?.isConnected && !dialog.open) {
@@ -216,31 +256,95 @@ export const Modal = ({
       dialog.close();
     }
   }, [open]);
+};
+/** Ask before abandoning an edited document. */
+const confirmDiscard = () =>
+  confirmAction({
+    title: 'Discard unsaved changes?',
+    body: 'Your draft will be lost.',
+    confirmLabel: 'Discard',
+    dismissLabel: 'Keep editing',
+    danger: true,
+  });
 
-  /** Dismisses the dialog when its submission allows it. */
-  const dismiss = () => {
+/**
+ * Modal on the native <dialog> element: focus is trapped and Escape closes it,
+ * natively.
+ *
+ * @param
+ * {{ open: boolean, title: Markup, onClose: () => void, children: Markup, size?:'sm'|'md'|'lg'|'xl'|'fullscreen',wide?: boolean | 'full', onSubmit?: (event: SubmitEvent) => void, keepMounted?: boolean, busy?: boolean, actions?: Markup, focusTitle?: boolean, focusClose?: boolean, class?: string }}
+ * props - Whether it is open, its title, close handler, content, width
+ * (`full` for nearly the whole screen), `onSubmit` to make the body a form,
+ * `busy` to lock that form during saves,
+ * small buttons beside the title, `focusTitle` to focus the title on open
+ * instead of the first control, for a dialog whose first control is a link
+ * or a copy button that should not look picked, `focusClose` to start on Close,
+ * `keepMounted` to preserve form state on close, and extra classes
+ * @returns {Markup} The dialog element
+ */
+export const Modal = props => {
+  const { open, onClose, wide, busy, focusTitle } = props;
+  const ref = useRef(/** @type {HTMLDialogElement | null} */ (null));
+  const [pending] = useState(() => signal(false));
+  const titleId = usePrefixedId('dialog');
+  const { locked: formLocked, editing } = useDialogFormLock(ref, open);
+  const { controls, dimension, dirty } = useDimensions(
+    ref,
+    open,
+    editing,
+    props
+  );
+  useModalFocus(ref, open, titleId, focusTitle);
+  /** @param {()=>void} close - Dismissal requested by the header or footer */
+  const guard = async close => {
     if (!busy && !pending.peek() && !ref.current?.querySelector(LOCKED_FORM)) {
-      onClose();
+      const retained = ref.current?.querySelector('[data-draft-retained]');
+      if (editing && dirty.current && !retained) {
+        const discard = await confirmDiscard();
+        if (!discard) {
+          return;
+        }
+      }
+      close();
     }
   };
+  /** Close from the header or Escape. */
+  const dismiss = () => guard(onClose);
   const header = html`<${DialogHeader}
-    ...${{ title, titleId, actions, focusTitle, focusClose, pending: busy || formLocked || pending.value, dismiss }}
+    ...${{ title: props.title, titleId, actions: controls, focusTitle, focusClose: props.focusClose, pending: busy || formLocked || pending.value, dismiss }}
   />`;
 
   /** @param {Event} event - A request to close the dialog */
   const cancel = event => {
     event.preventDefault();
-    dismiss();
+    void dismiss();
   };
 
   return html`<dialog
     ref=${ref}
-    class=${classes(wide && 'wide', wide === 'full' && 'full', extra)}
+    data-size=${dimension}
+    onInput=${() => {
+      dirty.current = true;
+    }}
+    class=${classes(wide && 'wide', wide === 'full' && 'full', props.class)}
     aria-labelledby=${titleId}
     onClose=${() => open && ref.current?.isConnected && !ref.current.open && dismiss()}
     onCancel=${cancel}
   >
-    ${open || keepMounted ? html`<${DialogPending.Provider} value=${pending}><${ModalBody} header=${header} onSubmit=${onSubmit} busy=${busy}>${children}<//><//>` : null}
+    ${
+      open || props.keepMounted
+        ? html`<${DialogPending.Provider} value=${pending}
+            ><${DismissGuard.Provider} value=${guard}
+              ><${ModalBody}
+                header=${header}
+                onSubmit=${props.onSubmit}
+                busy=${busy}
+                >${props.children}<//
+              ><//
+            ><//
+          >`
+        : null
+    }
   </dialog>`;
 };
 
@@ -253,7 +357,7 @@ export const Modal = ({
  */
 export const DialogActions = ({ onCancel, label, disabled }) =>
   html`<${FormActions}>
-    <button type="button" onClick=${onCancel}>Cancel</button>
+    <${CancelButton} onCancel=${onCancel}>Cancel<//>
     <button type="submit" class="primary" disabled=${disabled}>${label}</button>
   <//>`;
 

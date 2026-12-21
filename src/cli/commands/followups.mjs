@@ -11,8 +11,9 @@ export function registerFollowupCommands(io, program) {
   const command = program
     .command('followups')
     .description('inspect or manage review follow-ups')
-    .argument('<action>', 'ls, show, dismiss, export or metrics')
+    .argument('<action>', 'ls, show, dismiss, job, export or metrics')
     .argument('[id]', 'follow-up ID')
+    .option('--reason <text>', 'dismissal reason')
     .option('--issue', 'create an issue on the project’s connected git host')
     .option('--dismissed', 'include dismissed follow-ups')
     .option('--after <id>', 'list the page after this ID');
@@ -30,6 +31,8 @@ export function registerFollowupCommands(io, program) {
     }
     const result = await execute(client, action, path, {
       query,
+      reason: ctx.opts.reason,
+      ids: id?.split(',') ?? [],
       issue: Boolean(ctx.opts.issue),
     });
     ctx.out.result(result, value =>
@@ -41,8 +44,8 @@ export function registerFollowupCommands(io, program) {
 /** @param {Awaited<ReturnType<import('../types.d.ts').CommandContext['client']>>} client - API
  * @param {string} action - Subcommand
  * @param {string} path - Encoded record route
- * @param {{query:URLSearchParams,issue:boolean}} options - Listing and export options */
-function execute(client, action, path, { query, issue }) {
+ * @param {{query:URLSearchParams,reason?:string,ids:string[],issue:boolean}} options - Listing and export options */
+function execute(client, action, path, { query, reason, ids, issue }) {
   switch (action) {
     case 'metrics':
       return client.get('/review/metrics');
@@ -50,11 +53,13 @@ function execute(client, action, path, { query, issue }) {
       return client.get(`/followups?${query}`);
     case 'show':
       return client.get(path);
+    case 'job':
+      return client.post('/followups/job', { ids });
     case 'dismiss':
-      return client.post(`${path}/dismiss`, {});
+      return client.post(`${path}/dismiss`, { reason });
     case 'export':
       return client.post(`${path}/export`, { issue });
     default:
-      throw invalid('Expected ls, show, dismiss, export or metrics');
+      throw invalid('Expected ls, show, dismiss, job, export or metrics');
   }
 }

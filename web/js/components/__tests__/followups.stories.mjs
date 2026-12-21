@@ -1,9 +1,9 @@
 import { useState } from 'preact/hooks';
-import { expect, spyOn } from 'storybook/test';
+import { expect, spyOn, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
-import { FollowupsPage } from '../../pages/followups.mjs';
+import { FollowupsList, FollowupsPage } from '../../pages/followups.mjs';
 
 export default {
   title: 'Jobs/ReviewFollowups',
@@ -13,6 +13,9 @@ export default {
 const item = {
   id: 'a'.repeat(64),
   project: 'Dashboard',
+  projectId: 'web',
+  createdAt: Date.now() - 3600000,
+  canExport: true,
   workId: 'j_work',
   reviewId: 'j_review',
   rule: 'concurrent-actors',
@@ -84,8 +87,142 @@ export const RouteNavigation = {
       ['link', 'All follow-ups', item.finding.suggestion],
     ]) {
       await userEvent.click(canvas.getByRole(role, { name: label }));
-      const finding = await canvas.findByText(expected);
+      const finding = await canvas.findByText(expected, { selector: 'button' });
       await expect(finding).toBeVisible();
+    }
+  },
+};
+
+/** @param {any[]} items - Example findings */
+const list = items =>
+  html`<${FollowupsList}
+    items=${items}
+    refresh=${() => {}}
+    admin
+    review=${{ enabled: false, convergence: 'strict' }}
+  />`;
+export const Empty = { render: () => list([]) };
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const Many = {
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByLabelText('Select page'));
+    await expect(canvas.getByText('25 selected')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Next' }));
+    await expect(canvas.queryByText('25 selected')).toBeNull();
+    await userEvent.click(canvas.getByLabelText('Select page'));
+    await expect(canvas.getByText('3 selected')).toBeVisible();
+  },
+
+  render: () =>
+    list(
+      Array.from({ length: 28 }, (_, index) => ({
+        ...item,
+        id: String(index),
+        workTitle: 'Improve draft recovery',
+        finding: {
+          ...item.finding,
+          class: index % 2 ? 'draft-loss' : 'stale-write',
+          location: { ...item.finding.location, line: index + 1 },
+        },
+      }))
+    ),
+};
+export const NoGitHost = {
+  render: () => list([{ ...item, canExport: false }]),
+};
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const Dismissed = {
+  render: () =>
+    list([
+      {
+        ...item,
+        dismissedAt: Date.now(),
+        dismissedBy: 'owner',
+        dismissalReason: 'Already covered',
+      },
+    ]),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Dismissed (1)' })
+    );
+    await userEvent.click(canvas.getByText(item.finding.suggestion));
+    await expect(canvas.getByText(/Already covered/)).toBeVisible();
+  },
+};
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const Exported = {
+  render: () =>
+    list([
+      { ...item, issueUrl: 'https://github.com/example/dashboard/issues/1' },
+    ]),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Exported (1)' }));
+    await expect(canvas.getByText('Exported issue')).toBeVisible();
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const DismissalDrafts = {
+  render: Many.render,
+  play: async ({ canvas, userEvent }) => {
+    const search = canvas.getByLabelText('Search');
+    const select = (/** @type {number} */ line) =>
+      userEvent.click(canvas.getByLabelText(`Select editor.mjs:${line}`));
+    const click = (/** @type {string} */ name) =>
+      userEvent.click(canvas.getByRole('button', { name }));
+    const reason = () =>
+      canvas.getByRole('textbox', { name: 'Reason (optional)' });
+    for (const [scenario, navigate] of /** @type {const} */ ([
+      [
+        'filter',
+        async () => {
+          await userEvent.type(search, 'no-match');
+          await expect(canvas.queryByText('Select page')).toBeNull();
+          await userEvent.clear(search);
+        },
+      ],
+      [
+        'pagination',
+        async () => {
+          await click('Next');
+          await click('Previous');
+        },
+      ],
+      [
+        'selection',
+        async () => {
+          await select(2);
+          await click('Clear selection');
+          await select(2);
+        },
+      ],
+    ])) {
+      const bulk = scenario === 'selection';
+      if (bulk) {
+        await select(1);
+      }
+      const open = async () => {
+        const container = bulk
+          ? canvas.getByRole('group', { name: 'Bulk actions' })
+          : canvas
+              .getByLabelText(
+                `Select editor.mjs:${scenario === 'pagination' ? 2 : 1}`
+              )
+              .closest('tr');
+        await userEvent.click(
+          within(/** @type {HTMLElement} */ (container)).getByRole('button', {
+            description: 'Dismiss',
+          })
+        );
+      };
+      await open();
+      await expect(reason()).toHaveValue('');
+      await userEvent.type(reason(), scenario);
+      await userEvent.keyboard('{Escape}');
+      await navigate();
+      await open();
+      await expect(reason()).toHaveValue(scenario);
+      await userEvent.keyboard('{Escape}');
     }
   },
 };

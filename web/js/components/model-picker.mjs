@@ -1,15 +1,18 @@
 import { useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
+import { FINISHED_STATES } from '../lib/constants.mjs';
 import { useResource, useSubmit } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { isAdmin } from '../lib/rights.mjs';
+import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { loadSection, patchSection } from '../lib/settings.mjs';
 import { toast, toastError } from '../lib/toast.mjs';
+import { useModelName } from './agent-label.mjs';
 import { ActionButton } from './buttons.mjs';
 import { DialogActions, Modal } from './dialog.mjs';
-import { ChipsField } from './fields.mjs';
+import { IntegrationIcon } from './integration-icon.mjs';
 import { ModelPicker } from './model-popover.mjs';
+import { Tooltip } from './tooltip.mjs';
 
 export { ModelPicker };
 
@@ -65,12 +68,17 @@ export const saveProjectModel = (project, provider, next) => {
 
 /**
  * @param {any} job - Queued job
- * @param {()=>void} reload - Refresh the queue after a write
+ * @param {(()=>void)|undefined} reload - Refresh the queue after a write
  */
 const useJobTarget = (job, reload) => {
+  const [committed, remember] = useState(/** @type {any} */ (null));
+  const current =
+    committed?.source === job ? { ...job, ...committed.selection } : job;
   const [project, scope] = useState(false);
-  const [provider, select] = useState(job.provider);
-  const [saved, update] = useState(/** @type {Selection|null} */ (null));
+  const [jobProvider, selectJob] = useState(job.provider);
+  const [projectProvider, selectProject] = useState(job.provider);
+  const provider = project ? projectProvider : jobProvider;
+  const [draft, update] = useState(/** @type {Selection|null} */ (null));
 
   const defaults = useResource(
     async () =>
@@ -79,76 +87,127 @@ const useJobTarget = (job, reload) => {
         : null,
     [project, job.projectId]
   );
-  const target =
-    saved ??
-    selection(project ? defaults.data?.providerOverrides?.[provider] : job);
+  const target = project
+    ? selection(defaults.data?.providerOverrides?.[provider])
+    : (draft ?? selection(current));
   /**
    * @param {Selection} next - Model and effort
-   * @param {string} [agent] - New provider for an unpinned job
    */
-  const save = async (next, agent = provider) => {
+  const save = async next => {
     if (project) {
       try {
-        const updated = await saveProjectModel(defaults.data, agent, next);
+        const updated = await saveProjectModel(defaults.data, provider, next);
         defaults.replace(updated);
       } catch (error) {
         await defaults.reload();
         throw error;
       }
     } else {
-      const resolved = await saveJobModel(job.id, agent, next);
-      update(resolved);
-      reload();
-    }
-    select(agent);
-  };
-  /** @param {string} id - New provider for the active scope */
-  const switchProvider = async id => {
-    if (project) {
-      select(id);
-      update(null);
-    } else {
-      await save({ model: null, effort: null }, id);
+      const resolved = await saveJobModel(job.id, provider, next);
+      remember({ source: job, selection: { provider, ...resolved } });
+      reload?.();
     }
   };
-  /** @param {boolean} active - Edit project defaults */
-  const reset = active => {
-    scope(active);
+  /** @param {string} id - New job provider */
+  const switchJobProvider = id => {
+    selectJob(id);
+    update(selection(null));
+  };
+  /** Start each editing session with the current job in both scopes. */
+  const reset = () => {
+    scope(false);
     update(null);
-    select(job.provider);
+    selectJob(current.provider);
+    selectProject(current.provider);
   };
   return {
+    current,
     provider,
     project,
     defaults,
     target,
-    save,
-    switchProvider,
+    apply: project ? save : update,
+    confirm: project ? undefined : () => save(target),
+    switchProvider: project ? selectProject : switchJobProvider,
+    scope,
     reset,
   };
 };
 
-/**
- * @param {{job:any,reload:()=>void,denied?:string|null,showRef?:import('preact').RefObject<(() => void) | null>}} props - Queue control
- * @returns {Markup} Queued job and optional project preference
+/** @param {any} job - Job snapshot
+ * @returns {string|null} Explanation for unavailable edits
  */
-export const JobModelButton = ({ job, reload, denied, showRef }) => {
-  const { provider, project, defaults, target, save, switchProvider, reset } =
-    useJobTarget(job, reload);
+const jobRestriction = job => {
+  if (FINISHED_STATES.includes(job.state)) {
+    return 'Read-only';
+  }
+  if (job.state !== 'queued') {
+    return 'Cannot change: job already running';
+  }
+  return deniedReason('queue', { id: job.projectId });
+};
+
+/** @param {any} job - Configured or reported model
+ */
+const useJobLabel = job => {
+  const reported = FINISHED_STATES.includes(job.state) && job.metadata?.model;
+  const model = reported || job.model || '';
+  const name = useModelName(job.provider, model) || 'Provider default';
+  const label = [name, job.effort].filter(Boolean).join(' ');
+  const detail = [
+    job.provider,
+    model,
+    job.accountId,
+    job.metadata?.fallback?.reason,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const content = html`<${IntegrationIcon}
+      kind=${job.provider}
+      group="agent"
+      size="small"
+    />
+    <span class="agent-model truncate">${name}</span>${' '}
+    ${job.effort && html`<span class="agent-effort" data-effort=${job.effort}>${job.effort}</span>`}`;
+  return { content, label, detail };
+};
+
+/**
+ * @param {{job:any,reload?:()=>void}} props - Job and refresh callback
+ * @returns {Markup} Job selection and optional project preference
+ */
+export const JobModelButton = ({ job: source, reload }) => {
+  const editor = useJobTarget(source, reload);
+  const { current: job, project, defaults, target, reset } = editor;
+  const { content, label, detail } = useJobLabel(job);
+  const reason = jobRestriction(job);
+  if (reason) {
+    return html`<${Tooltip} content=${`${reason} · ${detail}`}
+      ><button
+        type="button"
+        class="agent-label"
+        aria-disabled="true"
+        aria-label=${`${label} · ${reason}`}
+      >
+        ${content}
+      </button><//
+    >`;
+  }
   return html`<${ModelPicker}
-    label=${`Model of ${job.title}`}
-    denied=${denied}
-    showRef=${showRef}
-    onProvider=${job.accountId ? undefined : switchProvider}
+    label=${`Model of ${job.title} · ${label}`}
+    detail=${detail}
+    triggerContent=${content}
+    confirm=${editor.confirm}
+    onProvider=${job.accountId ? undefined : editor.switchProvider}
     role=${job.mode === 'ro' ? 'research' : 'swarm'}
-    provider=${provider}
+    provider=${editor.provider}
     node=${project ? '' : job.nodeAffinity}
     labels=${project ? defaults.data?.labels : job.labels}
     value=${target.model ?? ''}
     effort=${target.effort}
-    apply=${save}
+    apply=${editor.apply}
     pending=${project && !defaults.data}
-    onOpen=${() => reset(false)}
+    onOpen=${reset}
   >
     ${
       job.projectId &&
@@ -160,7 +219,7 @@ export const JobModelButton = ({ job, reload, denied, showRef }) => {
               type="button"
               class="small"
               aria-pressed=${project === Boolean(i)}
-              onClick=${() => reset(Boolean(i))}
+              onClick=${() => editor.scope(Boolean(i))}
             >
               ${title}
             </button>`
@@ -170,6 +229,47 @@ export const JobModelButton = ({ job, reload, denied, showRef }) => {
     ${defaults.error && html`<span class="error">${defaults.error.message}</span>`}
   <//>`;
 };
+
+/** Ordered defaults shared by provider settings and the integration card.
+ * @param {{provider:string,values:string[],onChange:(models:string[])=>void}} props - Provider preferences
+ */
+export const PreferenceList = ({ provider, values = [], onChange }) =>
+  html`<fieldset class="form">
+    <legend>Preferred models</legend>
+    <small
+      >The first is the default for new jobs. Remove and add again to move a
+      model to the end.</small
+    >
+    ${values.map(
+      (value, index) =>
+        html`<div class="actions">
+          <${ModelPicker}
+            summary
+            provider=${provider}
+            value=${value}
+            label=${`Preference ${index + 1}`}
+            onInput=${(/** @type {string} */ model) => onChange(model ? values.with(index, model) : values.toSpliced(index, 1))}
+          />
+          <button
+            type="button"
+            onClick=${() => onChange(values.toSpliced(index, 1))}
+          >
+            Remove ${index + 1}
+          </button>
+        </div>`
+    )}
+    <${ModelPicker}
+      provider=${provider}
+      value=""
+      label="Add preferred model"
+      triggerContent="Add preferred model"
+      onInput=${(/** @type {string} */ model) => {
+        if (model && !values.includes(model)) {
+          onChange([...values, model]);
+        }
+      }}
+    />
+  </fieldset>`;
 
 /**
  * Edit just this agent's ordered preferences with a settings version check.
@@ -215,9 +315,8 @@ export const PreferredModels = ({ provider }) => {
       onSubmit=${form.onSubmit}
       busy=${form.busy}
     >
-      <${ChipsField}
-        label="Preferred models"
-        hint="The first is the default for new jobs. Remove and add again to move a model to the end."
+      <${PreferenceList}
+        provider=${provider}
         values=${values}
         onChange=${setValues}
       />
@@ -227,10 +326,10 @@ export const PreferredModels = ({ provider }) => {
 
 /**
  * Edit a single provider target, clearing incompatible choices together.
- * @param {{target:any,onChange:(next:any)=>void,node?:string,fixed?:boolean,role?:ProviderRole}} props - Target and edit handler
+ * @param {{target:any,onChange:(next:any)=>void,node?:string,role?:ProviderRole}} props - Target and edit handler
  * @returns {Markup} Target fields
  */
-export const TargetFields = ({ target, onChange, node, fixed, role }) =>
+export const TargetFields = ({ target, onChange, node, role }) =>
   html`<${ModelPicker}
     summary
     role=${role}
@@ -238,7 +337,7 @@ export const TargetFields = ({ target, onChange, node, fixed, role }) =>
     provider=${target.provider}
     value=${target.model ?? ''}
     effort=${target.effort}
-    onProvider=${fixed ? undefined : (/** @type {string} */ provider) => onChange({ ...target, provider, model: null, effort: null })}
+    onProvider=${(/** @type {string} */ provider) => onChange({ ...target, provider, model: null, effort: null })}
     apply=${(/** @type {Selection} */ next) => onChange({ ...target, ...next })}
   />`;
 

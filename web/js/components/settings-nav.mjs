@@ -4,6 +4,7 @@ import { html } from '../lib/html.mjs';
 import { humanize } from '../lib/settings-labels.mjs';
 import { matchSummary } from '../lib/settings-search.mjs';
 import { useDraftBadges } from '../lib/use-draft-form.mjs';
+import { Tabs } from './tabs.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import { SettingsMatches } from '../lib/settings-search.mjs' */
@@ -93,50 +94,45 @@ export const SettingsSearch = ({ query, onQuery, matches }) => {
 };
 
 /**
- * The settings sections, only those a search matched while there is one,
+ * The settings sections, the open section and those a search matched,
  * each with how many of its settings match.
  *
  * @param
- * {{ names: string[], current: string, matches: SettingsMatches | null, link: (section: string) => string }}
- * props - Section names, the open one, what a search matched, and the link
- * of a section
+ * {{ names: string[], current: string, matches: SettingsMatches | null, onChange: (section: string) => void }}
+ * props - Section names, the open one, what a search matched, and the selection handler
  * @returns {Markup} The navigation, or a note when nothing matches
  */
-export const SettingsNav = ({ names, current, matches, link }) => {
+export const SettingsNav = ({ names, current, matches, onChange }) => {
   const dirty = useDraftBadges('settings');
-  if (matches?.sections.size === 0) {
-    return html`<p class="small muted settings-no-match">
-      Nothing here matches. To list every key, run
-      <code>vespiary config get</code>.
-    </p>`;
-  }
-
-  const shown = matches
-    ? names.filter(name => matches.sections.has(name))
-    : names;
-
-  return html`<nav aria-label="Settings sections">
-    <ul class="nav">
-      ${shown.map(name => {
-        const count = matches?.sections.get(name)?.count ?? 0;
-
-        return html`<li>
-          <a
-            href=${link(name)}
-            aria-current=${name === current ? 'page' : undefined}
-            >${humanize(name)}${
-              count
-                ? html`<span class="count"
-                    ><span class="sr-only">, </span>${count}<span
-                      class="sr-only"
-                      >${count === 1 ? ' match' : ' matches'}</span
-                    ></span
-                  >`
-                : null
-            }${dirty(name) && html`<span class="count">Unsaved</span>`}</a
-          >
-        </li>`;
-      })}
-    </ul>
-  </nav>`;
+  const shown = names.filter(
+    name => name === current || !matches || matches.sections.has(name)
+  );
+  const tabs = shown.map(name => {
+    const count = matches?.sections.get(name)?.count ?? 0;
+    const label = humanize(name);
+    const suffix = count === 1 ? ' match' : ' matches';
+    const unsaved = dirty(name);
+    const text = count ? `${label}, ${count}${suffix}` : label;
+    return {
+      id: `settings-${name}`,
+      text: unsaved ? `${text}, unsaved` : text,
+      label: html`${label}${
+        count
+          ? html`<span class="count"
+              ><span class="sr-only">, </span>${count}<span class="sr-only"
+                >${suffix}</span
+              ></span
+            >`
+          : null
+      }${unsaved && html`<span class="count">Unsaved</span>`}`,
+    };
+  });
+  return html`<${Tabs}
+      primary
+      label="Settings sections"
+      tabs=${tabs}
+      value=${`settings-${current}`}
+      onChange=${(/** @type {string} */ id) => onChange(id.slice('settings-'.length))}
+    />
+    ${matches?.sections.size === 0 ? html`<p class="small muted settings-no-match">Nothing here matches. To list every key, run <code>vespiary config get</code>.</p>` : null} `;
 };

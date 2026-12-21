@@ -11,7 +11,7 @@ import { item } from './notification-sources.mjs';
 const day = 86400000;
 const paths = new Map([
   ['ci', '/queue'],
-  ['terms', '/integrations'],
+  ['terms', '/integrations/installed'],
   ['request', '/requests'],
   ['security', '/security'],
   ['activity', '/queue'],

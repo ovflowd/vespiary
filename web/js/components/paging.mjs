@@ -118,7 +118,11 @@ export const useOlderPages = (key, first, read) => {
       return page.items.length;
     }
   );
-  return { items, paging, hasOlder: extra !== null };
+  return {
+    items,
+    paging: { ...paging, count: items.length },
+    hasOlder: extra !== null,
+  };
 };
 
 /**
@@ -135,7 +139,7 @@ const scrollRoot = marker => {
   return null;
 };
 
-/** @typedef {ReturnType<typeof usePaging>} Paging */
+/** @typedef {ReturnType<typeof usePaging> & {count?:number}} Paging */
 
 /**
  * @param {number} empty - Consecutive pages without new rows
@@ -196,6 +200,10 @@ const MoreRows = ({ grid }) =>
     ? html`<${SkeletonCard} grid=${grid} label="" />`
     : html`<${SkeletonRow} label="" />`;
 
+/** @param {number|undefined} count - Visible records for lists with a known count */
+const loadedCount = count =>
+  count ? html`<span class="page-count">${count} loaded</span>` : null;
+
 /**
  * Re-observes after each page so short lists can fill a tall viewport.
  * @param {{automatic?:boolean,endLabel?:string,up?:boolean,table?:boolean,grid?:string,paging:Paging}} props - Current paging state
@@ -230,6 +238,7 @@ export const PagingFooter = ({
       </button>`;
   return html`<div ref=${marker} class="paging-footer">
     ${next && !table ? html`<div class="paging-rows" aria-hidden="true"><${MoreRows} grid=${grid} /></div>` : null}
+    ${loadedCount(paging.count)}
     <span class=${paused ? 'muted small' : 'sr-only'} aria-live="polite"
       >${paused ? searchStatus(empty) : message}</span
     >
@@ -258,7 +267,10 @@ export const useWindowedList = (rows, key = '', size = 50) => {
   );
   return {
     items: rows.slice(0, limit),
-    paging: rows.length > size ? paging : null,
+    paging:
+      rows.length > size
+        ? { ...paging, count: Math.min(limit, rows.length) }
+        : null,
   };
 };
 
@@ -349,8 +361,15 @@ export const useCursorList = (key, read, events) => {
     ...resource,
     data: base,
     items,
-    paging,
-    pages: { items, key, next: paging.next, read, total: base?.total },
+    paging: { ...paging, count: items.length },
+    pages: {
+      items,
+      key,
+      snapshot: base,
+      next: paging.next,
+      read,
+      total: base?.total,
+    },
   };
 };
 

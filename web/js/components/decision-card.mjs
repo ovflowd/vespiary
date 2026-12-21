@@ -4,11 +4,10 @@ import { DEADLINE_TICK_MS } from '../lib/constants.mjs';
 import { useTick } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { requestDraft } from '../lib/request-drafts.mjs';
+import { ApprovalRow } from './approval-card.mjs';
 import { ActionButton } from './buttons.mjs';
-import { Deadline } from './deadline.mjs';
-import { ItemCard } from './item-card.mjs';
-import { Markdown } from './markdown.mjs';
-import { Badge, Time, usePrefixedId } from './ui.mjs';
+import { ClampedMarkdown, Markdown } from './markdown.mjs';
+import { Badge, usePrefixedId } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @typedef {{label:string, consequence:string, action?:{type:string, connection?:string, integration?:string, workItem?:string, job?:string, sha?:string, target?:{provider:string,model?:string}}}} DecisionOption */
@@ -83,29 +82,25 @@ const Note = ({ note, onInput }) => {
   </div>`;
 };
 
-/** @param {{detail:DecisionDetail, choose?:(option:DecisionOption)=>Promise<void>, disabled:boolean, denied?:string|null}} props - Choices and their consequences */
-const Options = ({ detail, choose, disabled, denied }) =>
+/** @param {{detail:DecisionDetail, hasNote:boolean, choose?:(option:DecisionOption)=>Promise<void>, disabled:boolean, denied?:string|null}} props - Choices and their consequences */
+const Options = ({ detail, hasNote, choose, disabled, denied }) =>
+  html`<div class="row approval-actions">
+    ${hasNote && html`<span class="small">Note attached</span>`}
+    ${detail.options.map(option => html`<${ActionButton} key=${option.label} onClick=${() => choose?.(option)} disabled=${disabled} denied=${denied} class=${detail.recommendation === option.label ? 'small primary' : 'small'} opensDialog title=${option.consequence}>${option.label}<//>`)}
+  </div>`;
+
+/** @param {{detail:DecisionDetail}} props - Effects of each available choice */
+const Consequences = ({ detail }) =>
   html`<ul class="stack">
-    ${detail.options.map(option => {
-      const recommended = detail.recommendation === option.label;
-      return html`<li key=${option.label}>
-        ${
-          choose
-            ? html`<${ActionButton}
-                onClick=${() => choose(option)}
-                disabled=${disabled}
-                denied=${denied}
-                class=${recommended ? 'primary' : undefined}
-                opensDialog=${true}
-                >${option.label}<//
-              >`
-            : html`<strong>${option.label}</strong>`
-        }
-        ${recommended ? html` ${' '}<${Badge} plain=${true}>Recommended<//>` : null}
-        <p class="small">${option.consequence}</p>
-        ${option.action ? html`<p class="small muted">${actionDescription(option.action)}</p>` : null}
-      </li>`;
-    })}
+    ${detail.options.map(
+      option =>
+        html`<li key=${option.label}>
+          <strong>${option.label}</strong>
+          ${detail.recommendation === option.label && html`<${Badge} plain>Recommended<//>`}
+          <p class="small">${option.consequence}</p>
+          ${option.action && html`<p class="small muted">${actionDescription(option.action)}</p>`}
+        </li>`
+    )}
   </ul>`;
 
 /** @param {{approval: any, onChoose?: ChooseOption, denied?:string|null}} props - Decision and answer controls
@@ -122,10 +117,6 @@ export const DecisionCard = ({ approval, onChoose, denied }) => {
   const detail = /** @type {DecisionDetail} */ (approval.detail);
   const pending = approval.state === 'pending';
   const open = pending && approval.expiresAt > Date.now();
-  const aside = pending
-    ? html`<${Deadline} at=${approval.expiresAt} />`
-    : html`<${Badge} plain=${true}>${stateLabels.get(approval.state)}<//>`;
-
   /** @param {DecisionOption} option - Choice activated by the owner */
   const choose = async option => {
     setBusy(true);
@@ -139,16 +130,27 @@ export const DecisionCard = ({ approval, onChoose, denied }) => {
     }
   };
 
-  return html`<${ItemCard}
-    class="approval"
-    title=${html`${approval.summary} ${' '}<code>${approval.ref}</code>`}
-    subtitle=${html`<${Time} at=${approval.createdAt} />`}
-    aside=${aside}
+  const actions =
+    open && onChoose
+      ? html`<${Options}
+          detail=${detail}
+          hasNote=${!denied && !!note.trim()}
+          choose=${choose}
+          disabled=${busy}
+          denied=${denied}
+        />`
+      : !pending &&
+        approval.state !== 'expired' &&
+        html`<${Badge} plain>${stateLabels.get(approval.state)}<//>`;
+  return html`<${ApprovalRow}
+    approval=${approval}
+    title=${approval.summary}
+    actions=${actions}
   >
-    <${Markdown} source=${detail.context} />
+    <${ClampedMarkdown} body=${detail.context} />
     ${detail.detected ? html`<p class="muted small">Created from the orchestrator’s message.</p>` : null}
     <${Outcome} state=${approval.state} detail=${detail} />
     ${open && onChoose && !denied ? html`<${Note} note=${note} onInput=${edit} />` : null}
-    ${pending ? html`<${Options} detail=${detail} choose=${open && onChoose ? choose : undefined} disabled=${busy} denied=${denied} />` : null}
+    ${pending && html`<${Consequences} detail=${detail} />`}
   <//>`;
 };

@@ -64,11 +64,16 @@ let stopSaving;
 const restoreMessage = () => {
   const legacy = requestDraft('compose');
   const saved = requestDraft('migrated-chat');
-  if (!legacy.title && !legacy.text && !saved.text) {
+  if (!legacy.hasContent && !saved.hasContent) {
     return;
   }
   stopSaving?.();
-  chatDraft.value = [chatDraft.peek() || saved.text, legacy.title, legacy.text]
+  chatDraft.value = [
+    saved.title,
+    chatDraft.peek() || saved.text,
+    legacy.title,
+    legacy.text,
+  ]
     .filter(Boolean)
     .join('\n\n');
   const generation = chatGeneration;
@@ -76,7 +81,7 @@ const restoreMessage = () => {
   // it clears, without erasing a previous session's draft on reset.
   stopSaving = chatDraft.subscribe(text => {
     if (generation === chatGeneration) {
-      saved.setText(text);
+      saved.setMessage(text);
     }
     if (!text || generation !== chatGeneration) {
       stopSaving?.();

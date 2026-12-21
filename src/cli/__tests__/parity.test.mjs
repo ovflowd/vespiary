@@ -37,6 +37,7 @@ const BROWSER_ONLY = new Set([
   'GET /login-tools',
   'POST /login-tools/x',
   'GET /auth/state',
+  'GET /auth/profile',
   'POST /auth/setup/check',
   'POST /auth/invites/check',
   'POST /auth/register/options',
@@ -589,6 +590,7 @@ describe('CLI parity with the dashboard', () => {
       await run(['followups', 'metrics'], { check: true });
       await run(['followups', 'ls'], { check: true });
       await run(['followups', 'show', 'unfiled']);
+      await run(['followups', 'job', 'unfiled']);
       await run(['followups', 'dismiss', 'unfiled']);
       await run(['followups', 'export', 'unfiled']);
       await run(['notifications', '--action', 'readAll'], { check: true });

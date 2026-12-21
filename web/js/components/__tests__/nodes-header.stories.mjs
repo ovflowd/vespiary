@@ -32,12 +32,13 @@ export const Member = {
       <${NodesHeader} ...${args} />
     <//>`,
   play: async ({ canvas }) => {
-    await expect(
-      canvas.getByRole('link', { name: 'Tunnel · 1 connected' })
-    ).toHaveAttribute('href', '#/tunnel');
-    await expect(
-      canvas.getByRole('button', { name: 'Add node' })
-    ).toBeVisible();
+    const tunnel = canvas.getByRole('link', { name: 'Tunnel · 1 connected' });
+    const add = canvas.getByRole('button', { name: 'Add node' });
+    await expect(tunnel).toHaveAttribute('href', '#/tunnel');
+    await expect(add).toBeVisible();
+    await expect(tunnel.getBoundingClientRect().height).toBe(
+      add.getBoundingClientRect().height
+    );
     await expect(canvas.queryByText(note)).toBeNull();
   },
 };

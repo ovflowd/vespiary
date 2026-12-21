@@ -1,4 +1,5 @@
 import { api } from '../lib/api.mjs';
+import { ACCOUNT_PROVIDERS } from '../lib/constants.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { providerChips, useNodes } from '../lib/provider-hosts.mjs';
@@ -10,37 +11,75 @@ import { Tooltip } from './tooltip.mjs';
 /** @import {ProviderTarget} from '../lib/provider-hosts.mjs' */
 
 /**
- * @param {ProviderTarget & {inherit?:boolean,select:(id:string)=>void}} props - Active picker
+ * @param {ProviderTarget & {account?:boolean,inherit?:boolean,select:(id:string)=>void}} props - Active picker
  * @returns {Markup} Provider choices for this target
  */
-export const ProviderChips = ({ inherit, select, ...target }) => {
+export const ProviderChips = ({ account, inherit, select, ...target }) => {
   const { provider, role } = target;
-  const nodes = useNodes(role !== 'orchestrator');
-  const status = useResource(signal => api.get('/providers', { signal }), []);
-  const pending = status.loading || (role !== 'orchestrator' && nodes === null);
-  const options = providerChips(status.data, nodes, target);
+  const nodes = useNodes(!account && role !== 'orchestrator');
+  const status = useResource(
+    async signal => (account ? null : api.get('/providers', { signal })),
+    []
+  );
+  const pending =
+    !account && (status.loading || (role !== 'orchestrator' && nodes === null));
+  const options = providerChips(
+    account ? { providers: ACCOUNT_PROVIDERS } : status.data,
+    nodes,
+    target
+  );
   if (inherit) {
     options.unshift({ id: '', label: 'Swarm default' });
   }
+  const available = options.filter(item => !item.reason);
+  const unavailable = options.filter(item => item.reason);
+  /** @param {typeof options} items - Providers with the same availability */
+  const grid = items =>
+    html`<div class="model-provider-grid" onKeyDown=${navigate}>
+      ${items.map(
+        ({ id, label, reason }) =>
+          html`<${Tooltip} key=${id} content=${reason}>
+            <button
+              type="button"
+              class="small"
+              aria-label=${label}
+              aria-pressed=${id === provider}
+              aria-disabled=${Boolean(reason) || pending}
+              onClick=${() => {
+                if (!reason && !pending && id !== provider) {
+                  select(id);
+                }
+              }}
+            >
+              ${id ? html`<${AgentIcon} decorative agent=${{ provider: id }} />` : html`<${Icon} name="nodes" />`}
+              ${label.replaceAll(/^(OpenAI |GitHub )| Code$| \(.*\)$/g, '')}
+              ${id === provider && html`<${Icon} name="check" />`}
+            </button>
+          <//>`
+      )}
+    </div>`;
   return html`<div class="model-providers" role="group" aria-label="Provider">
-    ${options.map(
-      ({ id, label, reason }) =>
-        html`<${Tooltip} key=${id} content=${reason}>
-          <button
-            type="button"
-            class="small"
-            aria-pressed=${id === provider}
-            aria-disabled=${Boolean(reason) || pending}
-            onClick=${() => {
-              if (!reason && !pending && id !== provider) {
-                select(id);
-              }
-            }}
-          >
-            ${id ? html`<${AgentIcon} decorative agent=${{ provider: id }} />` : html`<${Icon} name="bolt" />`}
-            ${label}
-          </button>
-        <//>`
-    )}
+    ${available.length > 0 && grid(available)}
+    ${unavailable.length > 0 && html`<small>Unavailable</small>${grid(unavailable)}`}
   </div>`;
+};
+
+/** @param {KeyboardEvent} event - Move within the two-column provider group. */
+const navigate = event => {
+  const offset = new Map([
+    ['ArrowLeft', -1],
+    ['ArrowRight', 1],
+    ['ArrowUp', -2],
+    ['ArrowDown', 2],
+  ]).get(event.key);
+  if (!offset) {
+    return;
+  }
+  event.preventDefault();
+  const grid = /** @type {HTMLElement} */ (event.currentTarget);
+  const buttons = [...grid.querySelectorAll('button')];
+  const index = buttons.indexOf(
+    /** @type {HTMLButtonElement} */ (event.target)
+  );
+  buttons[index + offset]?.focus();
 };

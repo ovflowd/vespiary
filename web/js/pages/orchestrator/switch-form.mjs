@@ -106,7 +106,7 @@ export const SwitchForm = ({ id, status, onSaved }) => {
    * @param {unknown} value - Its new value */
   const set = (key, value) => edits.set(key)(value);
 
-  return html`<form class="form" onSubmit=${form.onSubmit}>
+  return html`<form class="form orchestrator-switch" onSubmit=${form.onSubmit}>
     <${FormLock} busy=${form.busy}>
       <p class="muted">Each change takes effect on restart.</p>
       <${SwitchFields} setDraft=${edits.replace} draft=${draft} set=${set} />

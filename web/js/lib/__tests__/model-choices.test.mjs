@@ -4,7 +4,12 @@ import { describe, it } from 'node:test';
 import { PROVIDER_IDS } from '#config/constants.mjs';
 import { effortLevels } from '#config/effort.mjs';
 
-import { display, modelEffort, modelGroups } from '../model-choices.mjs';
+import {
+  display,
+  modelEffort,
+  modelGroups,
+  prettyModelName,
+} from '../model-choices.mjs';
 
 describe('model and effort choices', () => {
   for (const provider of PROVIDER_IDS) {
@@ -25,7 +30,6 @@ describe('model and effort choices', () => {
         'sonnet-4-5',
       ]) {
         assert.deepEqual(display(list, id, '').levels, [
-          '',
           ...effortLevels(provider, id),
         ]);
       }
@@ -36,7 +40,9 @@ describe('model and effort choices', () => {
     assert.deepEqual(display({ models, efforts: ['high'] }, 'custom', 'high'), {
       name: 'Friendly model',
       index: 0,
-      levels: [''],
+      levels: [],
+      disabled: {},
+      defaultIndex: 0,
     });
   });
 });
@@ -75,4 +81,28 @@ describe('switching models', () => {
     assert.equal(modelEffort(list, 'three', ''), '');
     assert.equal(modelEffort(list, 'opus-4-6', 'xhigh'), 'high');
   });
+});
+
+it('formats known families and custom ids', () => {
+  assert.equal(
+    prettyModelName('claude', 'claude-sonnet-5-5'),
+    'Claude Sonnet 5.5'
+  );
+  assert.equal(prettyModelName('codex', 'gpt-6.2-sol'), 'GPT-6.2 Sol');
+  assert.equal(prettyModelName('ollama', 'qwen3:8b'), 'Qwen3 8B');
+  assert.equal(prettyModelName('mlx', 'custom-model'), 'Custom Model');
+});
+it('resolves model, provider and supported fallback defaults', () => {
+  const list = {
+    efforts: ['low', 'medium', 'high'],
+    models: [{ name: 'special', defaultEffort: 'high' }],
+  };
+  assert.equal(display(list, '', '').index, 1);
+  assert.equal(
+    display({ ...list, defaultEffort: 'low' }, 'special', '').index,
+    2
+  );
+  assert.equal(display({ ...list, defaultEffort: 'low' }, '', '').index, 0);
+  assert.equal(display({ ...list, efforts: ['high'] }, '', 'stale').index, 0);
+  assert.equal(display(list, 'special', 'low').index, 0);
 });

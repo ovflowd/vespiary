@@ -1,11 +1,18 @@
 import { z } from 'zod';
 
-import { exportIssue } from '#git/followup-issue.mjs';
+import { exportIssue, publicIssueTarget } from '#git/followup-issue.mjs';
+import { resolveProject } from '#git/grant.mjs';
 import { followupText } from '#services/review/followups.mjs';
 
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import { readScope } from '../auth/scope.mjs';
-import { authOf, idParams, mountRoutes, validate } from '../helpers.mjs';
+import {
+  actorOf,
+  authOf,
+  idParams,
+  mountRoutes,
+  validate,
+} from '../helpers.mjs';
 
 /** @import {RouteContext,Auth} from '../types.d.ts' */
 /** @import {FastifyInstance} from 'fastify' */
@@ -19,6 +26,15 @@ export const followupQuery = z.strictObject({
     .regex(/^[a-f0-9]{64}$/)
     .optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+export const dismissInput = z
+  .strictObject({ reason: z.string().trim().max(500).optional() })
+  .optional();
+export const jobInput = z.strictObject({
+  ids: z
+    .array(z.string().regex(/^[a-f0-9]{64}$/))
+    .min(1)
+    .max(100),
 });
 export const exportInput = z.strictObject({
   issue: z.boolean().default(false),
@@ -35,34 +51,7 @@ async function scopeFor(ctx, auth) {
  * @param {RouteContext} ctx - Daemon */
 export async function registerFollowupRoutes(app, ctx) {
   mountRoutes(app, ctx, [
-    {
-      method: 'GET',
-      url: '/followups',
-      preHandler: requireRead(),
-      /** @param context - Services
-       * @param request - HTTP request */
-      async handler(context, request) {
-        const scope = await scopeFor(context, authOf(request));
-        return context.services.followups.list(
-          scope,
-          validate(followupQuery, request.query)
-        );
-      },
-    },
-    {
-      method: 'GET',
-      url: '/followups/:id',
-      preHandler: requireRead(),
-      /** @param context - Services
-       * @param request - HTTP request */
-      async handler(context, request) {
-        const scope = await scopeFor(context, authOf(request));
-        return context.services.followups.get(
-          scope,
-          validate(idParams, request.params).id
-        );
-      },
-    },
+    ...registryRoutes,
     {
       method: 'POST',
       url: '/followups/:id/dismiss',
@@ -75,7 +64,8 @@ export async function registerFollowupRoutes(app, ctx) {
         return context.services.followups.update(
           scope,
           validate(idParams, request.params).id,
-          auth.actor
+          auth.actor,
+          validate(dismissInput, request.body)
         );
       },
     },
@@ -115,3 +105,81 @@ const metricsRoute = {
     return { ...metrics, followUpCount };
   },
 };
+
+/** @type {Parameters<typeof mountRoutes<RouteContext>>[2]} */
+const registryRoutes = [
+  {
+    method: 'GET',
+    url: '/followups',
+    preHandler: requireRead(),
+    /** @param context - Services
+     * @param request - HTTP request */
+    async handler(context, request) {
+      const scope = await scopeFor(context, authOf(request));
+      const page = await context.services.followups.list(
+        scope,
+        validate(followupQuery, request.query)
+      );
+      const swarm = await context.services.settings.get('swarm');
+      const { enabled, paused, convergence } = swarm.review;
+      const connected = new Set();
+      if (authOf(request).role === 'admin') {
+        const projects = new Map(
+          page.items
+            .filter(item => item.fileUrl && !item.privateContext)
+            .map(item => [item.projectId, item])
+        );
+        for (const [id, item] of projects) {
+          const project = await context.services.projects.get(id, {
+            idOnly: true,
+          });
+          const { repo, account } = await resolveProject(
+            context.services,
+            project
+          );
+          if (repo && account && publicIssueTarget(item, repo, account)) {
+            connected.add(id);
+          }
+        }
+      }
+      return {
+        ...page,
+        review: { enabled, paused, convergence },
+        items: page.items.map(item => ({
+          ...item,
+          canExport: Boolean(
+            item.fileUrl &&
+            !item.privateContext &&
+            connected.has(item.projectId)
+          ),
+        })),
+      };
+    },
+  },
+  {
+    method: 'GET',
+    url: '/followups/:id',
+    preHandler: requireRead(),
+    /** @param context - Services
+     * @param request - HTTP request */
+    async handler(context, request) {
+      const scope = await scopeFor(context, authOf(request));
+      return context.services.followups.get(
+        scope,
+        validate(idParams, request.params).id
+      );
+    },
+  },
+  {
+    method: 'POST',
+    url: '/followups/job',
+    preHandler: requireAdmin(),
+    /** @param context - Services
+     * @param request - HTTP request */
+    async handler(context, request) {
+      const scope = await scopeFor(context, authOf(request));
+      const { ids } = validate(jobInput, request.body);
+      return context.services.followups.queueJob(scope, ids, actorOf(request));
+    },
+  },
+];

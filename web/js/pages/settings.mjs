@@ -5,11 +5,12 @@ import { Notice } from '../components/notice.mjs';
 import { SettingsMatches } from '../components/schema-form.mjs';
 import { SettingsNav, SettingsSearch } from '../components/settings-nav.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
+import { TabPanel } from '../components/tabs.mjs';
 import { Card, Empty, ErrorNotice, PageHeader } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { href, location, setQuery } from '../lib/router.mjs';
+import { href, location, navigate, setQuery } from '../lib/router.mjs';
 import { humanize, SECTION_DESCRIPTIONS } from '../lib/settings-labels.mjs';
 import {
   searchSettings,
@@ -146,12 +147,14 @@ export const SettingsPage = ({ section, tab }) => {
    * Where a section's link leads: its first tab the search matched, if any.
    *
    * @param {string} name - The section
-   * @returns {string} The link target
    */
-  const link = name => {
+  const select = name => {
     const first = matches?.sections.get(name)?.entries.keys().next().value;
 
-    return href(settingsPath(name, first, query));
+    navigate(settingsPath(name, first, query), {
+      replace: true,
+      keepFocus: true,
+    });
   };
 
   /** @type {Markup} */
@@ -159,27 +162,26 @@ export const SettingsPage = ({ section, tab }) => {
     ? null
     : html`<${SkeletonCard} shape="form" label="Loading settings" />`;
   if (schema.data && current) {
-    body = html`<div class="wizard">
-      <div class="settings-menu">
-        <${SettingsSearch}
-          query=${query}
-          onQuery=${(/** @type {string} */ next) => setQuery({ q: next })}
-          matches=${matches}
-        />
-        <${SettingsNav}
-          names=${names}
-          current=${current}
-          matches=${matches}
-          link=${link}
-        />
-      </div>
-      <${SelectedSettings}
-        sections=${sections}
-        current=${current}
-        tab=${tab}
+    body = html`<div class="settings-menu">
+      <${SettingsSearch}
         query=${query}
+        onQuery=${(/** @type {string} */ next) => setQuery({ q: next })}
         matches=${matches}
       />
+      <${SettingsNav}
+        names=${names}
+        current=${current}
+        matches=${matches}
+        onChange=${select}
+      />
+      <${TabPanel} id=${`settings-${current}`}
+        ><${SelectedSettings}
+          sections=${sections}
+          current=${current}
+          tab=${tab}
+          query=${query}
+          matches=${matches}
+      /><//>
     </div>`;
   }
 

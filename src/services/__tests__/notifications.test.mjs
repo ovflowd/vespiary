@@ -563,3 +563,48 @@ it('lists a decision only for people who may choose an option', async () => {
   const approverRefs = await refsFor(approver);
   assert.deepEqual(approverRefs, [command.ref]);
 });
+
+it('groups advisories by node before paging and reads only that group', async () => {
+  await using t = await createTestServices();
+  const { services: s, clock } = t;
+  const now = clock.now();
+  for (const id of ['one', 'two']) {
+    await s.nodes.register({ id, name: id, role: 'member', version: '1' });
+    await s.kv.set('updates', `report:${id}`, {
+      checkedAt: now,
+      items: [
+        {
+          id: 'agent:a',
+          label: 'CLI',
+          installed: '1',
+          latest: '1',
+          state: 'current',
+          advisories: Array.from({ length: 32 }, (_, i) => ({
+            id: `UBUNTU-CVE-2026-${i}`,
+          })),
+        },
+      ],
+    });
+  }
+  const first = await notifications(s, all, now, {
+    ...page,
+    limit: 1,
+    kind: 'security',
+  });
+  assert.equal(first.next, 1);
+  assert.equal(first.count, 2);
+  const [group] = first.items;
+  assert.equal(group.occurrences, 32);
+  assert.equal(group.history?.length, 31);
+  assert.match(group.summary ?? '', /^32 security alerts on (one|two)$/);
+  const after = await notifications(s, all, now, {
+    ...page,
+    query: 'CVE-2026-31',
+    change: { action: 'read', key: group.key },
+  });
+  assert.equal(after.count, 1);
+  assert.equal(after.items.length, 2);
+  for (const row of after.items) {
+    assert.equal(row.read, row.key === group.key);
+  }
+});

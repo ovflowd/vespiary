@@ -21,7 +21,7 @@ import {
 } from './installed-tools.mjs';
 import { listings } from './listings.mjs';
 import { IntegrationsList, useIntegrations } from './overview.mjs';
-import { GROUP_TITLES, SECTIONS, sectionPath } from './sections.mjs';
+import { GROUP_TITLES } from './sections.mjs';
 import { Sources } from './sources.mjs';
 
 const path = '/integrations/marketplace';
@@ -50,7 +50,7 @@ export const Controls = ({ nodes, activity }) => {
     pending: 'Pending approval',
     update: 'Update available',
   };
-  return html`<div class="row">
+  return html`<div class="row filters">
       <${SearchField}
         label="Search"
         value=${query.get('q') ?? ''}
@@ -135,10 +135,6 @@ export function Installed({ nodes, pins, list, items, tools = [] }) {
     matches
   );
   return html`<div class="stack">
-    <div class="row">
-      <strong>Manage</strong
-      >${SECTIONS.filter(section => section.group || section.id === 'models').map(section => html`<a href=${href(sectionPath(section.id))}>${section.label}</a>`)}
-    </div>
     ${!connections.length && !extra.length && !list.loading ? html`<p>No matching installations. <a href=${href(path)}>Browse Marketplace</a></p>` : null}
     ${Object.entries(categories).map(([key, title]) => {
       const rows = extra.filter(row => row.category === key);
@@ -157,12 +153,20 @@ export function Installed({ nodes, pins, list, items, tools = [] }) {
   </div>`;
 }
 
-/** @param {{marketplace?:boolean}} props - Top-level selection */
-export function Store({ marketplace }) {
+/** Share health data across the overview, tabs and installed inventory. */
+export function useInventory() {
+  const list = useIntegrations(null);
+  const reports = useResource(signal => api.get('/updates', { signal }), [], {
+    events: ['node.*'],
+  });
+  return { list, reports };
+}
+
+/** @param {ReturnType<typeof useInventory> & {marketplace:boolean,onChange:(id:string)=>void}} props - Inventory and selected view */
+export function Store({ marketplace, list, reports, onChange }) {
   const owner = isAdmin();
   const query = location.value.query;
 
-  const list = useIntegrations(null);
   const catalog = useResource(
     signal =>
       owner ? api.get('/mcp-servers', { signal }) : Promise.resolve({}),
@@ -189,6 +193,14 @@ export function Store({ marketplace }) {
     pins,
   });
   return html`<div class="stack">
+    <div class="store-switch">
+      <${FilterChips}
+        label="Marketplace view"
+        value=${marketplace ? 'marketplace' : 'installed'}
+        onChange=${onChange}
+        chips=${options({ installed: 'Installed', marketplace: 'Marketplace' })}
+      />
+    </div>
     ${[catalog, models, kinds, families].map(resource => (resource.error ? html`<${ErrorNotice} error=${resource.error} retry=${resource.reload} />` : null))}
     ${owner ? html`<${Sources} data=${data} reload=${reload} visible=${Boolean(marketplace)} />` : null}
     ${
@@ -200,7 +212,7 @@ export function Store({ marketplace }) {
             loading=${kinds.loading || families.loading || catalog.loading}
           /> `
         : html`<${Inventory}
-            ...${{ owner, query, nodes, data, list, pins, items }}
+            ...${{ owner, query, nodes, data, list, pins, items, reports }}
           />`
     }
   </div>`;
@@ -286,9 +298,9 @@ function useOffers(marketplace) {
 }
 
 /** @param {any} props - Inventory and owner controls */
-function Inventory({ owner, query, nodes, data, list, pins, items }) {
+function Inventory({ owner, query, nodes, data, list, pins, items, reports }) {
   const activity = owner && query.get('view') === 'activity';
-  const reports = useResource(signal => api.get('/updates', { signal }), []);
+
   const pools = useResource(
     signal => (owner ? api.get('/runners', { signal }) : Promise.resolve({})),
     [owner]

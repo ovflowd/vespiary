@@ -67,7 +67,8 @@ export function DraftConflict({ form, path, label, secret }) {
 /** @param {{form: DraftForm, conflicts?: boolean}} props - Form-level save feedback */
 export function DraftStatus({ form, conflicts = true }) {
   const unfinished = Object.keys(form.pending);
-  return html`
+  // Dialogs skip their discard prompt for drafts kept across closing.
+  return html`<span hidden data-draft-retained></span>
     ${
       form.warn && unfinished.length > 0
         ? html`<div class="stack">
@@ -100,6 +101,5 @@ export function DraftStatus({ form, conflicts = true }) {
             label=${path}
           />`
       )
-    }
-  `;
+    } `;
 }

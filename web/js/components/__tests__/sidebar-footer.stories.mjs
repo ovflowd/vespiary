@@ -6,7 +6,7 @@ import { authState } from '../../lib/session.mjs';
 import { status } from '../../lib/status.mjs';
 import { SidebarFooter } from '../layout.mjs';
 import { notificationTotals } from '../notifications.mjs';
-import { initials } from '../user-link.mjs';
+import { FooterIdentity, initials } from '../user-link.mjs';
 import styles from './sidebar-footer.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -59,6 +59,7 @@ const LEADER = {
 export default {
   title: 'Navigation/SidebarFooter',
   component: SidebarFooter,
+  subcomponents: { FooterIdentity },
   render: () =>
     html`<div class=${styles.footer}>
       <${SidebarFooter} />
@@ -112,8 +113,8 @@ export const LongName = {
     const name = canvas.getByText(longName);
     await expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
     await expect(
-      canvas.getByRole('link', { name: longName })
-    ).toHaveAccessibleDescription(`owner · Passkey: story · ${longName}`);
+      canvas.getByRole('link', { name: 'Open your profile' })
+    ).toHaveAccessibleDescription(`${longName} · owner`);
     const actions = canvasElement.querySelectorAll('.footer-actions button');
     await expect(actions).toHaveLength(4);
     for (const action of actions) {
@@ -149,26 +150,38 @@ export const Icons = {
       bell.getBoundingClientRect().bottom
     );
     await expect(canvas.getByText('AM')).toBeVisible();
+    await expect(
+      canvas.getByRole('link', { name: 'Open your profile' })
+    ).toHaveAttribute('href', '#/profile');
   },
 };
 
 /**
- * The full name and the passkey a person signed in with are in the tooltip
- * of their name, which the keyboard reaches.
+ * The profile and account shortcuts are keyboard accessible.
  *
  * @type {StoryObj<typeof SidebarFooter>}
  */
-export const PasskeyTooltip = {
+export const ProfileLink = {
   beforeEach: () =>
     given({ node: LEADER, person: { id: 'p_1', name: 'Claudio Wunder' } }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const who = canvas.getByRole('link', { name: /Claudio Wunder/ });
+    const who = canvas.getByRole('link', { name: 'Open your profile' });
     for (let step = 0; step < 5 && document.activeElement !== who; step++) {
       await userEvent.tab();
     }
     await expect(who).toHaveFocus();
-    await expect(who).toHaveAccessibleDescription('owner · Passkey: story');
+    await expect(who).toHaveAccessibleDescription('Claudio Wunder · owner');
+    await expect(who).toHaveAttribute('href', '#/profile');
+    await expect(who.querySelector('.icon')).toBeNull();
+    await expect(canvas.getByText('owner')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Account menu' }));
+    await expect(
+      canvas.getByRole('link', { name: 'Sessions' })
+    ).toHaveAttribute('href', '#/profile/sessions');
+    await expect(
+      canvas.getByRole('link', { name: 'Profile and passkeys' })
+    ).toHaveAttribute('href', '#/profile');
   },
 };
 
@@ -217,7 +230,9 @@ export const OfflineNoPerson = {
     await expect(canvasElement.querySelector('.footer-tags')).toHaveTextContent(
       'Offline'
     );
-    await expect(canvas.queryByRole('link')).toBeNull();
+    await expect(
+      canvas.getByRole('link', { name: 'Open your profile' })
+    ).toHaveAttribute('href', '#/profile');
     await expect(canvas.getByText('ST')).toBeVisible();
   },
 };

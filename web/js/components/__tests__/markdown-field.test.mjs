@@ -14,7 +14,7 @@ it('keeps all dashboard Markdown help links in the shared GitHub guide component
     .flatMap(({ file, text }) =>
       [...text.matchAll(/Markdown help/g)].map(() => file)
     );
-  assert.deepEqual(occurrences, ['js/components/markdown-field.mjs']);
+  assert.deepEqual(occurrences, ['js/components/markdown-editor-parts.mjs']);
   const { children: link } = MarkdownHelpLink().props;
   assert.equal(link.type, 'a');
   assert.equal(link.props.href, url);

@@ -4,30 +4,28 @@ import { api } from '../lib/api.mjs';
 import { CHAT_KINDS, PERSON_ACTIONS, ROLE_ACTIONS } from '../lib/constants.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { identityName } from '../lib/identities.mjs';
-import { href } from '../lib/router.mjs';
+import { href, location, setQuery } from '../lib/router.mjs';
 import { authState, refreshAuth } from '../lib/session.mjs';
 import { toast } from '../lib/toast.mjs';
-import { ActionButton, SecretOnce } from './buttons.mjs';
-import { confirmAction, Modal } from './dialog.mjs';
-import { PersonForm } from './forms/person-form.mjs';
+import { ActionButton } from './buttons.mjs';
+import { confirmAction } from './dialog.mjs';
+import { SearchField } from './fields.mjs';
 import { Icon } from './icons.mjs';
-import { Identity } from './identity.mjs';
 import { ItemCard } from './item-card.mjs';
+import { FilterBar } from './list-controls.mjs';
 import { Notice } from './notice.mjs';
 import { useRecords } from './pagination.mjs';
-import { AccessDialogs } from './people/dialogs.mjs';
-import { identitiesOf } from './people/identities.mjs';
+import { AccessDialogs, PeopleDialogs } from './people/dialogs.mjs';
+import { ProfileIdentities } from './people/identities.mjs';
 import { LookUpNamesButton, useNameLookup } from './people/names.mjs';
 import { accessOf, PersonPasskeys, useAccess } from './people/passkeys.mjs';
 import { SkeletonCard } from './skeleton.mjs';
-import { Badge, Card, Empty, ErrorNotice, Loaded, Time } from './ui.mjs';
+import { Badge, Card, Empty, ErrorNotice, Loaded, PageHeader } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
-/** @import { AccessDialog } from './people/dialogs.mjs' */
+/** @import { AccessDialog, LinkCode } from './people/dialogs.mjs' */
 /** @import { Access } from './people/passkeys.mjs' */
 
-/** @typedef {{ person: any, code: string, expiresAt: number }} LinkCode */
 /**
  * @typedef {object} CardActions
  * @property {() => Promise<void>} reload - Reloads people, passkeys and invites
@@ -96,42 +94,6 @@ const permissionsText = person => {
     : '';
 
   return `${own.actions.join(', ') || 'nothing'}; ${projects}; ${chats}${channels}`;
-};
-
-/**
- * The linked chat identities of a person, each with an unlink button.
- *
- * @param
- * {{ person: any, onUnlink: (platform: string, platformId: string) => Promise<void> }}
- * props - The person and the unlink action
- * @returns {Markup} The chips, or a note when none is linked
- */
-const Identities = ({ person, onUnlink }) => {
-  const identities = identitiesOf(person);
-  if (identities.length === 0) {
-    return html`<p class="muted small">No chat identity linked yet.</p>`;
-  }
-
-  return html`<ul
-    class="chips"
-    aria-label=${`Chat identities of ${person.name}`}
-  >
-    ${identities.map(
-      ([platform, platformId]) =>
-        html`<li class="chip">
-          <${Identity}
-            platform=${platform}
-            id=${platformId}
-            names=${person.identityNames?.[`${platform}:${platformId}`]}
-          />
-          <${ActionButton}
-            label=${`Unlink ${identityName(platform, platformId)}`}
-            onClick=${() => onUnlink(platform, platformId)}
-            ><${Icon} name="close"
-          /><//>
-        </li>`
-    )}
-  </ul>`;
 };
 
 /**
@@ -231,29 +193,21 @@ const PersonActions = ({ person, passkeys, me, actions }) => {
  * buttons.
  *
  * @param
- * {{ person: any, access: Access, me: boolean, actions: CardActions }}
+ * {{ person: any, access: Access, me: boolean, actions?: CardActions, directory?:boolean, platforms?: string[] | null }}
  * props - The person, their passkeys and invites, whether it is the signed-in
  * person, and the card's actions
  * @returns {Markup} The card
  */
-export const PersonCard = ({ person, access, me, actions }) => {
-  /**
-   * Removes one chat identity.
-   *
-   * @param {string} platform - Platform id
-   * @param {string} platformId - User id on that platform
-   * @returns {Promise<void>}
-   */
-  const unlink = async (platform, platformId) => {
-    await api.del(
-      `/people/${encodeURIComponent(person.id)}/identities/${encodeURIComponent(platform)}/${encodeURIComponent(platformId)}`
-    );
-    toast(`Unlinked ${identityName(platform, platformId)}.`, 'ok');
-    await actions.reload();
-  };
-
+export const PersonCard = ({
+  person,
+  access,
+  me,
+  actions,
+  platforms,
+  directory,
+}) => {
   return html`<${ItemCard}
-    title=${person.name}
+    title=${directory ? html`<a href=${href(`/people?person=${encodeURIComponent(person.id)}`)}>${person.name}</a>` : person.name}
     subtitle=${me ? 'You' : undefined}
     aside=${html`<div class="row">
       ${person.roles.map((/** @type {string} */ role) => html`<${Badge} tone=${role === 'owner' ? 'info' : 'neutral'} plain=${true}>${role}<//>`)}
@@ -262,118 +216,46 @@ export const PersonCard = ({ person, access, me, actions }) => {
     ${person.aliases?.length ? html`<p class="small muted">Also known as ${person.aliases.join(', ')}.</p>` : null}
     ${person.description ? html`<p class="small">${person.description}</p>` : null}
     <p class="small muted">May ${permissionsText(person)}.</p>
-    <${Identities} person=${person} onUnlink=${unlink} />
+    <${ProfileIdentities}
+      person=${person}
+      platforms=${platforms}
+      onEdit=${actions && (() => actions.onEdit(person))}
+      reload=${actions?.reload}
+    />
     ${person.preferDm ? html`<p class="small muted">Prefers direct messages.</p>` : null}
-    <${PersonActions}
-      person=${person}
-      passkeys=${access.passkeys.length}
-      me=${me}
-      actions=${actions}
-    />
-    <${PersonPasskeys}
-      person=${person}
-      access=${access}
-      me=${me}
-      onEdit=${actions.onEditPasskey}
-      onInvite=${actions.onInvite}
-      reload=${actions.reload}
-    />
+    ${
+      actions &&
+      html`<${PersonActions}
+          person=${person}
+          passkeys=${access.passkeys.length}
+          me=${me}
+          actions=${actions}
+        />
+        <${PersonPasskeys}
+          person=${person}
+          access=${access}
+          me=${me}
+          onEdit=${actions.onEditPasskey}
+          onInvite=${actions.onInvite}
+          reload=${actions.reload}
+        />`
+    }
   <//>`;
 };
 
 /**
- * The message a person sends to link their chat account.
+ * The setup wizard keeps both ways to add someone together.
  *
- * @param {{ linkCode: LinkCode | null }} props - The created link code
- * @returns {Markup} The instructions, or nothing
- */
-const LinkCodeBody = ({ linkCode }) => {
-  if (!linkCode) {
-    return null;
-  }
-
-  return html`<p>
-      Ask ${linkCode.person.name} to send this message to the bot or the group
-      from the chat account to link:
-    </p>
-    <${SecretOnce} value=${`/link ${linkCode.code}`} note="" />
-    <p class="muted small">
-      Works once, until <${Time} at=${linkCode.expiresAt} />.
-    </p>`;
-};
-
-/**
- * The add, edit and link-code dialogs of the people panel.
- *
- * @param
- * {{ adding: boolean, editing: any, linkCode: LinkCode | null, platforms: string[] | null, chatSetup?: string, close: () => void, saved: () => void }}
- * props - Which dialog is open and with what, the platforms with a chat
- * channel (null when unknown), where to set one up, a close handler, and what
- * to do after a save
- * @returns {Markup} The dialogs
- */
-export const PeopleDialogs = ({
-  adding,
-  editing,
-  linkCode,
-  platforms,
-  chatSetup,
-  close,
-  saved,
-}) =>
-  html`<${Modal}
-      open=${adding}
-      title="Add a person"
-      onClose=${close}
-      wide=${true}
-    >
-      <${PersonForm}
-        platforms=${platforms}
-        chatSetup=${chatSetup}
-        onDone=${saved}
-        onCancel=${close}
-      />
-    <//>
-    <${Modal}
-      open=${Boolean(editing)}
-      title=${`Edit ${editing?.name ?? ''}`}
-      onClose=${close}
-      wide=${true}
-    >
-      <${PersonForm}
-        person=${editing}
-        platforms=${platforms}
-        chatSetup=${chatSetup}
-        onDone=${saved}
-        onCancel=${close}
-      />
-    <//>
-    <${Modal}
-      open=${Boolean(linkCode)}
-      title=${`Link code for ${linkCode?.person.name ?? ''}`}
-      onClose=${saved}
-    >
-      <${LinkCodeBody} linkCode=${linkCode} />
-    <//>`;
-
-/**
- * What the people panel says first, its invite and add buttons, and what
- * roles let a passkey do.
- *
- * @param {{ onInvite: () => void, onAdd: () => void, selected?:string|null }} props - Opens the
- * invite dialog, and the add dialog
+ * @param {{ onInvite: () => void, onAdd: () => void }} props - Dialog actions
  * @returns {Markup} The intro
  */
-const PanelIntro = ({ onInvite, onAdd, selected }) => {
-  if (selected) {
-    return html`<a href=${href('/people')}>All people</a>`;
-  }
+const PanelIntro = ({ onInvite, onAdd }) => {
   return html`<div class="row between">
       <p class="muted">
         Vespiary only listens to the people listed here. It ignores everyone
         else, except for <code>/link</code>.
       </p>
-      <div class="row">
+      <div class="row control-row">
         <button type="button" onClick=${onInvite}>
           <${Icon} name="key" />Invite a person
         </button>
@@ -392,41 +274,96 @@ const PanelIntro = ({ onInvite, onAdd, selected }) => {
 };
 
 /**
+ * The directory actions, profile back link or setup instructions.
+ *
+ * @param {{ compact?: boolean, selected?: string|null, invite: () => void, add: () => void }} props - View and dialog actions
+ * @returns {Markup} The panel heading
+ */
+const PeopleHeader = ({ compact, selected, invite, add }) => {
+  if (compact) {
+    return html`<${PanelIntro} onInvite=${invite} onAdd=${add} />`;
+  }
+  return html`
+    <${PageHeader}
+      title="People"
+      description="People who use Vespiary, with their roles, chat identities, and the passkeys and invites for signing in to this dashboard."
+    >
+      ${selected ? html`<a href=${href('/people')}>All people</a>` : html`<button type="button" class="primary" onClick=${invite}><${Icon} name="key" />Invite person</button>`}
+    <//>
+    <h2 class="sr-only">${selected ? 'Person profile' : 'People directory'}</h2>
+  `;
+};
+
+/**
  * The people, each as a card, or a note when there is nobody.
  *
  * @param
- * {{ people: { data?: any, loading: boolean }, access: Access | null | undefined, actions: CardActions, selected?:string|null, compact?: boolean }}
+ * {{ people: { data?: any, loading: boolean }, access: Access | null | undefined, actions: CardActions, platforms: string[] | null, selected?:string|null, compact?: boolean }}
  * props - The people as loaded, everyone's passkeys and invites, the cards'
  * actions, and whether to stack the cards; the signed-in person's card says
  * so
  * @returns {Markup} The cards
  */
-const PeopleList = ({ people, access, actions, compact, selected }) => {
+const PeopleList = ({
+  people,
+  access,
+  actions,
+  compact,
+  selected,
+  platforms,
+}) => {
   /** @type {any[]} */
   const all = people.data?.people ?? [];
-  const list = selected ? all.filter(person => person.id === selected) : all;
+  const search = (!compact && !selected && location.value.query.get('q')) || '';
+  const term = search.trim().toLowerCase();
+  const list = selected
+    ? all.filter(person => person.id === selected)
+    : all.filter(person =>
+        [person.name, ...(person.aliases ?? [])].some(name =>
+          name.toLowerCase().includes(term)
+        )
+      );
   const { items, anchor, footer } = useRecords(list, '', people.loading);
 
-  return html`<${Loaded}
-    loading=${people.loading}
-    skeleton=${html`<${SkeletonCard} grid=${compact ? 'stack' : 'grid wide'} label="Loading people" />`}
-    empty=${list.length === 0}
-    fallback=${selected ? html`<${Empty} title="Person unavailable">This person is no longer listed.<//>` : html`<${Card}><${Empty} title="Nobody yet">Invite someone, or add yourself as owner.<//><//>`}
-  >
-    ${anchor}
-    <div class=${compact ? 'stack' : 'grid wide'}>
-      ${items.map(
-        person =>
-          html`<${PersonCard}
-            person=${person}
-            access=${accessOf(access, person)}
-            me=${person.id === authState.value?.user?.person?.id}
-            actions=${actions}
-          />`
-      )}
-    </div>
-    ${footer}
-  <//>`;
+  const empty = term
+    ? html`<${Empty} title="No matching people" />`
+    : html`<${Card}
+        ><${Empty} title="Nobody yet"
+          >Invite someone, or add yourself as owner.<//
+        ><//
+      >`;
+  return html`${
+      !compact && !selected
+        ? html`<${FilterBar}
+            ><${SearchField}
+              label="Search people"
+              value=${search}
+              onChange=${(/** @type {string} */ next) => setQuery({ q: next, page: null })}
+          /><//>`
+        : null
+    }
+    <${Loaded}
+      loading=${people.loading}
+      skeleton=${html`<${SkeletonCard} grid=${compact ? 'stack' : 'grid wide'} label="Loading people" />`}
+      empty=${list.length === 0}
+      fallback=${selected ? html`<${Empty} title="Person unavailable">This person is no longer listed.<//>` : empty}
+    >
+      ${anchor}
+      <div class=${compact ? 'stack' : 'grid wide'}>
+        ${items.map(
+          person =>
+            html`<${PersonCard}
+              person=${person}
+              directory=${!compact && !selected}
+              platforms=${selected ? platforms : undefined}
+              access=${accessOf(access, person)}
+              me=${person.id === authState.value?.user?.person?.id}
+              actions=${actions}
+            />`
+        )}
+      </div>
+      ${footer}
+    <//>`;
 };
 
 /**
@@ -476,28 +413,32 @@ export const PeoplePanel = ({ compact, platforms, chatSetup, selected }) => {
     onEditPasskey: passkey => setDialog({ kind: 'passkey', passkey }),
   };
 
+  /** Opens a dashboard invitation for a new or existing person. */
+  const invite = () => setDialog({ kind: 'invite' });
+
   return html`<div class="stack">
-    <${PanelIntro}
-      selected=${selected}
-      onInvite=${() => setDialog({ kind: 'invite' })}
-      onAdd=${() => setAdding(true)}
+    <${PeopleHeader}
+      ...${{ compact, selected, invite }}
+      add=${() => setAdding(true)}
     />
     <${ErrorNotice} error=${people.error ?? access.error} retry=${reload} />
     <${PeopleList}
-      selected=${selected}
-      people=${people}
+      ...${{ platforms, selected, people }}
       access=${access.data}
       actions=${actions}
       compact=${compact}
     />
+    ${
+      !compact && !selected
+        ? html`<div class="row">
+            <button type="button" onClick=${() => setAdding(true)}>
+              <${Icon} name="plus" />Add person
+            </button>
+          </div>`
+        : null
+    }
     <${PeopleDialogs}
-      adding=${adding}
-      editing=${editing}
-      linkCode=${linkCode}
-      platforms=${platforms}
-      chatSetup=${chatSetup}
-      close=${close}
-      saved=${saved}
+      ...${{ adding, editing, linkCode, platforms, chatSetup, close, saved }}
     />
     <${AccessDialogs}
       dialog=${dialog}

@@ -11,6 +11,7 @@ import {
 import { DraftFieldScope } from './draft-status.mjs';
 import { Fieldset, TextField } from './fields.mjs';
 import { TargetFields } from './model-picker.mjs';
+import { modelSetting } from './model-settings.mjs';
 import {
   BooleanField,
   BytesField,
@@ -239,13 +240,9 @@ const PropertyFields = ({ path, schema, value, onChange }) =>
         );
       }
     }
-    if (path.startsWith('providers.') && key === 'model') {
-      const provider = path.slice(10);
-      return html`<${TargetFields}
-        fixed
-        target=${{ provider, model: value.model }}
-        onChange=${(/** @type {any} */ next) => onChange({ ...value, model: next.model ?? (provider === 'perplexity' ? 'sonar-pro' : null) })}
-      />`;
+    const picker = modelSetting(path, key, value, onChange);
+    if (picker) {
+      return html`<${Matched} path=${`${path}.${key}`}>${picker}<//>`;
     }
     return html`<${SchemaField}
       path=${`${path}.${key}`}

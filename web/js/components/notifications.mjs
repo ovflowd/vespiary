@@ -14,7 +14,7 @@ import {
   PanelHeader,
   useFilters,
 } from './notification-controls.mjs';
-import { Row, useInboxProjects } from './notification-rows.mjs';
+import { alertSummary, Row, useInboxProjects } from './notification-rows.mjs';
 import { PagingFooter } from './paging.mjs';
 import { SkeletonRow } from './skeleton.mjs';
 import { pendingReviews } from './terms.mjs';
@@ -83,7 +83,11 @@ const day = at => {
 /** @param {{items:Entry[],change:Change,count?:number}} props - Visible rows and priority total
  * @returns {Markup} Priority notices and recent activity */
 export const Inbox = ({ items, change, count }) => {
-  const bulk = useInboxSelection(items, change, row => row.title);
+  const bulk = useInboxSelection(
+    items,
+    change,
+    row => alertSummary(row) ?? row.title
+  );
   const byId = useInboxProjects(items);
   const attention = items.filter(row => row.actionable);
   const buckets = Map.groupBy(

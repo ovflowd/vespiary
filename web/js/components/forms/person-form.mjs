@@ -354,22 +354,25 @@ function usePersonDraft(person) {
  * @param {any} person - Current person
  * @param {(person: any) => void} onDone - Saved callback */
 function usePersonSubmit(edits, person, onDone) {
-  return useSubmit(async () => {
-    let saved;
-    const complete = await edits.save(
-      async ({ values }) => {
-        saved = await save(person, /** @type {Draft} */ (values));
-        if (person) {
-          return { value: initialDraft(saved) };
+  return useSubmit(
+    async () => {
+      let saved;
+      const complete = await edits.save(
+        async ({ values }) => {
+          saved = await save(person, /** @type {Draft} */ (values));
+          if (person) {
+            return { value: initialDraft(saved) };
+          }
+        },
+        { reset: !person, unchanged: !person }
+      );
+      if (complete) {
+        toast(person ? 'Saved.' : 'Person added.', 'ok');
+        if (!edits.isDirty()) {
+          onDone(saved);
         }
-      },
-      { reset: !person, unchanged: !person }
-    );
-    if (complete) {
-      toast(person ? 'Saved.' : 'Person added.', 'ok');
-      if (!edits.isDirty()) {
-        onDone(saved);
       }
-    }
-  });
+    },
+    { savesDraft: true }
+  );
 }

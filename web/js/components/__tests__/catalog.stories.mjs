@@ -20,12 +20,24 @@ import { Sources } from '../../pages/integrations/sources.mjs';
 import {
   Installed as Inventory,
   Store,
+  useInventory,
 } from '../../pages/integrations/store.mjs';
 import { JobCatalog } from '../../pages/job.mjs';
 import { DraftProvider } from '../draft-status.mjs';
 import { Marketplace, MarketplaceDetail } from '../marketplace.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
+
+/** Marketplace view switch with the same inventory across both views. */
+function StoreTabs() {
+  const inventory = useInventory();
+  const [view, select] = useState('marketplace');
+  return html`<${Store}
+    ...${inventory}
+    marketplace=${view === 'marketplace'}
+    onChange=${select}
+  />`;
+}
 
 const items = listings({});
 /** @type {Meta<typeof Marketplace>} */
@@ -181,7 +193,7 @@ export const AllKinds = {
       globalThis.fetch = original;
     };
   },
-  render: () => html`<${Store} marketplace=${true} />`,
+  render: () => html`<${StoreTabs} />`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByRole('link', { name: /Qwen3/ });
@@ -799,13 +811,7 @@ export const PreserveHubDraftOnRemove = {
 /** @type {StoryObj<typeof Marketplace>} */
 export const PreserveHubDraftAcrossTabs = {
   ...editableHubs,
-  render: function StoreTabs() {
-    const [marketplace, select] = useState(true);
-    return html`<button onClick=${() => select(!marketplace)}>
-        ${marketplace ? 'Installed' : 'Marketplace'}
-      </button>
-      <${Store} marketplace=${marketplace} />`;
-  },
+  render: () => html`<${StoreTabs} />`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByRole('button', { name: 'Manage hubs' });

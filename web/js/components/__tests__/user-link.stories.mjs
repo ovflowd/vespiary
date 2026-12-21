@@ -2,8 +2,8 @@ import { expect, spyOn, waitFor } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
-import { location } from '../../lib/router.mjs';
-import { MessagingPage } from '../../pages/messaging.mjs';
+import { ProfilePage } from '../../pages/profile.mjs';
+import { ProfileIdentities } from '../people/identities.mjs';
 import { IdentityChip, UserLink } from '../user-link.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -20,7 +20,7 @@ const path = `#/people?person=${person.id}`;
 export default {
   title: 'Data/UserLink',
   component: UserLink,
-  subcomponents: { IdentityChip },
+  subcomponents: { IdentityChip, ProfileIdentities },
   beforeEach: () => {
     const get = spyOn(api, 'get').mockResolvedValue({ people: [person] });
     return () => get.mockRestore();
@@ -105,43 +105,6 @@ export const Unavailable = {
 };
 
 /** @type {StoryObj<typeof UserLink>} */
-export const Profile = {
-  beforeEach: () => {
-    const previous = location.value;
-    location.value = {
-      path: '/people',
-      query: new URLSearchParams({ person: person.id }),
-    };
-    const people = Array.from({ length: 60 }, (_, i) => ({
-      ...person,
-      id: String(i),
-      name: 'Another person',
-    }));
-    const get = spyOn(api, 'get').mockResolvedValue({
-      people: [...people, person],
-      channels: [],
-      passkeys: [],
-      invites: [],
-    });
-    const post = spyOn(api, 'post').mockResolvedValue({ learned: 0 });
-    return () => {
-      location.value = previous;
-      get.mockRestore();
-      post.mockRestore();
-    };
-  },
-  render: () => html`<${MessagingPage} />`,
-  play: async ({ canvas }) => {
-    const profile = await canvas.findByText(person.name);
-    await expect(profile).toBeVisible();
-    await expect(canvas.queryByText('Another person')).toBeNull();
-    await expect(
-      canvas.getByRole('link', { name: 'All people' })
-    ).toHaveAttribute('href', '#/people');
-  },
-};
-
-/** @type {StoryObj<typeof UserLink>} */
 export const Historical = {
   args: { actor: 'local-model' },
   play: async ({ canvas }) => {
@@ -204,6 +167,42 @@ export const NarrowActors = {
     await expect(chips[0]).toHaveAccessibleDescription(/192.0.2.1 · Berlin/);
     await expect(chips[1]).toHaveAccessibleDescription(
       /Token: CI runner · via API/
+    );
+  },
+};
+
+/** @type {StoryObj<typeof UserLink>} */
+export const OwnProfile = {
+  parameters: { rights: { admin: false, actions: [], projects: [] } },
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      person: {
+        ...person,
+        id: 'person_story',
+        name: 'Claudio',
+        aliases: ['C'],
+      },
+      passkeys: [{ id: 'pk_1', label: 'Work laptop' }],
+      sessions: [],
+    });
+    return () => get.mockRestore();
+  },
+  render: () => html`<${ProfilePage} />`,
+  play: async ({ canvas }) => {
+    await canvas.findByText('Also known as C.');
+    await expect(canvas.getByText('approver')).toBeVisible();
+    await expect(canvas.getByText('Work laptop')).toBeVisible();
+    await expect(
+      canvas.getByRole('tab', { name: 'Notifications' })
+    ).toBeVisible();
+    await expect(canvas.getByRole('tab', { name: 'Sessions' })).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: /Edit person/ })
+    ).toBeNull();
+    await expect(api.get).toHaveBeenCalledTimes(1);
+    await expect(api.get).toHaveBeenCalledWith(
+      '/auth/profile',
+      expect.anything()
     );
   },
 };

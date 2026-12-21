@@ -13,6 +13,7 @@ import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { afterRow } from '../../lib/list-focus.mjs';
 import { requestDraft } from '../../lib/request-drafts.mjs';
 import {
   loadRequestReplyDraft,
@@ -20,7 +21,6 @@ import {
   saveRequestReplyDraft,
 } from '../../lib/request-reply-drafts.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
-import { setQuery } from '../../lib/router.mjs';
 import { authState } from '../../lib/session.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { SingleView } from '../approvals/single.mjs';
@@ -37,10 +37,10 @@ import { Requester } from './request-list.mjs';
 const Replies = ({ replies, openRouteLinksInNewTab }) => {
   const { items, paging } = useWindowedList(replies ?? []);
   if (!replies?.length) {
-    return html`<p class="muted small">No replies yet.</p>`;
+    return html`<p class="muted small request-empty">No replies yet.</p>`;
   }
 
-  return html`<ol class="bar-list">
+  return html`<ol class="bar-list request-replies">
       ${items.map(
         item =>
           html`<li class="card">
@@ -120,14 +120,17 @@ const replyDraft = id => {
   return { draft, update };
 };
 
-/** @param {string} text - Stored reply
- * @param {() => void} discard - Clear the draft
+/**
+ * Preserve a draft when the thread closes while composing.
+ * @param {{text:string, discard:()=>void}} props - Saved reply and discard action
+ * @returns {Markup} Read-only draft
  */
-const unsentReply = (text, discard) =>
-  text &&
-  html`<h3>Unsent reply</h3>
+const UnsentReply = ({ text, discard }) =>
+  html`<div class="stack detail-footer">
+    <h3>Unsent reply</h3>
     <pre>${text}</pre>
-    <button type="button" onClick=${discard}>Discard draft</button>`;
+    <button type="button" onClick=${discard}>Discard draft</button>
+  </div>`;
 
 /**
  * Replies to an open request and optionally closes it.
@@ -143,7 +146,7 @@ export const ReplyForm = ({ id, readOnly, onSent }) => {
   const discard = () => update({ text: '', close: false });
 
   if (readOnly) {
-    return unsentReply(text, discard);
+    return text && html`<${UnsentReply} text=${text} discard=${discard} />`;
   }
 
   /** @param {SubmitEvent} event - The form's submit */
@@ -169,9 +172,9 @@ export const ReplyForm = ({ id, readOnly, onSent }) => {
     }
   };
 
-  return html`<form class="form" onSubmit=${reply}>
+  return html`<form class="form detail-footer" onSubmit=${reply}>
     <${MarkdownField}
-      softBreaks
+      plain
       label="Reply"
       value=${text}
       onInput=${(/** @type {string} */ value) => update({ text: value })}
@@ -186,15 +189,17 @@ export const ReplyForm = ({ id, readOnly, onSent }) => {
         checked=${close}
         onChange=${(/** @type {boolean} */ checked) => update({ close: checked })}
       />
-      <button
-        type="submit"
-        class="primary"
-        disabled=${busy || !text.trim()}
-        aria-busy=${busy ? 'true' : undefined}
-      >
-        <${Icon} name="send" />Send reply
-      </button>
-      ${text && html`<button type="button" onClick=${discard}>Discard draft</button>`}
+      <div class="row request-actions">
+        <button
+          type="submit"
+          class="primary"
+          disabled=${busy || !text.trim()}
+          aria-busy=${busy ? 'true' : undefined}
+        >
+          <${Icon} name="send" />Send reply
+        </button>
+        ${text && html`<button type="button" onClick=${discard}>Discard draft</button>`}
+      </div>
     </div>
   </form>`;
 };
@@ -223,7 +228,11 @@ export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
     canReply &&
     html`<${ActionButton} class="small" onClick=${onClose}>Close<//>`;
 
-  return html`<${Card} title=${data.title} actions=${actions}>
+  return html`<${Card}
+    class="request-detail"
+    title=${data.title}
+    actions=${actions}
+  >
     <p class="muted small">
       From <${Requester} item=${data} /> via
       ${data.source}${data.chatKind ? ` (${data.chatKind})` : ''} ·
@@ -231,23 +240,24 @@ export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
       ${data.priority > 0 ? html` · <${Badge} tone="warn" plain=${true}>priority ${data.priority}<//>` : null}
     </p>
     <p><${RequestState} request=${data} forYou=${isAdmin()} /></p>
-    <${Markdown}
-      softBreaks
-      source=${data.text}
-      openRouteLinksInNewTab=${canReply}
-    />
-    ${data.escalationReason && html`<p><strong>Escalation reason</strong> · ${data.escalationReason}</p>`}
-    ${data.approvalRef && html`<${SingleView} key=${data.approvalRef} reference=${data.approvalRef} />`}
-    <hr />
-    <h3>Replies</h3>
-    <${Replies}
-      key=${data.id}
-      replies=${data.replies}
-      openRouteLinksInNewTab=${canReply}
-    />
+    <div class="stack request-thread">
+      <${Markdown}
+        softBreaks
+        source=${data.text}
+        openRouteLinksInNewTab=${canReply}
+      />
+      ${data.escalationReason && html`<p><strong>Escalation reason</strong> · ${data.escalationReason}</p>`}
+      ${data.approvalRef && html`<${SingleView} key=${data.approvalRef} reference=${data.approvalRef} />`}
+      <h3>Replies</h3>
+      <${Replies}
+        key=${data.id}
+        replies=${data.replies}
+        openRouteLinksInNewTab=${canReply}
+      />
+    </div>
     ${
       closed
-        ? html`<div class="row between">
+        ? html`<div class="row between detail-footer">
             <p class="muted small">
               Closed${data.closedAt ? html` <${Time} at=${data.closedAt} />` : null}${data.closedBy ? html` by <${UserLink} at=${data.closedAt} actor=${data.closedBy} />` : ''}.${editable ? ' Reopen it to reply.' : ''}
             </p>
@@ -275,7 +285,7 @@ export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
 /**
  * One request, loaded and kept current.
  *
- * @param {{ id: string, onChanged: () => void }} props - The request, and what
+ * @param {{ id: string, onChanged: () => Promise<void> }} props - The request, and what
  * to do after a change
  * @returns {Markup} The card
  */
@@ -288,26 +298,21 @@ export const RequestDetail = ({ id, onChanged }) => {
   const data = request.data;
   /** Reloads the request and tells the list. */
   const changed = async () => {
+    const focus = afterRow('.request-row', id, 'a.request-link');
     await request.reload();
-    onChanged();
+    await onChanged();
+    focus();
   };
   /** Closes the request without replying. */
   const closeRequest = async () => {
     await api.post(`/requests/${encodeURIComponent(id)}/close`, {});
     toast('Request closed.', 'ok');
-    setQuery({ page: null, status: null, group: 'closed' });
-    await changed();
-  };
-  /** Move to the answered queue after replying. */
-  const replied = async () => {
-    setQuery({ page: null, status: null, group: 'answered' });
     await changed();
   };
   /** Reopens a closed request. */
   const reopenRequest = async () => {
     await api.post(`/requests/${encodeURIComponent(id)}/reopen`, {});
     toast('Request reopened.', 'ok');
-    setQuery({ page: null, status: null, group: null });
     await changed();
   };
 
@@ -326,6 +331,6 @@ export const RequestDetail = ({ id, onChanged }) => {
     data=${data}
     onClose=${closeRequest}
     onReopen=${reopenRequest}
-    onReplied=${replied}
+    onReplied=${changed}
   />`;
 };

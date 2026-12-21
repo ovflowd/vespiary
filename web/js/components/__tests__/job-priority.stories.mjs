@@ -4,6 +4,7 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { JobActions } from '../job-actions.mjs';
 import { PriorityBadge, PriorityDialog } from '../job-priority.mjs';
+import { JobModelButton } from '../model-picker.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -14,6 +15,8 @@ const JOB = {
   state: 'queued',
   kind: 'task',
   projectId: 'p_01ma1x',
+  provider: 'codex',
+  model: 'gpt-5.5',
   priority: 2,
   updatedAt: 123,
   position: 1,
@@ -30,6 +33,7 @@ export default {
         <${PriorityBadge} priority=${-1} />
         <${PriorityBadge} priority=${0} />
       </p>
+      <${JobModelButton} job=${JOB} />
       <${JobActions} job=${JOB} reload=${() => {}} project="acme-web" />`,
 };
 
@@ -61,7 +65,13 @@ export const QueuedJob = {
         'button'
       )
     ).toHaveLength(4);
-    for (const action of ['Model', 'Priority', 'Park']) {
+    const model = canvas.getByRole('button', {
+      name: `Model of ${JOB.title} · 5.5`,
+    });
+    await expect(model).toHaveAccessibleDescription('codex · gpt-5.5');
+    await expect(model.querySelector('.integration-icon')).toBeTruthy();
+    await expect(model).toHaveAttribute('aria-haspopup', 'dialog');
+    for (const action of ['Priority', 'Park']) {
       const button = canvas.getByRole('button', { description: action });
       await expect(button).toHaveAccessibleName(
         new RegExp(`${action} .*${JOB.title}`)

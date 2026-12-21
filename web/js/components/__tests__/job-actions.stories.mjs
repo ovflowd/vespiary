@@ -100,7 +100,9 @@ const refreshDraft = (state, action) => {
         await userEvent.click(menu);
       }
       await userEvent.click(
-        canvas.getByRole('button', { description: action })
+        action === 'Model'
+          ? canvas.getByRole('button', { name: /^Model of/ })
+          : canvas.getByRole('button', { description: action })
       );
       const dialog = await canvas.findByRole('dialog');
       const fields = within(dialog);
@@ -126,11 +128,12 @@ const refreshDraft = (state, action) => {
       await expect(input).toHaveValue(
         action === 'Model' ? 'custom-queue-draft' : 65
       );
-      await userEvent.click(
-        fields.getByRole('button', {
-          name: action === 'Model' ? 'Close' : 'Cancel',
-        })
-      );
+      if (action === 'Model') {
+        await userEvent.keyboard('{Escape}');
+      } else {
+        await userEvent.click(fields.getByRole('button', { name: 'Cancel' }));
+      }
+      await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull());
     },
   };
 };
@@ -180,6 +183,31 @@ const queueDialog = (action, scroll) => ({
     const first = within(row);
     const menu = first.getByRole('button', { name: 'Actions for Job 1' });
     await userEvent.click(menu);
+    if (action === 'Model') {
+      const trigger = first.getByRole('button', { name: /^Model of Job 1/ });
+      await userEvent.click(trigger);
+      const sheet = first.getByRole('dialog');
+      await expect(sheet.matches(':popover-open')).toBe(true);
+      try {
+        if (scroll) {
+          window.scrollBy(0, row.getBoundingClientRect().bottom + 100);
+          await waitFor(() =>
+            expect(row.getBoundingClientRect().bottom).toBeLessThan(0)
+          );
+          await expect(sheet).toBeVisible();
+          await expect(sheet.getBoundingClientRect().bottom).toBeCloseTo(
+            window.innerHeight,
+            0
+          );
+        }
+        await userEvent.keyboard('{Escape}');
+        await expect(first.queryByRole('dialog')).toBeNull();
+        await expect(trigger).toHaveFocus();
+      } finally {
+        window.scrollTo(0, 0);
+      }
+      return;
+    }
     await userEvent.click(first.getByRole('button', { description: action }));
     const dialog = first.getByRole('dialog');
     if (!(dialog instanceof HTMLDialogElement)) {
@@ -197,7 +225,7 @@ const queueDialog = (action, scroll) => ({
         await expect(dialog).toBeVisible();
         await userEvent.click(
           within(dialog).getByRole('button', {
-            name: action === 'Model' ? 'Close' : 'Cancel',
+            name: 'Cancel',
           })
         );
       } finally {
@@ -227,11 +255,19 @@ export const ScrollWithModel = queueDialog('Model', true);
 export const EscapeFromPriority = queueDialog('Priority', false);
 export const EscapeFromModel = queueDialog('Model', false);
 
+/** @type {StoryObj<typeof JobsTable>} */
 export const HistoryQueue = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const button = canvas.getByRole('button', { name: /5\.5.*Read-only/ });
+    await expect(button).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(button);
+    await expect(canvas.queryByRole('dialog')).toBeNull();
+  },
   render: () =>
     html`<${JobsTable}
         active=${false}
-        list=${[{ ...job, state: 'succeeded' }]}
+        list=${[{ ...job, state: 'succeeded', metadata: { model: 'gpt-5.5' } }]}
         projects=${[]}
       /><${Pagination} page=${2} size=${50} total=${340} change=${() => {}} />`,
 };

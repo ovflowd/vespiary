@@ -202,7 +202,8 @@ const NextStep = ({ item, manage, onPair }) => {
 /**
  * @param {any} item - Current integration
  */
-const needsReview = item => !item.acceptance && Object.hasOwn(TERMS, item.kind);
+export const needsReview = item =>
+  !item.acceptance && Object.hasOwn(TERMS, item.kind);
 
 /**
  * @typedef {object} ItemProps

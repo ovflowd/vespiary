@@ -465,12 +465,10 @@ const InputRow = props => {
         : null
     }
     <${MarkdownField}
+      plain
       label=${html`<span class="sr-only">Message</span>`}
       inputRef=${inputRef}
       rows=${1}
-      compact
-      softBreaks
-      toolbar=${false}
       value=${sending.text}
       placeholder="Message the orchestrator"
       onInput=${on.onInput}

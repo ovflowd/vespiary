@@ -193,6 +193,13 @@ export const facets = (rows, requested, proposal) => {
           projectId: item.projectId,
           status: item.status,
           count: group.length,
+          tagCounts: Array.from(
+            Map.groupBy(
+              group.flatMap(note => [...new Set(note.tags)]),
+              tag => tag
+            ),
+            ([tag, uses]) => ({ tag, count: uses.length })
+          ),
         };
       }),
       tags: [...new Set(rows.flatMap(m => m.tags))].toSorted(),

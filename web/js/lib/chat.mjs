@@ -18,7 +18,7 @@ export const WIDTH_KEY = 'vespiary.chat.width';
 
 /** The panel's narrowest and default widths, in pixels. */
 export const MIN_WIDTH = 320;
-export const DEFAULT_WIDTH = 416;
+export const DEFAULT_WIDTH = 448;
 
 /** The share of the window the panel may take at most. */
 const MAX_SHARE = 0.6;

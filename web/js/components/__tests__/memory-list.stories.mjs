@@ -3,6 +3,7 @@ import { expect, fireEvent, spyOn, userEvent, waitFor } from 'storybook/test';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { MemoryPage } from '../../pages/memory.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 import { DraftProvider } from '../draft-status.mjs';
 import { MemoryList } from '../memory-list.mjs';
 
@@ -103,7 +104,7 @@ export const EmptyList = { args: { items: [] } };
  */
 const page = (records, admin = true, waitForSave) => ({
   render: (_, { id }) =>
-    html`<${DraftProvider} scope=${id}><${MemoryPage} /><//>`,
+    html`<${DraftProvider} scope=${id}><${MemoryPage} /><${ConfirmHost} /><//>`,
   beforeEach: () => {
     const real = globalThis.fetch;
     let rows = [...records];
@@ -355,10 +356,10 @@ export const EditTasksWhileParsing = {
 
 /**
  * @param {'create'|'update'} action - Save a new or existing memory
- * @param {boolean} reopen - Close and start another draft before the response
+ * @param {boolean} reject - Fail the request after attempted dismissal
  * @returns {StoryObj<typeof MemoryPage>} A delayed save in the shared editor
  */
-const delayedSave = (action, reopen) => {
+const delayedSave = (action, reject) => {
   /** @type {PromiseWithResolvers<void>} */
   let save;
   return {
@@ -376,32 +377,38 @@ const delayedSave = (action, reopen) => {
       await userEvent.type(body, 'Saved text');
       await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
 
-      if (reopen) {
-        await userEvent.click(canvas.getByRole('button', { name: 'Close' }));
-        await userEvent.click(open);
-        const next = canvas.getByLabelText(/Reference text/);
-        await userEvent.clear(next);
-        await userEvent.type(next, 'Draft B');
-      } else {
-        await userEvent.type(body, 'Draft B');
+      await expect(
+        canvas.getByRole('button', { name: 'Close' })
+      ).toBeDisabled();
+      await expect(
+        canvas.getByRole('button', { name: 'Cancel' })
+      ).toBeDisabled();
+      await fireEvent(
+        canvas.getByRole('dialog'),
+        new Event('cancel', { cancelable: true })
+      );
+      await userEvent.type(body, 'Draft B');
+      await expect(body).toHaveValue('Saved text');
+      await expect(title).toBeDisabled();
+      if (reject) {
+        save.reject(new Error('Save failed'));
+        await canvas.findByRole('alert');
+        await expect(body).toBeEnabled();
         await expect(body).toHaveValue('Saved text');
-        await expect(title).toBeDisabled();
+        await expect(title).toHaveValue('Version A');
+        return;
       }
       save.resolve();
       await canvas.findByText('Version A', { selector: 'h2' });
-      if (reopen) {
-        await expect(canvas.getByDisplayValue('Draft B')).toBeVisible();
-      } else {
-        await expect(canvas.queryByRole('dialog')).toBeNull();
-      }
+      await expect(canvas.queryByRole('dialog')).toBeNull();
     },
   };
 };
 
 export const CreateWhileSaving = delayedSave('create', false);
 export const EditWhileSaving = delayedSave('update', false);
-export const NewDraftDuringSave = delayedSave('create', true);
-export const ReopenDuringSave = delayedSave('update', true);
+export const CreateSaveRejected = delayedSave('create', true);
+export const EditSaveRejected = delayedSave('update', true);
 
 /** @type {StoryObj<typeof MemoryPage>} */
 export const ManyItems = {
@@ -440,13 +447,10 @@ export const Narrow = {
   play: async ({ canvas, canvasElement }) => {
     await canvas.findByText(note.title);
     const input = canvas.getByLabelText('Tags');
-    await userEvent.type(input, 'sales, EU{Enter}beta{Enter}');
+    await userEvent.type(input, 'sales{ArrowDown}{Enter}beta{Enter}');
+    await canvas.findByRole('button', { name: 'Remove sales, EU' });
     await canvas.findByRole('button', { name: 'Remove beta' });
-    const field = input.getBoundingClientRect();
-    const button = canvas
-      .getByRole('button', { name: 'Add' })
-      .getBoundingClientRect();
-    await expect(Math.abs(button.top - field.top)).toBeLessThan(2);
+    await expect(canvas.queryByRole('button', { name: 'Add' })).toBeNull();
     await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(
       canvasElement.clientWidth
     );

@@ -96,7 +96,7 @@ const JobOptions = ({ draft, set, errors, labels, node }) =>
     <${ModelPicker}
       summary
       inherit
-      label="Job provider and model"
+      label="Job model and effort"
       role=${draft.mode === 'ro' ? 'research' : 'swarm'}
       provider=${draft.provider}
       value=${draft.model}

@@ -12,7 +12,6 @@ import {
   Empty,
   ErrorNotice,
   Loaded,
-  PageHeader,
   SectionHeader,
 } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
@@ -97,14 +96,5 @@ export const MessagingPage = () => {
     }
   }, [channels]);
 
-  return html`<${PageHeader}
-      title="People"
-      description="People who use Vespiary, with their roles, chat identities, and the passkeys and invites for signing in to this dashboard."
-    >
-      <a class="button" href=${href('/integrations/chat')}
-        ><${Icon} name="messaging" />Chat channels</a
-      >
-    <//>
-    <h2 class="sr-only">${selected ? 'Person profile' : 'People directory'}</h2>
-    <${PeoplePanel} platforms=${platforms} selected=${selected} />`;
+  return html`<${PeoplePanel} platforms=${platforms} selected=${selected} />`;
 };

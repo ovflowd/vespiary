@@ -97,6 +97,7 @@ function MergeRow(props) {
   const { position, reviewed, verdict, priority, age } = rowFields(props);
   return html`<tr
       class=${active ? 'merge-active' : ''}
+      data-row=${history ? undefined : e.id}
       ref=${focusEntry(e)}
       ...${moveHandlers(props)}
     >

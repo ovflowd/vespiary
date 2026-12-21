@@ -1,73 +1,31 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
+import {
+  editorHistory,
+  formatEdit,
+  listEdit,
+  snapshot,
+  unwrap,
+} from '../lib/editor.mjs';
 import { useDebounced } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { Field } from './fields.mjs';
-import { Icon } from './icons.mjs';
+import { EditorFooter, PlainEditor } from './markdown-editor-parts.mjs';
+import { MarkdownToolbar, command } from './markdown-toolbar.mjs';
 import { Markdown } from './markdown.mjs';
 import { Tabs } from './tabs.mjs';
-import { Tooltip } from './tooltip.mjs';
 import { usePrefixedId } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import { MarkdownProps } from './markdown/types.d.ts' */
 /** @import { TextFieldProps } from './fields.mjs' */
 
-const GUIDE =
-  'https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax';
-const HELP =
-  "Opens GitHub's Markdown guide in a new tab; Vespiary supports GitHub Flavored Markdown and Mermaid diagrams. GitHub Flavored Markdown spec: https://github.github.com/gfm/";
-
-/** Keep the draft open when following the formatting guide. */
-export const MarkdownHelpLink = () =>
-  html`<${Tooltip} content=${HELP} toggleOnClick=${false}>
-    <a class="md-help" href=${GUIDE} target="_blank" rel="noopener noreferrer"
-      >Markdown help <${Icon} name="external"
-    /></a>
-  <//>`;
-
-const formats = [
-  ['Bold', 'B', '**', 'b'],
-  ['Italic', 'I', '_', 'i'],
-  ['Code', '<>', '`'],
-  ['Link', '↗', '[', 'k'],
-  ['List', '•', '- '],
-  ['Task list', '☑', '- [ ] '],
-  ['Quote', '❝', '> '],
-  ['Heading', 'H', '## '],
-];
-
-/**
- * Keep the inserted text selected so typing can replace a placeholder.
- * @param {HTMLTextAreaElement} box - Active editor
- * @param {string[]} format - Toolbar entry
- */
-const applyFormat = (box, [label, , marker]) => {
-  const { selectionStart: start, selectionEnd: end, value } = box;
-  const selected = value.slice(start, end) || label;
-  const lines = marker.endsWith(' ');
-  const link = marker === '[';
-  const prefix =
-    lines && start && value[start - 1] !== '\n' ? `\n${marker}` : marker;
-  const body = lines ? selected.replaceAll('\n', `\n${marker}`) : selected;
-  const closing = link ? '](https://)' : marker;
-  const suffix = lines ? '' : closing;
-  box.focus();
-  box.setRangeText(`${prefix}${body}${suffix}`, start, end);
-  const position = start + prefix.length;
-  if (link && start !== end) {
-    const url = position + body.length + ']('.length;
-    box.setSelectionRange(url, url + 'https://'.length);
-  } else {
-    box.setSelectionRange(position, position + body.length);
-  }
-  box.dispatchEvent(new Event('input', { bubbles: true }));
-};
+export { MarkdownHelpLink } from './markdown-editor-parts.mjs';
 
 /**
  * @typedef {Pick<TextFieldProps, 'label'|'value'|'onInput'|'hint'|'error'|'required'|'rows'|'placeholder'|'spellcheck'> &
  * Pick<MarkdownProps, 'onTaskToggle'|'softBreaks'> & {
- * toolbar?:boolean, limit?:number, compact?:boolean,
+ * plain?:boolean, limit?:number, compact?:boolean,
  * inputRef?:{current:HTMLTextAreaElement|null},
  * textarea?: Record<string,unknown>
  * }} MarkdownFieldProps
@@ -90,27 +48,101 @@ const Preview = ({ value, onTaskToggle, softBreaks, compact }) => {
     : html`<span class="muted">Nothing to preview</span>`;
 };
 
-/** @param {{inputRef:{current:HTMLTextAreaElement|null}}} props - Selection to format */
-const Toolbar = ({ inputRef }) =>
-  html`<div class="md-tools" role="group" aria-label="Formatting">
-    ${formats.map(
-      format =>
-        html`<${Tooltip}
-          content=${format[3] ? `${format[0]} (Ctrl/⌘+${format[3].toUpperCase()})` : format[0]}
-          toggleOnClick=${false}
-          ><button
-            type="button"
-            aria-label=${format[0]}
-            onClick=${() => inputRef.current && applyFormat(inputRef.current, format)}
-          >
-            ${format[1]}
-          </button><//
-        >`
-    )}
-  </div>`;
+/** @param {MarkdownFieldProps} props - Controlled draft
+ * @param {{current:HTMLTextAreaElement|null}} inputRef - Persistent textarea */
+const useHistoryState = (props, inputRef) => {
+  const current = useRef(props.value);
+  const before = useRef(/** @type {ReturnType<typeof snapshot>|null} */ (null));
+  const [history, setHistory] = useState(editorHistory);
+  useLayoutEffect(() => {
+    if (current.current !== props.value) {
+      const box = inputRef.current;
+      if (box?.closest('[hidden]') && props.onTaskToggle) {
+        history.record(
+          { ...snapshot(box), value: current.current },
+          snapshot(box)
+        );
+        box.dispatchEvent(new CustomEvent('draftchange', { bubbles: true }));
+      } else {
+        setHistory(editorHistory());
+      }
+      current.current = props.value;
+    }
+  }, [props.value]);
+  useLayoutEffect(() => {
+    const form = inputRef.current?.form;
+    /** Clear undo on saves that leave the form mounted. */
+    const reset = () => setHistory(editorHistory());
+    form?.addEventListener('draftsaved', reset);
+    return () => form?.removeEventListener('draftsaved', reset);
+  }, [inputRef]);
+  return { history, current, before };
+};
+
+/** @param {MarkdownFieldProps} props - Controlled draft
+ * @param {{current:HTMLTextAreaElement|null}} inputRef - Persistent textarea */
+const useHistory = (props, inputRef) => {
+  const { history, current, before } = useHistoryState(props, inputRef);
+  /** @param {ReturnType<typeof snapshot>|undefined} next - Replacement
+   * @param {boolean} [moving] - Restoring history */
+  const writeEdit = (next, moving = false) => {
+    const box = inputRef.current;
+    if (!box || !next) {
+      return;
+    }
+    if (!moving) {
+      history.record(snapshot(box), next);
+    }
+    current.current = next.value;
+    box.value = next.value;
+    box.dispatchEvent(new CustomEvent('draftchange', { bubbles: true }));
+    box.focus();
+    box.setSelectionRange(next.selectionStart, next.selectionEnd);
+    props.onInput(next.value);
+  };
+  /** @param {boolean} redo - History direction */
+  const move = redo => {
+    const box = inputRef.current;
+    if (box) {
+      writeEdit(history.move(snapshot(box), redo), true);
+    }
+  };
+  /** @param {InputEvent} event - Native edit */
+  const capture = event => {
+    const box = /** @type {HTMLTextAreaElement} */ (event.currentTarget);
+    if (
+      event.inputType === 'historyUndo' ||
+      event.inputType === 'historyRedo'
+    ) {
+      event.preventDefault();
+      move(event.inputType === 'historyRedo');
+    } else {
+      before.current = snapshot(box);
+    }
+  };
+  /** @param {InputEvent} event - Native edit */
+  const input = event => {
+    const box = /** @type {HTMLTextAreaElement} */ (event.currentTarget);
+    const after = snapshot(box);
+    const pos = Math.max(0, after.selectionEnd - (event.data?.length ?? 0));
+    history.record(
+      before.current ?? {
+        value: current.current,
+        selectionStart: pos,
+        selectionEnd: pos,
+      },
+      after,
+      event.inputType === 'insertText'
+    );
+    before.current = null;
+    current.current = after.value;
+    props.onInput(after.value);
+  };
+  return { history, move, writeEdit, capture, input };
+};
 
 /** @param {MarkdownFieldProps} props - Controlled draft and preferred height */
-const useEditor = props => {
+const useTabs = props => {
   const local = useRef(/** @type {HTMLTextAreaElement|null} */ (null));
   const { inputRef = local, value, rows = 4 } = props;
   const id = usePrefixedId('editor');
@@ -129,56 +161,127 @@ const useEditor = props => {
     }
   }, [value, writing, rows, inputRef]);
 
-  /** @param {KeyboardEvent} event - Editor shortcuts */
-  const shortcut = event => {
-    if (
-      !(event.metaKey || event.ctrlKey) ||
-      event.altKey ||
-      event.isComposing
-    ) {
-      return;
-    }
-    const key = event.key.toLowerCase();
+  return { inputRef, write, preview, writing, active, setActive };
+};
+
+/** @param {MarkdownFieldProps} props - Draft */
+const useCommands = props => {
+  const tabs = useTabs(props);
+  const { inputRef, writing, setActive, preview, write } = tabs;
+  const edits = useHistory(props, inputRef);
+  const [menu, setMenu] = useState('');
+  /** Restore the cursor after leaving a picker. */
+  const close = () => {
+    setMenu('');
+    inputRef.current?.focus();
+  };
+  /** @param {string} action - Formatting choice
+   * @param {string} [arg] - Optional argument */
+  const apply = (action, arg) => {
     const box = inputRef.current;
-    if (event.shiftKey && key === 'p') {
-      event.preventDefault();
+    close();
+    if (box) {
+      edits.writeEdit(formatEdit(box, action, arg));
+    }
+  };
+  /** @param {string} name - Toolbar command */
+  const choose = name => {
+    if (name === 'Preview') {
       setActive(writing ? preview : write);
+      setMenu('');
       queueMicrotask(() =>
         writing
           ? document.getElementById(`tab-${preview}`)?.focus()
-          : box?.focus()
+          : inputRef.current?.focus()
       );
-      return;
-    }
-    const format = formats.find(entry => entry[3] === key);
-    if (box && event.target === box && format && !event.shiftKey) {
-      event.preventDefault();
-      applyFormat(box, format);
+    } else if (name === 'Undo' || name === 'Redo') {
+      close();
+      edits.move(name === 'Redo');
+    } else if (
+      [
+        'More formatting',
+        'Heading',
+        'Table',
+        'Link',
+        'Image',
+        'Code block',
+      ].includes(name)
+    ) {
+      const box = inputRef.current;
+      const plain =
+        box &&
+        ['Link', 'Image', 'Code block'].includes(name) &&
+        unwrap(box, name);
+      if (plain) {
+        setMenu('');
+        edits.writeEdit(plain);
+      } else {
+        setMenu(menu === name ? '' : name);
+      }
+    } else {
+      apply(name);
     }
   };
-  return { inputRef, write, preview, writing, active, setActive, shortcut };
+  return { ...tabs, ...edits, menu, setMenu, choose, apply, close };
 };
 
-/**
- * @param {MarkdownFieldProps & {wiring:Record<string,any>}} props - Control and accessible label wiring
- */
-const Editor = props => {
-  const { inputRef, write, preview, writing, active, setActive, shortcut } =
-    useEditor(props);
-  const { value, limit, rows = 4, wiring } = props;
-  return html`<div class="md-editor" onKeyDown=${shortcut}>
-    <div class="md-editor-head">
-      <${Tabs}
-        tabs=${[
-          { id: write, label: 'Write' },
-          { id: preview, label: 'Preview' },
-        ]}
-        value=${active}
-        onChange=${setActive}
-        label="Markdown editor"
-      />
-      ${writing && props.toolbar !== false && html`<${Toolbar} inputRef=${inputRef} />`}
-    </div>
+/** @param {MarkdownFieldProps} props - Draft */
+const useEditor = props => {
+  const edits = useCommands(props);
+  const { menu, close, inputRef, choose, apply } = edits;
+  /** @param {KeyboardEvent} event - Editor shortcuts */
+  const shortcut = event => {
+    if (event.defaultPrevented || event.isComposing || event.altKey) {
+      return;
+    }
+    if (menu && event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      return;
+    }
+    const box = inputRef.current;
+    if (event.metaKey || event.ctrlKey) {
+      const action = command(event);
+      if (action && (action === 'Preview' || event.target === box)) {
+        event.preventDefault();
+        choose(action);
+      }
+    } else if (
+      box &&
+      event.target === box &&
+      ['Enter', 'Tab'].includes(event.key)
+    ) {
+      const next = listEdit(box, event.key, event.shiftKey);
+      if (next) {
+        event.preventDefault();
+        edits.writeEdit(next);
+      }
+    }
+  };
+  /** @param {ClipboardEvent} event - Link paste */
+  const paste = event => {
+    const box = inputRef.current;
+    const url = event.clipboardData?.getData('text/plain').trim();
+    if (
+      !event.defaultPrevented &&
+      event.target === box &&
+      box &&
+      box.selectionStart !== box.selectionEnd &&
+      url &&
+      /^https?:\/\/\S+$/i.test(url)
+    ) {
+      event.preventDefault();
+      apply('Link', url);
+    }
+  };
+  return { ...edits, shortcut, paste };
+};
+/** @param {{props:MarkdownFieldProps & {wiring:Record<string,any>},editor:ReturnType<typeof useEditor>}} state - Persistent writing surface */
+const WritePanel = ({ props, editor }) => {
+  const { inputRef, write, writing, setActive } = editor;
+  const { value, rows = 4, wiring } = props;
+  return html`
     <div
       role="tabpanel"
       hidden=${!writing}
@@ -198,10 +301,54 @@ const Editor = props => {
         value=${value}
         placeholder=${props.placeholder}
         spellcheck=${props.spellcheck ?? true}
-        onInput=${(/** @type {Event} */ event) => props.onInput(/** @type {HTMLTextAreaElement} */ (event.currentTarget).value)}
+        onBeforeInput=${editor.capture}
+        onInput=${editor.input}
+        onPointerDown=${() => editor.setMenu('')}
         ...${props.textarea}
       ></textarea>
     </div>
+  `;
+};
+/**
+ * @param {MarkdownFieldProps & {wiring:Record<string,any>}} props - Control and accessible label wiring
+ */
+const Editor = props => {
+  const editor = useEditor(props);
+  const { write, preview, writing, active, setActive, shortcut } = editor;
+  const { value, limit } = props;
+  return html`<div
+    class="md-editor"
+    data-document=""
+    onKeyDown=${shortcut}
+    onPaste=${editor.paste}
+    onFocusOut=${(/** @type {FocusEvent} */ event) => {
+      if (
+        !(
+          /** @type {HTMLElement} */ (event.currentTarget).contains(
+            /** @type {Node|null} */ (event.relatedTarget)
+          )
+        )
+      ) {
+        editor.setMenu('');
+      }
+    }}
+  >
+    <div class="md-editor-head">
+      <${Tabs}
+        tabs=${[
+          { id: write, label: 'Write' },
+          { id: preview, label: 'Preview' },
+        ]}
+        value=${active}
+        onChange=${(/** @type {string} */ tab) => {
+          editor.setMenu('');
+          setActive(tab);
+        }}
+        label="Markdown editor"
+      />
+    </div>
+    ${writing && html`<${MarkdownToolbar} editor=${editor} />`}
+    <${WritePanel} props=${props} editor=${editor} />
     <div
       class="md-preview"
       role="tabpanel"
@@ -212,13 +359,7 @@ const Editor = props => {
     >
       ${!writing && html`<${Preview} ...${props} />`}
     </div>
-    <div class="md-editor-foot">
-      <span
-        >${value.length}${limit ? ` / ${limit}` : ''} characters · up to
-        ${new TextEncoder().encode(value).length} tokens</span
-      >
-      <${MarkdownHelpLink} />
-    </div>
+    <${EditorFooter} value=${value} limit=${limit} />
   </div>`;
 };
 
@@ -233,5 +374,5 @@ export const MarkdownField = props =>
     error=${props.error}
     required=${props.required}
   >
-    ${(/** @type {Record<string,any>} */ wiring) => html`<${Editor} ...${props} wiring=${wiring} />`}
+    ${(/** @type {Record<string,any>} */ wiring) => html`<${props.plain ? PlainEditor : Editor} ...${props} wiring=${wiring} />`}
   <//>`;

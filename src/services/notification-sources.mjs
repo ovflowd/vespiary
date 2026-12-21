@@ -12,7 +12,7 @@ import { pendingReviews } from './terms.mjs';
 
 /** @import {Services} from './types.d.ts' */
 /** @typedef {{person?:import('./types.d.ts').Person,mayReview?:boolean,projectIds:string[]|null,personId?:string,recipientId?:string,owner:string,admin:boolean}} Scope */
-/** @typedef {{key:string,kind:string,ci?:{project:string,name:string,sha:string,url?:string},title:string,detail:string,at:number,path:string,severity:string,ref?:string,account?:Pick<import('./models.d.ts').Account,'authKind'|'provider'|'lastErrorClass'|'cooldownUntil'>,activity?:string,initiallyRead?:boolean,projectId?:string,projectName?:string,personId?:string,personName?:string,requestedBy?:string,requesterPersonId?:string,review?:{id:string,kind:string,name:string,version:string},update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
+/** @typedef {{key:string,kind:string,ci?:{project:string,name:string,sha:string,url?:string},title:string,detail:string,at:number,path:string,severity:string,sourceNode?:{id:string,name:string},ref?:string,account?:Pick<import('./models.d.ts').Account,'authKind'|'provider'|'lastErrorClass'|'cooldownUntil'>,activity?:string,initiallyRead?:boolean,projectId?:string,projectName?:string,personId?:string,personName?:string,requestedBy?:string,requesterPersonId?:string,review?:{id:string,kind:string,name:string,version:string},update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
 const hour = 3600000;
 /**
  * Make a stable identity independent of presentation and polling time.
@@ -108,15 +108,16 @@ export const fleet = async (s, now, rows) => {
         rows.push(notice);
       }
       for (const advisory of part.advisories ?? []) {
-        rows.push(
-          item('security', id + advisory.id, [
+        rows.push({
+          sourceNode: { id: node.id, name: scrubText(node.name, 120) },
+          ...item('security', id + advisory.id, [
             advisory.id,
             `${node.name} · ${part.label} ${part.installed}`,
             report.checkedAt,
             '/updates',
             'critical',
-          ])
-        );
+          ]),
+        });
       }
     }
     for (const pkg of report.system?.packages ?? []) {
@@ -288,7 +289,9 @@ export const termsNotices = async (services, now, rows) => {
       `Review ${provider} terms`,
       `${name} · Terms version ${version}${reason}`,
       now,
-      id.startsWith('runner:') ? '/integrations/runners' : '/integrations',
+      id.startsWith('runner:')
+        ? '/integrations/runners'
+        : '/integrations/installed',
     ]);
     notice.review = { ...review, name: scrubText(name, 120) };
     rows.push(notice);

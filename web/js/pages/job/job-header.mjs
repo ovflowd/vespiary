@@ -1,9 +1,9 @@
-import { AgentLabel } from '../../components/agent-label.mjs';
 import { CopyButton } from '../../components/buttons.mjs';
 import { CiChip, RefreshCi } from '../../components/ci.mjs';
 import { Disclosure } from '../../components/disclosure.mjs';
 import { Markdown } from '../../components/markdown.mjs';
 import { MergeBadge } from '../../components/merge-badge.mjs';
+import { JobModelButton } from '../../components/model-picker.mjs';
 import { StateBadge } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
@@ -15,10 +15,10 @@ import { href } from '../../lib/router.mjs';
  * Queue and the job's id to copy on the left, and its state and actions on the
  * right.
  *
- * @param {{ job: any, children?: Markup }} props - The job, and its actions
+ * @param {{ job: any, reload?:()=>void, children?: Markup }} props - The job, and its actions
  * @returns {Markup} The header
  */
-export const JobHeader = ({ job, children }) =>
+export const JobHeader = ({ job, reload, children }) =>
   html`<header class="page-header job-header">
     <h1 id="page-title" tabindex="-1">${job.title}</h1>
     <div class="job-header-bar">
@@ -30,8 +30,8 @@ export const JobHeader = ({ job, children }) =>
           <${CopyButton} text=${job.id} compact=${true} label="Copy job id" />
         </span>
       </nav>
-      <div class="job-header-actions">
-        <${AgentLabel} agent=${job} />
+      <div class="job-header-actions control-row" data-size="small">
+        <${JobModelButton} key=${job.id} job=${job} reload=${reload} />
         <${StateBadge} state=${job.state} /> <${MergeBadge} job=${job} />
         <${CiChip} ci=${job.ci} />
         ${(job.ci || job.ciRefresh) && html`<${RefreshCi} project=${job.projectId} jobId=${job.id} />`}

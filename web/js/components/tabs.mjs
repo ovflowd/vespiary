@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+
 import { html } from '../lib/html.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -82,15 +84,117 @@ const fadeEnds = list => {
 };
 
 /**
- * Accessible tablist (arrow keys, Home and End move between tabs).
- *
- * @param
- * {{ tabs: { id: string, label: Markup }[], value: string, onChange: (id: string) => void, label: string }}
- * props - The tabs, the selected id, the change handler and the list's
- * accessible name
- * @returns {Markup} The tab list
+ * @typedef {{id:string,label:Markup,text?:string}} Tab
+ * @typedef {{tabs:Tab[],value:string,onChange:(id:string)=>void,label:string,primary?:boolean}} TabsProps
  */
-export const Tabs = ({ tabs, value, onChange, label }) => {
+
+/** @param {Tab[]} tabs - Measurable tabs
+ * @param {string} value - Always keep the selected tab visible
+ */
+const useOverflow = (tabs, value) => {
+  const root = useRef(/** @type {HTMLDivElement|null} */ (null));
+  const [hidden, setHidden] = useState(/** @type {string[]} */ ([]));
+  const ids = JSON.stringify(tabs.map(tab => tab.id));
+  useLayoutEffect(() => {
+    const bar = root.current;
+    if (!bar) {
+      return;
+    }
+    const buttons = Array.from(
+      /** @type {NodeListOf<HTMLButtonElement>} */ (
+        bar.querySelectorAll('[role="tab"]')
+      )
+    );
+    const list = bar.querySelector('.tabs');
+    if (!list) {
+      return;
+    }
+    /** Fit the remaining tabs after reserving the selection and More. */
+    const fit = () => {
+      const gap = Number.parseFloat(getComputedStyle(list).columnGap);
+      const widths = buttons.map(
+        button => button.getBoundingClientRect().width + gap
+      );
+      let room = bar.clientWidth + gap;
+      const overflow = [];
+      if (widths.reduce((sum, width) => sum + width, 0) > room) {
+        const rem = Number.parseFloat(
+          getComputedStyle(document.documentElement).fontSize
+        );
+        room -= 6 * rem + gap;
+        room -=
+          widths[buttons.findIndex(button => button.dataset.tab === value)] ??
+          0;
+        for (const [index, button] of buttons.entries()) {
+          const id = button.dataset.tab;
+          if (id && id !== value) {
+            room -= widths[index] ?? 0;
+            if (room < 0) {
+              overflow.push(id);
+            }
+          }
+        }
+      }
+      setHidden(overflow);
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(bar);
+    for (const button of buttons) {
+      observer.observe(button);
+    }
+    fit();
+    return () => observer.disconnect();
+  }, [ids, value]);
+  return { root, hidden };
+};
+
+/**
+ * Reserve room for the selection and More before fitting the remaining tabs.
+ * Offscreen buttons stay measurable as labels, counts and fonts change.
+ * @param {TabsProps} props - Page navigation
+ * @returns {Markup} Sticky tabs and a native picker for overflow
+ */
+const PrimaryTabs = props => {
+  const { tabs, value, onChange, label } = props;
+  const { root, hidden } = useOverflow(tabs, value);
+  const pendingFocus = useRef('');
+  useLayoutEffect(() => {
+    if (pendingFocus.current === value && !hidden.includes(value)) {
+      pendingFocus.current = '';
+      const button = /** @type {HTMLButtonElement|null|undefined} */ (
+        root.current?.querySelector('button[aria-selected="true"]')
+      );
+      button?.focus();
+    }
+  }, [value, hidden]);
+  /** @param {string} id - Filtering can replace the focused button during selection. */
+  const select = id => {
+    pendingFocus.current = id === value ? '' : id;
+    onChange(id);
+  };
+  return html`<div ref=${root} class="primary-tabs">
+    <${TabList} ...${props} hidden=${hidden} onChange=${select} />
+    ${
+      hidden.length
+        ? html`<select
+            aria-label=${`More ${label}`}
+            value=""
+            onChange=${(/** @type {Event} */ event) => select(/** @type {HTMLSelectElement} */ (event.currentTarget).value)}
+          >
+            <option value="" disabled>More</option>
+            ${tabs.filter(tab => hidden.includes(tab.id)).map(tab => html`<option value=${tab.id}>${tab.text ?? tab.label}</option>`)}
+          </select>`
+        : null
+    }
+  </div>`;
+};
+
+/** @param {TabsProps} props - Accessible tabs, optionally sticky with overflow */
+export const Tabs = props =>
+  props.primary ? html`<${PrimaryTabs} ...${props} />` : TabList(props);
+
+/** @param {TabsProps & {hidden?:string[]}} props - Arrow keys, Home and End move among all tabs */
+const TabList = ({ tabs, value, onChange, label, primary, hidden = [] }) => {
   /** @param {KeyboardEvent} event - A key pressed on a tab */
   const onKeyDown = event => {
     const index = tabs.findIndex(tab => tab.id === value);
@@ -113,7 +217,7 @@ export const Tabs = ({ tabs, value, onChange, label }) => {
   };
 
   return html`<div
-    ref=${fadeEnds}
+    ref=${primary ? undefined : fadeEnds}
     class="tabs"
     role="tablist"
     aria-label=${label}
@@ -126,8 +230,9 @@ export const Tabs = ({ tabs, value, onChange, label }) => {
           role="tab"
           id=${`tab-${tab.id}`}
           data-tab=${tab.id}
+          class=${hidden.includes(tab.id) ? 'tab-overflow' : undefined}
           aria-selected=${tab.id === value ? 'true' : 'false'}
-          aria-controls=${`panel-${tab.id}`}
+          aria-controls=${tab.id === value ? `panel-${tab.id}` : undefined}
           tabindex=${tab.id === value ? 0 : -1}
           onClick=${() => onChange(tab.id)}
         >

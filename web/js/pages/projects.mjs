@@ -382,6 +382,7 @@ export const ProjectsPage = () => {
       description="Repositories and folders the swarm works in."
     />
     <${Tabs}
+      primary
       label="Projects views"
       value=${tab}
       onChange=${(/** @type {string} */ next) => setQuery({ view: next === 'projects' ? null : next })}

@@ -10,7 +10,9 @@ globalThis.window = /** @type {any} */ ({
   history: { replaceState() {} },
 });
 const { PersonForm } = await import('../forms/person-form.mjs');
-const { PeopleDialogs, platformsOf } = await import('../people.mjs');
+const { PeopleDialogs } = await import('../people/dialogs.mjs');
+const { ProfileIdentities } = await import('../people/identities.mjs');
+const { platformsOf } = await import('../people.mjs');
 
 describe('platformsOf', () => {
   it('is unknown until the channels load', () => {
@@ -50,5 +52,27 @@ describe('PeopleDialogs', () => {
       assert.deepEqual(form.props.platforms, ['telegram']);
       assert.equal(form.props.chatSetup, '/setup/messaging');
     }
+  });
+});
+
+describe('ProfileIdentities', () => {
+  const props = {
+    person: { name: 'Casey', identities: { telegram: ['123'] } },
+    onEdit() {},
+    async reload() {},
+  };
+
+  it('only offers setup after the channel list loads empty', () => {
+    for (const platforms of [undefined, null, ['web'], ['telegram']]) {
+      const tree = nodes(ProfileIdentities({ ...props, platforms }));
+      assert.ok(!tree.some(node => node.type === 'a'));
+    }
+    const empty = nodes(ProfileIdentities({ ...props, platforms: [] }));
+    const setup = empty.find(node => node.type === 'a');
+    assert.equal(setup.props.href, '#/integrations/chat');
+    assert.equal(setup.props.children, 'Connect a channel');
+    assert.ok(
+      empty.some(node => node.props.label === 'Unlink Telegram ID 123')
+    );
   });
 });

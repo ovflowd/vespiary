@@ -5,30 +5,23 @@ import {
 } from '../../components/fields.mjs';
 import { MarkdownField } from '../../components/markdown-field.mjs';
 import { ModelPicker } from '../../components/model-picker.mjs';
-import { PROVIDERS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 
 /** @param {{label:string,value:any,change:(value:any)=>void}} props - Override one role */
 const Target = ({ label, value = {}, change }) =>
   html`<fieldset class="form">
     <legend>${label}</legend>
-    <${SelectField}
-      label="Provider"
-      value=${value.provider ?? ''}
-      options=${[{ value: '', label: 'Use swarm settings' }, ...PROVIDERS.map(({ id, label: name }) => ({ value: id, label: name }))]}
-      onChange=${(/** @type {string} */ provider) => change(provider ? { provider } : undefined)}
+    <${ModelPicker}
+      label=${`${label} · Model and effort`}
+      inherit
+      providerOnly=${!value.provider}
+      provider=${value.provider ?? ''}
+      onProvider=${(/** @type {string} */ provider) => change(provider ? { provider } : undefined)}
+      value=${value.model ?? ''}
+      effort=${value.effort}
+      summary
+      apply=${(/** @type {import('../../components/model-popover.mjs').Selection} */ { model, effort }) => change({ provider: value.provider, model: model || undefined, effort: effort || undefined })}
     />
-    ${
-      value.provider &&
-      html`<${ModelPicker}
-        key=${value.provider}
-        provider=${value.provider}
-        value=${value.model ?? ''}
-        effort=${value.effort}
-        summary
-        apply=${(/** @type {import('../../components/model-popover.mjs').Selection} */ { model, effort }) => change({ provider: value.provider, model: model || undefined, effort: effort || undefined })}
-      />`
-    }
   </fieldset>`;
 
 /** @param {{values:any,onChange:(values:any)=>void}} props - Project overrides */

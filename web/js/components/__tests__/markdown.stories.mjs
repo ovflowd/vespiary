@@ -8,7 +8,7 @@ import { location, navigate } from '../../lib/router.mjs';
 import { ResultBody } from '../../pages/job.mjs';
 import { Editor } from '../../pages/memory-dialogs.mjs';
 import { BoardCard } from '../../pages/orchestrator/board-card.mjs';
-import { InlineCode, Markdown } from '../markdown.mjs';
+import { ClampedMarkdown, InlineCode, Markdown } from '../markdown.mjs';
 import { CodeBlock } from '../markdown/code.mjs';
 import { MARKDOWN_LIMITS } from '../markdown/limits.mjs';
 import { Mermaid } from '../markdown/mermaid.mjs';
@@ -73,7 +73,7 @@ The existing pipeline stays up.[^pipeline]
 export default {
   title: 'Data/Markdown',
   component: Markdown,
-  subcomponents: { InlineCode, CodeBlock, Mermaid },
+  subcomponents: { ClampedMarkdown, InlineCode, CodeBlock, Mermaid },
   args: { source: TEXT },
 };
 

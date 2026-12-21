@@ -44,3 +44,27 @@ describe('ApprovalState', () => {
     assert.equal(pending.type, StateBadge);
   });
 });
+
+const { CommitChip, reviewRounds } = await import('../approval-review.mjs');
+describe('compact approval layout', () => {
+  it('displays seven characters and copies the whole legacy revision', () => {
+    const head = `abcdef1${'2'.repeat(33)}`;
+    const chip = /** @type {any} */ (CommitChip({ head }));
+    assert.equal(chip.props.children[0].props.children, 'abcdef1');
+    assert.equal(chip.props.children[1].props.text, head);
+    assert.deepEqual(
+      reviewRounds({
+        history: `#1 j_example ${head} changes requested (2 blockers, 1 MINOR)`,
+      }),
+      [
+        {
+          jobId: 'j_example',
+          head,
+          result: 'changes requested',
+          blockers: 2,
+          minors: 1,
+        },
+      ]
+    );
+  });
+});

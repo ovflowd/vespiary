@@ -1,5 +1,6 @@
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
+import { dateTime } from '../../lib/format.mjs';
 import { HistoryView } from '../../pages/approvals/history.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -151,9 +152,22 @@ export const Identities = {
     });
     await expect(link.querySelectorAll('svg')).toHaveLength(1);
     await expect(link).toHaveAccessibleDescription(
-      `owner · Passkey: Linux PC · via dashboard · ${new Date(ALL[0].decidedAt).toISOString()}`
+      `owner · Passkey: Linux PC · via dashboard · ${dateTime(ALL[0].decidedAt)}`
     );
-    await expect(link.parentElement?.innerText).toBe(link.innerText);
+    const cell = within(/** @type {HTMLElement} */ (link.parentElement));
+    const copy = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(
+      undefined
+    );
+    try {
+      await userEvent.click(
+        cell.getByRole('button', { name: 'Copy ISO timestamp' })
+      );
+      await expect(copy).toHaveBeenCalledWith(
+        new Date(ALL[0].decidedAt).toISOString()
+      );
+    } finally {
+      copy.mockRestore();
+    }
     await expect(canvas.getByText('review-autopilot')).toBeVisible();
   },
 };

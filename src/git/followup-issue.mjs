@@ -92,13 +92,13 @@ export const exportIssue = (ctx, scope, id, actor) =>
       return item;
     }
     const url = await publishIssue(ctx, item);
-    return ctx.services.followups.update(scope, id, actor, url);
+    return ctx.services.followups.update(scope, id, actor, { issueUrl: url });
   });
 
 /** @param {Followup} item - Finding
  * @param {import('./types.d.ts').RepoRef} repo - Source
  * @param {import('./types.d.ts').GitAccount} account - Connected account */
-function publicIssueTarget(item, repo, account) {
+export function publicIssueTarget(item, repo, account) {
   return (
     repo.host === account.host &&
     !item.privateContext &&

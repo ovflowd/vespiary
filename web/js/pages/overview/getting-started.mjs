@@ -69,7 +69,7 @@ export const GettingStarted = () => {
   >
     <ul class="nav">
       <li>
-        ${reviews.length ? html`<${ActionButton} opensDialog=${true} class="ghost" onClick=${() => reviewExisting(reviews)}><${Icon} name="alert" />Review integration terms (${reviews.length})<//>` : html`<a href=${href('/integrations')}><${Icon} name="check" />Review integration terms<span class="sr-only">(done)</span></a>`}
+        ${reviews.length ? html`<${ActionButton} opensDialog=${true} class="ghost" onClick=${() => reviewExisting(reviews)}><${Icon} name="alert" />Review integration terms (${reviews.length})<//>` : html`<a href=${href('/integrations/overview')}><${Icon} name="check" />Review integration terms<span class="sr-only">(done)</span></a>`}
       </li>
       ${checks.data.map(
         item =>

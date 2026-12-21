@@ -92,7 +92,7 @@ const resolvedRights = async (ctx, auth) => {
  * @param {AuthContext} ctx - The auth route context
  * @param {Auth | null} auth - The caller
  * @returns
- * {Promise<{ actor: string, via: string, role: string, credentialId: string | null, person: { id: string, name: string } | null, rights: Rights } | null>}
+ * {Promise<{ actor: string, via: string, role: string, roles: readonly string[], credentialId: string | null, person: { id: string, name: string } | null, rights: Rights } | null>}
  * The caller's public fields, or null when anonymous
  */
 const userOf = async (ctx, auth) => {
@@ -106,6 +106,7 @@ const userOf = async (ctx, auth) => {
     actor: auth.actor,
     via: auth.via,
     role: auth.role,
+    roles: auth.personRoles ?? [],
     credentialId: auth.credentialId ?? null,
     person: auth.personId
       ? { id: auth.personId, name: auth.personName ?? '' }

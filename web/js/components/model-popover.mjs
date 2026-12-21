@@ -1,15 +1,16 @@
-import {
-  useImperativeHandle,
-  useState,
-  useLayoutEffect,
-  useRef,
-} from 'preact/hooks';
+import { useState, useLayoutEffect, useRef } from 'preact/hooks';
 
 import { providerLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
-import { modelEffort, useListing } from '../lib/model-choices.mjs';
+import {
+  modelEffort,
+  prettyModelName,
+  useListing,
+} from '../lib/model-choices.mjs';
 import { toastError } from '../lib/toast.mjs';
-import { Modal } from './dialog.mjs';
+import { AgentIcon, shortModel } from './agent-label.mjs';
+import { EffortScale, levelName } from './effort-scale.mjs';
+import { Field } from './fields.mjs';
 import { Icon } from './icons.mjs';
 import { ModelMenu } from './model-menu.mjs';
 import { ProviderChips } from './provider-chips.mjs';
@@ -23,7 +24,11 @@ import { usePrefixedId } from './ui.mjs';
 /** @import {ProviderTarget} from '../lib/provider-hosts.mjs' */
 /**
  * @typedef {object} PickerOptions
- * @property {import('preact').RefObject<(() => void) | null>} [showRef] - Open from a queue action that can scroll away
+ * @property {string} [detail] - Job selection details
+ * @property {Markup} [triggerContent] - Custom button contents
+ * @property {()=>Promise<void>} [confirm] - Commit the current draft
+ * @property {boolean} [account] - Offer providers accepting credentials
+ * @property {boolean} [providerOnly] - Only provider is configurable
  * @property {string} value - Model ID or the empty default
  * @property {string|null} [effort] - Selected level
  * @property {boolean} [inherit] - Offer the swarm provider
@@ -41,53 +46,6 @@ import { usePrefixedId } from './ui.mjs';
  * @property {Markup} [children] - Scope controls and errors
  */
 /** @typedef {ProviderTarget & PickerOptions} PickerProps */
-
-/**
- * @param {string} level - Catalogue value
- * @returns {string} Accessible effort name
- */
-const levelName = level =>
-  level ? level[0].toUpperCase() + level.slice(1) : 'Default';
-
-/**
- * @param {{levels:string[],index:number,preview:(level:string)=>void,commit:(level:string)=>void}} props - Discrete positions
- * @returns {Markup} Native range with visible ticks
- */
-const EffortScale = ({ levels, index, preview, commit }) => {
-  const end = levels.length - 1;
-  /** @param {KeyboardEvent} event - Slider key */
-  const move = event => {
-    const positions = /** @type {Record<string,number>} */ ({
-      Home: 0,
-      End: end,
-      ArrowRight: index + 1,
-      ArrowUp: index + 1,
-      ArrowLeft: index - 1,
-      ArrowDown: index - 1,
-    });
-    const next = positions[event.key];
-    if (typeof next === 'number') {
-      event.preventDefault();
-      if (next !== index && levels[next] !== undefined) {
-        commit(levels[next]);
-      }
-    }
-  };
-  return html`<div class="model-scale">
-    ${levels.map((item, i) => html`<span aria-hidden="true" class=${i === index ? 'current' : ''} data-filled=${i < index}></span>`)}
-    <input
-      type="range"
-      min="0"
-      max=${end}
-      value=${index}
-      aria-label="Effort"
-      aria-valuetext=${levelName(levels[index])}
-      onKeyDown=${move}
-      onInput=${(/** @type {any} */ e) => preview(levels[e.currentTarget.value])}
-      onChange=${(/** @type {any} */ e) => commit(levels[e.currentTarget.value])}
-    />
-  </div>`;
-};
 
 /**
  * @param {boolean} busy - Pending save
@@ -123,7 +81,7 @@ const usePanel = (open, dismiss) => {
     if (!open) {
       return undefined;
     }
-    modelButton.current?.focus();
+    (modelButton.current ?? panel.current?.querySelector('button'))?.focus();
     /** @param {Event} e - Document click */
     const outside = e => {
       const target = /** @type {Node} */ (e.target);
@@ -221,7 +179,7 @@ const useSave = (props, finish) => {
   };
   /** @param {string} id - New provider */
   const select = id => run(() => props.onProvider?.(id));
-  return { busy, notice, preview, previewLevel, clear, change, select };
+  return { run, busy, notice, preview, previewLevel, clear, change, select };
 };
 
 /**
@@ -240,17 +198,13 @@ const usePicker = props => {
   const [refresh, reload] = useState(0);
 
   const listing = useListing({
-    open,
     ...props,
+    open: open && !props.providerOnly,
     node: props.node ?? '',
     refresh,
     level: save.preview ?? props.effort ?? '',
   });
-  useImperativeHandle(props.showRef, () => () => {
-    props.onOpen?.(true);
-    toggle(true);
-  });
-  const bindings = usePanel(open && !props.showRef, () => {
+  const bindings = usePanel(open, () => {
     toggle(false);
     showMenu(null);
     save.clear();
@@ -286,21 +240,33 @@ const trigger = (props, picker) => {
     onOpen,
   } = props;
   const { anchor, open, id, close, toggle } = picker;
-  const summary = [
-    provider ? providerLabel(provider) : 'Swarm default',
-    value || 'Provider default',
-    effort && levelName(effort),
+  const providerName = provider ? providerLabel(provider) : 'Swarm default';
+  const name = props.providerOnly
+    ? providerName
+    : prettyModelName(provider, value);
+  const title = [
+    providerName,
+    !props.providerOnly && (value ? shortModel(value) : null),
   ]
     .filter(Boolean)
     .join(' · ');
-  return html`<${Tooltip}
-      content=${!open && (denied || summary)}
+  const content =
+    props.triggerContent ??
+    html`${provider ? html`<${AgentIcon} decorative agent=${{ provider }} />` : html`<${Icon} name="nodes" />`}
+      <span class="model-text">${name}</span>
+      ${effort && html`<span class="effort-chip"> ${levelName(effort)}</span>`}
+      <${Icon} name="expandModel" />`;
+  /** @param {Record<string,any>} wiring - Field label and error bindings */
+  const button = (wiring = {}) =>
+    html`<${Tooltip}
+      content=${!open && (props.detail || denied || title)}
       toggleOnClick=${false}
       ><button
+        ...${wiring}
         type="button"
         ref=${anchor}
-        class="small model-trigger"
-        aria-label=${props.summary ? `${label} · ${summary}` : label}
+        class=${props.detail ? 'small model-trigger agent-label' : 'small model-trigger'}
+        aria-label=${props.triggerContent ? label : [label, name, effort && levelName(effort)].filter(Boolean).join(' ')}
         aria-disabled=${Boolean(denied)}
         aria-haspopup="dialog"
         aria-expanded=${open}
@@ -314,11 +280,12 @@ const trigger = (props, picker) => {
           }
         }}
       >
-        <${Icon} name="bolt" />
-        ${props.summary && html`<span>${summary}</span>`}
+        ${content}
       </button><//
-    >
-    ${error && html`<span class="error">${error}</span>`} `;
+    >`;
+  return props.summary
+    ? html`<${Field} label="Model" error=${error}>${button}<//>`
+    : html`${button()}${error && html`<span class="error">${error}</span>`}`;
 };
 
 /**
@@ -373,7 +340,9 @@ const ModelControl = ({ props, picker }) => {
 const modelControls = (props, picker) => {
   const { pending, onProvider, value } = props;
   const { busy, change } = picker;
-  const { loading, levels, index } = picker.listing;
+  const { loading, levels, index, defaultIndex } = picker.listing;
+  const showEffort =
+    levels.length > 0 && Boolean(props.onEffort || props.apply);
   return html`
     ${
       onProvider &&
@@ -382,30 +351,47 @@ const modelControls = (props, picker) => {
           provider=${props.provider}
           node=${props.node}
           labels=${props.labels}
+          account=${props.account}
           inherit=${props.inherit}
           role=${props.role}
           select=${picker.select}
         />
       </div>`
     }
-    <div class="model-heading">
-      <${Icon} name="bolt" /><strong
-        >${levels.length > 1 ? levelName(levels[index]) : 'Model'}</strong
-      >
-      <button
-        type="button"
-        class="small"
-        aria-label="Reset to provider default"
-        disabled=${busy || pending}
-        onClick=${() => change('', '')}
-      >
-        <${Icon} name="refresh" />
-      </button>
-    </div>
-    <${ModelControl} props=${props} picker=${picker} />
-    ${picker.notice && html`<small role="status">${picker.notice}</small>`}
-    ${!pending && levels.length > 1 && (props.onEffort || props.apply) && html`<${EffortScale} levels=${levels} index=${index} preview=${picker.previewLevel} commit=${(/** @type {string} */ next) => change(value, next)} />`}
+    ${
+      !props.providerOnly &&
+      html`<div class="model-heading">
+          <strong>Model</strong>
+          <button
+            type="button"
+            class="small"
+            aria-label="Reset to provider default"
+            disabled=${busy || pending}
+            onClick=${() => change('', '')}
+          >
+            <${Icon} name="refresh" />
+          </button>
+        </div>
+        <${ModelControl} props=${props} picker=${picker} />
+        ${picker.notice && html`<small role="status">${picker.notice}</small>`}
+        ${!pending && showEffort && html`<${EffortScale} levels=${levels} index=${index} disabled=${picker.listing.disabled} defaultIndex=${defaultIndex} explicit=${Boolean(props.effort)} busy=${busy} preview=${picker.previewLevel} commit=${(/** @type {string} */ next) => change(value, next)} />`} `
+    }
     ${props.children && html`<div class="model-target" inert=${busy}>${props.children}</div>`}
+    ${
+      props.confirm &&
+      html`<button
+        type="button"
+        class="primary"
+        disabled=${busy || pending}
+        onClick=${() =>
+          picker.run(async () => {
+            await props.confirm?.();
+            picker.close();
+          })}
+      >
+        Apply
+      </button>`
+    }
     ${statusText(busy, Boolean(pending || loading))}
   `;
 };
@@ -420,13 +406,6 @@ export const ModelPicker = props => {
   const { label = 'Model and effort' } = props;
   const { id, open } = picker;
   const controls = open && modelControls(props, picker);
-  // The phone actions menu closes when its row scrolls away. Keep the editor
-  // mounted alongside it so an unfinished custom model ID survives.
-  if (props.showRef) {
-    return html`<${Modal} open=${open} title=${label} onClose=${picker.close}>
-      <div class="model-target">${controls}</div>
-    <//>`;
-  }
   return html`${trigger(props, picker)}
   ${
     open &&
@@ -437,6 +416,7 @@ export const ModelPicker = props => {
       role="dialog"
       aria-label=${label}
       class="model-panel"
+      data-sheet="(max-width: 36rem)"
     >
       ${controls}
     </div>`

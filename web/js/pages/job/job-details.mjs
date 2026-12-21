@@ -2,6 +2,7 @@ import { RelatedRunAgain } from '../../components/job-actions.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { LongValue } from '../../components/long-value.mjs';
 import { Markdown } from '../../components/markdown.mjs';
+import { JobModelButton } from '../../components/model-picker.mjs';
 import { PagingFooter, useWindowedList } from '../../components/paging.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
 import { Timeline } from '../../components/timeline.mjs';
@@ -163,11 +164,11 @@ const WhereItRuns = ({ job, nodeName }) =>
  * as given.
  *
  * @param
- * {{ job: any, project?: import('../../components/project-link.mjs').Project, nodeName?: string | null }}
+ * {{ job: any, reload?:()=>void, project?: import('../../components/project-link.mjs').Project, nodeName?: string | null }}
  * props - The job, and the names of its project and node when known
  * @returns {Markup} The card
  */
-export const JobDetailsCard = ({ job, project, nodeName = null }) =>
+export const JobDetailsCard = ({ job, reload, project, nodeName = null }) =>
   html`<${Card} title="Details">
     <${KeyValues}>
       <${Entry} term="Project"
@@ -187,6 +188,9 @@ export const JobDetailsCard = ({ job, project, nodeName = null }) =>
             /><//>`
           : null
       }
+      <${Entry} term="Model"
+        ><${JobModelButton} key=${job.id} job=${job} reload=${reload}
+      /><//>
       ${job.metadata?.model && job.metadata.model !== job.model ? html`<${Entry} term="Reported model">${job.metadata.model}<//>` : null}
       <${WhereItRuns} job=${job} nodeName=${nodeName} />
       <${Entry} term="Priority">
@@ -200,10 +204,10 @@ export const JobDetailsCard = ({ job, project, nodeName = null }) =>
 /**
  * What a job is and where it runs, loading the names of its project and node.
  *
- * @param {{ job: any }} props - The job
+ * @param {{ job: any, reload?:()=>void }} props - The job
  * @returns {Markup} The card
  */
-export const JobDetails = ({ job }) => {
+export const JobDetails = ({ job, reload }) => {
   const project = useItem(job.projectId, loadProject);
   const nodeName = useItem(
     job.leaseNode ?? job.nodeAffinity ?? null,
@@ -212,6 +216,7 @@ export const JobDetails = ({ job }) => {
 
   return html`<${JobDetailsCard}
     job=${job}
+    reload=${reload}
     project=${project}
     nodeName=${nodeName}
   />`;

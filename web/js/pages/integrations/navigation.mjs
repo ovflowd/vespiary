@@ -1,0 +1,70 @@
+import { needsSignIn } from '../../components/account-status.mjs';
+import { Icon } from '../../components/icons.mjs';
+import { Badge } from '../../components/ui.mjs';
+import { html } from '../../lib/html.mjs';
+import { needsReview } from './card.mjs';
+import { SECTIONS } from './sections.mjs';
+
+/** Count each affected connection once, plus nodes lacking a configured CLI.
+ * @param {any[]} items - Integration summaries
+ * @param {any[]} nodes - Node update reports
+ */
+export function attentionCounts(items, nodes) {
+  const counts = /** @type {Record<string,number>} */ ({});
+  const agents = new Set();
+  for (const item of items) {
+    if (item.status === 'disabled') {
+      continue;
+    }
+    const group = ['ollama', 'mlx'].includes(item.kind) ? 'models' : item.group;
+    if (group === 'agent') {
+      agents.add(`agent:${item.kind}`);
+    }
+    if (
+      needsReview(item) ||
+      needsSignIn(item) ||
+      ['failing', 'needs_setup', 'needs_pairing'].includes(item.status)
+    ) {
+      counts[group] = (counts[group] ?? 0) + 1;
+    }
+  }
+  for (const node of nodes) {
+    if (
+      node.report?.items?.some(
+        (/** @type {any} */ tool) =>
+          agents.has(tool.id) && tool.state === 'missing'
+      )
+    ) {
+      counts.agent = (counts.agent ?? 0) + 1;
+    }
+  }
+  return counts;
+}
+
+/** @param {Record<string,number>} counts - Items needing attention per group
+ * @param {boolean} failed - Whether health data is unavailable
+ */
+export const integrationTabs = (counts, failed) =>
+  SECTIONS.map(({ id, group, label, icon }) => {
+    const count = counts[group ?? id];
+    let detail = '';
+    if (id === 'overview' && (failed || Object.keys(counts).length)) {
+      detail = failed ? 'Status unavailable' : 'Integrations need attention';
+    }
+    let badge = detail
+      ? html`<span class="status-error"
+          ><span class="sr-only">${detail}</span></span
+        >`
+      : null;
+    if (count) {
+      detail = `${count} needing attention`;
+      badge = html`<${Badge} plain tone="warn"
+        >${count}<span class="sr-only"> needing attention</span><//
+      >`;
+    }
+    return {
+      id,
+      text: detail ? `${label} · ${detail}` : label,
+      label: html`<${Icon} name=${icon} />${label}${badge}`,
+    };
+  });

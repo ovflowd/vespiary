@@ -1,7 +1,9 @@
-import { expect, spyOn, userEvent } from 'storybook/test';
+import { expect, spyOn, userEvent, fireEvent, waitFor } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
+import { html } from '../../lib/html.mjs';
 import { Editor } from '../../pages/memory-dialogs.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -28,10 +30,20 @@ export default {
     await userEvent.clear(title);
     await userEvent.type(title, 'Orchid care');
     await userEvent.clear(body);
-    await userEvent.type(body, 'Water when the roots are dry.');
+    await userEvent.type(
+      body,
+      '## Watering\n\nWater when the roots are dry.\n\nLet the pot drain.'
+    );
+    await userEvent.click(canvas.getByRole('tab', { name: 'Preview' }));
+    const heading = await canvas.findByRole('heading', { name: 'Watering' });
+    await expect(heading.closest('.markdown')).toHaveClass('md-compact');
+    await userEvent.click(canvas.getByRole('tab', { name: 'Write' }));
     const tag = canvas.getByRole('combobox', { name: 'Tags' });
     await userEvent.type(tag, '  orchid  ');
     await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(canvas.getByRole('button', { name: 'Undo' })).toBeDisabled()
+    );
     await expect(api.post).toHaveBeenCalledWith(
       '/memories',
       expect.objectContaining({
@@ -56,5 +68,38 @@ export const Edit = {
       body: 'Check the roots.',
       tags: ['plants'],
     },
+  },
+};
+
+/** @type {StoryObj<typeof Editor>} */
+export const LongDocument = {
+  args: {
+    item: {
+      scope: 'shared',
+      title: 'Notes',
+      body: 'Paragraph.\n\n'.repeat(300),
+    },
+  },
+  render: args => html`<${Editor} ...${args} /><${ConfirmHost} />`,
+  play: async ({ canvas }) => {
+    const dialog = canvas.getByRole('dialog');
+    const body = canvas.getByRole('textbox', { name: 'Reference text' });
+    await expect(dialog).toHaveAttribute('data-size', 'xl');
+    await expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+    const height = body.clientHeight;
+    await userEvent.click(canvas.getByRole('button', { name: 'Fullscreen' }));
+    await expect(body.clientHeight).toBeGreaterThan(height);
+    await userEvent.click(canvas.getByRole('tab', { name: 'Preview' }));
+    const panel = canvas.getByRole('tabpanel');
+    await expect(panel.scrollHeight).toBeGreaterThan(panel.clientHeight);
+    await userEvent.click(canvas.getByRole('tab', { name: 'Write' }));
+    await userEvent.clear(body);
+    await userEvent.type(body, 'Unsaved');
+    // Memory drafts survive closing, so there is nothing to confirm.
+    await fireEvent(dialog, new Event('cancel', { cancelable: true }));
+    await expect(
+      canvas.queryByRole('button', { name: 'Keep editing' })
+    ).toBeNull();
+    await expect(body).toHaveValue('Unsaved');
   },
 };

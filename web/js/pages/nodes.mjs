@@ -295,7 +295,7 @@ export const NodesHeader = ({ description, admin, mode, onAdd }) => {
     badge=${html`<${LiveBadge} />`}
     description=${description}
   >
-    ${canAdd && (view?.satellites?.length || degraded) ? html`<a class="button small" href=${href('/tunnel')}>Tunnel · ${degraded ? 'degraded' : `${view.connected} connected`}</a>` : null}
+    ${canAdd && (view?.satellites?.length || degraded) ? html`<a class="button" href=${href('/tunnel')}>Tunnel · ${degraded ? 'degraded' : `${view.connected} connected`}</a>` : null}
     ${admin && mode === 'satellite' ? html`<${TunnelSettings} />` : null}
     ${
       canAdd

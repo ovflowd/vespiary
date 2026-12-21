@@ -36,9 +36,10 @@ const revokeAllSessions = async () => {
 /**
  * The open dashboard sessions; end any, or all.
  *
+ * @param {{personId?:string}} [props] - Limit the profile to its own sessions
  * @returns {Markup} The panel
  */
-export const SessionsPanel = () => {
+export const SessionsPanel = ({ personId } = {}) => {
   const sessions = useResource(
     signal => api.get('/auth/sessions', { signal }),
     []
@@ -48,7 +49,9 @@ export const SessionsPanel = () => {
     []
   );
   /** @type {any[]} */
-  const list = sessions.data?.sessions ?? [];
+  const list = (sessions.data?.sessions ?? []).filter(
+    (/** @type {any} */ session) => !personId || session.person?.id === personId
+  );
   const { items, anchor, footer } = useRecords(list, '', sessions.loading);
 
   /** @param {any} session - The session to end */
@@ -64,14 +67,17 @@ export const SessionsPanel = () => {
   };
 
   return html`<div class="stack">
-    <div class="row end">
-      <${CliCommands}
-        commands=${['vespiary auth sessions', 'vespiary auth logout-all']}
-      />
-      <${ActionButton} class="danger" onClick=${revokeAllSessions}
-        ><${Icon} name="logout" />Sign out everywhere<//
-      >
-    </div>
+    ${
+      !personId &&
+      html`<div class="row end">
+        <${CliCommands}
+          commands=${['vespiary auth sessions', 'vespiary auth logout-all']}
+        />
+        <${ActionButton} class="danger" onClick=${revokeAllSessions}
+          ><${Icon} name="logout" />Sign out everywhere<//
+        >
+      </div>`
+    }
     <${ErrorNotice} error=${sessions.error} retry=${sessions.reload} />
     <${Loaded}
       empty=${!sessions.loading && !sessions.error && list.length === 0}
@@ -79,10 +85,11 @@ export const SessionsPanel = () => {
     >
       ${anchor}<${SessionsTable}
         busy=${sessions.loading}
+        footer=${footer}
         sessions=${items}
         passkeys=${credentials.data?.passkeys ?? []}
         onRevoke=${revoke}
-      />${footer}
+      />
     <//>
   </div>`;
 };

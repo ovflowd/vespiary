@@ -1,5 +1,9 @@
+import { useState } from 'preact/hooks';
+
 import { ActionButton } from '../components/buttons.mjs';
 import { openConversation } from '../components/chat/dock.mjs';
+import { Modal } from '../components/dialog.mjs';
+import { FormActions, TextField } from '../components/fields.mjs';
 import { Icon } from '../components/icons.mjs';
 import { FilterBar } from '../components/list-controls.mjs';
 import { readPage, usePagination } from '../components/pagination.mjs';
@@ -16,8 +20,10 @@ import { api } from '../lib/api.mjs';
 import { chatAvailable } from '../lib/chat.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { isAdmin, isProjectLimited } from '../lib/rights.mjs';
-import { location, setQuery } from '../lib/router.mjs';
+import { composerKey, requestDraft } from '../lib/request-drafts.mjs';
+import { isAdmin, isProjectLimited, rights } from '../lib/rights.mjs';
+import { location, navigate, setQuery } from '../lib/router.mjs';
+import { authState } from '../lib/session.mjs';
 import { status as dashboardStatus } from '../lib/status.mjs';
 import { toast } from '../lib/toast.mjs';
 import { RequestBacklog } from './requests/request-backlog.mjs';
@@ -46,6 +52,90 @@ const Cleanup = ({ reload }) => {
     await reload();
   };
   return html`<${ActionButton} onClick=${close}>Close all obsolete<//>`;
+};
+
+/**
+ * Sends a new request to the orchestrator, then opens it.
+ *
+ * @param {{ onClose: () => void }} props - Close handler
+ * @returns {Markup} The dialog
+ */
+const ComposeDialog = ({ onClose }) => {
+  const [key] = useState(composerKey);
+  const [busy, setBusy] = useState(false);
+  const { title, text, setTitle, setText, discard } = requestDraft(key);
+  /** Close the composer and discard the unsent request. */
+  const discardAndClose = () => {
+    discard();
+    onClose();
+  };
+  /** Posts the request. */
+  const send = async () => {
+    setBusy(true);
+    try {
+      const created = await api.post('/requests', {
+        text: text.trim(),
+        ...(title.trim() ? { title: title.trim() } : {}),
+      });
+      toast('Request sent.', 'ok');
+      discard();
+      onClose();
+      navigate(
+        `/requests/${created.id}?group=${created.waitingOn === 'none' ? 'answered' : created.waitingOn}`
+      );
+    } catch (error) {
+      setBusy(false);
+      toast(/** @type {Error} */ (error).message, 'danger');
+    }
+  };
+
+  return html`<${Modal}
+    open
+    busy=${busy}
+    title="Message the orchestrator"
+    onClose=${onClose}
+    onSubmit=${send}
+  >
+    <${TextField} label="Title (optional)" value=${title} onInput=${setTitle} />
+    <${TextField}
+      label="Message"
+      value=${text}
+      onInput=${setText}
+      multiline=${true}
+      rows=${6}
+      required=${true}
+    />
+    <${FormActions}>
+      ${title || text ? html`<button type="button" onClick=${discardAndClose}>Discard draft</button>` : null}
+      <button type="button" onClick=${onClose}>Cancel</button>
+      <button type="submit" class="primary" disabled=${!text.trim()}>
+        Send
+      </button>
+    <//>
+  <//>`;
+};
+
+/** Only a signed-in person who can post requests may open the form. */
+const canCompose = () =>
+  authState.value?.user?.person &&
+  dashboardStatus.value?.node?.leader &&
+  rights.value.actions.includes('request');
+
+/** Use the request endpoint directly when the dashboard chat is off. */
+const MessageButton = () => {
+  const [open, setOpen] = useState(false);
+  const direct = dashboardStatus.value?.chat?.enabled === false;
+  if (direct && !canCompose()) {
+    return null;
+  }
+  return html`<${ActionButton}
+      class="primary"
+      onClick=${direct ? () => setOpen(true) : openConversation}
+      denied=${direct || chatAvailable() ? undefined : 'Chat is unavailable for this account or node.'}
+    >
+      <${Icon} name=${direct ? 'plus' : 'chat'} />Message the orchestrator
+    <//>
+    ${direct && open && html`<${ComposeDialog} onClose=${() => setOpen(false)} />`}`;
 };
 
 /** @param {string} group - Queue tab */
@@ -87,13 +177,7 @@ export const RequestsPage = ({ id }) => {
       }
     >
       ${isAdmin() && waiting && html`<${Cleanup} reload=${list.reload} />`}
-      <${ActionButton}
-        class="primary"
-        onClick=${openConversation}
-        denied=${chatAvailable() ? undefined : 'Chat is unavailable for this account or node.'}
-      >
-        <${Icon} name="chat" />Message the orchestrator
-      <//>
+      <${MessageButton} />
     <//>
     <${RequestBacklog} count=${dashboardStatus.value?.requests.behind} />
     <${RequestToolbar} group=${group} counts=${list.data?.groups} />

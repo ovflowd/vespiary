@@ -160,7 +160,7 @@ const JobFiles = ({ job, tab, setTab }) => {
  * @returns {Markup} The page content
  */
 const JobView = ({ job, reload, tab, setTab }) =>
-  html`<${JobHeader} job=${job}>
+  html`<${JobHeader} job=${job} reload=${reload}>
       <${ReviewActions} key=${`review-${job.id}`} job=${job} reload=${reload} />
       <${MergeAction} key=${job.id} job=${job} />
       <${JobActions}
@@ -184,7 +184,7 @@ const JobView = ({ job, reload, tab, setTab }) =>
       ${job.catalog ? html`<${JobCatalog} catalog=${job.catalog} />` : null}
       <${PushNotice} reason=${job.pushError} />
       <div class="grid pair">
-        <${JobDetails} job=${job} />
+        <${JobDetails} job=${job} reload=${reload} />
         <${JobTimeline} job=${job} />
       </div>
       <${PromptCard} prompt=${job.prompt} />

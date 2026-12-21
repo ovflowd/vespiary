@@ -77,3 +77,20 @@ it('restores both draft types only for the verified person in the same tab', asy
     assert.equal(signedOut.requestDraft(key).title, '');
   }
 });
+
+it('recovers a migrated request after reload and clears only the submitted version', async () => {
+  clearRequestDrafts();
+  setRequestDraftOwner('writer');
+  requestDraft('migrated-chat').setText('Unsent message');
+  const reloaded = await reloadDrafts('chat-off');
+  reloaded.setRequestDraftOwner('writer');
+  const draft = reloaded.requestDraft(reloaded.composerKey());
+  assert.equal(draft.text, 'Unsent message');
+  draft.setText('Updated while sending');
+  draft.discard();
+  const updated = reloaded.requestDraft(reloaded.composerKey());
+  assert.equal(updated.text, 'Updated while sending');
+  updated.discard();
+  assert.equal(reloaded.composerKey(), 'compose');
+  assert.equal(entries.size, 0);
+});
