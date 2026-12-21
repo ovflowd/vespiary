@@ -189,18 +189,11 @@ describe('dashboard rights', () => {
     };
 
     assert.deepEqual(buttons(OWNER), [
-      ['Retry Fix it', null],
-      ['Rerun Fix it as a new job', null],
+      ['Run again: Fix it', null],
       ['Delete Fix it', null],
     ]);
-    assert.deepEqual(buttons(MEMBER), [
-      ['Retry Fix it', DENIED.queue],
-      ['Rerun Fix it as a new job', DENIED.queue],
-    ]);
-    assert.deepEqual(buttons(SCOPED), [
-      ['Retry Fix it', null],
-      ['Rerun Fix it as a new job', null],
-    ]);
+    assert.deepEqual(buttons(MEMBER), [['Run again: Fix it', DENIED.queue]]);
+    assert.deepEqual(buttons(SCOPED), [['Run again: Fix it', null]]);
     assert.equal(isAdmin(), false);
   });
 
@@ -211,7 +204,7 @@ describe('dashboard rights', () => {
       .filter(node => typeof node.props?.label === 'string')
       .map(node => node.props.denied ?? null);
 
-    assert.deepEqual(denied, [null, null]);
+    assert.deepEqual(denied, [null]);
   });
 });
 

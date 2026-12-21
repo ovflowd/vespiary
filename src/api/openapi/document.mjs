@@ -263,6 +263,7 @@ const operationObject = op => {
   return {
     operationId: op.id,
     tags: [op.tag],
+    ...(op.deprecated && { deprecated: true }),
     summary: op.summary,
     description,
     ...(parameters.length > 0 ? { parameters } : {}),

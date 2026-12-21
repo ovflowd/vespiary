@@ -78,6 +78,7 @@ const ACTIONS = new Map([
   ['job.recover-push', 'recovered the push for @'],
   ['job.recover-push.requested', 'requested push recovery for @'],
   ['job.recover-push.failed', 'could not recover the push for @'],
+  ['job.run-again', 'ran @ again'],
   ['job.rerun', 'ran another copy of @'],
   ['job.resume', 'resumed @'],
   ['capacity.reset', 'reset learned job memory estimates'],

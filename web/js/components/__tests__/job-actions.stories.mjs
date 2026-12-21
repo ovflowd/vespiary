@@ -288,12 +288,12 @@ export const Queued = {
 export const Parked = {
   ...header('parked'),
   play: async ({ canvas }) => {
-    const resume = canvas.getByRole('button', { name: /^Resume / });
+    const resume = canvas.getByRole('button', { name: /^Run again:/ });
     await expect(
       canvas.getByRole('button', { name: 'Cancel' })
     ).toHaveTextContent('Cancel');
-    await expect(resume).toHaveClass('primary');
-    await expect(resume).toHaveTextContent('Resume');
+    await expect(resume).not.toHaveClass('primary');
+    await expect(resume).toHaveTextContent('Run again');
     await expect(
       canvas.getByRole('button', { name: /^Priority of / })
     ).toBeVisible();
@@ -306,9 +306,9 @@ export const Finished = header('succeeded');
 export const Failed = {
   ...header('failed'),
   play: async ({ canvas }) => {
-    const retry = canvas.getByRole('button', { name: /^Retry / });
-    await expect(retry).toHaveClass('primary');
-    await expect(retry).toHaveTextContent('Retry');
+    const retry = canvas.getByRole('button', { name: /^Run again:/ });
+    await expect(retry).not.toHaveClass('primary');
+    await expect(retry).toHaveTextContent('Run again');
     await expect(canvas.queryByText('Cancel job')).toBeNull();
   },
 };
@@ -393,5 +393,29 @@ export const InDialog = {
     } finally {
       api.post = post;
     }
+  },
+};
+
+/** @type {StoryObj<typeof JobActions>} */
+export const CancelledRow = {
+  render: () =>
+    html`<${JobActions}
+      job=${{ ...job, state: 'cancelled' }}
+      reload=${() => {}}
+    />`,
+  play: async ({ canvas }) => {
+    const menu = canvas.queryByRole('button', {
+      name: `Actions for ${job.title}`,
+    });
+    if (menu) {
+      await userEvent.click(menu);
+    }
+    const again = canvas.getByRole('button', {
+      name: `Run again: ${job.title}`,
+    });
+    await expect(again).not.toHaveClass('primary');
+    again.focus();
+    const hint = await canvas.findByRole('tooltip', { name: 'Run again' });
+    await expect(hint).toBeVisible();
   },
 };

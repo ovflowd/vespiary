@@ -126,7 +126,7 @@ describe('the runner MCP role', () => {
     assert.equal(approval.kind, 'runner.job');
     assert.equal(approval.jobId, job[0]?.id);
 
-    for (const tool of ['queue_resume', 'job_retry']) {
+    for (const tool of ['queue_resume', 'job_retry', 'job_run_again']) {
       const around = await call(orchestrator, tool, { id: job[0]?.id });
       assert.equal(around.isError, true, `${tool}: ${around.text}`);
       assert.match(around.text, /approve a remote runner's work/);
@@ -178,7 +178,7 @@ describe('the runner MCP role', () => {
         'parked',
         'an admin client is a model'
       );
-      for (const tool of ['queue_resume', 'job_retry']) {
+      for (const tool of ['queue_resume', 'job_retry', 'job_run_again']) {
         const release = await call(people.admin, tool, {
           id: admin.data.job.id,
         });
@@ -227,7 +227,12 @@ describe('the runner MCP role', () => {
     assert.equal(settled.cancelled.length, 1);
     const [denied] = settled.cancelled;
 
-    for (const tool of ['queue_resume', 'job_retry', 'job_rerun']) {
+    for (const tool of [
+      'queue_resume',
+      'job_retry',
+      'job_rerun',
+      'job_run_again',
+    ]) {
       const around = await call(orchestrator, tool, { id: denied });
       assert.equal(around.isError, true, `${tool}: ${around.text}`);
       assert.match(around.text, /approve a remote runner's work/);

@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { ActionButton, CopyButton } from '../components/buttons.mjs';
 import { confirmAction } from '../components/dialog.mjs';
+import { RelatedRunAgain } from '../components/job-actions.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
 import { Card, Empty, ErrorNotice, PageHeader } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
@@ -118,8 +119,10 @@ function Followup({ item, refresh, admin }) {
     ${finding.reproduction && html`<p>${finding.reproduction}</p>`}
     <p>Policy rule ${item.rule}</p>
     <div class="row">
-      <a href=${href(jobPath(item.workId))}>Work item</a>
-      <a href=${href(jobPath(item.reviewId))}>Review report</a>
+      <a href=${href(jobPath(item.workId))}>Work item</a
+      ><${RelatedRunAgain} id=${item.workId} />
+      <a href=${href(jobPath(item.reviewId))}>Review report</a
+      ><${RelatedRunAgain} id=${item.reviewId} />
       ${item.issueUrl && html`<a href=${item.issueUrl}>Exported issue</a>`}
       <${CopyButton}
         label="Copy finding"

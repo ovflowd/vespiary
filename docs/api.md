@@ -201,20 +201,21 @@ Every state change, as a server-sent event stream that replays from an id.
 
 The queue in the order it runs, and the controls that queue, move, park and cancel jobs.
 
-| Route                     | Who                     | What                                    |
-| ------------------------- | ----------------------- | --------------------------------------- |
-| `GET /queue`              | read                    | List the queue                          |
-| `POST /queue`             | orchestrator, may queue | Queue a job                             |
-| `POST /queue/clear`       | admin                   | Cancel every queued or parked job       |
-| `POST /jobs/:id/cancel`   | may queue               | Cancel a job                            |
-| `POST /jobs/:id/park`     | may queue               | Park a job                              |
-| `POST /jobs/:id/resume`   | may queue               | Resume a parked or cancelled job        |
-| `POST /jobs/:id/retry`    | may queue               | Retry a job                             |
-| `POST /jobs/:id/rerun`    | orchestrator, may queue | Queue a finished job again as a new job |
-| `POST /jobs/:id/move`     | may queue               | Move a job up or down the queue         |
-| `POST /jobs/:id/model`    | may queue               | Set a job's model                       |
-| `PATCH /jobs/:id/model`   | may queue               | Change fields of a queued job's target  |
-| `POST /jobs/:id/priority` | may queue               | Set a job's priority                    |
+| Route                      | Who                     | What                                                                |
+| -------------------------- | ----------------------- | ------------------------------------------------------------------- |
+| `GET /queue`               | read                    | List the queue                                                      |
+| `POST /queue`              | orchestrator, may queue | Queue a job                                                         |
+| `POST /queue/clear`        | admin                   | Cancel every queued or parked job                                   |
+| `POST /jobs/:id/cancel`    | may queue               | Cancel a job                                                        |
+| `POST /jobs/:id/park`      | may queue               | Park a job                                                          |
+| `POST /jobs/:id/resume`    | may queue               | Resume a parked or cancelled job (deprecated, use run-again)        |
+| `POST /jobs/:id/retry`     | may queue               | Retry a job (deprecated, use run-again)                             |
+| `POST /jobs/:id/run-again` | orchestrator, may queue | Run again                                                           |
+| `POST /jobs/:id/rerun`     | orchestrator, may queue | Queue a finished job again as a new job (deprecated, use run-again) |
+| `POST /jobs/:id/move`      | may queue               | Move a job up or down the queue                                     |
+| `POST /jobs/:id/model`     | may queue               | Set a job's model                                                   |
+| `PATCH /jobs/:id/model`    | may queue               | Change fields of a queued job's target                              |
+| `POST /jobs/:id/priority`  | may queue               | Set a job's priority                                                |
 
 ### Jobs
 

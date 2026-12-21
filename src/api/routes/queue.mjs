@@ -5,6 +5,7 @@ import { enqueueFor } from '#runners/hold.mjs';
 import { JOB_STATES, QUEUE_LIST_LIMIT } from '#services/constants.mjs';
 import { bulkFields } from '#services/jobs.mjs';
 import { modelPatchSchema, modelSchema } from '#services/queue/model.mjs';
+import { runAgain } from '#services/queue/rerun.mjs';
 import { prioritySchema } from '#services/utils.mjs';
 
 import { requireAction, requireAdmin, requireRead } from '../auth/guard.mjs';
@@ -61,6 +62,33 @@ export const clearBody = z.strictObject({
 export const cancelBody = z.strictObject({
   reason: z.string().max(500).optional(),
 });
+
+export const againBody = z.strictObject({ sameCommit: z.boolean().optional() });
+
+/** Run a job again within the caller's project scope.
+ * @param {RouteContext} ctx - Services
+ * @param {FastifyRequest} request - Caller
+ */
+const againJob = async (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const body = validate(againBody, request.body ?? {}, 'body');
+  await assertMayChangeJob(ctx, request, id);
+  const auth = authOf(request);
+  const actor = actorOf(request);
+  const { mode, job, approvalRef } = await runAgain(
+    ctx.services,
+    id,
+    { actor, ...body, release: auth.role === 'admin' },
+    input => enqueueFor(ctx.services, auth, input, actor)
+  );
+  await audit(ctx.services, request, {
+    action: 'job.run-again',
+    target: job.id,
+    data: { source: id, mode, approvalRef, ...body },
+  });
+  const visible = await mutationResult(ctx, request, job);
+  return { mode, job: visible };
+};
 
 export const rerunBody = z.strictObject({});
 
@@ -456,6 +484,12 @@ const ROUTES = [
     preHandler: requireAction('queue'),
     handler: control(action),
   })),
+  {
+    method: 'POST',
+    url: '/jobs/:id/run-again',
+    preHandler: requireAction('queue', 'orchestrator'),
+    handler: againJob,
+  },
   {
     method: 'POST',
     url: '/jobs/:id/rerun',

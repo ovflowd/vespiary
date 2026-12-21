@@ -1,3 +1,4 @@
+import { RelatedRunAgain } from '../../components/job-actions.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { LongValue } from '../../components/long-value.mjs';
 import { Markdown } from '../../components/markdown.mjs';
@@ -173,15 +174,17 @@ export const JobDetailsCard = ({ job, project, nodeName = null }) =>
         ><${ProjectLink} project=${project} fallback=${job.projectId}
       /><//>
       <${Entry} term="Kind">
-        ${job.kind}${job.parentId ? html` of <a href=${href(jobPath(job.parentId))}>${job.parentId}</a>` : null}
+        ${job.kind}${job.parentId ? html` of <a href=${href(jobPath(job.parentId))}>${job.parentId}</a><${RelatedRunAgain} key=${job.parentId} id=${job.parentId} />` : null}
       <//>
       ${
         job.metadata?.rerunOf
           ? html`<${Entry} term="Rerun of"
               ><a href=${href(jobPath(job.metadata.rerunOf))}
                 ><code>${job.metadata.rerunOf}</code></a
-              ><//
-            >`
+              ><${RelatedRunAgain}
+                key=${job.metadata.rerunOf}
+                id=${job.metadata.rerunOf}
+            /><//>`
           : null
       }
       ${job.metadata?.model && job.metadata.model !== job.model ? html`<${Entry} term="Reported model">${job.metadata.model}<//>` : null}

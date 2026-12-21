@@ -21,12 +21,12 @@ const STATE_CHANGES = /** @type {const} */ ([
   [
     'resume',
     [],
-    'put a parked or cancelled job back in the queue, keeping its place',
+    'deprecated, use again: put a parked or cancelled job back in the queue, keeping its place',
   ],
   [
     'retry',
     [],
-    'run a failed, parked or cancelled job again (goes to the end of the queue)',
+    'deprecated, use again: run a failed, parked or cancelled job again (goes to the end of the queue)',
   ],
 ]);
 
@@ -137,11 +137,22 @@ const registerStateChanges = (io, queue) => {
  * @returns {void}
  */
 const registerRerun = (io, queue) => {
+  const again = queue
+    .command('again')
+    .argument('<id>', JOB_ID)
+    .description('run again, keeping the job when possible');
+  bind(io, clientOptions(again), async (ctx, id) => {
+    const client = await ctx.client();
+    const result = await client.post(`/jobs/${enc(id)}/run-again`, {});
+    ctx.out.result(result, () =>
+      ctx.out.success(`${result.mode} job ${result.job.id}`)
+    );
+  });
   const rerun = queue
     .command('rerun')
     .argument('<id>', JOB_ID)
     .description(
-      'queue a succeeded, failed or cancelled job again as a new job (same project, prompt and options)'
+      'deprecated, use again: queue a succeeded, failed or cancelled job again as a new job (same project, prompt and options)'
     );
 
   bind(io, clientOptions(rerun), async (ctx, id) => {

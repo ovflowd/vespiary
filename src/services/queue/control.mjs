@@ -182,8 +182,7 @@ export const resume = async (deps, id, actor, options = {}) => {
  * @param {QueueDeps} deps - The store, transactor and clock
  * @param {string} id - The job id
  * @param {Actor} actor - Who retried it
- * @param {ReleaseOptions} [options] - Whether the caller may release a job
- * held for a runner approval
+ * @param {ReleaseOptions & {keepAttempts?:boolean}} [options] - Release permission and attempt policy
  * @returns {Promise<Job>} The queued job
  */
 export const retry = async (deps, id, actor, options = {}) => {
@@ -203,11 +202,18 @@ export const retry = async (deps, id, actor, options = {}) => {
     const rank = await endRank(deps, Number(row.priority));
 
     await store.run(
-      `UPDATE jobs SET state = 'queued', attempts = 0, rank = ?, available_at = NULL, error = NULL, exit_code = NULL, failure_kind = NULL,
+      `UPDATE jobs SET state = 'queued', attempts = ?, rank = ?, available_at = NULL, error = NULL, exit_code = NULL, failure_kind = NULL,
          result_summary = NULL, started_at = NULL, finished_at = NULL, lease_node = NULL, lease_token = NULL,
          lease_expires_at = NULL, pid = NULL, updated_at = ?, metadata = ?
        WHERE id = ? AND state = ?`,
-      [rank, clock.now(), toJson(metadata), id, row.state]
+      [
+        options.keepAttempts ? row.attempts : 0,
+        rank,
+        clock.now(),
+        toJson(metadata),
+        id,
+        row.state,
+      ]
     );
     await tx.append('job.requeued', jobSubject(row), {
       jobId: id,

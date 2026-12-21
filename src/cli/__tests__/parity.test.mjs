@@ -685,6 +685,10 @@ describe('CLI parity with the dashboard', () => {
       await run(['queue', 'park', second.id], { check: true });
       await run(['queue', 'resume', second.id], { check: true });
       await run(['queue', 'cancel', second.id], { check: true });
+      const restored = await json(['queue', 'again', second.id]);
+      assert.equal(restored.mode, 'resumed');
+      assert.equal(restored.job.id, second.id);
+      await run(['queue', 'cancel', second.id], { check: true });
       await run(['queue', 'retry', second.id], { check: true });
       await run(['jobs', 'ls'], { check: true });
       await run(['merge-queue', 'settings'], { check: true });

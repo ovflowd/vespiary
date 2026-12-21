@@ -15,6 +15,7 @@ import { TunnelContext, tunnelState } from '../lib/tunnel.mjs';
 import { useChat } from './chat/dock.mjs';
 import { ChatButton, ChatDock } from './chat/panel.mjs';
 import { Icon } from './icons.mjs';
+import { JobPalette } from './job-actions.mjs';
 import { Bell, Notifications } from './notifications.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { UserLink } from './user-link.mjs';
@@ -448,6 +449,7 @@ export const Shell = ({ children }) => {
       <${SidebarFooter} />
     </aside>
     ${chat ? html`<${ChatDock} key=${chatIdentity.value} />` : null}
+    <${JobPalette} />
     <${Notifications} key=${chatIdentity.value} />
     <main class="main" id="main" tabindex="-1">${children}</main>
   </div>`;

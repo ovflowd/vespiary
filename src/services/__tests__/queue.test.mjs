@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
+import { runAgain } from '../queue/rerun.mjs';
+
 /** @import { Project } from '../types.d.ts' */
 
 const by = { by: 'tester' };
@@ -992,6 +994,79 @@ for (const driver of DRIVERS) {
       assert.equal(none, null, 'a Mac never takes a claude job');
       const linux = await t.services.queue.lease({ nodeId: 'n1' });
       assert.equal(linux?.title, 'claude job');
+    });
+
+    /** @param {string} id - Source job
+     * @param {boolean} [sameCommit] - Pin the base
+     */
+    const repeatJob = (id, sameCommit = false) =>
+      runAgain(t.services, id, { actor: by, sameCommit }, async input => {
+        const job = await t.services.queue.enqueue(input, by);
+        return { job, approvalRef: null };
+      });
+
+    describe('run again', () => {
+      it('resumes waiting jobs in place and rejects active jobs', async () => {
+        const { queue } = t.services;
+        const { id } = await enqueue('first');
+        await enqueue('last');
+        await assert.rejects(repeatJob(id), { code: 'E_CONFLICT' });
+        await queue.park(id, by);
+        const parked = await repeatJob(id);
+        assert.equal(parked.mode, 'resumed');
+        await queue.cancel(id, by);
+        const cancelled = await repeatJob(id);
+        assert.equal(cancelled.mode, 'resumed');
+        await expectOrder(['first', 'last']);
+        const lease = await queue.lease({ nodeId: 'n1' });
+        await assert.rejects(repeatJob(id), { code: 'E_CONFLICT' });
+        await queue.markRunning(id, String(lease?.leaseToken), {});
+        await assert.rejects(repeatJob(id), { code: 'E_CONFLICT' });
+      });
+
+      for (const state of ['failed', 'cancelled']) {
+        for (const maxAttempts of [1, 2]) {
+          it(`runs a ${state} job again with a budget of ${maxAttempts}`, async () => {
+            const { queue } = t.services;
+            const { id } = await enqueue('first', { maxAttempts });
+            await enqueue('last');
+            const lease = await queue.lease({ nodeId: 'n1' });
+            const failed = await queue.fail(id, String(lease?.leaseToken), {
+              error: 'failed',
+              retryable: state === 'cancelled',
+            });
+            if (state === 'cancelled') {
+              if (failed.state === 'queued') {
+                t.clock.advance(30_000);
+                const next = await queue.lease({ nodeId: 'n1' });
+                assert.equal(next?.id, id);
+              }
+              await queue.cancel(id, by);
+            }
+            const { mode, job } = await repeatJob(id);
+            assert.equal(mode, maxAttempts === 1 ? 'new' : 'retried');
+            assert.equal(job.id === id, maxAttempts === 2);
+            assert.equal(job.attempts, maxAttempts === 1 ? 0 : 1);
+            await expectOrder(['last', 'first']);
+          });
+        }
+      }
+
+      it('moves a successful branch base to the default or pins its recorded commit', async () => {
+        const { queue } = t.services;
+        const { id } = await enqueue('done', { baseRef: 'topic' });
+        const lease = await queue.lease({ nodeId: 'n1' });
+        const baseCommit = 'a'.repeat(40);
+        await queue.complete(id, String(lease?.leaseToken), {
+          metadata: { baseCommit },
+        });
+        const moved = await repeatJob(id);
+        assert.equal(moved.mode, 'new');
+        assert.equal(moved.job.metadata.rerunOf, id);
+        assert.equal(moved.job.baseRef, project.defaultBranch);
+        const pinned = await repeatJob(id, true);
+        assert.equal(pinned.job.baseRef, baseCommit);
+      });
     });
 
     it('reruns a finished job as a new job with the same options', async () => {

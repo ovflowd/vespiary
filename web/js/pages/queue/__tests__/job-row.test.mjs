@@ -134,14 +134,13 @@ describe('queue job row', () => {
     assert.match(text, /attempt 2 of 3/);
   });
 
-  it('offers resume, retry and cancel icons together for a parked job', () => {
+  it('offers one Run again icon alongside priority and cancel for a parked job', () => {
     const expandActions = renderer(type => type.name === 'JobActions');
     const actions = nodes(expandActions(cells(job({ state: 'parked' })).at(-1)))
       .filter(node => node.type?.name === 'RowAction')
       .map(({ props }) => [props.title, props.icon, Boolean(props.danger)]);
     assert.deepEqual(actions, [
-      ['Resume', 'play', false],
-      ['Retry', 'refresh', false],
+      ['Run again', 'rerun', false],
       ['Priority', 'flag', false],
       ['Cancel job', 'cancel', true],
     ]);

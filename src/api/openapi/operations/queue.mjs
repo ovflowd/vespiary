@@ -1,5 +1,6 @@
 import { idParams } from '#api/helpers.mjs';
 import {
+  againBody,
   cancelBody,
   clearBody,
   listQuery,
@@ -31,7 +32,9 @@ const control = (action, summary, description) => ({
   path: `${V1}/jobs/:id/${action}`,
   id: `${action}Job`,
   tag: 'Queue',
-  summary,
+  deprecated: action !== 'park',
+  summary:
+    action === 'park' ? summary : `${summary} (deprecated, use run-again)`,
   ...(description ? { description } : {}),
   roles: ADMIN,
   action: 'queue',
@@ -96,10 +99,24 @@ export const QUEUE_OPERATIONS = [
   control('retry', 'Retry a job', RELEASES),
   {
     method: 'POST',
+    path: `${V1}/jobs/:id/run-again`,
+    id: 'runAgain',
+    tag: 'Queue',
+    summary: 'Run again',
+    description: `Returns mode and job. Parked jobs and cancellations while waiting are resumed in place (resumed). Failed jobs and other cancellations with attempts left go to the back of their priority (retried). Otherwise a new job is queued (new). Successful jobs follow the current default branch for moving bases. Set sameCommit to use the recorded base commit instead. ${HELD} ${RELEASES}`,
+    roles: ORCHESTRATOR,
+    action: 'queue',
+    params: idParams,
+    body: againBody,
+  },
+  {
+    method: 'POST',
+    deprecated: true,
     path: `${V1}/jobs/:id/rerun`,
     id: 'rerunJob',
     tag: 'Queue',
-    summary: 'Queue a finished job again as a new job',
+    summary:
+      'Queue a finished job again as a new job (deprecated, use run-again)',
     description: `Copies the project, title, prompt, kind, parent, provider, model, effort, account, mode, base ref, labels, node, priority and attempts of a succeeded, failed or cancelled job, but not its metadata; \`metadata.rerunOf\` names the original. It keeps a branch the original asked for, but not the \`vespiary/<id>\` (or \`vespiary-<id>\`) branch the executor named after the original, so the new job starts fresh from the base ref on its own branch. A parent deleted from the history since is dropped. Unlike a retry, the original keeps its state, output and result. The MCP tool \`job_rerun\` leaves the account pin out, as \`queue_enqueue\` cannot set one.
 
 ${HELD} A job held for such an approval that was never granted can be rerun only by an admin.`,

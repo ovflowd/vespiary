@@ -451,6 +451,18 @@ describe('API server', () => {
       label: 'hist-orch',
       role: 'orchestrator',
     });
+    const deniedAgain = await d.httpFetch(`/api/v1/jobs/${ids[0]}/run-again`, {
+      token: observer.token,
+      method: 'POST',
+    });
+    await expectJson(deniedAgain, 403);
+    const resumed = await d.adminFetch(`/api/v1/jobs/${ids[2]}/run-again`, {
+      method: 'POST',
+    });
+    const restored = await expectJson(resumed, 200);
+    assert.equal(restored.mode, 'resumed');
+    assert.equal(restored.job.id, ids[2]);
+    await d.services.queue.cancel(restored.job.id, { by: 'test' });
     const watched = await d.httpFetch(`/api/v1/jobs/${ids[0]}/rerun`, {
       token: observer.token,
       method: 'POST',
@@ -533,6 +545,9 @@ describe('API server', () => {
     assert.equal(entries.entries[0].target, history.id);
     const single = await d.services.audit.list({ action: 'job.delete' });
     assert.equal(single[0]?.target, ids[0]);
+    const repeated = await d.services.audit.list({ action: 'job.run-again' });
+    assert.equal(repeated[0]?.data.mode, 'resumed');
+    assert.equal(repeated[0]?.target, ids[2]);
     const reran = await d.services.audit.list({ action: 'job.rerun' });
     assert.equal(reran[0]?.data.rerunOf, ids[0]);
     assert.deepEqual(reran[0]?.data.batch, { id: batch, requested: 3 });

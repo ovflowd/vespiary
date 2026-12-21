@@ -192,6 +192,7 @@ const ACTIONS = {
   'POST /api/v1/jobs/:id/park': 'queue',
   'POST /api/v1/jobs/:id/resume': 'queue',
   'POST /api/v1/jobs/:id/retry': 'queue',
+  'POST /api/v1/jobs/:id/run-again': 'queue',
   'POST /api/v1/jobs/:id/rerun': 'queue',
   'POST /api/v1/jobs/:id/move': 'queue',
   'POST /api/v1/jobs/:id/model': 'queue',

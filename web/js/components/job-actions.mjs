@@ -1,14 +1,20 @@
 import { createRef } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { ACTIVE_STATES } from '../lib/constants.mjs';
+import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { toast } from '../lib/toast.mjs';
-import { confirmAction } from './dialog.mjs';
+import { confirmAction, Modal } from './dialog.mjs';
+import { Icon } from './icons.mjs';
 import { PriorityDialog } from './job-priority.mjs';
 import { JobModelButton } from './model-picker.mjs';
 import { RowAction, RowActions } from './row-actions.mjs';
+import { Toggletip } from './tooltip.mjs';
+import { TruncatedText } from './truncated-text.mjs';
+import { ErrorNotice, StateBadge } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -30,9 +36,6 @@ const WAITING = new Set(['queued', 'parked']);
 
 /** @type {Record<string, string>} */
 const CANCEL_LABELS = { running: 'Cancel job', queued: 'Remove from queue' };
-
-/** States from which a job can be retried. */
-const RETRYABLE = new Set(['failed', 'parked', 'cancelled']);
 
 /** States in which a job can be cancelled. */
 const CANCELLABLE = new Set([...WAITING, ...ACTIVE_STATES]);
@@ -201,6 +204,80 @@ const QueuedActions = ({ job, reload, labelled, denied, showModel }) => {
     />`;
 };
 
+/** Render the same control in tables, notices and job details.
+ * @param {JobActionsProps} props - Job and refresh callbacks
+ */
+export const runAgainAction = ({ job, project, reload, onRerun, labelled }) => {
+  const hold = job.metadata?.runnerHold;
+  const held = hold && !hold.released;
+  let denied = deniedReason('queue', { id: job.projectId, name: project });
+  if (!denied && held && !isAdmin()) {
+    denied = 'Waiting for runner approval.';
+  }
+  if (!denied && job.state !== 'parked' && !FINISHED.has(job.state)) {
+    denied = `Job is already ${job.state}.`;
+  }
+  /** @param {boolean} sameCommit - Pin the original base */
+  const run = async sameCommit => {
+    if (held) {
+      const ok = await confirmAction({
+        title: 'Run again?',
+        body: 'This releases the job without waiting for runner approval.',
+        confirmLabel: 'Run again',
+      });
+      if (!ok) {
+        return;
+      }
+    }
+    const { mode, job: next } = await api.post(
+      `/jobs/${encodeURIComponent(job.id)}/run-again`,
+      sameCommit ? { sameCommit } : {}
+    );
+    const messages = new Map([
+      ['new', 'New job queued.'],
+      ['resumed', 'Job resumed in place.'],
+    ]);
+    toast(
+      next.state === 'parked'
+        ? 'Waiting for approval.'
+        : (messages.get(mode) ?? 'Job queued again.'),
+      'ok'
+    );
+    if (mode === 'new' && onRerun) {
+      onRerun(next);
+    } else {
+      reload();
+    }
+  };
+  const menu =
+    onRerun &&
+    !denied &&
+    job.state === 'succeeded' &&
+    /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(job.metadata?.baseCommit) &&
+    job.metadata.baseCommit !== job.baseRef;
+  return html`<${RowAction}
+      labelled=${labelled}
+      denied=${denied}
+      label=${`Run again: ${job.title}`}
+      title="Run again"
+      icon="rerun"
+      onClick=${() => run(false)}
+    />
+    ${menu ? html`<${Toggletip} label="Base options" icon=${html`<${Icon} name="more" />`}><${RowAction} labelled label="Run again on the same commit" title="Run again on the same commit" icon="rerun" onClick=${() => run(true)} /><//>` : null}`;
+};
+
+/** Look up the current state and permissions for a linked job.
+ * @param {{id:string}} props - Related job
+ */
+export const RelatedRunAgain = ({ id }) => {
+  const { data, reload } = useResource(
+    signal => api.get(`/jobs/${encodeURIComponent(id)}`, { signal }),
+    [id],
+    { events: ['job.*'] }
+  );
+  return data?.id === id ? runAgainAction({ job: data, reload }) : null;
+};
+
 /**
  * Queue controls for one job; which ones show depends on its state. Those
  * the signed-in person may not take say why; deleting, an owner's, shows to
@@ -225,16 +302,6 @@ export const JobActions = ({
     const cancelled = await cancelJob(job);
     if (cancelled) {
       toast('Job cancelled.', 'ok');
-      reload();
-    }
-  };
-  /** Queues the job's work again as a new job. */
-  const rerun = async () => {
-    const next = await api.post(`/jobs/${id}/rerun`, {});
-    toast(`Queued again as ${next.id}.`, 'ok');
-    if (onRerun) {
-      onRerun(next);
-    } else {
       reload();
     }
   };
@@ -265,9 +332,7 @@ export const JobActions = ({
   const action = { labelled, denied };
 
   return html`<${RowActions} overflow=${overflow} key=${id}>
-      ${job.state === 'parked' ? html`<${RowAction} ...${action} primary label=${`Resume ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/resume`, {}), 'Job resumed.', reload)} icon="play" title="Resume" />` : null}
-      ${RETRYABLE.has(job.state) ? html`<${RowAction} ...${action} primary label=${`Retry ${job.title}`} onClick=${act(() => api.post(`/jobs/${id}/retry`, {}), 'Job queued again.', reload)} icon="refresh" title="Retry" />` : null}
-      ${finished ? html`<${RowAction} ...${action} primary=${job.state === 'succeeded'} label=${`Rerun ${job.title} as a new job`} onClick=${rerun} icon="rerun" title="Rerun" />` : null}
+      ${runAgainAction({ job, project, reload, onRerun, labelled })}
       <${PushBranch} job=${job} reload=${reload} labelled=${labelled} />
       ${WAITING.has(job.state) ? html`<${RowAction} ...${action} opensDialog icon="flag" title="Priority" label=${`Priority of ${job.title}`} onClick=${() => priority.current?.()} />` : null}
       ${queued ? html`<${QueuedActions} ...${action} job=${job} reload=${reload} showModel=${() => model.current?.()} />` : null}
@@ -276,4 +341,83 @@ export const JobActions = ({
     <//>
     ${queued ? html`<${JobModelButton} key=${`model-${job.id}`} job=${job} reload=${reload} showRef=${model} />` : null}
     ${WAITING.has(job.state) ? html`<${PriorityDialog} key=${`priority-${job.id}`} job=${job} reload=${reload} showRef=${priority} />` : null}`;
+};
+/** Search only while the command palette is open. */
+const JobCommands = () => {
+  const [query, setQuery] = useState('');
+  const { data, error, reload } = useResource(
+    signal =>
+      api.get(`/jobs?limit=8&q=${encodeURIComponent(query.trim())}`, {
+        signal,
+      }),
+    [query],
+    { events: ['job.*', 'queue.*'] }
+  );
+  return html`<input
+      type="search"
+      aria-label="Find a job"
+      placeholder="Find a job"
+      maxlength="200"
+      value=${query}
+      onInput=${(/** @type {any} */ event) => setQuery(event.currentTarget.value)}
+    />
+    <${ErrorNotice} error=${error} retry=${reload} />
+    ${data?.jobs.length === 0 ? html`<p>No matching jobs.</p>` : null}
+    ${data?.jobs.map(
+      (/** @type {any} */ job) =>
+        html`<div class="row-actions" key=${job.id}>
+          <${TruncatedText} text=${job.title} />
+          <${StateBadge} state=${job.state} />
+          ${runAgainAction({ job, reload, labelled: true })}
+        </div>`
+    )}`;
+};
+
+/** Keep the shortcut out of existing modal dialogs. */
+export const JobPalette = () => {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    /** @param {KeyboardEvent} event - Global shortcut */
+    const shortcut = event => {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        event.key.toLowerCase() === 'k' &&
+        !event.defaultPrevented &&
+        !document.querySelector('dialog[open]')
+      ) {
+        event.preventDefault();
+        setOpen(true);
+      }
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, []);
+  return open
+    ? html`<${Modal} open title="Run again" onClose=${() => setOpen(false)}
+        ><${JobCommands}
+      /><//>`
+    : null;
+};
+
+/** @param {{title:string,row:import('./notifications.mjs').Entry,project?:import('./project-link.mjs').Project,change:import('./notifications.mjs').Change}} props - Job notice */
+export const JobNoticeAction = ({ row, project, change, title }) => {
+  if (row.kind !== 'job') {
+    return null;
+  }
+  const id = row.path.split('/').at(-1);
+  if (row.detail === 'parked') {
+    return html`<${RelatedRunAgain} id=${id} />`;
+  }
+  /** Mark the original notice read after the action succeeds. */
+  const reload = () => change('read', row.key);
+  return runAgainAction({
+    job: {
+      id,
+      title,
+      state: row.detail,
+      projectId: row.projectId,
+    },
+    project: project?.name,
+    reload,
+  });
 };

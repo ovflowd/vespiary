@@ -42,6 +42,7 @@ const ORCHESTRATOR_ONLY = [
   'queue_clear',
   'job_retry',
   'job_rerun',
+  'job_run_again',
   'ack_jobs',
   'notify_humans',
   'claim_work',
@@ -116,6 +117,7 @@ const STEER = [
   'queue_clear',
   'job_retry',
   'job_rerun',
+  'job_run_again',
   'reply',
   'request_reply',
   'request_close',
@@ -552,6 +554,11 @@ describe('MCP server', () => {
       id: secondId,
       reason: 'not needed',
     });
+    const restored = await ok(clients.orchestrator, 'job_run_again', {
+      id: secondId,
+    });
+    assert.equal(restored.data.mode, 'resumed');
+    await ok(clients.orchestrator, 'queue_cancel', { id: secondId });
     const rerun = await ok(clients.orchestrator, 'job_rerun', {
       id: secondId,
     });

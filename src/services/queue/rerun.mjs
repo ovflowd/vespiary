@@ -121,3 +121,53 @@ export const rerun = async (deps, id, actor, options = {}) => {
 
   return enqueue(deps, input, actor);
 };
+
+const revision = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
+
+/** @param {Job} source - Successful job whose base may have moved */
+const movingBase = source =>
+  !revision.test(source.baseRef ?? '') &&
+  !source.baseRef?.startsWith('refs/tags/');
+
+/**
+ * Choose the transition here so every caller uses the same attempt budget.
+ * A cancellation clears the token but retains the node of a leased job.
+ * @param {import('../types.d.ts').Services} services - Daemon services
+ * @param {string} id - Source job
+ * @param {ReleaseOptions & {actor:Actor,sameCommit?:boolean,keepAccount?:boolean}} options - Caller permissions and base choice
+ * @param {(input:z.input<typeof enqueueSchema>)=>Promise<{job:Job,approvalRef:string|null}>} submit - Surface-specific approval checks
+ */
+export const runAgain = async (services, id, { actor, ...options }, submit) => {
+  const source = await services.jobs.get(id);
+  const { state, attempts, maxAttempts, leaseNode } = source;
+  if (!['parked', 'cancelled', 'failed', 'succeeded'].includes(state)) {
+    throw conflict(`job ${id} is already ${state}`);
+  }
+  if (options.sameCommit && state !== 'succeeded') {
+    throw conflict('Only succeeded jobs can use the same commit');
+  }
+  if (state === 'parked' || (state === 'cancelled' && !leaseNode)) {
+    const job = await services.queue.resume(id, actor, options);
+    return { mode: 'resumed', job, approvalRef: null };
+  }
+  if (state !== 'succeeded' && attempts < maxAttempts) {
+    const job = await services.queue.retry(id, actor, {
+      ...options,
+      keepAttempts: true,
+    });
+    return { mode: 'retried', job, approvalRef: null };
+  }
+  const input = await services.queue.rerunInput(id, options);
+  const commit = source.metadata.baseCommit;
+  if (options.sameCommit) {
+    if (typeof commit !== 'string' || !revision.test(commit)) {
+      throw conflict('No recorded base commit');
+    }
+    input.baseRef = commit;
+    input.branch = null;
+  } else if (state === 'succeeded' && movingBase(source)) {
+    input.baseRef = null;
+  }
+  const result = await submit(input);
+  return { mode: 'new', ...result };
+};

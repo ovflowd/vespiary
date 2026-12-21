@@ -101,9 +101,15 @@ The rest are groups of subcommands:
   `start`, `stop`, `restart`, `nudge`, `pane`, `attach` with an orchestrator id
 - `swarm`, the defaults for jobs: `show`, `use`, `max-jobs`, `attempts`, `timeout`, `mode`,
   `review`, `fallbacks set`
-- `queue`: `ls`, `add`, `show`, `cancel`, `park`, `resume`, `retry`, `rerun`, `move`, `prio`,
-  `model`, `clear`. `rerun <id>` queues a finished job again as a new job and leaves the original as it is,
-  and `ls --search <text>` keeps the jobs whose title, prompt, id or branch contains the text,
+- `queue`: `ls`, `add`, `show`, `cancel`, `park`, `again`, `move`, `prio`,
+  `model`, `clear`. Use `vespiary queue again <id>` to run a job again. The daemon reports
+  `resumed` for parked jobs and jobs cancelled while waiting, keeping their place. Failed jobs
+  and other cancellations with attempts left go to the end of their priority with the same ID
+  and attempt count (`retried`). Otherwise you get a `new` job and its ID. Successful jobs with
+  a moving branch base use the current default branch. The job page also offers the original
+  base commit when recorded. Use Ctrl+K or Cmd+K to find a job in the dashboard.
+  The old `resume`, `retry` and `rerun` commands and REST routes retain their original
+  behavior for one minor version and are deprecated. `ls --search <text>` keeps the jobs whose title, prompt, id or branch contains the text,
   ignoring case
 - `jobs`, in every state: `ls`, `show`, `push`, `logs`, `result`, `usage`, `samples`, `stop-autopilot`, `rm`. A job whose
   branch was not pushed shows `succeeded, not pushed` in `ls` and the reason in `show`.

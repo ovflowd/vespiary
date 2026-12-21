@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { RelatedRunAgain } from '../../components/job-actions.mjs';
 import { JobTitle } from '../../components/truncated-text.mjs';
 import { Badge, Card } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
@@ -25,6 +26,7 @@ const tones = {
 const Chain = ({ item }) =>
   html`<li>
     <${JobTitle} job=${item} href=${href(jobPath(item.id))} />
+    <${RelatedRunAgain} id=${item.id} />
     <span class="row">
       ${item.round ? html`<${Badge} plain>Round ${item.round}<//>` : null}
       <${Badge} tone=${tones[item.status]}>${item.status}<//>

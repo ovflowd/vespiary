@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { enqueueWatched } from '#runners/hold.mjs';
+import { runAgain } from '#services/queue/rerun.mjs';
 
 import { assertNoUnauthorizedAsk } from './request-checks.mjs';
 import { audit, defineTool, jobSummary, result } from './shared.mjs';
@@ -18,7 +19,7 @@ export const queueControlTools = [
     name: 'queue_park',
     title: 'Hold a queued job',
     description:
-      'Hold a queued job: it stays out of scheduling (parked, reason held) until queue_resume.',
+      'Hold a queued job: it stays out of scheduling (parked, reason held) until job_run_again.',
     access: 'steer',
     input: z.strictObject({ id: jobId }),
     annotations: { destructiveHint: false, openWorldHint: false },
@@ -37,6 +38,41 @@ export const queueControlTools = [
     },
   }),
 
+  defineTool({
+    name: 'job_run_again',
+    title: 'Run again',
+    description:
+      'Resume a waiting job in place, retry with remaining attempts or queue a new job. New jobs omit account pins and follow queue_enqueue approval rules.',
+    access: 'steer',
+    input: z.strictObject({ id: jobId }),
+    annotations: { destructiveHint: false, openWorldHint: false },
+    /** Run again with the same restrictions as queue_enqueue.
+     * @param args - Job id
+     * @param call - Caller
+     */
+    async run(args, call) {
+      const { mode, job, approvalRef } = await runAgain(
+        call.services,
+        args.id,
+        { actor: call.actor, keepAccount: false },
+        async input => {
+          if (call.auth.role !== 'admin') {
+            await assertNoUnauthorizedAsk(call, input.project);
+          }
+          return enqueueWatched(call.services, input, call.actor);
+        }
+      );
+      await audit(call, 'job.run-again', job.id, {
+        source: args.id,
+        mode,
+        approvalRef,
+      });
+      return result(
+        `${mode} job ${job.id}.${approvalRef ? ` Waiting for approval ${approvalRef}` : ''}`,
+        { mode, job: jobSummary(job), approvalRef }
+      );
+    },
+  }),
   defineTool({
     name: 'queue_resume',
     title: 'Resume a parked job',

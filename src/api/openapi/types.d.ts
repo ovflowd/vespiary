@@ -36,6 +36,7 @@ export interface Operation {
   /** The reference section, one of `TAGS`. */
   tag: string;
   /** A short sentence for the sidebar, without a final period. */
+  deprecated?: boolean;
   summary: string;
   /** Markdown with whatever the summary leaves out. */
   description?: string;

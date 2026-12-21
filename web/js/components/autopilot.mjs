@@ -6,6 +6,7 @@ import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath, location } from '../lib/router.mjs';
 import { ActionButton, CopyButton, IconActionButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
+import { RelatedRunAgain } from './job-actions.mjs';
 import { Toggletip } from './tooltip.mjs';
 import { Badge, Card } from './ui.mjs';
 
@@ -75,7 +76,8 @@ const Commit = ({ sha }) =>
 /** @param {{round:any}} props - Saved review attempt */
 const Attempt = ({ round }) =>
   html`<li>
-    <a href=${href(jobPath(round.reviewId))}>${round.verdict}</a> ·
+    <a href=${href(jobPath(round.reviewId))}>${round.verdict}</a
+    ><${RelatedRunAgain} id=${round.reviewId} /> ·
     ${round.head && html`<${Commit} sha=${round.head} />`}
     ${round.recurring?.length > 0 && html`<p>Recurring blockers ${round.recurring.join(', ')}</p>`}
     ${[...(round.responses ?? []), ...(round.rulings ?? [])].map(item => html`<p>${item.id} ${item.status} · ${item.detail}</p>`)}
@@ -106,7 +108,7 @@ const Attempt = ({ round }) =>
           >
         </p>`
     )}
-    ${round.triage && html`<p><a href=${href(jobPath(round.triage.jobId))}>Independent triage</a></p>`}
+    ${round.triage && html`<p><a href=${href(jobPath(round.triage.jobId))}>Independent triage</a><${RelatedRunAgain} id=${round.triage.jobId} /></p>`}
     ${round.minors.map(
       (/** @type {string} */ text) =>
         html`<details>
@@ -250,7 +252,7 @@ function Loop({ job, pilot, active, change }) {
     <${Rounds} pilot=${pilot} />
     <${ReviewProgress} pilot=${pilot} />
     <div class="row review-actions">
-      ${child ? html`<a class="button ghost small" href=${href(`${jobPath(pilot.root)}?rounds`)}>${view}</a>` : html`<button type="button" class="ghost small" aria-expanded=${open} onClick=${() => setOpen(!open)}>${view}</button>`}
+      ${child ? html`<a class="button ghost small" href=${href(`${jobPath(pilot.root)}?rounds`)}>${view}</a><${RelatedRunAgain} id=${pilot.root} />` : html`<button type="button" class="ghost small" aria-expanded=${open} onClick=${() => setOpen(!open)}>${view}</button>`}
       ${active && isAdmin() && html`<${Controls} paused=${paused} change=${change} />`}
     </div>
   `;
@@ -277,12 +279,10 @@ function Loop({ job, pilot, active, change }) {
 
 /** @param {any} job - Visible job
  * @param {any} pilot - Current phase */
-function reviewTarget(job, pilot) {
-  const reviewing = ['queued', 'leased', 'running', 'parked'].includes(
-    job.state
-  );
-  const sha = reviewing ? job.metadata?.reviewCommit : undefined;
-  const target = pilot.workId === job.id ? job.metadata?.commit : sha;
+function reviewTarget({ state, metadata, id }, pilot) {
+  const reviewing = ['queued', 'leased', 'running', 'parked'].includes(state);
+  const sha = reviewing ? metadata?.reviewCommit : undefined;
+  const target = pilot.workId === id ? metadata?.commit : sha;
   return target ? html` on commit <${Commit} sha=${target} />` : '';
 }
 
