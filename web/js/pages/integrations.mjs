@@ -39,6 +39,9 @@ export const IntegrationsPage = ({ section = 'all' }) => {
   const current = Object.hasOwn(PANELS, section) ? section : 'all';
   const Panel = PANELS[current] ?? Store;
 
+  if (current === 'models') {
+    return html`<${ModelsPanel} />`;
+  }
   const tab = current === 'marketplace' ? current : 'all';
   const query = new URLSearchParams(location.value.query);
   for (const key of new Set(query.keys())) {

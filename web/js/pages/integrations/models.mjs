@@ -1,8 +1,7 @@
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 
 import { CliCommands } from '../../components/cli-commands.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
-import { Disclosure } from '../../components/disclosure.mjs';
 import { SelectField } from '../../components/fields.mjs';
 import {
   Marketplace,
@@ -11,12 +10,17 @@ import {
   catalogueHref,
 } from '../../components/marketplace.mjs';
 import {
-  InstalledModels,
   ModelCard,
   RUNTIME_LABELS,
 } from '../../components/model-catalogue.mjs';
+import { InstalledModels } from '../../components/model-inventory.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { Card, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
+import {
+  PageHeader,
+  Empty,
+  ErrorNotice,
+  Loaded,
+} from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { bytes } from '../../lib/format.mjs';
 import { usePoll, useResource } from '../../lib/hooks.mjs';
@@ -27,7 +31,8 @@ import { location } from '../../lib/router.mjs';
 import { loadSection, patchSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { modelListing, modelsOn, familyNodes } from './families.mjs';
-
+import { ModelAction } from './model-action.mjs';
+/** @import { InventoryRow } from '../../components/model-inventory.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
 
 /** How often a node is asked again while it pulls. */
@@ -101,31 +106,6 @@ const remover = (entry, reload) => async (runtime, model) => {
   await reload();
 };
 
-/**
- * The models each node has, with its pulls' progress and Use and Remove.
- *
- * @param {{ nodes: any[], reload: () => Promise<void> }} props - The nodes'
- * answers and a reload
- * @returns {Markup} One card per node
- */
-const NodeModels = ({ nodes, reload }) => {
-  const admin = isAdmin();
-  return nodes.map(
-    entry =>
-      html`<${Card} title=${entry.node.name}>
-        ${
-          entry.error
-            ? html`<p class="muted">${entry.error}</p>`
-            : html`<${InstalledModels}
-                entry=${entry}
-                onUse=${admin ? (/** @type {string} */ runtime, /** @type {any} */ model) => useForSwarm(nodes, runtime, model) : undefined}
-                onRemove=${admin ? remover(entry, reload) : undefined}
-              />`
-        }
-      <//>`
-  );
-};
-
 const PATH = '/integrations/models';
 const FILTERS = {
   tag: {
@@ -147,10 +127,10 @@ const FILTERS = {
       large: '16 GB or more',
     },
   },
-  fit: { label: 'Memory', values: { '': 'Any', yes: 'Fits this node' } },
+  fit: { label: 'Memory fit', values: { '': 'Any', yes: 'Fits' } },
   state: {
     label: 'Status',
-    values: { '': 'All', installed: 'Installed here' },
+    values: { '': 'All', installed: 'Installed' },
   },
   sort: {
     label: 'Sort',
@@ -207,7 +187,7 @@ const loadCatalogue = signal => api.get('/models/catalogue', { signal });
 const Catalogue = ({ nodes, reload, name }) => {
   const raw = location.value.query;
   const query = browseQuery(raw, RUNTIME_LABELS, FILTERS);
-  const back = catalogueHref('/integrations/marketplace', raw);
+  const back = catalogueHref(PATH, raw);
   const catalogue = useResource(loadCatalogue, []);
   const { error, reload: retry } = catalogue;
   const reachable = nodes.filter(entry => !entry.error);
@@ -224,7 +204,7 @@ const Catalogue = ({ nodes, reload, name }) => {
   return html`<${ErrorNotice} error=${error} retry=${retry} />
     ${
       name
-        ? html`<a href=${back}>← Back to marketplace</a>
+        ? html`<a href=${back}>← Back to models</a>
             <${Loaded}
               loading=${catalogue.loading}
               skeleton=${html`<${SkeletonCard} label="Loading model" />`}
@@ -251,9 +231,9 @@ const Catalogue = ({ nodes, reload, name }) => {
         : html`<${Marketplace}
             path=${PATH}
             paginated=${true}
-            items=${models.map(item => modelListing(item, nodes, node))}
+            items=${models.map(item => modelListing(item, nodes, query.has('node') ? node : undefined))}
             loading=${catalogue.loading}
-            target=${target}
+            compact=${true}
             categories=${RUNTIME_LABELS}
             filters=${FILTERS}
             categoryLabel="Runtime"
@@ -265,14 +245,8 @@ const Catalogue = ({ nodes, reload, name }) => {
     </p> `;
 };
 
-/**
- * The model browser: the models each node has, and a catalogue of popular
- * Ollama and MLX models with what fits each node, to install with a click.
- *
- * @param {{name?:string}} props - Selected model
- * @returns {Markup} The panel
- */
-export const ModelsPanel = ({ name }) => {
+/** Merge in newer reports while transfers are running. */
+const useInventory = () => {
   const answer = useResource(signal => api.get('/models', { signal }), []);
   const [fresh, setFresh] = useState(/** @type {Record<string, any>} */ ({}));
   /** @type {any[]} */
@@ -310,33 +284,67 @@ export const ModelsPanel = ({ name }) => {
     [pulling.join(' ')]
   );
 
+  return { answer, nodes, reload };
+};
+/**
+ * The model browser: the models each node has, and a catalogue of popular
+ * Ollama and MLX models with what fits each node, to install with a click.
+ *
+ * @param {{name?:string}} props - Selected model
+ * @returns {Markup} The panel
+ */
+export const ModelsPanel = ({ name }) => {
+  const { answer, nodes, reload } = useInventory();
+  const [dialog, show] = useState(
+    /** @type {{action:string,row?:InventoryRow}|null} */ (null)
+  );
+  const library = useRef(/** @type {HTMLElement|null} */ (null));
+  const admin = isAdmin();
+  const nodeId = location.value.query.get('node') ?? '';
+  /** @type {import('../../components/model-inventory.mjs').Choose} */
+  const choose = (action, row) =>
+    action === 'Use for swarm'
+      ? useForSwarm(nodes, row.runtime, row)
+      : show({ action, row });
   return html`<div class="stack">
+    ${
+      !name &&
+      html`<${PageHeader}
+        title="Models"
+        description="Manage local models across nodes and find models that fit your hardware."
+      >
+        <${CliCommands}
+          commands=${['vespiary models ls', 'vespiary models search coder', 'vespiary models pull <model> --node <id>']}
+        />
+        ${admin && html`<button type="button" class="primary" onClick=${() => show({ action: 'Pull model' })}>Pull model</button>`}
+        <button
+          type="button"
+          onClick=${() => {
+            library.current?.focus();
+            library.current?.scrollIntoView();
+          }}
+        >
+          Browse library
+        </button>
+      <//>`
+    }
     <${ErrorNotice} error=${answer.error} retry=${answer.reload} />
     ${
-      name
-        ? null
-        : html`<${Disclosure}
-            label="Installed models"
-            open=${pulling.length > 0}
-            card=${true}
-          >
-            <div class="row between">
-              <h2>Local inventory</h2>
-              <${CliCommands}
-                commands=${['vespiary models ls', 'vespiary models search coder', 'vespiary models pull <model> --node <id>']}
-              />
-            </div>
-            <${Loaded}
-              loading=${answer.loading}
-              skeleton=${html`<${SkeletonCard} label="Loading installed models" count=${2} />`}
-              empty=${nodes.length === 0}
-              fallback=${html`<${Card}><${Empty} title="No node runs agents" /><//>`}
-            >
-              <${NodeModels} nodes=${nodes} reload=${reload} />
-            <//>
-          <//>`
+      !name &&
+      html`<${Loaded}
+        loading=${answer.loading}
+        skeleton=${html`<${SkeletonCard} label="Loading installed models" count=${2} />`}
+      >
+        <${InstalledModels}
+          ...${{ nodes, nodeId, choose, admin }}
+          select=${changeFilter('node')}
+          install=${() => show({ action: 'Install on…' })}
+        />
+      <//>`
     }
+    ${dialog && html`<${ModelAction} ...${{ ...dialog, nodes, nodeId, reload }} close=${() => show(null)} remove=${(/** @type {any} */ entry, /** @type {InventoryRow} */ row) => remover(entry, reload)(row.runtime, row)} />`}
     <section class="stack" aria-label="Catalogue">
+      ${!name && html`<h2 tabindex="-1" ref=${library}>Model library</h2>`}
       <${Catalogue} nodes=${nodes} reload=${reload} name=${name} />
     </section>
   </div>`;

@@ -32,7 +32,9 @@ const compact = new Intl.NumberFormat('en', { notation: 'compact' });
  * @returns {import('../../lib/marketplace.mjs').Listing} Searchable entry
  */
 export const modelListing = (model, nodes, node) => {
-  const installed = modelsOn(node).installed;
+  const installed = node
+    ? modelsOn(node).installed
+    : new Set(nodes.flatMap(entry => [...modelsOn(entry).installed]));
   const sizes = model.variants.map((/** @type {any} */ variant) => ({
     id: variant.id,
     tags: variantTags(model.tags, variant),
@@ -40,7 +42,7 @@ export const modelListing = (model, nodes, node) => {
     installed: installed.has(`${model.runtime}:${variant.id}`),
     fits: variant.fits.some(
       (/** @type {any} */ fit) =>
-        fit.nodeId === node?.node.id &&
+        (!node || fit.nodeId === node.node.id) &&
         ['gpu', 'partial', 'cpu'].includes(fit.level)
     ),
   }));

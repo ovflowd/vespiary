@@ -1,13 +1,16 @@
+import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { browse } from '../lib/marketplace.mjs';
 import { href, location, navigate } from '../lib/router.mjs';
 import { SearchField, SelectField } from './fields.mjs';
 import { FilterChips } from './filter-chips.mjs';
+import { Icon } from './icons.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
 import { FilterBar } from './list-controls.mjs';
 import { Markdown } from './markdown.mjs';
 import { useRecords } from './pagination.mjs';
 import { SkeletonCard } from './skeleton.mjs';
+import { Toggletip } from './tooltip.mjs';
 import { Badge, Card, Empty, Loaded } from './ui.mjs';
 
 /** @import {Listing} from '../lib/marketplace.mjs' */
@@ -68,7 +71,7 @@ const Tags = ({ item }) =>
  * @property {Record<string,string>} categories
  * @property {boolean} [loading]
  * @property {boolean} [paginated]
- * @property {Markup} [target]
+ * @property {boolean} [compact]
  * @property {string} [categoryLabel]
  * @property {Record<string,{label:string,values:Record<string,string>}>} [filters]
  * @property {URLSearchParams} [query]
@@ -133,6 +136,76 @@ const showMore = limit => event => {
 };
 
 /**
+ * @typedef {Pick<BrowseProps,'categories'|'path'|'compact'> & {categoryLabel:string,filters:NonNullable<BrowseProps['filters']>,query:URLSearchParams,count:string}} Controls
+ */
+/** @param {Controls} props - Search and dropdown choices */
+const BrowseControls = ({ query, filters, compact, count }) => html`
+  <${FilterBar}
+    summary=${html`<span class="small muted" aria-live="polite">${count}</span>`}
+  >
+    <${SearchField}
+      label=${compact ? html`<span class="sr-only">Search models</span>` : 'Search'}
+      showIcon=${compact}
+      placeholder=${compact ? 'Search models' : undefined}
+      value=${query.get('q') ?? ''}
+      onChange=${changeFilter('q')}
+      maxLength=${200}
+    />
+    ${Object.entries(filters).map(([key, filter]) => {
+      const current = query.get(key) ?? '';
+      if (!compact) {
+        return html`<${SelectField}
+          label=${filter.label}
+          value=${current}
+          options=${options(filter.values)}
+          onChange=${changeFilter(key)}
+        />`;
+      }
+      if (key === 'size' && !current) {
+        return null;
+      }
+      const title = `${filter.label} · ${filter.values[current]}`;
+      return html`<${Toggletip}
+        triggerClass="small"
+        label=${title}
+        closeOnSelect
+        class="inventory-menu"
+        icon=${html`<span aria-hidden="true">${title}</span><${Icon} name="down" />`}
+      >
+        ${options(filter.values).map(({ value, label }) => html`<button type="button" class="small ghost" aria-pressed=${value === current} onClick=${() => changeFilter(key)(value)}>${label}</button>`)}
+      <//>`;
+    })}
+  <//>
+`;
+/** @param {Controls} props - Applied choices */
+const ActiveFilters = ({ query, filters, categories, categoryLabel, path }) => {
+  const active = Object.entries({
+    q: { label: 'Search', values: /** @type {Record<string,string>} */ ({}) },
+    ...filters,
+    category: { label: categoryLabel, values: categories },
+  }).filter(([key]) => query.get(key));
+  return html`
+    ${
+      active.length > 0 &&
+      html`<div class="row">
+        ${active.map(([key, filter]) => {
+          const value = query.get(key) ?? '';
+          const label = `${filter.label} · ${key === 'q' ? value : filter.values[value]}`;
+          return html`<button
+            type="button"
+            class="filter-chip"
+            aria-label=${`Remove ${label}`}
+            onClick=${() => changeFilter(key)('')}
+          >
+            ${label} ×
+          </button>`;
+        })}
+        <a href=${href(path)}>Clear filters</a>
+      </div>`
+    }
+  `;
+};
+/**
  * Compact, searchable catalogue with shareable filters.
  * @param {BrowseProps} props - Entries and available filters
  * @returns {Markup} Results
@@ -143,7 +216,7 @@ export const Marketplace = ({
   categories,
   loading,
   paginated = false,
-  target,
+  compact,
   categoryLabel = 'Category',
   filters = {
     state: {
@@ -162,19 +235,20 @@ export const Marketplace = ({
   // The model catalogue already uses size for its download filter.
   const page = useRecords(results, 'model', loading || !paginated);
   const limit = Math.max(12, Number(query.get('limit')));
+  const shown = paginated ? page.items.length : Math.min(limit, results.length);
+  const total = results.length;
+  const controls = {
+    categories,
+    path,
+    compact,
+    categoryLabel,
+    filters,
+    query,
+    count: compact ? plural(total, 'model') : `${shown} of ${total} results`,
+  };
   return html`<div class="stack">
-    <${FilterBar}
-      summary=${html`<span class="small muted" aria-live="polite">${paginated ? page.items.length : Math.min(limit, results.length)} of ${results.length} results</span>`}
-    >
-      <${SearchField}
-        label="Search"
-        value=${query.get('q') ?? ''}
-        onChange=${changeFilter('q')}
-        maxLength=${200}
-      />
-      ${target}
-      ${Object.entries(filters).map(([key, filter]) => html`<${SelectField} label=${filter.label} value=${query.get(key) ?? ''} options=${options(filter.values)} onChange=${changeFilter(key)} />`)}
-    <//>
+    <${BrowseControls} ...${controls} />
+    ${compact && html`<${ActiveFilters} ...${controls} />`}
     <${FilterChips}
       label=${categoryLabel}
       value=${query.get('category') ?? ''}

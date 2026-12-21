@@ -48,7 +48,7 @@ const saveJobModel = async (id, provider, next) => {
  * @param {Selection} next - New preference
  * @returns {Promise<any>} Updated project
  */
-const saveProjectModel = (project, provider, next) => {
+export const saveProjectModel = (project, provider, next) => {
   const overrides = project.providerOverrides ?? {};
   const previous = overrides[provider];
   return api.patch(`/projects/${encodeURIComponent(project.id)}`, {

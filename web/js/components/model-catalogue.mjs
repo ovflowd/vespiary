@@ -1,4 +1,4 @@
-import { ago, bytes, DASH, plural } from '../lib/format.mjs';
+import { bytes, DASH, plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { variantTags } from '../lib/marketplace.mjs';
 import { ActionButton } from './buttons.mjs';
@@ -263,72 +263,6 @@ export const PullProgress = ({ pull }) => {
     max=${pull.totalBytes || 100}
     detail=${pull.totalBytes ? `${bytes(pull.completedBytes)} of ${bytes(pull.totalBytes)}` : pull.status}
   />`;
-};
-
-const INSTALLED_COLUMNS = [
-  'Model',
-  'Runtime',
-  { label: 'Size', class: 'num' },
-  'Pulled',
-  'Last used',
-  ACTIONS_COLUMN,
-];
-
-/**
- * @typedef {object} InstalledModelsProps
- * @property {any} entry - A node's answer: its runtimes' models and pulls
- * @property {(runtime: string, model: any) => Promise<unknown>} [onUse] -
- * Makes a model the swarm's; none for someone who may not
- * @property {(runtime: string, model: any) => Promise<unknown>} [onRemove] -
- * Removes a model; none for someone who may not
- */
-
-/**
- * The models a node has, with Use for the swarm and Remove, and its pulls.
- *
- * @param {InstalledModelsProps} props - The node's answer and the actions
- * @returns {Markup} The table
- */
-export const InstalledModels = ({ entry, onUse, onRemove }) => {
-  /** @type {{ runtime: string, model: any }[]} */
-  const rows = entry.runtimes.flatMap((/** @type {any} */ runtime) =>
-    runtime.models.map((/** @type {any} */ model) => ({
-      runtime: runtime.runtime,
-      model,
-    }))
-  );
-
-  return html`<div class="stack">
-    ${entry.pulls.map((/** @type {any} */ pull) => html`<${PullProgress} pull=${pull} />`)}
-    ${
-      rows.length === 0
-        ? html`<p class="muted">No local models on ${entry.node.name} yet.</p>`
-        : html`<${DataTable}
-            caption=${`Models on ${entry.node.name}`}
-            columns=${INSTALLED_COLUMNS}
-          >
-            ${rows.map(
-              ({ runtime, model }) =>
-                html`<tr>
-                  <td>
-                    <${TruncatedText} text=${model.name}
-                      ><code>${model.name}</code><//
-                    >
-                    ${model.loaded ? html` <${Badge} tone="info">in memory<//>` : null}
-                  </td>
-                  <td>${RUNTIME_LABELS[runtime] ?? runtime}</td>
-                  <td class="num">${bytes(model.sizeBytes)}</td>
-                  <td>${ago(model.modifiedAt)}</td>
-                  <td>${model.lastUsedAt ? ago(model.lastUsedAt) : 'never'}</td>
-                  <${ActionsCell}>
-                    ${onUse ? html`<${ActionButton} class="small" label=${`Use for swarm: ${model.name}`} onClick=${() => onUse(runtime, model)}>Use for swarm<//>` : null}
-                    ${onRemove && runtime === 'ollama' ? html`<${ActionButton} class="small danger" label=${`Remove ${model.name}`} onClick=${() => onRemove(runtime, model)}><${Icon} name="trash" />Remove<//>` : null}
-                  <//>
-                </tr>`
-            )}
-          <//>`
-    }
-  </div>`;
 };
 
 /** Describe runtime access separately from model features. */

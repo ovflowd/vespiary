@@ -363,12 +363,19 @@ export const Tooltip = ({
  * focus.
  *
  * @param
- * {{ label: string, icon: Markup, children: Markup, class?: string }}
+ * {{ label: string, icon: Markup, children: Markup, class?: string, closeOnSelect?: boolean, triggerClass?: string }}
  * props - The button's accessible name and title, its icon, the panel, and
  * the panel's classes
  * @returns {Markup} The button and its panel
  */
-export const Toggletip = ({ label, icon, children, class: extra }) => {
+export const Toggletip = ({
+  label,
+  icon,
+  children,
+  class: extra,
+  closeOnSelect,
+  triggerClass,
+}) => {
   const id = `toggletip-${useId()}`;
   const anchor = useRef(/** @type {HTMLElement | null} */ (null));
   const tip = useRef(/** @type {HTMLElement | null} */ (null));
@@ -386,7 +393,7 @@ export const Toggletip = ({ label, icon, children, class: extra }) => {
   return html`<button
       ref=${anchor}
       type="button"
-      class="small icon ghost"
+      class=${triggerClass ?? 'small icon ghost'}
       title=${label}
       aria-expanded=${open ? 'true' : 'false'}
       aria-controls=${id}
@@ -398,6 +405,7 @@ export const Toggletip = ({ label, icon, children, class: extra }) => {
       ref=${tip}
       id=${id}
       role="group"
+      onClick=${closeOnSelect ? close : undefined}
       aria-label=${label}
       class=${['toggletip', extra].filter(Boolean).join(' ')}
       popover="manual"

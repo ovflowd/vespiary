@@ -5,12 +5,8 @@ import { location } from '../../lib/router.mjs';
 import { TERMS } from '../../lib/terms.mjs';
 import { ModelsPanel } from '../../pages/integrations/models.mjs';
 import { ConfirmHost } from '../dialog.mjs';
-import {
-  FitBadge,
-  InstalledModels,
-  ModelCard,
-  PullProgress,
-} from '../model-catalogue.mjs';
+import { FitBadge, ModelCard, PullProgress } from '../model-catalogue.mjs';
+import { InstalledModels } from '../model-inventory.mjs';
 import { TermsHost } from '../terms.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -221,7 +217,13 @@ export const CannotRunThere = {
  */
 export const Installed = {
   render: () =>
-    html`<${InstalledModels} entry=${NODE} onUse=${fn()} onRemove=${fn()} />`,
+    html`<${InstalledModels}
+      nodes=${[NODE]}
+      admin
+      choose=${fn()}
+      select=${fn()}
+      nodeId=""
+    />`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
@@ -229,8 +231,11 @@ export const Installed = {
       canvas.getByRole('progressbar', { name: 'Pulling qwen3:30b' })
     ).toBeVisible();
     await expect(canvas.getByText('in memory')).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'More actions for gemma3:4b' })
+    );
     await expect(
-      canvas.getByRole('button', { name: 'Remove gemma3:4b' })
+      canvas.getByRole('button', { name: 'Remove from a node…' })
     ).toBeVisible();
   },
 };
@@ -411,5 +416,94 @@ export const ConfirmInstall = {
         await expect(pull).toHaveBeenCalledTimes(count);
       }
     }
+  },
+};
+
+/** @type {StoryObj<typeof ModelCard>} */
+export const ManyNodes = {
+  render: () =>
+    html`<${InstalledModels}
+      nodes=${Array.from({ length: 10 }, (_, i) => ({ ...NODE, node: { id: String(i), name: `worker-${i}` }, pulls: [], runtimes: i < 6 ? NODE.runtimes : [] }))}
+      admin
+      choose=${fn()}
+      select=${fn()}
+      nodeId=""
+    />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getAllByRole('row')).toHaveLength(3);
+    await expect(canvas.getAllByText('6 nodes')).toHaveLength(2);
+    await expect(
+      canvas.getByText(/No local models on worker-6, worker-7/)
+    ).toBeVisible();
+  },
+};
+/** @type {StoryObj<typeof ModelCard>} */
+export const ManyModels = {
+  render: () =>
+    html`<${InstalledModels}
+      nodes=${[{ ...NODE, pulls: [], runtimes: [{ ...NODE.runtimes[0], models: Array.from({ length: 42 }, (_, i) => ({ ...NODE.runtimes[0].models[0], name: `qwen3:${i}b` })) }] }]}
+      admin
+      choose=${fn()}
+      select=${fn()}
+      nodeId=""
+    />`,
+};
+/** @type {StoryObj<typeof ModelCard>} */
+export const NoModels = {
+  render: () =>
+    html`<${InstalledModels}
+      nodes=${[{ ...NODE, pulls: [], runtimes: [] }]}
+      admin
+      choose=${fn()}
+      select=${fn()}
+      nodeId=""
+      install=${fn()}
+    />`,
+};
+/** @type {StoryObj<typeof ModelCard>} */
+export const FiltersActive = {
+  beforeEach: BrowseModels.beforeEach,
+  render: BrowseModels.render,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const capability = await canvas.findByRole('button', {
+      name: /Capability · Any/,
+    });
+    await userEvent.click(capability);
+    await userEvent.click(canvas.getByRole('button', { name: 'Tools' }));
+    const clear = await canvas.findByRole('button', {
+      name: 'Remove Capability · Tools',
+    });
+    await expect(canvas.getByText('Clear filters')).toBeVisible();
+    await userEvent.click(clear);
+  },
+};
+
+/** @type {StoryObj<typeof ModelCard>} */
+export const ReviewRemoval = {
+  beforeEach: BrowseModels.beforeEach,
+  render: () => html`<div><${ModelsPanel} /><${ConfirmHost} /></div>`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const more = await canvas.findByRole('button', {
+      name: 'More actions for qwen3:8b',
+    });
+    await userEvent.click(more);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Remove from a node…' })
+    );
+    const picker = await canvas.findByRole('combobox', { name: 'Remove from' });
+    await expect(picker).toHaveValue('n1');
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Review removal' })
+    );
+    const confirm = await canvas.findByRole('dialog', {
+      name: 'Remove qwen3:8b?',
+    });
+    await expect(confirm).toHaveTextContent('deleted from node-1');
+    await userEvent.click(
+      within(confirm).getByRole('button', { name: 'Cancel' })
+    );
   },
 };
