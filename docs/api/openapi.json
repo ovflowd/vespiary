@@ -18430,8 +18430,17 @@
           "Cluster"
         ],
         "summary": "List local tunnel sessions",
-        "description": "Roles: `admin`.\n\nNewest connections first, including sessions active during the requested hours (zero for all retained history), with last-hour activity per node.",
+        "description": "Roles: `admin`.\n\nNewest connections first, including sessions active during the requested hours (zero for all retained history), with last-hour activity per node. Set `view=nodes` to page by node with its latest session and twelve uptime intervals spanning the selected range (`from` to `to`).",
         "parameters": [
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "nodes"
+            }
+          },
           {
             "name": "node",
             "in": "query",

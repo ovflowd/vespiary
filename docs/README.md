@@ -17,7 +17,7 @@ the reference lists every command, setting and route.
 - [Observe GitHub CI](ci-observe.md) for branch results and reviewed fix jobs
 - [Job capacity](capacity.md) for memory admission, pressure handling and settings
 - [Review autopilot](review-autopilot.md) for automatic reviews, fixes and owner decisions
-- [Review convergence](review-convergence.md) for the release policy, structured findings and follow-ups
+- [Review loops](review-convergence.md) for the release policy, structured findings and follow-ups
 - [Default review prompt](review-prompt.md) for read-only review jobs
 - [Merge queue](merge-queue.md) status and protected branch safeguards
 - [Dashboard](dashboard.md): the pages, the first sign-in with a passkey, and reaching it remotely

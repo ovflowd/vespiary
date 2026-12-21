@@ -8,6 +8,7 @@ import {
   ApprovalRow,
 } from '../approval-card.mjs';
 import { CommitChip, ReviewDetails } from '../approval-review.mjs';
+import { expectHeaderAlignment } from './header-alignment.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -254,11 +255,17 @@ export const Decided = {
       decidedAt: Date.now() - 20 * MINUTE,
     }),
   },
-  play: async ({ canvas }) => {
+  play: async ({ canvas, canvasElement }) => {
     await expect(canvas.getByRole('link', { name: 'Claudio' })).toHaveAttribute(
       'href',
       '#/people?person=person_story'
     );
+    const badge = canvasElement.querySelector('.approval-header .badge');
+    const label = badge?.nextElementSibling;
+    if (!badge || !label) {
+      throw new Error('Missing approval metadata');
+    }
+    await expectHeaderAlignment(label, badge);
   },
 };
 

@@ -25,6 +25,7 @@ import { usePrefixedId } from './ui.mjs';
 /**
  * @typedef {object} PickerOptions
  * @property {string} [detail] - Job selection details
+ * @property {string} [triggerClass] - Custom button classes
  * @property {Markup} [triggerContent] - Custom button contents
  * @property {()=>Promise<void>} [confirm] - Commit the current draft
  * @property {boolean} [account] - Offer providers accepting credentials
@@ -268,7 +269,7 @@ const trigger = (props, picker) => {
         ...${wiring}
         type="button"
         ref=${anchor}
-        class=${props.detail ? 'small model-trigger agent-label' : 'small model-trigger'}
+        class=${props.triggerClass ?? (props.detail ? 'small model-trigger agent-label' : 'small model-trigger')}
         aria-label=${props.triggerContent ? label : [label, name, effort && levelName(effort)].filter(Boolean).join(' ')}
         aria-disabled=${Boolean(denied)}
         aria-haspopup="dialog"

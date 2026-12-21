@@ -71,7 +71,7 @@ const CLUSTER = [
     tag: 'Cluster',
     summary: 'List local tunnel sessions',
     description:
-      'Newest connections first, including sessions active during the requested hours (zero for all retained history), with last-hour activity per node.',
+      'Newest connections first, including sessions active during the requested hours (zero for all retained history), with last-hour activity per node. Set `view=nodes` to page by node with its latest session and twelve uptime intervals spanning the selected range (`from` to `to`).',
     roles: ADMIN,
     query: tunnelQuery,
   },

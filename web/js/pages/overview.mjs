@@ -246,10 +246,10 @@ export const Hosts = ({ nodes, total }) => {
   const list = nodes.data?.nodes ?? [];
 
   return html`<section aria-labelledby="hosts-title" class="stack">
-    <div class="row between">
+    <header class="row between overview-hosts-header">
       <h2 id="hosts-title">Hosts</h2>
       ${total === undefined ? null : html`<${Badge} plain=${true}>${total} ${total === 1 ? 'node' : 'nodes'}<//>`}
-    </div>
+    </header>
     <div>
       <${ErrorNotice} error=${nodes.error} retry=${nodes.reload} />
       <${Loaded}

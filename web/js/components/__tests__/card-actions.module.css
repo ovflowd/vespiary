@@ -1,0 +1,6 @@
+.narrow {
+  width: 14rem;
+}
+.wide {
+  width: min(100%, 28rem);
+}

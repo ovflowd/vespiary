@@ -1,4 +1,6 @@
-import { useBulk } from '../lib/bulk.mjs';
+import { useState } from 'preact/hooks';
+
+import { exportAction, useBulk } from '../lib/bulk.mjs';
 import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { browse } from '../lib/marketplace.mjs';
@@ -101,37 +103,126 @@ export const browseQuery = (raw, categories, filters) => {
   return query;
 };
 
+/** @param {Listing} item - Result, including the installation scope if any */
+const resultKey = item =>
+  JSON.stringify([
+    item.path ?? item.destination,
+    item.id,
+    item.category,
+    item.icon,
+    item.node,
+  ]);
+
+/** @param {Listing} item - Result */
+const resultLabel = item =>
+  item.selectionScope ? `${item.name} (${item.selectionScope})` : item.name;
+
+/** @param {{count:number,total:number,selectAll:()=>unknown,clear:()=>void,download:()=>unknown}} props - Section selection and export */
+const ExportBar = ({ count, total, selectAll, clear, download }) =>
+  html`<div class="row control-row" role="group" aria-label="Bulk actions">
+    <span role="status">${count} selected</span>
+    <button
+      type="button"
+      class="small ghost"
+      onClick=${selectAll}
+      disabled=${count === total}
+    >
+      Select all
+    </button>
+    <button
+      type="button"
+      class="small ghost"
+      onClick=${clear}
+      disabled=${!count}
+    >
+      Clear selection
+    </button>
+    <button type="button" class="small" onClick=${download} disabled=${!count}>
+      Export
+    </button>
+  </div>`;
+
+/** @param {{item:Listing,path:string,query:URLSearchParams,checkbox:Markup}} props - Entry and its optional selection control */
+const ResultCard = ({ item, path, query, checkbox }) =>
+  html`<div class="market-result">
+    ${checkbox}<a
+      class="market-entry"
+      href=${item.destination ? href(item.destination) : catalogueHref(`${item.path ?? path}/${encodeURIComponent(item.id)}`, query)}
+    >
+      <${IntegrationIcon} kind=${item.icon} group=${item.category} />
+      <span class="market-copy"
+        ><strong>${item.name}</strong
+        ><span class="muted small">${item.description}</span
+        ><${Tags} item=${item}
+      /></span>
+      <span class="small muted market-meta">${item.meta}</span></a
+    >
+  </div>`;
+
 /**
- * @param {{items:Listing[],all?:Listing[],path:string,query:URLSearchParams}} props - Visible entries
- * @returns {Markup} Links back to the same catalogue state
+ * @param {{items:Listing[],all?:Listing[],path:string,query:URLSearchParams,title?:string}} props - Visible entries
+ * @returns {Markup} Browsable cards with optional selection for export
  */
-export const Results = ({ items, all = items, path, query }) => {
-  const bulk = useBulk(
-    'marketplace',
+export const Results = ({ items, all = items, path, query, title }) => {
+  const [selecting, setSelecting] = useState(false);
+  const { check, selected, clear, selectAll } = useBulk(
+    title ? 'installed' : 'marketplace',
     all,
-    i => [i.path, i.id].join('/'),
-    i => i.name
+    resultKey,
+    resultLabel
   );
-  return html`${bulk.bar()}
+  /** Start or finish selecting results in this section. */
+  const toggle = () => {
+    clear();
+    setSelecting(!selecting);
+  };
+  /** Export the selected entries across the current result set. */
+  const download = () =>
+    exportAction(
+      title ? 'installed' : 'marketplace',
+      selected.map(item => ({
+        id: item.path ? `${item.path}/${item.id}` : item.id,
+        title: item.name,
+        scope: item.selectionScope,
+      }))
+    ).run();
+  return html`<div class="stack">
+    <div class="row between">
+      ${title ? html`<h2>${title}</h2>` : null}
+      ${
+        all.length
+          ? html`<button
+              type="button"
+              class="small"
+              aria-label=${title ? `Select ${title}` : 'Select results'}
+              aria-pressed=${String(selecting)}
+              onClick=${toggle}
+            >
+              Select
+            </button>`
+          : null
+      }
+    </div>
+    ${
+      selecting && all.length
+        ? html`<${ExportBar}
+            count=${selected.length}
+            total=${all.length}
+            ...${{ selectAll, clear, download }}
+          />`
+        : null
+    }
     <div class="market-list">
       ${items.map(
         item =>
-          html`<div class="bulk-card">
-            ${bulk.check(item)}<a
-              class="market-entry"
-              href=${item.destination ? href(item.destination) : catalogueHref(`${item.path ?? path}/${encodeURIComponent(item.id)}`, query)}
-            >
-              <${IntegrationIcon} kind=${item.icon} group=${item.category} />
-              <span class="market-copy"
-                ><strong>${item.name}</strong
-                ><span class="muted small">${item.description}</span
-                ><${Tags} item=${item}
-              /></span>
-              <span class="small muted market-meta">${item.meta}</span></a
-            >
-          </div>`
+          html`<${ResultCard}
+            key=${resultKey(item)}
+            ...${{ item, path, query }}
+            checkbox=${selecting ? check(item) : null}
+          />`
       )}
-    </div> `;
+    </div>
+  </div>`;
 };
 
 /**
@@ -142,7 +233,12 @@ const showMore = limit => event => {
   const list = /** @type {HTMLElement} */ (event.currentTarget)
     .previousElementSibling;
   changeFilter('limit')(String(limit + 12));
-  requestAnimationFrame(() => list?.querySelectorAll('a')[limit]?.focus());
+  requestAnimationFrame(() => {
+    const links = /** @type {NodeListOf<HTMLAnchorElement> | undefined} */ (
+      list?.querySelectorAll('.market-entry')
+    );
+    links?.[limit]?.focus();
+  });
 };
 
 /**
@@ -170,9 +266,6 @@ const BrowseControls = ({ query, filters, compact, count }) => html`
           options=${options(filter.values)}
           onChange=${changeFilter(key)}
         />`;
-      }
-      if (key === 'size' && !current) {
-        return null;
       }
       const title = `${filter.label} · ${filter.values[current]}`;
       return html`<${Toggletip}
@@ -226,6 +319,15 @@ const defaultFilters = {
   },
 };
 
+/** @param {boolean} hasItems - Whether clearing filters can reveal results
+ * @param {string} path - Catalogue without filters */
+const browseEmpty = (hasItems, path) =>
+  hasItems
+    ? html`<${Empty} title="No matches"
+        ><a href=${href(path)}>Clear filters</a><//
+      >`
+    : html`<${Empty} title="No listings available" />`;
+
 /**
  * Compact, searchable catalogue with shareable filters.
  * @param {BrowseProps} props - Entries and available filters
@@ -246,6 +348,10 @@ export const Marketplace = ({
   const results = browse(items, query);
   const page = useRecords(results, '', loading || !paginated);
   const limit = Math.max(12, Number(query.get('limit')));
+  const selection = new URLSearchParams(query);
+  selection.delete('limit');
+  selection.delete('page');
+  selection.delete('rows');
   const shown = paginated ? page.items.length : Math.min(limit, results.length);
   const total = results.length;
   const controls = {
@@ -270,9 +376,10 @@ export const Marketplace = ({
       loading=${loading}
       skeleton=${html`<${SkeletonCard} shape="list" rows=${6} label="Loading marketplace" />`}
       empty=${!results.length}
-      fallback=${html`<${Empty} title="No matches"><a href=${href(path)}>Clear filters</a><//>`}
+      fallback=${browseEmpty(Boolean(items.length), path)}
     >
       ${paginated ? page.anchor : null}<${Results}
+        key=${selection.toString()}
         all=${results}
         items=${paginated ? page.items : results.slice(0, limit)}
         path=${path}

@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { FINISHED_STATES } from '../lib/constants.mjs';
@@ -9,8 +9,8 @@ import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { loadSection, patchSection } from '../lib/settings.mjs';
 import { toast, toastError } from '../lib/toast.mjs';
 import { useModelName } from './agent-label.mjs';
-import { ActionButton } from './buttons.mjs';
 import { DialogActions, Modal } from './dialog.mjs';
+import { Icon } from './icons.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
 import { ModelPicker } from './model-popover.mjs';
 import { Tooltip } from './tooltip.mjs';
@@ -276,55 +276,55 @@ export const PreferenceList = ({ provider, values = [], onChange }) =>
 
 /**
  * Edit just this agent's ordered preferences with a settings version check.
- * @param {{provider:string}} props - Provider id
+ * @param {{provider:string,close:()=>void}} props - Provider id and dismissal
  * @returns {Markup} Preferences dialog
  */
-export const PreferredModels = ({ provider }) => {
-  const [version, setVersion] = useState(/** @type {number|null} */ (null));
-  const [values, setValues] = useState(/** @type {string[]} */ ([]));
-  /** Load the latest order when editing starts. */
-  const show = async () => {
-    try {
-      const entry = await loadSection('providers');
-      setValues(entry.value[provider].preferredModels);
-      setVersion(entry.version);
-    } catch (error) {
-      toastError(error);
+export const PreferredModels = ({ provider, close }) => {
+  const { data, error: loadError } = useResource(async () => {
+    const entry = await loadSection('providers');
+    return {
+      version: entry.version,
+      values: entry.value[provider].preferredModels,
+    };
+  }, [provider]);
+  const [draft, setDraft] = useState(/** @type {string[]|null} */ (null));
+  const values = draft ?? data?.values;
+  useEffect(() => {
+    if (loadError) {
+      toastError(loadError);
+      close();
     }
-  };
+  }, [loadError]);
   const form = useSubmit(async () => {
-    if (version === null) {
+    if (!data) {
       return;
     }
     try {
       await patchSection(
         'providers',
         { [provider]: { preferredModels: values } },
-        version
+        data.version
       );
-      setVersion(null);
+      close();
       toast('Preferred models saved.', 'ok');
     } catch (error) {
       toastError(error);
     }
   });
-  return html`<${ActionButton} class="small" onClick=${show}
-      >Preferred models<//
-    >
-    <${Modal}
-      open=${version !== null}
-      title=${`Preferred models for ${provider}`}
-      onClose=${() => setVersion(null)}
-      onSubmit=${form.onSubmit}
-      busy=${form.busy}
-    >
-      <${PreferenceList}
-        provider=${provider}
-        values=${values}
-        onChange=${setValues}
-      />
-      <${DialogActions} label="Save" onCancel=${() => setVersion(null)} />
-    <//>`;
+  return html`<${Modal}
+    open=${Boolean(data)}
+    title=${`Preferred models for ${provider}`}
+    onClose=${close}
+    onSubmit=${form.onSubmit}
+    busy=${form.busy}
+  >
+    <${PreferenceList}
+      provider=${provider}
+      values=${values}
+      onChange=${setDraft}
+    />
+    <${DialogActions} label="Save" onCancel=${close} />
+  <//>`;
 };
 
 /**
@@ -404,7 +404,10 @@ export const NodeModels = ({ node, initial }) => {
     update(result);
   };
   return html`<${ModelPicker}
-    label=${`Models on ${node.name}`}
+    label="Models"
+    detail="Models"
+    triggerClass="small icon ghost card-action-icon"
+    triggerContent=${html`<${Icon} name="sparkles" /><span class="card-action-label">Models</span>`}
     provider=${provider}
     value=${target?.model ?? ''}
     effort=${target?.effort}

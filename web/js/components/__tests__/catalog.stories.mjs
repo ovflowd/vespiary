@@ -14,17 +14,15 @@ import { authState } from '../../lib/session.mjs';
 import { Timeline } from '../../pages/integrations/activity.mjs';
 import { CatalogPanel, listings } from '../../pages/integrations/catalog.mjs';
 import { History, Mirror } from '../../pages/integrations/hubs.mjs';
+import { Installed as Inventory } from '../../pages/integrations/installed-tools.mjs';
 import { starters } from '../../pages/integrations/listings.mjs';
 import { Policies } from '../../pages/integrations/policies.mjs';
 import { Sources } from '../../pages/integrations/sources.mjs';
-import {
-  Installed as Inventory,
-  Store,
-  useInventory,
-} from '../../pages/integrations/store.mjs';
+import { Store, useInventory } from '../../pages/integrations/store.mjs';
 import { JobCatalog } from '../../pages/job.mjs';
 import { DraftProvider } from '../draft-status.mjs';
 import { Marketplace, MarketplaceDetail } from '../marketplace.mjs';
+import { TabPanel, Tabs } from '../tabs.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 
@@ -32,11 +30,17 @@ import { Marketplace, MarketplaceDetail } from '../marketplace.mjs';
 function StoreTabs() {
   const inventory = useInventory();
   const [view, select] = useState('marketplace');
-  return html`<${Store}
-    ...${inventory}
-    marketplace=${view === 'marketplace'}
-    onChange=${select}
-  />`;
+  return html`<${Tabs}
+      label="Integrations"
+      tabs=${[
+        { id: 'installed', label: 'Installed' },
+        { id: 'marketplace', label: 'Marketplace' },
+      ]}
+      value=${view}
+      onChange=${select}
+    /><${TabPanel} id=${view}
+      ><${Store} ...${inventory} marketplace=${view === 'marketplace'}
+    /><//>`;
 }
 
 const items = listings({});
@@ -817,10 +821,8 @@ export const PreserveHubDraftAcrossTabs = {
     await canvas.findByRole('button', { name: 'Manage hubs' });
     const { draft } = await draftHubUrl(canvas);
     await userEvent.keyboard('{Escape}');
-    await userEvent.click(canvas.getByRole('button', { name: /^Installed$/ }));
-    await userEvent.click(
-      canvas.getByRole('button', { name: /^Marketplace$/ })
-    );
+    await userEvent.click(canvas.getByRole('tab', { name: 'Installed' }));
+    await userEvent.click(canvas.getByRole('tab', { name: 'Marketplace' }));
     await userEvent.click(canvas.getByRole('button', { name: 'Manage hubs' }));
     const heading = canvas.getByRole('heading', { name: 'manuals' });
     const hub = within(/** @type {HTMLElement} */ (heading.closest('section')));

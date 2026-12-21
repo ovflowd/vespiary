@@ -240,7 +240,7 @@ export const GroupedAlerts = {
     const title = /** @type {HTMLElement} */ (row.querySelector('strong'));
     const time = /** @type {HTMLElement} */ (row.querySelector('time'));
     const menu = within(row).getByRole('combobox');
-    await expect(getComputedStyle(title).overflowWrap).toBe('normal');
+    await expect(getComputedStyle(title).overflowWrap).toBe('anywhere');
     await expect(time.getBoundingClientRect().top).toBeGreaterThanOrEqual(
       title.getBoundingClientRect().bottom
     );

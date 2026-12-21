@@ -160,9 +160,10 @@ export const duration = ms => {
  * How long ago (or from now) a moment is, in words.
  *
  * @param {number | null | undefined} at - Milliseconds since the epoch
+ * @param {boolean} [brief] - Abbreviate elapsed units
  * @returns {string} e.g. `3 minutes ago`, or a dash when unknown
  */
-export const ago = at => {
+export const ago = (at, brief = false) => {
   if (!at) {
     return DASH;
   }
@@ -170,19 +171,25 @@ export const ago = at => {
   const seconds = Math.round((at - Date.now()) / SECOND_MS);
   const abs = Math.abs(seconds);
 
+  /** @param {number} scale - Seconds per unit
+   * @param {Intl.RelativeTimeFormatUnit} unit - Relative time unit
+   * @param {string} short - Abbreviation
+   * @returns {string} Relative time
+   */
+  const format = (scale, unit, short) =>
+    brief && seconds < 0
+      ? `${Math.round(abs / scale)} ${short} ago`
+      : relativeFormat.format(Math.round(seconds / scale), unit);
   if (abs < AGO_LIMITS.seconds) {
-    return relativeFormat.format(seconds, 'second');
+    return format(1, 'second', 's');
   }
-
   if (abs < AGO_LIMITS.minutes) {
-    return relativeFormat.format(Math.round(seconds / MINUTE_S), 'minute');
+    return format(MINUTE_S, 'minute', 'min');
   }
-
   if (abs < AGO_LIMITS.hours) {
-    return relativeFormat.format(Math.round(seconds / HOUR_S), 'hour');
+    return format(HOUR_S, 'hour', 'h');
   }
-
-  return relativeFormat.format(Math.round(seconds / DAY_S), 'day');
+  return format(DAY_S, 'day', 'd');
 };
 
 /**

@@ -11,6 +11,7 @@ import {
 } from '../notification-controls.mjs';
 import { Bell, Inbox, Notifications } from '../notifications.mjs';
 import { TermsHost } from '../terms.mjs';
+import styles from './notifications.module.css';
 
 const items = Array.from({ length: 50 }, (_, i) => ({
   key: String(i),
@@ -341,3 +342,73 @@ export const JobProjects = {
     await waitFor(() => expect(canvas.getByText(/p_deleted/)).toBeVisible());
   },
 };
+
+const advisory = 'UBUNTU-CVE-2026-113408';
+const layoutItems = [
+  {
+    ...items[0],
+    kind: 'security',
+    actionable: true,
+    title: advisory,
+    detail: `vespiary-job-3 · git.example.org/${'production-dependencies/'.repeat(8)}`,
+  },
+  {
+    ...items[1],
+    kind: 'ci',
+    title: 'Production build '.repeat(30).trim(),
+    ci: {
+      project: 'p_build',
+      name: 'build-service',
+      sha: 'abc123',
+      url: 'https://example.org/runs/1',
+    },
+  },
+];
+
+/**
+ * Exercise both row arrangements at fixed sheet widths in the same viewport.
+ * @param {'narrow'|'wide'} width - Sheet width
+ * @returns {import('@storybook/preact-vite').StoryObj<typeof Inbox>} Layout story
+ */
+const layoutStory = width => ({
+  parameters: { layout: 'fullscreen' },
+  args: { items: layoutItems },
+  render: args =>
+    html`<aside class=${`inbox-panel ${styles[width]}`}>
+      <${Inbox} ...${args} />
+    </aside>`,
+  play: async ({ canvas }) => {
+    const title = canvas.getByText(advisory);
+    const context = /** @type {CanvasRenderingContext2D} */ (
+      document.createElement('canvas').getContext('2d')
+    );
+    context.font = getComputedStyle(title).font;
+    const minimum = context.measureText('000000000000').width;
+
+    const range = document.createRange();
+    range.selectNodeContents(title);
+    const lines = new Set([...range.getClientRects()].map(rect => rect.top));
+    const bounds = title.getBoundingClientRect();
+    const action = canvas.getByRole('link', { name: 'View security alert' });
+    const menu = canvas.getByRole('combobox', {
+      name: `More options for ${advisory}`,
+    });
+    const longTitle = canvas.getByText(layoutItems[1].title);
+    await expect(bounds.width).toBeGreaterThanOrEqual(minimum);
+    await expect(lines.size).toBeLessThanOrEqual(2);
+    await expect(getComputedStyle(longTitle).webkitLineClamp).toBe('2');
+    await expect(action.getBoundingClientRect().height).toBe(
+      menu.getBoundingClientRect().height
+    );
+    await expect(action.getBoundingClientRect().top >= bounds.bottom).toBe(
+      width === 'narrow'
+    );
+    await expect(canvas.getByRole('link', { name: 'Open run' })).toBeVisible();
+    longTitle.focus();
+    const tooltip = await canvas.findByRole('tooltip');
+    await expect(tooltip).toHaveTextContent(layoutItems[1].title);
+  },
+});
+
+export const NarrowSheet = layoutStory('narrow');
+export const WideSheet = layoutStory('wide');

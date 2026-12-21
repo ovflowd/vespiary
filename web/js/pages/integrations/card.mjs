@@ -1,7 +1,6 @@
-import { useState } from 'preact/hooks';
-
 import { needsSignIn } from '../../components/account-status.mjs';
 import { ActionButton } from '../../components/buttons.mjs';
+import { CardAction, CardActions } from '../../components/card-actions.mjs';
 import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationCard } from '../../components/integration-card.mjs';
@@ -216,48 +215,35 @@ export const needsReview = item =>
 
 /**
  * Keep optional credential changes and removal off the card face.
- * @param {Omit<ItemProps,'onPair'|'windows'> & {children:Markup}} props - Integration and actions
- * @returns {Markup} Manage button and dialog
+ * @param {Omit<ItemProps,'onPair'|'windows'> & {close:()=>void}} props - Integration and actions
+ * @returns {Markup} Manage dialog
  */
-const Manage = ({ item, onSignIn, reload, children }) => {
-  const [open, setOpen] = useState(false);
-  return html`<button
-      type="button"
-      class="small"
-      onClick=${() => setOpen(true)}
-    >
-      ${children}
-    </button>
-    <${Modal}
-      open=${open}
-      title=${`Manage ${item.name}`}
-      onClose=${() => setOpen(false)}
-    >
-      <div class="row">
-        <a
-          class="button small"
-          href=${href(sectionPath(sectionOf(item.group)))}
-          onClick=${() => setOpen(false)}
-          >Open ${GROUP_TITLES[item.group]}</a
-        >
-        ${
-          item.signIn && !needsSignIn(item) && item.status !== 'disabled'
-            ? html`<button
-                type="button"
-                class="small"
-                onClick=${() => {
-                  setOpen(false);
-                  onSignIn(item);
-                }}
-              >
-                Sign in again
-              </button>`
-            : null
-        }
-        <${RemoveAction} item=${item} reload=${reload} />
-      </div>
-    <//>`;
-};
+const Manage = ({ item, onSignIn, reload, close }) =>
+  html`<${Modal} open title=${`Manage ${item.name}`} onClose=${close}>
+    <div class="row">
+      <a
+        class="button small"
+        href=${href(sectionPath(sectionOf(item.group)))}
+        onClick=${close}
+        >Open ${GROUP_TITLES[item.group]}</a
+      >
+      ${
+        item.signIn && !needsSignIn(item) && item.status !== 'disabled'
+          ? html`<button
+              type="button"
+              class="small"
+              onClick=${() => {
+                close();
+                onSignIn(item);
+              }}
+            >
+              Sign in again
+            </button>`
+          : null
+      }
+      <${RemoveAction} item=${item} reload=${reload} />
+    </div>
+  <//>`;
 
 /**
  * One integration as a card: its kind, status, what uses it, and its
@@ -295,8 +281,8 @@ export const IntegrationItem = ({
       ${item.checkedAt ? html` · checked <${Time} at=${item.checkedAt} />` : null}
     </p>
     <${TermsStatus} item=${item} reload=${reload} />
-    <div class="row integration-actions">
-      ${blocked ? null : html`<${NextStep} item=${item} manage=${manage} onPair=${onPair} />`}
+    <${CardActions}
+      leading=${html` ${blocked ? null : html`<${NextStep} item=${item} manage=${manage} onPair=${onPair} />`}
       ${
         !blocked && needsSignIn(item)
           ? html`<button
@@ -307,15 +293,21 @@ export const IntegrationItem = ({
               <${Icon} name="login" />Sign in
             </button>`
           : null
-      }
-      <${ActionButton}
-        class="small"
+      }`}
+    >
+      <${CardAction}
+        label="Manage"
+        icon="settings"
+        denied=${reason}
+        dialog=${blocked ? undefined : (/** @type {()=>void} */ close) => html`<${Manage} item=${item} onSignIn=${onSignIn} reload=${reload} close=${close} />`}
+      />
+      ${item.group === 'agent' && isAdmin() ? html`<${CardAction} label="Models" icon="sparkles" dialog=${(/** @type {()=>void} */ close) => html`<${PreferredModels} provider=${item.kind} close=${close} />`} />` : null}
+      <${CardAction}
+        label="Test"
+        icon="check"
         denied=${reason}
         onClick=${() => runTest(item, reload)}
-        >Test<//
-      >
-      ${blocked ? html`<${ActionButton} class="small" denied=${reason}><${Icon} name="settings" />Manage<//>` : html`<${Manage} item=${item} onSignIn=${onSignIn} reload=${reload}>Manage<//>`}
-      ${item.group === 'agent' && isAdmin() ? html`<${PreferredModels} provider=${item.kind} />` : null}
-    </div>
+      />
+    <//>
   <//>`;
 };

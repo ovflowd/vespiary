@@ -1,3 +1,23 @@
+import { Results } from '../../components/marketplace.mjs';
+import {
+  modelNodeLabel,
+  PullProgress,
+  RUNTIME_LABELS,
+} from '../../components/model-catalogue.mjs';
+import { Empty } from '../../components/ui.mjs';
+import { html } from '../../lib/html.mjs';
+import { href, location, navigate } from '../../lib/router.mjs';
+import { IntegrationsList } from './overview.mjs';
+import { GROUP_TITLES } from './sections.mjs';
+
+export const path = '/integrations/marketplace';
+export const categories = {
+  models: 'Models',
+  ...GROUP_TITLES,
+  ci: 'Runners',
+  servers: 'MCP servers',
+  skills: 'Skills',
+};
 /** @param {any[]} reports - Update reports from every node */
 export function installedAgents(reports) {
   return reports.flatMap(node =>
@@ -14,6 +34,7 @@ export function installedAgents(reports) {
         status: 'ok',
         update: item.state === 'outdated',
         description: node.name,
+        selectionScope: node.name,
         tags: ['Agent CLI'],
         meta:
           item.state === 'outdated'
@@ -52,4 +73,168 @@ export function inventoryNodes(nodes, reports) {
     all.set(entry.node.id, entry);
   }
   return [...all.values()];
+}
+
+/** @param {URLSearchParams} query - Current inventory filters */
+function installedFilter(query) {
+  const status = query.get('status');
+  const node = query.get('node');
+  const category = query.get('category');
+  const words = (query.get('q') ?? '').trim().toLowerCase().split(/\s+/);
+  /** @param {any} row - Connection or pin */
+  return row =>
+    (!node || (row.node ?? row.nodeId ?? 'global') === node) &&
+    (!category || category === (row.category ?? row.group)) &&
+    (!status || status === row.status || (status === 'update' && row.update)) &&
+    words.every(word =>
+      [
+        row.name,
+        row.kind,
+        row.detail,
+        row.description,
+        row.meta,
+        row.tags,
+        row.publisher,
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(word)
+    );
+}
+
+/** @param {URLSearchParams} query - Current inventory filters */
+const installedEmpty = query =>
+  ['q', 'node', 'category', 'status'].some(key => query.get(key)?.trim())
+    ? html`<${Empty} title="No matching installations"
+        ><a href=${href('/integrations/installed')}>Clear filters</a><//
+      >`
+    : html`<${Empty} title="Nothing installed yet"
+        ><a href=${href(path)}>Browse Marketplace</a><//
+      >`;
+
+/** @param {any[]} nodes - Runtime inventory */
+function inventory(nodes) {
+  return nodes.flatMap(({ node, runtimes }) =>
+    runtimes.flatMap((/** @type {any} */ runtime) =>
+      runtime.models.map((/** @type {any} */ model) => ({
+        id: model.name,
+        icon: runtime.runtime,
+        category: 'models',
+        name: model.name,
+        node: node.id,
+        status: 'ok',
+        tags: [runtime.runtime],
+        description: node.name,
+        selectionScope: `${node.name} · ${RUNTIME_LABELS[runtime.runtime] ?? runtime.runtime}`,
+        meta: [model.detail, model.loaded ? 'In memory' : 'Installed']
+          .filter(Boolean)
+          .join(' · '),
+        destination: '/integrations/models',
+      }))
+    )
+  );
+}
+
+/** @param {{nodes:any[],pins:any[],list:any,items:any[],tools?:any[],loading?:boolean,failed?:boolean}} props - Installed data */
+export function Installed({
+  nodes,
+  pins,
+  list,
+  items,
+  tools = [],
+  loading,
+  failed,
+}) {
+  const { query } = location.value;
+  const matches = installedFilter(query);
+  const connections = items.filter(matches);
+  const extra = [...inventory(nodes), ...installedPins(pins), ...tools].filter(
+    matches
+  );
+  const transfers = modelTransfers(nodes, query);
+  const empty = !connections.length && !extra.length && !transfers.length;
+  return html`<div class="stack">
+    ${empty && !failed && !loading && !list.loading ? installedEmpty(query) : null}
+    ${
+      transfers.length
+        ? html`<section class="stack">
+            <h2>Model transfers</h2>
+            ${transfers}
+          </section>`
+        : null
+    }
+    ${Object.entries(categories).map(([key, title]) => {
+      const rows = extra.filter(row => row.category === key);
+      return rows.length
+        ? html`<section class="stack" key=${key} aria-label=${title}>
+            <${Results}
+              key=${query.toString()}
+              title=${title}
+              items=${rows}
+              path=${path}
+              query=${query}
+            />
+          </section>`
+        : null;
+    })}
+    <${IntegrationsList}
+      items=${connections}
+      list=${list}
+      onConnect=${(/** @type {string} */ group) => navigate(`${path}?category=${group}`)}
+    />
+  </div>`;
+}
+
+/** @param {any[]} pins - Publications */
+function installedPins(pins) {
+  return pins
+    .filter(row => row.entry)
+    .map(row => {
+      const update = pins.find(
+        other =>
+          !other.entry &&
+          other.category === row.category &&
+          other.name === row.name &&
+          other.hub === row.hub &&
+          other.version.localeCompare(row.version, 'en', { numeric: true }) > 0
+      );
+      return {
+        ...row,
+        update,
+        status: row.entry.approved ? 'ok' : 'pending',
+        meta: [
+          row.version,
+          row.entry.approved ? 'Approved' : 'Pending approval',
+          update ? 'Update available' : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      };
+    });
+}
+/** @param {any[]} nodes - Live model transfers
+ * @param {URLSearchParams} query - Inventory filters */
+function modelTransfers(nodes, query) {
+  const category = query.get('category');
+  const nodeId = query.get('node');
+  const status = query.get('status');
+  if ((category && category !== 'models') || status) {
+    return [];
+  }
+  const search = (query.get('q') ?? '').trim().toLowerCase();
+  return nodes
+    .filter(({ node }) => !nodeId || nodeId === node.id)
+    .flatMap(({ node, pulls }) =>
+      (pulls ?? [])
+        .filter((/** @type {any} */ pull) =>
+          `${pull.model} ${node.name}`.toLowerCase().includes(search)
+        )
+        .map(
+          (/** @type {any} */ pull) =>
+            html`<div>
+              <strong>${modelNodeLabel(node)}</strong>
+              <${PullProgress} pull=${pull} />
+            </div>`
+        )
+    );
 }

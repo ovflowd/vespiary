@@ -49,8 +49,8 @@ export function ReviewOverview() {
   const items = /** @type {any[]} */ (data.items);
   return html`<${Card}
     class="overview-reviews"
-    title="Review convergence"
-    actions=${html`<a class="small" href=${href('/followups')}>Review follow-ups <${Badge}>${data.followUpCount}<//></a>`}
+    title="Review loops"
+    actions=${html`<a class="small" href=${href('/followups')}><span>Review follow-ups</span><${Badge}>${data.followUpCount}<//></a>`}
   >
     <p class="small">
       ${data.stuck} ${data.stuck === 1 ? 'item' : 'items'} stuck,

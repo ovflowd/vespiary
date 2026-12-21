@@ -247,7 +247,7 @@ const Catalogue = ({ nodes, reload, name }) => {
 };
 
 /** Merge in newer reports while transfers are running. */
-const useInventory = () => {
+export const useModelInventory = () => {
   const answer = useResource(signal => api.get('/models', { signal }), []);
   const [fresh, setFresh] = useState(/** @type {Record<string, any>} */ ({}));
   /** @type {any[]} */
@@ -295,7 +295,7 @@ const useInventory = () => {
  * @returns {Markup} The panel
  */
 export const ModelsPanel = ({ name }) => {
-  const { answer, nodes, reload } = useInventory();
+  const { answer, nodes, reload } = useModelInventory();
   const [dialog, show] = useState(
     /** @type {{action:string,row?:InventoryRow}|null} */ (null)
   );

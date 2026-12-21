@@ -1,4 +1,5 @@
 import { html } from '../lib/html.mjs';
+import { CardActions } from './card-actions.mjs';
 import { Icon } from './icons.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
 import { Badge, usePrefixedId } from './ui.mjs';
@@ -133,14 +134,14 @@ export const EmptyIntegrationCard = ({ group, text, label, onConnect }) =>
   html`<div class="card integration-card integration-empty">
     <${IntegrationIcon} kind="" group=${group} />
     <p class="integration-description">${text}</p>
-    <div class="row integration-actions">
-      <button
+    <${CardActions}
+      leading=${html`<button
         type="button"
         class="small"
         aria-label=${label}
         onClick=${onConnect}
       >
         <${Icon} name="link" />Connect
-      </button>
-    </div>
+      </button>`}
+    />
   </div>`;

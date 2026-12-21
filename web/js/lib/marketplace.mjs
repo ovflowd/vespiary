@@ -1,5 +1,7 @@
 /**
  * @typedef {object} Listing
+ * @property {string} [node]
+ * @property {string} [selectionScope]
  * @property {string} [path]
  * @property {string} [kindLabel]
  * @property {string} [license]

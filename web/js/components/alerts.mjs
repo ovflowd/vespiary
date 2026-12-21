@@ -229,7 +229,7 @@ export const Alerts = ({ events, names, full = false }) => {
   );
   return html`<${Card}
     class="alerts"
-    title=${html`Alerts <${Badge}>${active.length}<//>`}
+    title=${html`<span>Alerts</span><${Badge}>${active.length}<//>`}
     actions=${html`<${FilterChips} label="Filter alerts" chips=${(full ? ['All', 'Needs action', 'Info', 'History'] : ['All', 'Needs action', 'Info']).map(value => ({ value, label: value }))} value=${filter} onChange=${setFilter} />`}
   >
     ${full ? html`<label>Search alerts<input type="search" value=${query} onInput=${(/** @type {any} */ e) => search(e.currentTarget.value)} /></label>` : null}

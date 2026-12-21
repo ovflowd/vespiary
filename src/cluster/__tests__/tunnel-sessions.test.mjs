@@ -78,6 +78,21 @@ for (const driver of DRIVERS) {
     assert.equal(filtered.sessions[0].id, 'b');
     assert.equal(filtered.sessions[0].minMs, 2);
     assert.equal(filtered.sessions[0].maxMs, 6);
+    const summary = await history.page({
+      ...query,
+      view: 'nodes',
+      hours: 24,
+      limit: 1,
+    });
+    assert.equal(summary.more, false);
+    assert.equal(summary.sessions[0].id, 'c');
+    assert.ok(
+      Math.abs(summary.activity[0].uptime[11] - 12000 / 7200000) <
+        Number.EPSILON
+    );
+    const retained = await history.page({ ...query, view: 'nodes', hours: 0 });
+    assert.equal(retained.from, start);
+    assert.deepEqual(retained.activity[0].uptime, Array(12).fill(1));
     const oldest = await history.oldest();
     assert.equal(oldest, start);
     const deleted = await history.prune(clock.advance(1));

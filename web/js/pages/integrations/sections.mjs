@@ -12,6 +12,7 @@ export const SECTIONS = [
   { id: 'files', icon: 'projects', label: 'File remotes', group: 'file' },
   { id: 'runners', icon: 'runners', label: 'Runners', group: 'ci' },
   { id: 'chat', icon: 'chat', label: 'Chat', group: 'chat' },
+  { id: 'installed', icon: 'check', label: 'Installed', group: null },
   {
     id: 'marketplace',
     icon: 'integrations',

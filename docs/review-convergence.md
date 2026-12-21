@@ -1,4 +1,7 @@
-# Review convergence
+# Review loops
+
+The Overview page’s **Review loops** card shows how many loops are stuck or
+converging. Its **Review follow-ups** link opens the findings deferred for later.
 
 The daemon gives each reviewed work item the original job ID as its chain ID.
 The first review covers the whole branch. Later reviews verify prior blockers

@@ -110,7 +110,7 @@ export default {
 };
 
 /**
- * The owner's actions must clear the node's model picker even when Remove wraps.
+ * The model picker shares the row with the other node actions.
  *
  * @type {StoryObj<typeof NodeCard>}
  */
@@ -118,27 +118,16 @@ export const ModelSettings = {
   decorators: [story => html`<div class=${styles.viewport}>${story()}</div>`],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    if (matchMedia('(max-width: 600px)').matches) {
-      const drain = canvas.getByRole('button', { name: 'Drain node-2' });
-      const remove = canvas.getByRole('button', { name: 'Remove' });
-      await expect(remove.getBoundingClientRect().top).toBeGreaterThanOrEqual(
-        drain.getBoundingClientRect().bottom
-      );
-    }
-    const rem = Number.parseFloat(
-      getComputedStyle(document.documentElement).fontSize
-    );
     for (const card of canvas.getAllByRole('article')) {
-      const settings = within(card).getByRole('button', {
-        name: /^Models on /,
-      });
+      const scope = within(card);
+      const settings = scope.getByRole('button', { name: 'Models' });
+      const info = scope.getByRole('button', { name: /^Info on / });
       const actions = /** @type {HTMLElement} */ (
-        card.querySelector('.node-actions .row-actions')
+        card.querySelector('.card-actions')
       );
-      const row = actions.getBoundingClientRect();
-      await expect(
-        settings.getBoundingClientRect().top - row.bottom
-      ).toBeGreaterThanOrEqual(rem / 2);
+      await expect(settings.getBoundingClientRect().top).toBe(
+        info.getBoundingClientRect().top
+      );
       await expect(actions.scrollWidth).toBeLessThanOrEqual(
         actions.clientWidth
       );
@@ -174,8 +163,13 @@ export const Grid = {
     await expect(
       canvas.getByRole('button', { name: 'Update angelthesis (3 available)' })
     ).toBeVisible();
+    const satellite = within(canvas.getByRole('article', { name: 'node-2' }));
+    const more = satellite.queryByRole('button', { name: 'More' });
+    if (more) {
+      await userEvent.click(more);
+    }
     await expect(
-      canvas.getByRole('button', { name: 'Drain node-2' })
+      satellite.getByRole('button', { name: 'Drain node-2' })
     ).toBeInTheDocument();
     await expect(
       canvas.getByRole('button', { name: /^Cancel job / })
@@ -189,6 +183,9 @@ export const Grid = {
       canvas.getByRole('link', { name: 'Runner pools' })
     ).toBeInTheDocument();
 
+    if (more) {
+      await userEvent.click(more);
+    }
     const tunnel = canvas.getByRole('button', { name: 'tunnel down' });
     await userEvent.click(tunnel);
     await waitFor(() =>
@@ -203,9 +200,9 @@ export const Grid = {
       ...canvasElement.querySelectorAll('.node-card'),
     ]);
     for (const card of [first, second]) {
-      const actions = card.querySelector('.node-actions');
+      const actions = card.querySelector('.card-actions');
       await expect(actions).toContainElement(
-        within(card).getByRole('button', { name: /^Models on / })
+        within(card).getByRole('button', { name: 'Models' })
       );
       await expectCardPadding(card);
     }

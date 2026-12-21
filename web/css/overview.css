@@ -8,6 +8,9 @@
 .grid.overview-hosts {
   align-items: stretch;
 }
+.overview-hosts-header h2 {
+  margin: 0;
+}
 .overview-panels > .card,
 .activity-card {
   display: flex;

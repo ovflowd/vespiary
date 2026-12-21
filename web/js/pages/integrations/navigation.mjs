@@ -46,9 +46,15 @@ export function attentionCounts(items, nodes) {
  */
 export const integrationTabs = (counts, failed) =>
   SECTIONS.map(({ id, group, label, icon }) => {
-    const count = counts[group ?? id];
+    const count =
+      id === 'installed'
+        ? Object.values(counts).reduce((sum, value) => sum + value, 0)
+        : counts[group ?? id];
     let detail = '';
-    if (id === 'overview' && (failed || Object.keys(counts).length)) {
+    if (
+      (id === 'overview' && Object.keys(counts).length) ||
+      (failed && ['overview', 'installed'].includes(id))
+    ) {
       detail = failed ? 'Status unavailable' : 'Integrations need attention';
     }
     let badge = detail

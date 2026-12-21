@@ -1,7 +1,8 @@
-import { fn } from 'storybook/test';
+import { expect, fn } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { IntegrationDetail } from '../../pages/integrations/catalogue-detail.mjs';
+import { Installed } from '../../pages/integrations/installed-tools.mjs';
 import { Marketplace, MarketplaceDetail, Results } from '../marketplace.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
@@ -76,4 +77,80 @@ export const Integration = {
         onAdd=${fn()}
       />
     </div>`,
+};
+
+const installed = {
+  nodes: [
+    {
+      node: { id: 'local', name: 'Local' },
+      pulls: [],
+      runtimes: [
+        {
+          runtime: 'ollama',
+          models: [{ name: 'qwen3:8b' }, { name: 'gemma3:4b' }],
+        },
+      ],
+    },
+  ],
+  pins: [],
+  items: [],
+  list: { loading: false, error: null },
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const InstalledCards = {
+  render: () => html`<${Installed} ...${installed} />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.queryByRole('checkbox')).not.toBeInTheDocument();
+    await expect(
+      canvas.getByRole('button', { name: 'Select Models' })
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const InstalledSelection = {
+  ...InstalledCards,
+  play: async ({ canvas, userEvent }) => {
+    const card = canvas.getByRole('link', { name: /qwen3:8b/ });
+    const before = card.getBoundingClientRect();
+    const select = canvas.getByRole('button', { name: 'Select Models' });
+    await userEvent.click(select);
+    await expect(canvas.getByRole('status')).toHaveTextContent('0 selected');
+    const checkbox = canvas.getByRole('checkbox', {
+      name: 'Select qwen3:8b (Local · Ollama)',
+    });
+    const bounds = card.getBoundingClientRect();
+    const check = checkbox.getBoundingClientRect();
+    await expect(bounds.x).toBe(before.x);
+    await expect(bounds.width).toBe(before.width);
+    await expect(check.left).toBeGreaterThan(bounds.left);
+    await expect(check.top).toBeGreaterThan(bounds.top);
+    await expect(check.right).toBeLessThan(bounds.right);
+    await expect(check.bottom).toBeLessThan(bounds.bottom);
+    await expect(canvas.getByRole('button', { name: 'Export' })).toBeDisabled();
+    await userEvent.click(checkbox);
+    await expect(canvas.getByRole('status')).toHaveTextContent('1 selected');
+    await userEvent.click(canvas.getByRole('button', { name: 'Select all' }));
+    await expect(canvas.getByRole('status')).toHaveTextContent('2 selected');
+    await expect(canvas.getByRole('button', { name: 'Export' })).toBeEnabled();
+    await userEvent.click(select);
+    await expect(canvas.queryByRole('checkbox')).not.toBeInTheDocument();
+    await userEvent.click(select);
+    await expect(canvas.getByRole('status')).toHaveTextContent('0 selected');
+    await userEvent.click(canvas.getByRole('button', { name: 'Select all' }));
+  },
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const InstalledEmpty = {
+  render: () => html`<${Installed} ...${installed} nodes=${[]} />`,
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('link', { name: 'Browse Marketplace' })
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: /Select/ })
+    ).not.toBeInTheDocument();
+  },
 };

@@ -194,7 +194,7 @@ export function useBulk(name, source, key, label) {
         remove,
       }}
     />`;
-  return { bar, check, selected, clear, allRows };
+  return { bar, check, selected, clear, selectAll, allRows };
 }
 
 /** Relate independently authorized edits without copying every id into each request.

@@ -8,9 +8,9 @@ import { href } from '../lib/router.mjs';
 import { TUNNEL_REFRESH_MS } from '../lib/tunnel.mjs';
 import { CopyValue } from './buttons.mjs';
 import { Disclosure } from './disclosure.mjs';
-import { SelectField } from './fields.mjs';
 import { Icon } from './icons.mjs';
 import { PagingFooter, useWindowedList } from './paging.mjs';
+import { RecentConnections } from './recent-connections.mjs';
 import { SkeletonCard, SkeletonRow } from './skeleton.mjs';
 import { Calls, TunnelBadge } from './tunnel-status.mjs';
 import {
@@ -175,30 +175,6 @@ const Session = ({ row, name }) => {
   </li>`;
 };
 
-/** Last hour in five-minute intervals, independent of the page of results.
- * @param {{item:any,name:string}} props - Node activity
- * @returns {Markup} Uptime and flap count
- */
-const Activity = ({ item, name }) => {
-  const percent = Math.round(
-    (item.uptime.reduce(
-      (/** @type {number} */ total, /** @type {number} */ value) =>
-        total + value,
-      0
-    ) *
-      100) /
-      12
-  );
-  return html`<div class="row wrap small break-anywhere">
-    ${name}
-    <svg width="96" height="24" viewBox="0 0 96 24" aria-hidden="true">
-      ${item.uptime.map((/** @type {number} */ value, /** @type {number} */ i) => html`<rect x=${i * 8} y=${23 - value * 22} width="6" height=${1 + value * 22} fill="currentColor" rx="1" />`)}
-    </svg>
-    <span>${percent}% up · last hour</span>
-    ${item.reconnects >= 3 ? html`<${Badge} tone="warn">${item.reconnects} reconnects in the last hour<//>` : null}
-  </div>`;
-};
-
 /** Reset pagination whenever a filter changes.
  * @param {{fixed?:string,all:boolean,nodes:any[],node:string,hours:string,setNode:(id:string)=>void,setHours:(value:string)=>void,setOffset:(n:number)=>void}} props - Filter state
  * @returns {Markup} History controls
@@ -213,65 +189,76 @@ const Filters = ({
   setHours,
   setOffset,
 }) => html`
-  <div class="row wrap">
-    ${
-      !fixed
-        ? html`<${SelectField}
-            label="Node"
-            value=${node}
-            options=${[{ value: '', label: 'All nodes' }, ...nodes.map(entry => ({ value: entry.id, label: entry.name }))]}
-            onChange=${(/** @type {string} */ id) => {
-              setNode(id);
-              setOffset(0);
-            }}
-          />`
-        : null
-    }
-    <${SelectField}
-      label="Time range"
-      value=${hours}
-      options=${[
-        { value: '1', label: '1 h' },
-        { value: '24', label: '24 h' },
-        { value: '168', label: '7 d' },
-        { value: '0', label: 'All retained' },
-      ]}
-      onChange=${(/** @type {string} */ range) => {
-        setHours(range);
-        setOffset(0);
-      }}
-    />
-    ${
-      hours !== '0' && !all
-        ? html`<a
-            href=${href(`/tunnel?history=all&node=${encodeURIComponent(node)}`)}
-            >View all</a
-          >`
-        : null
-    }
-  </div>
+  ${
+    !fixed && nodes.length > 1
+      ? html`<select
+          aria-label="Node"
+          value=${node}
+          onChange=${(/** @type {Event} */ event) => {
+            setNode(
+              /** @type {HTMLSelectElement} */ (event.currentTarget).value
+            );
+            setOffset(0);
+          }}
+        >
+          <option value="">All nodes</option>
+          ${nodes.map(entry => html`<option value=${entry.id}>${entry.name}</option>`)}
+        </select>`
+      : null
+  }
+  <select
+    aria-label="Time range"
+    value=${hours}
+    onChange=${(/** @type {Event} */ event) => {
+      setHours(/** @type {HTMLSelectElement} */ (event.currentTarget).value);
+      setOffset(0);
+    }}
+  >
+    <option value="1">1 h</option>
+    <option value="24">24 h</option>
+    <option value="168">7 d</option>
+    <option value="0">All retained</option>
+  </select>
+  ${!all ? html`<a class="button ghost small" href=${href(`/tunnel?history=all&node=${encodeURIComponent(node)}`)}>View all</a>` : null}
 `;
 
-/** Show activity independently of pagination.
- * @param {{page:any,names:Map<string,string>}} props - Loaded results
+/** Keep individual sessions in the full history.
+ * @param {{page:any,names:Map<string,string>,all:boolean}} props - Loaded results
  * @returns {Markup} Session list
  */
-const Results = ({ page, names }) =>
-  html`<div class="card-flow">
-    ${page?.activity?.map((/** @type {any} */ item) => html`<${Activity} item=${item} name=${names.get(item.nodeId) ?? item.nodeName ?? item.nodeId} />`)}
-    ${
-      page?.sessions?.length
-        ? html`<ol aria-label="Connection history" class="bar-list small">
-            ${page.sessions.map((/** @type {any} */ row) => html`<${Session} key=${row.id} row=${row} name=${row.nodeName ?? names.get(row.nodeId) ?? row.nodeId} />`)}
-          </ol>`
-        : null
+const Results = ({ page, names, all }) => {
+  if (!page.sessions.length) {
+    return html`<p class="muted small">No sessions in this range.</p>`;
+  }
+  if (!all) {
+    return html`<${RecentConnections} page=${page} names=${names} />`;
+  }
+  return html`<ol aria-label="Connection history" class="bar-list small">
+    ${page.sessions.map((/** @type {any} */ row) => html`<${Session} key=${row.id} row=${row} name=${row.nodeName ?? names.get(row.nodeId) ?? row.nodeId} />`)}
+  </ol>`;
+};
+
+/** Refresh the selected history page when a satellite changes.
+ * @param {{node:string,hours:string,all:boolean,limit:number,offset:number}} query - Filters and pagination
+ * @returns History resource
+ */
+const useHistory = ({ node, hours, all, limit, offset }) => {
+  const params = new URLSearchParams({
+    hours,
+    ...(!all && { view: 'nodes' }),
+    limit: String(limit),
+    offset: String(offset),
+    ...(node ? { node } : {}),
+  }).toString();
+  return useResource(
+    signal => api.get(`/cluster/tunnel/sessions?${params}`, { signal }),
+    [params],
+    {
+      events: ['node.tunnel', 'node.left'],
+      intervalMs: TUNNEL_REFRESH_MS,
     }
-    ${
-      page && !page.sessions?.length
-        ? html`<p class="muted small">No sessions in this range.</p>`
-        : null
-    }
-  </div>`;
+  );
+};
 
 /** Share persisted history between the listener and the node dialog.
  * @param {{nodes:any[],fixed?:string,initialNode?:string,all?:boolean}} props - Available nodes and optional fixed filter
@@ -287,30 +274,21 @@ export const Connections = ({
   const [hours, setHours] = useState(all ? '0' : '24');
   const [offset, setOffset] = useState(0);
   const limit = hours === '0' ? 20 : 8;
-  const params = new URLSearchParams({
-    hours,
-    limit: String(limit),
-    offset: String(offset),
-    ...(node ? { node } : {}),
-  }).toString();
-  const history = useResource(
-    signal => api.get(`/cluster/tunnel/sessions?${params}`, { signal }),
-    [params],
-    {
-      events: ['node.tunnel', 'node.left'],
-      intervalMs: TUNNEL_REFRESH_MS,
-    }
-  );
+  const history = useHistory({ node, hours, all, limit, offset });
   const page = history.data;
   const names = new Map(nodes.map(entry => [entry.id, entry.name]));
-  return html`<${Card} title=${all ? 'Session history' : 'Recent connections'}>
+  const actions = html`<${Filters}
+    ...${{ all, fixed, nodes, node, hours, setNode, setHours, setOffset }}
+  />`;
+  return html`<${Card}
+    title=${all ? 'Session history' : 'Recent connections'}
+    actions=${actions}
+    class="filter-header"
+  >
     <div class="card-flow">
-      <${Filters}
-        ...${{ all, fixed, nodes, node, hours, setNode, setHours, setOffset }}
-      />
       <${ErrorNotice} error=${history.error} retry=${history.reload} />
       ${!page && !history.error ? html`<${SkeletonRow} count=${3} />` : null}
-      ${page ? html`<${Results} page=${page} names=${names} />` : null}
+      ${page ? html`<${Results} all=${all} page=${page} names=${names} />` : null}
       ${
         page?.more || offset
           ? html`<div class="row wrap">

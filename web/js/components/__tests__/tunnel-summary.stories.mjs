@@ -1,5 +1,7 @@
 import { expect, userEvent, within } from 'storybook/test';
 
+import { html } from '../../lib/html.mjs';
+import { RecentConnections } from '../recent-connections.mjs';
 import {
   Connections,
   TunnelSettings,
@@ -36,14 +38,20 @@ export default {
     const real = globalThis.fetch;
     globalThis.fetch = async url =>
       String(url).includes('/sessions')
-        ? Response.json(args.view?.history ?? { sessions: [], activity: [] })
+        ? Response.json({
+            from: now - 86400000,
+            to: now,
+            sessions: [],
+            activity: [],
+            ...args.view?.history,
+          })
         : Response.json({ calls: day.calls, requests: {}, traffic: day });
     return () => {
       globalThis.fetch = real;
     };
   },
   component: TunnelSummary,
-  subcomponents: { TunnelSettings, Connections },
+  subcomponents: { TunnelSettings, Connections, RecentConnections },
   args: { onAdd: () => {}, view },
 };
 
@@ -123,7 +131,7 @@ export const Errors = {
     await expect(canvas.getByText('down')).toBeVisible();
     const removed = await canvas.findByText('Retired worker');
     await expect(removed).toBeVisible();
-    await expect(canvas.getByText('lasted 8 min')).toBeVisible();
+    await expect(canvas.getByText('Disconnected')).toBeVisible();
     await userEvent.click(
       canvas.getByText('Calls by operation or path · last day')
     );
@@ -160,8 +168,10 @@ export const Healthy = {
     );
     const totals = await table.findAllByText('15');
     await expect(totals[0]).toBeVisible();
-    const log = await canvas.findByRole('list', { name: 'Connection history' });
-    await expect(within(log).getByText('Connected now')).toBeVisible();
+    const log = await canvas.findByRole('table', {
+      name: 'Recent connections',
+    });
+    await expect(within(log).getByText('Connected')).toBeVisible();
     await expect(
       canvas.getByRole('link', { name: 'View all' })
     ).toHaveAttribute('href', '#/tunnel?history=all&node=');
@@ -210,9 +220,9 @@ export const Flapping = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const badge = await canvas.findByText('3 reconnects in the last hour');
+    const badge = await canvas.findByText('3 reconnects');
     await expect(badge).toBeVisible();
-    await expect(canvas.getByText('network lost')).toBeVisible();
+    await expect(canvas.getByText('Disconnected')).toBeVisible();
   },
 };
 const many = Array.from({ length: 25 }, (_, i) => ({
@@ -236,3 +246,63 @@ export const ManyNodes = {
     },
   },
 };
+
+/** Isolate the card from the listener statistics.
+ * @param {typeof satellites} nodes - Available filters
+ * @param {boolean} [offline] - End the last session
+ * @returns {StoryObj<typeof TunnelSummary>} Recent connections story
+ */
+const recent = (nodes, offline = false) => ({
+  render: () => html`<${Connections} nodes=${nodes} />`,
+  args: {
+    view: {
+      ...view,
+      history: {
+        sessions: nodes.map(({ id }, i) => ({
+          ...live,
+          id,
+          nodeId: id,
+          connectedAt: now - 86400000,
+          disconnectedAt:
+            offline && i === nodes.length - 1 ? now - 7200000 : null,
+        })),
+        activity: nodes.map(({ id }, i) => ({
+          nodeId: id,
+          uptime:
+            offline && i === nodes.length - 1
+              ? [...Array(11).fill(1), 0]
+              : Array(12).fill(1),
+        })),
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    if (!nodes.length) {
+      const emptyState = await canvas.findByText('No sessions in this range.');
+      await expect(emptyState).toBeVisible();
+      return;
+    }
+    const table = await canvas.findByRole('table', {
+      name: 'Recent connections',
+    });
+    await expect(within(table).getAllByRole('rowheader')).toHaveLength(
+      nodes.length
+    );
+    await expect(
+      canvas.queryAllByRole('combobox', { name: 'Node' })
+    ).toHaveLength(nodes.length > 1 ? 1 : 0);
+    await expect(
+      within(table).getAllByLabelText(/Connected \(100%\)/u)
+    ).toHaveLength(nodes.length * 12 - Number(offline));
+    if (offline) {
+      await expect(within(table).getByText('Disconnected')).toBeVisible();
+      await expect(within(table).getByText('92%')).toBeVisible();
+    }
+  },
+});
+
+export const OneNode = recent(satellites.slice(0, 1));
+export const ThreeNodes = recent(satellites);
+export const OneDisconnected = recent(satellites, true);
+export const Empty = recent([]);

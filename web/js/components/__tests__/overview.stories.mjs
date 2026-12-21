@@ -5,6 +5,7 @@ import { html } from '../../lib/html.mjs';
 import { status } from '../../lib/status.mjs';
 import { OverviewPage } from '../../pages/overview.mjs';
 import { expectCardPadding } from './card-padding.mjs';
+import { expectHeaderAlignment } from './header-alignment.mjs';
 import { expectLiveAlignment, openStream } from './live-alignment.mjs';
 import styles from './overview.module.css';
 
@@ -187,9 +188,39 @@ export const Busy = {
     await expect(
       canvas.getByRole('link', { name: 'Review publishing' })
     ).toBeVisible();
-    await expect(
-      canvas.getByRole('link', { name: 'Review follow-ups 5' })
-    ).toBeVisible();
+    const review = canvas.getByRole('region', { name: 'Review loops' });
+    const followUps = canvas.getByRole('link', { name: 'Review follow-ups 5' });
+    await expect(review).toContainElement(followUps);
+    await expect(followUps).toHaveAttribute('href', '#/followups');
+    const pairs = [
+      [followUps.querySelector('span'), followUps.querySelector('.badge')],
+      [
+        root.querySelector('.alerts h2 > span'),
+        root.querySelector('.alerts h2 > .badge'),
+      ],
+      [
+        root.querySelector('.capacity header h2'),
+        root.querySelector('.capacity header .badge'),
+      ],
+      [
+        root.querySelector('.activity-card header h2'),
+        root.querySelector('.activity-card header .live-indicator'),
+      ],
+      [
+        canvas.getByRole('heading', { name: 'Hosts' }),
+        canvas.getByText('2 nodes'),
+      ],
+      [
+        canvas.getByRole('heading', { name: 'Running jobs', level: 2 }),
+        canvas.getByRole('link', { name: 'Queue' }),
+      ],
+    ];
+    for (const [label, badge] of pairs) {
+      if (!label || !badge) {
+        throw new Error('Missing header label or status');
+      }
+      await expectHeaderAlignment(label, badge);
+    }
     await expect(root.querySelectorAll('.review-chains li')).toHaveLength(6);
     await expectRows([...panels.children], stacked);
     await expect(page.scrollWidth).toBeLessThanOrEqual(page.clientWidth);
@@ -212,16 +243,14 @@ export const Busy = {
       await expect(feed.width).toBe(agent.width);
     } else {
       await expect(running.top).toBe(agent.top);
-      const review = canvas
-        .getByRole('region', { name: 'Review convergence' })
-        .getBoundingClientRect();
       const capacity = canvas
         .getByRole('region', { name: 'Capacity' })
         .getBoundingClientRect();
-      await expect(capacity.top).toBe(wide ? agent.top : review.top);
+      const reviewTop = review.getBoundingClientRect().top;
+      await expect(capacity.top).toBe(wide ? agent.top : reviewTop);
       await expect(feed.top).toBe(
         wide
-          ? review.top
+          ? reviewTop
           : panels.querySelector('.alerts')?.getBoundingClientRect().top
       );
     }

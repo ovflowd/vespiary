@@ -6,7 +6,7 @@ import {
   catalogueHref,
 } from '../../components/marketplace.mjs';
 import { ReleaseNotes } from '../../components/release-notes.mjs';
-import { Card, ErrorNotice } from '../../components/ui.mjs';
+import { Card, Empty, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
@@ -115,6 +115,41 @@ export const CatalogPanel = ({ id }) =>
     ? html`<${Catalog} id=${id} key=${id} />`
     : html`Owner access required.`;
 
+/** @param {()=>Promise<void>} reload - Refresh declarations after a write */
+function useCatalogAction(reload) {
+  const [message, set] = useState('');
+  const [pending, setPending] = useState('');
+  /** @param {any} input - Owner action */
+  const apply = async input => {
+    if (pending) {
+      return;
+    }
+    set('');
+    setPending(
+      input.action === 'install' ? 'Installing…' : 'Applying changes…'
+    );
+    try {
+      if (input.action === 'approve') {
+        await api.post(`/approvals/${input.ref}/approve`, {});
+      } else {
+        const result = await api.post('/mcp-servers', input);
+        if (result.bundle) {
+          download(input.name, result.bundle);
+          set('Bundle exported');
+          return;
+        }
+      }
+      await reload();
+      set('Catalog updated');
+    } catch (error) {
+      set(String(error));
+    } finally {
+      setPending('');
+    }
+  };
+  return { message, pending, apply };
+}
+
 /** @param {{id?:string}} props - Optional detail */
 const Catalog = ({ id }) => {
   const resource = useResource(
@@ -130,35 +165,20 @@ const Catalog = ({ id }) => {
         row !== item && row.name === item.name && row.category === item.category
     );
   }
-  const [message, set] = useState('');
-  /** @param {any} input - Owner action */
-  const apply = async input => {
-    try {
-      if (input.action === 'approve') {
-        await api.post(`/approvals/${input.ref}/approve`, {});
-      } else {
-        const result = await api.post('/mcp-servers', input);
-        if (result.bundle) {
-          download(input.name, result.bundle);
-          set('Bundle exported');
-          return;
-        }
-      }
-      await resource.reload();
-      set('Catalog updated');
-    } catch (error) {
-      set(String(error));
-    }
-  };
+  const { message, pending, apply } = useCatalogAction(resource.reload);
   return html`<div class="stack">
     ${resource.error ? html`<${ErrorNotice} error=${resource.error} />` : null}
-    <div role="status">${message}</div>
+    <div role="status">${pending || message}</div>
     ${data.warning ? html`<strong>Potential instruction override or data exfiltration in catalog content.</strong>` : null}
     ${
       item
-        ? html`<${Detail} item=${item} apply=${apply} />`
+        ? html`<fieldset class="form-lock" disabled=${Boolean(pending)}>
+            <${Detail} item=${item} apply=${apply} />
+          </fieldset>`
         : !resource.loading &&
-          html`<a href=${href(path)}>Back to marketplace</a>`
+          html`<${Empty} title="Listing unavailable"
+            ><a href=${href(path)}>Back to Marketplace</a><//
+          >`
     }
   </div>`;
 };

@@ -1,9 +1,8 @@
 import { ActionButton } from '../../components/buttons.mjs';
+import { CardAction, CardActions } from '../../components/card-actions.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { NodeModels } from '../../components/model-picker.mjs';
-import { RowActions } from '../../components/row-actions.mjs';
-import { Tooltip } from '../../components/tooltip.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
@@ -69,33 +68,6 @@ const removeNode = async node => {
 };
 
 /**
- * A node action as an icon button, named and with its name as a tooltip. One
- * that cannot run from here stays in the tab order, so its tooltip, which
- * says why, is reachable, and does nothing.
- *
- * @param
- * {{ label: string, icon: string, blocked?: string | null, count?: number, onClick: () => void }}
- * props - The name, the icon, why it cannot run, a count to show on it, and
- * the click handler
- * @returns {Markup} The button and its tooltip
- */
-const IconAction = ({ label, icon, blocked, count, onClick }) => {
-  const name = count ? `${label} (${count} available)` : label;
-
-  return html`<${Tooltip} content=${blocked ?? name}>
-    <button
-      type="button"
-      class="small icon"
-      aria-disabled=${blocked ? 'true' : undefined}
-      onClick=${blocked ? undefined : onClick}
-    >
-      <${Icon} name=${icon} /><span class="sr-only">${name}</span
-      >${count ? html`<span class="count" aria-hidden="true">${count}</span>` : null}
-    </button>
-  <//>`;
-};
-
-/**
  * The actions of one node as icon buttons: its dialogs (info, updates,
  * housekeeping, shared files, a satellite's tunnel), draining and resuming,
  * and removal, a text button; the node serving the dashboard cannot be
@@ -126,44 +98,44 @@ export const NodeActions = ({
     }
   };
 
-  const info = html`<${IconAction}
+  const info = html`<${CardAction}
     label=${`Info on ${node.name}`}
     icon="info"
     onClick=${() => open('info')}
   />`;
   if (!isAdmin()) {
-    return html`<${RowActions}>${info}<//>`;
+    return html`<${CardActions}>${info}<//>`;
   }
 
-  return html`<div class="stack node-actions">
-    <${RowActions}>
-      ${info}
-      <${IconAction}
-        label=${`Update ${node.name}`}
-        icon="updates"
-        count=${updates}
-        onClick=${() => open('update')}
-      />
-      <${IconAction}
-        label=${`Housekeeping on ${node.name}`}
-        icon="wrench"
-        blocked=${blocked.housekeeping}
-        onClick=${() => open('housekeeping')}
-      />
-      <${IconAction}
-        label=${`Files on ${node.name}`}
-        icon="download"
-        blocked=${blocked.files}
-        onClick=${() => open('files')}
-      />
-      ${node.tunnel ? html`<${IconAction} label=${`Tunnel of ${node.name}`} icon="network" onClick=${() => open('tunnel')} />` : null}
-      <${IconAction}
-        label=${node.draining ? `Resume ${node.name}` : `Drain ${node.name}`}
-        icon=${node.draining ? 'play' : 'pause'}
-        onClick=${() => void run(toggleDrain)}
-      />
-      ${node.id === selfId ? null : html`<${ActionButton} class="small danger" onClick=${() => run(removeNode)}><${Icon} name="trash" />Remove<//>`}
-    <//>
+  return html`<${CardActions}
+    remove=${node.id === selfId ? null : html`<${ActionButton} class="small danger" opensDialog onClick=${() => run(removeNode)}><${Icon} name="trash" />Remove<//>`}
+  >
+    ${info}
     <${NodeModels} node=${node} initial=${models} />
-  </div>`;
+    <${CardAction}
+      label=${`Update ${node.name}`}
+      icon="updates"
+      count=${updates}
+      onClick=${() => open('update')}
+    />
+    <${CardAction}
+      label=${node.draining ? `Resume ${node.name}` : `Drain ${node.name}`}
+      icon=${node.draining ? 'play' : 'pause'}
+      opensDialog=${!node.draining}
+      onClick=${() => run(toggleDrain)}
+    />
+    <${CardAction}
+      label=${`Housekeeping on ${node.name}`}
+      icon="wrench"
+      denied=${blocked.housekeeping}
+      onClick=${() => open('housekeeping')}
+    />
+    <${CardAction}
+      label=${`Files on ${node.name}`}
+      icon="download"
+      denied=${blocked.files}
+      onClick=${() => open('files')}
+    />
+    ${node.tunnel ? html`<${CardAction} label=${`Tunnel of ${node.name}`} icon="network" onClick=${() => open('tunnel')} />` : null}
+  <//>`;
 };

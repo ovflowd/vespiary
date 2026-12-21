@@ -1,5 +1,6 @@
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { expect, fn, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import {
   connectedStatus,
@@ -7,6 +8,7 @@ import {
   INTEGRATION_STATUSES,
 } from '../../lib/integration-kinds.mjs';
 import { IntegrationItem } from '../../pages/integrations/card.mjs';
+import { CardAction, CardActions } from '../card-actions.mjs';
 import { EmptyIntegrationCard, IntegrationCard } from '../integration-card.mjs';
 import { InlineCode } from '../markdown.mjs';
 import { expectCardPadding } from './card-padding.mjs';
@@ -21,12 +23,15 @@ import { expectCardPadding } from './card-padding.mjs';
  */
 const Body = ({ step }) =>
   html`<p class="muted small">Used by project acme-web · checked 2 hours ago</p>
-    <div class="row integration-actions">
-      ${step === 'pair' ? html`<button type="button" class="small primary">Pair</button>` : null}
-      ${step === 'setup' ? html`<a class="button small primary" href="#/integrations/files">Set up</a>` : null}
-      <button type="button" class="small">Test</button>
-      <button type="button" class="small">Manage</button>
-    </div>`;
+    <${CardActions}
+      leading=${html`
+        ${step === 'pair' ? html`<button type="button" class="small primary">Pair</button>` : null}
+        ${step === 'setup' ? html`<a class="button small primary" href="#/integrations/files">Set up</a>` : null}
+      `}
+    >
+      <${CardAction} label="Test" icon="check" onClick=${fn()} />
+      <${CardAction} label="Manage" icon="settings" onClick=${fn()} />
+    <//>`;
 
 /** @type {Meta<typeof IntegrationCard>} */
 export default {
@@ -55,7 +60,7 @@ export const Connected = {
     await expect(canvas.queryByText('Sign in')).toBeNull();
     await expect(canvas.queryByText('Disconnect')).toBeNull();
     const manage = canvas.getByRole('button', { name: 'Manage' });
-    for (const name of ['Test', 'Preferred models']) {
+    for (const name of ['Test', 'Models']) {
       await expect(canvas.getByRole('button', { name }).offsetTop).toBe(
         manage.offsetTop
       );
@@ -341,5 +346,55 @@ export const NarrowGroups = {
       await expect(rect.top).toBeGreaterThanOrEqual(bottom);
       bottom = rect.bottom;
     }
+  },
+};
+
+/** @type {StoryObj<typeof IntegrationCard>} */
+export const ResizeDuringEdit = {
+  render: () => agent('failing'),
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      version: 1,
+      value: { codex: { preferredModels: ['gpt-5.5'] } },
+      models: [],
+    });
+    const patch = spyOn(api, 'patch').mockResolvedValue({});
+    return () => {
+      get.mockRestore();
+      patch.mockRestore();
+    };
+  },
+  play: async ({ canvas }) => {
+    const card = canvas.getByRole('article');
+    for (const name of ['Models', 'Manage']) {
+      card.style.width = '22rem';
+      const trigger = await canvas.findByRole('button', { name });
+      await userEvent.click(trigger);
+      const dialog = await canvas.findByRole('dialog');
+      const editor = within(dialog);
+      if (name === 'Models') {
+        await userEvent.click(editor.getByText('Remove 1'));
+      }
+      card.style.width = name === 'Models' ? '14rem' : '11rem';
+      await waitFor(() => expect(trigger).not.toBeInTheDocument());
+      await expect(dialog).toBeVisible();
+      await expect(editor.queryByText('Remove 1')).toBeNull();
+      card.style.width = '22rem';
+      await waitFor(() =>
+        expect(card.querySelector('.card-action-menu')).toBeNull()
+      );
+      await expect(dialog).toBeVisible();
+      if (name === 'Models') {
+        await userEvent.click(editor.getByText('Save'));
+        await expect(api.patch).toHaveBeenCalledWith(
+          '/settings/providers',
+          { codex: { preferredModels: [] } },
+          { headers: { 'if-match': '"1"' } }
+        );
+      } else {
+        await userEvent.keyboard('{Escape}');
+      }
+    }
+    card.style.removeProperty('width');
   },
 };

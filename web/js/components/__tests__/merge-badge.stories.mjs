@@ -9,6 +9,7 @@ import { ConfirmHost } from '../dialog.mjs';
 import { MergeBadge } from '../merge-badge.mjs';
 import { Tabs, TabPanel } from '../tabs.mjs';
 import { Badge, StateBadge } from '../ui.mjs';
+import { expectHeaderAlignment } from './header-alignment.mjs';
 import { policySettings } from './policy-settings.mjs';
 
 export default {
@@ -94,6 +95,12 @@ export const Several = {
     if (!(card instanceof HTMLElement) || !cell) {
       throw new Error('Missing work cell');
     }
+    const heading = card.querySelector('.merge-toolbar h2');
+    const badge = card.querySelector('.merge-toolbar .badge');
+    if (!heading || !badge) {
+      throw new Error('Missing merge queue header');
+    }
+    await expectHeaderAlignment(heading, badge);
     const original = card.style.width;
     try {
       const widths = matchMedia('(width < 720px)').matches

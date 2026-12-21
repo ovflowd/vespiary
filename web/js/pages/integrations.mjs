@@ -37,20 +37,19 @@ const savedView = 'vespiary.integrations.view';
 export const IntegrationsPage = ({ section }) => {
   const query = new URLSearchParams(location.value.query);
   const search = query.toString();
-  const view = integrationView(section, localStorage.getItem(savedView), query);
-  const tab = view === 'installed' ? 'marketplace' : view;
+  const tab = integrationView(section, localStorage.getItem(savedView), query);
   const Panel = PANELS[tab];
   const { list, reports } = useInventory();
   const items = list.data?.integrations ?? [];
   const counts = attentionCounts(items, reports.data?.nodes ?? []);
   useEffect(() => {
-    localStorage.setItem(savedView, view);
-    if (view !== section) {
-      navigate(sectionPath(view) + (search ? `?${search}` : ''), {
+    localStorage.setItem(savedView, tab);
+    if (tab !== section) {
+      navigate(sectionPath(tab) + (search ? `?${search}` : ''), {
         replace: true,
       });
     }
-  }, [view, section, search]);
+  }, [tab, section, search]);
   for (const key of new Set(query.keys())) {
     if (!['category', 'q', 'node'].includes(key)) {
       query.delete(key);
@@ -70,16 +69,15 @@ export const IntegrationsPage = ({ section }) => {
         showEmpty
         onConnect=${(/** @type {string} */ group) => navigate(`/integrations/marketplace?category=${group}`)}
       />`;
-  if (tab === 'marketplace') {
+  if (tab === 'marketplace' || tab === 'installed') {
     content = html`<${Store}
       list=${list}
       reports=${reports}
-      marketplace=${view === 'marketplace'}
-      onChange=${select}
+      marketplace=${tab === 'marketplace'}
     />`;
   }
   // Models brings its own page header with its pull and browse actions.
-  return html`${tab === 'models' ? null : html`<${IntegrationHeader} />`}
+  return html`${tab === 'models' ? null : html`<${IntegrationHeader} browse=${tab !== 'marketplace'} />`}
     <${Tabs}
       primary
       label="Integrations"
@@ -94,8 +92,8 @@ export const IntegrationsPage = ({ section }) => {
     <${TabPanel} id=${tab}>${content}<//>`;
 };
 
-/** The shared heading and discovery action. */
-function IntegrationHeader() {
+/** @param {{browse:boolean}} props - Whether discovery is another tab */
+function IntegrationHeader({ browse }) {
   return html`<${PageHeader}
     title="Integrations"
     description="Manage connections and local models or discover tools for your jobs."
@@ -103,12 +101,16 @@ function IntegrationHeader() {
     <${CliCommands}
       commands=${['vespiary integrations ls', 'vespiary integrations kinds']}
     />
-    <button
-      type="button"
-      class="primary"
-      onClick=${() => navigate('/integrations/marketplace')}
-    >
-      <${Icon} name="plus" />Add integration
-    </button>
+    ${
+      browse
+        ? html`<button
+            type="button"
+            class="primary"
+            onClick=${() => navigate('/integrations/marketplace')}
+          >
+            <${Icon} name="plus" />Add integration
+          </button>`
+        : null
+    }
   <//>`;
 }

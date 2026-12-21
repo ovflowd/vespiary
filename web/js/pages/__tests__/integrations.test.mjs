@@ -119,11 +119,25 @@ const texts = node => {
     return text ? [text] : [];
   }
 
-  if (node.type?.name === 'RemoveAction' || node.type?.name === 'NextStep') {
-    return texts(node.type(node.props));
-  }
+  return componentTexts(node);
+};
 
-  return [node.props?.children].flat().flatMap(texts);
+/**
+ * @param {any} node - A rendered component
+ * @returns {string[]} Its labels and text
+ */
+const componentTexts = node => {
+  switch (node.type?.name) {
+    case 'RemoveAction':
+    case 'NextStep':
+      return texts(node.type(node.props));
+    case 'Manage':
+      return ['Manage'];
+    case 'CardAction':
+      return [node.props.label];
+    default:
+      return [node.props?.leading, node.props?.children].flat().flatMap(texts);
+  }
 };
 
 /**
@@ -412,6 +426,11 @@ it('counts sign-in, terms, broken connections and missing CLI nodes once each', 
     tabs.find(tab => tab.id === 'agents')?.text,
     'Agents · 3 needing attention'
   );
+  assert.equal(
+    tabs.find(tab => tab.id === 'installed')?.text,
+    'Installed · 5 needing attention'
+  );
+  assert.equal(tabs.find(tab => tab.id === 'marketplace')?.text, 'Marketplace');
   assert.equal(tabs[0]?.text, 'Overview · Integrations need attention');
   assert.deepEqual(counts, {
     agent: 3,

@@ -17,13 +17,14 @@ const pruneSql = `DELETE FROM tunnel_sessions
     )
   )`;
 
-/** Sum coverage in twelve five-minute windows, including links opened before the hour.
+/** Sum coverage in twelve equal windows, including links opened before the range.
+ * @param {number} from - Start of the range
  * @param {Row[]} rows - Recent sessions and older rows on the page
  * @param {number} now - Snapshot time
  * @returns Per-node uptime fractions and reconnect counts
  */
-const activity = (rows, now) => {
-  const step = hour / 12;
+const activity = (from, rows, now) => {
+  const step = Math.max(1, now - from) / 12;
   /** @type {Map<string,{nodeId:string,nodeName:string|null,reconnects:number,uptime:number[]}>} */
   const nodes = new Map();
   for (const row of rows) {
@@ -36,11 +37,11 @@ const activity = (rows, now) => {
       uptime: Array(12).fill(0),
     };
     nodes.set(row.node_id, node);
-    if (!row.first_connection && start >= now - hour) {
+    if (!row.first_connection && start >= from) {
       node.reconnects++;
     }
     node.uptime.forEach((value, i) => {
-      const left = now - hour + i * step;
+      const left = from + i * step;
       const overlap = Math.max(
         0,
         Math.min(end, left + step) - Math.max(left, start)
@@ -51,57 +52,86 @@ const activity = (rows, now) => {
   return [...nodes.values()];
 };
 
-/** Read one page and independent last-hour metrics.
+/** Normalize database timestamps and include elapsed time for open sessions.
+ * @param {Row} row - Stored connection
+ * @param {number} now - Snapshot time
+ * @returns Session details
+ */
+const session = (row, now) => ({
+  id: row.id,
+  nodeId: row.node_id,
+  nodeName: row.node_name,
+  connectedAt: Number(row.connected_at),
+  disconnectedAt:
+    row.disconnected_at === null ? null : Number(row.disconnected_at),
+  durationMs: Math.max(
+    0,
+    Number(row.duration_ms ?? now - Number(row.connected_at))
+  ),
+  reason: row.reason,
+  firstConnection: Boolean(row.first_connection),
+  closeCode: row.close_code,
+  remoteKind: row.remote_kind,
+  version: row.version,
+  minMs: row.min_ms,
+  maxMs: row.max_ms,
+});
+
+/** Page by session or by node, counting all overlapping sessions for uptime.
  * @param {Pick<ServiceDeps,"store"|"nodeId"|"clock">} deps - Listener
- * @param {{node?:string,hours:number,offset:number,limit:number}} query - Filters
+ * @param {{view?:"nodes",node?:string,hours:number,offset:number,limit:number}} query - Filters
  * @returns Newest sessions first
  */
 const readPage = async (
   { store, nodeId: hub, clock },
-  { node, hours, offset, limit }
+  { view, node, hours, offset, limit }
 ) => {
   const now = clock.now();
   const filter = node ? ' AND node_id=?' : '';
   const ids = node ? [node] : [];
-  const rows = await store.all(
-    `SELECT * FROM tunnel_sessions WHERE hub_id = ?${filter}
-       AND (disconnected_at IS NULL OR disconnected_at >= ?)
-     ORDER BY connected_at DESC, seq DESC LIMIT ? OFFSET ?`,
-    [hub, ...ids, hours ? now - hours * hour : 0, limit + 1, offset]
-  );
-  const recent = await store.all(
-    `SELECT node_id, node_name, connected_at, disconnected_at, first_connection
-     FROM tunnel_sessions WHERE hub_id = ?${filter}
-       AND (disconnected_at IS NULL OR disconnected_at >= ?)`,
-    [hub, ...ids, now - hour]
-  );
+  const summary = view === 'nodes';
+  const since = hours ? now - hours * hour : 0;
+  const source = `FROM tunnel_sessions WHERE hub_id = ?${filter}
+       AND (disconnected_at IS NULL OR disconnected_at >= ?)`;
+  const order = 'connected_at DESC, seq DESC';
+  const select = summary
+    ? `SELECT * FROM (
+         SELECT *, ROW_NUMBER() OVER (PARTITION BY node_id ORDER BY ${order}) AS position,
+           MIN(connected_at) OVER () AS oldest
+         ${source}
+       ) ranked WHERE position = 1`
+    : `SELECT * ${source}`;
+  const rows = await store.all(`${select} ORDER BY ${order} LIMIT ? OFFSET ?`, [
+    hub,
+    ...ids,
+    since,
+    limit + 1,
+    offset,
+  ]);
   const visible = rows.slice(0, limit);
+  const from = summary ? since || Number(rows[0]?.oldest ?? now) : now - hour;
+  const targets = summary ? visible.map(row => row.node_id) : ids;
+  const scope = targets.length
+    ? ` AND node_id IN (${targets.map(() => '?').join(',')})`
+    : '';
+  /** @type {Row[]} */
+  let recent = [];
+  if (!summary || visible.length) {
+    recent = await store.all(
+      `SELECT node_id, node_name, connected_at, disconnected_at, first_connection
+     FROM tunnel_sessions WHERE hub_id = ?${scope}
+       AND (disconnected_at IS NULL OR disconnected_at >= ?)`,
+      [hub, ...targets, from]
+    );
+  }
   const inactive = visible.filter(
-    row =>
-      row.disconnected_at !== null && Number(row.disconnected_at) < now - hour
+    row => row.disconnected_at !== null && Number(row.disconnected_at) < from
   );
   return {
     more: rows.length > limit,
-    activity: activity([...recent, ...inactive], now),
-    sessions: visible.map(row => ({
-      id: row.id,
-      nodeId: row.node_id,
-      nodeName: row.node_name,
-      connectedAt: Number(row.connected_at),
-      disconnectedAt:
-        row.disconnected_at === null ? null : Number(row.disconnected_at),
-      durationMs: Math.max(
-        0,
-        Number(row.duration_ms ?? now - Number(row.connected_at))
-      ),
-      reason: row.reason,
-      firstConnection: Boolean(row.first_connection),
-      closeCode: row.close_code,
-      remoteKind: row.remote_kind,
-      version: row.version,
-      minMs: row.min_ms,
-      maxMs: row.max_ms,
-    })),
+    ...(summary && { from, to: now }),
+    activity: activity(from, [...recent, ...inactive], now),
+    sessions: visible.map(row => session(row, now)),
   };
 };
 
